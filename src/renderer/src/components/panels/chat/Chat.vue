@@ -55,11 +55,14 @@
         </div>
       </div>
 
-      <!-- Message thread -->
+      <!-- Message thread. Size containment stops the column's flex pass from
+           measuring the whole thread on every layout: each composer keystroke
+           cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
+           <1 ms. Not when centered — there the thread sizes to its content. -->
       <div
         ref="scrollContainerRef"
         class="overflow-y-auto"
-        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0'"
+        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0 [contain:size_layout]'"
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
@@ -80,9 +83,13 @@
               @click="showEarlierMessages"
             />
           </div>
+          <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
+               auto-scroll only runs with a `status` we don't pass, and its arrow
+               anchors to 86% of the thread under this scroller's containment. -->
           <UChatMessages
-            :should-scroll-to-bottom="true"
-            :should-auto-scroll="true"
+            :should-scroll-to-bottom="false"
+            :should-auto-scroll="false"
+            :auto-scroll="false"
             :compact="densityCompact"
             :spacing-offset="densitySpacingOffset"
             :ui="{ root: densityMessagesRootClass }"
@@ -206,6 +213,15 @@
         data-tour-id="chat-bar"
         @paste="onPaste"
       >
+        <UButton
+          v-if="showJumpToLatest"
+          icon="i-lucide-arrow-down"
+          color="neutral"
+          variant="outline"
+          aria-label="Jump to latest"
+          class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
+          @click="followThread({ smooth: true })"
+        />
         <ContextCardStrip
           :conversation-id="effectiveConvId"
           @action="onContextCardAction"
@@ -227,37 +243,6 @@
             >Session timed out — send a message to resume with
             <code class="font-mono">--resume</code></span
           >
-        </div>
-        <div
-          v-if="pendingGagGif"
-          class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
-        >
-          <img
-            :src="pendingGagGif.previewUrl"
-            :alt="pendingGagGif.title"
-            class="h-14 w-20 rounded-lg bg-muted object-cover"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <UBadge
-                label="Gag GIF"
-                icon="i-lucide-clapperboard"
-                size="sm"
-                variant="soft"
-                color="neutral"
-              />
-              <span class="truncate type-item-title text-default">{{ pendingGagGif.query }}</span>
-            </div>
-            <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
-          </div>
-          <UButton
-            icon="i-lucide-x"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            aria-label="Remove selected GIF"
-            @click="clearPendingGagGif"
-          />
         </div>
         <!-- Slash command typeahead -->
         <Transition
@@ -524,12 +509,9 @@
           </template>
           <template #footer>
             <AgentSelectorBar
-              v-model:gag-gif-picker-open="gagGifPickerOpen"
-              :input="input"
               :streaming="convIsStreaming"
               :conversation-id="composerKey"
               @agent-change="onAgentChange"
-              @gag-gif-selected="onGagGifSelected"
               @clear-chat="clearChatThread"
             />
           </template>
@@ -555,14 +537,8 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import {
-  useAgentConfig,
-  adapterOf,
-  resumeSessionFor,
-  usesStreamSession
-} from '@renderer/composables/useAgentConfig'
-import { useKickoff } from '@renderer/composables/useKickoff'
-import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
+import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
+import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -578,7 +554,6 @@ import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/lay
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
-import { useUsageStore } from '@renderer/stores/usage'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
@@ -590,7 +565,7 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
-import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
+import type { AgentConfig, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
@@ -598,10 +573,6 @@ import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
-import {
-  agentContentForHistory,
-  historyBeforeCurrentTurn
-} from '@renderer/utils/conversationHistory'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -775,7 +746,7 @@ function applySuggestion(prompt: string): void {
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
-const { kickoff, resolveStreamCwd } = useKickoff()
+const { sendMessage, drainQueue } = useChatSend()
 const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -798,19 +769,14 @@ const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
-const gagGifPickerOpen = ref(false)
-const pendingGagGif = computed({
-  get: () => chatStore.pendingGagGifFor(effectiveConvId.value),
-  set: (v: ChatGagGif | null) => chatStore.setPendingGagGifFor(effectiveConvId.value, v)
-})
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
 const convCardCount = computed(() => convPinnedCards.value.length)
 
-/** Empty composer is enough when pins (or a staged gag GIF) carry the prompt (WS10-5). */
-const canSubmitWithoutText = computed(() => convCardCount.value > 0 || !!pendingGagGif.value)
+/** Empty composer is enough when pins carry the prompt (WS10-5). */
+const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const canSubmit = computed(
   () =>
     !chatStore.isReplayingHistory &&
@@ -913,7 +879,7 @@ async function loadProjectFiles(): Promise<void> {
 
 /**
  * WS10-5: UChatPrompt silently no-ops submit when the textarea is empty.
- * Pin-only sends (and gag-gif-only) bypass that guard via the type=button
+ * Pin-only sends bypass that guard via the type=button
  * submit click and this Enter handler.
  */
 function onPromptKeydown(e: KeyboardEvent): void {
@@ -971,22 +937,131 @@ function onPromptKeydown(e: KeyboardEvent): void {
 //      header only and then jumps by up to ~280px. Scrolling on signal 1 alone
 //      pins to the pre-growth height, which is why a long run of edits walks
 //      the viewport further and further off the bottom.
+//
+// Only the user unsticks the thread. Layout shifts fire scroll events too:
+// scroll anchoring, `content-visibility` placeholders (chat-markdown.css)
+// resolving to real heights, Shiki cards growing. Judging stickiness by
+// distance alone let those strand the view mid-thread. So leaving the bottom
+// counts only when the thread moves up right after wheel, touch, key or
+// pointer input on it. Returning within the threshold re-sticks it however it
+// got there.
+//
+// Following glides rather than snaps (`glideToBottom`): an eased approach
+// that each frame re-reads the bottom, so a stream that keeps growing is
+// chased smoothly. Opening a chat and panel resizes still jump instantly.
 const STICKY_THRESHOLD = 200
+/** Distance from the bottom at which the jump-to-latest button shows. */
+const JUMP_THRESHOLD = 100
+/** How long after an input event a scroll still counts as the user's. */
+const USER_SCROLL_WINDOW_MS = 300
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 let stickToBottom = true
 let pinFrame: number | null = null
 let contentObserver: ResizeObserver | null = null
+let userInputAt = 0
+let pointerHeld = false
+let lastScrollTop = 0
+let glideFrame: number | null = null
+let glideAt = 0
+/** Glide time constant: about 95% of the way there after 3×. */
+const GLIDE_TAU_MS = 90
+/** A gap longer than this many viewports jumps most of the way first. */
+const GLIDE_MAX_VIEWPORTS = 1.5
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const showJumpToLatest = ref(false)
+
+function noteUserInput(): void {
+  userInputAt = performance.now()
+}
+
+function onScrollKeydown(e: KeyboardEvent): void {
+  if (SCROLL_KEYS.has(e.key)) noteUserInput()
+}
+
+function onPointerDown(): void {
+  pointerHeld = true
+}
+
+function onPointerUp(): void {
+  pointerHeld = false
+}
+
+function distanceFromBottom(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight
+}
 
 function onScroll(): void {
   const el = scrollContainerRef.value
   if (!el) return
-  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  stickToBottom = distanceFromBottom <= STICKY_THRESHOLD
+  const distance = distanceFromBottom(el)
+  // Only upward movement can be the user leaving: a glide only ever moves
+  // down, so one that starts right after a wheel to the bottom can't unstick.
+  const movedUp = el.scrollTop < lastScrollTop
+  lastScrollTop = el.scrollTop
+  if (distance <= STICKY_THRESHOLD) stickToBottom = true
+  else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
+    stickToBottom = false
+    stopGlide()
+  }
+  showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
 }
 
 function scrollToBottom(): void {
   const el = scrollContainerRef.value
   if (!el) return
+  stopGlide()
   el.scrollTop = el.scrollHeight
+}
+
+function stopGlide(): void {
+  if (glideFrame !== null) cancelAnimationFrame(glideFrame)
+  glideFrame = null
+}
+
+/**
+ * Ease toward the bottom, re-reading it every frame so growth mid-glide is
+ * chased rather than overshot. Stops when the user unsticks the thread.
+ */
+function glideToBottom(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  if (reducedMotion.matches) {
+    scrollToBottom()
+    return
+  }
+  // A long way up: skip to a viewport-and-a-half short, then glide that.
+  const maxGap = el.clientHeight * GLIDE_MAX_VIEWPORTS
+  if (distanceFromBottom(el) > maxGap) el.scrollTop = el.scrollHeight - el.clientHeight - maxGap
+  if (glideFrame !== null) return
+  glideAt = performance.now()
+  const step = (now: number): void => {
+    const target = scrollContainerRef.value
+    if (!target || !stickToBottom) {
+      glideFrame = null
+      return
+    }
+    const gap = distanceFromBottom(target)
+    if (gap < 1) {
+      glideFrame = null
+      return
+    }
+    const ease = 1 - Math.exp(-(now - glideAt) / GLIDE_TAU_MS)
+    glideAt = now
+    target.scrollTop += Math.max(1, gap * ease)
+    glideFrame = requestAnimationFrame(step)
+  }
+  glideFrame = requestAnimationFrame(step)
+}
+
+/** Stick to the bottom and go there: opening a chat, sending, the jump button. */
+function followThread({ smooth = false } = {}): void {
+  stickToBottom = true
+  showJumpToLatest.value = false
+  if (smooth) glideToBottom()
+  else {
+    scrollToBottom()
+    pinToBottom()
+  }
 }
 
 /**
@@ -1020,17 +1095,44 @@ function pinToBottom(): void {
   pinFrame = requestAnimationFrame(() => {
     pinFrame = null
     if (!stickToBottom) return
-    scrollToBottom()
+    glideToBottom()
   })
 }
 
-onMounted(() => {
-  scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
-  nextTick(scrollToBottom)
-  if (scrollContentRef.value) {
-    contentObserver = new ResizeObserver(pinToBottom)
-    contentObserver.observe(scrollContentRef.value)
+/**
+ * ResizeObserver callback. The thread growing (streaming, an expanded tool
+ * card's body landing at once) glides down to follow it. The scroller itself
+ * resizing (a dockview tab re-shown, a panel or the composer resized) jumps,
+ * since there is no motion there worth showing.
+ */
+function onThreadResize(entries: ResizeObserverEntry[]): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  if (!stickToBottom) {
+    showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
+    return
   }
+  if (entries.some((e) => e.target === el)) scrollToBottom()
+  else glideToBottom()
+}
+
+onMounted(() => {
+  const scroller = scrollContainerRef.value
+  if (scroller) {
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    scroller.addEventListener('wheel', noteUserInput, { passive: true })
+    scroller.addEventListener('touchmove', noteUserInput, { passive: true })
+    scroller.addEventListener('keydown', onScrollKeydown)
+    scroller.addEventListener('pointerdown', onPointerDown)
+  }
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', onPointerUp)
+  nextTick(scrollToBottom)
+  contentObserver = new ResizeObserver(onThreadResize)
+  // The thread growing (streaming, late-sizing cards) and the scroller itself
+  // resizing: a dockview tab re-shown or a panel resized keeps its bottom.
+  if (scrollContentRef.value) contentObserver.observe(scrollContentRef.value)
+  if (scroller) contentObserver.observe(scroller)
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {
@@ -1039,10 +1141,20 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+  const scroller = scrollContainerRef.value
+  if (scroller) {
+    scroller.removeEventListener('scroll', onScroll)
+    scroller.removeEventListener('wheel', noteUserInput)
+    scroller.removeEventListener('touchmove', noteUserInput)
+    scroller.removeEventListener('keydown', onScrollKeydown)
+    scroller.removeEventListener('pointerdown', onPointerDown)
+  }
+  window.removeEventListener('pointerup', onPointerUp)
+  window.removeEventListener('pointercancel', onPointerUp)
   contentObserver?.disconnect()
   contentObserver = null
   if (pinFrame !== null) cancelAnimationFrame(pinFrame)
+  stopGlide()
   unregisterDictation?.()
 })
 
@@ -1052,6 +1164,18 @@ watch(
 )
 
 watch(() => chatStore.scrollGeneration, pinToBottom)
+
+// A chat opens at its latest message. Panels bound to one conversation remount
+// on a switch, but the welcome embed follows the store's focused chat in
+// place, and a cold hydrate fills an empty thread after mount; either way the
+// previous scroll state must not decide where the new thread lands.
+watch(effectiveConvId, () => nextTick(() => followThread()))
+watch(
+  () => convMessages.value.length > 0,
+  (hasMessages) => {
+    if (hasMessages) nextTick(() => followThread())
+  }
+)
 
 // WS20-9: the command palette can't run this panel's anchored scroll itself, so
 // it bumps a store signal; the panel bound to that conversation responds here.
@@ -1247,27 +1371,6 @@ async function retryLastMessage(): Promise<void> {
 }
 
 // ── D2: Stream-session retry with kill → respawn → replay ─────────────
-
-function waitForParserEvent(
-  terminalId: string,
-  types: string[],
-  timeoutMs: number
-): Promise<import('@shared/streamEvents').StreamEvent> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsub()
-      reject(new Error(`Timed out waiting for ${types.join('/')} on ${terminalId}`))
-    }, timeoutMs)
-
-    const unsub = window.api.onParserEvent((event) => {
-      if (event.agentId === terminalId && types.includes(event.type)) {
-        clearTimeout(timer)
-        unsub()
-        resolve(event)
-      }
-    })
-  })
-}
 
 async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
   const terminalId = `stream:${convId}`
@@ -1483,23 +1586,11 @@ function onPanelKeydown(e: KeyboardEvent): void {
   onStopTurn()
 }
 
-function onGagGifSelected(gif: ChatGagGif): void {
-  pendingGagGif.value = gif
-  if (!input.value.trim()) {
-    input.value = gif.query
-  }
-}
-
-function clearPendingGagGif(): void {
-  pendingGagGif.value = null
-}
-
 async function clearChatThread(): Promise<void> {
   const oldId = effectiveConvId.value
   // Clear detaches to a fresh conversation and the worktree stays with the old
   // one, so unapplied changes get the leave prompt first (WS24-13).
   if (!(await confirmLeaveChat(oldId))) return
-  clearPendingGagGif()
 
   // An empty / fresh thread is already "cleared" — nothing to preserve and no
   // live session worth detaching from. Keep the cheap in-place reset (which also
@@ -1532,21 +1623,6 @@ async function clearChatThread(): Promise<void> {
   await layoutStore.swapConversationPanel(oldId, newId)
 }
 
-function buildGifContextBlock(gif: ChatGagGif): string {
-  const lines = [
-    '<gag_gif>',
-    `provider: ${gif.provider}`,
-    `query: ${gif.query}`,
-    `title: ${gif.title}`
-  ]
-  if (gif.sourceUrl) lines.push(`source_url: ${gif.sourceUrl}`)
-  lines.push(`gif_url: ${gif.gifUrl}`)
-  lines.push(`preview_url: ${gif.previewUrl}`)
-  if (gif.width && gif.height) lines.push(`dimensions: ${gif.width}x${gif.height}`)
-  lines.push('</gag_gif>')
-  return lines.join('\n')
-}
-
 function onSkillSuggestionRun(command: string): void {
   chatStore.setPreserveSkillSuggestions(true)
   input.value = command
@@ -1564,11 +1640,10 @@ function onContextCardAction(action: string, card: ContextCard): void {
 /**
  * Resolve the composer's current state into a sendable message.
  *
- * Everything context-dependent — pinned cards, the staged
- * GIF, a retry payload — is baked in HERE, at the moment the user hit Enter.
+ * Everything context-dependent — pinned cards, a retry payload — is baked in HERE, at the moment the user hit Enter.
  * That matters for queued messages: what the agent eventually receives is what
  * was on screen when it was typed, not whatever the context tray holds by the
- * time the queue drains. Consumes the composer (input, staged GIF, cards).
+ * time the queue drains. Consumes the composer (input, cards).
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
@@ -1581,7 +1656,6 @@ function pinOnlyLabel(): string {
 }
 
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
-  const selectedGagGif = pendingGagGif.value
   const retry = retryPayload.value
   retryPayload.value = null
   // Capture before auto-dismiss clears the tray (WS10-5 pin-only send).
@@ -1632,14 +1706,10 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       .filter((b): b is AgentImageBlock => b !== null)
     serializeOpts = { imageMode: 'native' }
   } else if (imageCards.length > 0) {
-    const imagePaths: Record<string, string> = {}
-    await Promise.all(
-      imageCards.map(async (c) => {
-        const filePath = await ensureAttachmentPath(c)
-        if (filePath) imagePaths[c.id] = filePath
-      })
-    )
-    serializeOpts = { imageMode: 'file', imagePaths }
+    serializeOpts = {
+      imageMode: 'file',
+      imagePaths: await contextCardsStore.imagePathsFor(effectiveConvId.value)
+    }
   }
 
   // Serialize pinned context cards and prepend to the agent-facing prompt.
@@ -1651,13 +1721,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const convKey = effectiveConvId.value
   const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
   const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
-  const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
-  const promptBody = gifContext
-    ? typedText
-      ? `${gifContext}\n\n${typedText}`
-      : gifContext
-    : typedText
-  const basePrompt = retry ? retry.content : promptBody
+  const basePrompt = retry ? retry.content : typedText
   // Nothing typed and no custom hint: the pins' intents become the request, so
   // the turn ends on an ask rather than on pinned context. Ending on context has
   // had Opus 5.5 continue the turn in the user's voice and act on what it wrote.
@@ -1670,7 +1734,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .join('\n\n')
 
   input.value = ''
-  pendingGagGif.value = null
   if (settingsStore.get('contextCards.autoDismissOnSend')) {
     contextCardsStore.clearAll(convKey)
   }
@@ -1683,81 +1746,32 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       retry?.displayContent ??
       resolveDisplayContent(typedText) ??
       (pinsSpeakForThemselves ? '' : uiText),
-    gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
   }
 }
 
-/**
- * Ensure a pinned image card has a durable on-disk path, writing its data URI to
- * the attachments store on first use and caching the path back onto the card so
- * repeated turns reuse the same file. Used for the temp-file delivery path
- * (non-vision / non-Claude agents Read the file). Returns null on failure.
- */
-async function ensureAttachmentPath(card: ContextCard): Promise<string | null> {
-  const cached = (card.source?.metadata as Record<string, unknown> | undefined)?.filePath
-  if (typeof cached === 'string') return cached
-  if (typeof card.content !== 'string' || !card.content.startsWith('data:image')) return null
-  try {
-    const filePath = await window.api.attachmentsWriteImage(card.content)
-    contextCardsStore.patchMetadata(card.id, { filePath }, effectiveConvId.value)
-    return filePath
-  } catch (err) {
-    console.error('[attachments] write failed:', err)
-    return null
-  }
+/** Retry action for a failed agent start, offered on the error toast. */
+function retryFromToast(): void {
+  retryLastMessage().catch((retryErr) => notifyError({ title: 'Retry failed', error: retryErr }))
 }
 
 /**
- * Send a composed message: record the turn's git baseline, add the user bubble,
- * persist, and kick the agent off.
- *
- * `allowNewChat` is only true for an immediate send. A message coming off the
- * queue belongs to the thread it was typed in, so it must not trip Fresh Mode
- * (welcome `startNewChat` or a bound-panel fork) or create a conversation out
- * from under itself.
+ * Send a message typed in this composer right now. Fresh Mode lives here
+ * because it is a composer concern: on the welcome chat it starts a new chat,
+ * and in a bound panel it forks a new conversation and swaps the panel onto it.
+ * A queued message never comes through here — it belongs to the thread it was
+ * typed in (see `useChatSend().drainQueue`).
  */
-async function dispatchQueued(
-  queued: QueuedChatMessage,
-  opts: { allowNewChat: boolean }
-): Promise<void> {
-  chatStore.setLastSubmittedPromptFor(effectiveConvId.value, queued.text)
-  // A dispatch is the user taking the thread forward — any pause set by a
-  // manual Stop is spent.
-  chatStore.setQueuePaused(effectiveConvId.value, false)
-
-  // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
-  const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
-    window.api.gitHeadSha().catch(() => undefined as string | undefined),
-    window.api.gitDiffNames('HEAD').catch(() => [] as string[])
-  ])
-
-  const userMsg: import('../../../types').ChatMessage = {
-    id: queued.id,
-    role: 'user',
-    content: queued.agentPrompt,
-    displayContent: queued.displayContent,
-    timestamp: new Date().toISOString(),
-    gagGif: queued.gagGif,
-    parts: queued.parts,
-    baselineSha: msgBaselineSha ?? undefined,
-    untrackedBaseline: msgUntrackedBaseline
-  }
-  if (
-    opts.allowNewChat &&
-    composerFresh.value &&
-    !props.conversationId &&
-    chatStore.currentConversationId
-  ) {
+async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
+  if (composerFresh.value && !props.conversationId && chatStore.currentConversationId) {
     chatStore.startNewChat()
   }
 
-  let sendConvId: string | null = effectiveConvId.value
+  let target: string | null = effectiveConvId.value
   let forkFrom: string | null = null
   if (
-    opts.allowNewChat &&
     composerFresh.value &&
     props.conversationId &&
     chatStore.getMessagesFor(props.conversationId).length > 0
@@ -1769,46 +1783,23 @@ async function dispatchQueued(
     chatStore.setFafoFor(newId, composerFafo.value)
     chatStore.setFreshFor(newId, true)
     forkFrom = props.conversationId
-    sendConvId = newId
+    target = newId
   }
 
-  chatStore.addMessageTo(sendConvId, userMsg)
-
-  const convId = sendConvId ?? (await chatStore.ensureConversation(queued.text))
-  chatStore
-    .persistMessage(convId, userMsg)
-    .catch((err) => console.error('[chat-persist] user message:', err))
-
-  if (forkFrom) {
-    chatStore.setCurrentConversation(convId)
-    await layoutStore.swapConversationPanel(forkFrom, convId)
-  }
-
-  const agent = composerAgent.value
-  if (agent) {
-    const sendEffort = chatStore.effectiveEffortFor(composerKey.value)
-    const normalizedEffort =
-      agent.capability && sendEffort
-        ? normalizeReasoningEffort(agent.capability, sendEffort)
-        : sendEffort
-    if (usesStreamSession(agent, settingsStore)) {
-      await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks, convId)
-    } else {
-      await kickoff({
-        agent,
-        prompt: queued.agentPrompt,
-        effort: normalizedEffort,
-        fafo: composerFafo.value,
-        userMsgId: userMsg.id
-      })
+  await sendMessage(target, queued, {
+    onRetry: retryFromToast,
+    onConversation: async (convId) => {
+      if (!forkFrom) return
+      chatStore.setCurrentConversation(convId)
+      await layoutStore.swapConversationPanel(forkFrom, convId)
     }
-  }
+  })
 }
 
 async function onSubmit(): Promise<void> {
   if (chatStore.isReplayingHistory || !canSubmit.value) return
 
-  const text = input.value.trim() || pendingGagGif.value?.query || ''
+  const text = input.value.trim()
 
   if (text === '/clear') {
     void clearChatThread()
@@ -1816,38 +1807,29 @@ async function onSubmit(): Promise<void> {
     return
   }
 
-  // Empty typed text is allowed when pins (or a gag GIF query) carry the prompt.
+  // Empty typed text is allowed when pins carry the prompt.
   const queued = await composeQueued(text)
+  followThread({ smooth: true })
 
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
-  // queue instead of being rejected, and drains when the turn ends.
-  if (convIsStreaming.value) {
-    chatStore.enqueueMessage(effectiveConvId.value, queued)
+  // queue instead of being rejected, and drains when the turn ends. So does one
+  // that lands while a queued message is mid-dispatch: holding the claim for an
+  // immediate send keeps it from racing the drain or jumping the queue.
+  // The welcome draft has no queue to race, and its state (claim included)
+  // moves into the conversation `ensureConversation` creates, so it never claims.
+  const convKey = effectiveConvId.value
+  if (!convKey) {
+    await dispatchNow(queued)
     return
   }
-
-  await dispatchQueued(queued, { allowNewChat: true })
-}
-
-/**
- * Send the next queued message. Called when a turn ends naturally; a manual
- * Stop pauses the queue so the backlog doesn't immediately undo the stop.
- */
-async function drainQueue(opts?: { force?: boolean }): Promise<void> {
-  if (convIsStreaming.value) return
-  // `force` is the user asking directly (Resume), which outranks both the
-  // auto-send preference and a pause.
-  if (!opts?.force) {
-    if (!settingsStore.get('chat.queue.autoSend')) return
-    if (chatStore.isQueuePaused(effectiveConvId.value)) return
+  if (convIsStreaming.value || !chatStore.beginQueueDispatch(convKey)) {
+    chatStore.enqueueMessage(convKey, queued)
+    return
   }
-  if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
   try {
-    const next = chatStore.dequeueMessage(effectiveConvId.value)
-    if (!next) return
-    await dispatchQueued(next, { allowNewChat: false })
+    await dispatchNow(queued)
   } finally {
-    chatStore.endQueueDispatch(effectiveConvId.value)
+    chatStore.endQueueDispatch(convKey)
   }
 }
 
@@ -1877,7 +1859,7 @@ async function pushQueued(id: string): Promise<void> {
       await nextTick()
     }
 
-    await dispatchQueued(target, { allowNewChat: false })
+    await sendMessage(effectiveConvId.value, target, { onRetry: retryFromToast })
   } finally {
     chatStore.endQueueDispatch(effectiveConvId.value)
   }
@@ -1892,17 +1874,17 @@ function clearQueue(): void {
   chatStore.setQueuePaused(effectiveConvId.value, false)
 }
 
+// Draining on turn completion is app-wide (`useQueueDrain` in App.vue), so a
+// chat's queue sends even while no panel shows it. Resume forces one send here
+// because it also outranks the auto-send preference.
 function resumeQueue(): void {
-  chatStore.setQueuePaused(effectiveConvId.value, false)
-  void drainQueue({ force: true })
+  const convId = effectiveConvId.value
+  if (!convId) return
+  chatStore.setQueuePaused(convId, false)
+  drainQueue(convId, { force: true }).catch((err) =>
+    notifyError({ title: 'Could not send the queued message', error: err })
+  )
 }
-
-// Drain on turn completion. Watching the streaming flag (rather than hooking a
-// specific parser event) covers every brand and every way a turn can end —
-// natural completion, error, idle timeout, session death.
-watch(convIsStreaming, (streaming, wasStreaming) => {
-  if (wasStreaming && !streaming) void drainQueue()
-})
 
 // Command palette / shortcut push. The request is global, so only the panel
 // showing the focused conversation acts on it.
@@ -1914,221 +1896,4 @@ watch(
     if (next) void pushQueued(next.id)
   }
 )
-
-/**
- * Build an XML conversation-history block from prior messages and prepend it
- * to the current prompt so a freshly spawned CLI session has full context.
- */
-function buildContextEnrichedPrompt(
-  currentPrompt: string,
-  messages: readonly Pick<ChatMessage, 'role' | 'content'>[]
-): string {
-  const history = messages.filter(
-    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-  )
-  if (history.length === 0) return currentPrompt
-
-  const turns = history
-    .map((m) => {
-      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
-      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
-    })
-    .join('\n')
-
-  return (
-    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
-    `The above is our conversation history from a previous session that was interrupted. ` +
-    `Continue the conversation naturally, taking the full history into account.\n\n` +
-    currentPrompt
-  )
-}
-
-/**
- * Start or continue a persistent stream-session for a Claude agent.
- * First turn spawns the process; subsequent turns write NDJSON to stdin.
- *
- * When reattaching to a dead session (SIGINT, app restart, idle timeout),
- * attempts --resume first. If resume fails, injects the full conversation
- * history (both user and agent turns) as context in the first prompt so the
- * fresh CLI has complete awareness of the prior thread.
- */
-async function streamSessionKickoff(
-  agent: AgentConfig,
-  prompt: string,
-  imageBlocks?: AgentImageBlock[],
-  targetConvId?: string | null
-): Promise<void> {
-  const convId = targetConvId ?? effectiveConvId.value
-  if (!convId) return
-
-  const terminalId = `stream:${convId}`
-  let effectivePrompt = prompt
-
-  // Show the agent's generating placeholder up front so the UI reflects activity
-  // during the (potentially slow) worktree-create + process-spawn below, rather
-  // than only once the session is live. Empty-content placeholders are excluded
-  // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
-  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
-  // Wake the brand's plan-usage poller: the HUD shows session/weekly windows
-  // only for brands the user is actually chatting with.
-  if (agent.brand) useUsageStore().recordActivity(agent.brand)
-
-  try {
-    const isAlive = await window.api.claudeStreamIsAlive(convId)
-
-    if (!isAlive) {
-      const effort = chatStore.effectiveEffortFor(convId)
-      const session = chatStore.getChatSessionFor(convId)
-      const messages = chatStore.getMessagesFor(convId)
-
-      // Capture resume eligibility BEFORE resolving the worktree — creating a
-      // fresh worktree binds the agent id into chatSession, and we don't want
-      // that to retroactively change this turn's resume decision.
-      const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
-
-      // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
-      // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
-      const streamCwd = await resolveStreamCwd({
-        agent,
-        conversationId: convId,
-        terminalId,
-        fafo: chatStore.fafoFor(convId)
-      })
-
-      // Genuine PRIOR history only — the current turn's user message (appended
-      // before this send) must not count, or a fresh/cleared conversation would
-      // treat its own first message as a resumed session (see
-      // historyBeforeCurrentTurn).
-      const hasHistory = historyBeforeCurrentTurn(messages).some(
-        (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-      )
-
-      // Claude's start() confirms a resume before it returns (see
-      // ClaudeStreamSession.confirmResume). It can't wait for init here: the CLI
-      // emits init only after the first user message, so that wait always timed
-      // out and replayed the whole history into a session that already had it.
-      const confirmsResume = (agent.brand ?? 'claude') === 'claude'
-      const initPromise =
-        resumeSessionId && hasHistory && !confirmsResume
-          ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
-          : null
-
-      // Codex wants the normalized reasoning-effort token (`-c
-      // model_reasoning_effort`); Claude takes the raw `--effort` level.
-      const startEffort =
-        agent.brand === 'openai' && agent.capability && effort
-          ? normalizeReasoningEffort(agent.capability, effort)
-          : effort
-
-      const startOpts = {
-        conversationId: convId,
-        cwd: streamCwd,
-        model: agent.model,
-        effort: startEffort ?? undefined,
-        resumeSessionId,
-        brand: agent.brand,
-        agentLabel: agent.label
-      }
-      await window.api.claudeStreamStart(startOpts)
-
-      // A Claude resume that didn't land (its session is gone) leaves nothing
-      // alive: start fresh, and the history is injected below instead.
-      let resumed = confirmsResume && !!resumeSessionId
-      if (resumed && !(await window.api.claudeStreamIsAlive(convId))) {
-        resumed = false
-        await window.api.claudeStreamStart({ ...startOpts, resumeSessionId: undefined })
-      }
-
-      // Capture which brand/agent actually started this stream — unconditionally,
-      // not only when bindChatWorktree fires (worktree-creation paths only) — so
-      // setClaudeSessionId attributes this turn's session id to the right
-      // sessionIds slot even if the composer moves to a different brand before
-      // the stream finishes. See the ChatSession.brand doc in chat.ts.
-      session.agentId = agent.id
-      session.brand = agent.brand
-
-      chatStore.persistentStreamConvIds.add(convId)
-      chatStore.clearSessionEndState(convId)
-      // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
-      // session before its first turn. Written to stdin ahead of the user message
-      // below, so the CLI is in the right mode when the turn is processed.
-      chatStore.syncPermissionMode(convId)
-
-      let needsContextInjection = false
-
-      if (initPromise) {
-        try {
-          const initEvent = await initPromise
-          needsContextInjection = initEvent.sessionId !== resumeSessionId
-        } catch {
-          needsContextInjection = true
-        }
-      } else {
-        needsContextInjection = hasHistory && !resumed
-      }
-
-      if (needsContextInjection) {
-        // WS20-9: `messages` is only the loaded tail window. Re-injecting
-        // context into a fresh CLI session needs the FULL thread, so read it
-        // straight from the DB (legacy full-history shape) instead of the
-        // window; fall back to the window if that read fails.
-        const fullHistory = await window.api
-          .chatGetMessages(convId)
-          .catch(() => messages as Pick<ChatMessage, 'role' | 'content'>[])
-        // Strip the current turn's user message so only genuine prior turns are
-        // re-injected — otherwise a fresh/cleared thread gets its own first
-        // message framed as a "previous interrupted session".
-        const priorHistory = historyBeforeCurrentTurn(fullHistory)
-        effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
-      }
-    }
-
-    // Emulated plan mode (Codex): prepend the read-only planning discipline so
-    // the agent designs a plan and calls kleron_propose_plan instead of
-    // implementing. Claude's plan flow is CLI-native (set_permission_mode), so
-    // this never fires for it. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
-    // inject the instruction server-side via setPermissionMode → syncPlanInstruction,
-    // so skip them here to avoid double-injection.
-    const adapter = adapterOf(agent)
-    if (
-      !isHttpAgenticBrand(agent.brand) &&
-      adapter?.capabilities.planFlow === 'emulated' &&
-      settingsStore.get('agents.planFlow.enabled') &&
-      chatStore.permissionModeFor(convId) === 'plan'
-    ) {
-      effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
-    }
-
-    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
-    if (!sent) {
-      chatStore.completeAgentMessage(terminalId, false, 'error')
-      toast.add({
-        title: 'Send failed',
-        description:
-          'Agent session rejected the message — it may still be processing the previous turn.',
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-    }
-  } catch (err) {
-    // Worktree-create or process-spawn failed: clear the placeholder so it
-    // doesn't hang as a perpetual spinner, and surface the error.
-    chatStore.completeAgentMessage(terminalId, false, 'error')
-    notifyError({
-      title: 'Failed to start agent',
-      error: err,
-      actions: [
-        {
-          label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
-          onClick: () => {
-            retryLastMessage().catch((retryErr) =>
-              notifyError({ title: 'Retry failed', error: retryErr })
-            )
-          }
-        }
-      ]
-    })
-  }
-}
 </script>

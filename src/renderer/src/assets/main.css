@@ -51,6 +51,19 @@ html:not(.dark) {
 }
 
 /*
+ * Keep header content clear of the native window controls. On Windows and
+ * Linux the titleBarOverlay reports the free strip through the Window Controls
+ * Overlay env vars, and Electron 45 follows the desktop's button layout on
+ * Linux, so the controls may sit on either side. macOS sets
+ * `titleBarOverlay: true` only to get these vars, and they drop to zero in
+ * fullscreen, when the traffic lights hide.
+ */
+.titlebar-inset {
+  padding-left: env(titlebar-area-x, 0px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+
+/*
  * Application typography roles. Titles take the theme's heading font role;
  * content, editor and terminal typography remain independent.
  */
@@ -88,6 +101,32 @@ html:not(.dark) {
     font-weight: 500;
   }
 
+  /*
+   * Familiar speaking (FamiliarMessage): a chat message's text. Short
+   * markdown: bold names, inline code, emphasis.
+   */
+  .type-voice {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--ui-text);
+
+    & p + p {
+      margin-top: 0.5em;
+    }
+
+    & strong {
+      font-weight: 600;
+      color: var(--ui-text-highlighted);
+    }
+
+    & code {
+      font-size: 0.85em;
+      padding: 0.05em 0.3em;
+      border-radius: var(--radius-sm);
+      background: var(--ui-bg-elevated);
+    }
+  }
+
   /* One step heavier than the other titles, whatever weight the theme picks. */
   .type-display {
     @apply text-2xl;
@@ -105,7 +144,8 @@ html:not(.dark) {
     --tool-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 35%, var(--ui-bg));
     --tool-card-border: color-mix(in oklab, var(--ui-border) 90%, var(--tool-hue));
     border: 1px solid var(--tool-card-border);
-    border-radius: var(--ui-radius);
+    /* `rounded-lg`, matching the plan, permission and artifact cards beside it. */
+    border-radius: var(--radius-lg);
     background: var(--tool-card-bg);
     overflow: hidden;
   }

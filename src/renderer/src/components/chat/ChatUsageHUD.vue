@@ -139,117 +139,13 @@
         </UTooltip>
 
         <template #content>
-          <div class="space-y-3 p-3 font-sans text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 font-medium">
-                <UIcon
-                  v-if="brandIcon"
-                  :name="brandIcon"
-                  class="size-3.5"
-                />
-                <span>{{ brandLabel }} plan usage</span>
-                <UBadge
-                  v-if="provider?.planName"
-                  size="xs"
-                  variant="subtle"
-                  color="neutral"
-                  >{{ provider.planName }}</UBadge
-                >
-              </div>
-              <UButton
-                icon="i-lucide-refresh-cw"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :loading="refreshing"
-                :disabled="!brand"
-                aria-label="Refresh plan usage"
-                @click="refresh"
-              />
-            </div>
-
-            <p
-              v-if="provider?.error"
-              class="text-warning"
-            >
-              {{ provider.error }}
-            </p>
-            <UButton
-              v-if="provider?.signedOut && brand"
-              :label="signInLabel"
-              icon="i-lucide-log-in"
-              size="xs"
-              color="warning"
-              variant="subtle"
-              block
-              @click="signIn(brand)"
-            />
-            <p
-              v-else-if="!popoverWindows.length && usageNotice"
-              class="text-muted"
-            >
-              {{ usageNotice }}
-            </p>
-
-            <div
-              v-for="w in popoverWindows"
-              :key="w.id"
-              class="space-y-1"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span :class="w.active ? 'font-medium' : ''">
-                  {{ w.label }}
-                  <span
-                    v-if="w.active"
-                    class="text-muted"
-                    >· binding</span
-                  >
-                </span>
-                <span :class="textClassFor(w.percentUsed)">{{ Math.round(w.percentUsed) }}%</span>
-              </div>
-              <UProgress
-                :model-value="w.percentUsed"
-                :color="usageColor(w.percentUsed)"
-                size="sm"
-              />
-              <div class="flex items-center justify-between gap-2 text-muted">
-                <span>{{ w.subtitle }}</span>
-                <span v-if="countdownFor(w)">
-                  resets in {{ countdownFor(w) }}
-                  <span
-                    v-if="isOverPacing(w, now)"
-                    class="text-warning"
-                    >· ahead of pace</span
-                  >
-                </span>
-              </div>
-            </div>
-
-            <div
-              v-for="c in provider?.credits ?? []"
-              :key="c.label"
-              class="flex items-center justify-between gap-2"
-            >
-              <span>{{ c.label }}</span>
-              <span>{{ formatCredit(c) }}</span>
-            </div>
-
-            <div
-              class="flex items-center justify-between gap-2 border-t border-default pt-2 text-muted"
-            >
-              <span v-if="provider">{{ sourceLabel }} · updated {{ updatedAgo }}</span>
-              <span v-else>from the live stream</span>
-              <UButton
-                v-if="provider?.statusUrl"
-                label="Status page"
-                size="xs"
-                variant="link"
-                color="neutral"
-                trailing-icon="i-lucide-external-link"
-                @click="openStatus"
-              />
-            </div>
-          </div>
+          <ProviderUsageDetails
+            :brand="brand"
+            :provider="provider"
+            :windows="popoverWindows"
+            :notice="usageNotice"
+            :now="now"
+          />
         </template>
       </UPopover>
 
@@ -330,14 +226,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { timeAgo } from '@renderer/utils/timeAgo'
-import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
-import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
+import { usageTextClass } from '@renderer/utils/usageText'
+import ProviderUsageDetails from './ProviderUsageDetails.vue'
+import { agentBrandLabel } from '@shared/agentBrands'
 import {
-  PROVIDER_SIGN_IN,
   formatCredit,
   formatResetCountdown,
-  isOverPacing,
   KNOWN_WINDOWS,
   sessionWindowFor,
   sortWindowsByPressure,
@@ -345,7 +239,6 @@ import {
   windowsForModel,
   usageColor,
   USAGE_DANGER_PCT,
-  type ProviderUsageSource,
   type ProviderUsageWindow
 } from '@shared/providerUsage'
 
@@ -497,7 +390,6 @@ const brand = computed(() =>
 )
 
 const brandLabel = computed(() => (brand.value ? agentBrandLabel(brand.value) : 'Provider'))
-const brandIcon = computed(() => (brand.value ? agentBrandIcon(brand.value) : undefined))
 
 /**
  * Account-level snapshot from main's poller, once the brand has been used.
@@ -575,18 +467,6 @@ const modelWindows = computed(() => windowsForModel(windows.value, conversationM
 
 const popoverWindows = computed(() => sortWindowsByPressure(modelWindows.value))
 
-// Literal class names, so Tailwind keeps them. Below the warning level the
-// percent stays in the default text colour.
-const TEXT_CLASS: Record<'success' | 'warning' | 'error', string> = {
-  success: '',
-  warning: 'text-warning',
-  error: 'text-error'
-}
-
-function textClassFor(pct: number): string {
-  return TEXT_CLASS[usageColor(pct)]
-}
-
 function countdownFor(w: ProviderUsageWindow): string | null {
   return formatResetCountdown(w.resetsAt, now.value)
 }
@@ -603,7 +483,7 @@ const sessionChip = computed(() => {
     label: w.label,
     percentUsed: pct,
     countdown: countdownFor(w),
-    textClass: overage ? 'text-error' : textClassFor(pct)
+    textClass: overage ? 'text-error' : usageTextClass(pct)
   }
 })
 
@@ -643,50 +523,6 @@ const usageTitle = computed(() => {
   const alert = hiddenAlert.value ? ` (${hiddenAlert.value.text})` : ''
   return `${base}${alert} — click for details`
 })
-
-const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
-  'oauth-api': 'account API',
-  'session-log': 'CLI session log',
-  'language-server': 'language server',
-  'api-key': 'API key',
-  'ide-state': 'IDE login',
-  'cli-command': 'CLI command',
-  none: 'no source'
-}
-
-const sourceLabel = computed(() => (provider.value ? SOURCE_LABELS[provider.value.source] : ''))
-
-const updatedAgo = computed(() => {
-  void now.value
-  const p = provider.value
-  if (!p) return ''
-  return timeAgo(p.updatedAt)
-})
-
-const refreshing = ref(false)
-async function refresh(): Promise<void> {
-  if (!brand.value || refreshing.value) return
-  refreshing.value = true
-  try {
-    await usageStore.refreshProvider(brand.value)
-  } finally {
-    refreshing.value = false
-  }
-}
-
-const { signIn } = useProviderAccounts()
-
-const signInLabel = computed(() => {
-  const remedy = brand.value ? PROVIDER_SIGN_IN[brand.value] : undefined
-  if (remedy?.kind === 'cli') return `Sign in (${remedy.command})`
-  if (remedy?.kind === 'api-key') return 'Add API key'
-  return 'Re-check sign-in'
-})
-
-function openStatus(): void {
-  const url = provider.value?.statusUrl
-  if (url) void window.api.openExternal(url)
-}
 
 const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
   const s = snapshot.value

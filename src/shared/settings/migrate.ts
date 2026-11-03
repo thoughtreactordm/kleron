@@ -216,6 +216,15 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS29-1: the Explorer's AI filter was removed, and its model override with it.
+  const ollamaModels = raw['ollama.models']
+  if (ollamaModels && typeof ollamaModels === 'object' && 'insights' in ollamaModels) {
+    const rest = { ...(ollamaModels as Record<string, unknown>) }
+    delete rest.insights
+    raw['ollama.models'] = rest
+    changed = true
+  }
+
   // Smart routing profiles: the single ladder and its knobs became the Default
   // profile. The legacy keys are then dropped by the unrecognised-key sweep.
   const legacyRouter = Object.entries(LEGACY_ROUTER_KEYS).filter(([, key]) => key in raw)

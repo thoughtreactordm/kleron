@@ -3,7 +3,7 @@
 // capabilities, budget) is injected so the router stays pure and electron-free.
 
 import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
-import type { RouteHints, TierLadder } from '../../../../shared/delegate/route'
+import type { RouteHints, Tier, TierLadder } from '../../../../shared/delegate/route'
 
 /** Names and sizes of what the delegate will be preloaded with — never contents. */
 export interface PreloadManifest {
@@ -25,6 +25,8 @@ export interface RouterConfig {
   confidenceThreshold: number
   preferLocal: boolean
   peerCap: boolean
+  /** The profile's delegate floor (`RoutingProfile.minTier`); absent is `local`. */
+  minTier?: Tier
 }
 
 export interface RouteInput {

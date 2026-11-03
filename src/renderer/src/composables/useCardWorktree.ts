@@ -10,84 +10,173 @@
 import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import { isActiveRunStatus } from '@shared/agents/run'
 import type { AgentRun } from '@shared/agents/run'
-import type { TaskWorktreeBinding } from '@shared/kanban'
+import type { KanbanCardWorkState, TaskWorktreeBinding } from '@shared/kanban'
+import {
+  isFamiliarConversationId,
+  isFamiliarWorktreeId,
+  type Run,
+  type RunState
+} from '@shared/familiar/types'
 import type { WorktreeInfo } from '@renderer/types/worktree'
+import { useFamiliarStore } from '../stores/familiar'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useWorktreesStore } from '../stores/worktrees'
 import { useAgentRunsStore } from '../stores/agentRuns'
 
-/** Lifecycle state of a card's worktree work. */
-export type CardWorktreeState = 'unbound' | 'bound' | 'running' | 'merge-ready'
+/** Lifecycle state of a card's worktree work (the board filter's "Work" facet). */
+export type CardWorktreeState = KanbanCardWorkState
 
 /** Presentation metadata for a card's binding badge. */
 export interface CardBadge {
   label: string
   icon: string
-  color: 'neutral' | 'primary' | 'success'
+  color: 'neutral' | 'primary' | 'success' | 'warning' | 'error'
+  /** The icon is a live spinner: render it with `animate-spin`. */
+  spin?: boolean
+}
+
+/** Text colour for a badge's icon shown on its own. */
+export const BADGE_COLOR_CLASS: Record<CardBadge['color'], string> = {
+  neutral: 'text-dimmed',
+  primary: 'text-primary',
+  success: 'text-success',
+  warning: 'text-warning',
+  error: 'text-error'
 }
 
 export interface CardWorktree {
   binding: ComputedRef<TaskWorktreeBinding | undefined>
   worktree: ComputedRef<WorktreeInfo | undefined>
   run: ComputedRef<AgentRun | undefined>
+  /** The card's newest Familiar run, when Familiar holds it. */
+  familiarRun: ComputedRef<Run | undefined>
   isRunning: ComputedRef<boolean>
   isMergeReady: ComputedRef<boolean>
   state: ComputedRef<CardWorktreeState>
   /** True when the card is a chat-only checkout (WS1-15), not a worktree bind. */
   isChatOnly: ComputedRef<boolean>
+  /** True when Familiar holds the card (§13 Q5), with or without its worktree. */
+  isFamiliar: ComputedRef<boolean>
+  /**
+   * True when the card's worktree is the one Familiar shares across its cards,
+   * held by Familiar or by a chat a run continued in (Q6). Deleting or re-running
+   * it would take other cards' work with it.
+   */
+  inFamiliarWorktree: ComputedRef<boolean>
   /** The badge to render for the current binding, or null when unbound. */
   badge: ComputedRef<CardBadge | null>
 }
 
-export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
+export type CardWorktreeSnapshot = {
+  [K in keyof CardWorktree]: CardWorktree[K] extends ComputedRef<infer T> ? T : never
+}
+
+/**
+ * Non-reactive read of a card's worktree state, straight from the stores. For
+ * callers that need it once (a menu built on open) rather than a live computed.
+ */
+export function cardWorktreeSnapshot(taskId: string): CardWorktreeSnapshot {
   const bindings = useTaskBindingsStore()
   const worktrees = useWorktreesStore()
   const agentRuns = useAgentRunsStore()
+  const familiar = useFamiliarStore()
 
-  const binding = computed(() => bindings.bindingForTask(unref(taskId)))
-
-  const worktree = computed(() =>
-    binding.value?.worktreeId ? worktrees.byId(binding.value.worktreeId) : undefined
-  )
-
-  const run = computed(() =>
-    binding.value?.conversationId
-      ? agentRuns.byConversationId(binding.value.conversationId)
+  const binding = bindings.bindingForTask(taskId)
+  const worktree = binding?.worktreeId ? worktrees.byId(binding.worktreeId) : undefined
+  // Familiar holds a card the way a chat does, under `familiar:<runId>` (Q5).
+  const isFamiliar = isFamiliarConversationId(binding?.conversationId)
+  const familiarRun = isFamiliar ? familiar.latestRunForCard(taskId) : undefined
+  const run =
+    binding?.conversationId && !isFamiliar
+      ? agentRuns.byConversationId(binding.conversationId)
       : undefined
-  )
+  const isRunning = isFamiliar
+    ? familiarRun?.state === 'running'
+    : !!run && isActiveRunStatus(run.status)
+  const isMergeReady = !!binding && !isRunning && (run?.filesChanged ?? 0) > 0
+  const isChatOnly = !!binding && binding.worktreeId == null && !isFamiliar
+  const inFamiliarWorktree = isFamiliar || isFamiliarWorktreeId(binding?.worktreeId)
 
-  // Driven by the agent run, not the worktree record: a worktree stays `running`
-  // in the store for its whole life, while the run reflects live activity.
-  const isRunning = computed(() => !!run.value && isActiveRunStatus(run.value.status))
+  let state: CardWorktreeState = 'bound'
+  if (!binding) state = 'unbound'
+  else if (isRunning) state = 'running'
+  else if (!isChatOnly && isMergeReady) state = 'merge-ready'
 
-  // Bound, idle, and the agent touched files — ready for a human to merge.
-  const isMergeReady = computed(
-    () => !!binding.value && !isRunning.value && (run.value?.filesChanged ?? 0) > 0
-  )
-
-  // A chat-only checkout has a binding but no worktree id: the agent works the
-  // card in the main checkout rather than an isolated worktree (WS1-15).
-  const isChatOnly = computed(() => !!binding.value && binding.value.worktreeId == null)
-
-  const state = computed<CardWorktreeState>(() => {
-    if (!binding.value) return 'unbound'
-    if (isRunning.value) return 'running'
-    // A chat-only checkout has nothing to merge — never surface merge-ready.
-    if (!isChatOnly.value && isMergeReady.value) return 'merge-ready'
-    return 'bound'
-  })
-
-  const badge = computed<CardBadge | null>(() => {
-    if (state.value === 'unbound') return null
-    if (isChatOnly.value) {
-      return isRunning.value
+  let badge: CardBadge | null = null
+  if (state !== 'unbound') {
+    if (isFamiliar) {
+      const meta = FAMILIAR_RUN_BADGE[familiarRun?.state ?? 'none']
+      badge = { ...meta, label: `${familiar.name} · ${meta.label}` }
+    } else if (isChatOnly) {
+      badge = isRunning
         ? { label: 'Working in this chat', icon: 'i-lucide-loader-circle', color: 'primary' }
         : { label: 'Assigned to a chat', icon: 'i-lucide-user-round-check', color: 'neutral' }
+    } else {
+      badge = CARD_WORKTREE_BADGE[state]
     }
-    return CARD_WORKTREE_BADGE[state.value as Exclude<CardWorktreeState, 'unbound'>]
-  })
+  }
 
-  return { binding, worktree, run, isRunning, isMergeReady, state, isChatOnly, badge }
+  return {
+    binding,
+    worktree,
+    run,
+    familiarRun,
+    isRunning,
+    isMergeReady,
+    state,
+    isChatOnly,
+    isFamiliar,
+    inFamiliarWorktree,
+    badge
+  }
+}
+
+export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
+  const snapshot = computed(() => cardWorktreeSnapshot(unref(taskId)))
+  return {
+    binding: computed(() => snapshot.value.binding),
+    worktree: computed(() => snapshot.value.worktree),
+    run: computed(() => snapshot.value.run),
+    familiarRun: computed(() => snapshot.value.familiarRun),
+    isRunning: computed(() => snapshot.value.isRunning),
+    isMergeReady: computed(() => snapshot.value.isMergeReady),
+    state: computed(() => snapshot.value.state),
+    isChatOnly: computed(() => snapshot.value.isChatOnly),
+    isFamiliar: computed(() => snapshot.value.isFamiliar),
+    inFamiliarWorktree: computed(() => snapshot.value.inFamiliarWorktree),
+    badge: computed(() => snapshot.value.badge)
+  }
+}
+
+/** The assignee chip per Familiar run state; `none` when the store has no run yet. */
+export const FAMILIAR_RUN_BADGE: Record<RunState | 'none', CardBadge> = {
+  none: { label: 'assigned', icon: 'i-lucide-cat', color: 'neutral' },
+  queued: { label: 'queued', icon: 'i-lucide-clock', color: 'neutral' },
+  running: { label: 'running', icon: 'i-lucide-loader-circle', color: 'primary', spin: true },
+  'waiting-approval': {
+    label: 'waiting approval',
+    icon: 'i-lucide-shield-question',
+    color: 'warning'
+  },
+  parked: { label: 'parked', icon: 'i-lucide-circle-pause', color: 'warning' },
+  done: { label: 'done', icon: 'i-lucide-circle-check', color: 'success' },
+  failed: { label: 'failed', icon: 'i-lucide-circle-x', color: 'error' },
+  interrupted: { label: 'interrupted', icon: 'i-lucide-circle-pause', color: 'warning' }
+}
+
+/**
+ * A run's badge. One you resumed or discarded keeps the state it stopped in,
+ * so say what became of it instead.
+ */
+export function familiarRunBadge(run: Run): CardBadge {
+  const resolution = run.recovery?.resolution
+  if (resolution === 'resumed') {
+    return { label: 'resumed', icon: 'i-lucide-redo-2', color: 'neutral' }
+  }
+  if (resolution === 'discarded') {
+    return { label: 'discarded', icon: 'i-lucide-trash-2', color: 'neutral' }
+  }
+  return FAMILIAR_RUN_BADGE[run.state]
 }
 
 /** Presentation metadata for each worktree state — shared by the badge and popover. */

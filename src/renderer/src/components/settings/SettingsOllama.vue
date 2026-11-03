@@ -53,7 +53,6 @@ const settingsStore = useSettingsStore()
 const { installed, installedLoading } = useOllamaModels()
 
 const OVERRIDE_FEATURES = [
-  { id: 'insights', label: 'Insights Model' },
   { id: 'tabNaming', label: 'Tab Naming Model' },
   { id: 'commitDraft', label: 'Commit Draft Model' }
 ]

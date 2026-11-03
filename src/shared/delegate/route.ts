@@ -170,6 +170,14 @@ export interface RoutingProfile {
   peerCap: boolean
   /** Rerun a failed or timed-out routed job once on the next model up the ladder. */
   escalateOnFailure: boolean
+  /** Let a Familiar run route to the local tier (WS31-27); off, its runs skip local models. */
+  familiarLocal: boolean
+  /**
+   * The delegate floor (spec-familiar-sidekick SK8): calls routed through this
+   * profile never go below this tier, and never fall back to a default
+   * delegate below it. `local` is no floor.
+   */
+  minTier: Tier
 }
 
 /** Stored profiles keyed by a stable id (renames keep the id). */
@@ -189,7 +197,9 @@ export function newRoutingProfile(name: string): RoutingProfile {
     confidenceThreshold: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
     preferLocal: true,
     peerCap: true,
-    escalateOnFailure: true
+    escalateOnFailure: true,
+    familiarLocal: false,
+    minTier: 'local'
   }
 }
 
@@ -222,8 +232,20 @@ export function normalizeRoutingProfile(raw: unknown, fallbackName: string): Rou
         : base.confidenceThreshold,
     preferLocal: bool(p.preferLocal, base.preferLocal),
     peerCap: bool(p.peerCap, base.peerCap),
-    escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure)
+    escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure),
+    familiarLocal: bool(p.familiarLocal, base.familiarLocal),
+    minTier: TIERS.includes(p.minTier as Tier) ? (p.minTier as Tier) : base.minTier
   }
+}
+
+/** Whether `tier` is below `floor` (a profile's `minTier`). */
+export function belowFloor(tier: Tier, floor: Tier): boolean {
+  return TIERS.indexOf(tier) < TIERS.indexOf(floor)
+}
+
+/** The ladder tier `id` sits on, the lowest when it is on several; undefined when it is on none. */
+export function ladderTierOf(ladder: TierLadder, id: string): Tier | undefined {
+  return TIERS.find((t) => ladder[t]?.includes(id))
 }
 
 /** Every stored profile, normalized, in stored order. Never empty. */

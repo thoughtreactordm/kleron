@@ -52,6 +52,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.fontSize': 14,
   'editor.syntaxPalette': 'ember',
   'editor.diffLayout': 'inline',
+  'editor.reviewExternalChanges': true,
   'editor.wordWrap': 'off',
   'editor.lineNumbers': 'on',
   'editor.tabSize': 2,
@@ -102,6 +103,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.rightClickPaste': false,
   'terminal.shiftEnterNewline': true,
   'terminal.padding': 4,
+  'terminal.gpuAcceleration': false,
   'terminal.defaultCwd': 'activeRepo',
 
   // Appearance
@@ -115,6 +117,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Explorer
   'explorer.hideIgnoredFiles': false,
+  'explorer.search.maxResults': 2000,
+  'explorer.deleteUndoSeconds': 8,
 
   // Preview
   'preview.captureScreenshots': false,
@@ -147,6 +151,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { x: number; y: number; width: number; height: number }
   >,
   'layout.allowEditorMode': true,
+  'layout.edgeAutoHide': false,
 
   // Panels — availability
   'panels.enabled.editor': true,
@@ -165,9 +170,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Chat
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.giphyApiKey': '',
   'chat.freshMode': false,
   'chat.hud.providerUsage': true,
+  'chat.hud.bottomBarUsage': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
@@ -240,10 +245,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.enabled': true,
   'kanban.autoInitBoard': false,
   'kanban.showTriageSection': true,
+  'kanban.triageAutoOpen': false,
   'kanban.confirmCardDelete': true,
   'kanban.autoDoneOnMerge': true,
   'kanban.moveToInProgressOnKickoff': true,
-  'kanban.swarmConcurrency': 3,
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
   'kanban.viewMode': 'board',
@@ -294,6 +299,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',
+  'anthropic.apiKey': '',
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
   'openrouter.referer': '',
   'openrouter.title': 'Kleron',
@@ -337,5 +343,51 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'insights.defaultTab': 'console',
 
   // Widgets
-  'widgets.enabled': {}
+  'widgets.enabled': {},
+
+  // Familiar
+  'familiar.enabled': false,
+  'familiar.name': '',
+  'familiar.role': '',
+  'familiar.maxConcurrentRuns': 2,
+  'familiar.defaultDailyCapUsd': 1,
+  'familiar.runTimeoutMinutes': 10,
+  'familiar.approvalExpiryHours': 48,
+  'familiar.maxApprovalResumes': 3,
+  'familiar.chain.checkTimeoutMinutes': 15,
+  'familiar.chain.retries': 1,
+  'familiar.chain.maxCoordinatorTurns': 3,
+  'familiar.desktopNotifications': true,
+  'familiar.closeToTray': true,
+  'familiar.startAtLogin': false,
+  'familiar.keepAwake': true,
+  'familiar.brief.enabled': true,
+  'familiar.brief.time': '08:00',
+  'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+  'familiar.catalogRefresh.enabled': true,
+  'familiar.linkPreviews.enabled': false,
+  'familiar.timeline.liveDefault': true,
+  'familiar.summary.hostFallback': true,
+  'familiar.summary.quietMinutes': 15,
+  'familiar.filing.timeoutMs': 8000,
+  'familiar.events.dailyCap': 10,
+  'familiar.githubToken': '',
+  'familiar.push.enabled': false,
+  'familiar.push.approval': true,
+  'familiar.push.parked': true,
+  'familiar.push.finished': true,
+  'familiar.push.brief': true,
+  'familiar.push.server': '',
+  'familiar.push.topic': '',
+  'familiar.push.token': '',
+  'familiar.connector.enabled': false,
+  'familiar.connector.provider': 'discord',
+  'familiar.connector.detail': 'summaries',
+  'familiar.connector.allowApprove': true,
+  'familiar.connector.approval': true,
+  'familiar.connector.parked': true,
+  'familiar.connector.finished': true,
+  'familiar.connector.brief': true,
+  'familiar.connector.discord.token': '',
+  'familiar.connector.telegram.token': ''
 }

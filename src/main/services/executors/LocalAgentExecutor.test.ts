@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
-import { EXECUTOR_IDS } from '../../../shared/executors'
+import type { PermissionDecision, PermissionHandler, ToolGate } from '../../../shared/permissions'
+import { createToolGate } from '../toolGate'
+import { EXECUTOR_IDS, type ExecStatus } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
   createLocalAgentExecutor,
@@ -17,6 +19,11 @@ interface FakeStartOpts {
   effort?: string
   brand?: string
   agentLabel?: string
+  permissionHandler?: PermissionHandler
+  toolGate?: ToolGate
+  projectRoot?: string
+  toolProfile?: string
+  billing?: string
 }
 
 function makeSession(opts?: {
@@ -27,17 +34,20 @@ function makeSession(opts?: {
   interrupted: string[]
   stopped: string[]
   permissions: Array<{ conversationId: string; requestId: string }>
+  modes: string[]
 } {
   const starts: FakeStartOpts[] = []
   const interrupted: string[] = []
   const stopped: string[] = []
   const permissions: Array<{ conversationId: string; requestId: string }> = []
+  const modes: string[] = []
 
   return {
     starts,
     interrupted,
     stopped,
     permissions,
+    modes,
     async start(startOpts) {
       starts.push(startOpts as FakeStartOpts)
       return `stream:${startOpts.conversationId}`
@@ -52,7 +62,8 @@ function makeSession(opts?: {
     stop(conversationId) {
       stopped.push(conversationId)
     },
-    setPermissionMode() {
+    setPermissionMode(_conversationId, mode) {
+      modes.push(mode)
       return true
     },
     respondToPermission(conversationId, decision) {
@@ -138,6 +149,7 @@ describe('LocalAgentExecutor', () => {
         const agentId = `stream:${conversationId}`
         queueMicrotask(() => {
           bus.emit([
+            ev('agent:started', agentId, { sessionId: 'cli-session-1' }),
             ev('agent:reasoning', agentId, { content: 'fixed the test' }),
             ev('agent:usage', agentId, {
               turnInputTokens: 10,
@@ -185,6 +197,8 @@ describe('LocalAgentExecutor', () => {
     expect(status.tokensUsed).toBe(30)
     expect(status.costUsd).toBe(0.01)
     expect(status.filesChanged).toEqual(['src/foo.ts'])
+    // The CLI's own session id, so a chat can fork the run later (spec-familiar Q6).
+    expect(status.sessionId).toBe('cli-session-1')
   })
 
   it('cancel interrupts an in-flight turn', async () => {
@@ -228,6 +242,133 @@ describe('LocalAgentExecutor', () => {
 
     const status = await executor.poll(handle)
     expect(status.status).toBe('cancelled')
+  })
+
+  it('steer interrupts first, then sends the instruction as the next turn of the same session', async () => {
+    const bus = streamBus()
+    const log: string[] = []
+    const sends: string[] = []
+    let agentId = ''
+    const session = makeSession({
+      onSend(conversationId, text) {
+        agentId = `stream:${conversationId}`
+        sends.push(text)
+        log.push(`send ${sends.length}`)
+      }
+    })
+    const interrupt = session.interrupt.bind(session)
+    session.interrupt = (conversationId) => {
+      log.push('interrupt')
+      interrupt(conversationId)
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+
+    const done = executor.dispatch({ runId: 'run-s', prompt: 'do the card', agentId: 'claude' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+
+    expect(executor.steer('other-run', 'nope')).toBe(false)
+    expect(executor.steer('run-s', 'Only fix the test.', { interrupt: true })).toBe(true)
+    expect(log).toEqual(['send 1', 'interrupt'])
+
+    // The interrupted turn ends: the instruction goes in as the next turn, and the dispatch waits on.
+    bus.emit([ev('turn:end', agentId, { message: 'Turn finished' })])
+    expect(sends).toEqual(['do the card', 'Only fix the test.'])
+    expect(log).toEqual(['send 1', 'interrupt', 'send 2'])
+    expect(session.stopped).toEqual([])
+
+    bus.emit([ev('turn:end', agentId, { message: 'Turn finished' })])
+    const status = await executor.poll(await done)
+    expect(status.status).toBe('done')
+    expect(session.stopped).toHaveLength(1)
+    // Once the dispatch is over, there is nothing to steer.
+    expect(executor.steer('run-s', 'too late')).toBe(false)
+  })
+
+  it('steer before the prompt goes out rides with it, with no interrupt', async () => {
+    const bus = streamBus()
+    const sends: string[] = []
+    let releaseStart!: () => void
+    const started = new Promise<void>((r) => (releaseStart = r))
+    const session = makeSession({
+      onSend(conversationId, text) {
+        sends.push(text)
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      }
+    })
+    const start = session.start.bind(session)
+    session.start = async (opts) => {
+      await started
+      return start(opts)
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const done = executor.dispatch({ runId: 'run-p', prompt: 'do the card', agentId: 'claude' })
+    expect(executor.steer('run-p', 'Use the new fixture.', { interrupt: true })).toBe(true)
+    releaseStart()
+    expect((await executor.poll(await done)).status).toBe('done')
+    expect(sends).toEqual(['do the card\n\nUse the new fixture.'])
+    expect(session.interrupted).toEqual([])
+  })
+
+  it('hands a steer to a session that takes it between tool calls, so the turn runs on', async () => {
+    const bus = streamBus()
+    const sends: string[] = []
+    const inTurn: string[] = []
+    let agentId = ''
+    const session = makeSession({
+      onSend(conversationId, text) {
+        agentId = `stream:${conversationId}`
+        sends.push(text)
+      }
+    })
+    session.steer = (_conversationId, text) => {
+      inTurn.push(text)
+      return true
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const done = executor.dispatch({ runId: 'run-h', prompt: 'p', agentId: 'ollama:qwen3:8b' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+
+    expect(executor.steer('run-h', 'Use b instead.')).toBe(true)
+    expect(inTurn).toEqual(['Use b instead.'])
+    // The one turn ends having taken it: no second turn.
+    bus.emit([ev('turn:end', agentId)])
+    expect((await executor.poll(await done)).status).toBe('done')
+    expect(sends).toEqual(['p'])
+    expect(session.interrupted).toEqual([])
+  })
+
+  it("won't steer a brand whose session can't take a live instruction", async () => {
+    const bus = streamBus()
+    const session = makeSession()
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const controller = new AbortController()
+    const done = executor.dispatch({
+      runId: 'run-c',
+      prompt: 'p',
+      agentId: 'openai:gpt-5.4',
+      signal: controller.signal
+    })
+    await vi.waitFor(() => expect(session.starts).toHaveLength(1))
+    expect(executor.steer('run-c', 'change course', { interrupt: true })).toBe(false)
+    expect(session.interrupted).toEqual([])
+    controller.abort()
+    await done
   })
 
   it('AbortSignal cancels the turn', async () => {
@@ -313,5 +454,507 @@ describe('LocalAgentExecutor', () => {
     const status = await executor.poll(handle)
     expect(status.status).toBe('failed')
     expect(status.error).toMatch(/rejected sendUser/)
+  })
+
+  it('keeps bypassPermissions and passes no handler when the request has none', async () => {
+    const bus = streamBus()
+    const session = makeSession({
+      onSend(conversationId) {
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      }
+    })
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp',
+      mintId: () => 'plain'
+    })
+    await executor.dispatch({ runId: 'run-6', prompt: 'hi', agentId: 'claude' })
+    expect(session.modes).toEqual(['bypassPermissions'])
+    expect(session.starts[0].permissionHandler).toBeUndefined()
+  })
+
+  it('runs a gated turn in default mode and sends every request to the handler', async () => {
+    const bus = streamBus()
+    const answered: PermissionDecision[] = []
+    // Stands in for the brand session: it answers each request through the
+    // start-time handler, as ClaudeStreamSession and KiroAcpSession do.
+    const session = makeSession({
+      onSend(conversationId) {
+        const agentId = `stream:${conversationId}`
+        const handler = session.starts[0].permissionHandler!
+        void (async () => {
+          for (const [requestId, command] of [
+            ['req-1', 'ls'],
+            ['req-2', 'git push']
+          ]) {
+            answered.push(
+              await handler({
+                conversationId,
+                request: { requestId, toolName: 'Bash', toolInput: { command } },
+                signal: new AbortController().signal
+              })
+            )
+          }
+          // A stray card event must not be auto-allowed behind the handler's back.
+          bus.emit([
+            ev('agent:permission-request', agentId, {
+              permission: { requestId: 'req-3', toolName: 'Bash', toolInput: {} }
+            }),
+            ev('turn:end', agentId)
+          ])
+        })()
+      }
+    })
+    const seen: string[] = []
+    const permissionHandler: PermissionHandler = async ({ request }) => {
+      seen.push(request.requestId)
+      const command = (request.toolInput as { command: string }).command
+      return command.startsWith('git push')
+        ? { requestId: request.requestId, behavior: 'deny', message: 'push needs approval' }
+        : { requestId: request.requestId, behavior: 'allow' }
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp',
+      mintId: () => 'gated'
+    })
+
+    const handle = await executor.dispatch({
+      runId: 'run-7',
+      prompt: 'push it',
+      agentId: 'claude',
+      permissionHandler
+    })
+
+    expect(session.starts[0].permissionHandler).toBe(permissionHandler)
+    expect(session.modes).toEqual(['default'])
+    expect(seen).toEqual(['req-1', 'req-2'])
+    expect(answered.map((d) => d.behavior)).toEqual(['allow', 'deny'])
+    expect(answered[1].message).toBe('push needs approval')
+    expect(session.permissions).toEqual([])
+    // The deny stopped one tool, not the turn.
+    expect((await executor.poll(handle)).status).toBe('done')
+  })
+
+  it('throws instead of raising a gated run to a mode that skips the handler', async () => {
+    const session = makeSession()
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: streamBus().onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const permissionHandler: PermissionHandler = async ({ request }) => ({
+      requestId: request.requestId,
+      behavior: 'allow'
+    })
+    for (const permissionMode of ['bypassPermissions', 'acceptEdits'] as const) {
+      await expect(
+        executor.dispatch({
+          runId: `run-${permissionMode}`,
+          prompt: 'hi',
+          agentId: 'claude',
+          permissionHandler,
+          permissionMode
+        })
+      ).rejects.toThrow(/gated run/)
+    }
+    expect(session.starts).toEqual([])
+  })
+
+  describe('with a tool gate (WS31-9)', () => {
+    const allowAll = (): ToolGate => createToolGate(() => ({ allow: true, reason: 'ok' }), 'ids')
+
+    it('kills the run when its stream reports a tool no gate decision covers', async () => {
+      const bus = streamBus()
+      const toolGate = allowAll()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => {
+            const agentId = `stream:${conversationId}`
+            // The hook decided toolu_1, so its result is fine…
+            toolGate.decide({ tool: 'Bash', input: { command: 'ls' }, toolUseId: 'toolu_1' })
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_1' })])
+            // …a failed call may never have reached the hook…
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_2', isError: true })])
+            // …but toolu_3 ran and the gate never saw it.
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_3' })])
+            bus.emit([ev('turn:end', agentId)])
+          })
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      const handle = await executor.dispatch({
+        runId: 'gated',
+        prompt: 'hi',
+        agentId: 'claude',
+        toolGate
+      })
+      const status = await executor.poll(handle)
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/never decided.*toolu_3|toolu_3.*never decided/s)
+      expect(session.stopped.length).toBeGreaterThanOrEqual(2) // the kill, then cleanup
+      expect(session.starts[0].toolGate).toBe(toolGate)
+      expect(session.modes).toEqual(['default'])
+      expect(warn).toHaveBeenCalled()
+    })
+
+    it('refuses Antigravity at dispatch (D22)', async () => {
+      const session = makeSession()
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: streamBus().onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await expect(
+        executor.dispatch({
+          runId: 'ag',
+          prompt: 'hi',
+          agentId: 'antigravity',
+          toolGate: allowAll()
+        })
+      ).rejects.toThrow(/can't run a gated run/)
+      expect(session.starts).toEqual([])
+    })
+
+    it("tells Kiro's model what a reasonless rejection means", async () => {
+      const bus = streamBus()
+      const sent: string[] = []
+      const session = makeSession({
+        onSend: (conversationId, text) => {
+          sent.push(text)
+          queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+        }
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await executor.dispatch({
+        runId: 'k',
+        prompt: 'do it',
+        agentId: 'kiro',
+        toolGate: allowAll()
+      })
+      expect(sent[0]).toMatch(/^When a tool call is rejected, Kleron policy refused it/)
+      expect(sent[0].endsWith('\n\ndo it')).toBe(true)
+    })
+
+    it("hands a Familiar run's project root and tool profile to the session (WS31-10)", async () => {
+      const bus = streamBus()
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await executor.dispatch({
+        runId: 'f',
+        prompt: 'do it',
+        projectRoot: '/projA',
+        context: { cwd: '/projA/.claude/worktrees/familiar' },
+        toolGate: allowAll(),
+        toolProfile: 'familiar'
+      })
+      expect(session.starts[0]).toMatchObject({
+        cwd: '/projA/.claude/worktrees/familiar',
+        projectRoot: '/projA',
+        toolProfile: 'familiar'
+      })
+    })
+  })
+
+  describe('billing (WS31-25)', () => {
+    /** A turn whose init reports `apiKeySource` (or none) on `agent:started` and `turn:start`. */
+    function run(
+      apiKeySource: string | undefined,
+      billing?: 'api' | 'subscription'
+    ): { session: ReturnType<typeof makeSession>; done: Promise<ExecStatus> } {
+      const bus = streamBus()
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => {
+            const agentId = `stream:${conversationId}`
+            const init = apiKeySource === undefined ? {} : { apiKeySource }
+            bus.emit([
+              ev('agent:started', agentId, init),
+              ev('turn:start', agentId, init),
+              ev('agent:usage', agentId, { turnCostUsd: 0.04 }),
+              ev('turn:end', agentId, { message: 'done' })
+            ])
+          })
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      const done = executor
+        .dispatch({ runId: 'b', prompt: 'hi', agentId: 'claude', ...(billing && { billing }) })
+        .then((handle) => executor.poll(handle))
+      return { session, done }
+    }
+
+    it('runs an API-billed turn whose init shows the env key', async () => {
+      const { session, done } = run('ANTHROPIC_API_KEY', 'api')
+      const status = await done
+      expect(status).toMatchObject({ status: 'done', costUsd: 0.04 })
+      expect(session.starts[0].billing).toBe('api')
+    })
+
+    it('kills an API-billed turn whose init shows the subscription login', async () => {
+      const { session, done } = run('none', 'api')
+      const status = await done
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/API credits.*subscription login/)
+      expect(session.stopped.length).toBeGreaterThanOrEqual(2) // the kill, then cleanup
+    })
+
+    it('fails an API-billed turn whose init never says where its credentials came from', async () => {
+      const { done } = run(undefined, 'api')
+      const status = await done
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/never reported/)
+    })
+
+    it('leaves a chat-style turn on the subscription, with no billing for the session', async () => {
+      const { session, done } = run('none')
+      expect((await done).status).toBe('done')
+      expect(session.starts[0]).not.toHaveProperty('billing')
+    })
+
+    it('refuses API billing on a brand other than Claude', async () => {
+      const session = makeSession()
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: streamBus().onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await expect(
+        executor.dispatch({ runId: 'x', prompt: 'hi', agentId: 'openai', billing: 'api' })
+      ).rejects.toThrow(/only Claude runs can/)
+      expect(session.starts).toEqual([])
+    })
+  })
+})
+
+describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
+  /** A session whose `--resume` spawn is dead when `resumes` says so. */
+  function resumable(resumes: boolean): LocalAgentSession & {
+    starts: (FakeStartOpts & { resumeSessionId?: string })[]
+    sent: string[]
+    bus: ReturnType<typeof streamBus>
+  } {
+    const bus = streamBus()
+    const starts: (FakeStartOpts & { resumeSessionId?: string })[] = []
+    const sent: string[] = []
+    let dead = false
+    return {
+      starts,
+      sent,
+      bus,
+      async start(opts) {
+        starts.push(opts as FakeStartOpts & { resumeSessionId?: string })
+        dead = !!opts.resumeSessionId && !resumes
+        return `stream:${opts.conversationId}`
+      },
+      sendUser(conversationId, text) {
+        if (dead) return false
+        sent.push(text)
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+        return true
+      },
+      interrupt: () => undefined,
+      stop: () => undefined
+    }
+  }
+
+  const request = {
+    runId: 'r',
+    prompt: 'The owner replied: go on',
+    agentId: 'claude',
+    resume: { sessionId: 'cli-1', fallbackPrompt: 'Thread so far… go on' }
+  }
+
+  it('sends the reply into the resumed session', async () => {
+    const session = resumable(true)
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(await executor.dispatch(request))
+    expect(status.status).toBe('done')
+    expect(session.starts.map((s) => s.resumeSessionId)).toEqual(['cli-1'])
+    expect(session.sent).toEqual(['The owner replied: go on'])
+  })
+
+  it('starts fresh with the fallback prompt when the session does not come back', async () => {
+    const session = resumable(false)
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(await executor.dispatch(request))
+    expect(status.status).toBe('done')
+    expect(session.starts.map((s) => s.resumeSessionId)).toEqual(['cli-1', undefined])
+    expect(session.sent).toEqual(['Thread so far… go on'])
+  })
+
+  it('sends the fallback prompt when a Kiro session comes back under a new id (WS31-81)', async () => {
+    const session = resumable(true)
+    const start = session.start.bind(session)
+    // Kiro reports its session at start; a load that restored nothing opened a new one.
+    session.start = async (opts) => {
+      const id = await start(opts)
+      session.bus.emit([ev('agent:started', id, { sessionId: 'sess_new' })])
+      return id
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(
+      await executor.dispatch({ ...request, agentId: 'kiro:auto' })
+    )
+    expect(status.status).toBe('done')
+    expect(status.sessionId).toBe('sess_new')
+    expect(session.starts.map((s) => s.resumeSessionId)).toEqual(['cli-1'])
+    expect(session.sent).toEqual(['Thread so far… go on'])
+  })
+
+  it('keeps the short reply when the Kiro session comes back under its own id', async () => {
+    const session = resumable(true)
+    const start = session.start.bind(session)
+    session.start = async (opts) => {
+      const id = await start(opts)
+      session.bus.emit([ev('agent:started', id, { sessionId: 'cli-1' })])
+      return id
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    await executor.poll(await executor.dispatch({ ...request, agentId: 'kiro:auto' }))
+    expect(session.sent).toEqual(['The owner replied: go on'])
+  })
+})
+
+describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
+  it('sends the fallback prompt when the Cursor session knew its chat was gone', async () => {
+    const bus = streamBus()
+    const sent: string[] = []
+    const session: LocalAgentSession = {
+      start: async (opts) => `stream:${opts.conversationId}`,
+      sendUser(conversationId, text) {
+        sent.push(text)
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+        return true
+      },
+      interrupt: () => undefined,
+      stop: () => undefined,
+      // `--resume` of a chat Cursor no longer has would open an empty one.
+      lostResume: () => true
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    await executor.poll(
+      await executor.dispatch({
+        runId: 'r',
+        prompt: 'The owner replied: go on',
+        agentId: 'cursor',
+        resume: { sessionId: 'chat-1', fallbackPrompt: 'Thread so far… go on' }
+      })
+    )
+    expect(sent).toEqual(['Thread so far… go on'])
+  })
+
+  it("adds up a steered run's turns: per-turn usage sums, a session total doesn't", async () => {
+    const bus = streamBus()
+    let agentId = ''
+    const session = makeSession({ onSend: (id) => (agentId = `stream:${id}`) })
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const done = executor.dispatch({ runId: 'run-t', prompt: 'p', agentId: 'cursor' })
+    await vi.waitFor(() => expect(agentId).not.toBe(''))
+    expect(executor.steer('run-t', 'Also run the tests.')).toBe(true)
+    const usage = (turnIn: number, turnCost: number): StreamEvent =>
+      ev('agent:cost-update', agentId, {
+        turnInputTokens: turnIn,
+        turnOutputTokens: 100,
+        turnCostUsd: turnCost,
+        // Session totals the CLI carries for a resumed chat must not be read as the run's.
+        inputTokens: 999_999,
+        costUsd: 99
+      })
+    bus.emit([usage(18_000, 0.01), ev('turn:end', agentId)])
+    bus.emit([usage(600, 0.02), ev('turn:end', agentId)])
+    const status = await executor.poll(await done)
+    expect(status.tokensUsed).toBe(18_800)
+    expect(status.costUsd).toBeCloseTo(0.03)
+
+    // Codex reports the session's running total: the last one is the run's.
+    let codexId = ''
+    const codex = makeSession({ onSend: (id) => (codexId = `stream:${id}`) })
+    const codexExecutor = createLocalAgentExecutor({
+      sessions: codex,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const codexDone = codexExecutor.dispatch({ runId: 'run-x', prompt: 'p', agentId: 'openai' })
+    await vi.waitFor(() => expect(codexId).not.toBe(''))
+    bus.emit([ev('agent:usage', codexId, { inputTokens: 500, outputTokens: 50 })])
+    bus.emit([ev('agent:usage', codexId, { inputTokens: 900, outputTokens: 90 })])
+    bus.emit([ev('turn:end', codexId)])
+    expect((await codexExecutor.poll(await codexDone)).tokensUsed).toBe(990)
+  })
+})
+
+describe('LocalAgentExecutor — Kiro credits (WS31-81)', () => {
+  it('reports the session-wide credits Kiro bills, apart from tokens', async () => {
+    const bus = streamBus()
+    const session: LocalAgentSession = {
+      start: async (opts) => `stream:${opts.conversationId}`,
+      sendUser(conversationId) {
+        const agentId = `stream:${conversationId}`
+        queueMicrotask(() =>
+          bus.emit([
+            ev('agent:usage', agentId, { turnCreditsUsed: 0.02, creditsUsed: 0.05 }),
+            ev('turn:end', agentId)
+          ])
+        )
+        return true
+      },
+      interrupt: () => undefined,
+      stop: () => undefined
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(
+      await executor.dispatch({ runId: 'k', prompt: 'p', agentId: 'kiro:auto' })
+    )
+    expect(status.creditsUsed).toBe(0.05)
+    expect(status.tokensUsed).toBeUndefined()
   })
 })

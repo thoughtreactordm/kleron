@@ -164,7 +164,7 @@ export const useGitStore = defineStore('git', () => {
     }
 
     // Only touch changed keys so a root whose tree is unchanged does not
-    // invalidate every FileTreeNode computed on each poll.
+    // invalidate every Explorer row decoration on each poll.
     for (const key of existing.files.keys()) {
       if (!built.files.has(key)) existing.files.delete(key)
     }

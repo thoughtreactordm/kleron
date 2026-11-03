@@ -13,8 +13,12 @@
  * (see `useMessageSegments.ts`, `toolPartUi.ts`).
  */
 
+import { cleanSubagentTitle } from './useSubagentStatus'
+
 /** One subagent a tool call spawned, as parsed from its (persisted) tool input. */
 export interface SubagentSpec {
+  /** Which subagent mechanism spawned this child. */
+  source?: 'kleron-delegate' | 'claude-native' | 'antigravity-native'
   /** The exact prompt the parent gave this subagent. */
   prompt?: string
   /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
@@ -60,6 +64,7 @@ function parseAntigravitySubagents(raw: unknown): SubagentSpec[] {
   for (const item of list) {
     const o = asRecord(item)
     const spec: SubagentSpec = {
+      source: 'antigravity-native',
       prompt: pickStr(o, 'Prompt', 'prompt', 'InitialPrompt', 'initialPrompt'),
       role: pickStr(o, 'Role', 'role', 'TypeName', 'typeName'),
       model: pickStr(o, 'Model', 'model'),
@@ -85,6 +90,7 @@ export function subagentSpecsFromToolUse(
 
   if (toolName === 'Agent' || toolName === 'Task') {
     const spec: SubagentSpec = {
+      source: 'claude-native',
       prompt: str(input.prompt),
       role: str(input.subagent_type),
       model: str(input.model),
@@ -94,11 +100,14 @@ export function subagentSpecsFromToolUse(
   }
 
   if (isDelegateToolName(toolName)) {
+    const prompt = str(input.prompt)
     const spec: SubagentSpec = {
-      prompt: str(input.prompt),
-      model: str(input.model)
+      source: 'kleron-delegate',
+      prompt,
+      model: str(input.model),
+      label: str(input.label) ?? cleanSubagentTitle(prompt)
     }
-    return spec.prompt || spec.model ? [spec] : []
+    return spec.prompt || spec.model || spec.label ? [spec] : []
   }
 
   if (INVOKE_SUBAGENT_NAME.test(toolName)) {

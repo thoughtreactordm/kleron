@@ -9,7 +9,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useUsageStore } from '@renderer/stores/usage'
 import { notifyError } from '@renderer/utils/notifyError'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 import { useSecretsStatus } from './useSecretsStatus'
 
 /**

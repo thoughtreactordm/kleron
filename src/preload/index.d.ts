@@ -4,6 +4,8 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
+import type { FileTransferOptions, FileTransferResult, StagedDelete } from '../shared/fileOps'
+import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '../shared/search'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
@@ -64,12 +66,26 @@ declare global {
       attachmentsWriteImage: (dataUri: string) => Promise<string>
       fsEnsureDir: (dirPath: string) => Promise<void>
       fsExists: (filePath: string) => Promise<boolean>
-      fsDeleteFile: (filePath: string) => Promise<void>
-      fsDeleteDir: (dirPath: string) => Promise<void>
       fsCreateFile: (dirPath: string, name: string) => Promise<string>
       fsCreateDir: (dirPath: string, name: string) => Promise<string>
       fsRename: (oldPath: string, newPath: string) => Promise<void>
       fsDuplicate: (filepath: string) => Promise<string>
+      // Move / copy / staged delete (WS29-2)
+      fsMove: (
+        sources: string[],
+        targetDir: string,
+        options?: FileTransferOptions
+      ) => Promise<FileTransferResult>
+      fsCopy: (
+        sources: string[],
+        targetDir: string,
+        options?: FileTransferOptions
+      ) => Promise<FileTransferResult>
+      fsStageDelete: (paths: string[]) => Promise<StagedDelete>
+      fsRestoreStaged: (stageId: string) => Promise<string[]>
+      fsFlushStaged: (stageId: string) => Promise<void>
+      fsReveal: (filepath: string) => Promise<void>
+      pathForFile: (file: File) => string
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string
@@ -91,6 +107,11 @@ declare global {
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
       onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      // Workspace search (WS29-4)
+      searchStart: (opts: SearchStartOptions) => Promise<string>
+      searchCancel: (searchId: string) => Promise<void>
+      onSearchResults: (callback: (event: SearchResultsEvent) => void) => () => void
+      onSearchDone: (callback: (event: SearchDoneEvent) => void) => () => void
       onGitChanged: (
         callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
       ) => () => void
@@ -264,9 +285,6 @@ declare global {
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId
       ) => Promise<import('../shared/decision/types').DecisionTestOutcome>
-      giphySearch: (
-        query: string
-      ) => Promise<{ ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }>
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
@@ -355,8 +373,157 @@ declare global {
       ) => Promise<import('@shared/providerUsage').ProviderUsageSnapshot>
       usageActivity: (brand: import('@shared/adapters/types').AgentBrand) => Promise<void>
       usageProbeSignIn: () => Promise<void>
+      usageSetBackground: (brands: import('@shared/adapters/types').AgentBrand[]) => Promise<void>
       onUsageUpdate: (
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
+      ) => () => void
+      familiarStatus: () => Promise<import('@shared/familiar/types').FamiliarStatus>
+      familiarSaveAvatar: (
+        avatar: import('@shared/familiar/types').FamiliarAvatar | null
+      ) => Promise<import('@shared/familiar/types').FamiliarAvatar | null>
+      familiarRuns: (
+        query?: import('@shared/familiar/types').FamiliarRunQuery
+      ) => Promise<import('@shared/familiar/types').Run[]>
+      familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      familiarCards: (
+        limit?: number
+      ) => Promise<import('@shared/familiar/types').FamiliarFeedCard[]>
+      familiarMarkCardRead: (
+        cardId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard | null>
+      familiarDecideProposal: (
+        cardId: string,
+        decision: 'approve' | 'reject'
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarCancelScheduled: (
+        requestId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarTrustMcp: (
+        approvalId: string,
+        level: import('@shared/familiar/types').McpTrustLevel
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarMcpServers: (projectRoot: string | null, accessId?: string) => Promise<string[]>
+      familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
+      familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
+      familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
+      familiarUnassign: (taskId: string) => Promise<void>
+      familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
+      familiarPushTest: () => Promise<void>
+      familiarConnectorStatus: () => Promise<
+        import('@shared/familiar/types').FamiliarConnectorStatus
+      >
+      familiarConnectorPair: () => Promise<import('@shared/familiar/types').ConnectorPairCode>
+      familiarConnectorUnpair: () => Promise<void>
+      familiarConnectorTest: () => Promise<void>
+      familiarRunEvents: (
+        runId: string,
+        query?: import('@shared/familiar/types').RunEventQuery
+      ) => Promise<import('@shared/familiar/types').RunEvent[]>
+      familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
+      familiarDiscard: (runId: string) => Promise<void>
+      familiarSteer: (
+        runId: string,
+        text: string,
+        opts?: { interrupt?: boolean; cardId?: string }
+      ) => Promise<import('@shared/familiar/types').RunSteerResult>
+      familiarSupervise: (
+        input: import('@shared/familiar/types').SuperviseInput
+      ) => Promise<import('@shared/familiar/types').Run>
+      familiarReplyToRequest: (
+        cardId: string,
+        text: string
+      ) => Promise<import('@shared/familiar/types').Run>
+      familiarRefileRequest: (
+        cardId: string,
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').RequestFiling>
+      /** A card image's data URI, read from Familiar's media folder (SK9). */
+      familiarMedia: (path: string) => Promise<string>
+      /** A link's title and thumbnail, or null while link previews are off (SK9). */
+      familiarLinkPreview: (
+        url: string
+      ) => Promise<import('@shared/familiar/types').LinkPreview | null>
+      familiarCatchUpRun: (sourceId: string) => Promise<void>
+      familiarCatchUpSkip: (sourceId: string) => Promise<void>
+      familiarSchedules: () => Promise<import('@shared/familiar/types').FamiliarSchedule[]>
+      familiarSchedulePause: (sourceId: string) => Promise<void>
+      familiarScheduleResume: (sourceId: string) => Promise<void>
+      familiarScheduleRunNow: (sourceId: string) => Promise<void>
+      familiarScheduleDelete: (sourceId: string) => Promise<void>
+      familiarScheduleMove: (requestId: string, at: number) => Promise<void>
+      familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
+      familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
+      familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>
+      familiarUpkeepTemplates: () => Promise<import('@shared/familiar/types').UpkeepTemplateInfo[]>
+      familiarOwnerships: (
+        query?: import('@shared/familiar/types').FamiliarOwnershipQuery
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership[]>
+      familiarOwnWorkstream: (
+        input: import('@shared/familiar/types').WorkstreamOwnershipInput
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership>
+      familiarReleaseWorkstream: (
+        ownershipId: string
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership>
+      familiarChains: (
+        query?: import('@shared/familiar/types').FamiliarChainQuery
+      ) => Promise<import('@shared/familiar/types').Chain[]>
+      familiarPauseChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarResumeChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarStopChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarRetryChainStep: (
+        chainId: string,
+        note?: string,
+        discardChanges?: boolean
+      ) => Promise<import('@shared/familiar/types').Run>
+      familiarSkipChainStep: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarRetryLanding: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarPlanChain: (
+        query: import('@shared/familiar/types').ChainPlanQuery
+      ) => Promise<import('@shared/familiar/types').ChainPlan>
+      familiarExportBrief: (
+        day: string,
+        projectRoot: string
+      ) => Promise<import('@shared/familiar/types').BriefExportResult>
+      familiarAccesses: () => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarSaveAccess: (
+        input: import('@shared/familiar/types').ProjectAccessInput
+      ) => Promise<import('@shared/familiar/types').ProjectAccess>
+      familiarDirectives: () => Promise<import('@shared/familiar/types').Directive[]>
+      familiarSaveDirective: (
+        input: import('@shared/familiar/types').DirectiveInput
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarApproveDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarSetDefaultDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarDeleteDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarApproveAccess: (
+        accessId: string
+      ) => Promise<import('@shared/familiar/types').ProjectAccess>
+      familiarPauseAccesses: (
+        accessIds?: string[]
+      ) => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarResumeAccesses: (
+        accessIds?: string[]
+      ) => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarRunWorkspace: (
+        runId: string
+      ) => Promise<import('@shared/familiar/types').RunWorkspace>
+      familiarRunDiff: (runId: string) => Promise<import('@shared/familiar/types').RunFileDiff[]>
+      familiarCheckoutRunBranch: (runId: string) => Promise<void>
+      familiarContinueInChat: (
+        runId: string,
+        conversationId: string
+      ) => Promise<import('@shared/familiar/types').ContinueInChatPlan>
+      onFamiliarNotice: (
+        callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
+      ) => () => void
+      onFamiliarChanged: (
+        callback: (change: import('@shared/familiar/types').FamiliarChange) => void
       ) => () => void
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
@@ -563,6 +730,8 @@ declare global {
         model?: string
         effort?: string
         resumeSessionId?: string
+        /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+        forkSession?: boolean
         brand?: string
         agentLabel?: string
       }) => Promise<string>
@@ -633,7 +802,9 @@ declare global {
       // Kanban store (0.9 — .kleron/ project data layer)
       kanbanIsInitialized: () => Promise<boolean>
       kanbanInit: () => Promise<import('../shared/kanban').KanbanBoard>
-      kanbanGetBoard: () => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
+      kanbanGetBoard: (
+        root?: string
+      ) => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
       kanbanListCards: (filter?: {
         status?: string
       }) => Promise<import('../shared/kanban').KanbanCard[]>
@@ -651,7 +822,6 @@ declare global {
         order?: number
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
-      kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)

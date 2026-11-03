@@ -101,6 +101,7 @@ export function useFileOpen(): {
     await editorPanel.openFile(filepath, {
       pin: !(options?.preview ?? true),
       line: options?.reveal?.line,
+      column: options?.reveal?.column,
       focus: options?.focus
     })
   }

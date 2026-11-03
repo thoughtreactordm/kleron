@@ -1,16 +1,16 @@
 ---
 taskId: 01M4XM3FTM1QCM9QD880F90S2Z
 title: 'Shared file-ops service + IPC (move, copy, staged delete)'
-status: backlog
+status: done
 priority: high
 labels:
   - explorer
   - main-process
 workstream: WS29
 workstreamId: WS29-2
-order: 150
+order: 7
 created: '2026-10-14T16:32:06.995Z'
-updated: '2026-10-14T16:32:06.995Z'
+updated: '2026-10-28T13:33:14.737Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D3, D9).
 

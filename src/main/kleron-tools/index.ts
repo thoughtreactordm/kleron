@@ -51,9 +51,41 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
+import {
+  familiarBrief,
+  familiarChainControl,
+  familiarChainNote,
+  familiarChainPark,
+  familiarChainReprioritize,
+  familiarChainSkipCard,
+  familiarChainRescope,
+  familiarChainResolve,
+  familiarChainRetry,
+  familiarChainSkip,
+  familiarFindings,
+  familiarOverride,
+  familiarPropose,
+  familiarSchedule,
+  familiarReport,
+  familiarRequest,
+  familiarRemember,
+  familiarRunBudget,
+  familiarRunControl,
+  familiarRuns,
+  familiarSteer,
+  familiarStart,
+  familiarFile,
+  familiarHandoff,
+  familiarResult
+} from './familiar'
 
 export type { KleronTool, KleronToolContext } from './core'
-export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
+export {
+  kleronToolGateInput,
+  exposesKleronTool,
+  toolProfileGate,
+  type KleronToolGateInput
+} from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 export { revokeAgentPreviewControl } from './preview'
 
@@ -122,7 +154,37 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegate,
   delegateAwait,
   delegateStatus,
-  delegateRoute
+  delegateRoute,
+  // Familiar runs only (the familiar tool profile).
+  familiarRequest,
+  familiarRemember,
+  familiarFindings,
+  familiarReport,
+  // Every Familiar session but a coordinator's.
+  familiarBrief,
+  // Chats only, while Familiar is on (sidekick §4.8).
+  familiarHandoff,
+  familiarResult,
+  // Supervisor turns only (the supervisor tool profile).
+  familiarRuns,
+  familiarSteer,
+  familiarStart,
+  familiarFile,
+  familiarRunControl,
+  familiarRunBudget,
+  familiarOverride,
+  familiarPropose,
+  familiarSchedule,
+  familiarChainControl,
+  familiarChainSkipCard,
+  familiarChainReprioritize,
+  familiarChainNote,
+  // Chain coordinator turns only (the coordinator tool profile).
+  familiarChainRetry,
+  familiarChainSkip,
+  familiarChainRescope,
+  familiarChainResolve,
+  familiarChainPark
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {
@@ -170,7 +232,7 @@ export async function dispatchKleronTool(
   }
 
   if (!result.isError) {
-    const blocks = nudgeBlocks(tool, ctx.conversationId)
+    const blocks = nudgeBlocks(tool, ctx)
     if (blocks.length) return { ...result, content: [result.content, ...blocks].join('\n\n') }
   }
   return result

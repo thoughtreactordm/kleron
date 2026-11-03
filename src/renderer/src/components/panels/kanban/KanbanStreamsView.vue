@@ -49,192 +49,219 @@
          once. Each open table further virtualizes its own rows within its capped
          scroll; collapsed groups unmount their table (v-if). Uniform fixed column
          widths keep the stacked tables reading as one aligned grid. -->
-    <div
-      ref="scrollParent"
-      class="flex-1 min-h-0 overflow-auto px-3 py-2"
+    <!-- One menu for the whole list. UTable owns the `<tr>`, so the row can't be
+         wrapped directly; the right-clicked row is resolved on `contextmenu` and
+         the items are built then. A workstream's header gets its Familiar items
+         (Assign, Release). Right-clicks anywhere else stop here so the table
+         header and empty state keep the app menu. -->
+    <UContextMenu
+      :items="streamMenuOpen ? streamMenuItems : []"
+      :content="{ onCloseAutoFocus: preventContextMenuFocusRestore }"
+      @update:open="onStreamMenuOpen"
     >
       <div
-        class="relative w-full"
-        :style="{ height: `${totalSize}px` }"
+        ref="scrollParent"
+        class="flex-1 min-h-0 overflow-auto px-3 py-2"
+        @pointerenter="actions.preloadAgents()"
+        @contextmenu.capture="onStreamContextCapture"
       >
         <div
-          v-for="{ vRow, group } in virtualGroups"
-          :key="group.key"
-          :ref="measureRow"
-          :data-index="vRow.index"
-          class="absolute inset-x-0 top-0 pb-2"
-          :style="{ transform: `translateY(${vRow.start}px)` }"
+          class="relative w-full"
+          :style="{ height: `${totalSize}px` }"
         >
-          <!-- Header is a plain toggle (no height animation): animating several
+          <div
+            v-for="{ vRow, group } in virtualGroups"
+            :key="group.key"
+            :ref="measureRow"
+            :data-index="vRow.index"
+            class="absolute inset-x-0 top-0 pb-2"
+            :style="{ transform: `translateY(${vRow.start}px)` }"
+          >
+            <!-- Header is a plain toggle (no height animation): animating several
                tables at once thrashed the outer virtualizer's ResizeObserver. The
                table simply unmounts when collapsed (v-if), same as before. -->
-          <button
-            type="button"
-            class="flex w-full cursor-pointer select-none items-center gap-1.5 px-1 py-1.5 text-left"
-            :aria-expanded="isOpen(group.key)"
-            @click="setOpen(group.key, !isOpen(group.key))"
-          >
-            <UIcon
-              :name="isOpen(group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-              class="size-3.5 text-muted shrink-0"
-            />
-            <UBadge
-              v-if="group.workstream"
-              :color="workstreamBadgeColor(group.workstream.color)"
-              variant="subtle"
-              :label="group.workstream.tag"
-              class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
-            />
-            <span class="type-item-title text-highlighted truncate">
-              {{ group.workstream ? group.workstream.name : 'Unassigned' }}
-            </span>
-            <UBadge
-              :label="String(group.cards.length)"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-          </button>
-
-          <UTable
-            v-if="isOpen(group.key)"
-            v-model:sorting="sorting"
-            v-model:column-pinning="columnPinning"
-            :data="group.cards"
-            :columns="tableColumns"
-            :column-visibility="columnVisibility"
-            :get-row-id="getRowId"
-            :meta="{ class: { tr: 'group' } }"
-            :virtualize="{ estimateSize: 44, overscan: 10 }"
-            sticky="header"
-            :empty="filterEmpty ? 'No matching cards' : 'No cards in this stream'"
-            :ui="{
-              root: 'rounded-lg ring ring-default max-h-[22rem]',
-              base: 'min-w-full table-fixed',
-              th: 'py-1.5 px-3',
-              td: 'py-2 px-3'
-            }"
-            class="text-sm"
-            @select="onSelect"
-          >
-            <template #workstreamId-cell="{ row }">
-              <span
-                v-if="row.original.workstreamId"
-                class="type-supporting font-mono text-muted"
-              >
-                {{ row.original.workstreamId }}
-              </span>
-              <span
-                v-else
-                class="text-dimmed"
-                >—</span
-              >
-            </template>
-
-            <template #title-cell="{ row }">
-              <span class="block truncate text-default">{{ row.original.title }}</span>
-            </template>
-
-            <template #status-cell="{ row }">
+            <button
+              type="button"
+              class="flex w-full cursor-pointer select-none items-center gap-1.5 px-1 py-1.5 text-left"
+              :aria-expanded="isOpen(group.key)"
+              :data-stream-header="group.workstream?.tag"
+              @click="setOpen(group.key, !isOpen(group.key))"
+            >
+              <UIcon
+                :name="isOpen(group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                class="size-3.5 text-muted shrink-0"
+              />
               <UBadge
-                :label="statusTitle(row.original.status)"
+                v-if="group.workstream"
+                :color="workstreamBadgeColor(group.workstream.color)"
+                variant="subtle"
+                :label="group.workstream.tag"
+                class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
+              />
+              <span class="type-item-title text-highlighted truncate">
+                {{ group.workstream ? group.workstream.name : 'Unassigned' }}
+              </span>
+              <UBadge
+                :label="String(group.cards.length)"
                 variant="soft"
                 color="neutral"
                 size="sm"
-                class="truncate"
               />
-            </template>
+              <UBadge
+                v-if="group.workstream && streamFamiliar.ownership(group.workstream.tag)"
+                :label="`Owned by ${familiar.name}`"
+                icon="i-lucide-cat"
+                variant="subtle"
+                color="primary"
+                size="sm"
+              />
+            </button>
 
-            <template #priority-cell="{ row }">
-              <span
-                v-if="row.original.priority !== 'none'"
-                class="inline-flex items-center gap-1"
-              >
-                <UIcon
-                  :name="priorityIcon(row.original.priority)"
-                  :class="['size-3.5 shrink-0', priorityColor(row.original.priority)]"
-                />
-                <span class="capitalize">{{ row.original.priority }}</span>
-              </span>
-              <span
-                v-else
-                class="text-dimmed"
-                >—</span
-              >
-            </template>
-
-            <template #agent-cell="{ row }">
-              <span
-                v-if="agentOf(row.original)"
-                class="block truncate text-muted"
-              >
-                {{ agentOf(row.original) }}
-              </span>
-              <span
-                v-else
-                class="text-dimmed"
-                >—</span
-              >
-            </template>
-
-            <template #deps-cell="{ row }">
-              <div
-                v-if="(row.original.workstreamDependsOn ?? []).length"
-                class="flex flex-wrap items-center gap-1"
-              >
-                <UTooltip
-                  v-for="dep in row.original.workstreamDependsOn"
-                  :key="dep"
-                  :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+            <UTable
+              v-if="isOpen(group.key)"
+              v-model:sorting="sorting"
+              v-model:column-pinning="columnPinning"
+              :data="group.cards"
+              :columns="tableColumns"
+              :column-visibility="columnVisibility"
+              :get-row-id="getRowId"
+              :meta="{ class: { tr: 'group' } }"
+              :virtualize="{ estimateSize: 44, overscan: 10 }"
+              sticky="header"
+              :empty="filterEmpty ? 'No matching cards' : 'No cards in this stream'"
+              :ui="{
+                root: 'rounded-lg ring ring-default max-h-[22rem]',
+                base: 'min-w-full table-fixed',
+                th: 'py-1.5 px-3',
+                td: 'py-2 px-3'
+              }"
+              class="text-sm"
+              :on-contextmenu="onRowContextMenu"
+              @select="onSelect"
+            >
+              <template #workstreamId-cell="{ row }">
+                <span
+                  v-if="row.original.workstreamId"
+                  class="type-supporting font-mono text-muted"
                 >
-                  <UBadge
-                    :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
-                    variant="subtle"
-                    leading-icon="i-lucide-link"
-                    :label="dep"
-                    class="rounded-sm px-1 py-0.5 text-xs"
-                  />
-                </UTooltip>
-              </div>
-              <span
-                v-else
-                class="text-dimmed"
-                >—</span
-              >
-            </template>
+                  {{ row.original.workstreamId }}
+                </span>
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
 
-            <template #updated-cell="{ row }">
-              <span class="text-muted">{{ relativeUpdated(row.original.updated) }}</span>
-            </template>
+              <template #title-cell="{ row }">
+                <span class="block truncate text-default">{{ row.original.title }}</span>
+              </template>
 
-            <template #actions-cell="{ row }">
-              <div class="flex justify-end">
-                <KanbanCardPopover
-                  :card="row.original"
-                  @edit="emit('edit', row.original)"
-                  @pin-to-chat="emit('pin-to-chat', row.original)"
-                  @delete="emit('delete', row.original)"
+              <template #status-cell="{ row }">
+                <UBadge
+                  :label="statusTitle(row.original.status)"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                  class="truncate"
                 />
-              </div>
-            </template>
-          </UTable>
+              </template>
+
+              <template #priority-cell="{ row }">
+                <span
+                  v-if="row.original.priority !== 'none'"
+                  class="inline-flex items-center gap-1"
+                >
+                  <UIcon
+                    :name="priorityIcon(row.original.priority)"
+                    :class="['size-3.5 shrink-0', priorityColor(row.original.priority)]"
+                  />
+                  <span class="capitalize">{{ row.original.priority }}</span>
+                </span>
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
+              <template #agent-cell="{ row }">
+                <span
+                  v-if="agentOf(row.original)"
+                  class="block truncate text-muted"
+                >
+                  {{ agentOf(row.original) }}
+                </span>
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
+              <template #deps-cell="{ row }">
+                <div
+                  v-if="(row.original.workstreamDependsOn ?? []).length"
+                  class="flex flex-wrap items-center gap-1"
+                >
+                  <UTooltip
+                    v-for="dep in row.original.workstreamDependsOn"
+                    :key="dep"
+                    :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+                  >
+                    <UBadge
+                      :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
+                      variant="subtle"
+                      leading-icon="i-lucide-link"
+                      :label="dep"
+                      class="rounded-sm px-1 py-0.5 text-xs"
+                    />
+                  </UTooltip>
+                </div>
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
+              <template #updated-cell="{ row }">
+                <span class="text-muted">{{ relativeUpdated(row.original.updated) }}</span>
+              </template>
+
+              <template #actions-cell="{ row }">
+                <div class="flex justify-end">
+                  <KanbanCardPopover
+                    :card="row.original"
+                    :actions="actions"
+                  />
+                </div>
+              </template>
+            </UTable>
+          </div>
         </div>
       </div>
-    </div>
+    </UContextMenu>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, h, nextTick, ref, resolveComponent, watch, type VNode } from 'vue'
+import { computed, inject, h, nextTick, ref, resolveComponent, watch, type VNode } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import type { TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
+import type { ContextMenuItem, TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
 import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-table'
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
 import KanbanCardPopover from './KanbanCardPopover.vue'
+import {
+  KANBAN_CARD_MENU,
+  preventContextMenuFocusRestore
+} from '@renderer/composables/useKanbanCardMenu'
 
 const props = defineProps<{
   /** Workstreams in registry order (drives one table each). */
@@ -255,6 +282,39 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const familiar = useFamiliarStore()
+const streamFamiliar = useWorkstreamFamiliar()
+// Provided by KanbanPanel, which also mounts the menu's confirm dialogs.
+const actions = inject(KANBAN_CARD_MENU)!
+
+const streamMenuOpen = ref(false)
+const streamMenuItems = ref<ContextMenuItem[][]>([])
+
+function onStreamContextCapture(event: MouseEvent): void {
+  const target = event.target
+  if (!(target instanceof Element)) {
+    event.stopPropagation()
+    return
+  }
+  const tag = target.closest<HTMLElement>('[data-stream-header]')?.dataset.streamHeader
+  const items = tag ? streamFamiliar.menuItems(tag) : []
+  if (items.length) {
+    streamMenuItems.value = [items]
+    streamMenuOpen.value = true
+    return
+  }
+  if (!target.closest('tbody [data-slot="tr"]')) event.stopPropagation()
+}
+
+function onRowContextMenu(_event: Event, row: TableRow<KanbanCard>): void {
+  streamMenuItems.value = actions.buildCardMenuItems(row.original)
+  streamMenuOpen.value = true
+}
+
+function onStreamMenuOpen(open: boolean): void {
+  streamMenuOpen.value = open
+  if (!open) streamMenuItems.value = []
+}
 
 const UDropdownMenu = resolveComponent('UDropdownMenu')
 const UButton = resolveComponent('UButton')

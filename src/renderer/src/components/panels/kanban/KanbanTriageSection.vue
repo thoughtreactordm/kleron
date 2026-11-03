@@ -1,6 +1,9 @@
 <template>
   <div class="border-b border-default bg-muted/60">
-    <UCollapsible v-model:open="open">
+    <UCollapsible
+      v-model:open="open"
+      :ui="{ content: 'max-h-48 overflow-y-auto' }"
+    >
       <template #default="{ open: isOpen }">
         <div class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none">
           <UIcon
@@ -24,15 +27,27 @@
             :key="card.taskId"
             class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-lg"
           >
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="text-sm text-default italic truncate">{{ card.title }}</span>
-              <UBadge
-                :label="kindLabel(card.triageKind)"
-                variant="soft"
-                :color="kindColor(card.triageKind)"
-                size="sm"
-              />
-            </div>
+            <!-- Opens in the side panel like a board card; its status picker
+                 there accepts it onto a column too. -->
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              :label="card.title"
+              class="min-w-0 flex-1 justify-start gap-2 px-1"
+              :class="{ 'bg-elevated': card.taskId === activeTaskId }"
+              :ui="{ label: 'text-sm text-default italic truncate' }"
+              @click="emit('open', card)"
+            >
+              <template #trailing>
+                <UBadge
+                  :label="kindLabel(card.triageKind)"
+                  variant="soft"
+                  :color="kindColor(card.triageKind)"
+                  size="sm"
+                />
+              </template>
+            </UButton>
             <div class="flex items-center gap-1 shrink-0">
               <USelect
                 :model-value="''"
@@ -61,21 +76,40 @@
   </div>
 </template>
 
+<script lang="ts">
+import { ref } from 'vue'
+
+// null follows kanban.triageAutoOpen until the user toggles. Module scope so the
+// choice survives the section's v-if remounting for the rest of the session.
+const sessionOpen = ref<boolean | null>(null)
+</script>
+
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import type { KanbanCard, KanbanColumn, KanbanTriageKind } from '@shared/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{
   cards: KanbanCard[]
   columns: KanbanColumn[]
+  /** The card open in the side panel, highlighted when it's one of these. */
+  activeTaskId?: string | null
 }>()
 
 const emit = defineEmits<{
   accept: [card: KanbanCard, toStatus: string]
   dismiss: [card: KanbanCard]
+  open: [card: KanbanCard]
 }>()
 
-const open = ref(true)
+const settingsStore = useSettingsStore()
+
+const open = computed({
+  get: () => sessionOpen.value ?? settingsStore.get('kanban.triageAutoOpen'),
+  set: (value: boolean) => {
+    sessionOpen.value = value
+  }
+})
 
 const groupedCards = computed(() =>
   [...props.cards].sort((a, b) => {

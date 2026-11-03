@@ -34,9 +34,15 @@ export type DelegateRunner = (opts: {
   wikiDocs?: string[]
   timeoutSeconds?: number
   cwd?: string
+  /** PM root for wiki reads and the route log; unset → the open project. */
+  projectRoot?: string
   signal?: AbortSignal
   /** Forwards the delegate's own activity live; see `onStep` in `run()`. */
   onStep?: (step: SubagentStep) => void
+  /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
+  /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
+  writable?: boolean
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -52,12 +58,18 @@ export interface DelegateJobParams {
   wikiDocs?: string[]
   timeoutSeconds?: number
   cwd?: string
+  /** PM root for wiki reads and the route log; unset → the open project. */
+  projectRoot?: string
   /** Set when the router picked `model`; absent for explicit/default ids. */
   route?: RouteDecision
   /** Where a failed routed run goes next. Absent → no escalation. */
   escalation?: DelegateEscalation
   /** How `model` was chosen; absent → explicit. */
   source?: 'explicit' | 'default' | 'router'
+  /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
+  /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
+  writable?: boolean
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -356,6 +368,9 @@ export class DelegateJobService {
         wikiDocs: job.params.wikiDocs,
         timeoutSeconds: job.params.timeoutSeconds,
         cwd: job.params.cwd,
+        projectRoot: job.params.projectRoot,
+        ...(job.params.toolless && { toolless: true }),
+        ...(job.params.writable && { writable: true }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,

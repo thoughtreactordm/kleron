@@ -8,7 +8,8 @@
           'chat.defaultCwd',
           'chat.permissionMode',
           'chat.freshMode',
-          'chat.hud.providerUsage'
+          'chat.hud.providerUsage',
+          'chat.hud.bottomBarUsage'
         )
       "
     >
@@ -85,6 +86,13 @@
           description="Show the active provider's session usage as one bar next to the context bar. Click it for weekly and per-model limits and credits. Polls the provider only while you are chatting with it."
         >
           <USwitch v-model="chatHudProviderUsage" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.hud.bottomBarUsage')"
+          :label="label('chat.hud.bottomBarUsage')"
+          description="Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI)."
+        >
+          <USwitch v-model="chatHudBottomBarUsage" />
         </UFormField>
       </div>
     </div>
@@ -421,6 +429,10 @@ const chatFreshMode = computed({
 const chatHudProviderUsage = computed({
   get: () => settingsStore.get('chat.hud.providerUsage') as boolean,
   set: (v: boolean) => settingsStore.set('chat.hud.providerUsage', v)
+})
+const chatHudBottomBarUsage = computed({
+  get: () => settingsStore.get('chat.hud.bottomBarUsage') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.hud.bottomBarUsage', v)
 })
 
 const chatMessageWindowSize = computed({

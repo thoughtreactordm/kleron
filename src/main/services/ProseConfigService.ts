@@ -15,7 +15,6 @@ import {
   addProsePin,
   emptyProseConfig,
   forgetProseRef,
-  isProseRefWithin,
   joinProseRelPath,
   listProseRelativeLinks,
   moveProseRefs,
@@ -55,6 +54,7 @@ import { store } from '../store'
 import { listProseDocs, proseDocTitle, searchProsePins, type ProseSearchPin } from './proseSearch'
 import { KNOWN_FRONTMATTER_KEYS, wikiService } from './WikiService'
 import { isRealPathWithinRoot } from '../util/pathConfinement'
+import { assertMovable, describeFsError, renameEntry, statOrNull, trashPath } from './fileOps'
 import { getPmRoot, getWorkspace } from './projectState'
 import { broadcast } from './windowBroadcast'
 
@@ -232,23 +232,9 @@ export class ProseConfigService {
       )
     }
     if (!sameProseRef(src, dst)) {
-      if (isProseRefWithin(dst, src)) {
-        throw new Error(`Can't move "${path.basename(srcAbs)}" into itself.`)
-      }
-      if (!statOrNull(path.dirname(dstAbs))?.isDirectory()) {
-        throw new Error(`The destination folder no longer exists. Refresh the navigator and retry.`)
-      }
-      const existing = statOrNull(dstAbs)
-      // Same inode: a case-only rename on a case-insensitive filesystem.
-      if (existing && !(existing.ino === stat.ino && existing.dev === stat.dev)) {
-        throw describeFsError({ code: 'EEXIST' }, path.basename(dstAbs), path.dirname(dstAbs))
-      }
+      assertMovable(srcAbs, dstAbs)
       const rewrites = planLinkRewrites(srcAbs, dstAbs, stat.isDirectory())
-      try {
-        fs.renameSync(srcAbs, dstAbs)
-      } catch (err) {
-        throw describeFsError(err, path.basename(dstAbs), path.dirname(dstAbs))
-      }
+      renameEntry(srcAbs, dstAbs)
       for (const { file, text } of rewrites) fs.writeFileSync(file, text, 'utf8')
       this.relocateRecent(src, dst)
     }
@@ -269,14 +255,11 @@ export class ProseConfigService {
     if (!fs.existsSync(abs)) {
       throw new Error(`"${target.relPath}" no longer exists. It may already have been deleted.`)
     }
-    try {
-      await shell.trashItem(abs)
-    } catch (err) {
-      throw new Error(
-        `Couldn't move "${path.basename(abs)}" to the trash: ${err instanceof Error ? err.message : String(err)}. ` +
-          'Your system may not have a trash; delete it from the Explorer instead.'
-      )
-    }
+    await trashPath(
+      abs,
+      (p) => shell.trashItem(p),
+      'Your system may not have a trash; delete it from the Explorer instead.'
+    )
     return { state: this.mutate((config) => forgetProseRef(config, target)), path: abs }
   }
 
@@ -663,14 +646,6 @@ export class ProseConfigService {
   }
 }
 
-function statOrNull(p: string): fs.Stats | null {
-  try {
-    return fs.statSync(p)
-  } catch {
-    return null
-  }
-}
-
 function toPosix(p: string): string {
   return p.split(path.sep).join('/')
 }
@@ -787,30 +762,6 @@ function imageTooLarge(): Error {
   return new Error(
     `The image is over ${PROSE_MAX_IMAGE_BYTES / 1024 / 1024} MB. Shrink or crop it, then add it again.`
   )
-}
-
-/** A file-system error as a sentence that says what to do next. */
-function describeFsError(err: unknown, name: string, dir: string): Error {
-  const code = (err as NodeJS.ErrnoException | null)?.code
-  const where = path.basename(dir) || dir
-  switch (code) {
-    case 'EEXIST':
-    case 'ENOTEMPTY':
-      return new Error(
-        `"${name}" already exists in ${where}. Pick another name, or rename the existing one first.`
-      )
-    case 'EACCES':
-    case 'EPERM':
-      return new Error(`Permission denied in ${where}. Check the folder's permissions and retry.`)
-    case 'EXDEV':
-      return new Error(
-        `"${name}" can't move across drives. Move it with your file manager instead.`
-      )
-    case 'ENOENT':
-      return new Error(`"${name}" or its folder no longer exists. Refresh the navigator and retry.`)
-    default:
-      return err instanceof Error ? err : new Error(String(err))
-  }
 }
 
 /** Write `content` to `filePath` atomically via a same-directory temp + rename. */

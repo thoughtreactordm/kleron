@@ -4,9 +4,24 @@ import * as os from 'os'
 import * as path from 'path'
 import { pathToFileURL } from 'url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { findOutsideRootWrite, planWriteRevert, revertEscapedWrite } from '../writeGuard'
+import {
+  findOutsideRootWrite,
+  findReadOnlyWrite,
+  planWriteRevert,
+  revertEscapedWrite
+} from '../writeGuard'
 
 const root = path.resolve('/proj')
+
+describe('findReadOnlyWrite', () => {
+  it('flags every file-writing tool, including one inside the project', () => {
+    const inside = path.join(root, 'src', 'a.ts')
+    expect(findReadOnlyWrite('write_to_file', { TargetFile: inside })).toBe(inside)
+    expect(findReadOnlyWrite('edit_file', { FilePath: inside })).toBe(inside)
+    expect(findReadOnlyWrite('view_file', { AbsolutePath: inside })).toBeNull()
+    expect(findReadOnlyWrite('run_command', { Cwd: inside })).toBeNull()
+  })
+})
 
 describe('findOutsideRootWrite', () => {
   it('flags a write tool whose path leaves the root', () => {

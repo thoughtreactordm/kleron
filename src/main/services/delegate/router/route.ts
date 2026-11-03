@@ -115,7 +115,9 @@ function roster(input: RouteInput, deps: RouteDeps, reasons: string[]): Candidat
 /** The tier bounds from hints, peer cap and budget, independent of the profile. */
 function tierBounds(input: RouteInput, reasons: string[]): { floor: Tier; ceiling: Tier } {
   const hints = input.hints ?? {}
-  let floor: Tier = hints.minTier ?? 'local'
+  // The profile's floor (SK8) holds whatever the hint, the peer cap or the budget say.
+  const profileFloor: Tier = input.config.minTier ?? 'local'
+  let floor: Tier = higherTier(hints.minTier ?? 'local', profileFloor)
   let ceiling: Tier = 'strong'
   if (hints.maxTier) {
     ceiling = hints.maxTier
@@ -134,11 +136,12 @@ function tierBounds(input: RouteInput, reasons: string[]): { floor: Tier; ceilin
   if (input.overBudget) {
     if (tierIndex(ceiling) > tierIndex('cheap')) {
       ceiling = 'cheap'
-      floor = lowerTier(floor, ceiling)
+      floor = higherTier(lowerTier(floor, ceiling), profileFloor)
     }
     reasons.push(`over budget: ${input.overBudget} → ceiling ${ceiling}`)
   }
-  if (hints.minTier) reasons.push(`floor ${floor}`)
+  if (profileFloor !== 'local') reasons.push(`profile floor ${profileFloor}`)
+  if (hints.minTier || profileFloor !== 'local') reasons.push(`floor ${floor}`)
   return { floor, ceiling }
 }
 

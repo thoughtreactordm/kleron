@@ -1,224 +1,283 @@
 <template>
-  <UCard
-    variant="subtle"
-    :ui="cardUi"
-    :class="cardClass"
-    :style="cardStyle"
-    draggable="true"
-    @pointerenter="arm"
-    @focusin="arm"
-    @dragstart="(onCardDragStart($event, card), (dragging = true))"
-    @dragend="(onCardDragEnd(), (dragging = false))"
-    @click.stop="onCardClick"
-    @dblclick.stop="emit('edit', card)"
-  >
-    <div
-      v-if="showWorkstream && density !== 'compact'"
-      class="flex items-center gap-1 mb-1.5 pr-6"
+  <!-- Context menu wraps a real element outside the ellipsis popover. UContextMenu
+       renders a fragment and drops attrs when it sits between a popover and its
+       trigger. The root box is the single flex item in the column and the element
+       the column's exit transition animates (menu content and dialogs portal out). -->
+  <div class="shrink-0">
+    <UContextMenu
+      :items="contextOpen ? contextItems : []"
+      :content="{ onCloseAutoFocus: preventContextMenuFocusRestore }"
+      @update:open="onContextOpen"
     >
-      <UBadge
-        :color="workstreamBadge.color"
-        variant="subtle"
-        :label="workstreamBadge.label"
-        class="max-w-full rounded-sm px-1.5 py-0.5 text-xs font-medium"
-      />
-    </div>
-
-    <!-- Card menu — anchored to the card body, independent of the title flow so
-         it stays in the upper-right corner across densities (vertically centred
-         in compact, where the card is a single line). The wrapper carries the
-         positioning because KanbanCardPopover has multiple roots (popover +
-         dialogs) and can't inherit a fallthrough class. -->
-    <div
-      class="absolute right-1.5 z-10"
-      :class="density === 'compact' ? 'top-1/2 -translate-y-1/2' : 'top-1.5'"
-    >
-      <KanbanCardPopover
-        v-if="armed"
-        :card="card"
-        @edit="emit('edit', card)"
-        @pin-to-chat="emit('pin-to-chat', card)"
-        @delete="emit('delete', card)"
-      />
-    </div>
-
-    <div class="flex gap-1.5 items-center pr-6">
-      <LazyTooltip
-        v-if="card.priority !== 'none' && density === 'compact'"
-        :active="armed"
-        :text="`${priorityLabel} priority`"
-      >
-        <UIcon
-          :name="priorityIcon"
-          :class="['size-3.5 shrink-0 mt-px', priorityColor]"
-        />
-      </LazyTooltip>
-      <span
-        class="type-item-title flex-1 min-w-0 text-default leading-snug break-words"
-        :class="titleClamp"
-      >
-        {{ card.title }}
-      </span>
-      <LazyTooltip
-        v-if="worktreeBadge"
-        :active="armed"
-        :text="worktreeBadge.label"
-      >
-        <UIcon
-          :name="worktreeBadge.icon"
-          :class="[
-            'size-3.5 shrink-0 mt-px',
-            worktreeBadge.colorClass,
-            cw.isRunning.value && 'animate-spin'
-          ]"
-        />
-      </LazyTooltip>
-    </div>
-
-    <p
-      v-if="density === 'detailed' && bodyExcerpt"
-      class="type-supporting text-muted mt-1.5 leading-normal line-clamp-2"
-    >
-      {{ bodyExcerpt }}
-    </p>
-
-    <div
-      v-if="density !== 'compact' && card.labels.length"
-      class="flex flex-wrap gap-1 mt-2 items-center"
-    >
-      <LazyTooltip
-        v-if="card.priority !== 'none'"
-        :active="armed"
-        :text="`${priorityLabel} priority`"
-      >
-        <UIcon
-          :name="priorityIcon"
-          :class="['size-3.5 shrink-0 mt-px', priorityColor]"
-        />
-      </LazyTooltip>
-      <UBadge
-        v-for="label in visibleLabels"
-        :key="label"
-        :label="label"
-        variant="soft"
-        color="neutral"
-        size="sm"
-      />
-      <UBadge
-        v-if="hiddenLabelCount > 0"
-        :label="`+${hiddenLabelCount}`"
-        variant="soft"
-        color="neutral"
-        size="sm"
-      />
-    </div>
-
-    <div
-      v-if="showWorkstream && (workstreamId || workstreamDependsOn.length) && density !== 'compact'"
-      class="flex items-center flex-wrap gap-1 mt-2"
-    >
-      <span
-        v-if="workstreamId"
-        class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
-      >
-        [{{ workstreamId }}]
-      </span>
-      <LazyTooltip
-        v-for="dep in workstreamDependsOn"
-        :key="dep"
-        :active="armed"
-        :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
-      >
-        <UBadge
-          :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
-          variant="subtle"
-          leading-icon="i-lucide-link"
-          :label="dep"
-          class="rounded-sm px-1 py-0.5 text-xs"
-        />
-      </LazyTooltip>
-    </div>
-
-    <div
-      v-if="density !== 'compact' && hasMeta"
-      class="flex items-center flex-wrap gap-1.5 mt-2"
-    >
-      <UBadge
-        v-if="meta.effort"
-        :label="meta.effort"
-        icon="i-lucide-gauge"
-        variant="soft"
-        color="neutral"
-        size="sm"
-      />
-      <template v-if="density === 'detailed'">
-        <LazyTooltip
-          v-if="meta.dependsOn.length"
-          :active="armed"
-          :text="`Depends on: ${meta.dependsOn.join(', ')}`"
-        >
-          <UBadge
-            :label="String(meta.dependsOn.length)"
-            icon="i-lucide-link"
-            variant="soft"
-            color="neutral"
-            size="sm"
-          />
-        </LazyTooltip>
-        <LazyTooltip
-          v-if="meta.blocks.length"
-          :active="armed"
-          :text="`Blocks: ${meta.blocks.join(', ')}`"
-        >
-          <UBadge
-            :label="String(meta.blocks.length)"
-            icon="i-lucide-ban"
-            variant="soft"
-            color="warning"
-            size="sm"
-          />
-        </LazyTooltip>
-      </template>
       <div
-        v-if="(density === 'detailed' && meta.branch) || meta.agent"
-        class="flex items-center gap-2 ml-auto"
+        @pointerenter="arm"
+        @focusin="arm"
+        @pointerdown.capture="onPointerDown"
+        @contextmenu.capture="prepareContextMenu"
       >
-        <LazyTooltip
-          v-if="density === 'detailed' && meta.branch"
-          :active="armed"
-          :text="meta.branch"
+        <UCard
+          variant="subtle"
+          :ui="cardUi"
+          :class="cardClass"
+          :style="cardStyle"
+          draggable="true"
+          @dragstart="onDragStart"
+          @dragend="(onCardDragEnd(), (dragging = false))"
+          @click.stop="onCardClick"
+          @dblclick.stop="emit('edit', card)"
         >
-          <UIcon
-            name="i-lucide-git-branch"
-            class="size-3.5 text-dimmed"
-          />
-        </LazyTooltip>
-        <LazyTooltip
-          v-if="meta.agent"
-          :active="armed"
-          :text="meta.agent"
-        >
-          <UIcon
-            name="i-lucide-bot"
-            class="size-3.5 text-dimmed"
-          />
-        </LazyTooltip>
+          <div
+            v-if="showWorkstream && density !== 'compact'"
+            class="flex items-center gap-1 mb-1.5 pr-6"
+          >
+            <UBadge
+              :color="workstreamBadge.color"
+              variant="subtle"
+              :label="workstreamBadge.label"
+              class="max-w-full rounded-sm px-1.5 py-0.5 text-xs font-medium"
+            />
+          </div>
+
+          <!-- Card menu — anchored to the card body, independent of the title flow so
+               it stays in the upper-right corner across densities (vertically centred
+               in compact, where the card is a single line). The wrapper carries the
+               positioning; the popover's portaled content can't take the absolute class. -->
+          <div
+            class="absolute right-1.5 z-10"
+            :class="density === 'compact' ? 'top-1/2 -translate-y-1/2' : 'top-1.5'"
+          >
+            <KanbanCardPopover
+              v-if="armed"
+              :card="card"
+              :actions="actions"
+            />
+          </div>
+
+          <div class="flex gap-1.5 items-center pr-6">
+            <LazyTooltip
+              v-if="card.priority !== 'none' && density === 'compact'"
+              :active="armed"
+              :text="`${priorityLabel} priority`"
+            >
+              <UIcon
+                :name="priorityIcon"
+                :class="['size-3.5 shrink-0 mt-px', priorityColor]"
+              />
+            </LazyTooltip>
+            <span
+              class="type-item-title flex-1 min-w-0 text-default leading-snug break-words"
+              :class="titleClamp"
+            >
+              {{ card.title }}
+            </span>
+            <LazyTooltip
+              v-if="worktreeBadge && !showFamiliarChip"
+              :active="armed"
+              :text="worktreeBadge.label"
+            >
+              <FamiliarAvatar
+                v-if="cw.isFamiliar.value"
+                :expression="familiarExpression"
+                :size="16"
+              />
+              <UIcon
+                v-else
+                :name="worktreeBadge.icon"
+                :class="[
+                  'size-3.5 shrink-0 mt-px',
+                  worktreeBadge.colorClass,
+                  cw.isRunning.value && 'animate-spin'
+                ]"
+              />
+            </LazyTooltip>
+          </div>
+
+          <!-- Familiar assignee chip (WS31-12): "<name> · <run state>" -->
+          <div
+            v-if="showFamiliarChip && worktreeBadge"
+            class="flex mt-1.5"
+          >
+            <UBadge
+              :label="worktreeBadge.label"
+              :color="worktreeBadge.color"
+              variant="soft"
+              size="sm"
+              class="max-w-full"
+              :ui="{ label: 'truncate' }"
+            >
+              <template #leading>
+                <FamiliarAvatar
+                  :expression="familiarExpression"
+                  :size="16"
+                />
+              </template>
+            </UBadge>
+          </div>
+
+          <p
+            v-if="density === 'detailed' && bodyExcerpt"
+            class="type-supporting text-muted mt-1.5 leading-normal line-clamp-2"
+          >
+            {{ bodyExcerpt }}
+          </p>
+
+          <div
+            v-if="density !== 'compact' && card.labels.length"
+            class="flex flex-wrap gap-1 mt-2 items-center"
+          >
+            <LazyTooltip
+              v-if="card.priority !== 'none'"
+              :active="armed"
+              :text="`${priorityLabel} priority`"
+            >
+              <UIcon
+                :name="priorityIcon"
+                :class="['size-3.5 shrink-0 mt-px', priorityColor]"
+              />
+            </LazyTooltip>
+            <UBadge
+              v-for="label in visibleLabels"
+              :key="label"
+              :label="label"
+              variant="soft"
+              color="neutral"
+              size="sm"
+            />
+            <UBadge
+              v-if="hiddenLabelCount > 0"
+              :label="`+${hiddenLabelCount}`"
+              variant="soft"
+              color="neutral"
+              size="sm"
+            />
+          </div>
+
+          <div
+            v-if="
+              showWorkstream &&
+              (workstreamId || workstreamDependsOn.length) &&
+              density !== 'compact'
+            "
+            class="flex items-center flex-wrap gap-1 mt-2"
+          >
+            <span
+              v-if="workstreamId"
+              class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
+            >
+              [{{ workstreamId }}]
+            </span>
+            <LazyTooltip
+              v-for="dep in workstreamDependsOn"
+              :key="dep"
+              :active="armed"
+              :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+            >
+              <UBadge
+                :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
+                variant="subtle"
+                leading-icon="i-lucide-link"
+                :label="dep"
+                class="rounded-sm px-1 py-0.5 text-xs"
+              />
+            </LazyTooltip>
+          </div>
+
+          <div
+            v-if="density !== 'compact' && hasMeta"
+            class="flex items-center flex-wrap gap-1.5 mt-2"
+          >
+            <UBadge
+              v-if="meta.effort"
+              :label="meta.effort"
+              icon="i-lucide-gauge"
+              variant="soft"
+              color="neutral"
+              size="sm"
+            />
+            <template v-if="density === 'detailed'">
+              <LazyTooltip
+                v-if="meta.dependsOn.length"
+                :active="armed"
+                :text="`Depends on: ${meta.dependsOn.join(', ')}`"
+              >
+                <UBadge
+                  :label="String(meta.dependsOn.length)"
+                  icon="i-lucide-link"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                />
+              </LazyTooltip>
+              <LazyTooltip
+                v-if="meta.blocks.length"
+                :active="armed"
+                :text="`Blocks: ${meta.blocks.join(', ')}`"
+              >
+                <UBadge
+                  :label="String(meta.blocks.length)"
+                  icon="i-lucide-ban"
+                  variant="soft"
+                  color="warning"
+                  size="sm"
+                />
+              </LazyTooltip>
+            </template>
+            <div
+              v-if="(density === 'detailed' && meta.branch) || meta.agent"
+              class="flex items-center gap-2 ml-auto"
+            >
+              <LazyTooltip
+                v-if="density === 'detailed' && meta.branch"
+                :active="armed"
+                :text="meta.branch"
+              >
+                <UIcon
+                  name="i-lucide-git-branch"
+                  class="size-3.5 text-dimmed"
+                />
+              </LazyTooltip>
+              <LazyTooltip
+                v-if="meta.agent"
+                :active="armed"
+                :text="meta.agent"
+              >
+                <UIcon
+                  name="i-lucide-bot"
+                  class="size-3.5 text-dimmed"
+                />
+              </LazyTooltip>
+            </div>
+          </div>
+        </UCard>
       </div>
-    </div>
-  </UCard>
+    </UContextMenu>
+    <KanbanCardActionDialogs
+      v-if="ownsActions"
+      :actions="actions"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, toRef } from 'vue'
+import { ref, computed, inject, toRef } from 'vue'
+import type { ContextMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
-import { useCardWorktree } from '@renderer/composables/useCardWorktree'
+import { BADGE_COLOR_CLASS, useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
 import KanbanCardPopover from './KanbanCardPopover.vue'
+import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { runExpression } from '@renderer/components/panels/familiar/avatar/expression'
+import {
+  KANBAN_CARD_MENU,
+  preventContextMenuFocusRestore,
+  useKanbanCardMenu
+} from '@renderer/composables/useKanbanCardMenu'
 
 const props = defineProps<{
   card: KanbanCard
@@ -233,15 +292,61 @@ const emit = defineEmits<{
 const dragging = ref(false)
 const { onCardDragStart, onCardDragEnd, activeDrag } = useKanbanDnd()
 
+// Inside the Kanban panel every card shares the panel's menu instance (and its
+// confirm dialogs). A standalone card (chat widget) builds its own.
+const injectedActions = inject(KANBAN_CARD_MENU, null)
+const ownsActions = !injectedActions
+const actions =
+  injectedActions ??
+  useKanbanCardMenu({
+    onEdit: (card) => emit('edit', card),
+    onPinToChat: (card) => emit('pin-to-chat', card),
+    onDelete: (card) => emit('delete', card)
+  })
+
 // The card's floating chrome — the ⋯ menu popover and every hover tooltip — is
 // teleport/floating-ui backed and dominates mount cost when a column holds many
 // cards. None of it is visible until the pointer is on the card (the ⋯ reveals on
 // group-hover; tooltips need hover), so we don't create it until first hover or
 // focus. Once armed it stays mounted — re-arming on every enter/leave would just
-// move the cost around rather than remove it.
+// move the cost around rather than remove it. The context-menu trigger stays
+// mounted (it is only a listener); its items are built on right-click, which is
+// preceded by pointerenter/pointerdown, and passed through only while open.
 const armed = ref(false)
 function arm(): void {
   armed.value = true
+  actions.preloadAgents()
+}
+
+const contextOpen = ref(false)
+const contextItems = ref<ContextMenuItem[][]>([])
+
+function prepareContextMenu(): void {
+  arm()
+  contextItems.value = actions.buildCardMenuItems(props.card)
+  contextOpen.value = true
+}
+
+function onContextOpen(open: boolean): void {
+  contextOpen.value = open
+  if (!open) contextItems.value = []
+}
+
+// Right-click must not start a drag. HTML5 drag follows the pointer button that
+// went down; ignore anything but the primary button. `:draggable` flips off for
+// that gesture, and dragstart bails if one still starts.
+const pointerButton = ref(0)
+function onPointerDown(event: PointerEvent): void {
+  pointerButton.value = event.button
+  arm()
+}
+function onDragStart(event: DragEvent): void {
+  if (pointerButton.value !== 0) {
+    event.preventDefault()
+    return
+  }
+  onCardDragStart(event, props.card)
+  dragging.value = true
 }
 
 // Dim every card in the selection while a group drag is in flight — not just the
@@ -284,15 +389,14 @@ function onCardClick(e: MouseEvent): void {
 
 // Worktree badge — surfaces whether this card is bound / running / merge-ready.
 const cw = useCardWorktree(toRef(() => props.card.taskId))
-const BADGE_COLOR_CLASS = {
-  neutral: 'text-dimmed',
-  primary: 'text-primary',
-  success: 'text-success'
-} as const
 const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
+// Compact cards keep the one-line layout: Familiar shows as the title-row icon.
+const showFamiliarChip = computed(() => cw.isFamiliar.value && props.density !== 'compact')
+// Familiar's face carries the run state, so its working peek replaces the spinner.
+const familiarExpression = computed(() => runExpression(cw.familiarRun.value))
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a

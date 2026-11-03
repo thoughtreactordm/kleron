@@ -1,15 +1,16 @@
 // conversation.ts — conversation-scoped module state (the bound card, the task
 // counter) and the nudges appended to successful tool results.
 
-import { getCurrentProjectPath } from '../services/projectState'
 import { clearPreviewGrants, hasAnyPreviewGrant } from './previewGrants'
-import { kanbanService } from '../services/KanbanService'
 import { delegateJobService } from '../services/delegate'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
 import type { KanbanCard } from '../../shared/kanban'
-import type { KleronTool } from './core'
+import { kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
 import { safeBool } from './gate'
 import { broadcastPreviewControl, readyPreviewSession } from './preview'
+
+/** The context fields the card-binding lookups need. */
+type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot'>
 
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
 
@@ -41,18 +42,19 @@ export function nextTaskId(conversationId: string): number {
 
 /**
  * Resolve the kanban card a chat is working, via the D1 card↔worktree binding
- * (keyed by conversationId). Cached once found — the taskId mapping is stable for
- * the session (the card's *status* is not, so callers re-read the card). Returns
- * null for non-task chats; retries until a binding exists.
+ * (keyed by conversationId) in the session's project. Cached once found — the
+ * taskId mapping is stable for the session (the card's *status* is not, so
+ * callers re-read the card). Returns null for non-task chats; retries until a
+ * binding exists.
  */
-export function resolveBoundTaskId(conversationId: string): string | null {
-  const cached = boundTaskIdCache.get(conversationId)
+export function resolveBoundTaskId(ctx: CardCtx): string | null {
+  const cached = boundTaskIdCache.get(ctx.conversationId)
   if (cached) return cached
   try {
-    const projectPath = getCurrentProjectPath()
+    const projectPath = toolRoot(ctx)
     if (!projectPath) return null
-    const bound = getBindingForConversation(projectPath, conversationId)
-    if (bound) boundTaskIdCache.set(conversationId, bound.taskId)
+    const bound = getBindingForConversation(projectPath, ctx.conversationId)
+    if (bound) boundTaskIdCache.set(ctx.conversationId, bound.taskId)
     return bound?.taskId ?? null
   } catch {
     return null
@@ -60,11 +62,11 @@ export function resolveBoundTaskId(conversationId: string): string | null {
 }
 
 /** The bound card, freshly read, or null when this chat isn't working a card. */
-export function boundCard(conversationId: string): KanbanCard | null {
-  const taskId = resolveBoundTaskId(conversationId)
+export function boundCard(ctx: CardCtx): KanbanCard | null {
+  const taskId = resolveBoundTaskId(ctx)
   if (!taskId) return null
   try {
-    return kanbanService.getCard(taskId)
+    return kanbanFor(ctx).getCard(taskId)
   } catch {
     return null
   }
@@ -77,8 +79,8 @@ export function boundCard(conversationId: string): KanbanCard | null {
  * Null for non-task chats and terminal (done) states. Consumed by the adapters,
  * which append it to a successful result for tools flagged `appendNudge`.
  */
-export function lifecycleNudge(conversationId: string): string | null {
-  const card = boundCard(conversationId)
+export function lifecycleNudge(ctx: CardCtx): string | null {
+  const card = boundCard(ctx)
   if (!card) return null
   const ref = card.workstreamId || card.taskId
   switch (card.status) {
@@ -107,12 +109,13 @@ export function lifecycleNudge(conversationId: string): string | null {
  * stable order. Shared by both dispatch paths (the http loop and the MCP server)
  * so the prefixes and ordering live in exactly one place.
  */
-export function nudgeBlocks(tool: KleronTool, conversationId: string): string[] {
+export function nudgeBlocks(tool: KleronTool, ctx: CardCtx): string[] {
   const blocks: string[] = []
   if (tool.appendNudge) {
-    const n = lifecycleNudge(conversationId)
+    const n = lifecycleNudge(ctx)
     if (n) blocks.push(`[Kleron lifecycle] ${n}`)
-    const p = previewNudge()
+    // The preview belongs to the window's project, not a bound one.
+    const p = ctx.projectRoot ? null : previewNudge()
     if (p) blocks.push(`[Kleron preview] ${p}`)
   }
   return blocks

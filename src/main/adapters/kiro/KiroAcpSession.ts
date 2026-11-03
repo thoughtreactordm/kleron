@@ -5,8 +5,9 @@
  * The official ACP SDK owns framing, request ids and validation. This class
  * owns the process lifecycle around it:
  *
- * - **start** spawns, initializes (V3 gate), then `session/load`s the resume id
- *   or opens a `session/new`, and reports the Kiro session id via
+ * - **start** spawns, initializes (V3 gate), then forks the resume id
+ *   (`session/fork`, when asked and the agent advertises it), `session/load`s
+ *   it, or opens a `session/new`, and reports the Kiro session id via
  *   `agent:started` so it lands in the brand-keyed `sessionIds` like any other
  *   brand. Nothing here reads or writes `~/.kiro`.
  * - **turns** are `session/prompt` requests. The prompt *response* settles the
@@ -26,14 +27,15 @@
  *   resume id). There is no fallback to another brand.
  * - **permissions** go through `permissions.ts` (policy pre-check, then the
  *   shared permission card). Kleron's permission mode maps onto Kiro's
- *   `autopilot` and `mode` config options, re-applied after every new/load.
+ *   `autopilot` and `mode` config options, re-applied after every new/load/fork.
  * - **Kleron MCP** (WS28-8): each process gets its own conversation-scoped
- *   endpoint, declared as an HTTP `mcpServers` entry on its `session/new` or
- *   `session/load` (Kiro doesn't persist client-supplied servers), and released
- *   by token when that process goes (stop, idle reap, crash). Releasing by
- *   token means a late exit can never revoke the endpoint of the process that
- *   replaced it. Kiro has no client instruction surface, so the experience-mode
- *   steer rides ahead of the prompt, as it does for the per-turn CLIs.
+ *   endpoint, declared as an HTTP `mcpServers` entry on its `session/new`,
+ *   `session/load`, or `session/fork` (Kiro doesn't persist client-supplied
+ *   servers), and released by token when that process goes (stop, idle reap,
+ *   crash). Releasing by token means a late exit can never revoke the endpoint
+ *   of the process that replaced it. Kiro has no client instruction surface, so
+ *   the experience-mode steer rides ahead of the prompt, as it does for the
+ *   per-turn CLIs.
  *
  * Electron-free (vitest has no electron stub): everything electron-bound comes
  * in through {@link KiroSessionDeps}; `session.ts` wires the real ones.
@@ -55,8 +57,14 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { AgentImageBlock } from '../../../shared/agentImages'
 import { kiroEffortValue } from '../../../shared/kiroCatalog'
-import type { PermissionDecision } from '../../../shared/permissions'
-import type { ClaudePermissionMode } from '../../services/ClaudeStreamSession'
+import {
+  modeSkipsHost,
+  type ClaudePermissionMode,
+  type PermissionDecision,
+  type PermissionHandler,
+  type ToolGate
+} from '../../../shared/permissions'
+import type { KleronToolProfile } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import {
   initialCascadeStallState,
@@ -72,7 +80,7 @@ import {
 } from './events'
 import { KiroClientTools, kiroShell } from './clientTools'
 import { KiroApprovals, kiroAllowedRoots } from './executionPolicy'
-import { KiroPermissions, type KiroDecide } from './permissions'
+import { KiroPermissions, kiroGateAllowed, kiroHandlerDecide, type KiroDecide } from './permissions'
 import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
@@ -180,6 +188,11 @@ export interface KiroSessionDeps {
     conversationId: string
     terminalId: string
     agentLabel: string
+    cwd: string
+    /** The PM root the session's Kleron tools are bound to; unset → the open project. */
+    projectRoot?: string
+    /** The Kleron tool set to expose (WS31-10); unset → the chat's. */
+    toolProfile?: KleronToolProfile
   }): Promise<KiroMcpAttachment | null>
   /** The experience-mode steer (`currentExperienceModeSteer` in the app). */
   modeSteer?(cwd: string): string | null
@@ -223,7 +236,25 @@ export interface KiroStartOpts {
   /** Kleron's effort level, applied only where the model advertises it. */
   effort?: string
   resumeSessionId?: string
+  /**
+   * With `resumeSessionId`: fork that session instead of continuing it. The new
+   * session gets the history under a new id; the original is left as it was
+   * (Continue in chat, spec-familiar §13 Q6). Claude and Kiro only.
+   */
+  forkSession?: boolean
   agentLabel?: string
+  /** Binds the session's Kleron tools to this PM root (WS31-5); unset → the open project. */
+  projectRoot?: string
+  /** Answers every `session/request_permission` main-side instead of the card (WS31-8). */
+  permissionHandler?: PermissionHandler
+  /**
+   * Decides every `session/request_permission` first (a Familiar run, WS31-9),
+   * ahead of the Kleron MCP auto-allow. What it allows is allowed once, with
+   * no card, unless a `permissionHandler` also has a say.
+   */
+  toolGate?: ToolGate
+  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10). */
+  toolProfile?: KleronToolProfile
 }
 
 /** A live process plus its ACP connection. Replaced on re-spawn. */
@@ -264,11 +295,18 @@ interface KiroEntry {
   conversationId: string
   terminalId: string
   cwd: string
+  projectRoot: string | undefined
+  toolProfile: KleronToolProfile | undefined
   model: string | undefined
   effort: string | undefined
   agentLabel: string
   /** The resume anchor: the live Kiro session id, kept across re-spawns. */
   sessionId: string | undefined
+  /**
+   * One-shot: fork `sessionId` on the next open instead of loading it.
+   * Cleared once that open finishes, so a later re-spawn loads the new id.
+   */
+  forkPending: boolean
   link: KiroLink | null
   /** A link still initializing, so stop() can reap it before it is live. */
   spawning: KiroLink | null
@@ -284,6 +322,8 @@ interface KiroEntry {
   tools: KiroClientTools
   /** `session/request_permission` correlation, policy pre-check and pending cards. */
   permissions: KiroPermissions
+  /** A permission handler or tool gate answers this session, so no mode may skip it. */
+  gated: boolean
   permissionMode: KiroPermissionMode
   config: KiroConfig
   /** Settles once queued `session/set_config_option` calls are done. A turn waits on it. */
@@ -352,7 +392,7 @@ export class KiroAcpSession {
   // ── Facade surface (AgentSessionImpl) ──────────────────────────────────────
 
   async start(opts: KiroStartOpts): Promise<string> {
-    const { conversationId } = opts
+    const { conversationId, permissionHandler: handler, toolGate } = opts
     if (this.sessions.has(conversationId)) this.stop(conversationId)
     const cwd = this.deps.resolveCwd(opts.cwd)
     const approvals = new KiroApprovals()
@@ -370,18 +410,27 @@ export class KiroAcpSession {
       cwd: () => entry.cwd,
       events: () => entry.events,
       emit: (partial) => this.emit(entry, partial),
-      decide: this.deps.requestDecision,
-      kleronMcpServer: () => entry.link?.mcp?.server.name,
+      decide: handler
+        ? kiroHandlerDecide(handler)
+        : toolGate
+          ? kiroGateAllowed
+          : this.deps.requestDecision,
+      // Kleron's own MCP calls skip the card, but a handler sees every call.
+      kleronMcpServer: () => (handler ? undefined : entry.link?.mcp?.server.name),
+      toolGate,
       log: (event, meta) => this.log(event, conversationId, meta)
     })
     const entry: KiroEntry = {
       conversationId,
       terminalId: `stream:${conversationId}`,
       cwd,
+      projectRoot: opts.projectRoot,
+      toolProfile: opts.toolProfile,
       model: opts.model?.trim() || undefined,
       effort: opts.effort?.trim() || undefined,
       agentLabel: opts.agentLabel ?? 'Kiro',
       sessionId: opts.resumeSessionId,
+      forkPending: !!(opts.forkSession && opts.resumeSessionId),
       link: null,
       spawning: null,
       connecting: null,
@@ -391,6 +440,7 @@ export class KiroAcpSession {
       approvals,
       tools,
       permissions,
+      gated: !!handler || !!toolGate,
       // The renderer pushes the real mode right after start; until then, ask.
       permissionMode: 'default',
       config: { values: new Map(), choices: new Map(), baseMode: undefined },
@@ -481,6 +531,10 @@ export class KiroAcpSession {
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return false
+    if (entry.gated && modeSkipsHost(mode)) {
+      this.log('permission-mode-refused', conversationId, { requested: mode, reason: 'gated' })
+      return false
+    }
     entry.permissionMode = this.kleronMode(mode)
     this.log('permission-mode', conversationId, { requested: mode, mode: entry.permissionMode })
     const link = entry.link
@@ -639,16 +693,37 @@ export class KiroAcpSession {
       }
 
       let sessionId: string | undefined
+      // Kiro answers `session/load` of an id it doesn't have with an empty session.
+      let loadedEmpty = false
       const resumeId = entry.sessionId
-      if (resumeId && init.agentCapabilities?.loadSession) {
+      // A one-shot fork never loads the original: that would continue it.
+      if (entry.forkPending && resumeId) {
+        if (init.agentCapabilities?.sessionCapabilities?.fork) {
+          try {
+            const forked = await this.request(link, () =>
+              link.conn.agent.request('session/fork', { ...common, sessionId: resumeId })
+            )
+            this.recordConfig(entry, forked?.configOptions)
+            sessionId = forked.sessionId
+            this.log('session-fork', conversationId, {})
+          } catch (err) {
+            if (link.down) throw err
+            this.log('session-fork-failed', conversationId, { error: errorMessage(err) })
+          }
+        }
+      } else if (resumeId && init.agentCapabilities?.loadSession) {
         link.loading = true
         try {
           const loaded = await this.request(link, () =>
             link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
           )
           this.recordConfig(entry, loaded?.configOptions)
-          sessionId = resumeId
           this.log('session-load', conversationId, { replayDropped: link.replayDropped })
+          // Nothing replayed means nothing restored: open a new session, so the
+          // id changes and a caller holding fallback context (a Familiar
+          // reply) sends it. There was no history to lose, so no warning.
+          if (link.replayDropped > 0) sessionId = resumeId
+          else loadedEmpty = true
         } catch (err) {
           if (link.down) throw err
           this.log('session-load-failed', conversationId, { error: errorMessage(err) })
@@ -673,7 +748,13 @@ export class KiroAcpSession {
         entry.modeSteerSent = undefined
         this.recordConfig(entry, created.configOptions)
         this.log('session-new', conversationId, { resumeRequested: !!resumeId })
-        if (resumeId) {
+        if (entry.forkPending && resumeId) {
+          this.emit(entry, {
+            type: 'agent:warning',
+            message:
+              "Kiro couldn't fork the Familiar run's session, so this chat starts a new Kiro session without that context."
+          })
+        } else if (resumeId && !loadedEmpty) {
           this.emit(entry, {
             type: 'agent:warning',
             message:
@@ -683,6 +764,7 @@ export class KiroAcpSession {
       }
       if (entry.dead) throw new KiroLinkError('The Kiro session was stopped while it was starting.')
       entry.sessionId = sessionId
+      entry.forkPending = false
       entry.link = link
       entry.spawning = null
       // A fresh process starts from Kiro's defaults (`autopilot: on`). The
@@ -757,7 +839,10 @@ export class KiroAcpSession {
         (await this.deps.attachMcp?.({
           conversationId: entry.conversationId,
           terminalId: entry.terminalId,
-          agentLabel: entry.agentLabel
+          agentLabel: entry.agentLabel,
+          cwd: entry.cwd,
+          projectRoot: entry.projectRoot,
+          toolProfile: entry.toolProfile
         })) ?? null
       )
     } catch (err) {

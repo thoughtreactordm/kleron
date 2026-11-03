@@ -48,7 +48,12 @@ import {
   governedShellSummary
 } from './commandPolicy'
 import { gateShellCommand } from './shellGate'
-import { cascadeWriteTarget, findOutsideRootWrite, revertEscapedWrite } from './writeGuard'
+import {
+  cascadeWriteTarget,
+  findOutsideRootWrite,
+  findReadOnlyWrite,
+  revertEscapedWrite
+} from './writeGuard'
 import {
   DELEGATE_WRITE_TOOLS,
   claudeDelegatePermissionArgs,
@@ -146,31 +151,47 @@ export function preloadBudgetBytes(numCtx?: number): number {
 }
 
 /**
- * The delegate's system prompt. It may read and it may write/edit files inside the
- * project root; shell access rides `allowBash` (off by default), so the prompt says
- * so explicitly rather than letting the model burn iterations on a refused `bash`.
- * Tool-less models (`useMarkers`) are also taught the core marker grammar — the
- * only way they can act.
+ * The delegate's system prompt. File writes ride `writable` (off unless the call
+ * passed `needs: ['write']`); shell access rides `allowBash` (off by default).
+ * The prompt says so explicitly rather than letting the model burn iterations on
+ * a refused tool. Tool-less models (`useMarkers`) are also taught the core marker
+ * grammar — the only way they can act — with the write verbs omitted when read-only.
  */
 export function delegateSystemPrompt(
   allowBash: boolean,
   useMarkers = false,
-  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  writable = false
 ): string {
+  const files = writable
+    ? 'You may read, create and edit files, but only inside the project directory — paths ' +
+      'outside it are rejected. '
+    : 'You are read-only. You may read files inside the project directory, but you cannot ' +
+      "create or edit them — file writes are refused unless the caller passed needs: ['write']. "
+  const closing = writable
+    ? ' When the task asks for a file to be written, write it and then report what you did ' +
+      'rather than pasting the whole file back.'
+    : ' Report the answer in your reply. Do not try to write files.'
   const base =
     'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
     'tools to gather exactly what you need, then reply with a single concise, self-contained ' +
     'answer to the request. Do not ask clarifying questions — work with what is available. ' +
-    'You may read, create and edit files, but only inside the project directory — paths ' +
-    'outside it are rejected. ' +
+    files +
     (allowBash
       ? governedShellSummary(allowlist)
       : 'You cannot run shell commands — do not attempt it.') +
-    ' When the task asks for a file to be written, write it and then report what you did ' +
-    'rather than pasting the whole file back.'
+    closing
   if (!useMarkers) return base
-  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash })].join('\n')
+  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash, writable })].join('\n')
 }
+
+/**
+ * The system prompt for a `toolless` job: a plain completion over the text it
+ * was handed (the Familiar brief's summary line).
+ */
+export const TOOLLESS_SYSTEM_PROMPT =
+  'You are a delegate handling one bounded writing task for another agent. You have no ' +
+  'tools: answer from the text in the request alone, as a single concise reply.'
 
 /**
  * Format preloaded docs into one leading context block, capped at
@@ -231,6 +252,8 @@ export interface KraDelegateParams {
   prompt: string
   /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
+  /** No tools and no marker grammar: a plain completion (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
   /**
    * The model can't take native `tools[]` (probed by the caller): drive the loop
    * through the marker grammar instead, as chat does. A native run whose
@@ -242,6 +265,8 @@ export interface KraDelegateParams {
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`) — reflected in the system prompt. */
   allowBash?: boolean
+  /** File writes granted (`needs: ['write']`). Off → the catalog withholds write/edit. */
+  writable?: boolean
   /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
   commandAllowlist?: readonly string[]
   temperature?: number
@@ -396,10 +421,17 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   )
 
   const allowBash = params.allowBash === true
+  const writable = params.writable === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
-  let useMarkers = params.useMarkers === true
+  const toolless = params.toolless === true
+  let useMarkers = !toolless && params.useMarkers === true
   const messages: ChatMessage[] = [
-    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers, commandAllowlist) }
+    {
+      role: 'system',
+      content: toolless
+        ? TOOLLESS_SYSTEM_PROMPT
+        : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist, writable)
+    }
   ]
   const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
@@ -507,7 +539,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     provider: params.provider,
     model: params.model,
     messages,
-    tools: markers ? [] : params.tools,
+    tools: markers || toolless ? [] : params.tools,
     temperature: params.temperature,
     numCtx: params.numCtx,
     signal: deadline.signal,
@@ -530,7 +562,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       flattenToolHistory(messages)
       messages[0] = {
         role: 'system',
-        content: delegateSystemPrompt(allowBash, true, commandAllowlist)
+        content: delegateSystemPrompt(allowBash, true, commandAllowlist, writable)
       }
       outcome = await runLoop(loopArgs(true))
     }
@@ -757,6 +789,8 @@ export interface OneShotDelegateParams {
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`). */
   allowBash?: boolean
+  /** File writes granted (`needs: ['write']`). Off → Claude denies Write/Edit, Codex is read-only, Cursor denies writes. */
+  writable?: boolean
   /** Project root the one-shot runs in; writes are confined to it. */
   cwd?: string
   timeoutMs?: number
@@ -768,6 +802,12 @@ export interface OneShotDelegateParams {
    * `./index` when `allowBash` is on. Without it the CLI's shell is ungated.
    */
   shellHook?: ShellHookSpawn
+  /**
+   * Take the CLI's tools away where it has a flag for it: Claude gets
+   * `--tools ""` and no MCP servers, Codex a read-only sandbox. Cursor has no such flag; the
+   * caller withholds the shell and points the run at a scratch directory.
+   */
+  toolless?: boolean
 }
 
 /** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */
@@ -884,8 +924,12 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       '--include-partial-messages',
       '--model',
       params.model,
-      ...claudeDelegatePermissionArgs(params.allowBash === true),
-      ...(params.shellHook?.args ?? [])
+      ...(params.toolless
+        ? ['--strict-mcp-config', '--tools', '']
+        : [
+            ...claudeDelegatePermissionArgs(params.allowBash === true, params.writable === true),
+            ...(params.shellHook?.args ?? [])
+          ])
     ],
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
@@ -972,7 +1016,9 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
       params.model,
       params.allowBash === true,
       params.cwd,
-      params.shellHook?.args
+      params.shellHook?.args,
+      params.toolless === true,
+      params.writable === true
     ),
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
@@ -990,8 +1036,9 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
 export interface CursorDelegateParams extends OneShotDelegateParams {
   /**
    * Kleron-owned directory the runner points `CURSOR_CONFIG_DIR` at. Its
-   * `bash-on` / `bash-off` subdir gets a fresh `cli-config.json`
-   * (`cursorDelegateConfig`) before every run.
+   * A `bash-*-write-*` subdir gets a fresh `cli-config.json`
+   * (`cursorDelegateConfig`) before every run. Separate dirs per policy so
+   * concurrent jobs never rewrite each other's gate.
    */
   configDir: string
 }
@@ -1061,13 +1108,17 @@ export function parseCursorOutput(
  */
 export async function runCursorDelegate(params: CursorDelegateParams): Promise<DelegateRunResult> {
   const allowBash = params.allowBash === true
+  const writable = params.writable === true
   // Separate dirs per policy: concurrent jobs never rewrite each other's gate.
-  const configDir = join(params.configDir, allowBash ? 'bash-on' : 'bash-off')
+  const configDir = join(
+    params.configDir,
+    `bash-${allowBash ? 'on' : 'off'}-write-${writable ? 'on' : 'off'}`
+  )
   try {
     await fs.mkdir(configDir, { recursive: true })
     await fs.writeFile(
       join(configDir, 'cli-config.json'),
-      JSON.stringify(cursorDelegateConfig(allowBash), null, 2)
+      JSON.stringify(cursorDelegateConfig(allowBash, writable), null, 2)
     )
   } catch (err) {
     return {
@@ -1107,6 +1158,11 @@ export interface AntigravityDelegateParams {
    * when off, every command is denied outright.
    */
   allowBash?: boolean
+  /**
+   * File writes granted (`needs: ['write']`). Off → any Cascade file write is
+   * an escape: stop the cascade and revert, the same path as an out-of-root write.
+   */
+  writable?: boolean
   /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
   commandAllowlist?: readonly string[]
   cwd?: string
@@ -1147,9 +1203,10 @@ function readCommandLine(req: CascadeInteractionRequest): string | null {
 
 /**
  * Interaction handler for every Antigravity delegate turn. The turn always runs
- * in `'ask'` mode so each native `run_command` parks in WAITING and comes here;
- * `write_to_file` does not gate (PROTOCOL.md), matching the KRA catalog where
- * file writes are unconditional and only the shell is governed.
+ * in `'ask'` mode so each native `run_command` parks in WAITING and comes here.
+ * `write_to_file` does not gate (PROTOCOL.md). A writable job still confines
+ * those writes after the fact (`findOutsideRootWrite`). A read-only job treats
+ * every write as an escape (`findReadOnlyWrite`) and reverts it.
  *
  * `allowBash: false` denies every command, as before. `allowBash: true` answers
  * each command with the shared gate (`gateShellCommand`) — this is
@@ -1230,6 +1287,7 @@ export async function runAntigravityDelegate(
   const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)
 
   const allowBash = params.allowBash === true
+  const writable = params.writable === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   const cwd = params.cwd ?? process.cwd()
   let cascadeId: string | undefined
@@ -1263,13 +1321,13 @@ export async function runAntigravityDelegate(
     })
 
     const userMessage = formatPreload(params.preload) + params.prompt
-    const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist)
+    const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist, writable)
 
     let text = ''
     let sawError: string | null = null
     let caughtErr: unknown = null
-    let outsideWrite: string | null = null
-    let outsideWriteCallId: string | null = null
+    let escapedWrite: { path: string; kind: 'outside' | 'readonly' } | null = null
+    let escapedWriteCallId: string | null = null
     let toolCalls = 0
     const writtenFiles: string[] = []
 
@@ -1310,10 +1368,18 @@ export async function runAntigravityDelegate(
           // Cascade's native file tools are not confined to the workspace and
           // do not park under 'ask' (see writeGuard.ts). The write has already
           // landed by the time it is announced, so the guard stops the cascade
-          // here and reverts that write below.
-          outsideWrite = findOutsideRootWrite(cwd, ev.name, ev.args)
+          // here and reverts that write below. A read-only job treats every
+          // write as that escape, not only one outside the project root.
+          const readOnlyWrite = writable ? null : findReadOnlyWrite(ev.name, ev.args)
+          if (readOnlyWrite) {
+            escapedWrite = { path: readOnlyWrite, kind: 'readonly' }
+            escapedWriteCallId = ev.id
+            break
+          }
+          const outsideWrite = findOutsideRootWrite(cwd, ev.name, ev.args)
           if (outsideWrite) {
-            outsideWriteCallId = ev.id
+            escapedWrite = { path: outsideWrite, kind: 'outside' }
+            escapedWriteCallId = ev.id
             break
           }
         } else if (ev.type === 'error') {
@@ -1327,21 +1393,26 @@ export async function runAntigravityDelegate(
       caughtErr = err
     }
 
-    if (outsideWrite) {
+    if (escapedWrite) {
       // Stop further steps, and any subagents, before touching the file; then undo the write.
       await client.stopCascade(cascadeId)
-      const outcome = outsideWriteCallId
-        ? await revertEscapedWrite(client, cascadeId, outsideWriteCallId)
+      const outcome = escapedWriteCallId
+        ? await revertEscapedWrite(client, cascadeId, escapedWriteCallId)
         : 'Not reverted: the write could not be identified.'
+      const why =
+        escapedWrite.kind === 'readonly'
+          ? 'file write by a read-only delegate'
+          : 'file write outside the project root'
       console.warn(
-        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(outsideWrite)} — ` +
-          `file write outside the project root; the delegate was stopped. ${outcome}`
+        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(escapedWrite.path)} — ` +
+          `${why}; the delegate was stopped. ${outcome}`
       )
-      return finish(
-        false,
-        `Refused: the delegate wrote outside the project root (${outsideWrite}), so it was ` +
-          `stopped. ${outcome}`
-      )
+      const detail =
+        escapedWrite.kind === 'readonly'
+          ? `this delegate is read-only, so the write to ${escapedWrite.path} was stopped. ` +
+            "The caller must pass needs: ['write'] to author files."
+          : `the delegate wrote outside the project root (${escapedWrite.path}), so it was stopped.`
+      return finish(false, `Refused: ${detail} ${outcome}`)
     }
 
     // Precedence matches the Claude/KRA runners: a timeout or an external

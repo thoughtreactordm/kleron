@@ -72,6 +72,14 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.reviewExternalChanges')"
+            :label="label('editor.reviewExternalChanges')"
+            description="When an agent or another program changes a file you have open, show the changes as a diff you can keep or revert."
+          >
+            <USwitch v-model="reviewExternalChanges" />
+          </UFormField>
+
+          <UFormField
             v-show="vis('editor.wordWrap')"
             :label="label('editor.wordWrap')"
             description="How long lines wrap in the editor."
@@ -386,6 +394,7 @@ const fontGroupVisible = computed(() =>
 const displayGroupVisible = computed(() =>
   [
     'editor.diffLayout',
+    'editor.reviewExternalChanges',
     'editor.wordWrap',
     'editor.lineNumbers',
     'editor.renderWhitespace',
@@ -492,6 +501,11 @@ const diffLayout = computed({
   get: () => settingsStore.get('editor.diffLayout'),
   set: (v: string) =>
     settingsStore.set('editor.diffLayout', v as SettingsSchema['editor.diffLayout'])
+})
+
+const reviewExternalChanges = computed({
+  get: () => settingsStore.get('editor.reviewExternalChanges'),
+  set: (v: boolean) => settingsStore.set('editor.reviewExternalChanges', v)
 })
 
 const wordWrap = computed({

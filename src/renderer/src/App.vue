@@ -77,6 +77,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
@@ -99,8 +100,10 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { useQueueDrain } from '@renderer/composables/useChatSend'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { usePanelCommands, openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { usePanelCommands } from '@renderer/composables/usePanelCommands'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
@@ -109,7 +112,18 @@ import {
   useWorkspaceCommands,
   addFolderToWorkspace
 } from '@renderer/composables/useWorkspaceCommands'
+import {
+  openFindInFiles,
+  revealActiveInExplorer,
+  runExplorerCommand
+} from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
+import {
+  openFamiliarBrief,
+  openFamiliarInbox,
+  openTellFamiliar,
+  useFamiliarCommands
+} from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -119,7 +133,6 @@ import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHa
 import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
 import { useEditorCommands, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
-import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { usePreviewStore } from '@renderer/stores/preview'
@@ -173,6 +186,7 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
+const familiarStore = useFamiliarStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
@@ -185,7 +199,6 @@ const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const codeStore = useCodeStore()
-const swarm = useSwarmDispatch()
 const toast = useToast()
 const router = useRouter()
 const { openFolder } = useDialog()
@@ -277,6 +290,7 @@ let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeRequestClose: (() => void) | null = null
+let unsubscribeFamiliarNotice: (() => void) | null = null
 
 // Quit / window close (WS24-13): chats with unapplied worktree changes get the
 // leave-chat prompt first. Any failure lets the close go ahead, so a bug here
@@ -370,6 +384,7 @@ onMounted(async () => {
   // behind the splash forever — reveal whatever rendered after a hard timeout.
   const splashFallback = window.setTimeout(dismissSplash, 12000)
   document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
+  document.addEventListener('keydown', handleBubbleKeydown)
   window.addEventListener('beforeunload', handleBeforeUnload)
 
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
@@ -400,11 +415,35 @@ onMounted(async () => {
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
+  // Familiar approvals, blocked runs and "brief ready" (D21). Main sends these
+  // only while the window is visible; hidden, it raises an OS notification or
+  // just counts them on the badge instead.
+  unsubscribeFamiliarNotice = window.api.onFamiliarNotice((notice) => {
+    if (notice.kind === 'report') {
+      toast.add({
+        title: notice.title,
+        description: notice.body,
+        color: 'info',
+        icon: 'i-lucide-newspaper',
+        actions: [{ label: 'Read brief', onClick: openFamiliarBrief }]
+      })
+      return
+    }
+    toast.add({
+      title: notice.title,
+      description: notice.body,
+      color: notice.kind === 'blocked' ? 'error' : 'warning',
+      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question',
+      actions: [{ label: 'Open inbox', onClick: openFamiliarInbox }]
+    })
+  })
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
+  // Familiar status, project access, directives, runs and inbox, for the board and the FamiliarPanel.
+  familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens
   // while FAFO is disallowed.
@@ -435,6 +474,7 @@ onMounted(async () => {
     initPreviewConfigListener()
     useThemeSync()
     chatStore.init()
+    useQueueDrain()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
@@ -449,6 +489,7 @@ onMounted(async () => {
     useGitCommands()
     useWorkspaceCommands()
     useKanbanCommands()
+    useFamiliarCommands()
     useOnboardingCommands()
     useWikiCommands()
     useProseCommands()
@@ -483,6 +524,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleCaptureKeydown, { capture: true })
+  document.removeEventListener('keydown', handleBubbleKeydown)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   useAgentRunsStore().destroy()
@@ -496,7 +538,9 @@ onUnmounted(() => {
   unsubscribePopoutDispatch?.()
   unsubscribeCloseTab?.()
   unsubscribeRequestClose?.()
+  unsubscribeFamiliarNotice?.()
   taskBindingsStore.teardown()
+  familiarStore.teardown()
 })
 
 const { resolve } = useShortcuts()
@@ -581,6 +625,11 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     settingsStore.set('explorer.hideIgnoredFiles', !current)
   },
+  'explorer.newFile': () => runExplorerCommand('new-file'),
+  'explorer.newFolder': () => runExplorerCommand('new-folder'),
+  'explorer.collapseAll': () => runExplorerCommand('collapse-all'),
+  'explorer.refresh': () => runExplorerCommand('refresh'),
+  'explorer.revealActive': () => void revealActiveInExplorer(),
   'projectPicker.open': () => {
     useProjectPicker().toggleProjectPicker()
   },
@@ -595,6 +644,17 @@ const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string
     auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
     plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
   }
+
+// Bubble phase, after panels: Ctrl+Shift+F means the Prose navigator's search
+// inside Prose (which claims it with preventDefault), Find in Files elsewhere.
+function handleBubbleKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  const findKey = resolve('explorer.findInFiles')
+  if (findKey && matchesNuxtShortcut(e, findKey)) {
+    e.preventDefault()
+    openFindInFiles()
+  }
+}
 
 function handleCaptureKeydown(e: KeyboardEvent): void {
   const binding = eventToBinding(e)
@@ -652,25 +712,12 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
-  const fireTodoKey = resolve('kanban.fireTodo')
-  if (fireTodoKey && matchesNuxtShortcut(e, fireTodoKey)) {
-    if (!store.currentProject) {
-      e.preventDefault()
-      e.stopPropagation()
-      toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
-      return
-    }
+  // Hand to Familiar…: the same selection, into Familiar's composer.
+  const handKey = resolve('familiar.handSelection')
+  if (handKey && matchesNuxtShortcut(e, handKey)) {
     e.preventDefault()
     e.stopPropagation()
-    const api = dockviewApi.value
-    if (api) {
-      if (!api.getPanel('kanban')) {
-        layoutStore.togglePanel('kanban')
-      } else {
-        api.getPanel('kanban')?.focus()
-      }
-    }
-    swarm.openDialog()
+    registryCommands.value.find((c) => c.id === 'familiar:hand-selection')?.action()
     return
   }
 
@@ -963,6 +1010,22 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
         layoutStore.togglePanel(panelId)
         return
       }
+    }
+
+    // Opens rather than toggles: the inbox is where approvals wait.
+    const familiarInboxKey = resolve('familiar.openInbox')
+    if (familiarInboxKey && matchesNuxtShortcut(e, familiarInboxKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      openFamiliarInbox()
+      return
+    }
+    const familiarTellKey = resolve('familiar.tell')
+    if (familiarTellKey && matchesNuxtShortcut(e, familiarTellKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      openTellFamiliar()
+      return
     }
   }
 

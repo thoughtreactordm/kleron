@@ -3,6 +3,7 @@ import type { DockviewApi, EdgeGroupPosition } from 'dockview-core'
 import {
   cleanupEmptyEdgeGroups,
   restoreAutoHideEdges,
+  serializeLayout,
   autoHideEdges,
   resolvePosition,
   chatZoneGroup,
@@ -124,6 +125,27 @@ describe('restoreAutoHideEdges', () => {
     restoreAutoHideEdges(api)
 
     expect([...autoHideEdges.value].sort()).toEqual(['left'])
+  })
+})
+
+describe('serializeLayout', () => {
+  it('writes edge `collapsed` from the auto-hide set, not the live hover state', () => {
+    // Left is auto-hide but hover-expanded at save time; right is pinned open
+    // but reports collapsed. The snapshot must follow the auto-hide set.
+    const api = {
+      toJSON: () => ({
+        edgeGroups: {
+          left: { size: 280, visible: true },
+          right: { size: 280, visible: true, collapsed: true }
+        }
+      })
+    } as unknown as DockviewApi
+    autoHideEdges.value = new Set<EdgeGroupPosition>(['left'])
+
+    const state = serializeLayout(api)
+
+    expect(state.edgeGroups?.left?.collapsed).toBe(true)
+    expect(state.edgeGroups?.right?.collapsed).toBeUndefined()
   })
 })
 

@@ -30,6 +30,7 @@ import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
+import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import {
   STREAM_TERMINAL_PREFIX,
   type ActiveTurnSnapshot,
@@ -63,8 +64,19 @@ interface AgentSessionImpl {
   stop(conversationId: string): void
   isAlive(conversationId: string): boolean
   getSessionId(conversationId: string): string | undefined
+  /** Asked to resume a session its CLI no longer has, so it started empty. */
+  lostResume?(conversationId: string): boolean
+  /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
+  steer?(conversationId: string, text: string): boolean
   stopAll(): void
 }
+
+/**
+ * Brands whose session answers permission requests through a start-time
+ * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
+ * ungated.
+ */
+const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set(['claude', 'kiro'])
 
 export class AgentSessionService {
   /** conversationId → brand, set at start(), retained until the next start(). */
@@ -110,6 +122,12 @@ export class AgentSessionService {
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
     const brand = opts.brand ?? 'claude'
+    if (opts.permissionHandler && !PERMISSION_HANDLER_BRANDS.has(brand)) {
+      throw new Error(`${brand} sessions can't route permission requests to a handler`)
+    }
+    if (opts.toolGate && !TOOL_GATE_BRANDS.has(brand)) {
+      throw new Error(`${brand} sessions can't route tool calls through a gate`)
+    }
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)
@@ -145,6 +163,14 @@ export class AgentSessionService {
 
   getSessionId(conversationId: string): string | undefined {
     return this.resolve(conversationId).getSessionId(conversationId)
+  }
+
+  lostResume(conversationId: string): boolean {
+    return this.resolve(conversationId).lostResume?.(conversationId) ?? false
+  }
+
+  steer(conversationId: string, text: string): boolean {
+    return this.resolve(conversationId).steer?.(conversationId, text) ?? false
   }
 
   /** The brand and model a conversation's session was started with, if any. */

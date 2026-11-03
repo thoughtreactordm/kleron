@@ -14,6 +14,23 @@ const IDENTICAL: Record<string, string> = {
   'task list': '- [ ] todo\n- [x] done\n  - [ ] nested\n'
 }
 
+// Rich blocks (WS27-17): each opens in WYSIWYG and writes back byte-identical.
+const RICH_IDENTICAL: Record<string, string> = {
+  table: '| a | b |\n| --- | --- |\n| 1 | *2* |\n',
+  'aligned table': '| a | b | c | d |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n',
+  'header-only table': '| a |\n| --- |\n',
+  'pipe in a cell': '| cmd |\n| --- |\n| `a \\| b` |\n| x \\| y |\n',
+  callout: '> [!note] A title\n> Body with *em*.\n',
+  'GitHub alert': '> [!WARNING]\n> Careful.\n',
+  'empty callout': '> [!tip]\n',
+  'folded callout with blocks': '> [!faq]- Why?\n> One.\n>\n> - a\n> - b\n\nAfter.\n',
+  'inline math': 'Euler: $e^{i\\pi} + 1 = 0$, and $a_1 * b_2$.\n',
+  'dollars that are not math': 'It costs $5 and $10, or US$6.\n',
+  'block math': '$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$\n',
+  'one-line block math': 'Before.\n\n$$a_b$$\n\nAfter.\n',
+  mermaid: '```mermaid\ngraph TD\n  A-->B\n```\n'
+}
+
 const STYLE: Record<string, string> = {
   'star bullets': '* a\n* b\n',
   'plus bullets': '+ a\n+ b\n',
@@ -24,7 +41,11 @@ const STYLE: Record<string, string> = {
   autolink: 'See <https://x.dev>.\n',
   'bare URL': 'See https://x.dev for more.\n',
   'loose list': '- one\n\n- two\n',
-  'paren ordered list': '1) one\n2) two\n'
+  'paren ordered list': '1) one\n2) two\n',
+  'compact table delimiters': '| a | b |\n|:--|--:|\n| 1 | 2 |\n',
+  'ragged table row': '| a | b |\n| --- | --- |\n| 1 |\n',
+  'table in a list item': '- item\n\n  | a |\n  | --- |\n  | 1 |\n',
+  'callout in a list item': '- item\n\n  > [!note]\n  > inner\n'
 }
 
 const LOSS: Record<string, [string, string]> = {
@@ -33,12 +54,20 @@ const LOSS: Record<string, [string, string]> = {
   'inline HTML': ['Press <kbd>Ctrl</kbd>.\n', 'inline HTML'],
   footnote: ['Claim[^1].\n\n[^1]: Source.\n', 'footnote'],
   'reference link': ['See [docs][d].\n\n[d]: https://x.dev\n', 'reference link'],
-  table: ['| a | b |\n|:--|--:|\n| 1 | 2 |\n', 'table']
+  'HTML in a table cell': ['| a |\n| --- |\n| <br> |\n', 'inline HTML'],
+  // The editor would write the escaped dollar back as live math.
+  'escaped math': ['Not \\$x$ math.\n', 'math'],
+  // Lazy continuation belongs to the quote in CommonMark, not to the callout.
+  'lazy callout line': ['> [!note]\nlazy\n', "formatting the editor can't represent"]
 }
 
 describe('checkFidelity', () => {
   it.each(Object.entries(IDENTICAL))('%s → identical', (_name, raw) => {
     expect(checkFidelity(raw).kind).toBe('identical')
+  })
+
+  it.each(Object.entries(RICH_IDENTICAL))('%s → identical', (_name, raw) => {
+    expect(checkFidelity(raw)).toMatchObject({ kind: 'identical', lost: [] })
   })
 
   it.each(Object.entries(STYLE))('%s → style-only', (_name, raw) => {
@@ -52,9 +81,9 @@ describe('checkFidelity', () => {
   })
 
   it('names every lost construct in a mixed file', () => {
-    const raw = '<p>x</p>\n\nA[^n].\n\n[^n]: n\n\n| a |\n|---|\n| 1 |\n'
+    const raw = '<p>x</p>\n\nA[^n].\n\n[^n]: n\n\nPress <kbd>K</kbd>.\n'
     expect(checkFidelity(raw).lost).toEqual(
-      expect.arrayContaining(['HTML block', 'footnote', 'table'])
+      expect.arrayContaining(['HTML block', 'footnote', 'inline HTML'])
     )
   })
 
@@ -75,6 +104,17 @@ describe('house style', () => {
   it('is stable: serializing house style returns it unchanged', () => {
     const once = serializeProseBody('* a\n\n_b_\n\nT\n-\n')
     expect(serializeProseBody(once)).toBe(once)
+  })
+
+  it.each(Object.entries({ ...RICH_IDENTICAL, ...STYLE }))('is stable for %s', (_name, raw) => {
+    const once = serializeProseBody(raw)
+    expect(serializeProseBody(once)).toBe(once)
+  })
+
+  it('writes table alignment as full delimiters', () => {
+    expect(serializeProseBody('| a | b |\n|:-:|-:|\n| 1 | 2 |\n')).toBe(
+      '| a | b |\n| :---: | ---: |\n| 1 | 2 |'
+    )
   })
 })
 

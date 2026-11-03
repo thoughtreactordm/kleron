@@ -1,38 +1,27 @@
 import { PANEL_METADATA } from '@shared/panels'
-import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
-import {
-  useSettingsNavigationStore,
-  type SettingsSectionId
-} from '@renderer/stores/settingsNavigation'
+import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
+import { openSettingsAt } from './openSettingsAt'
 import { useProjectPicker } from './useProjectPicker'
 import { useModeSwitch } from './useModeSwitch'
 import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
 import { MODE_ORDER } from '@shared/settings/schema'
-
-/**
- * Open Settings at a section and/or search query. Settings live in the Dockview
- * panel when a project is open, but the panel can't mount on the welcome screen —
- * there, fall back to the right-side slideover. Until an experience mode is
- * picked, both route to the onboarding wizard.
- */
-export function openSettingsAt(target: { section?: SettingsSectionId; query?: string }): void {
-  if (!useOnboardingStore().requireMode()) return
-  const settingsNavigation = useSettingsNavigationStore()
-  if (target.section) settingsNavigation.requestSection(target.section)
-  if (target.query) settingsNavigation.requestQuery(target.query)
-  if (useAppStore().currentProject) useLayoutStore().ensurePanel('settings')
-  else settingsNavigation.open()
-}
+import { notifyError } from '@renderer/utils/notifyError'
+import {
+  openFindInFiles,
+  requestExplorerAction,
+  revealActiveInExplorer,
+  runExplorerCommand
+} from './useExplorerState'
 
 export function usePanelCommands(): void {
   const layoutStore = useLayoutStore()
@@ -98,6 +87,10 @@ export function usePanelCommands(): void {
     openSettingsSection('routing')
   })
 
+  registerAction('settings:open-familiar', () => {
+    openSettingsSection('familiar')
+  })
+
   registerAction('settings:open-project-management', () => {
     openSettingsSection('kanban')
   })
@@ -143,6 +136,22 @@ export function usePanelCommands(): void {
   registerAction('explorer:toggle-ignored-files', () => {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     void settingsStore.set('explorer.hideIgnoredFiles', !current)
+  })
+  // Act on the Explorer selection; the tree holding it carries them out (WS29-7).
+  registerAction('explorer:rename', () => requestExplorerAction('rename'))
+  registerAction('explorer:delete', () => requestExplorerAction('delete'))
+  // Root commands land on the selected row's folder or the active repo (WS29-6).
+  for (const action of ['new-file', 'new-folder', 'collapse-all', 'refresh'] as const) {
+    registerAction(`explorer:${action}`, () => runExplorerCommand(action))
+  }
+  registerAction('explorer:find-in-files', openFindInFiles)
+  registerAction('explorer:reveal-active', () => {
+    if (!revealActiveInExplorer()) {
+      notifyError({
+        title: 'No file to reveal',
+        description: 'Open a file in the editor or Prose first, then try again.'
+      })
+    }
   })
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))

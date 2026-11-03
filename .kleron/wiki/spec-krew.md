@@ -1,10 +1,12 @@
 ---
-title: Krew — Feature Specification
+title: Krew — Feature Specification — SUPERSEDED
 created: '2026-09-30'
-updated: '2026-09-30'
+updated: '2026-10-24'
 ---
 
 # Krew
+
+> **Superseded 2026-10-24 by [[spec-familiar]] (WS31). Not implemented, and no cards were cut.** The direction moved to Familiar: one always-on agent per user, with a mandate per project plus a personal one, running in the app first and headless later. The name Krew is retired because AWS ships an AI product called Krew. Familiar §10 lists which decisions below were kept, adapted, reversed or deferred. Most notably, D20 ("no background daemon") is reversed, and the multi-agent roster (Krewlings, crews, peer review, domains) becomes a later phase. This doc stays as the record of those decisions.
 
 Status: scope and intent aligned; specification finalized with the user on 2026-09-30. Ready to inform a future implementation workstream. Approval covers this specification, not creating board cards or starting implementation. Engineering investigations below must resolve implementation details without silently changing the confirmed product behavior.
 

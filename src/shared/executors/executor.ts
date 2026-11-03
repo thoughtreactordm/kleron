@@ -7,6 +7,8 @@
 // `remote.ts` / wiki `executors-remote-cli`. Do NOT cross-copy brand flags.
 // ---------------------------------------------------------------------------
 
+import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
+import type { KleronToolProfile, RunBilling } from '../familiar/types'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -116,10 +118,55 @@ export interface ExecutionRequest {
   prompt: string
   /** Executor-specific extras (`cwd`, delegate `files` / `wikiDocs`, …). */
   context?: Record<string, unknown>
+  /**
+   * The PM root (owner of `.kleron/` and `chat.db`) the run's Kleron tools act
+   * on, independent of `context.cwd`. Unset → the window's open project.
+   */
+  projectRoot?: string
   /** Optional agent / model override. */
   agentId?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
   signal?: AbortSignal
+  /**
+   * Answers the run's permission requests main-side instead of the local
+   * executor's auto-allow (Familiar's PolicyGate, WS31-8). Main-process only,
+   * and only `LocalAgentExecutor` honours it: never hand one to another executor.
+   */
+  permissionHandler?: PermissionHandler
+  /**
+   * Routes every tool call of the run through this gate before it runs
+   * (Familiar's PolicyGate, WS31-9). The executor refuses a brand that can't
+   * be gated (Antigravity, spec-familiar D22) and kills the run when its
+   * stream reports a tool no gate decision covers. Main-process only, and only
+   * `LocalAgentExecutor` honours it.
+   */
+  toolGate?: ToolGate
+  /**
+   * The run's permission mode. With a handler or a tool gate it defaults to
+   * `default`, and a mode that skips the host (`bypassPermissions`,
+   * `acceptEdits`) throws.
+   */
+  permissionMode?: ClaudePermissionMode
+  /**
+   * The Kleron tool set the run's session gets (a Familiar run, WS31-10).
+   * Unset → the interactive chat's set. Only `LocalAgentExecutor` honours it.
+   */
+  toolProfile?: KleronToolProfile
+  /**
+   * What a Claude run bills (a Familiar run, WS31-25). `api` spawns the session
+   * on the Anthropic API key from Settings → Providers & Keys and fails the run
+   * if the CLI's init reports any other credential. Unset → the subscription,
+   * as every chat. Only `LocalAgentExecutor` honours it.
+   */
+  billing?: RunBilling
+  /**
+   * Continue this CLI session instead of starting a new one (a reply on a
+   * Familiar request, spec-familiar-sidekick SK4). When it can't be resumed
+   * (its transcript is gone, or the cwd moved), a fresh session gets
+   * `fallbackPrompt`, which carries the context itself. Only
+   * `LocalAgentExecutor` honours it.
+   */
+  resume?: { sessionId: string; fallbackPrompt: string }
 }
 
 /**
@@ -140,10 +187,14 @@ export interface ExecStatus {
   output?: string
   summary?: string
   tokensUsed?: number
+  /** Metered usage for brands billed in credits, not tokens (Kiro), in the brand's unit. */
+  creditsUsed?: number
   costUsd?: number
   exitCode?: number
   filesChanged?: string[]
   error?: string
+  /** The agent CLI's own session id, when its brand reports one (Claude, Kiro, Codex, Cursor). */
+  sessionId?: string
 }
 
 /**
@@ -155,4 +206,11 @@ export interface Executor {
   dispatch(execution: ExecutionRequest): Promise<ExecHandle>
   poll(handle: ExecHandle): Promise<ExecStatus>
   cancel(handle: ExecHandle): Promise<void>
+  /**
+   * Give the dispatch in flight for `runId` an owner instruction as its next
+   * turn, cutting the live turn short first with `interrupt` (Familiar
+   * steering). False when no turn of that run is in flight, or its session
+   * can't take one. Only `LocalAgentExecutor` implements it.
+   */
+  steer?(runId: string, text: string, opts?: { interrupt?: boolean }): boolean
 }

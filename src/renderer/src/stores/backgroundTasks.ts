@@ -95,6 +95,12 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     new Map<string, { taskId?: string; nonce: number }>()
   )
 
+  /**
+   * convId → the most recent request to open the drawer on a specific subagent.
+   * A nonce is used because repeated requests for the same task must still fire watchers.
+   */
+  const drawerRequestByConversation = reactive(new Map<string, { taskId: string; nonce: number }>())
+
   function tasksMap(convId: string): Map<string, BackgroundTask> {
     let m = byConversation.get(convId)
     if (!m) {
@@ -290,6 +296,23 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     expandSignalByConversation.set(convId, { expanded, nonce: (current?.nonce ?? 0) + 1 })
   }
 
+  /** The current request to open the drawer on a subagent, if one has fired. */
+  function subagentDrawerRequest(
+    convId: string | null | undefined
+  ): { taskId: string; nonce: number } | undefined {
+    if (!convId) return undefined
+    return drawerRequestByConversation.get(convId)
+  }
+
+  /**
+   * Request that the subagent drawer open on a specific task. Bumps the nonce
+   * so repeated requests for the same task still fire.
+   */
+  function requestSubagentDrawer(convId: string, taskId: string): void {
+    const current = drawerRequestByConversation.get(convId)
+    drawerRequestByConversation.set(convId, { taskId, nonce: (current?.nonce ?? 0) + 1 })
+  }
+
   /** The current drawer toggle signal for a conversation, if one has fired. */
   function subagentDrawerToggleSignal(
     convId: string | null | undefined
@@ -456,6 +479,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     subagentsByConversation.delete(convId)
     expandSignalByConversation.delete(convId)
     drawerToggleSignalByConversation.delete(convId)
+    drawerRequestByConversation.delete(convId)
     hydratedConvIds.delete(convId)
   }
 
@@ -474,6 +498,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     subagentsByConversation.clear()
     expandSignalByConversation.clear()
     drawerToggleSignalByConversation.clear()
+    drawerRequestByConversation.clear()
     hydratedConvIds.clear()
     persistedCounts.clear()
     persistedCountsLoad = null
@@ -492,6 +517,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     subagentSteps,
     subagentExpandSignal,
     setAllSubagentsExpanded,
+    subagentDrawerRequest,
+    requestSubagentDrawer,
     subagentDrawerToggleSignal,
     toggleSubagentDrawer,
     dropConversation,

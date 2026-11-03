@@ -12,13 +12,16 @@ import type {
   TransportMode,
   BackgroundTask,
   SubagentStep,
-  UsageSource
+  UsageSource,
+  PermissionRequest
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
+/** Events that end a stream-session turn. */
+const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
 // Safety cap on a single stream event. Real events get big: one Read of a
 // ~250 KB PNG is a ~1 MB `user` line, because the CLI carries the base64 twice
 // (the tool_result block and `tool_use_result.file`). The old 512 KB cap reset
@@ -188,6 +191,8 @@ export class AgentParser {
   private escapeNext = false
   /** Partial NDJSON line carried across chunks (stream-session pipes only). */
   private lineBuffer = ''
+  /** A stream-session turn started and hasn't ended, for `completeStaleTurn`. */
+  private turnOpen = false
   /** An over-cap line is being dropped up to its terminating newline. */
   private discardingLine = false
   private ringBuffer: StreamEvent[] = []
@@ -480,6 +485,22 @@ export class AgentParser {
     ])
   }
 
+  /**
+   * A per-turn CLI's process exited (Cursor `agent --resume`). Emit the final
+   * line if it lacked its newline, then a `turn:end` if the turn never got its
+   * `result`: an interrupt kills the process before it writes one.
+   */
+  completeStaleTurn(): void {
+    if (this.transportMode !== 'stream-session') return
+    if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
+    this.lineBuffer = ''
+    if (this.turnOpen) {
+      this.emitEvents([
+        this.makeEvent('turn:end', 'Turn finished (process exit)', this.buildCostPayload())
+      ])
+    }
+  }
+
   feed(chunk: string): void {
     // Stream sessions read the CLI's stdout over a pipe, which is exact NDJSON:
     // one event per line, no ANSI or wrapping noise. Frame on newlines so one
@@ -637,6 +658,8 @@ export class AgentParser {
 
   private emitEvents(events: StreamEvent[]): void {
     for (const event of events) {
+      if (event.type === 'turn:start') this.turnOpen = true
+      else if (TURN_CLOSERS.has(event.type)) this.turnOpen = false
       this.ringBuffer.push(event)
       if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
       this.emitFn(event)
@@ -663,6 +686,10 @@ export class AgentParser {
         if (obj.subtype === 'init') {
           const model = (obj.model as string) ?? 'unknown'
           const sessionId = obj.session_id as string | undefined
+          // Where the CLI's credentials came from: `none` on a subscription login,
+          // `ANTHROPIC_API_KEY` on the env key an API-billed Familiar run sets.
+          const auth =
+            typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
           this.model = model
           this.turn = emptyTurn()
           this.messageUsage.clear()
@@ -679,7 +706,8 @@ export class AgentParser {
               events.push(
                 this.makeEvent('agent:started', `Agent started (${model})`, {
                   model,
-                  ...(sessionId && { sessionId })
+                  ...(sessionId && { sessionId }),
+                  ...auth
                 })
               )
               events.push(this.makeUsageEvent())
@@ -687,7 +715,8 @@ export class AgentParser {
             events.push(
               this.makeEvent('turn:start', `Turn started (${model})`, {
                 model,
-                ...(sessionId && { sessionId })
+                ...(sessionId && { sessionId }),
+                ...auth
               })
             )
             return events
@@ -696,7 +725,8 @@ export class AgentParser {
           const events: StreamEvent[] = [
             this.makeEvent('agent:started', `Agent started (${model})`, {
               model,
-              ...(sessionId && { sessionId })
+              ...(sessionId && { sessionId }),
+              ...auth
             })
           ]
           if (this.initCount === 1) {
@@ -1298,7 +1328,12 @@ export class AgentParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${content.slice(0, 100)}${content.length > 100 ? '…' : ''}`,
-              { callId, ...clipToolResult(content), isError: false }
+              {
+                callId,
+                toolName: name,
+                ...clipToolResult(content),
+                isError: this.cursorToolFailed(tc)
+              }
             )
           ]
         }
@@ -1476,6 +1511,19 @@ export class AgentParser {
       return { file_path: filePath }
     }
     return null
+  }
+
+  /**
+   * A completed Cursor tool that never ran or failed: a hook's deny comes back
+   * as `rejected` (shell) or `permissionDenied` (MCP), a failure as `error`.
+   */
+  private cursorToolFailed(tc: Record<string, unknown>): boolean {
+    for (const key of Object.keys(tc)) {
+      const result = (tc[key] as Record<string, unknown> | undefined)?.result
+      if (!result || typeof result !== 'object') continue
+      return 'rejected' in result || 'permissionDenied' in result || 'error' in result
+    }
+    return false
   }
 
   /** Extract the result content from a completed Cursor `tool_call`. */
@@ -1784,9 +1832,18 @@ export class StreamParserService {
     agentLabel: string,
     agentBrand?: string,
     transportMode?: TransportMode,
-    configuredModel?: string
+    configuredModel?: string,
+    /**
+     * Takes the tab's permission requests main-side: they reach this instead
+     * of the `parser:event` broadcast, so no card and no renderer reply.
+     */
+    onPermissionRequest?: (permission: PermissionRequest) => void
   ): void {
     const emitFn = (event: StreamEvent): void => {
+      if (onPermissionRequest && event.type === 'agent:permission-request' && event.permission) {
+        onPermissionRequest(event.permission)
+        return
+      }
       this.pendingEvents.push(event)
       this.scheduleEventFlush()
     }

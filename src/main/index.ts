@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -8,10 +8,11 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
-import { registerGiphyHandlers } from './ipc/giphyHandlers'
 import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
+import { registerFamiliarHandlers } from './ipc/familiarHandlers'
+import { disposeFamiliarHost, installFamiliarHost } from './familiar/familiarHostMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -53,9 +54,11 @@ import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
 import { proseConfigService } from './services/ProseConfigService'
+import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
+import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
 import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
@@ -63,11 +66,12 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
-import { getSecretsService } from './services/secretsHost'
+import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
+import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
 import {
   getCurrentProjectPath,
@@ -86,14 +90,22 @@ import {
   createWindow,
   getMainWindow,
   setupApplicationMenu,
-  createTray
+  refreshTray,
+  showMainWindow
 } from './window/WindowManager'
+import {
+  familiarKeepsAppRunning,
+  installFamiliarUptime,
+  shouldStartHidden
+} from './familiar/uptime'
+import { HIDDEN_FLAG } from './platform'
 import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
+import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
@@ -102,6 +114,21 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
+
+// One Kleron per userData (spec-familiar D10), so a login start and a manual
+// start never both run. A second launch hands over to the first and exits.
+// Dev and packaged builds have separate userData and still run side by side;
+// §14.4's claim check covers that case. Chromium strips switches such as
+// --hidden from the argv `second-instance` receives, so the flag rides in the
+// lock's additionalData instead.
+if (!app.requestSingleInstanceLock({ hidden: process.argv.includes(HIDDEN_FLAG) })) {
+  app.exit(0)
+}
+app.on('second-instance', (_event, _argv, _cwd, data) => {
+  // A second login start changes nothing; any other launch brings the window up.
+  if ((data as { hidden?: boolean } | null)?.hidden) return
+  if (app.isReady()) showMainWindow()
+})
 
 // Diagnostics log (userData/logs/diagnostics.jsonl): main console tee, process
 // crash hooks, and later every window's console + renderer reports. Installed
@@ -131,6 +158,11 @@ registerArtifactScheme()
 registerWidgetScheme()
 
 const fileWatcherService = new FileWatcherService()
+const fileOps = new FileOpsService({
+  roots: getWorkspaceRoots,
+  trashDir: path.join(app.getPath('userData'), 'explorer-trash'),
+  trashItem: (abs) => shell.trashItem(abs)
+})
 
 // PTY registry now lives in src/main/services/ptyRegistry.ts so other
 // main-process services (e.g. PreviewSessionManager) can register their own
@@ -139,9 +171,13 @@ const fileWatcherService = new FileWatcherService()
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.kleron.app')
+
+  // Default popup policy for every webContents and permission grants scoped to
+  // Kleron's own windows (WS33-8). Before any window or view is created.
+  installWebContentsPolicy()
 
   // Clean up screenshot temp files from previous sessions
   const screenshotDir = path.join(os.tmpdir(), 'kleron-screenshots')
@@ -186,13 +222,20 @@ app.whenReady().then(() => {
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
+  // safeStorage is async-only from Electron 46: decrypt every secret into
+  // SecretsService's cache before anything below can read one.
+  await initSecretsService()
   // Keys saved as plaintext before a keyring was reachable move to ciphertext.
-  getSecretsService().encryptPlaintextSecrets()
+  void getSecretsService().encryptPlaintextSecrets()
   registerDecisionHandlers()
-  registerGiphyHandlers()
   registerDelegatorHandlers()
   registerOllamaHandlers()
   registerUsageHandlers()
+  registerFamiliarHandlers()
+  // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
+  installFamiliarHost()
+  // Close to tray, start hidden, tray items, login item and the quit prompt.
+  installFamiliarUptime()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerKiroHandlers()
@@ -235,7 +278,10 @@ app.whenReady().then(() => {
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
-  registerFilesystemHandlers(fileWatcherService)
+  registerFilesystemHandlers(fileWatcherService, fileOps)
+  registerSearchHandlers()
+  // Staged deletes left by a quit that didn't finish flushing, or a crash.
+  void fileOps.flushAll('orphaned')
   registerFormatterHandlers()
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
@@ -309,25 +355,30 @@ app.whenReady().then(() => {
   }
 
   setupApplicationMenu()
-  createWindow()
-
-  // Inject the parent window into PreviewSessionManager — embedded
-  // WebContentsViews mount into this window's contentView tree.
+  // A login start boots with no window on screen; the host and tray start as usual.
+  createWindow({ hidden: shouldStartHidden() })
   const mainWindow = getMainWindow()
-  if (mainWindow) {
-    getPreviewSessionManager().attachWindow(mainWindow)
-  }
 
-  createTray()
+  refreshTray()
 
   // Startup project is now pulled by the renderer via project:getStartupProject
   // instead of pushed via did-finish-load, eliminating the race condition where
   // the renderer's IPC listener wasn't registered before the event fired.
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  app.on('activate', (_event, hasVisibleWindows) => {
+    // On macOS, clicking the dock icon with no window on screen brings the main
+    // window back: re-created if it was closed, shown if it is in the tray.
+    if (!hasVisibleWindows) showMainWindow()
+  })
+
+  // Release project claims before the OS ends the process. powerMonitor's
+  // 'shutdown' only fires on Linux and macOS; on Windows the window's
+  // 'session-end' is the signal for shutdown, restart and log-off.
+  powerMonitor.on('shutdown', () => {
+    releaseAllForThisProcess()
+  })
+  mainWindow?.on('session-end', () => {
+    releaseAllForThisProcess()
   })
 })
 
@@ -336,6 +387,7 @@ app.on('before-quit', () => {
   // Release this instance's project claims first, so a crash later in teardown
   // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
+  disposeFamiliarHost()
   disposeProviderUsageService()
 
   closeAllPopoutWindows()
@@ -349,10 +401,14 @@ app.on('before-quit', () => {
   closeAllChatDatabases()
   closeRouteLogDatabase()
   fileWatcherService.stop()
+  searchService.disposeAll()
   kanbanWatcher.stop()
   workstreamWatcher.stop()
   wikiWatcher.stop()
   proseConfigService.stop()
+  // Best-effort: trashItem is async and quit won't wait. Whatever is left is
+  // swept into the OS trash at next launch.
+  void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
@@ -369,9 +425,10 @@ app.on('before-quit', () => {
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// explicitly with Cmd + Q. While Familiar keeps the app running it stays up in
+// the tray (§5.9).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && !familiarKeepsAppRunning()) {
     app.quit()
   }
 })

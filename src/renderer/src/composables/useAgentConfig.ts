@@ -521,6 +521,23 @@ export function resumeSessionFor(
   return session.agentId === agent.id ? session.claudeSessionId : undefined
 }
 
+/**
+ * `sessionIds` key marking a brand's slot as someone else's session to fork
+ * rather than continue (Continue in chat, spec-familiar Q6). Cleared once the
+ * forked session reports its own id.
+ */
+export function forkMarkerKey(brand: string): string {
+  return `${brand}Fork`
+}
+
+/** Whether the session `resumeSessionFor` picks must be forked, not continued. */
+export function forkSessionFor(
+  session: { sessionIds?: Record<string, string> },
+  agent: Pick<AgentConfig, 'brand'>
+): boolean {
+  return !!agent.brand && session.sessionIds?.[forkMarkerKey(agent.brand)] === '1'
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()

@@ -306,7 +306,7 @@ import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import {
   PREVIEW_ZOOM_MAX,

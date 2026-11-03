@@ -67,6 +67,26 @@ describe('ProviderUsageService', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+  it('refetch replaces a cached sign-out and never reuses an in-flight fetch', async () => {
+    const signedOut = makeUsageSnapshot('claude', { updatedAt: Date.now(), signedOut: true })
+    let resolveStale!: (s: ProviderUsageSnapshot) => void
+    const { service, fetch } = build(() => Promise.resolve(signedOut))
+    await service.get('claude')
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise<ProviderUsageSnapshot>((r) => {
+          resolveStale = r
+        })
+    )
+    void service.refresh('claude')
+    fetch.mockImplementationOnce(() => Promise.resolve(snapshotFor('claude', Date.now(), 5)))
+    const fresh = service.refetch('claude')
+    resolveStale(signedOut)
+    expect(await fresh).toMatchObject({ windows: [{ percentUsed: 5 }] })
+    expect((await service.get('claude'))?.signedOut).toBeFalsy()
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
   it('answers unmetered for brands without a fetcher and never publishes', async () => {
     const { service, published } = build(async (ctx) => snapshotFor('claude', ctx.now, 0))
     const snap = await service.get('ollama')
@@ -151,6 +171,76 @@ describe('ProviderUsageService', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(fetch).toHaveBeenCalledTimes(2)
     service.dispose()
+  })
+
+  describe('setBackgroundBrands', () => {
+    it('polls without activity and never sleeps while the brand is in the set', async () => {
+      const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+      service.setBackgroundBrands(['claude'])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      // Well past the idle timeout, it keeps polling every interval.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4)
+      expect(fetch).toHaveBeenCalledTimes(5)
+      service.dispose()
+    })
+
+    it('skips the immediate fetch when one ran within the interval', async () => {
+      const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+      service.recordActivity('claude')
+      await vi.advanceTimersByTimeAsync(0)
+      service.setBackgroundBrands(['claude'])
+      service.setBackgroundBrands(['claude'])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      service.dispose()
+    })
+
+    it('falls back to the idle rule once the set is cleared', async () => {
+      const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+      service.setBackgroundBrands(['claude'])
+      await vi.advanceTimersByTimeAsync(0)
+      service.setBackgroundBrands([])
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4)
+      // No activity was ever recorded, so the first tick finds it idle and sleeps.
+      expect(fetch).toHaveBeenCalledTimes(1)
+      service.dispose()
+    })
+
+    it("paces an idle brand by the fetcher's background gap", async () => {
+      const fetch = vi.fn(async (ctx: UsageFetchContext) =>
+        makeUsageSnapshot('kiro', { updatedAt: ctx.now, available: true })
+      )
+      const service = new ProviderUsageService({
+        fetchers: [{ brand: 'kiro', backgroundMinGapMs: POLL_INTERVAL_MS * 4, fetch }],
+        now: () => Date.now(),
+        log: () => {}
+      })
+      service.setBackgroundBrands(['kiro'])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      // Activity (just after that fetch, so no immediate one) restores the
+      // normal cadence: every tick polls, inside the background gap too.
+      service.recordActivity('kiro')
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(fetch).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(fetch).toHaveBeenCalledTimes(4)
+      service.dispose()
+    })
+
+    it('ignores brands without a fetcher', async () => {
+      const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+      service.setBackgroundBrands(['cursor'])
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2)
+      expect(fetch).not.toHaveBeenCalled()
+      expect(service.getAll()).toEqual([])
+      service.dispose()
+    })
   })
 
   it('passes a per-call context stamped with the fetch time', async () => {

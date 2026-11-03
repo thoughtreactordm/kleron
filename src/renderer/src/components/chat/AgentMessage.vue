@@ -8,103 +8,116 @@
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
-      <div
-        class="group/msg"
-        :class="contentSpacingClass"
+      <!-- Right-click: copy, or hand the message (or the selected part) to Familiar -->
+      <UContextMenu
+        :items="menuItems"
+        @update:open="onMenuOpen"
       >
-        <UBadge
-          v-if="msg.agentLabel"
-          :label="msg.agentLabel"
-          :icon="msg.agentIcon"
-          size="md"
-          variant="subtle"
-          color="secondary"
-          class="w-fit"
-        />
-
-        <!-- Structured parts grouped into segments (text | choice | round) -->
-        <MessageParts
-          v-if="segments.length > 0"
-          :segments="segments"
-          :rendered-text-html="renderedTextHtml"
-          :is-round-collapsed="isRoundCollapsed"
-          :streaming="msg.streaming === true"
-          :round-summary="roundSummary"
-          :on-markdown-click="onMarkdownClick"
-          @select-choice="(part, key) => emit('selectChoice', part, key)"
-          @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-          @approve-plan="(part) => emit('approvePlan', part)"
-          @reject-plan="(part) => emit('rejectPlan', part)"
-          @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-        />
-
-        <!-- Fallback: plain content -->
-        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
-        <div
-          v-else-if="msg.content"
-          class="chat-markdown text-base leading-relaxed"
-          @click="onMarkdownClick"
-          v-html="fallbackContentHtml"
-        />
-
-        <!-- Streaming indicator — playful animated phrase -->
-        <Transition name="chat-fade">
-          <GeneratingIndicator
-            v-if="msg.streaming"
-            :rotation="rotationTick"
-            :progress="progressState"
-            class="pt-1"
-          />
-        </Transition>
-
-        <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
-        <div
-          v-if="!msg.streaming"
-          class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
-        >
-          <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
-            <UButton
-              :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              @click="copyMessage"
-            />
-          </UTooltip>
-          <UTooltip
-            v-if="speechEnabled"
-            :text="isThisSpeaking ? 'Stop' : 'Speak'"
+        <!-- The trigger is a plain wrapper: Reka clones it, so the ref sits one level in -->
+        <div>
+          <div
+            ref="bodyRef"
+            class="group/msg"
+            :class="contentSpacingClass"
           >
-            <UButton
-              :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
-              :loading="isThisBusy"
-              size="xs"
-              variant="ghost"
-              :color="isThisSpeaking ? 'primary' : 'neutral'"
-              @click="toggleSpeak"
+            <UBadge
+              v-if="msg.agentLabel"
+              :label="msg.agentLabel"
+              :icon="msg.agentIcon"
+              size="md"
+              variant="subtle"
+              color="secondary"
+              class="w-fit"
             />
-          </UTooltip>
-          <UTooltip
-            v-if="isLastAssistantMessage"
-            text="Retry"
-          >
-            <UButton
-              icon="i-lucide-rotate-ccw"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="convIsStreaming"
-              @click="emit('retry')"
+
+            <!-- Structured parts grouped into segments (text | choice | round) -->
+            <MessageParts
+              v-if="segments.length > 0"
+              :segments="segments"
+              :rendered-text-html="renderedTextHtml"
+              :is-round-collapsed="isRoundCollapsed"
+              :streaming="msg.streaming === true"
+              :round-summary="roundSummary"
+              :on-markdown-click="onMarkdownClick"
+              @select-choice="(part, key) => emit('selectChoice', part, key)"
+              @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+              @approve-plan="(part) => emit('approvePlan', part)"
+              @reject-plan="(part) => emit('rejectPlan', part)"
+              @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
             />
-          </UTooltip>
+
+            <!-- Fallback: plain content -->
+            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+            <div
+              v-else-if="msg.content"
+              class="chat-markdown text-base leading-relaxed"
+              @click="onMarkdownClick"
+              v-html="fallbackContentHtml"
+            />
+
+            <!-- Streaming indicator — playful animated phrase -->
+            <Transition name="chat-fade">
+              <GeneratingIndicator
+                v-if="msg.streaming"
+                :rotation="rotationTick"
+                :progress="progressState"
+                class="pt-1"
+              />
+            </Transition>
+
+            <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
+            <div
+              v-if="!msg.streaming"
+              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+            >
+              <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
+                <UButton
+                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="copyMessage"
+                />
+              </UTooltip>
+              <UTooltip
+                v-if="speechEnabled"
+                :text="isThisSpeaking ? 'Stop' : 'Speak'"
+              >
+                <UButton
+                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                  :loading="isThisBusy"
+                  size="xs"
+                  variant="ghost"
+                  :color="isThisSpeaking ? 'primary' : 'neutral'"
+                  @click="toggleSpeak"
+                />
+              </UTooltip>
+              <UTooltip
+                v-if="isLastAssistantMessage"
+                text="Retry"
+              >
+                <UButton
+                  icon="i-lucide-rotate-ccw"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  :disabled="convIsStreaming"
+                  @click="emit('retry')"
+                />
+              </UTooltip>
+            </div>
+          </div>
         </div>
-      </div>
+      </UContextMenu>
     </template>
   </UChatMessage>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
+import type { ContextMenuItem } from '@nuxt/ui'
+import type { ContextCard } from '@shared/contextCards'
+import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -177,6 +190,59 @@ async function copyMessage(): Promise<void> {
   msgCopyTimeout = setTimeout(() => {
     isMsgCopied.value = false
   }, 2000)
+}
+
+// ── Right-click menu ──────────────────────────────────────────────────────────
+// It takes the right-click from the global edit menu, so it copies too: the
+// selection when there is one inside this message, else the whole message.
+
+const hand = useHandToFamiliar()
+const bodyRef = ref<HTMLElement | null>(null)
+const menuItems = ref<ContextMenuItem[][]>([])
+
+/** The text selected inside this message, if any. */
+function selectedText(): string {
+  const selection = window.getSelection()
+  const body = bodyRef.value
+  if (!selection || selection.isCollapsed || !body) return ''
+  if (!body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return ''
+  return selection.toString().trim()
+}
+
+function messageCard(text: string, excerpt: boolean): ContextCard {
+  const who = props.msg.agentLabel || 'Agent'
+  return {
+    id: crypto.randomUUID(),
+    type: 'pasted-text',
+    title: excerpt ? `Excerpt of ${who}'s message` : `${who}'s message`,
+    summary: text.length > 80 ? `${text.slice(0, 80)}…` : text,
+    content: text,
+    source: {
+      panelId: 'chat',
+      metadata: { conversationId: conversationId.value, messageId: props.msg.id }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+}
+
+/** Built when it opens, so it sees the selection the right-click left. */
+function onMenuOpen(open: boolean): void {
+  if (!open) return
+  const excerpt = selectedText()
+  const text = excerpt || props.msg.content
+  menuItems.value = [
+    [
+      excerpt
+        ? {
+            label: 'Copy',
+            icon: 'i-lucide-copy',
+            onSelect: () => void copyToClipboard(excerpt)
+          }
+        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() },
+      ...(text ? hand.menuItem(() => messageCard(text, !!excerpt)) : [])
+    ]
+  ]
 }
 
 const isLastAssistantMessage = computed(() => {

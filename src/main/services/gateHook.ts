@@ -1,0 +1,132 @@
+// gateHook.ts — attach a brand's gate hook (`adapter.shellGate`) to one CLI
+// spawn: a delegate's shell policy or a Familiar run's PolicyGate (WS31-9).
+//
+// The hook script relays the CLI's hook payload to a token-scoped gate route on
+// the Kleron MCP server and prints the reply. Every CLI fails OPEN when a hook
+// can't start, crashes or times out, so this module proves the chain before the
+// spawn (`preflightGateHook`) and the script itself refuses on every failure.
+
+import { app } from 'electron'
+import { spawn } from 'child_process'
+import { promises as fs } from 'fs'
+import { dirname, join } from 'path'
+import { ulid } from 'ulid'
+import { getAdapter } from '../../shared/adapters'
+import type { AgentBrand, GateHookScope, GateHookWire } from '../../shared/adapters/types'
+import { kleronMcpService } from './KleronMcpService'
+import {
+  SHELL_GATE_URL_ENV,
+  TOOL_HOOK_CODECS,
+  shellHookCommand,
+  shellHookRefusal,
+  shellHookScriptSource
+} from './delegate/shellGate'
+import type { ShellHookSpawn } from './delegate/runners'
+
+/** A gate hook attached for one spawn (or one session's spawns). */
+export interface OpenGateHook extends ShellHookSpawn {
+  close(): Promise<void>
+}
+
+export interface OpenGateHookOptions {
+  brand: AgentBrand
+  scope: GateHookScope
+  /** Hook stdout for one payload, in the wire's dialect. */
+  answer(wire: GateHookWire, payload: unknown): string
+  /** Folder under userData the per-run hook directories go in. */
+  dirName: string
+}
+
+function isGateHookWire(value: string | undefined): value is GateHookWire {
+  return !!value && Object.hasOwn(TOOL_HOOK_CODECS, value)
+}
+
+/**
+ * Run the hook command once, through a shell, with no gate URL: a working hook
+ * prints the wire's refusal. This matters because a hook that cannot start
+ * (bad quoting, a runtime that refuses `ELECTRON_RUN_AS_NODE`) exits non-zero,
+ * and the CLIs treat that as a non-blocking error — the call would run
+ * ungated. Proving the chain first makes that failure a refused run instead.
+ */
+function preflightGateHook(
+  command: string,
+  wire: GateHookWire,
+  env: Record<string, string>
+): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    // No gate URL, even one inherited from a gated parent: the hook must refuse.
+    const child = spawn(command, {
+      shell: true,
+      env: { ...process.env, ...env, [SHELL_GATE_URL_ENV]: '' },
+      timeout: 15_000
+    })
+    let out = ''
+    child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (out === shellHookRefusal(wire)) resolvePromise()
+      else
+        reject(
+          new Error(`hook preflight failed (exit ${code}): ${out.slice(0, 200) || '(no output)'}`)
+        )
+    })
+    child.stdin?.on('error', () => {})
+    child.stdin?.end('{}')
+  })
+}
+
+/**
+ * Open a gate route answered by `opts.answer`, write the hook script plus the
+ * recipe's files into a per-run directory, prove the hook runs, and return
+ * the argv/env that register it. Null for an `in-process` brand, which gates
+ * itself. Throws when the gate cannot be set up, so the caller refuses the run
+ * rather than spawning it ungated.
+ */
+export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateHook | null> {
+  const recipe = getAdapter(opts.brand).shellGate
+  if (recipe.wire === 'in-process') return null
+  const primary = recipe.wire
+
+  // One route serves every hook of the spawn; the script names its wire.
+  const gate = await kleronMcpService.openGate((payload, wire) =>
+    opts.answer(isGateHookWire(wire) ? wire : primary, payload)
+  )
+  const hookDir = join(app.getPath('userData'), opts.dirName, ulid())
+  const close = async (): Promise<void> => {
+    gate.close()
+    await fs.rm(hookDir, { recursive: true, force: true })
+  }
+  try {
+    // Per run, not shared: a concurrent run rewriting a shared script could
+    // let a hook read it half-written, and a crashed hook fails open.
+    const scriptPath = join(hookDir, 'shell-gate.cjs')
+    await fs.mkdir(hookDir, { recursive: true })
+    await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
+    const command = (wire: GateHookWire): string =>
+      shellHookCommand(process.execPath, scriptPath, wire)
+    const hook = { command, hookDir, scope: opts.scope }
+    for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
+      const file = join(hookDir, rel)
+      await fs.mkdir(dirname(file), { recursive: true })
+      await fs.writeFile(file, content, 'utf-8')
+    }
+    // `shellHookCommand` sets ELECTRON_RUN_AS_NODE on the exec itself. Cursor
+    // strips that variable from the shell that runs hooks, so an inherited
+    // copy never arrives — and without it the macOS app binary opens a new
+    // Kleron per attempt. The spawn env still carries it for a CLI that
+    // inherits the environment instead of going through that shell. It also
+    // reaches the agent's own shell, which is harmless while the delegate
+    // allowlist admits no Electron launch (`npm run dev` and `npm run build`
+    // are hard-denied).
+    const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
+    await preflightGateHook(command(primary), primary, runtimeEnv)
+    return {
+      args: recipe.buildArgs?.(hook) ?? [],
+      env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },
+      close
+    }
+  } catch (err) {
+    await close()
+    throw err
+  }
+}

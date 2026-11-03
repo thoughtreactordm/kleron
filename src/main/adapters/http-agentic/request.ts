@@ -79,6 +79,26 @@ export function flattenToolHistory(messages: ChatMessage[]): void {
 }
 
 /**
+ * Answer, in place, the tool calls an interrupted turn left without a reply:
+ * the turn was aborted mid-tool, and most upstreams reject a history whose
+ * `tool_calls` have no matching `tool` message. Only the last assistant turn
+ * can be open, since the loop replies to every call before it asks again.
+ */
+export function closeOpenToolCalls(messages: ChatMessage[]): void {
+  const at = messages.findLastIndex((m) => m.role === 'assistant')
+  const calls = at >= 0 ? (messages[at].tool_calls ?? []) : []
+  const answered = new Set(messages.slice(at + 1).map((m) => m.tool_call_id))
+  for (const call of calls) {
+    if (answered.has(call.id)) continue
+    messages.push({
+      role: 'tool',
+      tool_call_id: call.id,
+      content: 'Interrupted before it finished.'
+    })
+  }
+}
+
+/**
  * Build an OpenAI-compatible streaming `/chat/completions` request body.
  * Streaming is always on; `stream_options.include_usage` asks OpenAI-compat
  * servers (including Ollama's `/v1` shim) to emit a terminal usage chunk.

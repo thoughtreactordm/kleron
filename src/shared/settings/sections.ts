@@ -141,6 +141,15 @@ export const SETTINGS_SECTIONS = [
     keywords:
       'router routing delegate profiles ladder tiers confidence threshold prefer local peer cap escalate budget'
   },
+  {
+    id: 'familiar',
+    label: 'Familiar',
+    icon: 'i-lucide-cat',
+    category: 'Agents',
+    description:
+      'The always-on agent that works your directives in the background: its name, role and default limits.',
+    keywords: 'familiar autonomous background agent directive access runs inbox'
+  },
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {
@@ -167,7 +176,7 @@ export const SETTINGS_SECTIONS = [
     category: 'Models & Providers',
     description:
       'API keys and endpoints for hosted model providers. Keys are stored encrypted via the OS keyring when available.',
-    keywords: 'api keys openrouter vercel gateway typesafe giphy secrets'
+    keywords: 'api keys openrouter vercel gateway typesafe secrets'
   },
 
   // ── Workspace ────────────────────────────────────────────────────────────

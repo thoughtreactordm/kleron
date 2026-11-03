@@ -14,6 +14,11 @@ export interface UseKanbanSidePanelResult {
   openCard: (taskId: string) => void
   openWorkstreams: (opts?: { create?: boolean }) => void
   close: () => void
+  /**
+   * Run `action` now when the open editor has no unsaved changes; otherwise
+   * confirm discard first. Used for close, card switches, and leaving Edit.
+   */
+  guardDirty: (action: () => void) => void
   resolveDiscard: (confirmed: boolean) => void
   setWidth: (px: number) => void
   registerDirty: (isDirty: Ref<boolean>) => void
@@ -114,6 +119,7 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     openCard,
     openWorkstreams,
     close,
+    guardDirty,
     resolveDiscard,
     setWidth,
     registerDirty

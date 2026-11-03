@@ -17,6 +17,7 @@
 export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] = [
   'npm run lint',
   'npm run format',
+  'npm run format:check',
   'npm run typecheck',
   'npm run typecheck:node',
   'npm run typecheck:web',

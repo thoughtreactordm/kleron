@@ -17,8 +17,10 @@ const PROSE_AI_TIMEOUT_SECONDS = 180
 
 /**
  * Start an inline AI action (WS27-14) on the delegate job service, smart-routed
- * as writing work. The jobs belong to no chat, so they are filed under
- * `PROSE_AI_OWNER` and their task events go out under it for the Agents panel.
+ * as writing work. The editor applies the returned text itself, so the job stays
+ * read-only — it does not pass `needs: ['write']`. The jobs belong to no chat,
+ * so they are filed under `PROSE_AI_OWNER` and their task events go out under
+ * it for the Agents panel.
  */
 async function startProseAi(prompt: string): Promise<ProseAiStart> {
   let resolved: Awaited<ReturnType<typeof resolveDelegateModel>>

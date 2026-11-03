@@ -26,7 +26,7 @@ export class CodexExecSession extends PerTurnCliSession {
     args.push('--json', '--dangerously-bypass-approvals-and-sandbox')
     if (entry.model) args.push('-m', entry.model)
     if (entry.effort) args.push('-c', `model_reasoning_effort="${entry.effort}"`)
-    args.push(...entry.mcpArgs)
+    args.push(...entry.mcpArgs, ...entry.gateArgs)
     if (entry.resumeId) args.push(entry.resumeId)
     args.push('-') // read the prompt from stdin
     return args

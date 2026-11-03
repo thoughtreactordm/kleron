@@ -49,6 +49,8 @@ import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 const props = defineProps<{
   secretKey: SecretSettingKey
   disabled?: boolean
+  /** Shown while nothing is saved; defaults to "Paste API key". */
+  placeholder?: string
 }>()
 
 const draft = ref('')
@@ -58,7 +60,9 @@ const status = useSecretsStatus()
 
 const configured = computed(() => status.value?.configured[props.secretKey] === true)
 
-const placeholder = computed(() => (configured.value ? '••••••••' : 'Paste API key'))
+const placeholder = computed(() =>
+  configured.value ? '••••••••' : (props.placeholder ?? 'Paste API key')
+)
 
 async function save(): Promise<void> {
   const value = draft.value.trim()

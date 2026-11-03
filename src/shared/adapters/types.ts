@@ -74,6 +74,33 @@ export interface AdapterCapabilities {
   /** Text-marker fallback grammar for tool-less models. Spec'd in v1; implementation deferred. */
   usesMarkerFallback: boolean
   /**
+   * The brand can start a new session from another session's history without
+   * continuing it: Claude `--resume <id> --fork-session`, Kiro ACP `session/fork`.
+   * Codex's `fork` is TUI-only and Cursor has none, so they leave this unset.
+   */
+  sessionFork?: boolean
+  /**
+   * A new process can continue a finished session by its id, so a reply to a
+   * Familiar request resumes the supervisor's session: Claude `--resume <id>`,
+   * Kiro ACP `session/load`, the HTTP loop's kept history (in memory, so not
+   * across an app restart).
+   */
+  sessionResume?: boolean
+  /**
+   * A live session takes another user turn in the same process, including
+   * right after an interrupt, so an owner instruction can steer a running
+   * Familiar run (spec-familiar-summary §4.5). Unless the brand also has
+   * `steerBetweenTools`, the instruction is the next turn, and `interrupt`
+   * ends the live one first. Claude's stream-json session, Kiro's ACP session,
+   * Cursor's resumed turns, the HTTP loop.
+   */
+  liveSteer?: boolean
+  /**
+   * The session takes an owner instruction into the turn in flight, before
+   * its next model call: the in-process HTTP loop, between tool calls.
+   */
+  steerBetweenTools?: boolean
+  /**
    * The selected model accepts image input, so tool-result images (screenshots)
    * can be fed back to it. Set per model by the http-agentic probe; absent on
    * the static brand descriptors.
@@ -118,12 +145,33 @@ export interface McpInjectionRecipe {
  */
 export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hook'
 
+/**
+ * Every hook dialect the gate script relays. A Familiar run's Cursor plugin
+ * adds two to Cursor's shell hook (spec-familiar §14.1):
+ * - 'cursor-pre-tool-hook' — Cursor's `preToolUse`, which sees every tool.
+ * - 'before-mcp-hook'      — Cursor's `beforeMCPExecution`, which names the MCP server.
+ */
+export type GateHookWire =
+  | Exclude<ShellGateWire, 'in-process'>
+  | 'cursor-pre-tool-hook'
+  | 'before-mcp-hook'
+
+/**
+ * What a hook covers: `shell` for a delegate (its command policy), `tools`
+ * for a Familiar run, whose PolicyGate decides every tool call.
+ */
+export type GateHookScope = 'shell' | 'tools'
+
+/** Seconds a CLI waits on the gate hook. Above the relay's own 10 s deadline, below every CLI default. */
+export const GATE_HOOK_TIMEOUT_S = 30
+
 /** The hook a CLI runs for one spawn: Kleron's gate script, ready to execute. */
 export interface ShellHookInvocation {
-  /** Command line that runs the gate script (paths already quoted). */
-  command: string
+  /** Command line that runs the gate script for one wire (paths already quoted). */
+  command(wire: GateHookWire): string
   /** Kleron-owned directory the recipe's `buildFiles` are written into. */
   hookDir: string
+  scope: GateHookScope
 }
 
 export interface ShellGateRecipe {

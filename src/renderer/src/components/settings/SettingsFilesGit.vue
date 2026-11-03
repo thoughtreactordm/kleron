@@ -1,6 +1,15 @@
 <template>
   <SettingsSection section="files">
-    <div v-show="anyVis('explorer.hideIgnoredFiles', 'general.skipDeleteConfirm')">
+    <div
+      v-show="
+        anyVis(
+          'explorer.hideIgnoredFiles',
+          'explorer.search.maxResults',
+          'explorer.deleteUndoSeconds',
+          'general.skipDeleteConfirm'
+        )
+      "
+    >
       <p class="type-section-label text-muted mb-4">Explorer</p>
       <div class="space-y-6">
         <UFormField
@@ -9,6 +18,31 @@
           description="Drop git-ignored files and folders from the tree entirely. When off, ignored entries stay visible but dimmed."
         >
           <USwitch v-model="hideIgnoredFiles" />
+        </UFormField>
+        <UFormField
+          v-show="vis('explorer.search.maxResults')"
+          :label="label('explorer.search.maxResults')"
+          description="Most matches a search keeps. Anything past the limit is left out."
+        >
+          <UInputNumber
+            v-model="searchMaxResults"
+            :min="100"
+            :max="100000"
+            :step="100"
+            class="w-36"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('explorer.deleteUndoSeconds')"
+          :label="label('explorer.deleteUndoSeconds')"
+          description="How long the Undo toast stays after a delete in the Explorer. Afterwards the items go to the OS trash."
+        >
+          <UInputNumber
+            v-model="deleteUndoSeconds"
+            :min="3"
+            :max="60"
+            class="w-36"
+          />
         </UFormField>
         <UFormField
           v-show="vis('general.skipDeleteConfirm')"
@@ -121,6 +155,22 @@ const settingsStore = useSettingsStore()
 const hideIgnoredFiles = computed({
   get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,
   set: (v: boolean) => settingsStore.set('explorer.hideIgnoredFiles', v)
+})
+
+const searchMaxResults = computed({
+  get: () => settingsStore.get('explorer.search.maxResults') as number,
+  set: (v: number | null) => {
+    if (v == null || !Number.isFinite(v)) return
+    settingsStore.set('explorer.search.maxResults', v)
+  }
+})
+
+const deleteUndoSeconds = computed({
+  get: () => settingsStore.get('explorer.deleteUndoSeconds') as number,
+  set: (v: number | null) => {
+    if (v == null || !Number.isFinite(v)) return
+    settingsStore.set('explorer.deleteUndoSeconds', v)
+  }
 })
 
 const skipDeleteConfirm = computed({

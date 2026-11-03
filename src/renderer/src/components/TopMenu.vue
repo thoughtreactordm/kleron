@@ -1,7 +1,7 @@
 <template>
   <UHeader
     title=""
-    :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }"
+    :ui="{ root: 'titlebar-drag titlebar-inset', container: 'mx-0 !px-2 !max-w-none' }"
     :toggle="false"
   >
     <template #left>
@@ -69,6 +69,17 @@
           </template>
         </div>
       </div>
+      <!-- macOS uses the native menu bar, so only the logo sits here, beside
+           the traffic lights (titlebar-inset pads past them) -->
+      <span
+        v-else
+        class="flex items-center text-primary"
+      >
+        <Logo
+          width="24"
+          height="24"
+        />
+      </span>
     </template>
 
     <template
@@ -79,10 +90,7 @@
     </template>
 
     <template #right>
-      <section
-        class="flex items-center gap-2 justify-end w-full"
-        :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
-      >
+      <section class="flex items-center gap-2 justify-end w-full">
         <UTooltip
           v-if="hasProject && layoutStore.editorModeAllowed"
           :text="workspaceMode === 'editor' ? 'Switch to Chat Mode' : 'Switch to Editor Mode'"
@@ -363,7 +371,6 @@ const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 const isMac = computed(() => window.api.platform === 'darwin')
-const isLinux = computed(() => window.api.platform !== 'win32' && !isMac.value)
 
 const openSourcePackages = [
   {

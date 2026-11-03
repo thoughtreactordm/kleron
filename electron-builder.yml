@@ -19,6 +19,10 @@ files:
 extraResources:
   - from: resources/icon.png
     to: icon.png
+  - from: resources/trayTemplate.png
+    to: trayTemplate.png
+  - from: resources/trayTemplate@2x.png
+    to: trayTemplate@2x.png
 # `asarUnpack` lives there, not here: the language servers need their whole
 # transitive dependency closure unpacked, and that list is computed from the
 # dependency graph rather than maintained by hand. Declaring `asarUnpack` in

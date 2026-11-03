@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM57ECBNWVMZKE4WYK6JWF
 title: 'Files | Search tabs, name filter, Find in Files UI'
-status: backlog
+status: done
 priority: medium
 labels:
   - explorer
@@ -12,9 +12,9 @@ workstreamId: WS29-12
 dependsOn:
   - 01M4XM42HE2T9S4VR0NWZS8DC4
   - 01M4XM3V31J3AQ6WHTWF4H3QHH
-order: 160
+order: 23
 created: '2026-10-14T16:33:03.946Z'
-updated: '2026-10-14T16:33:03.946Z'
+updated: '2026-10-28T13:33:15.861Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D5, Layout, Name filter).
 

@@ -29,6 +29,8 @@ export const KIRO_USAGE_ARGV = ['chat', '--no-interactive', '/usage']
 const KIRO_USAGE_TIMEOUT_MS = 20_000
 /** The allotment moves slowly and every run leaves a stub, so refresh at most this often on activity. */
 const KIRO_ACTIVITY_MIN_GAP_MS = 10 * 60 * 1000
+/** Background checks for the bottom bar: a monthly allotment barely moves in a few hours. */
+export const KIRO_BACKGROUND_MIN_GAP_MS = 4 * 60 * 60 * 1000
 const ALLOTMENT_WINDOW_MINUTES = 30 * 24 * 60
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -155,6 +157,7 @@ export function createKiroUsageFetcher(
   return {
     brand: 'kiro',
     activityMinGapMs: KIRO_ACTIVITY_MIN_GAP_MS,
+    backgroundMinGapMs: KIRO_BACKGROUND_MIN_GAP_MS,
     async fetch(ctx) {
       const base = { updatedAt: ctx.now, source: 'cli-command' as const }
       const outcome = await run()

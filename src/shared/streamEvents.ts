@@ -263,6 +263,11 @@ export interface StreamEvent {
   line?: string
   /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
   sessionId?: string
+  /**
+   * Claude's init: where its credentials came from (`none` = subscription login,
+   * `ANTHROPIC_API_KEY` = the env key). An API-billed Familiar run checks it.
+   */
+  apiKeySource?: string
   /** Tokens occupying the model's context window on the latest turn (input + cache_read + cache_creation). */
   contextUsedTokens?: number
   /** Model context window limit (e.g. 200_000 or 1_000_000). */

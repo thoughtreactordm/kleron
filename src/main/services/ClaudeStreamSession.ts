@@ -5,7 +5,8 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { settingsService } from './SettingsService'
-import { buildAgentSpawnEnv } from '../platform/environment'
+import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
+import { getSecretsService } from './secretsHost'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
@@ -17,7 +18,18 @@ import { delegatorGuidance } from './delegate/delegatorGuidance'
 import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
-import type { PermissionDecision } from '@shared/permissions'
+import {
+  modeSkipsHost,
+  type ClaudePermissionMode,
+  type PermissionDecision,
+  type PermissionHandler,
+  type ToolGate
+} from '@shared/permissions'
+import { openGateHook, type OpenGateHook } from './gateHook'
+import { answerToolHook } from './delegate/shellGate'
+import { toolGatePermissionHandler } from './toolGate'
+import type { PermissionRequest } from '@shared/streamEvents'
+import type { KleronToolProfile, RunBilling } from '../../shared/familiar/types'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -52,9 +64,40 @@ function _sendStreamTerminalData(id: string, data: string): void {
 export interface StreamSessionStartOpts {
   conversationId: string
   cwd: string
+  /**
+   * Binds the session's Kleron tools to this PM root instead of the window's
+   * open project (WS31-5). Unset for every interactive chat.
+   */
+  projectRoot?: string
   model?: string
   effort?: string
   resumeSessionId?: string
+  /**
+   * With `resumeSessionId`: fork that session instead of continuing it. The new
+   * session gets the history under a new id; the original is left as it was
+   * (Continue in chat, spec-familiar §13 Q6). Claude and Kiro only.
+   */
+  forkSession?: boolean
+  /**
+   * Answers every permission request main-side (WS31-8). The session then
+   * never broadcasts a card, refuses renderer replies and refuses any mode
+   * that skips the host. Only Claude and Kiro sessions accept one.
+   */
+  permissionHandler?: PermissionHandler
+  /**
+   * Routes every tool call through this gate before it runs (a Familiar run,
+   * WS31-9): a PreToolUse hook with matcher `*` is the primary check, and the
+   * session's `can_use_tool` requests are answered from the same gate as the
+   * backup. A gate that cannot be attached fails `start`.
+   */
+  toolGate?: ToolGate
+  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10); unset → the chat's. */
+  toolProfile?: KleronToolProfile
+  /**
+   * `api` bills the session to the Anthropic API key (an API-billed Familiar
+   * run, WS31-25); `start` throws when none is set. Unset → the subscription.
+   */
+  billing?: RunBilling
 }
 
 interface SessionEntry {
@@ -83,6 +126,10 @@ interface SessionEntry {
    * error result never shows up in the chat.
    */
   heldStdout: string[] | null
+  /** See `StreamSessionStartOpts.permissionHandler`; aborted when the process ends. */
+  permissionGate: { handler: PermissionHandler; abort: AbortController } | undefined
+  /** The tool gate's hook (see `StreamSessionStartOpts.toolGate`); closed when the process ends. */
+  gateHook: OpenGateHook | undefined
 }
 
 /**
@@ -171,12 +218,9 @@ function makeTerminalId(conversationId: string): string {
 // ClaudeStreamSessionService
 // ---------------------------------------------------------------------------
 
-/** Permission modes the Claude CLI accepts via a `set_permission_mode` control request. */
-export type ClaudePermissionMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
-
 // Moved to src/shared/permissions.ts; re-exported so existing importers stay put.
 // Claude's control protocol has no option list, so `optionId` is ignored here.
-export type { PermissionDecision } from '@shared/permissions'
+export type { ClaudePermissionMode, PermissionDecision } from '@shared/permissions'
 
 export class ClaudeStreamSessionService {
   private sessions = new Map<string, SessionEntry>()
@@ -184,9 +228,13 @@ export class ClaudeStreamSessionService {
   private controlReqSeq = 0
 
   async start(opts: StreamSessionStartOpts): Promise<string> {
-    const { conversationId, model, effort, resumeSessionId } = opts
+    const { conversationId, model, effort, resumeSessionId, projectRoot } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
+    // First, so an API-billed run with no key fails before anything is spawned.
+    const baseEnv = claudeSessionEnv(buildAgentSpawnEnv(), opts.billing, () =>
+      getSecretsService().get('anthropic.apiKey')
+    )
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
@@ -199,7 +247,23 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) args.push('--resume', resumeSessionId)
+    if (resumeSessionId) {
+      args.push('--resume', resumeSessionId)
+      if (opts.forkSession) args.push('--fork-session')
+    }
+
+    // Attached before anything else is issued, so a gate that can't be set up
+    // fails the start with nothing to clean up.
+    const { toolGate } = opts
+    const gateHook = toolGate
+      ? ((await openGateHook({
+          brand: 'claude',
+          scope: 'tools',
+          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
+          dirName: 'familiar-gate'
+        })) ?? undefined)
+      : undefined
+    if (gateHook) args.push(...gateHook.args)
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing
     // persisted to the user's Claude config). Best-effort: a bridge failure
@@ -214,7 +278,10 @@ export class ClaudeStreamSessionService {
           brand: 'claude',
           agentLabel: 'claude',
           transport: 'stream-session',
-          terminalId
+          terminalId,
+          projectRoot,
+          cwd,
+          toolProfile: opts.toolProfile
         })
         mcpToken = endpoint.sessionToken
         args.push(...adapter.mcpInjection.buildArgs(endpoint))
@@ -241,8 +308,9 @@ export class ClaudeStreamSessionService {
       // Workspace awareness (WS19-15): only when the workspace is multi-root, so
       // single-folder sessions are unchanged. Combines with the other steers in
       // the one --append-system-prompt below (a repeated flag drops all but its
-      // last value), so it never clobbers the delegator/preview steers.
-      const workspaceSteer = getWorkspaceSteer()
+      // last value), so it never clobbers the delegator/preview steers. A bound
+      // session skips it: the window's folders aren't the ones it works in.
+      const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
       if (workspaceSteer) steers.push(workspaceSteer)
       // Delegator: strength user-tunable via agents.delegator.assertiveness —
       // `suggest` injects nothing, `force` also disables the native Task tool.
@@ -277,11 +345,23 @@ export class ClaudeStreamSessionService {
     }
     slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
-    streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session', model)
+    const permissionHandler =
+      opts.permissionHandler ?? (toolGate && toolGatePermissionHandler(toolGate, cwd))
+    const permissionGate = permissionHandler
+      ? { handler: permissionHandler, abort: new AbortController() }
+      : undefined
+    streamParserService.attach(
+      terminalId,
+      'claude',
+      'claude',
+      'stream-session',
+      model,
+      permissionGate && ((request) => this.gatePermission(entry, request))
+    )
 
     const proc = spawn('claude', args, {
       cwd,
-      env: { ...buildAgentSpawnEnv(), ...mcpEnv },
+      env: { ...baseEnv, ...mcpEnv, ...gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 
@@ -298,7 +378,9 @@ export class ClaudeStreamSessionService {
       lastSendAt: undefined,
       mcpToken,
       interruptFallback: null,
-      heldStdout: null
+      heldStdout: null,
+      permissionGate,
+      gateHook
     }
 
     this.sessions.set(conversationId, entry)
@@ -377,7 +459,9 @@ export class ClaudeStreamSessionService {
       entry.dead = true
       this.clearIdleTimer(entry)
       this.clearInterruptFallback(entry)
+      entry.permissionGate?.abort.abort()
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
+      void entry.gateHook?.close()
       // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
@@ -402,6 +486,7 @@ export class ClaudeStreamSessionService {
       entry.dead = true
       this.clearIdleTimer(entry)
       this.clearInterruptFallback(entry)
+      entry.permissionGate?.abort.abort()
     })
 
     // Guard: only clean up parser/sessions if this entry is still the active
@@ -409,6 +494,7 @@ export class ClaudeStreamSessionService {
     // conversationId, in which case our entry was superseded.
     proc.on('close', () => {
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
+      void entry.gateHook?.close()
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId, exitCode)
         this.sessions.delete(conversationId)
@@ -527,6 +613,10 @@ export class ClaudeStreamSessionService {
       slog('setPermissionMode', conversationId, { status: 'rejected', mode })
       return false
     }
+    if (entry.permissionGate && modeSkipsHost(mode)) {
+      slog('setPermissionMode', conversationId, { status: 'rejected', mode, reason: 'gated' })
+      return false
+    }
 
     const requestId = `req_pm_${++this.controlReqSeq}`
     const ndjson = JSON.stringify({
@@ -547,14 +637,47 @@ export class ClaudeStreamSessionService {
    */
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
     const entry = this.sessions.get(conversationId)
-    if (!entry || entry.dead) {
+    if (!entry || entry.dead || entry.permissionGate) {
       slog('respondToPermission', conversationId, {
         status: 'rejected',
-        requestId: decision.requestId
+        requestId: decision.requestId,
+        ...(entry?.permissionGate && { reason: 'gated' })
       })
       return false
     }
+    this.writePermissionResponse(entry, decision)
+    return true
+  }
 
+  /**
+   * Answer a gated session's `can_use_tool` with its handler's decision. A
+   * handler that throws denies, with the failure as the reason, so the turn
+   * goes on without the tool instead of hanging on an unanswered request.
+   */
+  private gatePermission(entry: SessionEntry, request: PermissionRequest): void {
+    const gate = entry.permissionGate
+    if (!gate) return
+    const { conversationId } = entry
+    const { requestId } = request
+    slog('permission-gate', conversationId, { requestId, tool: request.toolName })
+    new Promise<PermissionDecision>((resolve) =>
+      resolve(gate.handler({ conversationId, request, signal: gate.abort.signal }))
+    )
+      .catch(
+        (err: unknown): PermissionDecision => ({
+          requestId,
+          behavior: 'deny',
+          message: `Kleron's permission check failed: ${err instanceof Error ? err.message : String(err)}`
+        })
+      )
+      .then((decision) => {
+        if (entry.dead) return
+        this.writePermissionResponse(entry, { ...decision, requestId })
+      })
+  }
+
+  private writePermissionResponse(entry: SessionEntry, decision: PermissionDecision): void {
+    const { conversationId } = entry
     const response =
       decision.behavior === 'allow'
         ? { behavior: 'allow', updatedInput: decision.updatedInput ?? {} }
@@ -578,7 +701,6 @@ export class ClaudeStreamSessionService {
     })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)
-    return true
   }
 
   /**

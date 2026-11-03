@@ -17,6 +17,7 @@
 import crypto from 'crypto'
 import fs from 'fs'
 import https from 'https'
+import { throttleProgress } from '../../util/throttleProgress'
 import { ModelChecksumMismatchError, ModelDownloadError, WhisperModelNotFoundError } from './errors'
 import { resolveModelDir, resolveModelPath } from './whisperPaths'
 import { getWhisperModel, whisperModelUrl, type WhisperModelSpec } from './whisperModels'
@@ -92,14 +93,17 @@ export class WhisperModelInstaller {
     const part = `${target}.${crypto.randomBytes(6).toString('hex')}.part`
 
     try {
+      // fetchToFile reports per network chunk — throttle before it hits IPC.
+      const progress = throttleProgress<InstallProgress>((p) => onProgress?.(p))
       await fetchToFile(whisperModelUrl(spec), part, (received, total) => {
-        onProgress?.({
+        progress.push({
           model: spec.id,
           received,
           total,
           fraction: total > 0 ? received / total : -1
         })
       })
+      progress.flush()
 
       const digest = await sha256File(part)
       if (digest !== spec.sha256) {

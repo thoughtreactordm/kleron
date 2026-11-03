@@ -22,112 +22,6 @@
         @click.stop="onSelectColumn"
         >{{ column.title }}</span
       >
-      <UPopover :content="{ align: 'end' }">
-        <UTooltip text="Filter cards">
-          <UButton
-            icon="i-lucide-filter"
-            size="xs"
-            variant="ghost"
-            :color="filterActive ? 'primary' : 'neutral'"
-            :aria-label="filterActive ? 'Edit column filter' : 'Filter column'"
-            class="transition focus-visible:opacity-100"
-            :class="filterActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-            @click.stop
-          />
-        </UTooltip>
-        <template #content>
-          <div
-            class="w-60 p-2.5 flex flex-col gap-3"
-            @click.stop
-          >
-            <template v-if="hasFilterOptions">
-              <div
-                v-if="priorityOptions.length"
-                class="flex flex-col gap-1.5"
-              >
-                <p class="type-section-label text-muted">Priority</p>
-                <div class="flex flex-wrap gap-1">
-                  <UButton
-                    v-for="opt in priorityOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :icon="opt.icon"
-                    size="xs"
-                    :variant="filter.priority === opt.value ? 'soft' : 'subtle'"
-                    :color="filter.priority === opt.value ? 'primary' : 'neutral'"
-                    @click="
-                      setFilter({ priority: filter.priority === opt.value ? undefined : opt.value })
-                    "
-                  />
-                </div>
-              </div>
-
-              <div
-                v-if="agentOptions.length"
-                class="flex flex-col gap-1.5"
-              >
-                <p class="type-section-label text-muted">Agent</p>
-                <div class="flex flex-wrap gap-1">
-                  <UButton
-                    v-for="opt in agentOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :icon="opt.icon"
-                    size="xs"
-                    :variant="filter.agent === opt.value ? 'soft' : 'subtle'"
-                    :color="filter.agent === opt.value ? 'primary' : 'neutral'"
-                    @click="
-                      setFilter({ agent: filter.agent === opt.value ? undefined : opt.value })
-                    "
-                  />
-                </div>
-              </div>
-
-              <div
-                v-if="workstreamsEnabled && workstreamOptions.length"
-                class="flex flex-col gap-1.5"
-              >
-                <p class="type-section-label text-muted">Workstream</p>
-                <div class="flex flex-wrap gap-1">
-                  <UButton
-                    v-for="opt in workstreamOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    icon="i-lucide-layers"
-                    size="xs"
-                    :variant="filter.workstream === opt.value ? 'soft' : 'subtle'"
-                    :color="filter.workstream === opt.value ? 'primary' : 'neutral'"
-                    @click="
-                      setFilter({
-                        workstream: filter.workstream === opt.value ? undefined : opt.value
-                      })
-                    "
-                  />
-                </div>
-              </div>
-            </template>
-            <p
-              v-else
-              class="type-supporting text-muted"
-            >
-              No cards to filter.
-            </p>
-
-            <template v-if="filterActive">
-              <USeparator />
-              <UButton
-                block
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-filter-x"
-                label="Clear filters"
-                @click="kanban.clearColumnFilter(column.id)"
-              />
-            </template>
-          </div>
-        </template>
-      </UPopover>
       <UDropdownMenu
         :items="sortMenuItems"
         :content="{ align: 'end' }"
@@ -189,7 +83,7 @@
         <UBadge
           :label="countLabel"
           variant="subtle"
-          :color="filterActive || isColumnSelected ? 'primary' : 'neutral'"
+          :color="isColumnSelected ? 'primary' : 'neutral'"
           size="sm"
         />
       </UTooltip>
@@ -210,16 +104,24 @@
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
-      <div
-        ref="scrollEl"
+      <TransitionGroup
+        ref="listRef"
+        tag="div"
         class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto"
         :class="canScrollDown ? SCROLL_FADE_MASK : ''"
+        :css="false"
+        @before-leave="exit.onBeforeLeave"
+        @leave="exit.onLeave"
+        @after-leave="onAfterLeave"
+        @leave-cancelled="onLeaveCancelled"
         @scroll="updateScrollFade"
         @click.self="onSelectColumn"
       >
-        <template
+        <div
           v-for="(card, idx) in columnCards"
           :key="card.taskId"
+          :data-task-id="card.taskId"
+          class="shrink-0"
         >
           <div
             v-if="dropIndex === idx"
@@ -232,14 +134,16 @@
             @pin-to-chat="emit('pin-to-chat', $event)"
             @delete="emit('delete', $event)"
           />
-        </template>
+        </div>
         <div
-          v-if="dropIndex === columnCards.length"
+          v-show="dropIndex === columnCards.length"
+          key="drop-tail"
           class="h-0.5 -my-0.5 rounded-full bg-secondary"
         />
 
         <UButton
           v-if="!adding"
+          key="add-card"
           icon="i-lucide-plus"
           label="Add card"
           size="xs"
@@ -251,6 +155,7 @@
         />
         <div
           v-else
+          key="add-form"
           class="py-0.5"
         >
           <UInput
@@ -279,27 +184,25 @@
             />
           </div>
         </div>
-      </div>
+      </TransitionGroup>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, computed, nextTick, watch, type ComponentPublicInstance } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
   KanbanCard as KanbanCardType,
   KanbanColumn,
   KanbanCardDensity,
-  KanbanColumnFilter,
-  KanbanColumnSortKey,
-  KanbanPriority
+  KanbanColumnSortKey
 } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
+import { useCardExitTransition } from '@renderer/composables/useCardExitTransition'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -322,9 +225,7 @@ const { dropIndex, onColumnDragOver, onColumnDragLeave, onColumnDrop } = useKanb
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
-const { getAgentById } = useAgentConfig()
 const isColumnSelected = computed(() => kanban.selectedColumnId === props.column.id)
-const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 
 // The inline "add card" input is store-driven so the board's Enter shortcut can
 // open it on the selected column.
@@ -333,71 +234,18 @@ const adding = computed(() => kanban.addingInColumnId === props.column.id)
 const collapsed = ref(false)
 const newCardTitle = ref('')
 
-// Display list: the column's cards narrowed by its per-column filter, then laid
-// out by its display sort. Manual sort falls back to drag order; both store
-// helpers are pure (no `props.cards` mutation).
-const columnCards = computed(() =>
-  kanban.sortColumnCards(props.column.id, kanban.filterColumnCards(props.column.id, props.cards))
-)
+// Display list: the column's cards (already narrowed by the board filter) in
+// its display sort. Manual sort falls back to drag order; the store helper is
+// pure (no `props.cards` mutation).
+const columnCards = computed(() => kanban.sortColumnCards(props.column.id, props.cards))
 
-// ── per-column filter ─────────────────────────────────────────────────────────
-// The active filter + whether any dimension is constrained drive the header
-// button's active state and the count badge's filtered/total readout.
-const filter = computed(() => kanban.columnFilterFor(props.column.id))
-const filterActive = computed(() => kanban.isColumnFiltered(props.column.id))
-
-// `totalCount` is the column's card count before its own filter (but after the
-// board-wide search) — the denominator for the badge and the WIP comparison.
-const totalCount = computed(() => props.cards.length)
+// The board filter narrows `props.cards`; the WIP limit and the badge's
+// denominator count every card in the column.
+const totalCount = computed(() => kanban.cardsByColumn[props.column.id]?.length ?? 0)
+const filterActive = computed(() => kanban.boardFilterActive)
 const countLabel = computed(() =>
   filterActive.value ? `${columnCards.value.length}/${totalCount.value}` : String(totalCount.value)
 )
-
-// Filter options derive from the column's UNFILTERED cards, so narrowing one
-// dimension never empties the choices offered for another.
-const PRIORITY_FILTER_META: Record<KanbanPriority, { label: string; icon: string }> = {
-  none: { label: 'None', icon: 'i-lucide-minus' },
-  low: { label: 'Low', icon: 'i-lucide-chevrons-down' },
-  medium: { label: 'Medium', icon: 'i-lucide-equal' },
-  high: { label: 'High', icon: 'i-lucide-chevrons-up' },
-  urgent: { label: 'Urgent', icon: 'i-lucide-flame' }
-}
-const PRIORITY_FILTER_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
-
-const priorityOptions = computed(() => {
-  const present = new Set(props.cards.map((c) => c.priority))
-  return PRIORITY_FILTER_ORDER.filter((p) => present.has(p)).map((p) => ({
-    value: p,
-    label: PRIORITY_FILTER_META[p].label,
-    icon: PRIORITY_FILTER_META[p].icon
-  }))
-})
-
-const agentOptions = computed(() => {
-  const ids = new Set<string>()
-  for (const c of props.cards) if (c.agent) ids.add(c.agent)
-  return [...ids].map((id) => {
-    const a = getAgentById(id)
-    return { value: id, label: a?.label ?? id, icon: a?.icon ?? 'i-lucide-bot' }
-  })
-})
-
-const workstreamOptions = computed(() => {
-  const tags = new Set<string>()
-  for (const c of props.cards) if (c.workstream) tags.add(c.workstream)
-  return [...tags].map((tag) => ({ value: tag, label: kanban.workstreamByTag(tag)?.name ?? tag }))
-})
-
-const hasFilterOptions = computed(
-  () =>
-    priorityOptions.value.length > 0 ||
-    agentOptions.value.length > 0 ||
-    (workstreamsEnabled.value && workstreamOptions.value.length > 0)
-)
-
-function setFilter(patch: Partial<KanbanColumnFilter>): void {
-  kanban.setColumnFilter(props.column.id, patch)
-}
 
 // ── per-column sort ───────────────────────────────────────────────────────────
 const sort = computed(() => kanban.columnSortFor(props.column.id))
@@ -437,8 +285,31 @@ const allSelected = computed(
     columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
 
+// TransitionGroup's template ref is the component instance. Class and the
+// scroll listener fall through to the rendered tag; the ref does not, so the
+// scroll-fade watcher reads `$el`.
+const listRef = ref<ComponentPublicInstance | null>(null)
 const scrollEl = ref<HTMLElement | null>(null)
+watch(
+  listRef,
+  (inst) => {
+    const el = inst?.$el
+    scrollEl.value = el instanceof HTMLElement ? el : null
+  },
+  { flush: 'post' }
+)
 const { canScrollDown, update: updateScrollFade } = useScrollFade(scrollEl)
+const exit = useCardExitTransition()
+
+function onAfterLeave(el: Element): void {
+  exit.onAfterLeave(el)
+  nextTick(updateScrollFade)
+}
+
+function onLeaveCancelled(el: Element): void {
+  exit.onLeaveCancelled(el)
+  nextTick(updateScrollFade)
+}
 
 // Re-evaluate whenever the card list changes (height shifts without a scroll or
 // element-size change). useScrollFade's ResizeObserver covers column resize.

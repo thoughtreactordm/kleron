@@ -6,9 +6,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
-import { useSwarmDispatch } from './useSwarmDispatch'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { notifyError } from '@renderer/utils/notifyError'
+import { isFamiliarConversationId } from '@shared/familiar/types'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -22,9 +25,10 @@ export function useKanbanCommands(): void {
   const chatStore = useChatStore()
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
-  const swarm = useSwarmDispatch()
   const sidePanel = useKanbanSidePanel()
   const palette = useCommandPaletteStore()
+  const familiarStore = useFamiliarStore()
+  const taskBindings = useTaskBindingsStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -48,6 +52,59 @@ export function useKanbanCommands(): void {
 
   registerAction('palette:kanban', () => {
     palette.open('kanban')
+  })
+
+  /** Pick a card and hand it to Familiar, which binds it and queues a goal run (§13 Q5). */
+  function pickCardForFamiliar(opts: {
+    placeholder: string
+    filter: (taskId: string) => boolean
+    done: string
+  }): void {
+    if (noProject()) return
+    const blocked = familiarStore.assignBlock
+    if (blocked) {
+      notifyError({ title: `Can't assign cards to ${familiarStore.name}`, description: blocked })
+      return
+    }
+    palette.pickCard({
+      placeholder: opts.placeholder,
+      filter: (card) => opts.filter(card.taskId),
+      onPick: async (card) => {
+        try {
+          await familiarStore.assign(card.taskId)
+          toast.add({
+            title: opts.done,
+            description: card.title,
+            color: 'success',
+            icon: 'i-lucide-cat'
+          })
+        } catch (err) {
+          notifyError({ title: `Couldn't assign the card to ${familiarStore.name}`, error: err })
+        }
+      }
+    })
+  }
+
+  // Hand a card to Familiar (WS31-12): pick one no chat or Familiar holds yet.
+  registerAction('familiar:assign-card', () => {
+    pickCardForFamiliar({
+      placeholder: `Assign a card to ${familiarStore.name}…`,
+      filter: (taskId) => !taskBindings.bindingForTask(taskId),
+      done: `Assigned to ${familiarStore.name}`
+    })
+  })
+
+  // Run a card now (WS31-13): any card no chat holds, so one Familiar already
+  // holds can run again.
+  registerAction('familiar:run-now', () => {
+    pickCardForFamiliar({
+      placeholder: `Run a card with ${familiarStore.name} now…`,
+      filter: (taskId) => {
+        const held = taskBindings.bindingForTask(taskId)
+        return !held || isFamiliarConversationId(held.conversationId)
+      },
+      done: `${familiarStore.name} queued a run`
+    })
   })
 
   registerAction('kanban:init-board', async () => {
@@ -88,18 +145,6 @@ export function useKanbanCommands(): void {
         icon: 'i-lucide-alert-circle'
       })
     }
-  })
-
-  registerAction('kanban:fire-todo', () => {
-    if (noProject()) return
-    const api = dockviewApi.value
-    if (!api) return
-    if (!api.getPanel('kanban')) {
-      layoutStore.togglePanel('kanban')
-    } else {
-      api.getPanel('kanban')?.focus()
-    }
-    swarm.openDialog()
   })
 
   // Kick off the kanban card currently pinned to chat context, using the agent
@@ -176,6 +221,16 @@ export function useKanbanCommands(): void {
     settingsStore.set('kanban.viewMode', next)
   })
 
+  // Focus the board filter, opening the panel first when it's closed.
+  registerAction('kanban:filter', () => {
+    if (noProject()) return
+    const api = dockviewApi.value
+    if (!api) return
+    if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
+    else api.getPanel('kanban')?.focus()
+    kanbanStore.requestFilterFocus()
+  })
+
   function openWorkstreams(create: boolean): void {
     if (noProject()) return
     if (!settingsStore.get('workstreams.enabled')) {
@@ -197,18 +252,4 @@ export function useKanbanCommands(): void {
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))
-
-  registerAction('kanban:open-board-folder', async () => {
-    if (noProject()) return
-    try {
-      await window.api.kanbanOpenBoardFolder()
-    } catch (e) {
-      toast.add({
-        title: 'Could not open board folder',
-        description: errorMessage(e),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-    }
-  })
 }

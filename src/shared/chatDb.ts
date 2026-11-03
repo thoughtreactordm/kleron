@@ -1,4 +1,4 @@
-import type { ChatMessagePart, ChatMessageRole, ChatGagGif } from '../renderer/src/types/chat'
+import type { ChatMessagePart, ChatMessageRole } from '../renderer/src/types/chat'
 import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */
@@ -52,7 +52,6 @@ export interface CreateMessageInput {
   terminalId?: string
   agentLabel?: string
   agentIcon?: string
-  gagGif?: ChatGagGif
   sortOrder: number
   parts?: ChatMessagePart[]
 }
@@ -102,7 +101,6 @@ export interface PersistedChatMessage {
   terminalId: string | null
   agentLabel: string | null
   agentIcon: string | null
-  gagGif: ChatGagGif | null
   sortOrder: number
   parts: ChatMessagePart[]
 }

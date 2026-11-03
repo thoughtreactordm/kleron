@@ -24,17 +24,20 @@ import { getAdapter } from '../../shared/adapters'
 import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { requestKleronDecision } from './requestKleronDecision'
+import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision'
+import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
   clearKleronToolConversation,
   kleronToolGateInput,
   exposesKleronTool,
   nudgeBlocks,
+  toolProfileGate,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
+import type { KleronToolProfile } from '../../shared/familiar/types'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**
@@ -44,8 +47,29 @@ const MCP_PATH_PREFIX = '/mcp/'
  */
 const GATE_PATH_PREFIX = '/gate/'
 
-/** Answers one gate POST: the parsed JSON body in, the response body out. */
-export type GateHandler = (payload: unknown) => string
+/**
+ * Upper bound on one request body to the bridge (MCP and gate paths). We pass
+ * the body to the SDK pre-parsed, which skips its own 4 MiB check, so this is
+ * the only limit. It guards against a runaway agent with a valid token
+ * OOM-ing main with a single request. 64 MiB matches `MAX_EVENT_CHARS` in
+ * StreamParserService: a tool call bigger than that couldn't get through the
+ * agent's own stream, so no real `kleron_create_artifact` / `kleron_wiki_*`
+ * payload is refused, with headroom for JSON escaping of large HTML.
+ */
+export const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
+
+/** Same wording as the SDK's `requestBodyTooLargeMessage`. */
+class RequestBodyTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`Payload Too Large: Request body must not exceed ${maxBytes} bytes`)
+  }
+}
+
+/**
+ * Answers one gate POST: the parsed JSON body in, the response body out.
+ * `wire` is the hook dialect the script named (`GATE_WIRE_HEADER`), when it did.
+ */
+export type GateHandler = (payload: unknown, wire: string | undefined) => string
 /** Buffered synthetic events older than this are dropped at bind time. */
 const BIND_BUFFER_MAX_AGE_MS = 10_000
 
@@ -62,6 +86,12 @@ export interface McpSessionBinding {
   buffer: { event: StreamEvent; at: number }[]
   /** Temp --mcp-config file to delete on revoke (Claude shell-quoted spawns). */
   configFilePath?: string
+  /** The PM root this session's tools act on; unset → the window's open project (WS31-5). */
+  projectRoot?: string
+  /** The session's working directory (its worktree when bound). */
+  cwd?: string
+  /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
+  toolProfile?: KleronToolProfile
   /**
    * Kanban card this chat is working, resolved from the D1 card↔worktree binding
    * (keyed by conversationId) and cached once found — the mapping is stable for
@@ -91,6 +121,12 @@ export interface IssueSessionOpts {
   terminalId?: string
   /** Pre-write a temp --mcp-config JSON file (Claude one-shot shell-quoted spawns). */
   wantsConfigFile?: boolean
+  /** Bind the session's tools to this PM root instead of the window's project (WS31-5). */
+  projectRoot?: string
+  /** The session's working directory. */
+  cwd?: string
+  /** The Kleron tool set to expose (a Familiar run, WS31-10); unset → the chat's. */
+  toolProfile?: KleronToolProfile
 }
 
 function slog(event: string, meta?: Record<string, unknown>): void {
@@ -154,6 +190,9 @@ export class KleronMcpService {
       agentLabel: opts.agentLabel ?? opts.brand,
       transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
+      projectRoot: opts.projectRoot,
+      cwd: opts.cwd,
+      toolProfile: opts.toolProfile,
       buffer: [],
       createdAt: Date.now()
     }
@@ -342,7 +381,11 @@ export class KleronMcpService {
           res.writeHead(405, { Allow: 'POST' }).end()
           return
         }
-        const reply = handler(await this.readJsonBody(req))
+        const wire = req.headers[GATE_WIRE_HEADER]
+        const reply = handler(
+          await this.readJsonBody(req),
+          typeof wire === 'string' ? wire : undefined
+        )
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(reply)
         return
       }
@@ -385,6 +428,22 @@ export class KleronMcpService {
       await mcp.connect(transport)
       await transport.handleRequest(req, res, body)
     } catch (err) {
+      if (err instanceof RequestBodyTooLargeError) {
+        slog('request-too-large', { path: req.url?.split('/')[1], maxBytes: err.maxBytes })
+        if (!res.headersSent) {
+          // Connection: close so Node drops the socket instead of draining
+          // the rest of an oversized upload to keep it alive.
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err.message },
+              id: null
+            })
+          )
+        }
+        return
+      }
       slog('request-error', { error: String(err) })
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' })
@@ -393,11 +452,38 @@ export class KleronMcpService {
     }
   }
 
+  /** Overridable so tests can exercise the cap without a 64 MiB upload. */
+  private maxRequestBodyBytes = MAX_REQUEST_BODY_BYTES
+
+  /**
+   * Buffer and parse a JSON body, refusing anything over `maxRequestBodyBytes`
+   * with a `RequestBodyTooLargeError`: up front on a declared Content-Length,
+   * else as soon as the running byte count passes the cap. Later chunks are
+   * dropped, never buffered.
+   */
   private readJsonBody(req: IncomingMessage): Promise<unknown> {
+    const maxBytes = this.maxRequestBodyBytes
     return new Promise((resolve, reject) => {
+      if (Number(req.headers['content-length']) > maxBytes) {
+        reject(new RequestBodyTooLargeError(maxBytes))
+        return
+      }
       const chunks: Buffer[] = []
-      req.on('data', (c: Buffer) => chunks.push(c))
+      let received = 0
+      let tooLarge = false
+      req.on('data', (c: Buffer) => {
+        if (tooLarge) return
+        received += c.length
+        if (received > maxBytes) {
+          tooLarge = true
+          chunks.length = 0
+          reject(new RequestBodyTooLargeError(maxBytes))
+          return
+        }
+        chunks.push(c)
+      })
       req.on('end', () => {
+        if (tooLarge) return
         if (!chunks.length) return resolve(undefined)
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')))
@@ -448,28 +534,24 @@ export class KleronMcpService {
       nativeInteractionTools: adapter.capabilities.nativeInteractionTools,
       transport: binding.transport,
       planFlow: adapter.capabilities.planFlow,
-      taskSource: adapter.capabilities.taskSource
+      taskSource: adapter.capabilities.taskSource,
+      ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, binding, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, ctx, tool)
     }
     return mcp
   }
 
-  /** Adapt one registry tool onto the MCP server for a binding. */
-  private registerKleronTool(
-    mcp: McpServer,
-    binding: McpSessionBinding,
-    ctx: KleronToolContext,
-    tool: KleronTool
-  ): void {
+  /** Adapt one registry tool onto the MCP server for a binding's context. */
+  private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
     mcp.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
-        const nudges = result.isError ? [] : nudgeBlocks(tool, binding.conversationId)
+        const nudges = result.isError ? [] : nudgeBlocks(tool, ctx)
         return toCallToolResult(result, nudges)
       }
     )
@@ -480,16 +562,21 @@ export class KleronMcpService {
     return {
       conversationId: binding.conversationId,
       brand: binding.brand,
+      projectRoot: binding.projectRoot,
+      cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
+      // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).
       // Detachable: the agent's MCP client abandons a tool call at ~60s.
-      requestDecision: (request) =>
-        requestKleronDecision({
-          conversationId: binding.conversationId,
-          sessionToken: binding.sessionToken,
-          emit: (partial) => this.emit(binding, partial),
-          request,
-          detachable: true
-        })
+      requestDecision: binding.toolProfile
+        ? gatedRunDecision
+        : (request) =>
+            requestKleronDecision({
+              conversationId: binding.conversationId,
+              sessionToken: binding.sessionToken,
+              emit: (partial) => this.emit(binding, partial),
+              request,
+              detachable: true
+            })
     }
   }
 }

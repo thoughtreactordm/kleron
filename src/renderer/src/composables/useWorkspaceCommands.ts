@@ -3,7 +3,7 @@ import { useProjectPicker } from './useProjectPicker'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 
 /**
  * Workspace command palette + File-menu wiring (WS19-16).

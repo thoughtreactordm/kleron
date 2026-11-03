@@ -1,6 +1,6 @@
 import { useSettingsStore } from '../stores/settings'
 
-export type OllamaFeature = 'insights' | 'tabNaming' | 'commitDraft' | 'chatTitle'
+export type OllamaFeature = 'tabNaming' | 'commitDraft' | 'chatTitle'
 
 export interface OllamaError {
   type: string

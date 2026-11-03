@@ -13,9 +13,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-24
 effort: low
-order: 16
+order: 3
 created: '2026-09-24T03:13:06.981Z'
-updated: '2026-09-24T03:13:06.981Z'
+updated: '2026-10-22T16:37:51.702Z'
 ---
 **Goal:** Stop the next contributor from losing an evening to a fresh `npm install` on Node 26. The README currently says "Node.js 22 LTS or newer", which is wrong: `package.json` has no `engines` field, and Node 26 breaks the native build chain.
 

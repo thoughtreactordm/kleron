@@ -37,6 +37,8 @@ export interface DelegateJobQueue {
     cwd?: string
     route?: RouteDecision
     escalation?: DelegateEscalation
+    /** Artifact Refine writes a staged file, so the delegate must be granted writes. */
+    writable?: boolean
   }): string
   await(
     conversationId: string,
@@ -257,6 +259,7 @@ export class DelegateExecutor implements Executor {
         ...(wikiDocs ? { wikiDocs } : {}),
         ...(timeoutSeconds ? { timeoutSeconds } : {}),
         ...(cwd ? { cwd } : {}),
+        writable: true,
         ...(routed?.route ? { route: routed.route } : {}),
         ...(routed?.escalation ? { escalation: routed.escalation } : {})
       })

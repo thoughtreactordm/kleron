@@ -150,6 +150,8 @@ export interface SettingsSchema {
   'editor.syntaxPalette': string
   /** How new diff tabs render before the per-tab toggle is used */
   'editor.diffLayout': 'inline' | 'sideBySide'
+  /** Open a reviewable diff when something outside the editor rewrites an open file */
+  'editor.reviewExternalChanges': boolean
   /** How lines wrap in the editor */
   'editor.wordWrap': 'off' | 'on'
   /** Line number display mode */
@@ -250,6 +252,8 @@ export interface SettingsSchema {
   'terminal.shiftEnterNewline': boolean
   /** Padding in pixels around the terminal content */
   'terminal.padding': number
+  /** Draw the terminal with the WebGL renderer */
+  'terminal.gpuAcceleration': boolean
   /** Working directory a new terminal opens in (the active repo, or the PM root) */
   'terminal.defaultCwd': WorkingDirScope
 
@@ -271,6 +275,10 @@ export interface SettingsSchema {
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean
+  /** Most matches a workspace search returns before it stops */
+  'explorer.search.maxResults': number
+  /** Seconds a deleted Explorer item can be restored with Undo before it goes to the OS trash */
+  'explorer.deleteUndoSeconds': number
 
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
@@ -319,6 +327,8 @@ export interface SettingsSchema {
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
   /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode (WS24-3) */
   'layout.allowEditorMode': boolean
+  /** Whether a panel newly pinned to an edge group starts in auto-hide (hover to reveal) */
+  'layout.edgeAutoHide': boolean
 
   // Panels — availability (WS24-2). Off removes the panel everywhere it can be opened.
   'panels.enabled.editor': boolean
@@ -340,12 +350,12 @@ export interface SettingsSchema {
   'chat.defaultModel': string
   /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
   'chat.defaultCwd': WorkingDirScope
-  /** Optional GIPHY API key for transcript-only gag GIF search */
-  'chat.giphyApiKey': string
   /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
   'chat.hud.providerUsage': boolean
+  /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
+  'chat.hud.bottomBarUsage': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
@@ -495,14 +505,14 @@ export interface SettingsSchema {
   'kanban.autoInitBoard': boolean
   /** Show the triage section in the Kanban panel (cards with status=triage) */
   'kanban.showTriageSection': boolean
+  /** Expand the triage section when the board opens (off → starts collapsed; a manual toggle sticks for the session) */
+  'kanban.triageAutoOpen': boolean
   /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
   /** Move a card's bound worktree merge → its card to `done` automatically */
   'kanban.autoDoneOnMerge': boolean
   /** Move a card to `in-progress` automatically when it is kicked off */
   'kanban.moveToInProgressOnKickoff': boolean
-  /** Max concurrent swarm dispatches from the Fire To-Do queue */
-  'kanban.swarmConcurrency': number
   /** How much information each kanban card surfaces on the board */
   'kanban.cardDensity': KanbanCardDensity
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
@@ -594,6 +604,8 @@ export interface SettingsSchema {
   // via SecretsService — the renderer only ever sees a redacted empty string.
   /** OpenRouter API key (encrypted at rest) */
   'openrouter.apiKey': string
+  /** Anthropic API key Familiar runs bill Claude to, never chats (encrypted at rest) */
+  'anthropic.apiKey': string
   /** OpenRouter API base URL */
   'openrouter.baseUrl': string
   /** Optional HTTP-Referer for OpenRouter app attribution */
@@ -701,6 +713,94 @@ export interface SettingsSchema {
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
+
+  // Familiar (WS31) — the always-on autonomous agent
+  /** Run the Familiar host (scheduler, runs, inbox) */
+  'familiar.enabled': boolean
+  /** The name you gave your Familiar */
+  'familiar.name': string
+  /** Its one-line role */
+  'familiar.role': string
+  /** Most runs at once across all project accesses */
+  'familiar.maxConcurrentRuns': number
+  /** Default per-access daily cap on paid HTTP spend, in USD */
+  'familiar.defaultDailyCapUsd': number
+  /** Default wall-clock limit per run, in minutes */
+  'familiar.runTimeoutMinutes': number
+  /** Hours a pending approval waits before it expires */
+  'familiar.approvalExpiryHours': number
+  /** Resumes in a row approvals may start on their own before the run parks for you */
+  'familiar.maxApprovalResumes': number
+  /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
+  'familiar.chain.checkTimeoutMinutes': number
+  /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
+  'familiar.chain.retries': number
+  /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
+  'familiar.chain.maxCoordinatorTurns': number
+  /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
+  'familiar.desktopNotifications': boolean
+  /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
+  'familiar.closeToTray': boolean
+  /** Start Kleron hidden at login while Familiar is on */
+  'familiar.startAtLogin': boolean
+  /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
+  'familiar.keepAwake': boolean
+  /** Write the daily brief on its schedule */
+  'familiar.brief.enabled': boolean
+  /** Local wall time the brief is written, `HH:MM` 24h, in the system timezone */
+  'familiar.brief.time': string
+  /** Days the brief is written: `mon` … `sun` */
+  'familiar.brief.weekdays': string[]
+  'familiar.catalogRefresh.enabled': boolean
+  'familiar.linkPreviews.enabled': boolean
+  /** A running run's timeline follows new events (Live) when opened */
+  'familiar.timeline.liveDefault': boolean
+  /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */
+  'familiar.summary.hostFallback': boolean
+  /** Minutes a running run may go without a report before the host fallback summarizes it */
+  'familiar.summary.quietMinutes': number
+  /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
+  'familiar.filing.timeoutMs': number
+  /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
+  'familiar.events.dailyCap': number
+  /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
+  'familiar.githubToken': string
+  /** Send Familiar's notices to an ntfy-compatible push relay: titles and counts only */
+  'familiar.push.enabled': boolean
+  /** Push when Familiar needs an approval */
+  'familiar.push.approval': boolean
+  /** Push when a run or chain parks, or a run fails */
+  'familiar.push.parked': boolean
+  /** Push when a request's runs have all finished */
+  'familiar.push.finished': boolean
+  /** Push when the scheduled brief is ready */
+  'familiar.push.brief': boolean
+  /** The push relay's server URL; empty is https://ntfy.sh (secret) */
+  'familiar.push.server': string
+  /** The ntfy topic to publish to (secret) */
+  'familiar.push.topic': string
+  /** Optional access token for the push relay (secret) */
+  'familiar.push.token': string
+  /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
+  'familiar.connector.enabled': boolean
+  /** Which chat app the connector uses */
+  'familiar.connector.provider': 'discord' | 'telegram'
+  /** How much of a notice the chat app gets: short summaries, or titles and counts only */
+  'familiar.connector.detail': 'summaries' | 'counts'
+  /** Let the chat app's Approve and Deny buttons decide approvals */
+  'familiar.connector.allowApprove': boolean
+  /** Post to the chat app when Familiar needs an approval */
+  'familiar.connector.approval': boolean
+  /** Post to the chat app when a run or chain parks, or a run fails */
+  'familiar.connector.parked': boolean
+  /** Post to the chat app when a request's runs have all finished */
+  'familiar.connector.finished': boolean
+  /** Post to the chat app when the scheduled brief is ready */
+  'familiar.connector.brief': boolean
+  /** The Discord bot's token (secret) */
+  'familiar.connector.discord.token': string
+  /** The Telegram bot's token (secret) */
+  'familiar.connector.telegram.token': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

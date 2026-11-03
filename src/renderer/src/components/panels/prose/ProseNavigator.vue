@@ -60,9 +60,10 @@
         title="Recent"
         icon="i-lucide-history"
       >
-        <ProseNavTree
+        <FileNavTree
           :items="recentItems"
           :active-key="activeKey"
+          :chat-drag="rowChatDrag"
           :context-items="fileMenu"
           @open="open"
         />
@@ -74,9 +75,10 @@
         title="Favorites"
         icon="i-lucide-star"
       >
-        <ProseNavTree
+        <FileNavTree
           :items="favoriteItems"
           :active-key="activeKey"
+          :chat-drag="rowChatDrag"
           :context-items="fileMenu"
           @open="open"
         />
@@ -132,13 +134,14 @@
             />
           </UDropdownMenu>
         </template>
-        <ProseNavTree
+        <FileNavTree
           :items="view.items"
           :active-key="activeKey"
+          :chat-drag="rowChatDrag"
           :expanded="expandedByPin[view.pin.id] ?? []"
           :context-items="treeMenu"
           :editing-key="editing?.key"
-          droppable
+          :drop-zones="['before', 'after', 'into']"
           @update:expanded="(keys: string[]) => setExpanded(view.pin.id, keys)"
           @open="open"
           @move="onMove"
@@ -158,7 +161,7 @@
               @blur="commitEdit"
             />
           </template>
-        </ProseNavTree>
+        </FileNavTree>
       </ProseNavSection>
 
       <UEmpty
@@ -196,9 +199,10 @@
         :count="looseItems.length"
         tooltip="Open tabs outside any pinned folder"
       >
-        <ProseNavTree
+        <FileNavTree
           :items="looseItems"
           :active-key="activeKey"
+          :chat-drag="rowChatDrag"
           :context-items="fileMenu"
           @open="open"
         />
@@ -274,7 +278,17 @@ import { setPillDragImage } from '@renderer/utils/dragImage'
 import { notifyError } from '@renderer/utils/notifyError'
 import ProseNavSection from './ProseNavSection.vue'
 import ProseSearch from './ProseSearch.vue'
-import ProseNavTree, { type ProseNavItem, type ProseNavMove } from './ProseNavTree.vue'
+import FileNavTree, {
+  type FileNavChatDrag,
+  type FileNavItem,
+  type FileNavMove
+} from '@renderer/components/files/FileNavTree.vue'
+
+/** A navigator row: a file tree row that knows its place under a pin. */
+interface ProseNavItem extends FileNavItem {
+  ref?: ProseRef
+  children?: ProseNavItem[]
+}
 
 const proseStore = useProseStore()
 const { canPromote } = useProsePromote()
@@ -745,7 +759,7 @@ function shownNames(folder: ProseRef, absDir: string): string[] {
   return sortByProseOrder(listing.entries, (e) => e.name, order).map((e) => e.name)
 }
 
-async function onMove({ source, target, zone }: ProseNavMove): Promise<void> {
+async function onMove({ source, target, zone }: FileNavMove<ProseNavItem>): Promise<void> {
   if (!source.ref || !source.path || !target.ref || !target.path) return
   const src = splitProseRef(source.ref)
 
@@ -908,6 +922,27 @@ function pinTarget(view: PinView): ProseContextTarget | null {
   if (!view.path) return null
   const ref = { rootId: view.pin.rootId, relPath: view.pin.relPath }
   return { kind: 'dir', path: view.path, ref, label: view.label }
+}
+
+// Rows drag onto the chat as context cards (WS27-9): a copy there, a move here.
+function rowTarget(item: ProseNavItem): ProseContextTarget | null {
+  if ((item.kind !== 'file' && item.kind !== 'dir') || !item.ref || !item.path) return null
+  return { kind: item.kind, path: item.path, ref: item.ref, label: item.label }
+}
+
+const rowChatDrag: FileNavChatDrag<ProseNavItem> = {
+  prefetch: (item) => {
+    const target = rowTarget(item)
+    if (target) proseContext.prefetch(target)
+  },
+  card: (item) => {
+    const target = rowTarget(item)
+    return target ? proseContext.dragCard(target) : null
+  },
+  ended: (item, dropEffect) => {
+    const target = rowTarget(item)
+    if (target) proseContext.dragEnded(target, dropEffect)
+  }
 }
 
 // A pin's title drags onto the chat like a folder row (WS27-9).

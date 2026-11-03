@@ -66,6 +66,19 @@ export interface DiffTab {
    * without ever telling them why.
    */
   modifiedFromBuffer: boolean
+  /**
+   * Set when this diff stands in for an editor tab while an outside change to
+   * the file is reviewed. The editor tab is removed for the duration, so there
+   * is never a second, stale copy of the file to save over the change; closing
+   * or applying the diff swaps the editor back with the modified side as its
+   * buffer.
+   */
+  review?: {
+    /** What is on disk now; the restored editor is dirty when it differs. */
+    savedContent: string
+    /** The editor tab's index, so the swap back lands where it was. */
+    slot: number
+  }
 }
 
 export interface EditorInstance {

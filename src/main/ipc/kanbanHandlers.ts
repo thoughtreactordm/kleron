@@ -1,5 +1,5 @@
-import { ipcMain, shell } from 'electron'
-import { kanbanService } from '../services/KanbanService'
+import { ipcMain } from 'electron'
+import { kanbanService, kanbanServiceFor } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath } from '../services/projectState'
 import { releaseChatAssignmentOnReview } from '../services/TaskWorktreeService'
@@ -44,7 +44,10 @@ export function registerKanbanHandlers(): void {
 
   ipcMain.handle('kanban:init', () => kanbanService.init())
 
-  ipcMain.handle('kanban:getBoard', () => kanbanService.getBoard())
+  // A root reads that project's board (Familiar's directive form, for its access's project).
+  ipcMain.handle('kanban:getBoard', (_event, root?: string) =>
+    (typeof root === 'string' && root ? kanbanServiceFor(root) : kanbanService).getBoard()
+  )
 
   ipcMain.handle('kanban:listCards', (_event, filter?: { status?: string }) =>
     kanbanService.listCards(filter)
@@ -67,14 +70,6 @@ export function registerKanbanHandlers(): void {
   ipcMain.handle('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
   )
-
-  // Reveal the `.kleron/board` folder in the OS file manager (palette action).
-  ipcMain.handle('kanban:openBoardFolder', async () => {
-    kanbanService.init()
-    const dir = kanbanService.kleronDir()
-    const err = await shell.openPath(dir)
-    if (err) throw new Error(err)
-  })
 
   // Return the absolute path to a card file so the renderer can open it externally.
   ipcMain.handle('kanban:getCardPath', (_event, taskId: string) =>

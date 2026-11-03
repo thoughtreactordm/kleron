@@ -1,27 +1,40 @@
 <template>
-  <UCollapsible
-    v-model:open="isOpen"
-    class="group w-full"
+  <div
+    class="chat-card"
+    :class="{ 'tool-card--error': status === 'failed' }"
+    :style="{ '--tool-hue': hue }"
   >
-    <UButton
-      color="neutral"
-      variant="outline"
-      block
-      class="justify-between gap-2 px-3 py-2 text-left"
+    <div
+      class="chat-card-header tool-card-header tool-card-header--clickable"
+      role="button"
+      tabindex="0"
+      @click="toggleOpen"
+      @keydown.enter.prevent="toggleOpen"
+      @keydown.space.prevent="toggleOpen"
     >
-      <div class="flex min-w-0 items-center gap-2">
-        <UIcon
-          name="i-lucide-bot"
-          class="size-4 shrink-0 text-primary"
+      <div class="flex min-w-0 flex-1 items-baseline gap-2">
+        <span
+          class="chat-card-chip inline-flex size-5 shrink-0 items-center justify-center self-center rounded-sm"
+          aria-hidden="true"
+        >
+          <UIcon
+            name="i-lucide-bot"
+            class="size-3.5 text-(--tool-hue)"
+            :class="{ 'motion-safe:animate-pulse': isRunning }"
+          />
+        </span>
+        <span class="shrink-0 text-sm text-muted">{{ verbLabel }}</span>
+        <span class="truncate text-sm text-default">{{ title }}</span>
+        <span
+          class="-ms-2 flex-1"
+          aria-hidden="true"
         />
-        <span class="type-item-title truncate text-highlighted">{{ title }}</span>
-        <UBadge
-          v-if="role"
-          :label="role"
-          size="sm"
-          variant="subtle"
-          color="neutral"
-          class="shrink-0"
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        <DelegateRouteBadge
+          v-if="props.task?.route"
+          :route="props.task.route"
         />
         <UBadge
           v-if="model"
@@ -29,13 +42,19 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="shrink-0 font-mono"
+          class="font-mono"
         />
-      </div>
-      <div class="flex shrink-0 items-center gap-2">
+        <UBadge
+          v-if="costLabel"
+          :label="costLabel"
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          class="font-mono tabular-nums"
+        />
         <span
           v-if="durationLabel"
-          class="text-xs tabular-nums text-muted"
+          class="font-mono text-xs tabular-nums text-dimmed"
           >{{ durationLabel }}</span
         >
         <UBadge
@@ -46,32 +65,97 @@
           :leading-icon="isRunning ? 'i-lucide-loader-circle' : undefined"
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
+        <!-- Rendered as a span: the header itself is a button, and a button
+             inside a button is invalid HTML with undefined click behaviour. -->
+        <UButton
+          v-if="props.task?.id"
+          as="span"
+          role="button"
+          tabindex="0"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-panel-bottom-open"
+          label="Inspect"
+          aria-label="Open in drawer"
+          @click.stop="openInDrawer"
+          @keydown.enter.stop.prevent="openInDrawer"
+          @keydown.space.stop.prevent="openInDrawer"
+        />
         <UIcon
-          name="i-lucide-chevron-right"
-          class="size-3.5 text-muted transition-transform group-data-[state=open]:rotate-90"
+          name="i-lucide-chevron-down"
+          class="size-3.5 text-muted transition-transform"
+          :class="{ 'rotate-180': isOpen }"
         />
       </div>
-    </UButton>
+    </div>
 
-    <template #content>
+    <!-- Always-visible reply / activity preview strip -->
+    <div
+      v-if="hasPreview"
+      class="border-t border-muted px-2.5 py-1.5"
+    >
+      <div
+        v-if="resultHtml"
+        class="chat-markdown text-sm leading-relaxed"
+        :class="{ 'max-h-24 overflow-hidden mask-b-from-60%': !isOpen }"
+        v-html="resultHtml"
+      />
+      <div
+        v-else-if="isRunning && latestStepSummary"
+        class="flex items-center gap-1.5 truncate text-xs text-muted"
+      >
+        <UIcon
+          name="i-lucide-corner-down-right"
+          class="size-3.5 shrink-0 text-muted"
+        />
+        <span class="truncate">{{ latestStepSummary }}</span>
+      </div>
+      <p
+        v-else-if="isRunning"
+        class="text-xs text-dimmed"
+      >
+        Waiting for a response…
+      </p>
+      <p
+        v-else-if="status === 'failed'"
+        class="text-xs text-error"
+      >
+        {{ failedMessage }}
+      </p>
+      <p
+        v-else-if="status === 'untracked' && untrackedPreviewLine"
+        class="truncate text-xs italic text-dimmed"
+      >
+        {{ untrackedPreviewLine }}
+      </p>
+    </div>
+
+    <div
+      v-if="isOpen"
+      class="tool-card-body"
+    >
       <SubagentDetail
-        class="border-t border-default px-3 py-2.5"
         :task="props.task"
         :steps="props.steps"
         :fallback-prompt="props.spec.prompt"
+        :hide-result="true"
       />
-    </template>
-  </UCollapsible>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import SubagentDetail from './SubagentDetail.vue'
+import DelegateRouteBadge from './DelegateRouteBadge.vue'
+import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSubagentStatus } from '@renderer/composables/useSubagentStatus'
+import { cleanSubagentTitle, useSubagentStatus } from '@renderer/composables/useSubagentStatus'
+import type { DelegateAwaitResult } from '@renderer/composables/useMessageSegments'
 import type { SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
@@ -88,6 +172,7 @@ const props = defineProps<{
   spec: SubagentSpec
   task?: BackgroundTask
   steps?: SubagentStep[]
+  awaitResult?: DelegateAwaitResult
 }>()
 
 const chatStore = useChatStore()
@@ -95,13 +180,76 @@ const { conversationId } = useChatConversation()
 const { status, isRunning, statusLabel, statusColor, title, role, model, durationLabel } =
   useSubagentStatus(
     () => props.task,
-    () => props.spec,
+    () => (props.awaitResult ? { ...props.spec, awaitResult: props.awaitResult } : props.spec),
     () => true,
     // Antigravity children commonly declare `Model: "inherit"`, and a run
     // persisted before enum resolution existed carries a raw placeholder —
     // both mean "whatever the parent is running".
     () => chatStore.agentActivity.get(conversationId.value ?? '')?.model
   )
+
+const hue = computed(() => (status.value === 'failed' ? 'var(--ui-error)' : 'var(--ui-primary)'))
+
+const isDelegate = computed(() => {
+  const source = props.spec.source ?? props.task?.subagent?.source
+  if (source === 'kleron-delegate' || props.task?.taskType === 'delegate') return true
+  if (source === 'claude-native' || source === 'antigravity-native') return false
+  return !role.value && /^Delegate\b/i.test(props.task?.label ?? '')
+})
+
+const verbLabel = computed(() => {
+  if (isDelegate.value) return 'Delegate:'
+  if (role.value) return `Subagent (${role.value}):`
+  return 'Subagent:'
+})
+
+const costLabel = computed(() => {
+  const c = props.awaitResult?.costUsd
+  if (typeof c !== 'number' || !Number.isFinite(c) || c <= 0) return undefined
+  return `$${c.toFixed(c < 0.01 ? 4 : 2)}`
+})
+
+const result = computed(() => props.task?.subagent?.result ?? props.awaitResult?.result)
+const resultHtml = computed(() => (result.value ? renderMarkdown(result.value) : ''))
+const failedMessage = computed(() => props.awaitResult?.error || 'Failed, no result returned')
+
+const latestStepSummary = computed(() => {
+  const steps = props.steps ?? []
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const s = steps[i]
+    if (s.kind === 'tool-use' && (s.toolName || s.text)) {
+      return s.text || s.toolName
+    }
+    if (s.kind === 'text' && s.text?.trim()) {
+      return cleanSubagentTitle(s.text, 80)
+    }
+  }
+  return undefined
+})
+
+const untrackedPreviewLine = computed(() => {
+  const raw = props.task?.subagent?.prompt ?? props.spec.prompt
+  return raw
+    ?.split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0)
+})
+
+const hasPreview = computed(
+  () =>
+    !!resultHtml.value ||
+    isRunning.value ||
+    status.value === 'failed' ||
+    (status.value === 'untracked' && !!untrackedPreviewLine.value)
+)
+
+function openInDrawer(): void {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (convId && taskId) {
+    backgroundTasksStore.requestSubagentDrawer(convId, taskId)
+  }
+}
 
 // Settings → Chat → "Expand Subagents by Default" owns the starting state AND
 // whether a card pops open when its subagent starts running. With it off, a
@@ -118,6 +266,10 @@ watch(
   { immediate: true }
 )
 
+function toggleOpen(): void {
+  isOpen.value = !isOpen.value
+}
+
 // Command palette "Expand/Collapse all subagents" for the focused chat — see
 // `chat:expand-all-subagents` / `chat:collapse-all-subagents` in
 // useAgentCommands.ts. The store bumps a per-conversation nonce so this fires
@@ -133,3 +285,34 @@ watch(
   }
 )
 </script>
+
+<style scoped>
+.tool-card--error {
+  --tool-card-bg: color-mix(
+    in oklab,
+    var(--ui-bg-elevated) 35%,
+    color-mix(in oklab, var(--ui-error) 6%, var(--ui-bg))
+  );
+  --tool-card-border: color-mix(in oklab, var(--ui-border) 70%, var(--ui-error));
+}
+
+.tool-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
+}
+
+.tool-card-header--clickable {
+  cursor: pointer;
+}
+
+.tool-card-header--clickable:hover {
+  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
+}
+
+.tool-card-body {
+  border-top: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
+}
+</style>

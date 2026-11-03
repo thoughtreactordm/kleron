@@ -309,6 +309,24 @@ describe('KiroAcpSession', () => {
     expect(h.types('f')).toEqual(['agent:warning', 'agent:started'])
   })
 
+  it('opens a new session, quietly, when session/load restores nothing', async () => {
+    // Live Kiro (2.27) answers a load of an id it doesn't have with an empty session.
+    const fixture: FixtureEntry[] = [
+      ...loadFixture('basic-prompt'),
+      { dir: 'client', t: 0, msg: { jsonrpc: '2.0', id: 9001, method: 'session/load' } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id: 9001, result: {} } }
+    ]
+    const h = (current = harness([{ fixture }]))
+    await h.session.start({ conversationId: 'e', cwd: '/tmp/e', resumeSessionId: 'sess_unknown' })
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods).toContain('session/load')
+    expect(methods).toContain('session/new')
+    expect(h.session.getSessionId('e')).toMatch(/^sess_/)
+    expect(h.session.getSessionId('e')).not.toBe('sess_unknown')
+    // There was no history to lose, so no warning; the new id is the signal.
+    expect(h.types('e')).toEqual(['agent:started'])
+  })
+
   it('cancels mid-turn and settles once as interrupted', async () => {
     const h = (current = harness([{ fixture: 'cancel' }]))
     await h.session.start({ conversationId: 'x', cwd: '/tmp/x' })
@@ -467,6 +485,89 @@ describe('KiroAcpSession', () => {
       expect(h.types(id).at(-1)).toBe('agent:complete')
       expect(h.types(id)).not.toContain('agent:error')
     }
+  })
+})
+
+const FORK_WARNING =
+  "Kiro couldn't fork the Familiar run's session, so this chat starts a new Kiro session without that context."
+
+/**
+ * Recorded V3 fixtures advertise `sessionCapabilities.fork`. Drop it so a start
+ * sees an agent that cannot fork (loading the original would continue it).
+ */
+function withoutFork(entries: FixtureEntry[]): FixtureEntry[] {
+  return entries.map((entry) => {
+    if (entry.dir !== 'agent' || entry.msg.result == null || typeof entry.msg.result !== 'object') {
+      return entry
+    }
+    const result = entry.msg.result as {
+      agentCapabilities?: { sessionCapabilities?: Record<string, unknown> }
+    }
+    const agentCapabilities = result.agentCapabilities
+    const caps = agentCapabilities?.sessionCapabilities
+    if (!agentCapabilities || !caps || !('fork' in caps)) return entry
+    const sessionCapabilities = { ...caps }
+    delete sessionCapabilities.fork
+    return {
+      ...entry,
+      msg: {
+        ...entry.msg,
+        result: { ...result, agentCapabilities: { ...agentCapabilities, sessionCapabilities } }
+      }
+    }
+  })
+}
+
+describe('KiroAcpSession fork', () => {
+  it('forks the resume id when the agent advertises session/fork', async () => {
+    const h = (current = harness([{ fixture: 'basic-prompt', fork: { sessionId: 'sess_forked' } }]))
+    await h.session.start({
+      conversationId: 'k',
+      cwd: '/tmp/k',
+      resumeSessionId: 'sess_original',
+      forkSession: true
+    })
+    const fork = h.spawned[0].fake.received.find((r) => r.method === 'session/fork')
+    expect(fork?.params).toMatchObject({ sessionId: 'sess_original', cwd: '/tmp/k' })
+    expect(h.spawned[0].fake.received.some((r) => r.method === 'session/load')).toBe(false)
+    expect(h.spawned[0].fake.received.some((r) => r.method === 'session/new')).toBe(false)
+    expect(h.session.getSessionId('k')).toBe('sess_forked')
+    expect(h.events.find((e) => e.type === 'agent:started')?.sessionId).toBe('sess_forked')
+    expect(h.types('k')).not.toContain('agent:warning')
+  })
+
+  it('starts a new session with one warning when fork is not advertised', async () => {
+    const h = (current = harness([{ fixture: withoutFork(loadFixture('basic-prompt')) }]))
+    await h.session.start({
+      conversationId: 'n',
+      cwd: '/tmp/n',
+      resumeSessionId: 'sess_original',
+      forkSession: true
+    })
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods).toContain('session/new')
+    expect(methods).not.toContain('session/load')
+    expect(methods).not.toContain('session/fork')
+    expect(h.session.getSessionId('n')).toMatch(/^sess_/)
+    expect(h.session.getSessionId('n')).not.toBe('sess_original')
+    const warnings = h.events.filter((e) => e.type === 'agent:warning')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.message).toBe(FORK_WARNING)
+  })
+
+  it('loads the resume id when fork was not requested', async () => {
+    const seedId = wireMessages(loadFixture('replay-load'))
+      .map((e) => e.msg)
+      .find((m) => m.method === 'session/load')!.params!.sessionId as string
+    const h = (current = harness([{ fixture: 'replay-load' }]))
+    await h.session.start({ conversationId: 'r', cwd: '/tmp/r', resumeSessionId: seedId })
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods).toContain('session/load')
+    expect(methods).not.toContain('session/fork')
+    expect(methods).not.toContain('session/new')
+    expect(h.session.getSessionId('r')).toBe(seedId)
+    expect(h.events.find((e) => e.type === 'agent:started')?.sessionId).toBe(seedId)
+    expect(h.types('r')).not.toContain('agent:warning')
   })
 })
 

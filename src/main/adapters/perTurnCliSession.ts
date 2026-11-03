@@ -27,6 +27,8 @@ import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
+import { openGateHook, type OpenGateHook } from '../services/gateHook'
+import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts } from '../services/ClaudeStreamSession'
 
 export interface PerTurnSessionEntry {
@@ -38,8 +40,12 @@ export interface PerTurnSessionEntry {
   agentLabel: string
   /** Resume anchor, captured from the CLI's output on the first turn. */
   resumeId: string | undefined
+  /** Asked to resume a session the CLI doesn't have, so this one starts empty. */
+  lostResume: boolean
   /** The in-flight turn process, or null between turns. */
   proc: ChildProcess | null
+  /** Prompts sent while a turn's process was still running: the next turn, once it exits. */
+  queued: string[]
   dead: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
@@ -49,6 +55,13 @@ export interface PerTurnSessionEntry {
   mcpEnv: Record<string, string> | undefined
   /** The experience-mode steer this CLI conversation last received, if any. */
   modeSteerSent: string | undefined
+  /**
+   * The tool gate's hook (a Familiar run, WS31-9), opened once for the session
+   * and registered on every turn's spawn: subclasses put `gateArgs` among the
+   * options, the base merges its env. Closed on stop.
+   */
+  gateHook: OpenGateHook | undefined
+  gateArgs: string[]
 }
 
 export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnSessionEntry> {
@@ -71,6 +84,13 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
   /** Extract the resume id from one parsed JSONL object, if it carries it. */
   protected abstract resumeIdFrom(obj: Record<string, unknown>): string | undefined
+
+  /**
+   * Whether the CLI still has session `id` for `cwd`: false only when it
+   * certainly doesn't, undefined when it can't tell. A CLI that silently opens
+   * an empty session for an unknown id (Cursor) needs this.
+   */
+  protected hasSession?(cwd: string, id: string): boolean | undefined
 
   /** Brand-specific MCP attachment beyond argv/env (e.g. a config file). May throw. */
   protected onMcpIssued?(entry: E, endpoint: KleronMcpEndpoint): Promise<void>
@@ -113,25 +133,47 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
     if (this.sessions.has(conversationId)) this.stop(conversationId)
 
+    const cwd = resolveAgentCwd(opts.cwd)
+    const lostResume = !!resumeSessionId && this.hasSession?.(cwd, resumeSessionId) === false
+    if (lostResume) this.slog('resume-missing', conversationId, { resumeId: resumeSessionId })
     const entry = {
       conversationId,
       terminalId,
-      cwd: resolveAgentCwd(opts.cwd),
+      cwd,
       model,
       effort,
       agentLabel,
       // Reattaching to a dead session (idle timeout / app restart): seed the
       // resume id so the first turn resumes the prior CLI conversation.
-      resumeId: resumeSessionId,
+      resumeId: lostResume ? undefined : resumeSessionId,
+      lostResume,
       proc: null,
+      queued: [],
       dead: false,
       idleTimer: null,
       startedAt: Date.now(),
       mcpToken: undefined,
       mcpArgs: [],
       mcpEnv: undefined,
-      modeSteerSent: undefined
+      modeSteerSent: undefined,
+      gateHook: undefined,
+      gateArgs: []
     } as PerTurnSessionEntry as E
+
+    // Attached first and NOT best-effort: a gate that can't be set up fails
+    // the start, so no turn of a gated session ever spawns without its hook.
+    const { toolGate } = opts
+    if (toolGate) {
+      entry.gateHook =
+        (await openGateHook({
+          brand: this.brand,
+          scope: 'tools',
+          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
+          dirName: 'familiar-gate'
+        })) ?? undefined
+      if (!entry.gateHook) throw new Error(`${this.brand} declares no gate hook`)
+      entry.gateArgs = entry.gateHook.args
+    }
 
     // Kleron MCP bridge — issued once for the session, reused on every turn's
     // spawn, revoked on stop. Best-effort: a bridge failure must never block
@@ -144,7 +186,10 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
           brand: this.brand,
           agentLabel,
           transport: 'stream-session',
-          terminalId
+          terminalId,
+          projectRoot: opts.projectRoot,
+          cwd: entry.cwd,
+          toolProfile: opts.toolProfile
         })
         entry.mcpToken = endpoint.sessionToken
         entry.mcpArgs = adapter.mcpInjection.buildArgs(endpoint)
@@ -171,11 +216,14 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       return false
     }
     if (entry.proc) {
-      // A turn is already running — these CLIs can't accept a second
-      // concurrent prompt on the same session. The renderer guards against
-      // this, but fail loud rather than silently spawn a racing process.
-      this.slog('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
-      return false
+      // A turn is still running, or its process is still exiting after its
+      // result (when a Familiar run's steer arrives). These CLIs take one
+      // prompt at a time, so this one waits and spawns as the next turn when
+      // the process exits, never as a racing process. Chat never gets here:
+      // the renderer doesn't send during a turn.
+      entry.queued.push(text)
+      this.slog('sendUser', conversationId, { status: 'queued', reason: 'turn-in-flight' })
+      return true
     }
 
     this.beforeSpawn?.(entry)
@@ -191,7 +239,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const target = resolveSpawnTarget(this.command, args)
     const proc = spawn(target.command, target.args, {
       cwd: entry.cwd,
-      env: { ...buildAgentSpawnEnv(), ...entry.mcpEnv },
+      env: { ...buildAgentSpawnEnv(), ...entry.mcpEnv, ...entry.gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     entry.proc = proc
@@ -230,6 +278,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
         streamParserService.completeStaleTurn(entry.terminalId)
         entry.proc = null
         this.resetIdleTimer(conversationId)
+        if (entry.queued.length && !entry.dead) {
+          this.sendUser(conversationId, entry.queued.splice(0).join('\n\n'))
+        }
       }
     })
 
@@ -289,6 +340,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     entry.dead = true
     this.clearIdleTimer(entry)
     this.sessions.delete(conversationId)
+    void entry.gateHook?.close()
 
     if (entry.proc) {
       entry.proc.stdin?.end()
@@ -310,6 +362,11 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
   getSessionId(conversationId: string): string | undefined {
     return this.sessions.get(conversationId)?.resumeId
+  }
+
+  /** True when the session was asked to resume one the CLI no longer has (see `hasSession`). */
+  lostResume(conversationId: string): boolean {
+    return this.sessions.get(conversationId)?.lostResume ?? false
   }
 
   stopAll(): void {

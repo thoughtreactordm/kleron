@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM4D4PZJM8TASQZQ943SD9
 title: 'Selection, keyboard nav, multi-select'
-status: backlog
+status: done
 priority: medium
 labels:
   - explorer
@@ -10,9 +10,9 @@ workstream: WS29
 workstreamId: WS29-7
 dependsOn:
   - 01M4XM42HE2T9S4VR0NWZS8DC4
-order: 155
+order: 18
 created: '2026-10-14T16:32:37.012Z'
-updated: '2026-10-14T16:32:37.012Z'
+updated: '2026-10-28T13:33:15.541Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D11).
 

@@ -2,8 +2,8 @@ import type { StreamEvent } from '@shared/streamEvents'
 
 const TURN_START = 'turn:start'
 const TURN_TERMINAL = new Set(['turn:end', 'turn:waiting', 'agent:complete', 'agent:error'])
-/** Not replayable: transient or handled by their own stores. */
-const SKIP = new Set([
+/** Not replayable: transient or handled by their own stores. Familiar's run_events reuse it. */
+export const TURN_JOURNAL_SKIP: ReadonlySet<string> = new Set([
   'agent:raw',
   'agent:usage',
   'agent:permission-request',
@@ -29,7 +29,7 @@ export class TurnJournal {
 
   record(events: StreamEvent[]): void {
     for (const event of events) {
-      if (SKIP.has(event.type)) continue
+      if (TURN_JOURNAL_SKIP.has(event.type)) continue
       if (event.type === TURN_START) {
         this.entries.set(event.agentId, { active: true, events: [event] })
         continue

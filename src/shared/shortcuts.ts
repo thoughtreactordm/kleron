@@ -9,6 +9,14 @@ export type ShortcutAction =
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
   | 'explorer.toggleIgnoredFiles'
+  | 'explorer.rename'
+  | 'explorer.delete'
+  | 'explorer.newFile'
+  | 'explorer.newFolder'
+  | 'explorer.collapseAll'
+  | 'explorer.refresh'
+  | 'explorer.findInFiles'
+  | 'explorer.revealActive'
   | 'projectPicker.open'
   | 'workspace.addFolder'
   | 'agents.toggle'
@@ -81,13 +89,16 @@ export type ShortcutAction =
   | 'git.stashPop'
   | 'git.discardAll'
   | 'kanban.newCard'
-  | 'kanban.fireTodo'
+  | 'kanban.filter'
   | 'kanban.toggleStreamsView'
   | 'kanban.manageWorkstreams'
   | 'wiki.back'
   | 'wiki.forward'
   | 'artifacts.openLatest'
   | 'artifacts.refine'
+  | 'familiar.openInbox'
+  | 'familiar.tell'
+  | 'familiar.handSelection'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -100,6 +111,18 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
   'explorer.toggleIgnoredFiles': 'ctrl_k ctrl_i',
+  // Panel-scoped: only while focus is in the Explorer tree (WS29-7).
+  'explorer.rename': 'f2',
+  'explorer.delete': 'delete',
+  // Root commands (WS29-6) — bindable, unbound by default.
+  'explorer.newFile': '',
+  'explorer.newFolder': '',
+  'explorer.collapseAll': '',
+  'explorer.refresh': '',
+  // Find in Files (WS29-12). Shares Ctrl+Shift+F with prose.search: a Prose doc
+  // with focus keeps it for the navigator search, everywhere else opens this.
+  'explorer.findInFiles': 'ctrl_shift_f',
+  'explorer.revealActive': '',
   'projectPicker.open': 'ctrl_k ctrl_w',
   'workspace.addFolder': 'ctrl_k ctrl_a',
   'agents.toggle': 'ctrl_shift_t',
@@ -190,7 +213,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.discardAll': '',
   // Kanban — bindable but unbound by default
   'kanban.newCard': '',
-  'kanban.fireTodo': '',
+  // Ctrl+F inside the panel focuses the filter too; this binding works anywhere.
+  'kanban.filter': '',
   'kanban.toggleStreamsView': '',
   'kanban.manageWorkstreams': '',
   // Wiki — browser-style history, active only while the WikiPanel is focused
@@ -198,5 +222,13 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'wiki.forward': 'alt_arrowright',
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': '',
-  'artifacts.refine': ''
+  'artifacts.refine': '',
+  // Familiar (WS31-13): "I" for inbox. Nothing else binds Ctrl+Alt+I, the
+  // CodeMirror keymap included.
+  'familiar.openInbox': 'ctrl_alt_i',
+  // WS31-37: Tell Familiar…, the inbox's prompt bar, so Shift on the inbox key.
+  // Ctrl+Shift+I is insights.toggle; nothing else binds Ctrl+Alt+Shift+I.
+  'familiar.tell': 'ctrl_alt_shift_i',
+  // spec-familiar-sidekick §4.2: Pin Current Selection's key with Alt, for Familiar.
+  'familiar.handSelection': 'ctrl_alt_shift_.'
 }

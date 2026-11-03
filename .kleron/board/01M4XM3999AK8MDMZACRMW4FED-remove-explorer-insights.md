@@ -1,16 +1,16 @@
 ---
 taskId: 01M4XM3999AK8MDMZACRMW4FED
 title: Remove Explorer Insights
-status: backlog
+status: done
 priority: medium
 labels:
   - explorer
   - cleanup
 workstream: WS29
 workstreamId: WS29-1
-order: 149
+order: 3
 created: '2026-10-14T16:32:00.295Z'
-updated: '2026-10-14T16:32:00.295Z'
+updated: '2026-10-28T13:33:14.473Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D1).
 

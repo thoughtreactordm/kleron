@@ -99,6 +99,7 @@ import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import { PANEL_TABS_UI } from './_shared/panelTabs'
 import { fileIcon } from '@renderer/utils/fileIcon'
+import { useEditorDiskSync } from '@renderer/composables/useEditorDiskSync'
 
 const props = defineProps<{
   params?: {
@@ -112,6 +113,7 @@ const props = defineProps<{
 }>()
 
 const codeStore = useCodeStore()
+useEditorDiskSync()
 
 const instanceId = computed(
   () => props.params?.params?.instanceId ?? props.params?.api?.id ?? PRIMARY_EDITOR_INSTANCE_ID
@@ -157,22 +159,27 @@ const allTabs = computed(() => {
 const tabItems = computed<TabsItem[]>(() => {
   const inst = instance.value
   if (!inst) return []
-  return [
-    ...inst.tabs.map((tab) => ({
-      value: tab.id,
-      label: tab.title + (tab.isDirty ? ' ●' : ''),
-      // Same file-type glyph the explorer tree uses, as the tab's leading icon.
-      icon: fileIcon(tab.filepath),
-      slot: tab.id,
-      ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
-    })),
-    ...inst.diffTabs.map((tab) => ({
+  const items: TabsItem[] = inst.tabs.map((tab) => ({
+    value: tab.id,
+    label: tab.title + (tab.isDirty ? ' ●' : ''),
+    // Same file-type glyph the explorer tree uses, as the tab's leading icon.
+    icon: fileIcon(tab.filepath),
+    slot: tab.id,
+    ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
+  }))
+  const trailing: TabsItem[] = []
+  for (const tab of inst.diffTabs) {
+    const item = {
       value: tab.id,
       label: `⟷ ${tab.title}`,
       icon: fileIcon(tab.filepath),
       slot: tab.id
-    }))
-  ]
+    }
+    // A review diff stands in for an editor tab, so it sits in that tab's slot.
+    if (tab.review) items.splice(Math.min(tab.review.slot, items.length), 0, item)
+    else trailing.push(item)
+  }
+  return [...items, ...trailing]
 })
 
 function onTabSelect(value: string | number): void {

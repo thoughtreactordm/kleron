@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSWQZK9MZJGGPABYSTSGSP
 title: Card right-click context menu via shared action builder
-status: todo
+status: done
 priority: medium
 labels:
   - kanban
@@ -10,9 +10,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-3
 effort: medium
-order: 48
+order: 30
 created: '2026-10-14T18:13:17.425Z'
-updated: '2026-10-14T18:13:17.425Z'
+updated: '2026-10-28T13:33:16.293Z'
 ---
 **Goal:** Make the card menu available by right-click as well as the hover ellipsis. Spec: [[spec-kanban-upgrades]] §7 A4 (decision P7).
 

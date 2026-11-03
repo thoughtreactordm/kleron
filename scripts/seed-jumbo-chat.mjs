@@ -384,8 +384,8 @@ function insertConversation(db, { id, title, createdAt, updatedAt }) {
 
 function insertMessage(db, conversationId, msg) {
   db.prepare(
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, gagGif, sortOrder)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?)`
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
   ).run(
     msg.id,
     conversationId,

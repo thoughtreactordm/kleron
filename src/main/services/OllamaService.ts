@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { settingsService } from './SettingsService'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
+import { throttleProgress } from '../util/throttleProgress'
 
 /** What `/api/show` tells us about an installed model. */
 export interface OllamaModelProbe {
@@ -244,6 +245,9 @@ export class OllamaService {
         const reader = res.body!.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
+        // One NDJSON line per network chunk — throttle so the renderer isn't
+        // re-laid-out thousands of times a second. Phase changes pass through.
+        const progress = throttleProgress(onProgress, { key: (p) => p.status })
 
         const handleLine = (line: string): void => {
           if (!line.trim()) return
@@ -261,7 +265,7 @@ export class OllamaService {
           if (chunk.error) throw new Error(chunk.error)
           const total = chunk.total ?? 0
           const received = chunk.completed ?? 0
-          onProgress({
+          progress.push({
             model,
             status: chunk.status ?? '',
             received,
@@ -279,6 +283,7 @@ export class OllamaService {
           for (const line of lines) handleLine(line)
         }
         if (buffer.trim()) handleLine(buffer)
+        progress.flush()
       })
     } finally {
       this.activePulls.delete(model)

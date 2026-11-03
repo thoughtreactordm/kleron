@@ -1,5 +1,5 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
@@ -8,6 +8,7 @@ import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
+import type { FileTransferOptions, FileTransferResult, StagedDelete } from '@shared/fileOps'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
   TtsProviderId as SpeechTtsProvider,
@@ -16,6 +17,7 @@ import type {
   TranscribeOptions,
   WhisperInstallProgress
 } from '@shared/speech/types'
+import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '@shared/search'
 import type {
   LspDiagnosticsPayload,
   LspNotification,
@@ -106,9 +108,6 @@ const api = {
     ipcRenderer.invoke('attachments:writeImage', dataUri) as Promise<string>,
   fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
-  fsDeleteFile: (filePath: string) =>
-    ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
-  fsDeleteDir: (dirPath: string) => ipcRenderer.invoke('fs:deleteDir', dirPath) as Promise<void>,
   fsCreateFile: (dirPath: string, name: string) =>
     ipcRenderer.invoke('fs:createFile', { dirPath, name }) as Promise<string>,
   fsCreateDir: (dirPath: string, name: string) =>
@@ -117,6 +116,19 @@ const api = {
     ipcRenderer.invoke('fs:rename', { oldPath, newPath }) as Promise<void>,
   fsDuplicate: (filepath: string) =>
     ipcRenderer.invoke('fs:duplicate', { filepath }) as Promise<string>,
+  fsMove: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
+    ipcRenderer.invoke('fs:move', { sources, targetDir, options }) as Promise<FileTransferResult>,
+  fsCopy: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
+    ipcRenderer.invoke('fs:copy', { sources, targetDir, options }) as Promise<FileTransferResult>,
+  fsStageDelete: (paths: string[]) =>
+    ipcRenderer.invoke('fs:stageDelete', paths) as Promise<StagedDelete>,
+  fsRestoreStaged: (stageId: string) =>
+    ipcRenderer.invoke('fs:restoreStaged', stageId) as Promise<string[]>,
+  fsFlushStaged: (stageId: string) =>
+    ipcRenderer.invoke('fs:flushStaged', stageId) as Promise<void>,
+  fsReveal: (filepath: string) => ipcRenderer.invoke('fs:reveal', filepath) as Promise<void>,
+  // The disk path of a File from an OS drop; '' for one with no backing file (WS29-11).
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {
@@ -172,6 +184,26 @@ const api = {
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
+    }
+  },
+
+  // Workspace search (WS29-4). Matches stream in batches; `done` ends the run.
+  searchStart: (opts: SearchStartOptions) =>
+    ipcRenderer.invoke('search:start', opts) as Promise<string>,
+  searchCancel: (searchId: string) =>
+    ipcRenderer.invoke('search:cancel', searchId) as Promise<void>,
+  onSearchResults: (callback: (event: SearchResultsEvent) => void): (() => void) => {
+    const handler = (_: unknown, event: SearchResultsEvent): void => callback(event)
+    ipcRenderer.on('search:results', handler)
+    return () => {
+      ipcRenderer.removeListener('search:results', handler)
+    }
+  },
+  onSearchDone: (callback: (event: SearchDoneEvent) => void): (() => void) => {
+    const handler = (_: unknown, event: SearchDoneEvent): void => callback(event)
+    ipcRenderer.on('search:done', handler)
+    return () => {
+      ipcRenderer.removeListener('search:done', handler)
     }
   },
 
@@ -479,11 +511,6 @@ const api = {
     ipcRenderer.invoke('decision:test', transport) as Promise<
       import('../shared/decision/types').DecisionTestOutcome
     >,
-  // GIPHY search runs in main — its API key is a secret the renderer never sees.
-  giphySearch: (query: string) =>
-    ipcRenderer.invoke('giphy:search', query) as Promise<
-      { ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }
-    >,
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>
@@ -652,6 +679,8 @@ const api = {
   usageActivity: (brand: import('@shared/adapters/types').AgentBrand) =>
     ipcRenderer.invoke('usage:activity', brand) as Promise<void>,
   usageProbeSignIn: () => ipcRenderer.invoke('usage:probeSignIn') as Promise<void>,
+  usageSetBackground: (brands: import('@shared/adapters/types').AgentBrand[]) =>
+    ipcRenderer.invoke('usage:background', brands) as Promise<void>,
   onUsageUpdate: (
     callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
   ) => {
@@ -662,6 +691,256 @@ const api = {
     ipcRenderer.on('usage:update', handler)
     return () => {
       ipcRenderer.removeListener('usage:update', handler)
+    }
+  },
+  familiarStatus: () =>
+    ipcRenderer.invoke('familiar:status') as Promise<
+      import('@shared/familiar/types').FamiliarStatus
+    >,
+  familiarSaveAvatar: (avatar: import('@shared/familiar/types').FamiliarAvatar | null) =>
+    ipcRenderer.invoke('familiar:saveAvatar', avatar) as Promise<
+      import('@shared/familiar/types').FamiliarAvatar | null
+    >,
+  familiarRuns: (query?: import('@shared/familiar/types').FamiliarRunQuery) =>
+    ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
+  familiarInbox: () =>
+    ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  familiarCards: (limit?: number) =>
+    ipcRenderer.invoke('familiar:cards:list', limit) as Promise<
+      import('@shared/familiar/types').FamiliarFeedCard[]
+    >,
+  familiarMarkCardRead: (cardId: string) =>
+    ipcRenderer.invoke('familiar:cards:markRead', cardId) as Promise<
+      import('@shared/familiar/types').FamiliarCard | null
+    >,
+  familiarDecideProposal: (cardId: string, decision: 'approve' | 'reject') =>
+    ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarCancelScheduled: (requestId: string) =>
+    ipcRenderer.invoke('familiar:requests:cancel-scheduled', requestId) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarTrustMcp: (approvalId: string, level: 'read' | 'all') =>
+    ipcRenderer.invoke('familiar:approvals:trustMcp', approvalId, level) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarMcpServers: (projectRoot: string | null, accessId?: string) =>
+    ipcRenderer.invoke('familiar:mcpServers', projectRoot, accessId) as Promise<string[]>,
+  familiarApprove: (approvalId: string) =>
+    ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
+      import('@shared/familiar/types').Approval
+    >,
+  familiarDeny: (approvalId: string) =>
+    ipcRenderer.invoke('familiar:deny', approvalId) as Promise<
+      import('@shared/familiar/types').Approval
+    >,
+  familiarAssign: (taskId: string) =>
+    ipcRenderer.invoke('familiar:assign', taskId) as Promise<import('@shared/familiar/types').Run>,
+  familiarUnassign: (taskId: string) =>
+    ipcRenderer.invoke('familiar:unassign', taskId) as Promise<void>,
+  familiarLoginItem: () =>
+    ipcRenderer.invoke('familiar:loginItem') as Promise<
+      import('@shared/familiar/types').FamiliarLoginItem
+    >,
+  familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
+  familiarConnectorStatus: () =>
+    ipcRenderer.invoke('familiar:connectorStatus') as Promise<
+      import('@shared/familiar/types').FamiliarConnectorStatus
+    >,
+  familiarConnectorPair: () =>
+    ipcRenderer.invoke('familiar:connectorPair') as Promise<
+      import('@shared/familiar/types').ConnectorPairCode
+    >,
+  familiarConnectorUnpair: () => ipcRenderer.invoke('familiar:connectorUnpair') as Promise<void>,
+  familiarConnectorTest: () => ipcRenderer.invoke('familiar:connectorTest') as Promise<void>,
+  familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
+    ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
+      import('@shared/familiar/types').RunEvent[]
+    >,
+  familiarResume: (runId: string) =>
+    ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
+  familiarDiscard: (runId: string) =>
+    ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarSteer: (runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+    ipcRenderer.invoke('familiar:runs:steer', runId, text, opts) as Promise<
+      import('@shared/familiar/types').RunSteerResult
+    >,
+  familiarSupervise: (input: import('@shared/familiar/types').SuperviseInput) =>
+    ipcRenderer.invoke('familiar:supervise', input) as Promise<
+      import('@shared/familiar/types').Run
+    >,
+  familiarReplyToRequest: (cardId: string, text: string) =>
+    ipcRenderer.invoke('familiar:requests:reply', cardId, text) as Promise<
+      import('@shared/familiar/types').Run
+    >,
+  familiarRefileRequest: (cardId: string, directiveId: string) =>
+    ipcRenderer.invoke('familiar:requests:refile', cardId, directiveId) as Promise<
+      import('@shared/familiar/types').RequestFiling
+    >,
+  familiarMedia: (path: string) => ipcRenderer.invoke('familiar:media', path) as Promise<string>,
+  familiarLinkPreview: (url: string) =>
+    ipcRenderer.invoke('familiar:link-preview', url) as Promise<
+      import('@shared/familiar/types').LinkPreview | null
+    >,
+  familiarCatchUpRun: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
+  familiarCatchUpSkip: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
+  familiarSchedules: () =>
+    ipcRenderer.invoke('familiar:schedules') as Promise<
+      import('../shared/familiar/types').FamiliarSchedule[]
+    >,
+  familiarSchedulePause: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:schedulePause', sourceId) as Promise<void>,
+  familiarScheduleResume: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleResume', sourceId) as Promise<void>,
+  familiarScheduleRunNow: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleRunNow', sourceId) as Promise<void>,
+  familiarScheduleDelete: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleDelete', sourceId) as Promise<void>,
+  familiarScheduleMove: (requestId: string, at: number) =>
+    ipcRenderer.invoke('familiar:scheduleMove', requestId, at) as Promise<void>,
+  familiarBriefs: (limit?: number) =>
+    ipcRenderer.invoke('familiar:briefs', limit) as Promise<
+      import('@shared/familiar/types').FamiliarBrief[]
+    >,
+  familiarGenerateBrief: () =>
+    ipcRenderer.invoke('familiar:generateBrief') as Promise<
+      import('@shared/familiar/types').FamiliarBrief
+    >,
+  familiarRefreshCatalog: () =>
+    ipcRenderer.invoke('familiar:refreshCatalog') as Promise<
+      import('@shared/familiar/types').CatalogRefreshSummary
+    >,
+  familiarUpkeepTemplates: () =>
+    ipcRenderer.invoke('familiar:upkeepTemplates') as Promise<
+      import('@shared/familiar/types').UpkeepTemplateInfo[]
+    >,
+  familiarOwnerships: (query?: import('@shared/familiar/types').FamiliarOwnershipQuery) =>
+    ipcRenderer.invoke('familiar:ownerships:list', query) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership[]
+    >,
+  familiarOwnWorkstream: (input: import('@shared/familiar/types').WorkstreamOwnershipInput) =>
+    ipcRenderer.invoke('familiar:ownerships:own', input) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership
+    >,
+  familiarReleaseWorkstream: (ownershipId: string) =>
+    ipcRenderer.invoke('familiar:ownerships:release', ownershipId) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership
+    >,
+  familiarChains: (query?: import('@shared/familiar/types').FamiliarChainQuery) =>
+    ipcRenderer.invoke('familiar:chains:list', query) as Promise<
+      import('@shared/familiar/types').Chain[]
+    >,
+  familiarPauseChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:pause', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarResumeChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:resume', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarStopChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:stop', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarRetryChainStep: (chainId: string, note?: string, discardChanges?: boolean) =>
+    ipcRenderer.invoke('familiar:chains:retry', chainId, note, discardChanges) as Promise<
+      import('@shared/familiar/types').Run
+    >,
+  familiarSkipChainStep: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:skip', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarRetryLanding: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:retryLanding', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarPlanChain: (query: import('@shared/familiar/types').ChainPlanQuery) =>
+    ipcRenderer.invoke('familiar:chains:plan', query) as Promise<
+      import('@shared/familiar/types').ChainPlan
+    >,
+  familiarExportBrief: (day: string, projectRoot: string) =>
+    ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
+      import('@shared/familiar/types').BriefExportResult
+    >,
+  familiarAccesses: () =>
+    ipcRenderer.invoke('familiar:accesses') as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
+    >,
+  familiarSaveAccess: (input: import('@shared/familiar/types').ProjectAccessInput) =>
+    ipcRenderer.invoke('familiar:accesses:save', input) as Promise<
+      import('@shared/familiar/types').ProjectAccess
+    >,
+  familiarDirectives: () =>
+    ipcRenderer.invoke('familiar:directives') as Promise<
+      import('@shared/familiar/types').Directive[]
+    >,
+  familiarSaveDirective: (input: import('@shared/familiar/types').DirectiveInput) =>
+    ipcRenderer.invoke('familiar:directives:save', input) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarApproveDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:approve', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarSetDefaultDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:setDefault', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarDeleteDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:delete', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarApproveAccess: (accessId: string) =>
+    ipcRenderer.invoke('familiar:accesses:approve', accessId) as Promise<
+      import('@shared/familiar/types').ProjectAccess
+    >,
+  familiarPauseAccesses: (accessIds?: string[]) =>
+    ipcRenderer.invoke('familiar:accesses:pause', accessIds) as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
+    >,
+  familiarResumeAccesses: (accessIds?: string[]) =>
+    ipcRenderer.invoke('familiar:accesses:resume', accessIds) as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
+    >,
+  familiarRunWorkspace: (runId: string) =>
+    ipcRenderer.invoke('familiar:runWorkspace', runId) as Promise<
+      import('@shared/familiar/types').RunWorkspace
+    >,
+  familiarRunDiff: (runId: string) =>
+    ipcRenderer.invoke('familiar:runDiff', runId) as Promise<
+      import('@shared/familiar/types').RunFileDiff[]
+    >,
+  familiarCheckoutRunBranch: (runId: string) =>
+    ipcRenderer.invoke('familiar:checkoutRunBranch', runId) as Promise<void>,
+  familiarContinueInChat: (runId: string, conversationId: string) =>
+    ipcRenderer.invoke('familiar:continueInChat', runId, conversationId) as Promise<
+      import('@shared/familiar/types').ContinueInChatPlan
+    >,
+  onFamiliarNotice: (
+    callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      notice: import('@shared/familiar/types').FamiliarNotice
+    ): void => callback(notice)
+    ipcRenderer.on('familiar:notice', handler)
+    return () => {
+      ipcRenderer.removeListener('familiar:notice', handler)
+    }
+  },
+  onFamiliarChanged: (
+    callback: (change: import('@shared/familiar/types').FamiliarChange) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      change: import('@shared/familiar/types').FamiliarChange
+    ): void => callback(change)
+    ipcRenderer.on('familiar:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('familiar:changed', handler)
     }
   },
   ollamaInstallCommand: () =>
@@ -1011,6 +1290,8 @@ const api = {
     model?: string
     effort?: string
     resumeSessionId?: string
+    /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+    forkSession?: boolean
     brand?: string
     agentLabel?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
@@ -1091,8 +1372,8 @@ const api = {
   kanbanIsInitialized: () => ipcRenderer.invoke('kanban:isInitialized') as Promise<boolean>,
   kanbanInit: () =>
     ipcRenderer.invoke('kanban:init') as Promise<import('../shared/kanban').KanbanBoard>,
-  kanbanGetBoard: () =>
-    ipcRenderer.invoke('kanban:getBoard') as Promise<
+  kanbanGetBoard: (root?: string) =>
+    ipcRenderer.invoke('kanban:getBoard', root) as Promise<
       import('../shared/kanban').KanbanBoardSnapshot | null
     >,
   kanbanListCards: (filter?: { status?: string }) =>
@@ -1117,7 +1398,6 @@ const api = {
     >,
   kanbanDeleteCard: (taskId: string) =>
     ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
-  kanbanOpenBoardFolder: () => ipcRenderer.invoke('kanban:openBoardFolder') as Promise<void>,
   kanbanGetCardPath: (taskId: string) =>
     ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
   onKanbanChanged: (callback: () => void): (() => void) => {

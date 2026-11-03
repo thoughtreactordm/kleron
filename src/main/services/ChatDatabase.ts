@@ -277,7 +277,6 @@ interface MessageRow {
   terminalId: string | null
   agentLabel: string | null
   agentIcon: string | null
-  gagGif: string | null
   sortOrder: number
 }
 
@@ -304,7 +303,6 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
     terminalId: row.terminalId,
     agentLabel: row.agentLabel,
     agentIcon: row.agentIcon,
-    gagGif: row.gagGif ? JSON.parse(row.gagGif) : null,
     sortOrder: row.sortOrder,
     parts: partRows.map(partRowToPart)
   }
@@ -318,8 +316,8 @@ export function createMessage(
   const db = getChatDatabase(projectPath)
 
   const insertMsg = db.prepare(
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, gagGif, sortOrder)
-     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @gagGif, @sortOrder)`
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder)`
   )
 
   const insertPart = db.prepare(
@@ -338,7 +336,6 @@ export function createMessage(
       terminalId: input.terminalId ?? null,
       agentLabel: input.agentLabel ?? null,
       agentIcon: input.agentIcon ?? null,
-      gagGif: input.gagGif ? JSON.stringify(input.gagGif) : null,
       sortOrder: input.sortOrder
     })
 
@@ -389,7 +386,6 @@ export function createMessage(
         terminalId: input.terminalId ?? null,
         agentLabel: input.agentLabel ?? null,
         agentIcon: input.agentIcon ?? null,
-        gagGif: input.gagGif ?? null,
         sortOrder: input.sortOrder,
         parts: input.parts ?? []
       }
@@ -407,7 +403,6 @@ export function createMessage(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
-    gagGif: input.gagGif ?? null,
     sortOrder: input.sortOrder,
     parts: input.parts ?? []
   }

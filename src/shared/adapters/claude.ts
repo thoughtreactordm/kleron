@@ -1,4 +1,4 @@
-import type { KleronAgentAdapter, KleronMcpEndpoint } from './types'
+import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } from './types'
 
 /**
  * Claude Code — the reference brand. Interaction parity comes from its NATIVE
@@ -21,7 +21,10 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'stream-session',
     permissionModes: ['default', 'auto', 'plan'],
     taskSource: 'native-task-tools',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    sessionFork: true,
+    sessionResume: true,
+    liveSteer: true
   },
   mcpInjection: {
     kind: 'claude-mcp-config',
@@ -46,7 +49,17 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
       JSON.stringify({
         hooks: {
           PreToolUse: [
-            { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: hook.command }] }
+            {
+              // A Familiar run gates every tool; a delegate only its shell.
+              matcher: hook.scope === 'tools' ? '*' : 'Bash|PowerShell',
+              hooks: [
+                {
+                  type: 'command',
+                  command: hook.command('pretooluse-hook'),
+                  timeout: GATE_HOOK_TIMEOUT_S
+                }
+              ]
+            }
           ]
         }
       })

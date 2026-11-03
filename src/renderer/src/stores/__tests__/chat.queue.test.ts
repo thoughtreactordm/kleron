@@ -136,6 +136,25 @@ describe('chat store — message queue', () => {
     expect(chat.beginQueueDispatch('conv-1')).toBe(true)
   })
 
+  it('lists every idle conversation with a queue, focused or not', () => {
+    chat.ensureConvState('conv-2')
+    chat.ensureConvState('conv-3')
+    chat.startAgentMessage(streamTerminal('conv-1'), 'Claude')
+    chat.enqueueMessage('conv-1', queued('a', 'focused, still streaming'))
+    chat.enqueueMessage('conv-2', queued('b', 'hidden, idle'))
+
+    // conv-1 is mid-turn and conv-3 has nothing queued.
+    expect(chat.idleQueuedConversationIds()).toEqual(['conv-2'])
+
+    chat.stopCurrentTurn('conv-1', { pauseQueue: false })
+    expect(chat.idleQueuedConversationIds().sort()).toEqual(['conv-1', 'conv-2'])
+
+    // A Stop's pause and an in-flight dispatch both hold a queue back.
+    chat.setQueuePaused('conv-2', true)
+    expect(chat.beginQueueDispatch('conv-1')).toBe(true)
+    expect(chat.idleQueuedConversationIds()).toEqual([])
+  })
+
   it('requestQueuePush only signals when the focused conversation has something queued', () => {
     const before = chat.queuePushRequest
     expect(chat.requestQueuePush()).toBe(false)

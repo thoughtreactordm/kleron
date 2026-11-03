@@ -6,10 +6,16 @@
 
 export const SECRET_SETTING_KEYS = [
   'openrouter.apiKey',
+  'anthropic.apiKey',
   'vercelGateway.apiKey',
   'typesafe.apiKey',
   'kimi.apiKey',
-  'chat.giphyApiKey'
+  'familiar.githubToken',
+  'familiar.push.server',
+  'familiar.push.topic',
+  'familiar.push.token',
+  'familiar.connector.discord.token',
+  'familiar.connector.telegram.token'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]

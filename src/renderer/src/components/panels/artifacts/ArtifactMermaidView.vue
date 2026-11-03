@@ -35,14 +35,11 @@ import { ref, watch } from 'vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import ArtifactSvgView from './ArtifactSvgView.vue'
 import { currentTheme } from '@renderer/utils/shiki'
-import { isLightColorMode } from '@renderer/codemirror/theme'
+import { renderMermaid } from '@renderer/utils/mermaid'
 
 /**
  * `mermaid` artifacts: source → SVG in the renderer, then through the same
  * sanitizer the `svg` type uses (WS14-6).
- *
- * Mermaid is ~3 MB of parsers, so it is imported dynamically — a project that
- * never opens a diagram never pays for it.
  */
 
 const props = defineProps<{ source: string }>()
@@ -51,16 +48,9 @@ const svg = ref('')
 const error = ref<string | null>(null)
 const rendering = ref(false)
 
-/** Render ids become element ids in mermaid's output — they must be unique. */
-let renderCount = 0
 /** Only the newest render may write; theme flips can overlap a slow parse. */
 let seq = 0
 
-/**
- * Mermaid picks one of its own palettes rather than reading app tokens, so the
- * choice is dark-vs-light — the html `dark` class is the same contract the rest
- * of the theme engine uses.
- */
 async function render(): Promise<void> {
   const mine = ++seq
   const source = props.source.trim()
@@ -74,23 +64,7 @@ async function render(): Promise<void> {
   rendering.value = true
   error.value = null
   try {
-    const mermaid = (await import('mermaid')).default
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      // Mermaid draws its own error graphic into the DOM otherwise; the panel
-      // reports failures itself.
-      suppressErrorRendering: true,
-      theme: isLightColorMode() ? 'default' : 'dark',
-      fontFamily: getComputedStyle(document.documentElement).fontFamily,
-      // Labels default to HTML in a `<foreignObject>`, which the sanitizer
-      // strips — leaving a diagram of unlabelled boxes. SVG `<text>` instead.
-      htmlLabels: false,
-      flowchart: { htmlLabels: false },
-      class: { htmlLabels: false }
-    })
-
-    const { svg: out } = await mermaid.render(`artifact-mermaid-${++renderCount}`, source)
+    const out = await renderMermaid(source, 'artifact-mermaid')
     if (mine !== seq) return
     svg.value = out
   } catch (e) {

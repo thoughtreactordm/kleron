@@ -595,3 +595,11 @@ function insertColumnIfMissing(
 
 /** Shared singleton bound to the currently-open project. */
 export const kanbanService = new KanbanService()
+
+/**
+ * The singleton when `root` is unset, else a fresh instance bound to `root`,
+ * workstream allocation included (WS31-5). Never re-point the singleton.
+ */
+export function kanbanServiceFor(root: string | undefined): KanbanService {
+  return root ? new KanbanService(() => root, workstreamService.forRoot(root)) : kanbanService
+}

@@ -68,6 +68,120 @@ describe('useMessageSegments — segment grouping', () => {
     if (round.kind !== 'round') throw new Error('expected round')
     expect(round.parts).toHaveLength(2)
   })
+
+  it('correlates kleron_delegate_await across a text boundary and drops the await round parts', () => {
+    const parts = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        callId: 's1',
+        toolInput: { prompt: 'Check status' }
+      },
+      {
+        type: 'tool-result',
+        callId: 's1',
+        content: JSON.stringify({ jobId: 'j1', status: 'started' })
+      },
+      { type: 'text', text: 'Waiting…' },
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        callId: 'a1',
+        toolInput: { jobId: 'j1' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'a1',
+        content: JSON.stringify({
+          success: true,
+          result: 'hi',
+          model: 'm',
+          durationMs: 1200
+        })
+      }
+    ] as unknown as ChatMessagePart[]
+    const { segments } = useMessageSegments(msgRef(parts))
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'text'])
+    const round = segments.value[0]
+    if (round.kind !== 'round') throw new Error('expected round')
+    expect(round.parts).toHaveLength(2)
+    expect(round.awaitResults?.get('j1')).toEqual({
+      success: true,
+      result: 'hi',
+      model: 'm',
+      durationMs: 1200
+    })
+  })
+
+  it('leaves kleron_delegate_await in place when it precedes the spawn', () => {
+    const parts = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        callId: 'a1',
+        toolInput: { jobId: 'j1' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'a1',
+        content: JSON.stringify({ success: true, result: 'early' })
+      },
+      { type: 'text', text: 'Now spawning…' },
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        callId: 's1',
+        toolInput: { prompt: 'Check status' }
+      },
+      {
+        type: 'tool-result',
+        callId: 's1',
+        content: JSON.stringify({ jobId: 'j1', status: 'started' })
+      }
+    ] as unknown as ChatMessagePart[]
+    const { segments } = useMessageSegments(msgRef(parts))
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'text', 'round'])
+    const firstRound = segments.value[0]
+    if (firstRound.kind !== 'round') throw new Error('expected round')
+    expect(firstRound.parts).toHaveLength(2)
+    expect(firstRound.awaitResults).toBeUndefined()
+  })
+
+  it('matches kleron_delegate_await via jobIds array across rounds', () => {
+    const parts = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        callId: 's1',
+        toolInput: { prompt: 'Batch check' }
+      },
+      {
+        type: 'tool-result',
+        callId: 's1',
+        content: JSON.stringify({ jobId: 'j1', status: 'started' })
+      },
+      { type: 'text', text: 'Waiting…' },
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        callId: 'a1',
+        toolInput: { jobIds: ['j1'] }
+      },
+      {
+        type: 'tool-result',
+        callId: 'a1',
+        content: JSON.stringify({ success: true, result: 'batch-ok' })
+      }
+    ] as unknown as ChatMessagePart[]
+    const { segments } = useMessageSegments(msgRef(parts))
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'text'])
+    const round = segments.value[0]
+    if (round.kind !== 'round') throw new Error('expected round')
+    expect(round.awaitResults?.get('j1')).toEqual({
+      success: true,
+      result: 'batch-ok'
+    })
+  })
 })
 
 describe('useMessageSegments — isRoundCollapsed', () => {

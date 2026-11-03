@@ -296,10 +296,10 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
  * app-side auto-hide set that drives hover-to-reveal (see PanelHost) lives
  * outside the serialized grid and would otherwise stay empty after a restore —
  * leaving a collapsed edge rail that no hover can expand, which reads as a
- * vanished panel / orphan empty container. An edge group only ever exists
- * because `pinToEdge` created it in auto-hide mode, and `toggleEdgeAutoHide`
- * keeps "auto-hide ⇔ collapsed"; so a restored *collapsed* edge group is an
- * auto-hidden one, while an *expanded* one was toggled to stay pinned open.
+ * vanished panel / orphan empty container. `pinToEdge` and `toggleEdgeAutoHide`
+ * keep "auto-hide ⇔ collapsed", and {@link serializeLayout} writes `collapsed`
+ * from the auto-hide set; so a restored *collapsed* edge group is an
+ * auto-hidden one, while an *expanded* one is pinned open.
  *
  * The set is reassigned (not mutated) so any reactive readers re-evaluate.
  */
@@ -315,6 +315,24 @@ export function restoreAutoHideEdges(api: DockviewApi): void {
     if (group && group.panels.length > 0) next.add(pos)
   }
   autoHideEdges.value = next
+}
+
+/**
+ * Serialize the dock with each edge group's `collapsed` flag set from
+ * `autoHideEdges` rather than its live state. An auto-hide edge that happens
+ * to be hover-expanded at save time would otherwise restore as pinned open
+ * (see {@link restoreAutoHideEdges}), losing the user's auto-hide choice.
+ */
+export function serializeLayout(api: DockviewApi): SerializedDockview {
+  const state = api.toJSON()
+  const edges = state.edgeGroups
+  if (edges) {
+    for (const pos of EDGE_POSITIONS) {
+      const entry = edges[pos]
+      if (entry) entry.collapsed = autoHideEdges.value.has(pos) || undefined
+    }
+  }
+  return state
 }
 
 /** Whether `panelId`'s feature flag lets it be opened (WS24-2). */
@@ -1177,7 +1195,7 @@ export const useLayoutStore = defineStore('layout', () => {
     if (workspaceMode.value === 'chat') {
       const repaired = {
         ...(customs ?? {}),
-        [name]: api.toJSON()
+        [name]: serializeLayout(api)
       }
       await settings.set(CHAT_CUSTOM_LAYOUTS_KEY, repaired)
     }
@@ -1194,7 +1212,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const key = customLayoutsKey(workspaceMode.value)
     const existing = settings.get(key) as Record<string, SerializedDockview>
     const customs = JSON.parse(
-      JSON.stringify({ ...(existing ?? {}), [name]: api.toJSON() })
+      JSON.stringify({ ...(existing ?? {}), [name]: serializeLayout(api) })
     ) as Record<string, SerializedDockview>
     await settings.set(key, customs)
     rememberActivePreset(name)
@@ -1728,6 +1746,11 @@ export const useLayoutStore = defineStore('layout', () => {
 
     const edgeId = `edge-${position}`
     let edgeGroupApi = api.getEdgeGroup(position)
+    // A new edge group takes the `layout.edgeAutoHide` default; pinning into an
+    // existing one keeps whatever auto-hide state that edge already has.
+    const autoHide = edgeGroupApi
+      ? autoHideEdges.value.has(position)
+      : (useSettingsStore().get('layout.edgeAutoHide') as boolean)
     if (!edgeGroupApi) {
       edgeGroupApi = api.addEdgeGroup(position, {
         id: edgeId,
@@ -1753,10 +1776,14 @@ export const useLayoutStore = defineStore('layout', () => {
       panel.api.moveTo({ group: edgeGroupPanel })
     }
 
-    autoHideEdges.value.add(position)
-    if (!edgeGroupApi.isCollapsed()) {
-      edgeGroupApi.collapse()
+    if (autoHide) {
+      autoHideEdges.value.add(position)
+      if (!edgeGroupApi.isCollapsed()) edgeGroupApi.collapse()
+    } else {
+      autoHideEdges.value.delete(position)
+      if (edgeGroupApi.isCollapsed()) edgeGroupApi.expand()
     }
+    persistLayout()
   }
 
   function toggleEdgeAutoHide(position: EdgeGroupPosition): void {
@@ -1772,6 +1799,7 @@ export const useLayoutStore = defineStore('layout', () => {
       autoHideEdges.value.add(position)
       if (!edgeGroupApi.isCollapsed()) edgeGroupApi.collapse()
     }
+    persistLayout()
   }
 
   function unpinFromEdge(panelId: string): void {
@@ -1825,7 +1853,7 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return false
     if (api.panels.length === 0) return true
     cleanupEmptyEdgeGroups(api)
-    const state = api.toJSON()
+    const state = serializeLayout(api)
     savedState.value = state
     return writeSnapshot(workspaceMode.value, state, currentProjectPath())
   }

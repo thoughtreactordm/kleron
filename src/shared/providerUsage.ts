@@ -114,6 +114,11 @@ export const USAGE_IPC = {
   activity: 'usage:activity',
   /** invoke() → cheap local sign-in check for brands with nothing cached yet. */
   probeSignIn: 'usage:probeSignIn',
+  /**
+   * invoke(brands) → keep these brands' pollers awake without chat activity,
+   * for the bottom-bar readout. Replaces the previous set; [] turns it off.
+   */
+  background: 'usage:background',
   /** main → renderer push of one snapshot. */
   update: 'usage:update'
 } as const
@@ -190,6 +195,38 @@ export function describeWindowMinutes(
 }
 
 /**
+ * The window's length as a terse tag for tight spaces (the bottom bar): `5h`,
+ * `7d`, `30d`. Falls back to the label when the window has no known length.
+ */
+export function compactWindowLabel(
+  win: Pick<ProviderUsageWindow, 'label' | 'windowMinutes'>
+): string {
+  const m = win.windowMinutes
+  if (m == null || !Number.isFinite(m) || m <= 0) return win.label
+  if (m >= 24 * 60) return `${Math.round(m / (24 * 60))}d`
+  if (m >= 60) return `${Math.round(m / 60)}h`
+  return `${Math.round(m)}m`
+}
+
+/**
+ * The windows the bottom bar shows for a brand: the session (shortest) window
+ * and the most pressured longer one (usually a weekly cap). Either may be
+ * missing; a provider metering only per model yields just the session pick.
+ */
+export function headlineWindows(windows: readonly ProviderUsageWindow[]): {
+  session: ProviderUsageWindow | null
+  long: ProviderUsageWindow | null
+} {
+  const session = sessionWindowFor(windows)
+  const sessionMinutes = session?.windowMinutes ?? 0
+  const long =
+    sortWindowsByPressure(windows).find(
+      (w) => w !== session && (w.windowMinutes ?? 0) > sessionMinutes
+    ) ?? null
+  return { session, long }
+}
+
+/**
  * Convert snake_case or underscore-separated identifiers to Title Case words.
  * e.g. 'five_hour' -> 'Five Hour', 'PRO' -> 'Pro'
  */
@@ -256,6 +293,35 @@ export function formatCredit(c: ProviderUsageCredits, locale?: string): string {
   const amount = c.unit === 'usd' ? format(c.balance) : `${format(c.balance)} ${c.unit}`
   if (c.total != null && c.total > 0) return `${amount} of ${format(c.total)}`
   return amount
+}
+
+/**
+ * One credit line in a few characters, for the bottom bar: the balance left
+ * (`$37.50 left`, `1.2K credits left`) or the spend on a metered cap
+ * (`$12.50 spent`). `percentUsed` is set when the total is known, so the
+ * caller can colour a draining balance. Null when there is nothing to show.
+ */
+export function compactCredit(
+  c: ProviderUsageCredits,
+  locale?: string
+): { text: string; percentUsed: number | null } | null {
+  const amount = (value: number): string =>
+    c.unit === 'usd'
+      ? formatMoney(value, c.currency, locale)
+      : `${value.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })} ${c.unit}`
+  const total = c.total != null && c.total > 0 ? c.total : null
+  if (c.spent != null) {
+    return {
+      text: `${amount(c.spent)} spent`,
+      percentUsed: total && !c.unlimited ? clampPercent((c.spent / total) * 100) : null
+    }
+  }
+  if (c.unlimited) return { text: 'unlimited', percentUsed: null }
+  if (c.balance == null) return null
+  return {
+    text: `${amount(c.balance)} left`,
+    percentUsed: total ? clampPercent((1 - c.balance / total) * 100) : null
+  }
 }
 
 /**

@@ -43,6 +43,14 @@
         />
       </UFormField>
 
+      <UFormField
+        v-show="vis('layout.edgeAutoHide')"
+        :label="label('layout.edgeAutoHide')"
+        description="Panels pinned to a window edge start collapsed and expand on hover. Off keeps them open. Toggle an individual edge from its tab menu."
+      >
+        <USwitch v-model="layoutEdgeAutoHide" />
+      </UFormField>
+
       <div
         v-show="anyVis(...PANEL_FLAG_KEYS)"
         class="space-y-4"
@@ -123,6 +131,11 @@ const layoutActivePreset = computed({
 const layoutAllowEditorMode = computed({
   get: () => settingsStore.get('layout.allowEditorMode') as boolean,
   set: (v: boolean) => settingsStore.set('layout.allowEditorMode', v)
+})
+
+const layoutEdgeAutoHide = computed({
+  get: () => settingsStore.get('layout.edgeAutoHide') as boolean,
+  set: (v: boolean) => settingsStore.set('layout.edgeAutoHide', v)
 })
 
 const layoutDefaultMode = computed({

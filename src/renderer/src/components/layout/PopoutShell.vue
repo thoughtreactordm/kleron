@@ -3,38 +3,40 @@
     <UTheme :ui="{}">
       <div class="popout-shell flex flex-col h-screen bg-default">
         <div
-          class="popout-titlebar flex items-center h-[34px] px-3 gap-2 bg-elevated select-none shrink-0"
+          class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0"
           style="-webkit-app-region: drag"
         >
-          <UIcon
-            v-if="panelMeta?.icon"
-            :name="panelMeta.icon"
-            class="size-3.5 text-muted shrink-0"
-          />
-          <span class="text-xs font-medium text-default truncate">{{
-            panelMeta?.title ?? panelId
-          }}</span>
+          <div class="flex items-center h-full px-3 gap-2">
+            <UIcon
+              v-if="panelMeta?.icon"
+              :name="panelMeta.icon"
+              class="size-3.5 text-muted shrink-0"
+            />
+            <span class="text-xs font-medium text-default truncate">{{
+              panelMeta?.title ?? panelId
+            }}</span>
 
-          <div
-            class="ml-auto flex items-center gap-1"
-            style="-webkit-app-region: no-drag"
-          >
-            <UButton
-              icon="i-lucide-arrow-left-to-line"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :ui="{ base: 'opacity-60 hover:opacity-100' }"
-              @click="dockBack"
-            />
-            <UButton
-              icon="i-lucide-x"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :ui="{ base: 'opacity-60 hover:opacity-100' }"
-              @click="closeWindow"
-            />
+            <div
+              class="ml-auto flex items-center gap-1"
+              style="-webkit-app-region: no-drag"
+            >
+              <UButton
+                icon="i-lucide-arrow-left-to-line"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :ui="{ base: 'opacity-60 hover:opacity-100' }"
+                @click="dockBack"
+              />
+              <UButton
+                icon="i-lucide-x"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :ui="{ base: 'opacity-60 hover:opacity-100' }"
+                @click="closeWindow"
+              />
+            </div>
           </div>
         </div>
 
@@ -95,6 +97,7 @@ import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
+import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
@@ -111,6 +114,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   editor: EditorPanel,
   preview: PreviewPanel,
   insights: InsightsPanel,
+  familiar: FamiliarPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
   kanban: KanbanPanel

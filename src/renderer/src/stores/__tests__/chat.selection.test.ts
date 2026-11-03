@@ -301,24 +301,14 @@ describe('per-conversation composer selection', () => {
     expect(chat.currentConversationId).toBe('conv-focused')
   })
 
-  it('composer draft and staged GIF stay isolated per conversation across remount', async () => {
+  it('composer draft stays isolated per conversation across remount', async () => {
     const convA = await chat.createConversation('A')
     const convB = await chat.createConversation('B')
     chat.setDraftFor(convA, 'hello from A')
-    chat.setPendingGagGifFor(convA, {
-      id: 'g1',
-      provider: 'giphy',
-      query: 'cat',
-      title: 'cat',
-      previewUrl: 'http://example/cat.gif',
-      gifUrl: 'http://example/cat.gif'
-    })
     chat.setDraftFor(convB, 'hello from B')
 
     expect(chat.draftFor(convA)).toBe('hello from A')
-    expect(chat.pendingGagGifFor(convA)?.query).toBe('cat')
     expect(chat.draftFor(convB)).toBe('hello from B')
-    expect(chat.pendingGagGifFor(convB)).toBeNull()
   })
 
   // ── Hydration vs. the panel-open placeholder ────────────────────────────

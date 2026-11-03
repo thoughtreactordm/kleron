@@ -1,16 +1,16 @@
 ---
 taskId: 01M5D7QH3F9S0G7NTG43SKGHF5
 title: Widget sandbox hardening (security batch)
-status: in-review
+status: done
 priority: high
 labels:
   - security
   - widgets
 workstream: WS3
 workstreamId: WS3-8
-order: 0
+order: 24
 created: '2026-10-20T18:03:43.085Z'
-updated: '2026-10-20T19:52:21.603Z'
+updated: '2026-10-28T13:33:15.916Z'
 ---
 From the 2026-10-20 widgets API audit (batch 1 of 4). Branch: `0-26-x/panel-widget-css-token-reads`, alongside the theming fix (6fec823b).
 

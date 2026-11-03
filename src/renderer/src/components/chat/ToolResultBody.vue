@@ -87,16 +87,17 @@
 import type { ResultBlock } from '@renderer/utils/toolResultBlocks'
 import { knownShikiLanguage } from '@renderer/utils/shiki'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { chatFileRoots } from '@renderer/composables/chatFileRoots'
+import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 import ToolResultJsonTree from './ToolResultJsonTree.vue'
 
 defineProps<{ blocks: ResultBlock[] }>()
 
 const { openChatFile } = useFileOpen()
+const fileRoots = useChatFileRoots()
 
 // openChatFile reports its own failures (editor panel / notifyError).
 function openFile(path: string): void {
-  void openChatFile(path, { roots: chatFileRoots() })
+  void openChatFile(path, { roots: fileRoots() })
 }
 </script>

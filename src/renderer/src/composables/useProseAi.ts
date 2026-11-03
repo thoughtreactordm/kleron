@@ -15,7 +15,7 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { ProseAiAction } from '@shared/prose'
 import { notifyError } from '@renderer/utils/notifyError'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 import {
   PROSE_AI_LABELS,
   applyProseAi,

@@ -1,22 +1,29 @@
 <template>
-  <div class="flex flex-col gap-3">
+  <div>
     <!-- Prompt -->
-    <div>
-      <div class="mb-1 flex items-center justify-between">
-        <span class="text-xs font-medium uppercase tracking-wide text-muted">Prompt</span>
+    <div class="tool-card-section">
+      <div class="tool-card-section-label">
+        <span
+          class="tool-card-section-icon"
+          aria-hidden="true"
+        >
+          <UIcon name="i-lucide-message-square" />
+        </span>
+        <span class="tool-card-section-text">Prompt</span>
         <UButton
           v-if="prompt"
           :icon="isCopied ? 'i-lucide-check' : 'i-lucide-copy'"
           size="xs"
           variant="ghost"
           color="neutral"
+          class="ml-auto"
           @click="copyPrompt"
         />
       </div>
       <template v-if="prompt">
         <pre
-          class="overflow-auto whitespace-pre-wrap break-words rounded-md bg-elevated p-2 font-mono text-xs leading-relaxed text-muted"
-          :class="!promptExpanded && promptIsLong ? 'max-h-24' : 'max-h-56'"
+          class="tool-card-pre"
+          :class="{ 'tool-card-pre--expanded': promptExpanded || !promptIsLong }"
           >{{ prompt }}</pre
         >
         <UButton
@@ -40,16 +47,16 @@
     <!-- Activity (steps), reusing the same tool-card / reasoning rendering as the main round. -->
     <div
       v-if="stepItems.length"
-      class="flex flex-col gap-1.5"
+      class="tool-card-section flex flex-col gap-1.5"
     >
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-medium uppercase tracking-wide text-muted">Activity</span>
+      <div class="tool-card-section-label">
         <span
-          v-if="stepItems.length > MAX_VISIBLE_ACTIVITY"
-          class="text-xs text-dimmed tabular-nums"
+          class="tool-card-section-icon"
+          aria-hidden="true"
         >
-          {{ stepItems.length }} steps
+          <UIcon name="i-lucide-activity" />
         </span>
+        <span class="tool-card-section-text">Activity</span>
       </div>
       <template
         v-for="item in visibleStepItems"
@@ -67,52 +74,57 @@
         />
       </template>
 
-      <div
-        v-if="stepItems.length > MAX_VISIBLE_ACTIVITY"
-        class="flex justify-center pt-1"
-      >
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          :icon="showAllActivity ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-          :label="
-            showAllActivity
-              ? 'Show fewer steps'
-              : `Show all ${stepItems.length} steps (${stepItems.length - visibleStepItems.length} hidden)`
-          "
-          class="text-xs text-muted hover:text-default"
-          @click="showAllActivity = !showAllActivity"
-        />
-      </div>
+      <KleronListFooter
+        v-model:expanded="showAllActivity"
+        :hidden-count="hiddenStepCount"
+        :clipped="false"
+        noun="steps"
+      />
     </div>
 
     <!-- Result -->
-    <div v-if="result">
-      <span class="text-xs font-medium uppercase tracking-wide text-muted">Result</span>
+    <template v-if="!props.hideResult">
       <div
-        class="chat-markdown mt-1 text-sm"
-        v-html="resultHtml"
-      />
-    </div>
-    <p
-      v-else-if="status === 'failed'"
-      class="text-xs text-error"
-    >
-      Failed — no result returned.
-    </p>
-    <p
-      v-else-if="status === 'abandoned'"
-      class="text-xs italic text-muted"
-    >
-      Stopped waiting — Kleron is no longer tracking this task; it may still be running.
-    </p>
-    <p
-      v-else-if="status === 'untracked'"
-      class="text-xs italic text-muted"
-    >
-      Not tracked in this session (e.g. after a reload) — showing the recorded prompt only.
-    </p>
+        v-if="result"
+        class="tool-card-section"
+      >
+        <div class="tool-card-section-label">
+          <span
+            class="tool-card-section-icon"
+            aria-hidden="true"
+          >
+            <UIcon name="i-lucide-check-circle" />
+          </span>
+          <span class="tool-card-section-text">Result</span>
+        </div>
+        <div
+          class="chat-markdown text-sm"
+          v-html="resultHtml"
+        />
+      </div>
+      <div
+        v-else-if="status === 'failed'"
+        class="tool-card-section tool-card-section--error"
+      >
+        <p class="text-xs text-error">Failed — no result returned.</p>
+      </div>
+      <div
+        v-else-if="status === 'abandoned'"
+        class="tool-card-section"
+      >
+        <p class="text-xs italic text-muted">
+          Stopped waiting — Kleron is no longer tracking this task; it may still be running.
+        </p>
+      </div>
+      <div
+        v-else-if="status === 'untracked'"
+        class="tool-card-section"
+      >
+        <p class="text-xs italic text-muted">
+          Not tracked in this session (e.g. after a reload) — showing the recorded prompt only.
+        </p>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -121,6 +133,7 @@ import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import RoundGroupView from './RoundGroupView.vue'
+import KleronListFooter from './kleron/KleronListFooter.vue'
 import {
   groupRoundParts,
   type RoundGroup,
@@ -138,6 +151,7 @@ const props = defineProps<{
   task?: BackgroundTask
   steps?: SubagentStep[]
   fallbackPrompt?: string
+  hideResult?: boolean
 }>()
 
 const status = computed<SubagentStatus>(() => props.task?.status ?? 'untracked')
@@ -264,4 +278,71 @@ const visibleStepItems = computed<StepRenderItem[]>(() => {
   }
   return stepItems.value.slice(0, MAX_VISIBLE_ACTIVITY)
 })
+
+const hiddenStepCount = computed(() =>
+  Math.max(0, stepItems.value.length - visibleStepItems.value.length)
+)
 </script>
+
+<style scoped>
+.tool-card-section {
+  padding: 0.35rem 0.55rem 0.45rem;
+}
+
+.tool-card-section + .tool-card-section {
+  border-top: 1px solid var(--ui-border-muted);
+}
+
+.tool-card-section--error .tool-card-section-label {
+  color: var(--ui-error);
+}
+
+.tool-card-section-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.25rem;
+  color: color-mix(in oklab, var(--ui-text-muted) 70%, var(--tool-hue, var(--ui-primary)));
+}
+
+.tool-card-section-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.tool-card-section-icon :deep(*) {
+  display: block !important;
+  width: 14px !important;
+  height: 14px !important;
+  font-size: 14px !important;
+  line-height: 0 !important;
+}
+
+.tool-card-section-text {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 14px;
+  letter-spacing: 0.01em;
+}
+
+.tool-card-pre {
+  margin: 0;
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: 'Space Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+
+.tool-card-pre--expanded {
+  max-height: 14rem;
+}
+</style>

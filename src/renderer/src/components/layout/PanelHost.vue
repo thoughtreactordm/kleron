@@ -34,6 +34,7 @@ import PreviewPanel from '../panels/PreviewPanel.vue'
 import MediaPanel from '../panels/MediaPanel.vue'
 import ArtifactPanel from '../panels/ArtifactPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
+import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
@@ -55,6 +56,7 @@ export default {
     mediaPanel: MediaPanel,
     artifactPanel: ArtifactPanel,
     insightsPanel: InsightsPanel,
+    familiarPanel: FamiliarPanel,
     wellbeingPanel: WellbeingPanel,
     settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,
@@ -662,6 +664,10 @@ html:not(.dark) .dockview-theme-kleron {
 /* Content + void containers */
 .dockview-theme-kleron .dv-content-container {
   background-color: var(--ui-bg);
+  /* Side-tabbed edge groups lay the group out as a row, and dockview only
+     sets min-height — so a panel's min-content (an untruncated label) would
+     widen the content past the group and clip its right edge. */
+  min-width: 0;
 }
 
 .dockview-theme-kleron .dv-tabs-and-actions-container {

@@ -185,6 +185,16 @@ function routeOf(task: BackgroundTask): DelegateRouteInfo | undefined {
 // would otherwise lose its own tab, and with it the ability to switch back.
 const drawer = useSubagentDrawer(() => backgroundTasksStore.subagentsFor(props.conversationId))
 
+// Open the drawer on a specific subagent when requested (e.g. from ChatSubagentCard)
+watch(
+  () => backgroundTasksStore.subagentDrawerRequest(props.conversationId)?.nonce,
+  (nonce, prevNonce) => {
+    if (nonce === undefined || nonce === prevNonce || !props.conversationId) return
+    const req = backgroundTasksStore.subagentDrawerRequest(props.conversationId)
+    if (req) drawer.show(req.taskId)
+  }
+)
+
 // Listen for the command-palette "Chat: Toggle Subagent Drawer" action
 watch(
   () =>

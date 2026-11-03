@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM3V31J3AQ6WHTWF4H3QHH
 title: ripgrep search service
-status: backlog
+status: done
 priority: medium
 labels:
   - explorer
@@ -10,9 +10,9 @@ labels:
   - packaging
 workstream: WS29
 workstreamId: WS29-4
-order: 152
+order: 11
 created: '2026-10-14T16:32:18.527Z'
-updated: '2026-10-14T16:32:18.527Z'
+updated: '2026-10-28T13:33:15.055Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D6).
 

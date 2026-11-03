@@ -73,6 +73,20 @@
         </div>
       </div>
 
+      <!-- Rendering -->
+      <div v-show="renderingGroupVisible">
+        <p class="type-section-label text-muted mb-4">Rendering</p>
+        <div class="space-y-4">
+          <UFormField
+            v-show="vis('terminal.gpuAcceleration')"
+            :label="label('terminal.gpuAcceleration')"
+            description="Draw the terminal with WebGL. Scrolling and redraws stay on the GPU. If WebGL is unavailable, or the graphics context is lost, that terminal falls back to the standard renderer."
+          >
+            <USwitch v-model="termGpuAcceleration" />
+          </UFormField>
+        </div>
+      </div>
+
       <!-- Behavior -->
       <div v-show="behaviorGroupVisible">
         <p class="type-section-label text-muted mb-4">Behavior</p>
@@ -183,6 +197,7 @@ const fontGroupVisible = computed(() =>
 const cursorGroupVisible = computed(() =>
   ['terminal.cursorBlink', 'terminal.cursorStyle'].some(vis)
 )
+const renderingGroupVisible = computed(() => vis('terminal.gpuAcceleration'))
 const behaviorGroupVisible = computed(() =>
   [
     'terminal.defaultShell',
@@ -288,5 +303,10 @@ const termShiftEnterNewline = computed({
 const termPadding = computed({
   get: () => settingsStore.get('terminal.padding'),
   set: (v: number) => settingsStore.set('terminal.padding', v)
+})
+
+const termGpuAcceleration = computed({
+  get: () => settingsStore.get('terminal.gpuAcceleration'),
+  set: (v: boolean) => settingsStore.set('terminal.gpuAcceleration', v)
 })
 </script>

@@ -41,18 +41,54 @@ export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortab
 export type KanbanViewMode = 'board' | 'streams'
 
 /**
- * Per-column display filter (renderer view state — never persisted to a card).
- * Each field narrows the column to cards matching that value; an empty field
- * imposes no constraint, so an all-empty filter shows every card.
+ * Board-wide card filter (renderer view state — never persisted to a card).
+ * Values within one facet OR together and facets AND, so "High or Urgent in
+ * WS31" is two facets. An empty facet imposes no constraint. `text` is split on
+ * whitespace and every term must appear in the card's id, workstream, title,
+ * labels, agent or body.
  */
-export interface KanbanColumnFilter {
-  /** Match cards whose `agent` equals this AgentConfig id. */
-  agent?: string
-  /** Match cards assigned to this workstream tag. */
-  workstream?: string
-  /** Match cards at this priority. */
-  priority?: KanbanPriority
+export interface KanbanBoardFilter {
+  text: string
+  priorities: KanbanPriority[]
+  /** AgentConfig ids, or {@link KANBAN_FILTER_UNSET} for cards with none. */
+  agents: string[]
+  /** Reasoning efforts, or {@link KANBAN_FILTER_UNSET}. */
+  efforts: string[]
+  /** Workstream tags, or {@link KANBAN_FILTER_UNSET}. */
+  workstreams: string[]
+  labels: string[]
+  /** Live state of the card's work (worktree binding, agent or Familiar run). */
+  workStates: KanbanCardWorkState[]
+  readiness: KanbanCardReadiness[]
+  updated: KanbanCardRecency[]
 }
+
+/** Lifecycle of a card's work: no binding, bound, an agent running, or changes ready to merge. */
+export type KanbanCardWorkState = 'unbound' | 'bound' | 'running' | 'merge-ready'
+
+/** `ready`: not done, and every card it depends on is done (or gone). `blocked`: waiting on one. */
+export type KanbanCardReadiness = 'ready' | 'blocked'
+
+/** Updated since local midnight, within the last 7 days, or untouched for 30+ days. */
+export type KanbanCardRecency = 'today' | 'week' | 'stale'
+
+/** Facet value matching cards that leave the field unset ('none' is a real effort). */
+export const KANBAN_FILTER_UNSET = '__unset__'
+
+/** The column a finished card lands in (merge→done automation targets it too). */
+export const DONE_STATUS = 'done'
+
+export const EMPTY_KANBAN_BOARD_FILTER: KanbanBoardFilter = Object.freeze({
+  text: '',
+  priorities: [],
+  agents: [],
+  efforts: [],
+  workstreams: [],
+  labels: [],
+  workStates: [],
+  readiness: [],
+  updated: []
+}) as KanbanBoardFilter
 
 /**
  * Per-column display sort key. `order` is the manual drag order (the default) —

@@ -57,6 +57,19 @@ export function cascadeWriteTarget(
 }
 
 /**
+ * A file write a read-only Antigravity delegate must not make. Cascade's native
+ * file tools write server-side and do not park for permission, so any write —
+ * inside the project or not — is an escape and follows the same stop-and-revert
+ * path as an out-of-root write. Null when the call is not a write.
+ */
+export function findReadOnlyWrite(
+  toolName: string,
+  args: Record<string, unknown> | undefined
+): string | null {
+  return cascadeWriteTarget(toolName, args)
+}
+
+/**
  * The first path a Cascade file-writing tool call targets outside `root`, or
  * null when the call is not a write or stays inside. Accepts `file://` URIs as
  * well as plain paths.

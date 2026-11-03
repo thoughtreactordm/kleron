@@ -217,8 +217,27 @@ export const COMMAND_SETTING_GATES: Readonly<
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
+    | 'familiar.enabled'
   >
 > = {
+  'familiar:assign-card': 'familiar.enabled',
+  'familiar:open-inbox': 'familiar.enabled',
+  'familiar:tell': 'familiar.enabled',
+  'familiar:hand-selection': 'familiar.enabled',
+  'familiar:generate-brief': 'familiar.enabled',
+  'familiar:refresh-catalog': 'familiar.enabled',
+  'familiar:run-now': 'familiar.enabled',
+  'familiar:pause-all': 'familiar.enabled',
+  'familiar:resume-all': 'familiar.enabled',
+  'familiar:new-directive': 'familiar.enabled',
+  'familiar:edit-project-access': 'familiar.enabled',
+  'familiar:assign-workstream': 'familiar.enabled',
+  'familiar:show-chains': 'familiar.enabled',
+  'familiar:show-schedules': 'familiar.enabled',
+  'familiar:change-avatar': 'familiar.enabled',
+  'familiar:connector-pair': 'familiar.enabled',
+  'familiar:connector-test': 'familiar.enabled',
+  'familiar:connector-unpair': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -385,6 +404,54 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     label: 'Toggle Ignored Files',
     category: 'Panels',
     icon: 'i-lucide-eye-off'
+  },
+  {
+    id: 'explorer:new-file',
+    label: 'Explorer: New File',
+    category: 'Panels',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    id: 'explorer:new-folder',
+    label: 'Explorer: New Folder',
+    category: 'Panels',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'explorer:collapse-all',
+    label: 'Explorer: Collapse All',
+    category: 'Panels',
+    icon: 'i-lucide-chevrons-down-up'
+  },
+  {
+    id: 'explorer:refresh',
+    label: 'Explorer: Refresh',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'explorer:find-in-files',
+    label: 'Explorer: Find in Files',
+    category: 'Panels',
+    icon: 'i-lucide-text-search'
+  },
+  {
+    id: 'explorer:reveal-active',
+    label: 'Explorer: Reveal Active File',
+    category: 'Panels',
+    icon: 'i-lucide-locate'
+  },
+  {
+    id: 'explorer:rename',
+    label: 'Explorer: Rename Selected',
+    category: 'Panels',
+    icon: 'i-lucide-pencil'
+  },
+  {
+    id: 'explorer:delete',
+    label: 'Explorer: Delete Selected',
+    category: 'Panels',
+    icon: 'i-lucide-trash-2'
   },
   {
     id: 'picker:open',
@@ -742,10 +809,10 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
-    id: 'kanban:fire-todo',
-    label: 'Fire All To-Do Cards',
+    id: 'kanban:filter',
+    label: 'Filter Kanban Cards',
     category: 'Kanban',
-    icon: 'i-lucide-rocket'
+    icon: 'i-lucide-list-filter'
   },
   {
     id: 'kanban:toggle-streams-view',
@@ -772,16 +839,136 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
-    id: 'kanban:open-board-folder',
-    label: 'Open Kanban Board Folder',
-    category: 'Kanban',
-    icon: 'i-lucide-folder-open'
-  },
-  {
     id: 'palette:kanban',
     label: 'Go to Kanban Card…',
     category: 'Kanban',
     icon: 'i-lucide-square-kanban'
+  },
+  {
+    id: 'familiar:assign-card',
+    label: 'Familiar: Assign card…',
+    category: 'Kanban',
+    icon: 'i-lucide-cat'
+  }
+]
+
+// ---------------------------------------------------------------------------
+// Familiar command seeds (WS31-13) — palette-only, offered while it's on
+// ---------------------------------------------------------------------------
+
+const FAMILIAR_SEEDS: CommandSeed[] = [
+  {
+    id: 'familiar:open-inbox',
+    label: 'Familiar: Open inbox',
+    category: 'Agent',
+    icon: 'i-lucide-inbox'
+  },
+  {
+    // spec-familiar-summary S8: focus the prompt bar on top of the feed.
+    id: 'familiar:tell',
+    label: 'Familiar: Tell Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-message-square-share'
+  },
+  {
+    // spec-familiar-sidekick §4.2: the focused editor's or terminal's selection, into the composer.
+    id: 'familiar:hand-selection',
+    label: 'Familiar: Hand selection to Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-cat'
+  },
+  {
+    // WS31-19: write today's brief now, replacing an earlier one for the day.
+    id: 'familiar:generate-brief',
+    label: 'Familiar: Generate brief now',
+    category: 'Agent',
+    icon: 'i-lucide-newspaper'
+  },
+  {
+    // WS31-22: re-read the model catalogs now; changes land in the next brief.
+    id: 'familiar:refresh-catalog',
+    label: 'Familiar: Refresh model catalog now',
+    category: 'Agent',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
+    // A `goal` trigger (§3): queue a run on a card now, re-running one it holds.
+    id: 'familiar:run-now',
+    label: 'Familiar: Run now…',
+    category: 'Agent',
+    icon: 'i-lucide-play'
+  },
+  {
+    id: 'familiar:pause-all',
+    label: 'Familiar: Pause all',
+    category: 'Agent',
+    icon: 'i-lucide-pause'
+  },
+  {
+    id: 'familiar:resume-all',
+    label: 'Familiar: Resume all',
+    category: 'Agent',
+    icon: 'i-lucide-circle-play'
+  },
+  {
+    // spec-familiar-sidekick SK5: a directive under the open project's access, else the personal one.
+    id: 'familiar:new-directive',
+    label: 'Familiar: New directive',
+    category: 'Agent',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    // SK5: the open project's ceiling, or a new access for it.
+    id: 'familiar:edit-project-access',
+    label: 'Familiar: Project access…',
+    category: 'Agent',
+    icon: 'i-lucide-shield-half'
+  },
+  {
+    // spec-familiar-chains CH1: pick a workstream in the form, then a directive, filter and window.
+    id: 'familiar:assign-workstream',
+    label: 'Familiar: Assign workstream…',
+    category: 'Agent',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'familiar:show-chains',
+    label: 'Familiar: Show chains',
+    category: 'Agent',
+    icon: 'i-lucide-link'
+  },
+  {
+    // spec-familiar-p3 §4.3: the brief, catalog refresh, upkeep jobs and scheduled requests.
+    id: 'familiar:show-schedules',
+    label: 'Familiar: Schedules',
+    category: 'Agent',
+    icon: 'i-lucide-calendar-clock'
+  },
+  {
+    // spec-familiar-avatar §9: Settings → Familiar, scrolled to the Avatar group.
+    id: 'familiar:change-avatar',
+    label: 'Familiar: Change avatar…',
+    category: 'Agent',
+    icon: 'i-lucide-paw-print'
+  },
+  {
+    // spec-familiar-connectors §5: mint a /pair code and show it in Settings → Familiar → Chat app.
+    id: 'familiar:connector-pair',
+    label: 'Familiar: Pair chat app',
+    category: 'Agent',
+    icon: 'i-lucide-link'
+  },
+  {
+    id: 'familiar:connector-test',
+    label: 'Familiar: Send chat app test',
+    category: 'Agent',
+    icon: 'i-lucide-send'
+  },
+  {
+    id: 'familiar:connector-unpair',
+    label: 'Familiar: Unpair chat app',
+    category: 'Agent',
+    icon: 'i-lucide-unlink'
   }
 ]
 
@@ -966,6 +1153,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Settings: Open Smart Routing',
     category: 'Panels',
     icon: 'i-lucide-route'
+  },
+  {
+    id: 'settings:open-familiar',
+    label: 'Settings: Open Familiar',
+    category: 'Panels',
+    icon: 'i-lucide-cat'
   },
   {
     id: 'settings:open-project-management',
@@ -1156,6 +1349,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
+  ...FAMILIAR_SEEDS,
   ...WIKI_SEEDS,
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
@@ -1201,7 +1395,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:reload': 'widgets.reload',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
-  'kanban:fire-todo': 'kanban.fireTodo',
+  'kanban:filter': 'kanban.filter',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   // Wiki
@@ -1213,6 +1407,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
+  // Familiar
+  'familiar:open-inbox': 'familiar.openInbox',
+  'familiar:tell': 'familiar.tell',
+  'familiar:hand-selection': 'familiar.handSelection',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',
@@ -1238,6 +1436,14 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:zoom-reset': 'preview.zoomReset',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
+  'explorer:rename': 'explorer.rename',
+  'explorer:new-file': 'explorer.newFile',
+  'explorer:new-folder': 'explorer.newFolder',
+  'explorer:collapse-all': 'explorer.collapseAll',
+  'explorer:refresh': 'explorer.refresh',
+  'explorer:find-in-files': 'explorer.findInFiles',
+  'explorer:reveal-active': 'explorer.revealActive',
+  'explorer:delete': 'explorer.delete',
   'picker:open': 'projectPicker.open',
   // Chat permissions
   'chat:permission-allow': 'chat.permission.allow',

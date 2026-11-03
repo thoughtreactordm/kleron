@@ -5,6 +5,11 @@ import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
 /** Handler kind for the AI slash items; the editor supplies it via `UEditor`'s `handlers`. */
 export const PROSE_AI_HANDLER = 'proseAi'
 
+/** Handler kind for the rich block slash items (WS27-17); see `ProsePanel`'s `handlers`. */
+export const PROSE_RICH_BLOCK_HANDLER = 'proseRichBlock'
+
+export type ProseRichBlock = 'table' | 'callout' | 'mathBlock' | 'mathInline' | 'mermaid'
+
 const AI_DESCRIPTIONS = {
   rewrite: 'Reword this paragraph',
   expand: 'Add detail to this paragraph',
@@ -95,6 +100,26 @@ export function useEditorMenuItems() {
         icon: 'i-lucide-minus'
       }
     ]
+  ]
+
+  // Kept apart from `suggestionItems`, which the block handle also offers as "Turn into".
+  const richBlockItems: EditorSuggestionMenuItem[] = [
+    { type: 'label', label: 'Rich blocks' },
+    ...(
+      [
+        ['table', 'Table', 'Rows and columns', 'i-lucide-table'],
+        ['callout', 'Callout', 'Note, tip or warning box', 'i-lucide-message-square-quote'],
+        ['mathBlock', 'Math Block', 'Display equation ($$)', 'i-lucide-sigma'],
+        ['mathInline', 'Inline Math', 'Equation in the text ($)', 'i-lucide-radical'],
+        ['mermaid', 'Mermaid Diagram', 'Diagram from source', 'i-lucide-workflow']
+      ] as const
+    ).map(([block, label, description, icon]) => ({
+      kind: PROSE_RICH_BLOCK_HANDLER,
+      block,
+      label,
+      description,
+      icon
+    }))
   ]
 
   const emojiItems: EmojiItem[] = [
@@ -327,5 +352,5 @@ export function useEditorMenuItems() {
     }))
   ]
 
-  return { suggestionItems, emojiItems, aiItems }
+  return { suggestionItems, richBlockItems, emojiItems, aiItems }
 }

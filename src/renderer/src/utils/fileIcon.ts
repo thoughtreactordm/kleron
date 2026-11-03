@@ -2,7 +2,7 @@
 // File / directory icons
 // ---------------------------------------------------------------------------
 // Monotone devicon-plain glyphs with lucide fallbacks. Lifted out of
-// FileTreeNode so surfaces that list files outside the tree — the editor's
+// the Explorer tree so surfaces that list files outside the tree — the editor's
 // empty state — label them the same way the explorer does.
 // ---------------------------------------------------------------------------
 
@@ -96,7 +96,11 @@ export function fileIcon(nameOrPath: string, ext?: string): string {
   return extIconMap[extension] ?? 'i-lucide-file'
 }
 
-/** Icon for a directory, given its name. */
-export function directoryIcon(name: string): string {
-  return dirIconMap[name] ?? 'i-lucide-folder'
+/**
+ * Icon for a directory row, given its name. A plain folder with children gets
+ * none, so UTree draws its own open/closed folder pair; an empty folder has no
+ * chevron to toggle and keeps a static one.
+ */
+export function directoryIcon(name: string, hasChildren = false): string | undefined {
+  return dirIconMap[name] ?? (hasChildren ? undefined : 'i-lucide-folder')
 }

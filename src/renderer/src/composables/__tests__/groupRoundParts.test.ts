@@ -48,4 +48,160 @@ describe('groupRoundParts', () => {
       expect(groups[0].result?.content).toBe('body')
     }
   })
+
+  it('folds a matching kleron_delegate_await into its earlier spawn group', () => {
+    const parts: RoundInnerPart[] = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        summary: 'Delegate: Reply with probe-A',
+        callId: 'spawn-1',
+        toolInput: { prompt: 'Reply with probe-A', model: 'ollama:qwen3:8b' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'spawn-1',
+        content: JSON.stringify({ jobId: 'dlg-1', model: 'ollama:qwen3:8b', status: 'started' })
+      },
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        summary: 'Delegate await',
+        callId: 'await-1',
+        toolInput: { jobId: 'dlg-1' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'await-1',
+        content: JSON.stringify({
+          success: true,
+          result: 'probe-A',
+          model: 'ollama:qwen3:8b',
+          durationMs: 420,
+          costUsd: 0.0012
+        })
+      }
+    ]
+    const groups = groupRoundParts(parts)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({
+      kind: 'tool-card',
+      toolUse: { callId: 'spawn-1' },
+      awaitResult: {
+        success: true,
+        result: 'probe-A',
+        model: 'ollama:qwen3:8b',
+        durationMs: 420,
+        costUsd: 0.0012
+      }
+    })
+  })
+
+  it('keeps an unmatched kleron_delegate_await as its own tool-card group', () => {
+    const parts: RoundInnerPart[] = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        summary: 'Delegate await',
+        callId: 'await-stray',
+        toolInput: { jobId: 'dlg-missing' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'await-stray',
+        content: JSON.stringify({ success: true, result: 'orphan' })
+      }
+    ]
+    const groups = groupRoundParts(parts)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({
+      kind: 'tool-card',
+      toolUse: { callId: 'await-stray', toolName: 'kleron_delegate_await' }
+    })
+  })
+
+  it('attaches success: false and error when a matched kleron_delegate_await failed', () => {
+    const parts: RoundInnerPart[] = [
+      {
+        type: 'tool-use',
+        toolName: 'mcp__kleron__kleron_delegate',
+        summary: 'Delegate',
+        callId: 'spawn-err',
+        toolInput: { prompt: 'Run check' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'spawn-err',
+        content: JSON.stringify({ jobId: 'dlg-err', status: 'started' })
+      },
+      {
+        type: 'tool-use',
+        toolName: 'mcp__kleron__kleron_delegate_await',
+        summary: 'Delegate await',
+        callId: 'await-err',
+        toolInput: { jobId: 'dlg-err' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'await-err',
+        isError: true,
+        content: JSON.stringify({
+          success: false,
+          error: 'Delegate timed out',
+          durationMs: 30000
+        })
+      }
+    ]
+    const groups = groupRoundParts(parts)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({
+      kind: 'tool-card',
+      toolUse: { callId: 'spawn-err' },
+      awaitResult: {
+        success: false,
+        error: 'Delegate timed out',
+        durationMs: 30000
+      }
+    })
+  })
+
+  it('attaches awaitResult from the message-level awaitResults map onto a spawn group', () => {
+    const parts: RoundInnerPart[] = [
+      {
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        summary: 'Delegate',
+        callId: 'spawn-map',
+        toolInput: { prompt: 'Run cross-round check' }
+      },
+      {
+        type: 'tool-result',
+        callId: 'spawn-map',
+        content: JSON.stringify({ jobId: 'dlg-map', status: 'started' })
+      }
+    ]
+    const map = new Map([
+      [
+        'dlg-map',
+        {
+          success: true,
+          result: 'from-map',
+          model: 'ollama:qwen3:8b',
+          durationMs: 900
+        }
+      ]
+    ])
+    const groups = groupRoundParts(parts, map)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({
+      kind: 'tool-card',
+      toolUse: { callId: 'spawn-map' },
+      awaitResult: {
+        success: true,
+        result: 'from-map',
+        model: 'ollama:qwen3:8b',
+        durationMs: 900
+      }
+    })
+  })
 })

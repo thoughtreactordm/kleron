@@ -9,6 +9,8 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
   const requestedSection = ref<SettingsSectionId | null>(null)
   /** A search query for the settings view to apply, e.g. `@customized` (WS24-6). */
   const requestedQuery = ref<string | null>(null)
+  /** An element id in the section to scroll to, e.g. `familiar-avatar`. */
+  const requestedAnchor = ref<string | null>(null)
   /** Whether the settings slideover is open. Works in any app state (incl. welcome). */
   const isOpen = ref(false)
 
@@ -18,6 +20,16 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
 
   function requestQuery(query: string): void {
     requestedQuery.value = query
+  }
+
+  function requestAnchor(anchor: string): void {
+    requestedAnchor.value = anchor
+  }
+
+  function consumeAnchor(): string | null {
+    const anchor = requestedAnchor.value
+    requestedAnchor.value = null
+    return anchor
   }
 
   function consumeQuery(): string | null {
@@ -54,11 +66,14 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
   return {
     requestedSection,
     requestedQuery,
+    requestedAnchor,
     isOpen,
     requestSection,
     consumeSection,
     requestQuery,
     consumeQuery,
+    requestAnchor,
+    consumeAnchor,
     open,
     close,
     toggle

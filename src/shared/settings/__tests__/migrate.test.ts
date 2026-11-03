@@ -269,7 +269,9 @@ describe('legacy smart-routing keys → routing profiles', () => {
           confidenceThreshold: 0.4,
           preferLocal: true,
           peerCap: false,
-          escalateOnFailure: true
+          escalateOnFailure: true,
+          familiarLocal: false,
+          minTier: 'local'
         }
       }
     })
@@ -441,5 +443,13 @@ describe('Markdown → Prose panel rename', () => {
     expect(migrateStoredSettings(raw)).toBe(true)
     expect(raw['artifacts.codexCloudEnvId']).toBe('env_new')
     expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
+  })
+
+  it('drops the removed Explorer Insights model override and keeps the rest', () => {
+    const raw: Record<string, unknown> = {
+      'ollama.models': { insights: 'llama3', tabNaming: 'qwen3' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['ollama.models']).toEqual({ tabNaming: 'qwen3' })
   })
 })

@@ -55,21 +55,6 @@
       </UPopover>
     </div>
     <div class="flex items-center gap-1 shrink-0">
-      <GagGifPickerModal
-        v-model:open="gagGifPickerOpen"
-        :initial-query="input"
-        @select="emit('gagGifSelected', $event)"
-      >
-        <UButton
-          icon="i-lucide-clapperboard"
-          :label="compact ? undefined : 'GIF'"
-          aria-label="Insert GIF"
-          variant="ghost"
-          color="neutral"
-          size="sm"
-          :disabled="props.streaming"
-        />
-      </GagGifPickerModal>
       <UButton
         v-if="convHasMessages"
         variant="ghost"
@@ -89,14 +74,10 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
-import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import ComposerControlsCluster from '@renderer/components/chat/ComposerControlsCluster.vue'
-import type { ChatGagGif } from '../../types'
 
 const props = defineProps<{
-  /** Current chat prompt text — seeds the GIF picker's initial query. */
-  input: string
   /** Whether THIS panel's conversation is currently streaming. */
   streaming?: boolean
   /**
@@ -109,7 +90,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'agentChange', id: string): void
-  (e: 'gagGifSelected', gif: ChatGagGif): void
   (e: 'clearChat'): void
 }>()
 
@@ -124,8 +104,6 @@ const composerAgent = computed(() => chatStore.agentConfigFor(convId.value))
 // Clear acts on this bar's thread, so its visibility must follow that thread —
 // not the focused conversation's message count.
 const convHasMessages = computed(() => chatStore.getMessagesFor(convId.value).length > 0)
-
-const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
 
 // Keyboard-driven agent picker. A shortcut can't reach this popover directly,
 // so the store bumps a nonce carrying the target composer key; open only when

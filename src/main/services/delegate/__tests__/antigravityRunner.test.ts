@@ -54,7 +54,7 @@ const {
 
   const applyServerConfigMock = vi.fn()
 
-  const clientCtor = vi.fn(() => {
+  const clientCtor = vi.fn(function () {
     const inst: ClientInstance = {
       startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
       cancelInvocation: vi.fn().mockResolvedValue(undefined),
@@ -64,7 +64,7 @@ const {
     return inst
   })
 
-  const protocolCtor = vi.fn((opts: ProtocolOpts) => {
+  const protocolCtor = vi.fn(function (opts: ProtocolOpts) {
     const inst: ProtocolInstance = {
       opts,
       run: vi.fn((params: CascadeTurnParams) => {
@@ -150,7 +150,12 @@ describe('runAntigravityDelegate write guard', () => {
       yield { type: 'complete', cursor: 0 }
     })
 
-    const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+    const result = await runAntigravityDelegate({
+      model: 'm',
+      prompt: 'x',
+      cwd: root,
+      writable: true
+    })
 
     expect(result.success).toBe(false)
     expect(result.error).toMatch(/wrote outside the project root/)
@@ -171,10 +176,38 @@ describe('runAntigravityDelegate write guard', () => {
       yield { type: 'complete', cursor: 0 }
     })
 
-    const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+    const result = await runAntigravityDelegate({
+      model: 'm',
+      prompt: 'x',
+      cwd: root,
+      writable: true
+    })
 
     expect(result.success).toBe(true)
     expect(revertMock).not.toHaveBeenCalled()
+  })
+
+  it('stops and reverts an in-project write when the job is read-only', async () => {
+    revertMock.mockResolvedValue('Reverted: restored the original content of /proj/src/a.ts.')
+    const inside = path.join(root, 'src', 'a.ts')
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'tool_call',
+        id: 'call-ro',
+        name: 'write_to_file',
+        args: { TargetFile: inside }
+      }
+      yield { type: 'complete', cursor: 0 }
+    })
+
+    const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/read-only/)
+    expect(result.error).toContain("needs: ['write']")
+    expect(result.error).toContain('Reverted: restored the original content')
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
+    expect(revertMock).toHaveBeenCalledWith(clientInstances[0], 'cascade-1', 'call-ro')
   })
 })
 
@@ -597,7 +630,12 @@ describe('runAntigravityDelegate diagnostics', () => {
         }
       })
 
-      const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+      const result = await runAntigravityDelegate({
+        model: 'm',
+        prompt: 'x',
+        cwd: root,
+        writable: true
+      })
       expect(result.success).toBe(false)
       expect(result.error).toContain('Files were written before it stopped')
       expect(result.error).toContain(insideFile)

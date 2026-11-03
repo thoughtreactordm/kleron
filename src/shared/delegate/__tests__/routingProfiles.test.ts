@@ -28,7 +28,9 @@ describe('normalizeRoutingProfile', () => {
       confidenceThreshold: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
       preferLocal: true,
       peerCap: true,
-      escalateOnFailure: true
+      escalateOnFailure: true,
+      familiarLocal: false,
+      minTier: 'local'
     })
   })
 

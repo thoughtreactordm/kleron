@@ -47,7 +47,7 @@
       "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
       "color": "indigo",
       "order": 10,
-      "cardCounter": 9
+      "cardCounter": 10
     },
     {
       "tag": "WS12",
@@ -91,7 +91,7 @@
       "description": "General dumping ground for clean up tasks - eg. removing stale, brittle features, small UI or UX tweaks, etc in prep for 1.0",
       "color": "amber",
       "order": 15,
-      "cardCounter": 24
+      "cardCounter": 26
     },
     {
       "tag": "WS17",
@@ -153,7 +153,7 @@
       "description": "Auto-routing for the delegator: an orchestrator calls `kleron_delegate` without naming a model, a cheap typed-decision call (TypeSafe Jev) profiles the task, and a deterministic 4-tier ladder (local → cheap → standard → strong) picks the delegate. Two layers: (1) a generic main-process DecisionService — `decide(state, questions) → typed answers` over three Jev transports (TypeSafe direct, Vercel AI Gateway, OpenRouter) with validation and a circuit breaker; (2) the Delegator Router as its first consumer — multi-question profile (taskClass + complexity + needsWrite/Vision/LongCtx), heuristic fallback when Jev is unavailable, bias-up on low confidence, one-hop escalation on failure, peer cap below the orchestrator's tier, prefer-local-first, session/daily budgets, a minimal SQLite route log, and a tier badge on job rows. Widens the roster with HTTP (OpenRouter/Vercel) and Codex/Cursor delegate runners plus catalog pricing/context enrichment. Depends on WS11-7 (catalog generalization) and WS11-8 (Vercel Gateway brand). Spec: [[jev-decision-model-integration]].",
       "color": "yellow",
       "order": 22,
-      "cardCounter": 12,
+      "cardCounter": 13,
       "dependsOn": [
         "WS11"
       ]
@@ -172,7 +172,7 @@
       "description": "Performance and DRY fixes from the 2026-09-25 review of the Antigravity, delegate, platform and subagent-UI code (report: docs/plans/review-stephen-contributions-2026-09-25.md; benchmarks: docs/plans/bench/). Priorities: stop blocking the Electron main process on terminal spawn, halve Cascade RPC traffic, bound renderer memory for subagent history, and collapse constants and helpers that exist in several copies and have already drifted. Also diagnoses the intermittent typing lag. Every performance claim in these cards was measured unless marked estimated. Cards labelled `upstream` touch Michael's code and need his sign-off.",
       "color": "lime",
       "order": 24,
-      "cardCounter": 21
+      "cardCounter": 22
     },
     {
       "tag": "WS26",
@@ -216,6 +216,37 @@
       "color": "violet",
       "order": 29,
       "cardCounter": 17
+    },
+    {
+      "tag": "WS31",
+      "name": "Familiar",
+      "description": "Familiar: one always-on sidekick per user, running on the user's own machine with the models they already pay for. It does almost anything you can do in Kleron, out of sight: one-off tasks, research, plans, cutting cards, delegate orchestration, owning a workstream, upkeep and a daily brief. It reports through a feed of readable request threads you can reply to and continue in chat. Each project has one project access (the approved ceiling) and many live directives (scope that can only narrow it); every run carries its directive and is bound to that project, not the window's. It acts locally in its own worktree and gates everything outward through an editable policy tier list, with the agent pushing, opening PRs and merging only under one-shot grants you approve. The runtime lives only in src/main/familiar/ (no renderer imports). It stays available through the tray, close-to-tray, login start and keep-awake. Supersedes spec-krew.\n\nDone: P0 probes (WS31-1..4), P1 core runtime (5..15), P2 always-on, brief and upkeep (16..27), P2.4 chains (39..47, [[spec-familiar-chains]]), P2.5 summary feed and steering (28..38, [[spec-familiar-summary]]), P2.6 chain coordinator and hooks (48..49), avatar (50..51, [[spec-familiar-avatar]]), P2.7 sidekick (52..61, [[spec-familiar-sidekick]]; acceptance WS31-62 open).\nNext: P2.8 polish and reconciliation (label p2.8, WS31-63..72), worked by Familiar owning WS31 filtered to p2.8: the Mandate → Project access + Directives rename, landings instead of episodes, the restart and filing-trust rules, fewer MCP approvals, object-reference chips, the prose brief, and feed fixes. Then P3, requests from everywhere (label p3, WS31-73..84, [[spec-familiar-p3]]): schedules and events open requests, recurring and deferred requests, CI/board/GitHub/release event sources, the ntfy push relay, and Kiro, Cursor and HTTP brand verification. Later: personal ops folded into Sidekick. Dropped 2026-10-30: the headless host, the roster, email. Core runtime spec: [[spec-familiar]].",
+      "color": "purple",
+      "order": 30,
+      "cardCounter": 85,
+      "dependsOn": [
+        "WS23",
+        "WS30"
+      ]
+    },
+    {
+      "tag": "WS32",
+      "name": "Familiar Chat Connectors",
+      "description": "A generic two-way bridge between Familiar and a chat app the owner already has on their phone. Familiar's notices arrive as chat messages, approvals are answered with Approve/Deny buttons, request threads are continued by replying, and new requests are opened by typing (a Tell). One `ChatConnector` interface with one adapter per provider behind a `ConnectorHub`, isolated in src/main/familiar/connectors/ and off by default. Discord ships first (a private server, a #familiar channel, one thread per request, built on Electron main's built-in WebSocket + fetch with no discord.js), then Telegram (getUpdates long polling, reply chains). Outbound only: nothing listens on a port. Summaries by default (approval summary/why/target, request headlines and updates; never payloads, diffs or files), with a counts-only fallback. One paired owner; buttons are bound to the approval id + payload-hash prefix and go through the existing RunEngine.approve/deny. Familiar only: chat-agent prompts and ask_user stay in the window (Kleron Remote later). Relaxes spec-familiar-p3 P9 for the connector only; ntfy push keeps titles and counts. Phase 1: Discord (WS32-1..8). Phase 2: Telegram (WS32-9..10). Spec: [[spec-familiar-connectors]].",
+      "color": "indigo",
+      "order": 31,
+      "cardCounter": 10,
+      "dependsOn": [
+        "WS31"
+      ]
+    },
+    {
+      "tag": "WS33",
+      "name": "Dependency Security",
+      "description": "Gates the 0.27.0 release: this work lands on 0-27-0/integration, and the release PR into main follows it. Follow-ups to the 2026-11-02 npm audit (PR #181, which took the audit from 67 findings with 6 critical / 17 high down to 43 with 4 critical / 2 high using non-breaking bumps only). What's left needs major upgrades or code changes. (1) Electron 39 is end-of-life (supported lines are 43/44/45) and carries open sandbox-inheritance, webview worker Node-integration and protocol-handler CORS advisories. That matters because Kleron loads untrusted content in Preview and Artifacts. Order: probe (pick the target, audit breaking changes 40→target, native modules) → upgrade → per-platform verification. (2) simple-git 3 → 4 (guard bypasses, no 3.x fix). (3) vitest 3 → 4 (tinypool/mocker, test runner only). (4) Our own MCP bridge reads request bodies with no size cap, so the SDK's new limit is bypassed. (5) Low-severity leftovers (katex, codemirror-json-schema/deepmerge, fontless esbuild pin). Goal: npm audit at 0 critical / 0 high on shipped code, and Electron on a supported major.",
+      "color": "red",
+      "order": 32,
+      "cardCounter": 11
     }
   ],
   "config": {

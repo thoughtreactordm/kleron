@@ -144,7 +144,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     minTier: 'nimble',
     title: 'Agents',
     icon: 'i-lucide-bot',
-    keywords: ['subagents', 'swarm', 'orchestration'],
+    keywords: ['subagents', 'orchestration'],
     defaultSlot: 'right',
     minWidth: 360
   },
@@ -233,6 +233,17 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 320
+  },
+  familiar: {
+    id: 'familiar',
+    // spec-familiar D12: the panel exists only while Familiar is on (Advanced only)
+    featureKey: 'familiar.enabled',
+    minTier: 'advanced',
+    title: 'Familiar',
+    icon: 'i-lucide-cat',
+    keywords: ['inbox', 'approvals', 'directives', 'access', 'runs', 'policy', 'autonomous'],
+    defaultSlot: 'right',
+    minWidth: 340
   },
   insights: {
     id: 'insights',

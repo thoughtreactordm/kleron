@@ -7,7 +7,16 @@
 // reads the active window via getMainWindow().
 // =============================================================================
 
-import { app, shell, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  Menu,
+  Tray,
+  nativeImage,
+  type MenuItemConstructorOptions,
+  type NativeImage
+} from 'electron'
 import path from 'path'
 import { menuSchema, type MenuActionId } from '@shared/menuSchema'
 import { ptyRegistry } from '../services/ptyRegistry'
@@ -20,15 +29,61 @@ import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
-const icon = app.isPackaged
-  ? path.join(process.resourcesPath, 'icon.png')
-  : path.join(__dirname, '../../resources/icon.png')
+const resourcesDir = app.isPackaged
+  ? process.resourcesPath
+  : path.join(__dirname, '../../resources')
+const icon = path.join(resourcesDir, 'icon.png')
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
+let trayBadge = 0
+/** What the tray last showed, so refreshTray skips identical rebuilds. */
+let traySignature = ''
+let appQuitting = false
+
+/** What Familiar adds to the window lifecycle (spec-familiar D10, §5.9). */
+export interface WindowLifecycleHooks {
+  /** Closing the window hides it to the tray instead. */
+  hideOnClose(): boolean
+  /** Closing the window would quit the app, and the quit prompt has something to ask. */
+  askBeforeQuit(): boolean
+  /** Familiar's tray items while it's on, else null. `badge` is the waiting count. */
+  trayItems(badge: number): MenuItemConstructorOptions[] | null
+}
+
+let hooks: WindowLifecycleHooks | null = null
+
+/** Install the hooks once, before the window is created. */
+export function installWindowLifecycle(next: WindowLifecycleHooks): void {
+  hooks = next
+  // Every quit closes the window on the way out; those closes must not hide it.
+  app.on('before-quit', () => {
+    appQuitting = true
+  })
+}
 
 export function getMainWindow(): BrowserWindow | null {
   return mainWindow
+}
+
+/** Bring the main window up, creating it if there is none. */
+export function showMainWindow(): BrowserWindow {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return mainWindow!
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  return mainWindow
+}
+
+/** Show the window and run a menu action in it, once its renderer has loaded. */
+export function showAndRun(action: MenuActionId): void {
+  const win = showMainWindow()
+  const send = (): void => win.webContents.send('menu:execute', action)
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+  else send()
 }
 
 function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
@@ -126,7 +181,8 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-export function createWindow(): void {
+/** `hidden` loads the app without showing it: a login start (D10). */
+export function createWindow(opts: { hidden?: boolean } = {}): void {
   resetCloseGuard()
   const chrome = currentWindowChrome()
   mainWindow = new BrowserWindow({
@@ -136,8 +192,7 @@ export function createWindow(): void {
     title: 'Kleron',
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
-    ...(process.platform !== 'darwin' && { titleBarOverlay: titleBarOverlayOptions(chrome) }),
+    titleBarOverlay: titleBarOverlayOptions(chrome),
     autoHideMenuBar: true,
     ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
@@ -152,10 +207,25 @@ export function createWindow(): void {
     if (process.platform !== 'darwin') {
       mainWindow?.setIcon(nativeImage.createFromPath(icon))
     }
-    mainWindow?.show()
+    if (!opts.hidden) mainWindow?.show()
   })
 
   mainWindow.on('close', (event) => {
+    if (!appQuitting) {
+      // Familiar on: the window goes to the tray and the app keeps running.
+      if (hooks?.hideOnClose()) {
+        event.preventDefault()
+        mainWindow?.hide()
+        return
+      }
+      // Off macOS, closing the window quits; let the quit prompt ask first.
+      if (process.platform !== 'darwin' && hooks?.askBeforeQuit()) {
+        event.preventDefault()
+        guardedQuit(mainWindow)
+        return
+      }
+    }
+
     // Unapplied chat worktree changes get a prompt first (WS24-13). The close
     // resumes once the renderer answers.
     if (!mayClose(mainWindow, false)) {
@@ -193,28 +263,9 @@ export function createWindow(): void {
     ptyRegistry.clear()
   })
 
-  // Allow microphone access for the app's own dictation (speech-to-text) plus
-  // sanitized clipboard writes; deny everything else by default. getUserMedia
-  // triggers both a request and a synchronous check, so both handlers must
-  // approve 'media' or it is blocked.
-  //
-  // 'clipboard-sanitized-write' is what Chromium checks for
-  // navigator.clipboard.writeText(). Denying it is what made copy buttons fail
-  // silently. It only enables the fallback tier in utils/clipboard.ts — the
-  // primary path is the main-process clipboard over IPC, which needs no
-  // permission at all. Clipboard *reads* deliberately stay denied: terminal
-  // paste goes through that same IPC bridge, so no web content needs to read
-  // the user's clipboard. Only the names in Electron's permission union are
-  // ever passed here ('microphone'/'audioCapture'/'clipboard-write' are not
-  // among them — 'media' covers the mic).
-  const isAllowedPermission = (permission: string): boolean =>
-    permission === 'media' || permission === 'clipboard-sanitized-write'
-  mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(isAllowedPermission(permission))
-  })
-  mainWindow.webContents.session.setPermissionCheckHandler((_wc, permission) =>
-    isAllowedPermission(permission)
-  )
+  // Permission grants (mic for dictation, clipboard write for copy buttons) are
+  // installed once on the default session by webContentsPolicy.ts, scoped to
+  // this window and popouts on the renderer origin (WS33-8).
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     try {
@@ -268,6 +319,10 @@ export function createWindow(): void {
     }
   })
 
+  // Embedded preview WebContentsViews mount into this window's contentView
+  // tree, including a window recreated after the first one was destroyed.
+  getPreviewSessionManager().attachWindow(mainWindow)
+
   // UI scale is the window's Chromium page zoom, held at `appearance.uiScale`.
   installAppZoom(mainWindow)
   forwardEditContextMenu(mainWindow.webContents)
@@ -290,16 +345,72 @@ export function createWindow(): void {
   }
 }
 
-export function createTray(): void {
-  if (process.platform === 'darwin') return
-  tray = new Tray(icon)
-  tray.setToolTip('Kleron')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Show', click: () => mainWindow?.show() },
-      { type: 'separator' },
-      { label: 'Quit', click: () => guardedQuit(mainWindow) }
-    ])
-  )
-  tray.on('double-click', () => mainWindow?.show())
+/**
+ * macOS menu bar icon: a template image, so the system tints it for the bar.
+ * Only alpha counts, so it is the bare logo mark (rendered from Logo.vue's SVG),
+ * not the app icon, whose opaque tile would turn into a solid blob. Electron
+ * picks up the @2x sibling automatically.
+ */
+function menuBarIcon(): NativeImage {
+  const image = nativeImage.createFromPath(path.join(resourcesDir, 'trayTemplate.png'))
+  image.setTemplateImage(true)
+  return image
+}
+
+/**
+ * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's
+ * Linux StatusNotifier export hard-crashes the main process (SIGILL) on the
+ * 3757px source; trays draw at 16–32px, so 64px leaves HiDPI headroom.
+ */
+function trayIcon(): NativeImage {
+  return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })
+}
+
+/**
+ * Create, rebuild or remove the tray. Linux and Windows always have one; macOS
+ * gets a menu bar item only while Familiar is on (§13 Q4), and keeps its Dock
+ * icon. Call it again whenever Familiar's state changes.
+ */
+export function refreshTray(): void {
+  const familiarItems = hooks?.trayItems(trayBadge) ?? null
+  const isMac = process.platform === 'darwin'
+  if (isMac && !familiarItems) {
+    tray?.destroy()
+    tray = null
+    return
+  }
+  if (!tray || tray.isDestroyed()) {
+    tray = new Tray(isMac ? menuBarIcon() : trayIcon())
+    traySignature = ''
+    if (!isMac) tray.on('double-click', () => showMainWindow())
+  }
+  const tooltip = trayBadge > 0 ? `Kleron: ${trayBadge} waiting for you` : 'Kleron'
+  const template: MenuItemConstructorOptions[] = [
+    ...(familiarItems ? [...familiarItems, { type: 'separator' as const }] : []),
+    { label: 'Show Kleron', click: () => showMainWindow() },
+    { type: 'separator' },
+    { label: 'Quit', click: () => guardedQuit(mainWindow) }
+  ]
+  // Every settings change lands here, and on Linux each set re-exports the whole
+  // menu over D-Bus. Skip it when nothing visible changed; the click handlers
+  // read live state, so the old menu still acts correctly.
+  const signature = JSON.stringify([
+    tooltip,
+    template.map(({ label, type, enabled }) => [label, type, enabled])
+  ])
+  if (signature === traySignature) return
+  traySignature = signature
+  tray.setToolTip(tooltip)
+  if (isMac) tray.setTitle(trayBadge > 0 ? String(trayBadge) : '')
+  tray.setContextMenu(Menu.buildFromTemplate(template))
+}
+
+/**
+ * Show `count` waiting items on the tray and the app badge (Familiar, D21).
+ * Linux trays have no badge, so the tooltip carries it there; 0 clears both.
+ */
+export function setTrayBadge(count: number): void {
+  trayBadge = Math.max(0, count)
+  app.setBadgeCount(trayBadge)
+  refreshTray()
 }

@@ -159,7 +159,7 @@ interface SessionBridgeState {
  * into `InsightEvent` payloads pushed to the renderer via IPC.
  *
  * The bridge does NOT own a store — it is a stateless normalizer that emits
- * events. The renderer's `useInsightsStore` owns retention, filtering, and
+ * events. The renderer's `useInsightsFeedStore` owns retention, filtering, and
  * display. The only state held here is the pending-network map for lifecycle
  * merging and the event counter for monotonic ids.
  */

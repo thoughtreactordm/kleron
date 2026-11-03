@@ -85,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, type Component } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import {
   SETTINGS_SECTIONS,
@@ -111,6 +111,7 @@ import SettingsAgentRuntimes from './SettingsAgentRuntimes.vue'
 import SettingsAgentBridge from './SettingsAgentBridge.vue'
 import SettingsDelegation from './SettingsDelegation.vue'
 import SettingsRouting from './SettingsRouting.vue'
+import SettingsFamiliar from './SettingsFamiliar.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
 import SettingsAccounts from './SettingsAccounts.vue'
@@ -138,6 +139,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   bridge: SettingsAgentBridge,
   delegation: SettingsDelegation,
   routing: SettingsRouting,
+  familiar: SettingsFamiliar,
   accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,
@@ -198,6 +200,18 @@ watch(
   () => {
     const query = settingsNavigation.consumeQuery()
     if (query !== null) searchQuery.value = query
+  },
+  { immediate: true }
+)
+
+// After the section renders, bring the requested group into view.
+watch(
+  () => settingsNavigation.requestedAnchor,
+  async () => {
+    const anchor = settingsNavigation.consumeAnchor()
+    if (!anchor) return
+    await nextTick()
+    document.getElementById(anchor)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   },
   { immediate: true }
 )

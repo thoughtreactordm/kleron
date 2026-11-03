@@ -10,15 +10,14 @@
 // clamp (WS23-9).
 
 import { app } from 'electron'
-import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
 import { hashProjectPath } from '../ChatDatabase'
-import { wikiService } from '../WikiService'
+import { WikiService, wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { resolveCapabilities } from '../../adapters/http-agentic/capabilities'
@@ -36,19 +35,11 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
-import {
-  adapterBrandOf,
-  answerShellHook,
-  gateShellCommand,
-  SHELL_GATE_URL_ENV,
-  shellHookCommand,
-  shellHookRefusal,
-  shellHookScriptSource,
-  type ShellHookWire
-} from './shellGate'
-// Cycle-safe: KleronMcpService → kleron-tools → this module, but both sides
-// only touch the other's exports inside functions, never at module load.
-import { kleronMcpService } from '../KleronMcpService'
+import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
+// Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
+// KleronMcpService, but each side only touches the other's exports inside
+// functions, never at module load.
+import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
@@ -63,13 +54,16 @@ import {
   type ResolveDelegateRequest,
   type RoutePreview
 } from './router/resolveDelegate'
-import type { PreloadManifest, RouterConfig } from './router/types'
-import type { RouteHints } from '../../../shared/delegate/route'
+import type { PreloadManifest, RouteDeps, RouterConfig } from './router/types'
+import { routeDelegate, RouteError } from './router/route'
+import type { RouteHints, RoutingProfile, Tier } from '../../../shared/delegate/route'
 import {
   DEFAULT_ROUTING_PROFILE_ID,
   DELEGATE_BRAND_OF_AGENT,
+  TIERS,
   selectRoutingProfile
 } from '../../../shared/delegate/route'
+import type { FamiliarRouteRequest, FamiliarRouteResult } from '../../familiar/runRoute'
 import type { SettingsSchema } from '../../../shared/settings/types'
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import {
@@ -81,8 +75,7 @@ import {
   runAntigravityDelegate,
   requireAnswer,
   type DelegateRunResult,
-  type PreloadDoc,
-  type ShellHookSpawn
+  type PreloadDoc
 } from './runners'
 
 export type { DelegateRunResult } from './runners'
@@ -103,6 +96,8 @@ export interface RunDelegateOptions {
   timeoutSeconds?: number
   /** Project root the delegate reads against (defaults to the active project). */
   cwd?: string
+  /** PM root for wiki reads, when it isn't the open project (a bound session, WS31-5). */
+  projectRoot?: string
   /** Optional external abort (e.g. the job being cancelled). */
   signal?: AbortSignal
   /**
@@ -113,9 +108,26 @@ export interface RunDelegateOptions {
    * result only.
    */
   onStep?: (step: SubagentStep) => void
+  /**
+   * A plain completion with no tools: no shell, no file tools, no marker
+   * grammar (Familiar's brief summary, whose input is agent-written text).
+   * Claude and Codex lose their tools by flag; Cursor and Antigravity only
+   * lose the shell, so pass a scratch `cwd` alongside it.
+   */
+  toolless?: boolean
+  /**
+   * File writes granted. Set from `kleron_delegate`'s `needs: ['write']`.
+   * Without it every runner is read-only.
+   */
+  writable?: boolean
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
+
+/** The wiki a delegate reads: a bound session's project, else the open one. */
+function delegateWiki(projectRoot?: string): Pick<WikiService, 'read' | 'search'> {
+  return projectRoot ? new WikiService(() => projectRoot) : wikiService
+}
 
 /** Whether delegates may run shell commands (off by default — a shell escapes the root). */
 function delegateAllowBash(): boolean {
@@ -145,9 +157,10 @@ function delegateCommandAllowlist(): readonly string[] {
 }
 
 /**
- * Build the tool dispatcher for a delegate run: wiki tools hit `wikiService`
- * directly; everything else routes through the core dispatcher (which rejects
- * unknown tools) after the catalog guard refuses anything the delegate may not
+ * Build the tool dispatcher for a delegate run: wiki tools hit `wiki` (the
+ * open project's `wikiService` unless the session is bound) directly;
+ * everything else routes through the core dispatcher (which rejects unknown
+ * tools) after the catalog guard refuses anything the delegate may not
  * call — a small model can name `bash` from its priors even when it was never
  * advertised.
  *
@@ -160,11 +173,13 @@ export function makeRunTool(
   signal: AbortSignal,
   allowBash: boolean,
   brand: DelegateBrand,
-  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  wiki: Pick<WikiService, 'read' | 'search'> = wikiService,
+  writable = false
 ): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
-    const refusal = refuseDelegateTool(name, allowBash)
+    const refusal = refuseDelegateTool(name, allowBash, writable)
     if (refusal) return { content: refusal, isError: true }
     let input: Record<string, unknown>
     try {
@@ -185,13 +200,13 @@ export function makeRunTool(
     try {
       if (name === WIKI_READ) {
         return {
-          content: JSON.stringify(wikiService.read(String(input.name ?? ''))),
+          content: JSON.stringify(wiki.read(String(input.name ?? ''))),
           isError: false
         }
       }
       if (name === WIKI_SEARCH) {
         return {
-          content: JSON.stringify(wikiService.search(String(input.query ?? ''))),
+          content: JSON.stringify(wiki.search(String(input.query ?? ''))),
           isError: false
         }
       }
@@ -202,98 +217,28 @@ export function makeRunTool(
   }
 }
 
-/** A CLI delegate's shell-gate hook, attached for one spawn. */
-interface OpenShellHook extends ShellHookSpawn {
-  close(): Promise<void>
-}
-
-/**
- * Run the hook command once, through a shell, with no gate URL: a working hook
- * prints the wire's refusal. This matters because a hook that cannot start
- * (bad quoting, a runtime that refuses `ELECTRON_RUN_AS_NODE`) exits non-zero,
- * and the CLIs treat that as a non-blocking error — the command would run
- * ungated. Proving the chain first makes that failure a refused run instead.
- */
-function preflightShellHook(
-  command: string,
-  wire: ShellHookWire,
-  env: Record<string, string>
-): Promise<void> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, { shell: true, env: { ...process.env, ...env }, timeout: 15_000 })
-    let out = ''
-    child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (out === shellHookRefusal(wire)) resolvePromise()
-      else
-        reject(
-          new Error(`hook preflight failed (exit ${code}): ${out.slice(0, 200) || '(no output)'}`)
-        )
-    })
-    child.stdin?.on('error', () => {})
-    child.stdin?.end('{}')
-  })
-}
-
 /**
  * Attach the brand's shell gate (`adapter.shellGate`) to one CLI delegate
- * spawn: open a gate route that answers with `answerShellHook`, write the hook
- * script plus the recipe's files into a per-run directory, prove the hook runs,
- * and return the argv/env that register it. Null for an `in-process` brand,
- * which gates itself. Throws when the gate cannot be set up, so the caller
- * refuses the run rather than spawning an ungated shell.
+ * spawn, answered by `answerShellHook` (see `openGateHook`). Null for an
+ * `in-process` brand, which gates itself. Throws when the gate cannot be set
+ * up, so the caller refuses the run rather than spawning an ungated shell.
  */
 async function openShellHook(
   brand: DelegateBrand,
   cwd: string,
   allowlist: readonly string[]
-): Promise<OpenShellHook | null> {
+): Promise<OpenGateHook | null> {
   const agent = adapterBrandOf(brand)
   if (!agent) throw new Error(`no adapter declares a shell gate for '${brand}'`)
-  const recipe = getAdapter(agent).shellGate
-  if (recipe.wire === 'in-process') return null
-  const wire = recipe.wire
-
-  const gate = await kleronMcpService.openGate((payload) =>
-    answerShellHook(wire, payload, { brand, root: cwd, allowlist })
-  )
-  const hookDir = join(app.getPath('userData'), 'delegate-gate', ulid())
-  const close = async (): Promise<void> => {
-    gate.close()
-    await fs.rm(hookDir, { recursive: true, force: true })
-  }
-  try {
-    // Per run, not shared: a concurrent run rewriting a shared script could
-    // let a hook read it half-written, and a crashed hook fails open.
-    const scriptPath = join(hookDir, 'shell-gate.cjs')
-    await fs.mkdir(hookDir, { recursive: true })
-    await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
-    const hook = { command: shellHookCommand(process.execPath, scriptPath, wire), hookDir }
-    for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
-      const file = join(hookDir, rel)
-      await fs.mkdir(dirname(file), { recursive: true })
-      await fs.writeFile(file, content, 'utf-8')
-    }
-    // `shellHookCommand` sets ELECTRON_RUN_AS_NODE on the exec itself. Cursor
-    // strips that variable from the shell that runs hooks, so an inherited
-    // copy never arrives — and without it the macOS app binary opens a new
-    // Kleron per attempt. The spawn env still carries it for a CLI that
-    // inherits the environment instead of going through that shell. It also
-    // reaches the delegate's own shell, which is harmless while the allowlist
-    // admits no Electron launch (`npm run dev` and `npm run build` are
-    // hard-denied).
-    const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
-    await preflightShellHook(hook.command, wire, runtimeEnv)
-    return {
-      args: recipe.buildArgs?.(hook) ?? [],
-      env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },
-      close
-    }
-  } catch (err) {
-    await close()
-    throw err
-  }
+  const wire = getAdapter(agent).shellGate.wire
+  if (wire === 'in-process') return null
+  return openGateHook({
+    brand: agent,
+    scope: 'shell',
+    // A delegate hook only ever runs its brand's shell wire.
+    answer: (_wire, payload) => answerShellHook(wire, payload, { brand, root: cwd, allowlist }),
+    dirName: 'delegate-gate'
+  })
 }
 
 // ── Context preload assembly ─────────────────────────────────────────────────
@@ -308,8 +253,9 @@ function confine(cwd: string, rawPath: string): string | null {
 
 async function buildPreload(
   cwd: string,
-  files?: string[],
-  wikiDocs?: string[]
+  files: string[] | undefined,
+  wikiDocs: string[] | undefined,
+  wiki: Pick<WikiService, 'read'>
 ): Promise<PreloadDoc[]> {
   const docs: PreloadDoc[] = []
   for (const rawPath of files ?? []) {
@@ -329,7 +275,7 @@ async function buildPreload(
   }
   for (const name of wikiDocs ?? []) {
     try {
-      const doc = wikiService.read(name)
+      const doc = wiki.read(name)
       docs.push({ label: `wiki:${name}`, content: doc ? doc.body : '(wiki doc not found)' })
     } catch (err) {
       docs.push({
@@ -404,8 +350,11 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
   const cwd = opts.cwd ?? getCurrentProjectPath() ?? process.cwd()
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
-  const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
-  const allowBash = delegateAllowBash()
+  const wiki = delegateWiki(opts.projectRoot)
+  const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
+  const toolless = opts.toolless === true
+  const allowBash = !toolless && delegateAllowBash()
+  const writable = !toolless && opts.writable === true
   const commandAllowlist = delegateCommandAllowlist()
 
   const oneShot = {
@@ -413,17 +362,19 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     prompt: opts.prompt,
     preload,
     allowBash,
+    writable,
     cwd,
     timeoutMs,
     idleTimeoutMs,
-    signal: opts.signal
+    signal: opts.signal,
+    toolless
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
   // runner applies the same rule itself (with a reason — thinking, tool limit).
   if (target.brand === 'claude' || target.brand === 'codex' || target.brand === 'cursor') {
     // With the shell on, every command goes through the brand's hook; a gate
     // that cannot be attached refuses the run rather than spawn an open shell.
-    let hook: OpenShellHook | null = null
+    let hook: OpenGateHook | null = null
     if (allowBash) {
       try {
         hook = await openShellHook(target.brand, cwd, commandAllowlist)
@@ -454,6 +405,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         prompt: opts.prompt,
         preload,
         allowBash,
+        writable,
         commandAllowlist,
         cwd,
         timeoutMs,
@@ -482,10 +434,25 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       model: target.model,
       prompt: opts.prompt,
       preload,
-      tools: buildDelegateTools(allowBash, commandAllowlist),
+      tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),
+      toolless,
       useMarkers: capabilities.usesMarkerFallback,
-      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist),
+      runTool: toolless
+        ? async (call) => ({
+            content: `Tool '${call.function.name}' is not available: this job has no tools.`,
+            isError: true
+          })
+        : makeRunTool(
+            cwd,
+            controller.signal,
+            allowBash,
+            target.brand,
+            commandAllowlist,
+            wiki,
+            writable
+          ),
       allowBash,
+      writable,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,
@@ -511,33 +478,51 @@ function setting<K extends keyof SettingsSchema>(
   }
 }
 
+/** Smart routing is on (`agents.delegator.router.enabled`). */
+export function routerEnabled(): boolean {
+  return setting('agents.delegator.router.enabled', false) === true
+}
+
+/**
+ * The stored routing profile a call names (id or name, any case), else the
+ * default one. Throws `RoutingProfileError` for a name that doesn't exist.
+ */
+export function resolveRoutingProfile(requested?: string | null): {
+  id: string
+  profile: RoutingProfile
+} {
+  return selectRoutingProfile(
+    setting('agents.delegator.router.profiles', {}),
+    setting('agents.delegator.router.activeProfile', DEFAULT_ROUTING_PROFILE_ID),
+    requested ?? undefined
+  )
+}
+
 /**
  * Router settings from the routing profile a call names (`profile`: id or
  * name), else the default profile; null when the router is off. Throws
  * `RoutingProfileError` for a named profile that doesn't exist.
  */
 function routerSettings(profile?: string): (RouterConfig & { escalateOnFailure: boolean }) | null {
-  if (setting('agents.delegator.router.enabled', false) !== true) return null
-  const { profile: p } = selectRoutingProfile(
-    setting('agents.delegator.router.profiles', {}),
-    setting('agents.delegator.router.activeProfile', DEFAULT_ROUTING_PROFILE_ID),
-    profile
-  )
+  if (!routerEnabled()) return null
+  const { profile: p } = resolveRoutingProfile(profile)
   return {
     profile: p.name,
     ladder: p.ladder,
     confidenceThreshold: p.confidenceThreshold,
     preferLocal: p.preferLocal,
     peerCap: p.peerCap,
-    escalateOnFailure: p.escalateOnFailure
+    escalateOnFailure: p.escalateOnFailure,
+    minTier: p.minTier
   }
 }
 
 /** Names and sizes of the call's preload (never contents), confined like `buildPreload`. */
 async function preloadManifest(
   cwd: string,
-  files?: string[],
-  wikiDocs?: string[]
+  files: string[] | undefined,
+  wikiDocs: string[] | undefined,
+  wiki: Pick<WikiService, 'read'>
 ): Promise<PreloadManifest> {
   const manifest: PreloadManifest = { files: [], wikiDocs: [] }
   for (const path of files ?? []) {
@@ -553,7 +538,7 @@ async function preloadManifest(
   for (const name of wikiDocs ?? []) {
     let bytes = 0
     try {
-      const doc = wikiService.read(name)
+      const doc = wiki.read(name)
       bytes = doc ? Buffer.byteLength(doc.body, 'utf8') : 0
     } catch {
       bytes = 0
@@ -583,6 +568,8 @@ export interface ResolveDelegateModelOptions {
   /** The calling conversation — its model sets the peer cap. */
   conversationId?: string
   cwd?: string
+  /** PM root for sizing wiki preloads, when it isn't the open project. */
+  projectRoot?: string
   signal?: AbortSignal
 }
 
@@ -639,7 +626,8 @@ function resolveEnv(
       preload: await preloadManifest(
         opts.cwd ?? getCurrentProjectPath() ?? process.cwd(),
         opts.files,
-        opts.wikiDocs
+        opts.wikiDocs,
+        delegateWiki(opts.projectRoot)
       ),
       deps: await routeDeps(router!.ladder)
     }),
@@ -647,6 +635,87 @@ function resolveEnv(
       console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
   }
 }
+
+// ── Familiar runs (WS31-27) ──────────────────────────────────────────────────
+
+/**
+ * The model a routed Familiar run runs on: the directive's profile ladder,
+ * walked by the same router a delegate job uses. The ladder is cut to what
+ * `req.refuse` lets run, the local tier is dropped unless the profile opts in
+ * (`familiarLocal`), and no peer cap applies, since no agent calls it. Never
+ * falls back to the default delegate: that's the run's own fallback agent.
+ */
+export async function routeFamiliarRun(req: FamiliarRouteRequest): Promise<FamiliarRouteResult> {
+  let selected: ReturnType<typeof resolveRoutingProfile>
+  try {
+    selected = resolveRoutingProfile(req.profile)
+  } catch (err) {
+    return { ok: false, profile: req.profile, reasons: [errorText(err)] }
+  }
+  const p = selected.profile
+  if (!routerEnabled()) return { ok: false, profile: p.name, reasons: ['smart routing is off'] }
+  const reasons: string[] = []
+  const ladder = p.familiarLocal ? p.ladder : { ...p.ladder, local: [] }
+  if (!p.familiarLocal && p.ladder.local.length) {
+    reasons.push('local tier off for Familiar runs')
+  }
+  const refused: string[] = []
+  try {
+    const base = await routeDeps(ladder)
+    const deps: RouteDeps = {
+      ...base,
+      isRunnable: (id) => {
+        if (!base.isRunnable(id)) return false
+        const why = req.refuse(id, base.capabilities(id))
+        if (why) refused.push(why)
+        return !why
+      }
+    }
+    const decision = await routeDelegate(
+      {
+        prompt: req.prompt,
+        preload: { files: [], wikiDocs: [] },
+        hints: req.hints,
+        config: {
+          profile: p.name,
+          ladder,
+          confidenceThreshold: p.confidenceThreshold,
+          preferLocal: p.preferLocal,
+          peerCap: false
+        }
+      },
+      deps
+    )
+    const tierOf = (id: string): Tier => TIERS.find((t) => ladder[t].includes(id)) ?? decision.tier
+    return {
+      ok: true,
+      profile: p.name,
+      decision: {
+        ...decision,
+        reasons: [
+          ...reasons,
+          ...decision.reasons,
+          ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
+        ]
+      },
+      escalation: p.escalateOnFailure
+        ? decision.escalationPath.map((model) => ({ model, tier: tierOf(model) }))
+        : []
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      profile: p.name,
+      reasons: [
+        ...reasons,
+        ...(err instanceof RouteError ? err.reasons : [errorText(err)]),
+        ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
+      ]
+    }
+  }
+}
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // ── Route log + budgets (WS23-9) ─────────────────────────────────────────────
 
@@ -684,7 +753,8 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
       [...new Set(unpriced)].map(async (m) => [m, await catalogPricing(m)] as const)
     )
   )
-  const projectPath = record.params.cwd ?? getCurrentProjectPath()
+  // The PM root, not the worktree cwd, so a bound job's spend lands on its project.
+  const projectPath = record.params.projectRoot ?? record.params.cwd ?? getCurrentProjectPath()
   routeLogStore().insert(
     buildRouteRow(record, {
       id: ulid(),

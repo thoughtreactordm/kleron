@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM4ZFRS505R9KCDQT29SW5
 title: OS drop-in (copy external files)
-status: backlog
+status: done
 priority: low
 labels:
   - explorer
@@ -12,9 +12,9 @@ dependsOn:
   - 01M4XM3FTM1QCM9QD880F90S2Z
   - 01M4XM42HE2T9S4VR0NWZS8DC4
   - 01M4XM4JEX4PVNWXQB48DQG3PD
-order: 159
+order: 22
 created: '2026-10-14T16:32:55.798Z'
-updated: '2026-10-14T16:33:22.194Z'
+updated: '2026-10-28T13:33:15.803Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D8).
 

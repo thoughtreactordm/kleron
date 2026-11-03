@@ -20,7 +20,9 @@ import type {
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
-  KanbanColumnFilter,
+  KanbanBoardFilter,
+  KanbanCardReadiness,
+  KanbanCardRecency,
   KanbanColumnSort,
   KanbanTriageKind,
   Workstream,
@@ -31,8 +33,12 @@ import {
   TRIAGE_STATUS,
   DEFAULT_WORKSTREAM_CONFIG,
   DEFAULT_KANBAN_COLUMN_SORT,
+  DONE_STATUS,
+  EMPTY_KANBAN_BOARD_FILTER,
+  KANBAN_FILTER_UNSET,
   KANBAN_PRIORITY_RANK
 } from '@shared/kanban'
+import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
@@ -42,6 +48,68 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const STALE_DAYS = 30
+
+/**
+ * A card is ready when it isn't done and nothing it depends on is still open.
+ * A dependency that no longer exists (deleted, archived) counts as satisfied.
+ * Done cards are neither, so null.
+ */
+function readinessOf(
+  card: KanbanCard,
+  statusById: Map<string, string>
+): KanbanCardReadiness | null {
+  if (card.status === DONE_STATUS) return null
+  const open = (card.dependsOn ?? []).some((id) => {
+    const status = statusById.get(id)
+    return status !== undefined && status !== DONE_STATUS
+  })
+  return open ? 'blocked' : 'ready'
+}
+
+function readinessMatches(
+  picked: Set<KanbanCardReadiness>,
+  readiness: KanbanCardReadiness | null
+): boolean {
+  return readiness !== null && picked.has(readiness)
+}
+
+/** One test for the picked recency buckets (OR), against the card's `updated` time. */
+function recencyTest(buckets: KanbanCardRecency[]): (updated: string) => boolean {
+  const now = Date.now()
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  return (updated) => {
+    const at = Date.parse(updated)
+    if (Number.isNaN(at)) return false
+    return buckets.some((b) =>
+      b === 'today'
+        ? at >= midnight
+        : b === 'week'
+          ? at >= now - 7 * DAY_MS
+          : at < now - STALE_DAYS * DAY_MS
+    )
+  }
+}
+
+/** Why a card is leaving the column that currently shows it. */
+export type KanbanCardExitIntent = 'delete' | 'move'
+
+interface KanbanCardExitMark {
+  kind: KanbanCardExitIntent
+  /** `Date.now()` when the intent was recorded. */
+  at: number
+}
+
+/** Drop an intent that the leave hook never cleared. */
+const EXIT_INTENT_TTL_MS = 2000
+/**
+ * A refresh can land while the card is still in the snapshot (a move keeps it,
+ * in another column). Keep a fresh intent so the leave hook can read it; after
+ * this, a card that never left is cleared on the next refresh.
+ */
+const EXIT_INTENT_REFRESH_GRACE_MS = 1500
 
 export const useKanbanStore = defineStore('kanban', () => {
   // ── state ──────────────────────────────────────────────────────────────────
@@ -61,11 +129,10 @@ export const useKanbanStore = defineStore('kanban', () => {
   const addingInColumnId = ref<string | null>(null)
 
   /**
-   * Per-column display filters, keyed by column id. A column absent from the map
-   * (or with an all-empty filter) shows every card. View-only state — never
-   * written back to a card, and not persisted across sessions.
+   * Board-wide filter shared by the board and streams views. View-only state —
+   * never written back to a card, and not persisted across sessions.
    */
-  const columnFilters = ref<Record<string, KanbanColumnFilter>>({})
+  const boardFilter = ref<KanbanBoardFilter>({ ...EMPTY_KANBAN_BOARD_FILTER })
 
   /**
    * Per-column display sorts, keyed by column id. A column absent from the map
@@ -73,6 +140,13 @@ export const useKanbanStore = defineStore('kanban', () => {
    * written back to a card, and not persisted across sessions.
    */
   const columnSort = ref<Record<string, KanbanColumnSort>>({})
+
+  /**
+   * Removal intent per taskId, set before the card drops out of a column.
+   * `delete` tints the leave red; `move` (and a missing entry) fades. Cleared
+   * when the leave finishes. Never written back to the card.
+   */
+  const exitIntent = ref<Record<string, KanbanCardExitMark>>({})
 
   /**
    * taskIds with an in-flight optimistic move. A watcher refetch must not clobber
@@ -261,6 +335,56 @@ export const useKanbanStore = defineStore('kanban', () => {
     snapshot.value = { board: next.board, cards: merged }
   }
 
+  function setExitIntent(taskId: string, kind: KanbanCardExitIntent): void {
+    const at = Date.now()
+    exitIntent.value = { ...exitIntent.value, [taskId]: { kind, at } }
+    setTimeout(() => {
+      const entry = exitIntent.value[taskId]
+      if (entry && entry.at === at) clearExitIntent(taskId)
+    }, EXIT_INTENT_TTL_MS)
+  }
+
+  /** The active removal intent, or undefined when none is set or it has expired. */
+  function exitIntentFor(taskId: string): KanbanCardExitIntent | undefined {
+    const entry = exitIntent.value[taskId]
+    if (!entry) return undefined
+    if (Date.now() - entry.at > EXIT_INTENT_TTL_MS) {
+      clearExitIntent(taskId)
+      return undefined
+    }
+    return entry.kind
+  }
+
+  /** Drop one card's removal intent. Safe to call when none is recorded. */
+  function clearExitIntent(taskId: string): void {
+    if (!exitIntent.value[taskId]) return
+    const next = { ...exitIntent.value }
+    delete next[taskId]
+    exitIntent.value = next
+  }
+
+  /**
+   * Forget intents older than the TTL, and intents whose card is still on the
+   * board after the grace window (the leave never happened). A card that just
+   * moved stays in the snapshot, so a fresh intent is kept for the leave hook.
+   */
+  function pruneExitIntents(): void {
+    const now = Date.now()
+    const present = new Set((snapshot.value?.cards ?? []).map((c) => c.taskId))
+    const next = { ...exitIntent.value }
+    let changed = false
+    for (const [id, entry] of Object.entries(next)) {
+      const age = now - entry.at
+      const expired = age > EXIT_INTENT_TTL_MS
+      const stayed = present.has(id) && age >= EXIT_INTENT_REFRESH_GRACE_MS
+      if (expired || stayed) {
+        delete next[id]
+        changed = true
+      }
+    }
+    if (changed) exitIntent.value = next
+  }
+
   // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
@@ -272,6 +396,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       loading.value = false
+      pruneExitIntents()
     }
   }
 
@@ -284,6 +409,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       // Silent — keep the current snapshot; the next watcher event will retry.
     } finally {
       refreshing.value = false
+      pruneExitIntents()
     }
   }
 
@@ -329,6 +455,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     const targetOrder = order ?? nextOrderInColumn(status)
     if (prev.status === status && prev.order === targetOrder) return
 
+    // Same-column reorders stay mounted. A status change leaves the source
+    // column; record it before `replaceCard` mutates the list.
+    const leavesColumn = prev.status !== status
+    if (leavesColumn) setExitIntent(taskId, 'move')
+
     // Bump `updated` so reconcile treats the optimistic copy as newer than disk.
     const optimistic: KanbanCard = {
       ...prev,
@@ -344,6 +475,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       replaceCard(taskId, serverCard)
     } catch (e) {
       replaceCard(taskId, prev)
+      if (leavesColumn) clearExitIntent(taskId)
       throw e
     } finally {
       pendingMoves.delete(taskId)
@@ -352,7 +484,8 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /**
    * Move several cards into `status` starting at insertion index `startIndex`,
-   * preserving their relative order. Used by multi-select drag.
+   * preserving their relative order. Used by multi-select drag. A status change
+   * records a `move` exit intent inside {@link moveCard}.
    */
   async function moveCards(taskIds: string[], status: string, startIndex: number): Promise<void> {
     const ordered = [...taskIds].sort((a, b) => {
@@ -443,57 +576,104 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = columnId
   }
 
-  // ── per-column display filter ────────────────────────────────────────────────
-  /** The active filter for a column (empty object when none is set). */
-  function columnFilterFor(columnId: string): KanbanColumnFilter {
-    return columnFilters.value[columnId] ?? {}
-  }
-
-  /** Predicate getter: does this column have any active filter constraint? */
-  const isColumnFiltered = computed(() => (columnId: string): boolean => {
-    const f = columnFilters.value[columnId]
-    return !!f && (!!f.agent || !!f.workstream || !!f.priority)
+  // ── board filter ─────────────────────────────────────────────────────────────
+  /**
+   * Lowercased search text per card, built once per snapshot so a keystroke
+   * scans prepared strings instead of lowercasing every body again.
+   */
+  const searchIndex = computed(() => {
+    const index = new Map<string, string>()
+    for (const c of allCards.value) {
+      index.set(
+        c.taskId,
+        [c.taskId, c.workstreamId, c.workstream, c.title, c.agent, ...c.labels, c.body]
+          .filter(Boolean)
+          .join('\n')
+          .toLowerCase()
+      )
+    }
+    return index
   })
 
-  /**
-   * Merge a partial filter into a column's filter, pruning emptied fields. Pass a
-   * field as `undefined`/`''` to clear just that dimension; when every field ends
-   * up empty the column's entry is dropped entirely (back to "show all").
-   */
-  function setColumnFilter(columnId: string, patch: Partial<KanbanColumnFilter>): void {
-    const merged = { ...columnFilters.value[columnId], ...patch }
-    const cleaned: KanbanColumnFilter = {}
-    if (merged.agent) cleaned.agent = merged.agent
-    if (merged.workstream) cleaned.workstream = merged.workstream
-    if (merged.priority) cleaned.priority = merged.priority
-    const next = { ...columnFilters.value }
-    if (Object.keys(cleaned).length) next[columnId] = cleaned
-    else delete next[columnId]
-    columnFilters.value = next
-  }
-
-  /** Clear a column's filter outright (show every card again). */
-  function clearColumnFilter(columnId: string): void {
-    if (!columnFilters.value[columnId]) return
-    const next = { ...columnFilters.value }
-    delete next[columnId]
-    columnFilters.value = next
-  }
-
-  /**
-   * Apply a column's display filter to a card list, returning the input unchanged
-   * when no filter is set. Pure over the passed list, so it composes on top of the
-   * board-wide search filter the panel already applied.
-   */
-  function filterColumnCards(columnId: string, cards: KanbanCard[]): KanbanCard[] {
-    const f = columnFilters.value[columnId]
-    if (!f || (!f.agent && !f.workstream && !f.priority)) return cards
-    return cards.filter(
-      (c) =>
-        (!f.agent || c.agent === f.agent) &&
-        (!f.workstream || c.workstream === f.workstream) &&
-        (!f.priority || c.priority === f.priority)
+  /** Facets currently constraining the board (text excluded). */
+  const boardFacetCount = computed(() => {
+    const f = boardFilter.value
+    return (
+      f.priorities.length +
+      f.agents.length +
+      f.efforts.length +
+      f.workstreams.length +
+      f.labels.length +
+      f.workStates.length +
+      f.readiness.length +
+      f.updated.length
     )
+  })
+
+  const boardFilterActive = computed(
+    () => boardFacetCount.value > 0 || boardFilter.value.text.trim().length > 0
+  )
+
+  /** The card predicate for the current filter; null when nothing filters. */
+  const boardMatcher = computed<((card: KanbanCard) => boolean) | null>(() => {
+    if (!boardFilterActive.value) return null
+    const f = boardFilter.value
+    const terms = f.text.toLowerCase().split(/\s+/).filter(Boolean)
+    const index = searchIndex.value
+    const priorities = new Set<string>(f.priorities)
+    const agents = new Set(f.agents)
+    const efforts = new Set(f.efforts)
+    const workstreams = new Set(f.workstreams)
+    const labels = new Set(f.labels)
+    const workStates = new Set(f.workStates)
+    const readiness = new Set(f.readiness)
+    const statusById = readiness.size
+      ? new Map(allCards.value.map((c) => [c.taskId, c.status]))
+      : null
+    const recency = f.updated.length ? recencyTest(f.updated) : null
+    // An empty facet passes everything; an unset field matches the "none" choice.
+    const facet = (set: Set<string>, value: string | undefined): boolean =>
+      !set.size || set.has(value || KANBAN_FILTER_UNSET)
+    return (c) =>
+      facet(priorities, c.priority) &&
+      facet(agents, c.agent) &&
+      facet(efforts, c.effort) &&
+      facet(workstreams, c.workstream) &&
+      (!labels.size || c.labels.some((l) => labels.has(l))) &&
+      (!workStates.size || workStates.has(cardWorktreeSnapshot(c.taskId).state)) &&
+      (!statusById || readinessMatches(readiness, readinessOf(c, statusById))) &&
+      (!recency || recency(c.updated)) &&
+      (!terms.length || terms.every((t) => index.get(c.taskId)?.includes(t)))
+  })
+
+  /** Narrow a card list by the board filter; the input itself when nothing filters. */
+  function filterBoardCards(cards: KanbanCard[]): KanbanCard[] {
+    const match = boardMatcher.value
+    return match ? cards.filter(match) : cards
+  }
+
+  /** True when the card exists but the board filter hides it (not moved or deleted). */
+  function isHiddenByFilter(taskId: string): boolean {
+    const match = boardMatcher.value
+    const card = match ? allCards.value.find((c) => c.taskId === taskId) : undefined
+    return !!card && !match!(card)
+  }
+
+  function setBoardFilter(patch: Partial<KanbanBoardFilter>): void {
+    boardFilter.value = { ...boardFilter.value, ...patch }
+  }
+
+  function clearBoardFilter(): void {
+    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
+  }
+
+  /**
+   * Set to ask the toolbar to focus its filter box (palette command). A flag,
+   * not a counter, because the toolbar may only mount once the panel opens.
+   */
+  const filterFocusPending = ref(false)
+  function requestFilterFocus(): void {
+    filterFocusPending.value = true
   }
 
   // ── per-column display sort ──────────────────────────────────────────────────
@@ -549,7 +729,11 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Patch a card, then reconcile. Rethrows on failure. */
   async function updateCard(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
+    const prev = cardByTaskId.value(taskId)
+    const leavesColumn = !!prev && patch.status !== undefined && patch.status !== prev.status
     const card = await window.api.kanbanUpdateCard(taskId, patch)
+    // Status edits leave the old column on refresh, not via an optimistic write.
+    if (leavesColumn) setExitIntent(taskId, 'move')
     await refresh()
     return card
   }
@@ -557,7 +741,14 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Delete a card, then reconcile. Rethrows on failure. */
   async function deleteCard(taskId: string): Promise<boolean> {
     const ok = await window.api.kanbanDeleteCard(taskId)
+    // Set before refresh so the leave hook sees `delete` when the card drops out.
+    // There is no bulk or archive entry point; each delete (including a loop of
+    // them) records its own intent here.
+    if (ok) setExitIntent(taskId, 'delete')
     await refresh()
+    if (ok && snapshot.value?.cards.some((c) => c.taskId === taskId)) {
+      clearExitIntent(taskId)
+    }
     return ok
   }
 
@@ -596,11 +787,12 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── project lifecycle ─────────────────────────────────────────────────────
-  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection and
-  // per-column view state are all fetched for (or scoped to) the active project
-  // over IPC. Nothing here re-fetches on its own when the project changes — the
-  // `kanban:changed` watcher only fires on on-disk edits, not on switch — so
-  // reset everything on close and re-fetch on open when the store is live.
+  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection,
+  // per-column view state and exit intents are all fetched for (or scoped to)
+  // the active project over IPC. Nothing here re-fetches on its own when the
+  // project changes — the `kanban:changed` watcher only fires on on-disk edits,
+  // not on switch — so reset everything on close and re-fetch on open when the
+  // store is live.
   /** Reset all board + view state to the cold-start baseline. */
   function resetForProjectSwitch(): void {
     snapshot.value = null
@@ -609,8 +801,9 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectionAnchor.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
-    columnFilters.value = {}
+    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
     columnSort.value = {}
+    exitIntent.value = {}
     pendingMoves.clear()
     workstreamSnapshot.value = null
     lastUsedWorkstream.value = null
@@ -650,9 +843,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     addingInColumnId,
-    // per-column view state
-    columnFilters,
+    // board + per-column view state
+    boardFilter,
     columnSort,
+    exitIntent,
     // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
@@ -689,15 +883,20 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectAllInColumn,
     clearSelection,
     setAddingColumn,
-    columnFilterFor,
-    isColumnFiltered,
-    setColumnFilter,
-    clearColumnFilter,
-    filterColumnCards,
+    boardFacetCount,
+    boardFilterActive,
+    filterBoardCards,
+    isHiddenByFilter,
+    setBoardFilter,
+    clearBoardFilter,
+    filterFocusPending,
+    requestFilterFocus,
     columnSortFor,
     isColumnSorted,
     setColumnSort,
     sortColumnCards,
+    exitIntentFor,
+    clearExitIntent,
     loadWorkstreams,
     setLastUsedWorkstream,
     init,

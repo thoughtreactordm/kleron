@@ -45,6 +45,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import {
   capRoundGroups,
   groupRoundParts,
+  shareRoundGroups,
+  type DelegateAwaitResult,
   type RoundGroup,
   type RoundInnerPart
 } from '@renderer/composables/useMessageSegments'
@@ -52,6 +54,7 @@ import RoundGroupView from './RoundGroupView.vue'
 
 const props = defineProps<{
   parts: RoundInnerPart[]
+  awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
   streaming: boolean
   keepExpanded?: boolean
 }>()
@@ -59,7 +62,11 @@ const props = defineProps<{
 const settingsStore = useSettingsStore()
 const showAll = ref(false)
 
-const groups = computed<RoundGroup[]>(() => groupRoundParts(props.parts))
+// Shared with the previous grouping so settled cards keep their props while
+// the round grows.
+const groups = computed<RoundGroup[]>((previous) =>
+  shareRoundGroups(previous ?? [], groupRoundParts(props.parts, props.awaitResults))
+)
 const maxVisible = computed<number>(() => {
   const configured = settingsStore.get('chat.tools.maxVisibleCalls') as number | undefined
   return typeof configured === 'number' && configured > 0 ? configured : 4

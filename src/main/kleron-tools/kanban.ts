@@ -4,9 +4,6 @@
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
 import { settingsService } from '../services/SettingsService'
-import { getCurrentProjectPath } from '../services/projectState'
-import { kanbanService } from '../services/KanbanService'
-import { workstreamService } from '../services/WorkstreamService'
 import {
   assignTaskToConversation,
   releaseChatAssignment,
@@ -19,8 +16,19 @@ import {
   type KanbanTriageKind,
   type TaskWorktreeBinding
 } from '../../shared/kanban'
-import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateKanban, gateWorkstreams } from './gate'
+import {
+  slog,
+  textResult,
+  errMessage,
+  declined,
+  gateOr,
+  defineTool,
+  toolRoot,
+  kanbanFor,
+  workstreamsFor,
+  type KleronToolContext
+} from './core'
+import { gateBoundCard, gateKanban, gateOpenCard, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
@@ -77,9 +85,9 @@ function assignmentFor(
   }
 }
 
-/** Map of every current card binding, keyed by taskId, for the open project. */
-function bindingsByTask(): Map<string, TaskWorktreeBinding> {
-  const projectPath = getCurrentProjectPath()
+/** Map of every current card binding, keyed by taskId, for the session's project. */
+function bindingsByTask(ctx: KleronToolContext): Map<string, TaskWorktreeBinding> {
+  const projectPath = toolRoot(ctx)
   if (!projectPath) return new Map()
   try {
     return new Map(listTaskBindings(projectPath).map((b) => [b.taskId, b]))
@@ -93,9 +101,9 @@ function bindingsByTask(): Map<string, TaskWorktreeBinding> {
  * the agent is handing it back to the user. Mirrors the IPC path so MCP-driven
  * moves release the checkout too. Best-effort.
  */
-function maybeReleaseOnReview(card: KanbanCard): void {
+function maybeReleaseOnReview(card: KanbanCard, ctx: KleronToolContext): void {
   if (card.status !== 'in-review') return
-  const projectPath = getCurrentProjectPath()
+  const projectPath = toolRoot(ctx)
   if (projectPath) releaseChatAssignmentOnReview(projectPath, card.taskId)
 }
 
@@ -130,13 +138,16 @@ function validateDoneStatusChange(
  * create omits `workstream`, so the agent assigns one or mints a new stream via
  * `kleron_workstream_create` instead of silently creating an unassigned card.
  */
-function validateForceAssignment(workstream: string | undefined): string | null {
+function validateForceAssignment(
+  workstream: string | undefined,
+  ctx: KleronToolContext
+): string | null {
   if (workstream?.trim()) return null
   let forceAssignment = false
   let streams: { tag: string; name: string }[] = []
   try {
     if (!settingsService.get('workstreams.enabled')) return null
-    const snapshot = workstreamService.getSnapshot()
+    const snapshot = workstreamsFor(ctx).getSnapshot()
     forceAssignment = snapshot.config.forceAssignment
     streams = snapshot.workstreams.map((w) => ({ tag: w.tag, name: w.name }))
   } catch {
@@ -175,9 +186,9 @@ export const kanbanGetBoard = defineTool({
   inputSchema: {},
   appendNudge: true,
   gate: gateKanban,
-  async handler() {
+  async handler(_args, ctx) {
     try {
-      const snapshot = kanbanService.getBoard()
+      const snapshot = kanbanFor(ctx).getBoard()
       return textResult(
         JSON.stringify(snapshot && { ...snapshot, cards: snapshot.cards.map(kanbanCardListing) })
       )
@@ -213,12 +224,14 @@ export const kanbanListCards = defineTool({
   async handler({ status, workstream }, ctx) {
     try {
       const filter = status || workstream ? { status, workstream } : undefined
-      const byTask = bindingsByTask()
-      const cards = kanbanService.listCards(filter).map((card) => {
-        const listing = kanbanCardListing(card)
-        const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
-        return assignment ? { ...listing, assignment } : listing
-      })
+      const byTask = bindingsByTask(ctx)
+      const cards = kanbanFor(ctx)
+        .listCards(filter)
+        .map((card) => {
+          const listing = kanbanCardListing(card)
+          const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
+          return assignment ? { ...listing, assignment } : listing
+        })
       return textResult(JSON.stringify(cards))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -236,9 +249,9 @@ export const kanbanGetCard = defineTool({
   gate: gateKanban,
   async handler({ taskId }, ctx) {
     try {
-      const card = kanbanService.getCard(taskId)
+      const card = kanbanFor(ctx).getCard(taskId)
       if (!card) return textResult(JSON.stringify(card))
-      const assignment = assignmentFor(taskId, bindingsByTask(), ctx.conversationId)
+      const assignment = assignmentFor(taskId, bindingsByTask(ctx), ctx.conversationId)
       return textResult(JSON.stringify(assignment ? { ...card, assignment } : card))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -295,7 +308,7 @@ export const kanbanCreateCard = defineTool({
   ) {
     const validationError = validateTriageCardCreate(status, triageKind)
     if (validationError) return textResult(validationError, true)
-    const forceError = validateForceAssignment(workstream)
+    const forceError = validateForceAssignment(workstream, ctx)
     if (forceError) return textResult(forceError, true)
     const gate = await gateOr(
       ctx,
@@ -306,7 +319,7 @@ export const kanbanCreateCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the card', gate.message)
     try {
-      const card = kanbanService.createCard({
+      const card = kanbanFor(ctx).createCard({
         title,
         status,
         triageKind,
@@ -396,7 +409,7 @@ export const kanbanUpdateCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the card', gate.message)
     try {
-      const card = kanbanService.updateCard(taskId, {
+      const card = kanbanFor(ctx).updateCard(taskId, {
         title,
         status,
         priority,
@@ -409,7 +422,7 @@ export const kanbanUpdateCard = defineTool({
         body,
         order
       })
-      maybeReleaseOnReview(card)
+      maybeReleaseOnReview(card, ctx)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -449,9 +462,10 @@ export const kanbanMoveCard = defineTool({
     if (!gate.allowed) return declined('move the card', gate.message)
     try {
       // Captured before the move so the chat can render From → To from history.
-      const previousStatus = kanbanService.getCard(taskId)?.status
-      const card = kanbanService.moveCard(taskId, status, order)
-      maybeReleaseOnReview(card)
+      const kanban = kanbanFor(ctx)
+      const previousStatus = kanban.getCard(taskId)?.status
+      const card = kanban.moveCard(taskId, status, order)
+      maybeReleaseOnReview(card, ctx)
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -478,7 +492,7 @@ export const kanbanDeleteCard = defineTool({
     if (!gate.allowed) return declined('delete the card', gate.message)
     try {
       const archive = settingsService.get('archive.kanban')
-      return textResult(JSON.stringify({ deleted: kanbanService.deleteCard(taskId, { archive }) }))
+      return textResult(JSON.stringify({ deleted: kanbanFor(ctx).deleteCard(taskId, { archive }) }))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -493,11 +507,11 @@ export const openCard = defineTool({
   inputSchema: {
     taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
   },
-  gate: gateKanban,
+  gate: gateOpenCard,
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
     try {
-      card = kanbanService.getCard(taskId)
+      card = kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -534,9 +548,9 @@ export const taskStatus = defineTool({
     'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
     'to a card.',
   inputSchema: {},
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler(_args, ctx) {
-    const card = boundCard(ctx.conversationId)
+    const card = boundCard(ctx)
     if (!card) {
       return textResult(
         JSON.stringify({
@@ -557,9 +571,9 @@ export const taskInReview = defineTool({
     'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
     'Requires user approval.',
   inputSchema: {},
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler(_args, ctx) {
-    const taskId = resolveBoundTaskId(ctx.conversationId)
+    const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
     const gate = await gateOr(
       ctx,
@@ -570,9 +584,9 @@ export const taskInReview = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to In Review', gate.message)
     try {
-      const card = kanbanService.moveCard(taskId, 'in-review')
+      const card = kanbanFor(ctx).moveCard(taskId, 'in-review')
       // Handing the card back to the user — release this chat's checkout (WS1-15).
-      maybeReleaseOnReview(card)
+      maybeReleaseOnReview(card, ctx)
       boundTaskIdCache.delete(ctx.conversationId)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
@@ -590,9 +604,9 @@ export const taskBlocked = defineTool({
   inputSchema: {
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler({ reason }, ctx) {
-    const taskId = resolveBoundTaskId(ctx.conversationId)
+    const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
     const gate = await gateOr(
       ctx,
@@ -603,7 +617,7 @@ export const taskBlocked = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to Blocked', gate.message)
     try {
-      const card = kanbanService.moveCard(taskId, 'blocked')
+      const card = kanbanFor(ctx).moveCard(taskId, 'blocked')
       // Surface *why* in the chat transcript so the user can unblock it.
       ctx.emit({
         type: 'agent:reasoning',
@@ -634,11 +648,11 @@ export const kanbanAssignToMe = defineTool({
   },
   gate: gateKanban,
   async handler({ taskId, reassign }, ctx) {
-    const projectPath = getCurrentProjectPath()
+    const projectPath = toolRoot(ctx)
     if (!projectPath) return textResult('No project is open — cannot check out a card.', true)
     let card: KanbanCard | null
     try {
-      card = kanbanService.getCard(taskId)
+      card = kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -692,9 +706,9 @@ export const kanbanUnassign = defineTool({
   inputSchema: {},
   gate: gateKanban,
   async handler(_args, ctx) {
-    const projectPath = getCurrentProjectPath()
+    const projectPath = toolRoot(ctx)
     if (!projectPath) return textResult('No project is open.', true)
-    const taskId = resolveBoundTaskId(ctx.conversationId)
+    const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult('This chat is not checked out to any card.', true)
     try {
       const released = releaseChatAssignment(projectPath, taskId, ctx.conversationId)
@@ -715,9 +729,9 @@ export const workstreamList = defineTool({
     '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
   inputSchema: {},
   gate: gateWorkstreams,
-  async handler() {
+  async handler(_args, ctx) {
     try {
-      return textResult(JSON.stringify(workstreamService.getSnapshot()))
+      return textResult(JSON.stringify(workstreamsFor(ctx).getSnapshot()))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -762,7 +776,7 @@ export const workstreamCreate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the workstream', gate.message)
     try {
-      const ws = workstreamService.createWorkstream({ name, tag, description, color, dependsOn })
+      const ws = workstreamsFor(ctx).createWorkstream({ name, tag, description, color, dependsOn })
       return textResult(JSON.stringify(ws))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -795,7 +809,7 @@ export const workstreamUpdate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the workstream', gate.message)
     try {
-      const ws = workstreamService.updateWorkstream(tag, {
+      const ws = workstreamsFor(ctx).updateWorkstream(tag, {
         ...(name !== undefined ? { name } : {}),
         ...(description !== undefined ? { description } : {}),
         ...(color !== undefined ? { color } : {}),

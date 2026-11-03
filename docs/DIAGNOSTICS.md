@@ -32,12 +32,12 @@ window.__kleronDiag.health()             // run the dock probe now
  "epoch":"3fa9c1d2","hmr":7,"data":{"reason":"hmr update","before":{...},"after":{...},"reasons":[...]}}
 ```
 
-| Field   | Meaning |
-| ------- | ------- |
-| `src`   | `main` (Node side), `window` (Electron's view of a BrowserWindow), `renderer` (the page reported it) |
-| `wc`    | `webContents.id`; popouts have their own |
+| Field | Meaning |
+| --- | --- |
+| `src` | `main` (Node side), `window` (Electron's view of a BrowserWindow), `renderer` (the page reported it) |
+| `wc` | `webContents.id`; popouts have their own |
 | `epoch` | random id per document load. A new epoch means a page reload happened. |
-| `hmr`   | Vite updates the document has absorbed. Every renderer entry carries the generation it happened in. |
+| `hmr` | Vite updates the document has absorbed. Every renderer entry carries the generation it happened in. |
 
 ## Tags
 
@@ -55,7 +55,7 @@ window.__kleronDiag.health()             // run the dock probe now
 | `hmr:update` | renderer (dev) | a Vite update: count, js/css split, first 25 module paths |
 | `hmr:full-reload` | renderer (dev) | Vite gave up on HMR; `data.path` is the file that forced it |
 | `hmr:invalidate`, `hmr:ws`, `vite:error` | renderer (dev) | module invalidation, dev-server socket drops, compile errors |
-| `dock:health` | renderer | DOM probe ~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
+| `dock:health` | renderer | DOM probe \~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
 | `chat-zone` | renderer | Chat Mode chat-zone role (the chat with the history sidebar). `sync:*` entries fire only when the role moves; the rest record the actions that can move it: `openConversationPanel`, `replaceChatZoneConversation`, `safety-net:re-add`, `group:add` / `group:remove`, `deleteConversation`, `sidebar:*`, `history:gained` / `history:lost`. Every entry carries Dockview's group order in `msg` and `data.groups`. See below. |
 
 ## Reading a grey-screen incident
@@ -64,14 +64,14 @@ Filter to the window's `wc` and the last `epoch`, then read in order:
 
 1. `hmr:update` — which modules Vite swapped and how many.
 2. Any `vue:error` / `window:error` between that and the next entry — the actual
-   exception, with the component it happened in.
+exception, with the component it happened in.
 3. `dock:health` — whether the dock is empty, and the before/after counts.
 4. A following `window:navigation` means a full reload happened afterwards.
 
 A `dock:health` error with no `vue:error` before it means the failure was
-swallowed by a `catch` somewhere; add a `console.error` or a `__kleronDiag.report`
-at the suspect site and reproduce. Stores can also attach live state to every
-probe without being imported by the diagnostics module:
+swallowed by a `catch` somewhere; add a `console.error` or a `__kleronDiag.report`  
+at the suspect site and reproduce. Stores can also attach live state to every  
+probe without being imported by the diagnostics module: 
 
 ```ts
 window.__kleronDiag?.registerProbe('layout', () => ({
@@ -104,12 +104,12 @@ center group `g-7` in the map. `data.groups` has the same thing with full ids.
 To follow one incident, filter the file to `"tag":"chat-zone"` and read in order:
 
 1. `deleteConversation` / `onDidRemovePanel` — which conversation went, whether
-   it was focused, and whether its panel was the zone's (`zoneGone`).
+it was focused, and whether its panel was the zone's (`zoneGone`).
 2. `group:remove`, then `safety-net:re-add` or `group:add` — the zone group was
-   destroyed and a chat was put back. `landedGroup` and its place in `order`
-   (last, when it is a new group) are the state the next step depends on.
+destroyed and a chat was put back. `landedGroup` and its place in `order`
+(last, when it is a new group) are the state the next step depends on.
 3. The first `sync:*` whose `zone` names a different group — the role moved;
-   `order` shows why, and the reason after `sync:` names the path.
+`order` shows why, and the reason after `sync:` names the path.
 4. `history:gained` / `history:lost` — which panels showed the change.
 
 ```powershell
@@ -129,7 +129,7 @@ The dev terminal gets, in addition to what it already printed:
 - `[diag] log file: …` once
 - `[renderer:<wc>] …` for every renderer console warning or error, with source and line
 - `[renderer:<wc> <tag>] …` for every renderer report at warn/error, plus
-  `hmr:*`, `page:*` and `dock:health` at info
+`hmr:*`, `page:*` and `dock:health` at info
 
 Renderer `console.log` / `console.info` go to the file only.
 

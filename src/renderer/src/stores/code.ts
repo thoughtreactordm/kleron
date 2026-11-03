@@ -246,6 +246,16 @@ export const useCodeStore = defineStore('code', () => {
     // in a tab is still a visit, and should float it back to the top.
     recordVisit(filepath)
 
+    // A file under review has no editor tab — its diff stands in for one, and
+    // opening a second editor beside it would bring back the stale copy.
+    const review = findReviewDiff(filepath)
+    if (review) {
+      activeInstanceId.value = review.instance.id
+      review.instance.activeTabId = review.tab.id
+      review.instance.activeTabKind = 'diff'
+      return review.tab.id
+    }
+
     // Cross-instance dedup: if the file is already open anywhere, focus it
     const existing = findTabAcrossInstances(filepath)
     if (existing) {
@@ -529,9 +539,99 @@ export const useCodeStore = defineStore('code', () => {
         tab.isDirty = false
         updated += 1
       }
+      // A review diff's baseline follows disk too, so the editor it restores
+      // to knows what a save would change.
+      for (const diff of inst.diffTabs) {
+        if (diff.review && normalizePath(diff.filepath) === target) {
+          diff.review.savedContent = content
+        }
+      }
     }
 
     return { updated, conflicted }
+  }
+
+  // ── Review in place (an outside change to an open file) ─────────────
+
+  function findReviewDiff(filepath: string): { tab: DiffTab; instance: EditorInstance } | null {
+    const target = normalizePath(filepath)
+    for (const inst of instances.value) {
+      const tab = inst.diffTabs.find((d) => d.review && normalizePath(d.filepath) === target)
+      if (tab) return { tab, instance: inst }
+    }
+    return null
+  }
+
+  /**
+   * Swap an editor tab for a review diff of `original` → `modified`, in the
+   * same slot. The editor's buffer survives as `modified` when it is the
+   * user's unsaved work; `closeDiffTab` swaps it back.
+   */
+  function reviewInPlace(
+    tabId: string,
+    original: string,
+    modified: string,
+    savedContent: string
+  ): string | null {
+    const inst = findInstanceOfTab(tabId)
+    const tab = inst?.tabs.find((t) => t.id === tabId)
+    if (!inst || !tab) return null
+    const slot = inst.tabs.indexOf(tab)
+    closeTab(tabId, inst.id)
+
+    const id = generateId()
+    inst.diffTabs.push({
+      id,
+      kind: 'diff',
+      filepath: tab.filepath,
+      title: tab.title,
+      language: tab.language,
+      original,
+      modified,
+      readOnly: false,
+      applyPath: tab.filepath,
+      modifiedFromBuffer: tab.isDirty,
+      sideBySide: useSettingsStore().get('editor.diffLayout') === 'sideBySide',
+      review: { savedContent, slot }
+    })
+    inst.activeTabId = id
+    inst.activeTabKind = 'diff'
+    return id
+  }
+
+  /** Point an open review diff at new text after another outside change. */
+  function refreshReview(
+    id: string,
+    original: string,
+    modified: string,
+    savedContent: string
+  ): void {
+    const tab = getDiffTab(id)
+    if (!tab?.review) return
+    tab.original = original
+    tab.modified = modified
+    tab.review.savedContent = savedContent
+  }
+
+  /** Put the editor tab a review diff stood in for back where it was. */
+  function restoreFromReview(inst: EditorInstance, diff: DiffTab, wasActive: boolean): void {
+    if (!diff.review) return
+    const { savedContent, slot } = diff.review
+    const id = generateId()
+    inst.tabs.splice(Math.min(slot, inst.tabs.length), 0, {
+      id,
+      filepath: diff.filepath,
+      title: diff.title,
+      language: diff.language,
+      content: diff.modified,
+      savedContent,
+      isDirty: diff.modified !== savedContent,
+      preview: false
+    })
+    if (wasActive) {
+      inst.activeTabId = id
+      inst.activeTabKind = 'editor'
+    }
   }
 
   // ── Editor / save-fn registries (keyed by tab id, instance-agnostic) ─
@@ -665,8 +765,13 @@ export const useCodeStore = defineStore('code', () => {
     if (!inst) return
     const idx = inst.diffTabs.findIndex((t) => t.id === id)
     if (idx === -1) return
-    inst.diffTabs.splice(idx, 1)
+    const [closed] = inst.diffTabs.splice(idx, 1)
     diffEditorRefs.delete(id)
+
+    if (closed.review) {
+      restoreFromReview(inst, closed, inst.activeTabId === id)
+      return
+    }
 
     if (inst.activeTabId === id) {
       const nextDiff = inst.diffTabs[idx] ?? inst.diffTabs[idx - 1]
@@ -890,6 +995,9 @@ export const useCodeStore = defineStore('code', () => {
     saveActiveTab,
     saveAllDirty,
     openDiff,
+    findReviewDiff,
+    reviewInPlace,
+    refreshReview,
     updateDiffModified,
     setDiffLayout,
     closeDiffTab,

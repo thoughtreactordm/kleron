@@ -79,8 +79,8 @@ beforeEach(() => {
 // ── Arg builders ────────────────────────────────────────────────────────────
 
 describe('codexDelegateArgs', () => {
-  it('runs sandboxed workspace-write with approvals off and /tmp excluded, never the bypass flag', () => {
-    const args = codexDelegateArgs('gpt-5.3-codex', true, '/proj')
+  it('runs sandboxed workspace-write when writable, with approvals off and /tmp excluded, never the bypass flag', () => {
+    const args = codexDelegateArgs('gpt-5.3-codex', true, '/proj', [], false, true)
     expect(args.slice(0, 2)).toEqual(['exec', '--json'])
     expect(args).toContain('--ephemeral')
     expect(args.join(' ')).toContain('--sandbox workspace-write')
@@ -108,6 +108,16 @@ describe('codexDelegateArgs', () => {
     expect(on).not.toContain('shell_tool')
     expect(on).not.toContain('unified_exec')
   })
+
+  it('uses a read-only sandbox when the call did not ask for writes, and when toolless', () => {
+    const readOnly = codexDelegateArgs('m', true, '/proj').join(' ')
+    expect(readOnly).toContain('--sandbox read-only')
+    expect(readOnly).not.toContain('workspace-write')
+    const toolless = codexDelegateArgs('m', false, '/scratch', [], true, true).join(' ')
+    expect(toolless).toContain('--sandbox read-only')
+    expect(toolless).not.toContain('workspace-write')
+    expect(toolless).toContain('--disable shell_tool')
+  })
 })
 
 describe('cursorDelegateArgs / cursorDelegateConfig', () => {
@@ -131,13 +141,22 @@ describe('cursorDelegateArgs / cursorDelegateConfig', () => {
     expect(cursorDelegateArgs('m')).not.toContain('--workspace')
   })
 
-  it('denies every shell command when bash is off and allows it when on', () => {
-    expect(cursorDelegateConfig(false)).toMatchObject({
+  it('denies every shell command when bash is off and allows it when on, once writes are granted', () => {
+    expect(cursorDelegateConfig(false, true)).toMatchObject({
       permissions: { allow: [], deny: ['Shell(*)'] },
       approvalMode: 'allowlist'
     })
-    expect(cursorDelegateConfig(true)).toMatchObject({
+    expect(cursorDelegateConfig(true, true)).toMatchObject({
       permissions: { allow: ['Shell(*)'], deny: [] }
+    })
+  })
+
+  it('denies edits when the call did not ask for writes', () => {
+    expect(cursorDelegateConfig(false)).toMatchObject({
+      permissions: { allow: [], deny: ['Shell(*)', 'Write(**)'] }
+    })
+    expect(cursorDelegateConfig(true)).toMatchObject({
+      permissions: { allow: ['Shell(*)'], deny: ['Write(**)'] }
     })
   })
 })
@@ -302,7 +321,7 @@ describe('one-shot runners', () => {
       configDir: configRoot
     })
     const proc = await nextProc()
-    const dir = join(configRoot, 'bash-off')
+    const dir = join(configRoot, 'bash-off-write-off')
     expect(spawned[0].cmd).toBe('agent')
     expect(spawned[0].opts.env.CURSOR_CONFIG_DIR).toBe(dir)
     expect(JSON.parse(readFileSync(join(dir, 'cli-config.json'), 'utf8'))).toEqual(
@@ -321,7 +340,7 @@ describe('one-shot runners', () => {
       configDir: configRoot
     })
     const proc = await nextProc()
-    expect(spawned[0].opts.env.CURSOR_CONFIG_DIR).toBe(join(configRoot, 'bash-on'))
+    expect(spawned[0].opts.env.CURSOR_CONFIG_DIR).toBe(join(configRoot, 'bash-on-write-off'))
     proc.finish(fixture('cursor-print-success.json'), 0)
     await run
   })
@@ -385,6 +404,16 @@ describe('one-shot runners', () => {
     proc.stdout.emit('data', Buffer.from(delta.repeat(3) + result.slice(0, 20)))
     proc.finish(result.slice(20), 0)
     expect(await run).toMatchObject({ success: true, text: 'done', costUsd: 0.01 })
+  })
+
+  it('runs claude toolless with no tools, no MCP servers and no permission flags', async () => {
+    const run = runClaudeDelegate({ model: 'haiku', prompt: 'p', toolless: true })
+    const proc = await nextProc()
+    const args = spawned[0].args
+    expect(args.slice(-3)).toEqual(['--strict-mcp-config', '--tools', ''])
+    expect(args).not.toContain('--allowedTools')
+    proc.finish('{"result":"ok","is_error":false,"type":"result"}\n', 0)
+    expect(await run).toMatchObject({ success: true, text: 'ok' })
   })
 
   it('does not spawn when already cancelled', async () => {

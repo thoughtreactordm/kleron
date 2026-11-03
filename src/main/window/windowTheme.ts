@@ -36,8 +36,14 @@ export function currentWindowChrome(): WindowChrome {
   return windowChrome(resolved)
 }
 
-/** `titleBarOverlay` for a new window, from the current theme. */
-export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarOverlay {
+/**
+ * `titleBarOverlay` for a new window, from the current theme. macOS draws its
+ * own traffic lights and ignores the colours, but `true` still turns on the
+ * Window Controls Overlay env vars that `.titlebar-inset` pads by. Without it
+ * the header slides under the traffic lights outside fullscreen.
+ */
+export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarOverlay | boolean {
+  if (process.platform === 'darwin') return true
   return {
     color: chrome.titlebar,
     symbolColor: chrome.titlebarSymbol,
