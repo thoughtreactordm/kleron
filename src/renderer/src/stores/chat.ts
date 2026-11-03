@@ -2830,16 +2830,36 @@ export const useChatStore = defineStore('chat', () => {
     sidebarOpen.value = !sidebarOpen.value
   }
 
+  /**
+   * Threads left open across a PM-root change. Their rows stay in the old root's
+   * chat.db and main keeps routing their writes there, but while they are open
+   * their summaries stay in the list: the tab title, header, rename, pin, the
+   * per-message summary patch and PanelHost's re-add check all look them up
+   * there. Once a thread is no longer held, the next reload drops it and it is
+   * found under its own root again.
+   */
+  const carriedOverIds = new Set<string>()
+
+  function withCarriedOver(fetched: ConversationSummary[]): ConversationSummary[] {
+    if (carriedOverIds.size === 0) return fetched
+    const fetchedIds = new Set(fetched.map((c) => c.id))
+    for (const id of carriedOverIds) {
+      if (fetchedIds.has(id) || !convStates.has(id)) carriedOverIds.delete(id)
+    }
+    return [...fetched, ...conversations.value.filter((c) => carriedOverIds.has(c.id))]
+  }
+
   async function loadConversations(): Promise<void> {
     const isInitialLoad = conversations.value.length === 0
     if (isInitialLoad) conversationsLoading.value = true
     try {
-      conversations.value = await window.api.chatListConversationSummaries()
+      const fetched = await window.api.chatListConversationSummaries()
+      conversations.value = withCarriedOver(fetched)
       const maxConversations = settingsStore.get('chat.maxConversations') as number
-      if (maxConversations > 0 && conversations.value.length > maxConversations) {
+      if (maxConversations > 0 && fetched.length > maxConversations) {
         const pruned = await window.api.chatPruneConversations(maxConversations)
         if (pruned > 0) {
-          conversations.value = await window.api.chatListConversationSummaries()
+          conversations.value = withCarriedOver(await window.api.chatListConversationSummaries())
         }
       }
     } catch (err) {
@@ -3251,6 +3271,22 @@ export const useChatStore = defineStore('chat', () => {
       () => loadSlashCommands()
     )
 
+    // A PM-root change inside the same workspace (same id; a project or
+    // workspace open mints a new one and goes through the lifecycle instead)
+    // re-scopes the chat db in main. Show the new root's chats, keeping the
+    // threads open right now, which carry on saving to their own root.
+    const workspaceStore = useWorkspaceStore()
+    watch(
+      () => [workspaceStore.workspace?.id, workspaceStore.pmRootId] as const,
+      ([id, pmRootId], [prevId, prevPmRootId]) => {
+        if (!id || id !== prevId || !prevPmRootId || pmRootId === prevPmRootId) return
+        for (const convId of convStates.keys()) {
+          if (convId !== DRAFT_KEY && !isExecutorSessionId(convId)) carriedOverIds.add(convId)
+        }
+        void loadConversations()
+      }
+    )
+
     // Only restore the last conversation when a project is open. The project-less
     // welcome-screen chat is ephemeral — it always starts on a fresh blank slate,
     // so a prior welcome thread never reappears on a cold start.
@@ -3327,6 +3363,7 @@ export const useChatStore = defineStore('chat', () => {
     sessionEndStates.clear()
     agentActivity.clear()
     conversationTasks.clear()
+    carriedOverIds.clear()
     _currentConvId.value = null
     conversations.value = []
     sidebarOpen.value = false
