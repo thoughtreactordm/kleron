@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => {
         // production, and it still gives readable stack traces in dev.
         sourcemap,
         rolldownOptions: {
-          external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
+          external: ['node-pty', 'better-sqlite3']
         }
       },
       resolve: {

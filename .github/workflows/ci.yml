@@ -40,6 +40,12 @@ jobs:
 
       - run: npm ci
 
+      # Surfaces high/critical advisories in shipped (runtime) dependencies.
+      # Non-blocking for now (WS16-20): visible in the run, never fails the gate.
+      - name: npm audit (runtime deps)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
+
       - run: npm run lint
 
       # The Nuxt UI Vite plugin writes the gitignored auto-imports.d.ts and
