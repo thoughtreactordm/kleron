@@ -3,7 +3,7 @@ taskId: 01M3JCJPB2ANNYR7C6CXNBSDEP
 title: >-
   Unreadable repo: worktree prune and worktree:list still log git errors on
   every project open
-status: triage
+status: in-review
 priority: low
 labels:
   - bug
@@ -11,9 +11,9 @@ labels:
   - diagnostics
   - follow-up
 triageKind: bug
-order: 2
+order: 1
 created: '2026-09-27T21:33:15.979Z'
-updated: '2026-09-27T21:33:15.979Z'
+updated: '2026-11-03T22:39:57.165Z'
 ---
 Follow-up to PR 111 (`fix(git): report an unreadable repo once instead of flooding the log`). Found in prod-build QA on B2 (2026-09-27, test P1).
 
