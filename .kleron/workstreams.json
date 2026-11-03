@@ -247,6 +247,17 @@
       "color": "red",
       "order": 32,
       "cardCounter": 11
+    },
+    {
+      "tag": "WS34",
+      "name": "Notifications",
+      "description": "App-wide notifications layer, shipping as the 0.27.1 QoL patch (integration branch 0-27-1/integration; card branches ws34/<slug>). Today only Familiar raises OS notifications, and only when the window is hidden, which never happens on Hyprland. A finished turn, a permission prompt, ask_user, an agent error and a wellbeing reminder never notify, and toasts hide under Preview/Artifact native views. This workstream adds: one main-process notifications service (src/main/services/notifications/) that gates on window focus, not visibility; five switchable types (attention, turnComplete, turnError, familiar, wellbeing) per channel; the ntfy push relay moved out of Familiar into the layer (chat connectors stay Familiar-only); a Notifications settings tab that absorbs wellbeing.toastPosition, familiar.desktopNotifications and familiar.push.* through migrations; toast placement that moves away from native views, with a per-view overlap freeze as fallback; and a per-platform check including a macOS ad-hoc signing probe. notifyError toasts stay unswitchable. Order: 1 → (2 ∥ 3) → (4 ∥ 5) → 6. Spec: [[spec-notifications]].",
+      "color": "amber",
+      "order": 33,
+      "cardCounter": 6,
+      "dependsOn": [
+        "WS31"
+      ]
     }
   ],
   "config": {
