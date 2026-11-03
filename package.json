@@ -57,7 +57,6 @@
     "dockview-core": "^6.6.1",
     "dockview-vue": "^6.6.1",
     "dompurify": "^3.4.17",
-    "electron-store": "^11.0.2",
     "js-yaml": "^4.3.2",
     "katex": "^0.19.1",
     "markdown-it": "^14.3.3",

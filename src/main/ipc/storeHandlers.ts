@@ -28,7 +28,7 @@ export function registerStoreHandlers(): void {
     store.set(key, value)
   })
 
-  // Synchronous store:set for beforeunload flush — electron-store.set() is sync (writes to disk)
+  // Synchronous store:set for beforeunload flush — JsonFileStore.set() writes to disk synchronously
   // so this guarantees data is persisted before the renderer tears down.
   ipcMain.on('store:setSync', (event, { key, value }: { key: string; value: unknown }) => {
     try {

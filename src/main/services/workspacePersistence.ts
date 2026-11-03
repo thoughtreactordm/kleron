@@ -4,7 +4,7 @@
 // Multi-folder workspaces live in memory (projectState). Without this, every
 // reboot rebuilds a bare single-folder workspace from the remembered project
 // path and the user's added folders vanish. Here we snapshot the current
-// workspace to electron-store (keyed by the PM-root absolute path) on each
+// workspace to the app store (keyed by the PM-root absolute path) on each
 // mutation, and read it back when that PM root is opened — see the restore call
 // in project:setPath and at boot in index.ts.
 //
