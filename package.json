@@ -8,6 +8,9 @@
   ],
   "author": "Thought Reactor",
   "homepage": "https://thoughtreactor.dev",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "audit:colours": "node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
