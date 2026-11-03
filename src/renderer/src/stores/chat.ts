@@ -47,7 +47,7 @@ import {
 } from '@renderer/composables/useAntigravityModels'
 import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
-import { reportCritical } from '@shared/errorStrategy'
+import { errorMessage, reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
   resolveEffectiveEffort,
@@ -2830,16 +2830,36 @@ export const useChatStore = defineStore('chat', () => {
     sidebarOpen.value = !sidebarOpen.value
   }
 
+  /**
+   * Threads left open across a PM-root change. Their rows stay in the old root's
+   * chat.db and main keeps routing their writes there, but while they are open
+   * their summaries stay in the list: the tab title, header, rename, pin, the
+   * per-message summary patch and PanelHost's re-add check all look them up
+   * there. Once a thread is no longer held, the next reload drops it and it is
+   * found under its own root again.
+   */
+  const carriedOverIds = new Set<string>()
+
+  function withCarriedOver(fetched: ConversationSummary[]): ConversationSummary[] {
+    if (carriedOverIds.size === 0) return fetched
+    const fetchedIds = new Set(fetched.map((c) => c.id))
+    for (const id of carriedOverIds) {
+      if (fetchedIds.has(id) || !convStates.has(id)) carriedOverIds.delete(id)
+    }
+    return [...fetched, ...conversations.value.filter((c) => carriedOverIds.has(c.id))]
+  }
+
   async function loadConversations(): Promise<void> {
     const isInitialLoad = conversations.value.length === 0
     if (isInitialLoad) conversationsLoading.value = true
     try {
-      conversations.value = await window.api.chatListConversationSummaries()
+      const fetched = await window.api.chatListConversationSummaries()
+      conversations.value = withCarriedOver(fetched)
       const maxConversations = settingsStore.get('chat.maxConversations') as number
-      if (maxConversations > 0 && conversations.value.length > maxConversations) {
+      if (maxConversations > 0 && fetched.length > maxConversations) {
         const pruned = await window.api.chatPruneConversations(maxConversations)
         if (pruned > 0) {
-          conversations.value = await window.api.chatListConversationSummaries()
+          conversations.value = withCarriedOver(await window.api.chatListConversationSummaries())
         }
       }
     } catch (err) {
@@ -3251,6 +3271,16 @@ export const useChatStore = defineStore('chat', () => {
       () => loadSlashCommands()
     )
 
+    // A PM-root change re-scopes the chat db in main. Show the new root's
+    // chats, keeping the threads open right now, which carry on saving to
+    // their own root.
+    useWorkspaceStore().onPmRootChange(() => {
+      for (const convId of convStates.keys()) {
+        if (convId !== DRAFT_KEY && !isExecutorSessionId(convId)) carriedOverIds.add(convId)
+      }
+      void loadConversations()
+    })
+
     // Only restore the last conversation when a project is open. The project-less
     // welcome-screen chat is ephemeral — it always starts on a fresh blank slate,
     // so a prior welcome thread never reappears on a cold start.
@@ -3294,9 +3324,31 @@ export const useChatStore = defineStore('chat', () => {
   const lifecycle = useProjectLifecycle()
   // Repopulate summaries on every project open so derived views (Agents panel
   // titles) are correct without depending on the chat sidebar mounting.
-  lifecycle.onProjectOpen(() => {
+  lifecycle.onProjectOpen(async (project) => {
+    await adoptWelcomeConversations(project.name)
     loadConversations()
   })
+
+  /**
+   * A welcome chat moves into the project opened next, so the thread carries on
+   * there. Every project close clears convStates, so any conversation still held
+   * at open time was started (or opened) on the welcome screen. Main moves its
+   * rows out of the scratch db and routes its later writes to the project's.
+   */
+  async function adoptWelcomeConversations(projectName: string): Promise<void> {
+    const ids = [...convStates.keys()].filter((id) => id !== DRAFT_KEY && !isExecutorSessionId(id))
+    if (ids.length === 0) return
+    try {
+      await window.api.chatAdoptScratchConversations(ids)
+    } catch (err) {
+      // Not lost: main keeps routing the thread's writes to the scratch db.
+      notifyError({
+        title: "Couldn't move the welcome chat into the project",
+        error: err,
+        description: `${errorMessage(err)}. The chat is still saved, but it won't appear in ${projectName}'s chat list.`
+      })
+    }
+  }
   lifecycle.onProjectClose(() => {
     convStates.clear()
     convStates.set(DRAFT_KEY, newConversationState())
@@ -3305,6 +3357,7 @@ export const useChatStore = defineStore('chat', () => {
     sessionEndStates.clear()
     agentActivity.clear()
     conversationTasks.clear()
+    carriedOverIds.clear()
     _currentConvId.value = null
     conversations.value = []
     sidebarOpen.value = false
@@ -3493,6 +3546,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'plan':
           return p.content
         case 'diff-card': {
+          if (p.baseMissing) return '[Changes unavailable: starting commit no longer in repo]'
           const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
           return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
         }
@@ -3554,11 +3608,20 @@ async function injectDiffCard(
   if (!baselineSha || !cwd) return
 
   try {
-    const allFiles = await window.api.gitDiffPatch(baselineSha, cwd)
+    const result = await window.api.gitDiffPatch(baselineSha, cwd)
+    if (result.baseMissing) {
+      if (!msg.parts) msg.parts = []
+      // The baseline commit is gone (deleted worktree, rewritten history), so
+      // there's no diff to show. Push an empty card that explains why rather
+      // than dropping it without a word.
+      msg.parts.push({ type: 'diff-card', baselineSha, cwd, files: [], baseMissing: true })
+      msg.content = buildFlatContent(msg.parts)
+      return
+    }
     // Filter out files that were already dirty before the agent ran so we only
     // show changes the agent actually made.
     const preExisting = new Set(untrackedBaseline ?? [])
-    const files = allFiles.filter((f) => !preExisting.has(f.filePath))
+    const files = result.files.filter((f) => !preExisting.has(f.filePath))
     if (files.length === 0) return
 
     if (!msg.parts) msg.parts = []

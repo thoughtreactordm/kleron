@@ -16,6 +16,20 @@ export const useAppStore = defineStore('app', () => {
   const fileExplorerWidth = ref(260)
   const agentsPanelWidth = ref(320)
 
+  // The open project is the PM root: when it moves to another folder of the
+  // workspace, follow it, or everything reading `currentProject.path` (default
+  // chat/terminal cwd, slash commands, window title, git) keeps using the old
+  // folder. Not a project switch: nothing is torn down. Main already moved the
+  // boot pointer. A name taken from the old folder becomes the new folder's.
+  useWorkspaceStore().onPmRootChange((next, prev) => {
+    const project = currentProject.value
+    if (!project) return
+    currentProject.value = {
+      path: next.path,
+      name: project.name === prev.name ? next.name : project.name
+    }
+  })
+
   /**
    * Open (or switch to) a project. Returns `false` without touching the current
    * project when it's already open in another Kleron instance — no two instances

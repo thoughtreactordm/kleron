@@ -212,8 +212,8 @@ app.whenReady().then(async () => {
 
   // Initialize SettingsService before window creation
   settingsService.migrateFromStore(
-    (key) => store.get(key as never),
-    (key) => store.delete(key as never)
+    (key) => store.get(key),
+    (key) => store.delete(key)
   )
   settingsService.load()
   settingsService.watchFile()

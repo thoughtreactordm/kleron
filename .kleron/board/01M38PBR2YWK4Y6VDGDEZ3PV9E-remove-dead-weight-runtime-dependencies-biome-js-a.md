@@ -3,7 +3,7 @@ taskId: 01M38PBR2YWK4Y6VDGDEZ3PV9E
 title: >-
   Remove dead-weight runtime dependencies (biome js-api/wasm-web, dinkie icons,
   @types/qrcode placement)
-status: todo
+status: in-review
 priority: high
 labels:
   - dependencies
@@ -12,9 +12,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-18
 effort: low
-order: 0
+order: 2
 created: '2026-09-24T03:11:49.845Z'
-updated: '2026-10-22T16:37:51.603Z'
+updated: '2026-11-03T19:56:42.304Z'
 ---
 **Goal:** Drop packages that ship in the asar but are referenced nowhere in `src/`. Four `package.json` lines, no code changes. Every claim below was re-verified by grep on 2026-09-23.
 

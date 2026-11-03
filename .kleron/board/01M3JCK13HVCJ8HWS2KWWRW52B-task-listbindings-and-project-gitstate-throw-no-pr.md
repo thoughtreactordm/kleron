@@ -3,7 +3,7 @@ taskId: 01M3JCK13HVCJ8HWS2KWWRW52B
 title: >-
   task:listBindings and project:gitState throw "No project/workspace is open"
   IPC errors
-status: triage
+status: in-review
 priority: low
 labels:
   - bug
@@ -11,9 +11,9 @@ labels:
   - tasks
   - follow-up
 triageKind: bug
-order: 4
+order: 0
 created: '2026-09-27T21:33:27.004Z'
-updated: '2026-10-27T00:07:57.691Z'
+updated: '2026-11-03T22:15:50.608Z'
 ---
 Found in prod-build QA (2026-09-27). Present in main 0.23.2 (B0), `0-24-0-integration` (B1) and B2, so it isn't from a recent change. Seen again in dev logs on 2026-10-26, along with a matching `project:gitState` error (section 2).
 

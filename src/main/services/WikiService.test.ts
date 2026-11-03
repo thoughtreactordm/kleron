@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import matter from 'gray-matter'
+import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { WikiService } from './WikiService'
 import { KanbanService } from './KanbanService'
 import { WIKI_DIR, createWikilinkRegex, parseWikilinks } from '../../shared/wiki'
@@ -101,7 +101,7 @@ describe('WikiService', () => {
         created: '2026-01-02T03:04:05.000Z',
         extra: { tags: ['a', 'b'], status: 'draft', title: 'ignored' }
       })
-      const { data } = matter(fs.readFileSync(docPath('promoted'), 'utf8'))
+      const { data } = parseFrontmatter(fs.readFileSync(docPath('promoted'), 'utf8'))
       expect(data.title).toBe('Promoted')
       expect(data.created).toBe('2026-01-02T03:04:05.000Z')
       expect(data.tags).toEqual(['a', 'b'])
@@ -158,13 +158,13 @@ describe('WikiService', () => {
     it('preserves unknown frontmatter keys across an update', () => {
       svc.create({ title: 'Obsidian doc' })
       const file = docPath('obsidian-doc')
-      const parsed = matter(fs.readFileSync(file, 'utf8'))
+      const parsed = parseFrontmatter(fs.readFileSync(file, 'utf8'))
       parsed.data.tags = ['wiki', 'note']
       parsed.data.cssclass = 'pretty'
-      fs.writeFileSync(file, matter.stringify(parsed.content, parsed.data))
+      fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
 
       svc.update('obsidian-doc', { body: 'new body' })
-      const after = matter(fs.readFileSync(file, 'utf8')).data
+      const after = parseFrontmatter(fs.readFileSync(file, 'utf8')).data
       expect(after.tags).toEqual(['wiki', 'note'])
       expect(after.cssclass).toBe('pretty')
       expect(svc.read('obsidian-doc')!.extra.tags).toEqual(['wiki', 'note'])
@@ -345,7 +345,10 @@ describe('WikiService', () => {
 
       // Simulate an external (agent/Obsidian) write the watcher observes.
       const file = docPath('late')
-      fs.writeFileSync(file, matter.stringify('\n', { title: 'Late', created: 'x', updated: 'x' }))
+      fs.writeFileSync(
+        file,
+        stringifyFrontmatter('\n', { title: 'Late', created: 'x', updated: 'x' })
+      )
       svc.indexFile(file)
 
       // The single-file update is reflected without invalidating the whole cache.

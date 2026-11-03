@@ -1,7 +1,9 @@
 ---
 taskId: 01M3HZE76VSX7W561T13XFJNR7
-title: "Heroicons fetched from Iconify at runtime are blocked by CSP in prod; raw icon URL leaks into the UI"
-status: triage
+title: >-
+  Heroicons fetched from Iconify at runtime are blocked by CSP in prod; raw icon
+  URL leaks into the UI
+status: in-review
 priority: medium
 labels:
   - bug
@@ -11,7 +13,7 @@ labels:
 triageKind: bug
 order: 0
 created: '2026-09-27T17:43:37.947Z'
-updated: '2026-09-27T17:43:37.947Z'
+updated: '2026-11-03T22:13:30.610Z'
 ---
 Found in prod-build QA (B0 main 0.23.2, 2026-09-27). Diagnostics: `%APPDATA%/Kleron/logs/diagnostics.jsonl`; the findings were checked against the log by a second model (gemini-3.8-high).
 

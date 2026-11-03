@@ -163,7 +163,11 @@ declare global {
       gitDiffPatch: (
         ref: string,
         cwd?: string
-      ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
+      ) => Promise<{
+        files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
+        /** The ref isn't in the repo (deleted worktree, rewritten history). */
+        baseMissing?: boolean
+      }>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>
@@ -182,17 +186,15 @@ declare global {
         terminalId: string
         createdAt: string
       }>
-      worktreeList: (folderPath?: string) => Promise<
-        Array<{
-          id: string
-          branch: string
-          path: string
-          status: string
-          agentLabel: string
-          terminalId: string
-          createdAt: string
-        }>
-      >
+      worktreeList: (folderPath?: string) => Promise<Array<{
+        id: string
+        branch: string
+        path: string
+        status: string
+        agentLabel: string
+        terminalId: string
+        createdAt: string
+      }> | null>
       worktreeMerge: (
         branchName: string,
         worktreePath?: string
@@ -226,7 +228,7 @@ declare global {
       projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       getClaimedByOthers: () => Promise<string[]>
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
-      projectGitState: (dir: string) => Promise<{ isRepo: boolean }>
+      projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
       projectInitGit: (dir: string) => Promise<void>
       isProjectClaimed: (projectPath: string) => Promise<boolean>
@@ -700,7 +702,7 @@ declare global {
       chatAddMessage: (
         conversationId: string,
         input: import('../shared/chatDb').CreateMessageInput
-      ) => Promise<import('../shared/chatDb').PersistedChatMessage>
+      ) => Promise<import('../shared/chatDb').PersistedChatMessage | null>
       chatGetMessages: {
         (conversationId: string): Promise<import('../shared/chatDb').PersistedChatMessage[]>
         (
@@ -711,6 +713,8 @@ declare global {
       chatDeleteMessage: (messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
+      /** Move live welcome-chat conversations into the open project; returns the ids moved. */
+      chatAdoptScratchConversations: (ids: string[]) => Promise<string[]>
       chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>

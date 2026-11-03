@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import type { ProseRef } from '../../shared/prose'
+import type { FieldSchemas } from './JsonFileStore'
 import type { PersistedWorkspace } from '../../shared/workspace'
 
 export interface RecentProject {
@@ -36,6 +38,39 @@ export interface AppStore {
   // portable prose.json root keys. Local only — never committed (WS27-2).
   proseRecent: Record<string, ProseRef[]>
   settings: AppSettings
+}
+
+const recentEntry = z.looseObject({ path: z.string(), name: z.string(), lastOpened: z.string() })
+
+/**
+ * Validation for the typed `AppStore` keys (WS16-23, replacing electron-store's
+ * ajv option). Loose objects so a field added later, or an older build's
+ * extra field, round-trips instead of being stripped.
+ */
+export const appStoreFields: FieldSchemas<AppStore> = {
+  recentProjects: z.array(recentEntry),
+  recentWorkspaces: z.array(recentEntry),
+  activeProject: z.string().nullable(),
+  workspaces: z.record(
+    z.string(),
+    z.looseObject({
+      name: z.string(),
+      folders: z.array(z.looseObject({ path: z.string(), name: z.string() })),
+      activeFolderPath: z.string().nullable()
+    })
+  ),
+  proseRecent: z.record(
+    z.string(),
+    z.array(z.looseObject({ rootId: z.string(), relPath: z.string() }))
+  ),
+  settings: z.looseObject({
+    reopenLastProject: z.boolean(),
+    editor: z.looseObject({
+      fontFamily: z.string(),
+      fontSize: z.number(),
+      theme: z.enum(['vs', 'vs-dark', 'hc-black'])
+    })
+  })
 }
 
 export const ALLOWED_STORE_KEYS = new Set([

@@ -3,7 +3,7 @@ taskId: 01M38PD6PG6E978Y398DWKQGDE
 title: >-
   Evaluate codemirror-json-schema (91 packages) for the settings.json editor:
   keep, slim, or replace
-status: backlog
+status: in-review
 priority: low
 labels:
   - dependencies
@@ -13,9 +13,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-22
 effort: medium
-order: 95
+order: 1
 created: '2026-09-24T03:12:37.574Z'
-updated: '2026-09-24T03:12:37.574Z'
+updated: '2026-11-03T21:30:44.758Z'
 ---
 **Goal:** Decide whether 91 packages is a fair price for JSON-schema hints in one editor surface. This is an investigation card; the outcome is a decision and, if warranted, a follow-up card.
 

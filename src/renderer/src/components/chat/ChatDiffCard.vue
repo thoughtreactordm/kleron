@@ -6,12 +6,13 @@
     <!-- Header: same chip + wash as ChatToolCard so file changes read as tool cards. -->
     <div
       class="chat-card-header diff-card-header"
-      role="button"
-      tabindex="0"
-      :aria-expanded="expanded"
-      @click="expanded = !expanded"
-      @keydown.enter.prevent="expanded = !expanded"
-      @keydown.space.prevent="expanded = !expanded"
+      :class="{ 'cursor-default!': baseMissing }"
+      :role="baseMissing ? undefined : 'button'"
+      :tabindex="baseMissing ? undefined : 0"
+      :aria-expanded="baseMissing ? undefined : expanded"
+      @click="toggle"
+      @keydown.enter.prevent="toggle"
+      @keydown.space.prevent="toggle"
     >
       <div class="flex flex-1 items-baseline gap-2 min-w-0">
         <span
@@ -39,10 +40,15 @@
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
-        <span class="shrink-0 text-xs font-mono text-success">+{{ totalAdditions }}</span>
-        <span class="shrink-0 text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
+        <template v-if="!baseMissing">
+          <span class="shrink-0 text-xs font-mono text-success">+{{ totalAdditions }}</span>
+          <span class="shrink-0 text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
+        </template>
       </div>
-      <div class="flex items-center gap-1 shrink-0">
+      <div
+        v-if="!baseMissing"
+        class="flex items-center gap-1 shrink-0"
+      >
         <UButton
           v-if="isSlice && primaryFile"
           icon="i-lucide-columns-2"
@@ -62,9 +68,19 @@
       </div>
     </div>
 
+    <!-- The baseline commit is gone, so there is no diff to show. -->
+    <UAlert
+      v-if="baseMissing"
+      color="neutral"
+      variant="soft"
+      icon="i-lucide-git-commit-horizontal"
+      :description="missingBaseNote"
+      class="rounded-none"
+    />
+
     <!-- Collapsed: preview of first file's diff -->
     <div
-      v-if="!expanded"
+      v-else-if="!expanded"
       class="diff-card-preview"
       :class="{ 'diff-card-preview--slice': isSlice }"
     >
@@ -135,6 +151,8 @@ const props = withDefaults(
      * `slice` — per-edit inline slice from a single tool invocation.
      */
     variant?: 'summary' | 'slice'
+    /** The baseline commit is no longer in the repo; show a note instead of files. */
+    baseMissing?: boolean
   }>(),
   { variant: 'summary' }
 )
@@ -148,7 +166,17 @@ const primaryFile = computed(() => props.files[0])
 const totalAdditions = computed(() => props.files.reduce((s, f) => s + f.additions, 0))
 const totalDeletions = computed(() => props.files.reduce((s, f) => s + f.deletions, 0))
 
+const missingBaseNote = computed(
+  () =>
+    `Can't show changes: the starting commit ${props.baselineSha?.slice(0, 7) ?? ''} is no longer in this repo.`
+)
+
+function toggle(): void {
+  if (!props.baseMissing) expanded.value = !expanded.value
+}
+
 const headerLabel = computed(() => {
+  if (props.baseMissing) return 'Net changes'
   if (isSlice.value) {
     return primaryFile.value?.filePath ?? 'File edited'
   }

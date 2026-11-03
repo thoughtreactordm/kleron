@@ -4,6 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import { version } from './package.json'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
+import { jsonSchemaMarkdownShim } from './scripts/viteJsonSchemaMarkdownShim'
 
 export default defineConfig(({ mode }) => {
   // `electron-vite dev` resolves mode 'development'; `electron-vite build`
@@ -29,7 +30,7 @@ export default defineConfig(({ mode }) => {
         // production, and it still gives readable stack traces in dev.
         sourcemap,
         rolldownOptions: {
-          external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
+          external: ['node-pty', 'better-sqlite3']
         }
       },
       resolve: {
@@ -73,6 +74,7 @@ export default defineConfig(({ mode }) => {
         ]
       },
       plugins: [
+        jsonSchemaMarkdownShim(),
         vue(),
         ui({
           // Register the full chromatic Tailwind palette as theme colors so every

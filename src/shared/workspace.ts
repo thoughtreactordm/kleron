@@ -46,7 +46,7 @@ export interface Workspace {
 }
 
 /**
- * Per-machine persisted workspace snapshot (electron-store, keyed by the PM-root
+ * Per-machine persisted workspace snapshot (app store, keyed by the PM-root
  * absolute path). Unlike `WorkspaceFile`, paths are absolute — this never leaves
  * the machine, so there is nothing to make portable. Written on every workspace
  * mutation and restored on the next open of that PM root, so a multi-folder

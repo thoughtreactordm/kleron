@@ -1,7 +1,7 @@
 ---
 taskId: 01M38PCVRTA0HZKVY9AAFH98X7
 title: Replace gray-matter with js-yaml v4 plus a small frontmatter splitter
-status: backlog
+status: in-review
 priority: medium
 labels:
   - dependencies
@@ -10,9 +10,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-21
 effort: medium
-order: 94
+order: 1
 created: '2026-09-24T03:12:26.386Z'
-updated: '2026-09-24T03:12:26.386Z'
+updated: '2026-11-03T21:29:17.720Z'
 ---
 **Goal:** `gray-matter` brings `js-yaml` v3, which drags in `esprima` (an entire JavaScript parser) plus `argparse`, `sprintf-js`, `kind-of`, `extend-shallow`, `is-extendable`. `js-yaml` v4 dropped `esprima` and `argparse`. Kleron only uses two calls, so the swap is a thin wrapper, not a refactor.
 

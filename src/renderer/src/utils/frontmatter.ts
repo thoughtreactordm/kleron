@@ -1,8 +1,8 @@
 /**
  * Minimal, dependency-free frontmatter reader and writer for the renderer.
  *
- * The backend already parses frontmatter with gray-matter (a Node library that
- * doesn't belong in the renderer bundle), but the renderer only needs the
+ * The backend parses frontmatter with js-yaml (`src/main/util/frontmatter.ts`),
+ * which doesn't belong in the renderer bundle, and the renderer only needs the
  * leading `---` block as key/value rows. Wiki docs, kanban cards and most
  * notes write a simple YAML subset — scalars, single/double-quoted scalars, and
  * block/flow sequences (e.g. a card's `labels`) — so a focused line parser

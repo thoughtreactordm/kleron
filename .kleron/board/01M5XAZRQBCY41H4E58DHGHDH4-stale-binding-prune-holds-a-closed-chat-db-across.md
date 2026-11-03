@@ -1,7 +1,7 @@
 ---
 taskId: 01M5XAZRQBCY41H4E58DHGHDH4
 title: Stale-binding prune holds a closed chat.db across a project switch and fails
-status: triage
+status: in-review
 priority: medium
 labels:
   - bug
@@ -12,9 +12,9 @@ labels:
 triageKind: bug
 workstream: WS16
 workstreamId: WS16-25
-order: 12
+order: 0
 created: '2026-10-27T00:08:29.672Z'
-updated: '2026-10-27T00:08:29.672Z'
+updated: '2026-11-03T22:13:51.306Z'
 ---
 Found reading dev logs (2026-10-26). Distinct from `01M3JCJPB2ANNYR7C6CXNBSDEP`, which covers git errors on an unreadable repo.
 

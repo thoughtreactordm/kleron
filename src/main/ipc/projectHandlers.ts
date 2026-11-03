@@ -81,9 +81,17 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   // Forced isolation (WS24-12): with FAFO disallowed a chat needs a worktree,
   // and worktrees need git. The renderer asks on open and offers to initialize.
-  ipcMain.handle('project:gitState', async (_event, dir: string) => ({
-    isRepo: await isGitWorkTree(assertWithinWorkspace(dir))
-  }))
+  // With no workspace roots (mid-switch, or every folder claimed elsewhere) the
+  // answer is unknown, not "not a repo": `false` would block sends and offer
+  // `git init` for a project that may well be a repo. Never throws for that,
+  // like `git:status`; the write (`project:initGit`) keeps the assertion.
+  ipcMain.handle(
+    'project:gitState',
+    async (_event, dir: string): Promise<{ isRepo: boolean | null }> => {
+      if (getWorkspaceRoots().length === 0) return { isRepo: null }
+      return { isRepo: await isGitWorkTree(assertWithinWorkspace(dir)) }
+    }
+  )
   ipcMain.handle('project:initGit', async (_event, dir: string) => {
     const resolved = assertWithinWorkspace(dir)
     if (await isGitWorkTree(resolved)) return
@@ -136,9 +144,12 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
         .catch(() => {})
     }
     // Release every outgoing root so another instance may take it — but keep the
-    // one we just (re)claimed as the new single-folder target.
+    // one we just (re)claimed as the new single-folder target. Close each one's
+    // chat.db too: a conversation pinned to an earlier PM root may have opened it.
     for (const root of outgoingRoots) {
-      if (root !== pathOrNull) releaseProject(root)
+      if (root === pathOrNull) continue
+      closeChatDatabase(root)
+      releaseProject(root)
     }
     // Restore a persisted multi-folder workspace for this PM root if one exists
     // (WS19-16) — the renderer's startup openProject routes through here, so this
@@ -288,7 +299,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       // Drop claims the outgoing workspace held that the new one didn't re-assert.
       const keptRoots = new Set(getWorkspace()?.folders.map((f) => f.path))
       for (const root of outgoingRoots) {
-        if (!keptRoots.has(root)) releaseProject(root)
+        if (keptRoots.has(root)) continue
+        closeChatDatabase(root)
+        releaseProject(root)
       }
       void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
       // Only stand up git + the PM watchers when this window actually owns the

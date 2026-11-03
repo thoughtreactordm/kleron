@@ -3,7 +3,7 @@ taskId: 01M38PE3DD50CDSAS5GVHGV7QE
 title: >-
   Pin the supported Node range: Node 26 cannot build better-sqlite3 on Windows
   (engines field, README, .node-version)
-status: todo
+status: in-review
 priority: medium
 labels:
   - dependencies
@@ -15,7 +15,7 @@ workstreamId: WS16-24
 effort: low
 order: 3
 created: '2026-09-24T03:13:06.981Z'
-updated: '2026-10-22T16:37:51.702Z'
+updated: '2026-11-03T20:59:27.228Z'
 ---
 **Goal:** Stop the next contributor from losing an evening to a fresh `npm install` on Node 26. The README currently says "Node.js 22 LTS or newer", which is wrong: `package.json` has no `engines` field, and Node 26 breaks the native build chain.
 

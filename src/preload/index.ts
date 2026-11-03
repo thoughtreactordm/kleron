@@ -279,9 +279,10 @@ const api = {
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
   gitDiffPatch: (ref: string, cwd?: string) =>
-    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
-      Array<{ filePath: string; patch: string; additions: number; deletions: number }>
-    >,
+    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<{
+      files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
+      baseMissing?: boolean
+    }>,
   gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
   gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
   gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,
@@ -300,17 +301,15 @@ const api = {
       createdAt: string
     }>,
   worktreeList: (folderPath?: string) =>
-    ipcRenderer.invoke('worktree:list', folderPath) as Promise<
-      Array<{
-        id: string
-        branch: string
-        path: string
-        status: string
-        agentLabel: string
-        terminalId: string
-        createdAt: string
-      }>
-    >,
+    ipcRenderer.invoke('worktree:list', folderPath) as Promise<Array<{
+      id: string
+      branch: string
+      path: string
+      status: string
+      agentLabel: string
+      terminalId: string
+      createdAt: string
+    }> | null>,
   worktreeMerge: (branchName: string, worktreePath?: string) =>
     ipcRenderer.invoke('worktree:merge', { branchName, worktreePath }) as Promise<{
       success: boolean
@@ -355,7 +354,7 @@ const api = {
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>
-    ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean }>,
+    ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean | null }>,
   projectInitGit: (dir: string) => ipcRenderer.invoke('project:initGit', dir) as Promise<void>,
   /** Is this project open in another live instance right now? */
   isProjectClaimed: (projectPath: string) =>
@@ -1242,7 +1241,7 @@ const api = {
     ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void>,
   chatAddMessage: (conversationId: string, input: import('../shared/chatDb').CreateMessageInput) =>
     ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
-      import('../shared/chatDb').PersistedChatMessage
+      import('../shared/chatDb').PersistedChatMessage | null
     >,
   // Overloaded: with page options → ChatMessagesPage envelope; without → full
   // ascending history (legacy shape, byte-for-byte what existing callers get).
@@ -1264,6 +1263,8 @@ const api = {
     >,
   chatPruneConversations: (maxCount: number) =>
     ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
+  chatAdoptScratchConversations: (ids: string[]) =>
+    ipcRenderer.invoke('chat:adoptScratchConversations', ids) as Promise<string[]>,
   chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
     ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
   chatListAgentRuns: () =>

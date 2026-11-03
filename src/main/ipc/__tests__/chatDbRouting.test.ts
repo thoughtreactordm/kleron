@@ -1,0 +1,137 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// A conversation writes to the chat.db it was created in, not whichever PM root
+// is live at call time. Writing to the live one put messages in a db without
+// the conversation row, where the FK check silently skipped them.
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  current: null as string | null,
+  roots: [] as string[],
+  writes: [] as Array<{ op: string; project: string; id: string }>
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
+  }
+}))
+vi.mock('../../services/projectState', () => ({ getWorkspaceRoots: () => h.roots }))
+vi.mock('../../services/ChatDatabase', () => {
+  const record =
+    (op: string) =>
+    (project: string, id: string): void => {
+      h.writes.push({ op, project, id })
+    }
+  return {
+    createConversation: (project: string, input: { id: string }) => {
+      h.writes.push({ op: 'createConversation', project, id: input.id })
+      return { id: input.id }
+    },
+    getConversation: (_project: string, id: string) => ({ id }),
+    getAllConversations: () => [],
+    getConversationSummaries: () => [{ id: 'listed' }],
+    updateConversation: record('updateConversation'),
+    deleteConversation: record('deleteConversation'),
+    pruneConversations: () => 0,
+    createMessage: record('addMessage'),
+    getMessagesByConversation: () => [],
+    deleteMessage: () => {},
+    searchMessages: () => [],
+    upsertAgentRun: (project: string, input: { conversationId: string }) =>
+      h.writes.push({ op: 'upsertAgentRun', project, id: input.conversationId }),
+    deleteAgentRun: record('deleteAgentRun'),
+    getAllAgentRuns: () => [],
+    upsertSubagentRun: (project: string, input: { conversationId: string }) =>
+      h.writes.push({ op: 'upsertSubagentRun', project, id: input.conversationId }),
+    getSubagentRuns: () => [],
+    countSubagentRuns: () => ({}),
+    adoptConversations: (_from: string, _to: string, ids: string[]) => ids
+  }
+})
+
+import { registerChatDbHandlers } from '../chatDbHandlers'
+
+const SCRATCH = '<welcome-scratch>'
+const A = '/projects/a'
+const B = '/projects/b'
+
+function invoke(channel: string, ...args: unknown[]): unknown {
+  const fn = h.handlers.get(channel)
+  if (!fn) throw new Error(`no handler for ${channel}`)
+  return fn({}, ...args)
+}
+
+function open(project: string | null, roots: string[] = project ? [project] : []): void {
+  h.current = project
+  h.roots = roots
+}
+
+const addMessage = (conversationId: string): unknown =>
+  invoke('chat:addMessage', { conversationId, input: {} })
+
+describe('chat db routing', () => {
+  beforeEach(() => {
+    h.handlers.clear()
+    h.writes = []
+    open(null)
+    registerChatDbHandlers(() => h.current)
+  })
+
+  it('a conversation created under A keeps writing to A after the PM root moves to B', () => {
+    open(A, [A, B])
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B, [A, B]) // multi-root workspace: A is still one of this window's folders
+
+    addMessage('c1')
+    invoke('chat:updateConversation', { id: 'c1', input: {} })
+    invoke('chat:upsertAgentRun', { conversationId: 'c1' })
+
+    expect(h.writes.filter((w) => w.op !== 'createConversation')).toEqual([
+      { op: 'addMessage', project: A, id: 'c1' },
+      { op: 'updateConversation', project: A, id: 'c1' },
+      { op: 'upsertAgentRun', project: A, id: 'c1' }
+    ])
+  })
+
+  it('drops a late write whose project is no longer open instead of writing into the new one', () => {
+    open(A)
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B) // a real switch: A was released
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(addMessage('c1')).toBeNull()
+    expect(h.writes.filter((w) => w.op === 'addMessage')).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('addMessage dropped'))
+    warn.mockRestore()
+  })
+
+  it('pins conversations learned from the list to the db they were listed from', () => {
+    open(A, [A, B])
+    invoke('chat:listConversationSummaries')
+    open(B, [A, B])
+    addMessage('listed')
+    expect(h.writes).toEqual([{ op: 'addMessage', project: A, id: 'listed' }])
+  })
+
+  it('a welcome chat writes to scratch, then to the project once adopted', () => {
+    invoke('chat:createConversation', { id: 'w1' })
+    open(A)
+    addMessage('w1') // before adoption: still its own (scratch) db
+    expect(invoke('chat:adoptScratchConversations', ['w1'])).toEqual(['w1'])
+    addMessage('w1')
+
+    expect(h.writes).toEqual([
+      { op: 'createConversation', project: SCRATCH, id: 'w1' },
+      { op: 'addMessage', project: SCRATCH, id: 'w1' },
+      { op: 'addMessage', project: A, id: 'w1' }
+    ])
+  })
+
+  it('an unknown conversation uses the open project, as before', () => {
+    open(A)
+    addMessage('unknown')
+    expect(h.writes).toEqual([{ op: 'addMessage', project: A, id: 'unknown' }])
+  })
+})

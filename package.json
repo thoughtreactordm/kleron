@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -8,6 +8,9 @@
   ],
   "author": "Thought Reactor",
   "homepage": "https://thoughtreactor.dev",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "audit:colours": "node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
@@ -39,17 +42,13 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.6.0",
-    "@biomejs/js-api": "^4.0.0",
     "@biomejs/wasm-nodejs": "^2.4.13",
-    "@biomejs/wasm-web": "^2.4.13",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.56",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@shikijs/markdown-it": "^4.0.2",
-    "@types/qrcode": "^1.5.6",
     "@vscode/ripgrep": "^1.18.0",
-    "@vue/compiler-sfc": "^3.5.30",
     "@vue/language-server": "^3.3.8",
     "@vue/typescript-plugin": "^3.3.8",
     "better-sqlite3": "^13.0.3",
@@ -58,8 +57,7 @@
     "dockview-core": "^6.6.1",
     "dockview-vue": "^6.6.1",
     "dompurify": "^3.4.17",
-    "electron-store": "^11.0.2",
-    "gray-matter": "^4.0.3",
+    "js-yaml": "^4.3.2",
     "katex": "^0.19.1",
     "markdown-it": "^14.3.3",
     "markdown-it-task-lists": "^2.1.1",
@@ -78,6 +76,10 @@
     "semver": "^7.7.4",
     "fontless": {
       "esbuild": "^0.28.1"
+    },
+    "codemirror-json-schema": {
+      "shiki": "$shiki",
+      "@shikijs/markdown-it": "$@shikijs/markdown-it"
     }
   },
   "devDependencies": {
@@ -108,7 +110,6 @@
     "@electron/rebuild": "^4.0.3",
     "@fontsource-variable/nunito-sans": "^5.2.7",
     "@fontsource/space-mono": "^5.2.9",
-    "@iconify-json/dinkie-icons": "^1.2.0",
     "@iconify-json/lucide": "^1.2.96",
     "@iconify-json/simple-icons": "^1.2.77",
     "@lezer/highlight": "^1.2.3",
@@ -116,8 +117,10 @@
     "@playwright/test": "^1.59.1",
     "@replit/codemirror-indentation-markers": "^6.5.3",
     "@types/better-sqlite3": "^9.6.0",
+    "@types/js-yaml": "^4.0.9",
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.19.1",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.0.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-webgl": "^0.19.0",

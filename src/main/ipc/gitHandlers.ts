@@ -1,37 +1,21 @@
 import { ipcMain } from 'electron'
 import { createGit, getGit, stageOwnedFile } from '../git/gitService'
 import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
-import { classifyGitFailure, type GitStatusResult } from '../../shared/gitHealth'
-import { errorMessage } from '../../shared/errorStrategy'
-import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import type { GitStatusResult } from '../../shared/gitHealth'
 import { getActiveRepoPath } from '../services/projectState'
-
-// Last failure logged per repo, so a failure that repeats on every 5s poll is
-// logged once when it starts (and once when it clears), not on every tick.
-const lastFailureByRepo = new Map<string, string>()
-
-function noteRepoHealth(repo: string, failure: string | null): void {
-  const previous = lastFailureByRepo.get(repo) ?? null
-  if (previous === failure) return
-  if (failure) lastFailureByRepo.set(repo, failure)
-  else lastFailureByRepo.delete(repo)
-  const msg = failure ? `git can't read ${repo}: ${failure}` : `git can read ${repo} again`
-  if (failure) console.warn(`[git] ${msg}`)
-  else console.info(`[git] ${msg}`)
-  getDiagnosticsLog().record({
-    src: 'main',
-    level: failure ? 'warn' : 'info',
-    tag: failure ? 'git:repo-unreadable' : 'git:repo-recovered',
-    msg,
-    data: { repo }
-  })
-}
+import { noteGitFailure, noteRepoHealth } from '../git/repoHealth'
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
   if (/[\p{Cc}\s]/u.test(name))
     throw new Error('Unsafe ref: contains control or whitespace characters')
   return name
+}
+
+/** True when git failed because a revision isn't in the repo (`bad object`, `unknown revision`). */
+function isMissingRevisionError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return /bad object|unknown revision|bad revision/i.test(message)
 }
 
 /**
@@ -136,10 +120,7 @@ export function registerGitHandlers(): void {
       noteRepoHealth(repo, null)
       return { ok: true, branch: status.current ?? 'HEAD', isDirty: !status.isClean() }
     } catch (err) {
-      const failure = classifyGitFailure(errorMessage(err))
-      // Not being a repo is a normal state, not something to log.
-      if (failure.kind !== 'not-a-repo') noteRepoHealth(repo, failure.message)
-      return { ok: false, failure }
+      return { ok: false, failure: noteGitFailure(repo, err) }
     }
   })
 
@@ -433,8 +414,17 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:diffPatch', async (_e, { ref, cwd }: { ref: string; cwd?: string }) => {
     const g = cwd ? createGit(cwd) : getGit()
     const safeRef = assertSafeRef(ref)
-    const summary = await g.diffSummary([safeRef])
-    if (summary.files.length === 0) return []
+    let summary: Awaited<ReturnType<typeof g.diffSummary>>
+    try {
+      summary = await g.diffSummary([safeRef])
+    } catch (err) {
+      // The baseline commit can vanish (deleted worktree, rewritten history,
+      // a different repo). That's an expected state, not a handler crash: tell
+      // the renderer so the diff card can explain it. Anything else still throws.
+      if (isMissingRevisionError(err)) return { files: [], baseMissing: true }
+      throw err
+    }
+    if (summary.files.length === 0) return { files: [] }
     const files = await Promise.all(
       summary.files
         .filter((f) => !f.binary)
@@ -445,7 +435,7 @@ export function registerGitHandlers(): void {
           deletions: f.deletions
         }))
     )
-    return files.filter((f) => f.patch)
+    return { files: files.filter((f) => f.patch) }
   })
 
   ipcMain.handle('git:stash', async () => {
