@@ -6,7 +6,8 @@ import {
   handleWorktreeDiscarded,
   mergeCommitMessageFor
 } from '../services/TaskWorktreeService'
-import { getCurrentProjectPath } from '../services/projectState'
+import { getActiveRepoPath, getCurrentProjectPath } from '../services/projectState'
+import { noteGitFailure } from '../git/repoHealth'
 
 export function registerWorktreeHandlers(): void {
   ipcMain.handle(
@@ -15,9 +16,18 @@ export function registerWorktreeHandlers(): void {
       WorktreeService.createWorktree(opts)
   )
 
-  ipcMain.handle('worktree:list', async (_e, folderPath?: string) =>
-    WorktreeService.listWorktrees(folderPath)
-  )
+  // `null` when git can't read the repo (reported once through repo health,
+  // like the git:status poll) rather than an IPC error on every project open.
+  ipcMain.handle('worktree:list', async (_e, folderPath?: string) => {
+    try {
+      return await WorktreeService.listWorktrees(folderPath)
+    } catch (err) {
+      const repo = folderPath ?? getActiveRepoPath()
+      if (!repo) throw err
+      noteGitFailure(repo, err)
+      return null
+    }
+  })
 
   ipcMain.handle(
     'worktree:merge',

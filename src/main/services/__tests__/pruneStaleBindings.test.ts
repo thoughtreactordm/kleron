@@ -10,12 +10,18 @@ vi.mock('electron', () => ({
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 vi.mock('../SettingsService', () => ({ settingsService: { get: () => undefined } }))
 vi.mock('../KanbanService', () => ({ kanbanServiceFor: () => ({}) }))
+const diagnostics = vi.hoisted(() => ({ records: [] as Array<{ tag: string }> }))
+vi.mock('../../diagnostics/mainDiagnostics', () => ({
+  getDiagnosticsLog: () => ({ record: (r: { tag: string }) => diagnostics.records.push(r) })
+}))
 
 const state = vi.hoisted(() => ({
   current: null as string | null,
   folders: [] as string[],
   listed: [] as string[],
   liveIds: [] as string[],
+  // When set, `git worktree list` fails with this message.
+  listError: null as string | null,
   // Runs inside `git for-each-ref`, i.e. between the two awaits.
   duringForEachRef: null as (() => void) | null
 }))
@@ -28,6 +34,7 @@ vi.mock('../projectState', () => ({
 vi.mock('../../git/WorktreeService', () => ({
   listWorktrees: async (folderPath: string) => {
     state.listed.push(folderPath)
+    if (state.listError) throw new Error(state.listError)
     return state.liveIds.map((id) => ({ id }))
   }
 }))
@@ -87,6 +94,8 @@ describe('pruneStaleBindings', () => {
     state.listed = []
     state.liveIds = []
     state.duringForEachRef = null
+    state.listError = null
+    diagnostics.records = []
     errors = []
     vi.spyOn(console, 'error').mockImplementation((...args) => {
       errors.push(args)
@@ -130,5 +139,32 @@ describe('pruneStaleBindings', () => {
     await pruneStaleBindings(A)
     expect(state.listed).toEqual([])
     expect(chat.opens).toEqual([])
+  })
+
+  it('an unreadable repo is reported once, and prunes nothing', async () => {
+    bindTaskWorktree(A, { taskId: 'kept', worktreeId: 'wt-1' })
+    state.listError =
+      "fatal: detected dubious ownership in repository at '/projects/a'\n" +
+      'To add an exception for this directory, call:\n\n\tgit config --global --add safe.directory /projects/a'
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await pruneStaleBindings(A)
+    await pruneStaleBindings(A) // a second project open or Retry
+
+    expect(errors).toEqual([])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(diagnostics.records.map((r) => r.tag)).toEqual(['git:repo-unreadable'])
+    expect(listTaskBindings(A).map((b) => b.taskId)).toEqual(['kept'])
+  })
+
+  it('a folder that is not a repo has no worktrees, so its stale bindings go', async () => {
+    bindTaskWorktree(A, { taskId: 'stale', worktreeId: 'wt-1' })
+    state.listError = 'fatal: not a git repository (or any of the parent directories): .git'
+
+    await pruneStaleBindings(A)
+
+    expect(errors).toEqual([])
+    expect(diagnostics.records).toEqual([])
+    expect(listTaskBindings(A)).toEqual([])
   })
 })

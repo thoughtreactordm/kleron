@@ -1,31 +1,9 @@
 import { ipcMain } from 'electron'
 import { createGit, getGit, stageOwnedFile } from '../git/gitService'
 import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
-import { classifyGitFailure, type GitStatusResult } from '../../shared/gitHealth'
-import { errorMessage } from '../../shared/errorStrategy'
-import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import type { GitStatusResult } from '../../shared/gitHealth'
 import { getActiveRepoPath } from '../services/projectState'
-
-// Last failure logged per repo, so a failure that repeats on every 5s poll is
-// logged once when it starts (and once when it clears), not on every tick.
-const lastFailureByRepo = new Map<string, string>()
-
-function noteRepoHealth(repo: string, failure: string | null): void {
-  const previous = lastFailureByRepo.get(repo) ?? null
-  if (previous === failure) return
-  if (failure) lastFailureByRepo.set(repo, failure)
-  else lastFailureByRepo.delete(repo)
-  const msg = failure ? `git can't read ${repo}: ${failure}` : `git can read ${repo} again`
-  if (failure) console.warn(`[git] ${msg}`)
-  else console.info(`[git] ${msg}`)
-  getDiagnosticsLog().record({
-    src: 'main',
-    level: failure ? 'warn' : 'info',
-    tag: failure ? 'git:repo-unreadable' : 'git:repo-recovered',
-    msg,
-    data: { repo }
-  })
-}
+import { noteGitFailure, noteRepoHealth } from '../git/repoHealth'
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
@@ -136,10 +114,7 @@ export function registerGitHandlers(): void {
       noteRepoHealth(repo, null)
       return { ok: true, branch: status.current ?? 'HEAD', isDirty: !status.isClean() }
     } catch (err) {
-      const failure = classifyGitFailure(errorMessage(err))
-      // Not being a repo is a normal state, not something to log.
-      if (failure.kind !== 'not-a-repo') noteRepoHealth(repo, failure.message)
-      return { ok: false, failure }
+      return { ok: false, failure: noteGitFailure(repo, err) }
     }
   })
 

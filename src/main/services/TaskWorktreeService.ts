@@ -20,6 +20,7 @@ import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
 import { listWorktrees } from '../git/WorktreeService'
+import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
 import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/types'
 import {
@@ -297,6 +298,19 @@ export function handleWorktreeDiscarded(
  * the closed handle and one built after the switch would reopen the db of a
  * project that is no longer open.
  */
+/**
+ * Await a git read for `repo`. A folder that isn't a repo has no worktrees or
+ * branches (`[]`); any other refusal (e.g. dubious ownership) is reported once
+ * through repo health, like the git:status poll, and comes back as `null`.
+ */
+async function readGit<T>(repo: string, read: Promise<T[]>): Promise<T[] | null> {
+  try {
+    return await read
+  } catch (err) {
+    return noteGitFailure(repo, err).kind === 'not-a-repo' ? [] : null
+  }
+}
+
 export async function pruneStaleBindings(projectPath: string): Promise<void> {
   if (projectPath !== getCurrentProjectPath()) return
   try {
@@ -304,14 +318,15 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     // read, and skipping a folder would prune the bindings of its worktrees.
     const roots = getWorkspace()?.folders.map((f) => f.path) ?? []
     const listings = await Promise.all(
-      (roots.length > 0 ? roots : [projectPath]).map((root) => listWorktrees(root))
+      (roots.length > 0 ? roots : [projectPath]).map((root) => readGit(root, listWorktrees(root)))
     )
-    const familiar = await familiarBranchIds(projectPath)
+    const familiar = await readGit(projectPath, familiarBranchIds(projectPath))
+    // A repo git refuses to read (reported once through repo health): prune
+    // nothing rather than drop the bindings of worktrees it can't see.
+    if (listings.includes(null) || familiar === null) return
+    const live = listings.flatMap((l) => l ?? [])
     if (projectPath !== getCurrentProjectPath()) return
-    const removed = pruneBindings(storeFor(projectPath), [
-      ...listings.flat().map((w) => w.id),
-      ...familiar
-    ])
+    const removed = pruneBindings(storeFor(projectPath), [...live.map((w) => w.id), ...familiar])
     if (removed.length > 0) emitChanged(projectPath)
   } catch (err) {
     console.error('[TaskWorktreeService] prune on project open failed:', err)

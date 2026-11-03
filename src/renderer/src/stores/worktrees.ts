@@ -207,13 +207,16 @@ export const useWorktreesStore = defineStore('worktrees', {
       // Reconcile each owning folder's records against that folder's live git
       // worktrees, so a multi-folder workspace keeps every folder's set current.
       for (const folderPath of folderPaths) {
-        let live: Array<{ id: string; branch: string; path: string }> = []
+        let live: Array<{ id: string; branch: string; path: string }> | null
         try {
           live = await window.api.worktreeList(folderPath)
         } catch (err) {
           console.error('[worktrees] hydrate: worktreeList failed:', err)
           continue
         }
+        // Git can't read this folder (main reported it once). Keep its records
+        // as they are rather than dropping them as gone.
+        if (!live) continue
 
         const livePaths = new Set(live.map((w) => w.path))
         const persisted = all[folderPath] ?? []

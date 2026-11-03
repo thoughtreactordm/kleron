@@ -300,17 +300,15 @@ const api = {
       createdAt: string
     }>,
   worktreeList: (folderPath?: string) =>
-    ipcRenderer.invoke('worktree:list', folderPath) as Promise<
-      Array<{
-        id: string
-        branch: string
-        path: string
-        status: string
-        agentLabel: string
-        terminalId: string
-        createdAt: string
-      }>
-    >,
+    ipcRenderer.invoke('worktree:list', folderPath) as Promise<Array<{
+      id: string
+      branch: string
+      path: string
+      status: string
+      agentLabel: string
+      terminalId: string
+      createdAt: string
+    }> | null>,
   worktreeMerge: (branchName: string, worktreePath?: string) =>
     ipcRenderer.invoke('worktree:merge', { branchName, worktreePath }) as Promise<{
       success: boolean

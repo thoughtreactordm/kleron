@@ -182,17 +182,15 @@ declare global {
         terminalId: string
         createdAt: string
       }>
-      worktreeList: (folderPath?: string) => Promise<
-        Array<{
-          id: string
-          branch: string
-          path: string
-          status: string
-          agentLabel: string
-          terminalId: string
-          createdAt: string
-        }>
-      >
+      worktreeList: (folderPath?: string) => Promise<Array<{
+        id: string
+        branch: string
+        path: string
+        status: string
+        agentLabel: string
+        terminalId: string
+        createdAt: string
+      }> | null>
       worktreeMerge: (
         branchName: string,
         worktreePath?: string
