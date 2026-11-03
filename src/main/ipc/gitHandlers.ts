@@ -12,6 +12,12 @@ function assertSafeRef(name: string): string {
   return name
 }
 
+/** True when git failed because a revision isn't in the repo (`bad object`, `unknown revision`). */
+function isMissingRevisionError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return /bad object|unknown revision|bad revision/i.test(message)
+}
+
 /**
  * Parse a `%D` decoration logged with `--decorate=full`. Full ref names are the
  * only reliable way to tell a local `feat/x` branch from a remote `origin/x`.
@@ -408,8 +414,17 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:diffPatch', async (_e, { ref, cwd }: { ref: string; cwd?: string }) => {
     const g = cwd ? createGit(cwd) : getGit()
     const safeRef = assertSafeRef(ref)
-    const summary = await g.diffSummary([safeRef])
-    if (summary.files.length === 0) return []
+    let summary: Awaited<ReturnType<typeof g.diffSummary>>
+    try {
+      summary = await g.diffSummary([safeRef])
+    } catch (err) {
+      // The baseline commit can vanish (deleted worktree, rewritten history,
+      // a different repo). That's an expected state, not a handler crash: tell
+      // the renderer so the diff card can explain it. Anything else still throws.
+      if (isMissingRevisionError(err)) return { files: [], baseMissing: true }
+      throw err
+    }
+    if (summary.files.length === 0) return { files: [] }
     const files = await Promise.all(
       summary.files
         .filter((f) => !f.binary)
@@ -420,7 +435,7 @@ export function registerGitHandlers(): void {
           deletions: f.deletions
         }))
     )
-    return files.filter((f) => f.patch)
+    return { files: files.filter((f) => f.patch) }
   })
 
   ipcMain.handle('git:stash', async () => {

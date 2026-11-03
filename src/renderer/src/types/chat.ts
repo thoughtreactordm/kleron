@@ -52,6 +52,8 @@ export type ChatMessagePart =
       /** Absolute path where the diff was captured (worktree or project root). */
       cwd: string
       files: DiffCardFile[]
+      /** The baseline commit is no longer in the repo, so no diff could be taken. */
+      baseMissing?: boolean
     }
   | {
       /**

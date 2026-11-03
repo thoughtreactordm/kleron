@@ -163,7 +163,11 @@ declare global {
       gitDiffPatch: (
         ref: string,
         cwd?: string
-      ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
+      ) => Promise<{
+        files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
+        /** The ref isn't in the repo (deleted worktree, rewritten history). */
+        baseMissing?: boolean
+      }>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>

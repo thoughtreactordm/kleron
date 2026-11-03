@@ -3546,6 +3546,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'plan':
           return p.content
         case 'diff-card': {
+          if (p.baseMissing) return '[Changes unavailable: starting commit no longer in repo]'
           const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
           return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
         }
@@ -3607,11 +3608,20 @@ async function injectDiffCard(
   if (!baselineSha || !cwd) return
 
   try {
-    const allFiles = await window.api.gitDiffPatch(baselineSha, cwd)
+    const result = await window.api.gitDiffPatch(baselineSha, cwd)
+    if (result.baseMissing) {
+      if (!msg.parts) msg.parts = []
+      // The baseline commit is gone (deleted worktree, rewritten history), so
+      // there's no diff to show. Push an empty card that explains why rather
+      // than dropping it without a word.
+      msg.parts.push({ type: 'diff-card', baselineSha, cwd, files: [], baseMissing: true })
+      msg.content = buildFlatContent(msg.parts)
+      return
+    }
     // Filter out files that were already dirty before the agent ran so we only
     // show changes the agent actually made.
     const preExisting = new Set(untrackedBaseline ?? [])
-    const files = allFiles.filter((f) => !preExisting.has(f.filePath))
+    const files = result.files.filter((f) => !preExisting.has(f.filePath))
     if (files.length === 0) return
 
     if (!msg.parts) msg.parts = []

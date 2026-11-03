@@ -124,6 +124,7 @@
       :baseline-sha="seg.part.baselineSha"
       :cwd="seg.part.cwd"
       :files="seg.part.files"
+      :base-missing="seg.part.baseMissing"
     />
 
     <!-- Mid-stream per-edit slice (WS10-7) -->

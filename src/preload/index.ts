@@ -279,9 +279,10 @@ const api = {
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
   gitDiffPatch: (ref: string, cwd?: string) =>
-    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
-      Array<{ filePath: string; patch: string; additions: number; deletions: number }>
-    >,
+    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<{
+      files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
+      baseMissing?: boolean
+    }>,
   gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
   gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
   gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,
