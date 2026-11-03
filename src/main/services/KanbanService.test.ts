@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import matter from 'gray-matter'
+import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { KanbanService } from './KanbanService'
 import { WorkstreamService } from './WorkstreamService'
 import {
@@ -335,7 +335,7 @@ describe('KanbanService', () => {
       // Re-create a card that archives to the same base filename, then archive it.
       fs.writeFileSync(
         cardPath(first.taskId, 'dup'),
-        matter.stringify('', { taskId: first.taskId })
+        stringifyFrontmatter('', { taskId: first.taskId })
       )
       expect(svc.deleteCard(first.taskId, { archive: true })).toBe(true)
 
@@ -353,14 +353,14 @@ describe('KanbanService', () => {
 
       // Simulate an external (Obsidian) edit that adds foreign keys.
       const raw = fs.readFileSync(file, 'utf8')
-      const parsed = matter(raw)
+      const parsed = parseFrontmatter(raw)
       parsed.data.aliases = ['my-alias']
       parsed.data.cssclass = 'kanban'
-      fs.writeFileSync(file, matter.stringify(parsed.content, parsed.data))
+      fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
 
       // A Kleron update must not clobber the foreign keys.
       svc.updateCard(card.taskId, { priority: 'low' })
-      const after = matter(fs.readFileSync(file, 'utf8')).data
+      const after = parseFrontmatter(fs.readFileSync(file, 'utf8')).data
       expect(after.aliases).toEqual(['my-alias'])
       expect(after.cssclass).toBe('kanban')
       expect(after.priority).toBe('low')
@@ -393,7 +393,7 @@ describe('KanbanService', () => {
 
       const file = cardPath(created.taskId, 'investigate-flaky-test')
       const raw = fs.readFileSync(file, 'utf8')
-      const parsed = matter(raw)
+      const parsed = parseFrontmatter(raw)
       const fetched = svc.getCard(created.taskId)
 
       expect(parsed.data.status).toBe(TRIAGE_STATUS)
@@ -412,7 +412,7 @@ describe('KanbanService', () => {
 
       const file = cardPath(created.taskId, 'needs-sorting')
       const raw = fs.readFileSync(file, 'utf8')
-      const parsed = matter(raw)
+      const parsed = parseFrontmatter(raw)
 
       expect(Object.hasOwn(parsed.data, 'triageKind')).toBe(false)
       expect(raw.includes('triageKind:')).toBe(false)
@@ -453,7 +453,7 @@ describe('KanbanService', () => {
       expect(created.workstreamDependsOn).toEqual(['W2'])
 
       const file = cardPath(created.taskId, 'login-form')
-      const fm = matter(fs.readFileSync(file, 'utf8')).data
+      const fm = parseFrontmatter(fs.readFileSync(file, 'utf8')).data
       expect(fm.workstream).toBe('W1')
       expect(fm.workstreamId).toBe('W1-1')
       expect(fm.workstreamDependsOn).toEqual(['W2'])

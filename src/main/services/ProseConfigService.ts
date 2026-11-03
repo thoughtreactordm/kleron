@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { net, shell } from 'electron'
-import matter from 'gray-matter'
+import { parse as parseFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
 import {
   PROSE_ASSETS_DIR,
@@ -466,7 +466,7 @@ export class ProseConfigService {
     if (abs.startsWith(vault + path.sep)) {
       throw new Error(`"${path.basename(abs)}" is already in the wiki.`)
     }
-    const { data, content } = matter(fs.readFileSync(abs, 'utf8'))
+    const { data, content } = parseFrontmatter(fs.readFileSync(abs, 'utf8'))
     const fm = data as Record<string, unknown>
     const body = content.replace(/^\n+/, '')
     const fmTitle = typeof fm.title === 'string' ? fm.title.trim() : ''

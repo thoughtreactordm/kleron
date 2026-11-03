@@ -20,7 +20,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import matter from 'gray-matter'
+import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
 import { getCurrentProjectPath } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
@@ -432,7 +432,7 @@ export class KanbanService {
 
   private parseCardFile(filePath: string): KanbanCard {
     const raw = fs.readFileSync(filePath, 'utf8')
-    const { data, content } = matter(raw)
+    const { data, content } = parseFrontmatter(raw)
     const fm = data as Record<string, unknown>
 
     const extra: Record<string, unknown> = {}
@@ -524,7 +524,7 @@ function serializeCard(card: KanbanCard): string {
     if (!KNOWN_FRONTMATTER_KEYS.has(key)) frontmatter[key] = value
   }
   const body = card.body.trim()
-  return matter.stringify(body ? `${body}\n` : '', frontmatter)
+  return stringifyFrontmatter(body ? `${body}\n` : '', frontmatter)
 }
 
 /**

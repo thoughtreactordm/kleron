@@ -26,7 +26,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import matter from 'gray-matter'
+import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
 import { getCurrentProjectPath } from './projectState'
 import { KanbanService } from './KanbanService'
@@ -448,7 +448,7 @@ export class WikiService {
   /** A card's taskId — frontmatter first, falling back to the filename prefix. */
   private taskIdForCardPath(absPath: string): string {
     try {
-      const { data } = matter(fs.readFileSync(absPath, 'utf8'))
+      const { data } = parseFrontmatter(fs.readFileSync(absPath, 'utf8'))
       if (typeof data.taskId === 'string') return data.taskId
     } catch {
       // Fall back to the filename prefix below.
@@ -500,7 +500,7 @@ export class WikiService {
 
   private parseDocFile(absPath: string): WikiDoc {
     const raw = fs.readFileSync(absPath, 'utf8')
-    const { data, content } = matter(raw)
+    const { data, content } = parseFrontmatter(raw)
     const fm = data as Record<string, unknown>
 
     const extra: Record<string, unknown> = {}
@@ -555,7 +555,7 @@ function serializeDoc(doc: WikiDoc): string {
     if (!KNOWN_FRONTMATTER_KEYS.has(key)) frontmatter[key] = value
   }
   const body = doc.body.trim()
-  return matter.stringify(body ? `${body}\n` : '', frontmatter)
+  return stringifyFrontmatter(body ? `${body}\n` : '', frontmatter)
 }
 
 /**
