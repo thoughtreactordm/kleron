@@ -7,15 +7,10 @@ import { initMarkdown } from './utils/markdown'
 import { createApp } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import { createPinia } from 'pinia'
-import { addCollection } from '@iconify/vue'
-import lucide from '@iconify-json/lucide/icons.json'
-import deviconPlain from '@iconify-json/devicon-plain/icons.json'
-import simpleIcons from '@iconify-json/simple-icons/icons.json'
+import { installBundledIcons } from './icons'
 import { installRendererDiagnostics } from './diagnostics/install'
 
-addCollection(lucide)
-addCollection(deviconPlain)
-addCollection(simpleIcons)
+installBundledIcons()
 initMarkdown()
 
 function installExternalLinkHandler(): void {
