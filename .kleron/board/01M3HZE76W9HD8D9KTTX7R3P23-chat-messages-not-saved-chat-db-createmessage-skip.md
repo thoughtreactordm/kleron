@@ -1,6 +1,8 @@
 ---
 taskId: 01M3HZE76W9HD8D9KTTX7R3P23
-title: "Chat messages not saved: \"[chat-db] createMessage skipped — conversation missing\""
+title: >-
+  Chat messages not saved: "[chat-db] createMessage skipped — conversation
+  missing"
 status: triage
 priority: medium
 labels:

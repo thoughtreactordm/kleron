@@ -1,6 +1,8 @@
 ---
 taskId: 01M3HZE76VSX7W561T13XFJNR7
-title: "Heroicons fetched from Iconify at runtime are blocked by CSP in prod; raw icon URL leaks into the UI"
+title: >-
+  Heroicons fetched from Iconify at runtime are blocked by CSP in prod; raw icon
+  URL leaks into the UI
 status: triage
 priority: medium
 labels:

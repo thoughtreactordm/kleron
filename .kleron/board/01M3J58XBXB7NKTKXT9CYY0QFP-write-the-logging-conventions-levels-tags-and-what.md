@@ -1,6 +1,8 @@
 ---
 taskId: 01M3J58XBXB7NKTKXT9CYY0QFP
-title: 'Write the logging conventions: levels, tags and what must reach diagnostics.jsonl'
+title: >-
+  Write the logging conventions: levels, tags and what must reach
+  diagnostics.jsonl
 status: backlog
 priority: high
 labels:
