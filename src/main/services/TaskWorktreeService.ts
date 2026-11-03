@@ -15,7 +15,7 @@
 // =============================================================================
 
 import { broadcast } from './windowBroadcast'
-import { getCurrentProjectPath } from './projectState'
+import { getCurrentProjectPath, getWorkspace } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
@@ -289,13 +289,28 @@ export function handleWorktreeDiscarded(
  * Prune bindings whose worktree no longer exists. Called on project open: a
  * worktree deleted while the app was closed leaves a stale binding behind.
  * Best-effort — git not being ready or the db being unavailable is non-fatal.
+ *
+ * A card may be bound to a worktree of any workspace folder (WS19-13), so the
+ * live set is every folder's worktrees, with the folders read before the first
+ * await. All git work finishes before the store is built: a project switch
+ * mid-prune closes this project's chat.db, so a store built earlier would hold
+ * the closed handle and one built after the switch would reopen the db of a
+ * project that is no longer open.
  */
 export async function pruneStaleBindings(projectPath: string): Promise<void> {
+  if (projectPath !== getCurrentProjectPath()) return
   try {
-    const live = await listWorktrees()
+    // Every folder, even one claimed by another window: `worktree list` is a
+    // read, and skipping a folder would prune the bindings of its worktrees.
+    const roots = getWorkspace()?.folders.map((f) => f.path) ?? []
+    const listings = await Promise.all(
+      (roots.length > 0 ? roots : [projectPath]).map((root) => listWorktrees(root))
+    )
+    const familiar = await familiarBranchIds(projectPath)
+    if (projectPath !== getCurrentProjectPath()) return
     const removed = pruneBindings(storeFor(projectPath), [
-      ...live.map((w) => w.id),
-      ...(await familiarBranchIds(projectPath))
+      ...listings.flat().map((w) => w.id),
+      ...familiar
     ])
     if (removed.length > 0) emitChanged(projectPath)
   } catch (err) {
