@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type {
   ActiveRepo,
   AddFolderResult,
@@ -163,9 +163,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     await window.api.storeSet('recentWorkspaces', updated)
   }
 
+  /**
+   * Run `cb` when the PM root moves to another folder of the same workspace. A
+   * project or workspace open mints a new workspace id and goes through the
+   * project lifecycle instead, so it never fires this.
+   */
+  function onPmRootChange(cb: (next: WorkspaceFolder, prev: WorkspaceFolder) => void): void {
+    watch(
+      () => [workspace.value?.id, workspace.value?.pmRootId] as const,
+      ([id, pmId], [prevId, prevPmId]) => {
+        if (!id || id !== prevId || !pmId || !prevPmId || pmId === prevPmId) return
+        const next = folders.value.find((f) => f.id === pmId)
+        const prev = folders.value.find((f) => f.id === prevPmId)
+        if (next && prev) cb(next, prev)
+      }
+    )
+  }
+
   return {
     workspace,
     folders,
+    onPmRootChange,
     isMultiRoot,
     name,
     pmRootId,

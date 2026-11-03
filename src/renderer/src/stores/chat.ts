@@ -3271,21 +3271,15 @@ export const useChatStore = defineStore('chat', () => {
       () => loadSlashCommands()
     )
 
-    // A PM-root change inside the same workspace (same id; a project or
-    // workspace open mints a new one and goes through the lifecycle instead)
-    // re-scopes the chat db in main. Show the new root's chats, keeping the
-    // threads open right now, which carry on saving to their own root.
-    const workspaceStore = useWorkspaceStore()
-    watch(
-      () => [workspaceStore.workspace?.id, workspaceStore.pmRootId] as const,
-      ([id, pmRootId], [prevId, prevPmRootId]) => {
-        if (!id || id !== prevId || !prevPmRootId || pmRootId === prevPmRootId) return
-        for (const convId of convStates.keys()) {
-          if (convId !== DRAFT_KEY && !isExecutorSessionId(convId)) carriedOverIds.add(convId)
-        }
-        void loadConversations()
+    // A PM-root change re-scopes the chat db in main. Show the new root's
+    // chats, keeping the threads open right now, which carry on saving to
+    // their own root.
+    useWorkspaceStore().onPmRootChange(() => {
+      for (const convId of convStates.keys()) {
+        if (convId !== DRAFT_KEY && !isExecutorSessionId(convId)) carriedOverIds.add(convId)
       }
-    )
+      void loadConversations()
+    })
 
     // Only restore the last conversation when a project is open. The project-less
     // welcome-screen chat is ephemeral — it always starts on a fresh blank slate,
