@@ -700,7 +700,7 @@ declare global {
       chatAddMessage: (
         conversationId: string,
         input: import('../shared/chatDb').CreateMessageInput
-      ) => Promise<import('../shared/chatDb').PersistedChatMessage>
+      ) => Promise<import('../shared/chatDb').PersistedChatMessage | null>
       chatGetMessages: {
         (conversationId: string): Promise<import('../shared/chatDb').PersistedChatMessage[]>
         (
@@ -711,6 +711,8 @@ declare global {
       chatDeleteMessage: (messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
+      /** Move live welcome-chat conversations into the open project; returns the ids moved. */
+      chatAdoptScratchConversations: (ids: string[]) => Promise<string[]>
       chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>

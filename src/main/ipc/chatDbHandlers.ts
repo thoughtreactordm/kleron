@@ -16,8 +16,10 @@ import {
   getAllAgentRuns,
   upsertSubagentRun,
   getSubagentRuns,
-  countSubagentRuns
+  countSubagentRuns,
+  adoptConversations
 } from '../services/ChatDatabase'
+import { getWorkspaceRoots } from '../services/projectState'
 import type {
   ChatMessagesPageOptions,
   CreateConversationInput,
@@ -42,37 +44,99 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     return getProjectPath() ?? SCRATCH_PROJECT_KEY
   }
 
+  /**
+   * The project key each conversation's row lives under, learned when it is
+   * created or read. A conversation keeps writing to its own chat.db: picking
+   * the db from the live PM root at call time sent writes for a conversation
+   * created elsewhere (the welcome chat, an earlier PM root) into a db without
+   * its row, where the FK check silently skipped them.
+   */
+  const homeOf = new Map<string, string>()
+  function pin(projectKey: string, ids: Iterable<string>): void {
+    for (const id of ids) homeOf.set(id, projectKey)
+  }
+
+  /**
+   * The db a per-conversation call should use, or null to drop it. Its own db
+   * while this window still owns that project (the open one, scratch, or another
+   * folder of the workspace, e.g. after a PM-root change); otherwise the project
+   * was closed mid-flight and the call must not land in whatever is open now.
+   */
+  function projectFor(conversationId: string): string | null {
+    const current = requireProject()
+    const home = homeOf.get(conversationId)
+    if (home === undefined || home === current || home === SCRATCH_PROJECT_KEY) {
+      return home ?? current
+    }
+    return getWorkspaceRoots().includes(home) ? home : null
+  }
+
+  function dropped(channel: string, conversationId: string): null {
+    console.warn(
+      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a project that is no longer open`
+    )
+    return null
+  }
+
   ipcMain.handle('chat:createConversation', (_event, input: CreateConversationInput) => {
-    return createConversation(requireProject(), input)
+    const projectKey = requireProject()
+    const conversation = createConversation(projectKey, input)
+    pin(projectKey, [conversation.id])
+    return conversation
   })
 
   ipcMain.handle('chat:getConversation', (_event, id: string) => {
-    return getConversation(requireProject(), id)
+    const projectKey = projectFor(id)
+    if (!projectKey) return null
+    const conversation = getConversation(projectKey, id)
+    if (conversation) pin(projectKey, [id])
+    return conversation
   })
 
   ipcMain.handle('chat:listConversations', () => {
-    return getAllConversations(requireProject())
+    const projectKey = requireProject()
+    const conversations = getAllConversations(projectKey)
+    pin(
+      projectKey,
+      conversations.map((c) => c.id)
+    )
+    return conversations
   })
 
   ipcMain.handle('chat:listConversationSummaries', () => {
-    return getConversationSummaries(requireProject())
+    const projectKey = requireProject()
+    const summaries = getConversationSummaries(projectKey)
+    pin(
+      projectKey,
+      summaries.map((c) => c.id)
+    )
+    return summaries
   })
 
   ipcMain.handle(
     'chat:updateConversation',
     (_event, { id, input }: { id: string; input: UpdateConversationInput }) => {
-      updateConversation(requireProject(), id, input)
+      const projectKey = projectFor(id)
+      if (!projectKey) return dropped('updateConversation', id)
+      updateConversation(projectKey, id, input)
+      return undefined
     }
   )
 
   ipcMain.handle('chat:deleteConversation', (_event, id: string) => {
-    deleteConversation(requireProject(), id)
+    const projectKey = projectFor(id)
+    if (!projectKey) return dropped('deleteConversation', id)
+    deleteConversation(projectKey, id)
+    homeOf.delete(id)
+    return undefined
   })
 
   ipcMain.handle(
     'chat:addMessage',
     (_event, { conversationId, input }: { conversationId: string; input: CreateMessageInput }) => {
-      return createMessage(requireProject(), conversationId, input)
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('addMessage', conversationId)
+      return createMessage(projectKey, conversationId, input)
     }
   )
 
@@ -81,9 +145,10 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
   ipcMain.handle(
     'chat:getMessages',
     (_event, conversationId: string, options?: ChatMessagesPageOptions) => {
+      const projectKey = projectFor(conversationId) ?? requireProject()
       return options
-        ? getMessagesByConversation(requireProject(), conversationId, options)
-        : getMessagesByConversation(requireProject(), conversationId)
+        ? getMessagesByConversation(projectKey, conversationId, options)
+        : getMessagesByConversation(projectKey, conversationId)
     }
   )
 
@@ -99,8 +164,25 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     return pruneConversations(requireProject(), maxCount)
   })
 
+  /**
+   * Move live welcome-chat conversations into the project just opened, so the
+   * thread continues there instead of writing into a db without its row. Ids
+   * not in the scratch db (or already in the project) are left alone. Returns
+   * the ids moved.
+   */
+  ipcMain.handle('chat:adoptScratchConversations', (_event, ids: string[]) => {
+    const projectKey = getProjectPath()
+    if (!projectKey) return []
+    const moved = adoptConversations(SCRATCH_PROJECT_KEY, projectKey, ids)
+    pin(projectKey, moved)
+    return moved
+  })
+
   ipcMain.handle('chat:upsertAgentRun', (_event, input: UpsertAgentRunInput) => {
-    upsertAgentRun(requireProject(), input)
+    const projectKey = projectFor(input.conversationId)
+    if (!projectKey) return dropped('upsertAgentRun', input.conversationId)
+    upsertAgentRun(projectKey, input)
+    return undefined
   })
 
   ipcMain.handle('chat:listAgentRuns', () => {
@@ -108,15 +190,21 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
   })
 
   ipcMain.handle('chat:deleteAgentRun', (_event, conversationId: string, model: string) => {
-    deleteAgentRun(requireProject(), conversationId, model)
+    const projectKey = projectFor(conversationId)
+    if (!projectKey) return dropped('deleteAgentRun', conversationId)
+    deleteAgentRun(projectKey, conversationId, model)
+    return undefined
   })
 
   ipcMain.handle('chat:upsertSubagentRun', (_event, input: UpsertSubagentRunInput) => {
-    upsertSubagentRun(requireProject(), input)
+    const projectKey = projectFor(input.conversationId)
+    if (!projectKey) return dropped('upsertSubagentRun', input.conversationId)
+    upsertSubagentRun(projectKey, input)
+    return undefined
   })
 
   ipcMain.handle('chat:listSubagentRuns', (_event, conversationId: string) => {
-    return getSubagentRuns(requireProject(), conversationId)
+    return getSubagentRuns(projectFor(conversationId) ?? requireProject(), conversationId)
   })
 
   ipcMain.handle('chat:countSubagentRuns', () => {

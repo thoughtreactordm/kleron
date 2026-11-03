@@ -1242,7 +1242,7 @@ const api = {
     ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void>,
   chatAddMessage: (conversationId: string, input: import('../shared/chatDb').CreateMessageInput) =>
     ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
-      import('../shared/chatDb').PersistedChatMessage
+      import('../shared/chatDb').PersistedChatMessage | null
     >,
   // Overloaded: with page options → ChatMessagesPage envelope; without → full
   // ascending history (legacy shape, byte-for-byte what existing callers get).
@@ -1264,6 +1264,8 @@ const api = {
     >,
   chatPruneConversations: (maxCount: number) =>
     ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
+  chatAdoptScratchConversations: (ids: string[]) =>
+    ipcRenderer.invoke('chat:adoptScratchConversations', ids) as Promise<string[]>,
   chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
     ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
   chatListAgentRuns: () =>

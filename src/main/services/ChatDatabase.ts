@@ -76,6 +76,111 @@ export function closeAllChatDatabases(): void {
   }
 }
 
+// --- Moving conversations between project dbs ---
+
+/**
+ * Every table holding a conversation's rows, parent first, with the filter that
+ * selects them (`?` is a JSON array of conversation ids). message_parts drops
+ * its AUTOINCREMENT `id`, which would collide with the target's own rows.
+ * task_worktrees is not moved: bindings need a project, so scratch has none.
+ */
+const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string }> = [
+  { table: 'conversations', where: 'id IN (SELECT value FROM json_each(?))' },
+  { table: 'messages', where: 'conversationId IN (SELECT value FROM json_each(?))' },
+  {
+    table: 'message_parts',
+    where:
+      'messageId IN (SELECT id FROM src.messages WHERE conversationId IN (SELECT value FROM json_each(?)))',
+    omit: 'id'
+  },
+  { table: 'agent_runs', where: 'conversation_id IN (SELECT value FROM json_each(?))' },
+  { table: 'subagent_runs', where: 'conversationId IN (SELECT value FROM json_each(?))' }
+]
+
+/** The narrow surface the move needs, shared by better-sqlite3 and node:sqlite. */
+interface SqlConnection {
+  exec(sql: string): unknown
+  prepare(sql: string): {
+    run(...params: unknown[]): unknown
+    all(...params: unknown[]): unknown[]
+  }
+}
+
+function columnsOf(db: SqlConnection, schema: string, table: string): string[] {
+  return (db.prepare(`PRAGMA ${schema}.table_info(${table})`).all() as { name: string }[]).map(
+    (c) => c.name
+  )
+}
+
+/**
+ * Move conversations (row, messages, parts, runs) from the db file at
+ * `sourceFile` into `target`, in one transaction: either all of them move or
+ * none do. Ids missing from the source, or already in the target, are skipped.
+ * Returns the ids moved.
+ */
+export function moveConversationRows(
+  target: SqlConnection,
+  sourceFile: string,
+  ids: string[]
+): string[] {
+  if (ids.length === 0) return []
+  target.prepare('ATTACH DATABASE ? AS src').run(sourceFile)
+  try {
+    const movable = (
+      target
+        .prepare(
+          `SELECT id FROM src.conversations
+           WHERE id IN (SELECT value FROM json_each(?))
+             AND id NOT IN (SELECT id FROM main.conversations)`
+        )
+        .all(JSON.stringify(ids)) as { id: string }[]
+    ).map((r) => r.id)
+    if (movable.length === 0) return []
+    const selected = JSON.stringify(movable)
+
+    target.exec('BEGIN')
+    try {
+      for (const { table, where, omit } of CONVERSATION_TABLES) {
+        const sourceColumns = new Set(columnsOf(target, 'src', table))
+        const columns = columnsOf(target, 'main', table)
+          .filter((c) => c !== omit && sourceColumns.has(c))
+          .map((c) => `"${c}"`)
+          .join(', ')
+        target
+          .prepare(
+            `INSERT INTO main.${table} (${columns}) SELECT ${columns} FROM src.${table} WHERE ${where}`
+          )
+          .run(selected)
+      }
+      // ON DELETE CASCADE clears the source's messages, parts and runs.
+      target
+        .prepare('DELETE FROM src.conversations WHERE id IN (SELECT value FROM json_each(?))')
+        .run(selected)
+      target.exec('COMMIT')
+    } catch (err) {
+      target.exec('ROLLBACK')
+      throw err
+    }
+    return movable
+  } finally {
+    target.exec('DETACH DATABASE src')
+  }
+}
+
+/** Move conversations from one project's chat.db into another's (welcome chat → project). */
+export function adoptConversations(
+  fromProject: string,
+  toProject: string,
+  ids: string[]
+): string[] {
+  if (fromProject === toProject) return []
+  const sourceFile = dbPathForProject(fromProject)
+  if (!fs.existsSync(sourceFile)) return []
+  // Make sure the source is migrated (and so has every table) before attaching.
+  getChatDatabase(fromProject)
+  return moveConversationRows(getChatDatabase(toProject), sourceFile, ids)
+}
+
 // --- Conversations CRUD ---
 
 interface ConversationRow {
@@ -375,7 +480,9 @@ export function createMessage(
     const code = (err as { code?: string } | null)?.code
     const message = err instanceof Error ? err.message : String(err)
     if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY' || message.includes('FOREIGN KEY')) {
-      console.debug('[chat-db] createMessage skipped — conversation missing:', conversationId)
+      // Warn so it reaches diagnostics.jsonl: the renderer never persists
+      // executor sessions, so a miss here means a message was lost.
+      console.warn('[chat-db] createMessage skipped — conversation missing:', conversationId)
       return {
         id: input.id,
         conversationId,

@@ -47,7 +47,7 @@ import {
 } from '@renderer/composables/useAntigravityModels'
 import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
-import { reportCritical } from '@shared/errorStrategy'
+import { errorMessage, reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
   resolveEffectiveEffort,
@@ -3294,9 +3294,31 @@ export const useChatStore = defineStore('chat', () => {
   const lifecycle = useProjectLifecycle()
   // Repopulate summaries on every project open so derived views (Agents panel
   // titles) are correct without depending on the chat sidebar mounting.
-  lifecycle.onProjectOpen(() => {
+  lifecycle.onProjectOpen(async (project) => {
+    await adoptWelcomeConversations(project.name)
     loadConversations()
   })
+
+  /**
+   * A welcome chat moves into the project opened next, so the thread carries on
+   * there. Every project close clears convStates, so any conversation still held
+   * at open time was started (or opened) on the welcome screen. Main moves its
+   * rows out of the scratch db and routes its later writes to the project's.
+   */
+  async function adoptWelcomeConversations(projectName: string): Promise<void> {
+    const ids = [...convStates.keys()].filter((id) => id !== DRAFT_KEY && !isExecutorSessionId(id))
+    if (ids.length === 0) return
+    try {
+      await window.api.chatAdoptScratchConversations(ids)
+    } catch (err) {
+      // Not lost: main keeps routing the thread's writes to the scratch db.
+      notifyError({
+        title: "Couldn't move the welcome chat into the project",
+        error: err,
+        description: `${errorMessage(err)}. The chat is still saved, but it won't appear in ${projectName}'s chat list.`
+      })
+    }
+  }
   lifecycle.onProjectClose(() => {
     convStates.clear()
     convStates.set(DRAFT_KEY, newConversationState())

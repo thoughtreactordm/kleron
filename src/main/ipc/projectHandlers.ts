@@ -144,9 +144,12 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
         .catch(() => {})
     }
     // Release every outgoing root so another instance may take it — but keep the
-    // one we just (re)claimed as the new single-folder target.
+    // one we just (re)claimed as the new single-folder target. Close each one's
+    // chat.db too: a conversation pinned to an earlier PM root may have opened it.
     for (const root of outgoingRoots) {
-      if (root !== pathOrNull) releaseProject(root)
+      if (root === pathOrNull) continue
+      closeChatDatabase(root)
+      releaseProject(root)
     }
     // Restore a persisted multi-folder workspace for this PM root if one exists
     // (WS19-16) — the renderer's startup openProject routes through here, so this
@@ -296,7 +299,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       // Drop claims the outgoing workspace held that the new one didn't re-assert.
       const keptRoots = new Set(getWorkspace()?.folders.map((f) => f.path))
       for (const root of outgoingRoots) {
-        if (!keptRoots.has(root)) releaseProject(root)
+        if (keptRoots.has(root)) continue
+        closeChatDatabase(root)
+        releaseProject(root)
       }
       void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
       // Only stand up git + the PM watchers when this window actually owns the
