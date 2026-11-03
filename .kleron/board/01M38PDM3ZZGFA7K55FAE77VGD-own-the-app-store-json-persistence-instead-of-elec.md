@@ -3,7 +3,7 @@ taskId: 01M38PDM3ZZGFA7K55FAE77VGD
 title: >-
   Own the app store JSON persistence instead of electron-store (drops two ajv
   copies and the conf stack)
-status: backlog
+status: in-review
 priority: low
 labels:
   - dependencies
@@ -13,9 +13,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-23
 effort: high
-order: 96
+order: 0
 created: '2026-09-24T03:12:51.319Z'
-updated: '2026-09-24T03:12:51.319Z'
+updated: '2026-11-03T21:38:00.564Z'
 ---
 **Goal:** `electron-store` costs ~23 transitive packages, including two copies of `ajv` and two of `type-fest`, for JSON-schema validation Kleron already does with zod in `src/shared/settings/schema.ts`. It is a genuine refactor because the store owns an on-disk file format, so this is flagged, not scheduled. Do not start it during the 0.9 push without a slot.
 
