@@ -1,5 +1,6 @@
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
+import { jsonSchemaMarkdownShim } from './scripts/viteJsonSchemaMarkdownShim'
 
 // Root unit-test config for the renderer/shared sources. The renderer is a
 // plain Vue 3 SPA, so its stores and utils can be exercised in a node
@@ -7,6 +8,7 @@ import { defineConfig } from 'vitest/config'
 // Electron runtime required. The `packages/*` workspaces keep their own
 // vitest configs and are not picked up here.
 export default defineConfig({
+  plugins: [jsonSchemaMarkdownShim()],
   resolve: {
     alias: {
       '@renderer': resolve(__dirname, 'src/renderer/src'),

@@ -78,6 +78,10 @@
     "semver": "^7.7.4",
     "fontless": {
       "esbuild": "^0.28.1"
+    },
+    "codemirror-json-schema": {
+      "shiki": "$shiki",
+      "@shikijs/markdown-it": "$@shikijs/markdown-it"
     }
   },
   "devDependencies": {
