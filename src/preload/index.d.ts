@@ -226,7 +226,7 @@ declare global {
       projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       getClaimedByOthers: () => Promise<string[]>
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
-      projectGitState: (dir: string) => Promise<{ isRepo: boolean }>
+      projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
       projectInitGit: (dir: string) => Promise<void>
       isProjectClaimed: (projectPath: string) => Promise<boolean>

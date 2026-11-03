@@ -27,5 +27,10 @@ export function registerTaskBindingHandlers(getProjectPath: () => string | null)
     unbindTaskWorktree(requireProject(), taskId)
   })
 
-  ipcMain.handle('task:listBindings', () => listTaskBindings(requireProject()))
+  // A read with no project has a well-defined answer (no bindings), like
+  // `wiki:list` / `kanban:listCards`: boot calls it on /welcome. Writes throw.
+  ipcMain.handle('task:listBindings', () => {
+    const projectPath = getProjectPath()
+    return projectPath ? listTaskBindings(projectPath) : []
+  })
 }

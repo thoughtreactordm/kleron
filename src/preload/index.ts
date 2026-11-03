@@ -355,7 +355,7 @@ const api = {
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>
-    ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean }>,
+    ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean | null }>,
   projectInitGit: (dir: string) => ipcRenderer.invoke('project:initGit', dir) as Promise<void>,
   /** Is this project open in another live instance right now? */
   isProjectClaimed: (projectPath: string) =>

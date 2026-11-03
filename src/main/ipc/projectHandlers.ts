@@ -81,9 +81,17 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   // Forced isolation (WS24-12): with FAFO disallowed a chat needs a worktree,
   // and worktrees need git. The renderer asks on open and offers to initialize.
-  ipcMain.handle('project:gitState', async (_event, dir: string) => ({
-    isRepo: await isGitWorkTree(assertWithinWorkspace(dir))
-  }))
+  // With no workspace roots (mid-switch, or every folder claimed elsewhere) the
+  // answer is unknown, not "not a repo": `false` would block sends and offer
+  // `git init` for a project that may well be a repo. Never throws for that,
+  // like `git:status`; the write (`project:initGit`) keeps the assertion.
+  ipcMain.handle(
+    'project:gitState',
+    async (_event, dir: string): Promise<{ isRepo: boolean | null }> => {
+      if (getWorkspaceRoots().length === 0) return { isRepo: null }
+      return { isRepo: await isGitWorkTree(assertWithinWorkspace(dir)) }
+    }
+  )
   ipcMain.handle('project:initGit', async (_event, dir: string) => {
     const resolved = assertWithinWorkspace(dir)
     if (await isGitWorkTree(resolved)) return
