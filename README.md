@@ -89,7 +89,7 @@ Panel metadata lives in `src/shared/panels.ts`.
 
 ### Prerequisites
 
-- **Node.js 26 or newer** (the current LTS) and npm 10 or newer. The repo is developed against npm 12. `package.json` declares `engines.node >=26` and `.npmrc` sets `engine-strict`, so `npm install` refuses older Node outright; older lines miss security fixes that 26 carries. `.node-version` / `.nvmrc` let fnm, nvm, and volta pick it up automatically.
+- **Node.js 24 LTS or newer** (26 recommended) and npm 10 or newer. The repo is developed against Node 26 and npm 12. `package.json` declares `engines.node >=24` and `.npmrc` sets `engine-strict`, so `npm install` refuses anything older than 24. `.node-version` / `.nvmrc` pin 26, so fnm, nvm, and volta pick that up automatically.
 - **Git** on your PATH.
 - **A C++ toolchain is only needed if a prebuilt native binary is unavailable** for your platform: Visual Studio Build Tools on Windows, Xcode Command Line Tools on macOS, `build-essential` and Python 3 on Linux. `better-sqlite3` and `node-pty` normally install prebuilt binaries, and `postinstall` rebuilds `better-sqlite3` against Electron's ABI.
 - PowerShell on Windows; `pwsh` is preferred when installed.
