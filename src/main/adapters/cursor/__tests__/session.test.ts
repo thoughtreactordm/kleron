@@ -35,6 +35,12 @@ vi.mock('child_process', async (importOriginal) => ({
     return proc
   }
 }))
+// Spawn `agent` as named: on a host with Cursor installed, Windows resolves its
+// `.cmd` shim to `node <index.js> ...`, which would prefix the argv under test.
+vi.mock('../../../platform/executable', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../platform/executable')>()),
+  resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
+}))
 vi.mock('../../../services/windowBroadcast', () => ({
   broadcast: () => {},
   onBroadcast: () => () => {}
@@ -123,5 +129,28 @@ describe('CursorExecSession (WS31-82)', () => {
     expect(session.lostResume('c')).toBe(false)
     session.sendUser('c', 'go on')
     expect(procs[0].args.slice(0, 2)).toEqual(['--resume', 'chat-1'])
+  })
+
+  it('finds the chat store where the CLI keeps it without CURSOR_CONFIG_DIR', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const project = createHash('md5').update(cwd).digest('hex')
+    const session = newSession()
+    vi.stubEnv('CURSOR_CONFIG_DIR', ' ')
+
+    // $XDG_CONFIG_HOME/cursor when that is set.
+    const xdg = mkdtempSync(join(tmpdir(), 'cursor-xdg-'))
+    vi.stubEnv('XDG_CONFIG_HOME', xdg)
+    mkdirSync(join(xdg, 'cursor', 'chats', project), { recursive: true })
+    await session.start({ conversationId: 'xdg', cwd, resumeSessionId: 'chat-gone' })
+    expect(session.lostResume('xdg')).toBe(true)
+
+    // Otherwise ~/.cursor, on every platform (homedir reads HOME, or USERPROFILE on Windows).
+    const home = mkdtempSync(join(tmpdir(), 'cursor-home-'))
+    vi.stubEnv('XDG_CONFIG_HOME', '')
+    vi.stubEnv('HOME', home)
+    vi.stubEnv('USERPROFILE', home)
+    mkdirSync(join(home, '.cursor', 'chats', project), { recursive: true })
+    await session.start({ conversationId: 'home', cwd, resumeSessionId: 'chat-gone' })
+    expect(session.lostResume('home')).toBe(true)
   })
 })

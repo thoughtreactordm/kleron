@@ -159,6 +159,10 @@ import GlobalTooltip from './components/GlobalTooltip.vue'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
+import { notifyError } from '@renderer/utils/notifyError'
+import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
+import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
+import type { ToastProps } from '@nuxt/ui'
 
 const appReady = ref(false)
 
@@ -212,8 +216,25 @@ const contentStyle = computed(() => ({
   bottom: store.currentProject ? '1.5rem' : '0px'
 }))
 
+// Native views paint over toasts, so the toaster takes the first corner none of
+// them covers (spec-notifications §3.5). Chosen as the first toast arrives and
+// held until the last one leaves, so open toasts never jump.
+const heldToastPosition = ref<ToastPosition | null>(null)
+watch(
+  () => toast.toasts.value.length > 0,
+  (open) => {
+    heldToastPosition.value = open
+      ? chooseToastPosition(
+          settingsStore.get('notifications.toastPosition'),
+          [...nativeViewRects.values()],
+          { width: window.innerWidth, height: window.innerHeight }
+        )
+      : null
+  }
+)
+
 const toasterConfig = computed(() => ({
-  position: settingsStore.get('wellbeing.toastPosition')
+  position: heldToastPosition.value ?? settingsStore.get('notifications.toastPosition')
 }))
 
 async function handleOpenFolder(): Promise<void> {
@@ -291,6 +312,8 @@ let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeRequestClose: (() => void) | null = null
 let unsubscribeFamiliarNotice: (() => void) | null = null
+let unsubscribeNotificationActivate: (() => void) | null = null
+let unsubscribeNotificationToast: (() => void) | null = null
 
 // Quit / window close (WS24-13): chats with unapplied worktree changes get the
 // leave-chat prompt first. Any failure lets the close go ahead, so a bug here
@@ -437,6 +460,28 @@ onMounted(async () => {
       actions: [{ label: 'Open inbox', onClick: openFamiliarInbox }]
     })
   })
+  // The notifications layer (spec-notifications §3.1): main has already brought
+  // the window up on a click; this opens what the notification points at.
+  unsubscribeNotificationActivate = window.api.onNotificationActivate((target) => {
+    if (target.kind === 'familiar') {
+      openFamiliarInbox()
+      return
+    }
+    layoutStore
+      .openConversationPanel(target.conversationId)
+      .catch((err) => notifyError({ title: "Couldn't open the conversation", error: err }))
+  })
+  // The OS refused a notification (N9), so it shows here instead.
+  unsubscribeNotificationToast = window.api.onNotificationToast(
+    ({ title, description, color, icon }) => {
+      toast.add({
+        title,
+        description,
+        color: (color ?? 'info') as ToastProps['color'],
+        icon: icon ?? 'i-lucide-bell'
+      })
+    }
+  )
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
   // toast main attaches (e.g. a discard that left a card's status as-is). The
@@ -539,6 +584,8 @@ onUnmounted(() => {
   unsubscribeCloseTab?.()
   unsubscribeRequestClose?.()
   unsubscribeFamiliarNotice?.()
+  unsubscribeNotificationActivate?.()
+  unsubscribeNotificationToast?.()
   taskBindingsStore.teardown()
   familiarStore.teardown()
 })

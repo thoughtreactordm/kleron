@@ -34,6 +34,9 @@ const resourcesDir = app.isPackaged
   : path.join(__dirname, '../../resources')
 const icon = path.join(resourcesDir, 'icon.png')
 
+/** The app icon, for windows, the tray and OS notifications. */
+export const appIconPath = icon
+
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let trayBadge = 0
@@ -78,12 +81,17 @@ export function showMainWindow(): BrowserWindow {
   return mainWindow
 }
 
-/** Show the window and run a menu action in it, once its renderer has loaded. */
-export function showAndRun(action: MenuActionId): void {
+/** Show the window and send it a message, once its renderer has loaded. */
+export function showAndSend(channel: string, ...args: unknown[]): void {
   const win = showMainWindow()
-  const send = (): void => win.webContents.send('menu:execute', action)
+  const send = (): void => win.webContents.send(channel, ...args)
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
   else send()
+}
+
+/** Show the window and run a menu action in it, once its renderer has loaded. */
+export function showAndRun(action: MenuActionId): void {
+  showAndSend('menu:execute', action)
 }
 
 function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {

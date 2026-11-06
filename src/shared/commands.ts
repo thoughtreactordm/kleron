@@ -1185,6 +1185,18 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-keyboard'
   },
   {
+    id: 'settings:open-notifications',
+    label: 'Settings: Open Notification Settings',
+    category: 'Panels',
+    icon: 'i-lucide-bell'
+  },
+  {
+    id: 'notifications:test',
+    label: 'Notifications: Send Test Notification',
+    category: 'Panels',
+    icon: 'i-lucide-bell-ring'
+  },
+  {
     id: 'settings:open-provider-keys',
     label: 'Settings: Open Providers & Keys',
     category: 'Panels',

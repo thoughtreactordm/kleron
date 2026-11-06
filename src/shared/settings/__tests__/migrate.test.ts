@@ -445,6 +445,103 @@ describe('Markdown → Prose panel rename', () => {
     expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
   })
 
+  it("moves Familiar's desktop-notifications switch to the familiar notification type", () => {
+    const raw: Record<string, unknown> = { 'familiar.desktopNotifications': false }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.os.familiar']).toBe(false)
+    expect(raw).not.toHaveProperty('notifications.os.attention')
+    expect(raw).not.toHaveProperty('familiar.desktopNotifications')
+  })
+
+  it('keeps a familiar notification switch the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.desktopNotifications': false,
+      'notifications.os.familiar': true
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.os.familiar']).toBe(true)
+    expect(raw).not.toHaveProperty('familiar.desktopNotifications')
+  })
+
+  it('moves the toast position out of Wellbeing', () => {
+    const raw: Record<string, unknown> = { 'wellbeing.toastPosition': 'top-left' }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.toastPosition']).toBe('top-left')
+    expect(raw).not.toHaveProperty('wellbeing.toastPosition')
+  })
+
+  it('keeps a notifications toast position the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'wellbeing.toastPosition': 'top-left',
+      'notifications.toastPosition': 'bottom-center'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.toastPosition']).toBe('bottom-center')
+    expect(raw).not.toHaveProperty('wellbeing.toastPosition')
+  })
+
+  it("moves Familiar's ntfy relay to the notifications layer, secrets and all", () => {
+    const raw: Record<string, unknown> = {
+      'familiar.push.enabled': true,
+      'familiar.push.approval': false,
+      'familiar.push.parked': true,
+      'familiar.push.finished': false,
+      'familiar.push.brief': false,
+      'familiar.push.server': 'enc:v1:c2VydmVy',
+      'familiar.push.topic': 'enc:v1:dG9waWM=',
+      'familiar.push.token': 'plain:v1:tk'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({
+      'notifications.ntfy.enabled': true,
+      // Familiar pushed whatever the window showed.
+      'notifications.ntfy.when': 'always',
+      'notifications.ntfy.attention': true,
+      'notifications.ntfy.familiar': false,
+      'notifications.ntfy.server': 'enc:v1:c2VydmVy',
+      'notifications.ntfy.topic': 'enc:v1:dG9waWM=',
+      'notifications.ntfy.token': 'plain:v1:tk'
+    })
+  })
+
+  it('leaves ntfy.when at its default when Familiar push was off', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.push.enabled': false,
+      'familiar.push.topic': 'enc:v1:dG9waWM='
+    }
+    migrateStoredSettings(raw)
+    expect(raw).toEqual({
+      'notifications.ntfy.enabled': false,
+      'notifications.ntfy.topic': 'enc:v1:dG9waWM='
+    })
+  })
+
+  it('reads an absent push event switch as its old default, on', () => {
+    const raw: Record<string, unknown> = { 'familiar.push.approval': false }
+    migrateStoredSettings(raw)
+    expect(raw['notifications.ntfy.attention']).toBe(true)
+    expect(raw).not.toHaveProperty('notifications.ntfy.familiar')
+    const both: Record<string, unknown> = {
+      'familiar.push.approval': false,
+      'familiar.push.parked': false
+    }
+    migrateStoredSettings(both)
+    expect(both['notifications.ntfy.attention']).toBe(false)
+  })
+
+  it('keeps ntfy settings the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.push.enabled': true,
+      'familiar.push.topic': 'enc:v1:b2xk',
+      'notifications.ntfy.when': 'away',
+      'notifications.ntfy.topic': 'enc:v1:bmV3'
+    }
+    migrateStoredSettings(raw)
+    expect(raw['notifications.ntfy.when']).toBe('away')
+    expect(raw['notifications.ntfy.topic']).toBe('enc:v1:bmV3')
+    expect(raw).not.toHaveProperty('familiar.push.topic')
+  })
+
   it('drops the removed Explorer Insights model override and keeps the rest', () => {
     const raw: Record<string, unknown> = {
       'ollama.models': { insights: 'llama3', tabNaming: 'qwen3' }

@@ -216,6 +216,52 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS34: notification settings moved into their own section. Familiar's switch
+  // becomes the `familiar` type's (`attention` keeps its default), and the toast
+  // position, which always applied to every toast, leaves Wellbeing.
+  //
+  // Familiar's ntfy relay became the layer's ntfy channel. Its secrets move as
+  // their raw `enc:v1:` / `plain:v1:` values: SecretsService encrypts the
+  // plaintext alone, so a ciphertext isn't bound to its key name. Read the push
+  // event switches before the moves delete them.
+  const pushOn = raw['familiar.push.enabled']
+  const pushEither = (a: string, b: string): boolean | undefined =>
+    raw[a] === undefined && raw[b] === undefined
+      ? undefined
+      : // An absent half was at its old default, on.
+        raw[a] !== false || raw[b] !== false
+  const ntfyAttention = pushEither('familiar.push.approval', 'familiar.push.parked')
+  const ntfyFamiliar = pushEither('familiar.push.finished', 'familiar.push.brief')
+  if (pushOn === true && raw['notifications.ntfy.when'] === undefined) {
+    // Familiar pushed whatever the window showed; keep that for existing users.
+    raw['notifications.ntfy.when'] = 'always'
+  }
+  if (ntfyAttention !== undefined && raw['notifications.ntfy.attention'] === undefined) {
+    raw['notifications.ntfy.attention'] = ntfyAttention
+  }
+  if (ntfyFamiliar !== undefined && raw['notifications.ntfy.familiar'] === undefined) {
+    raw['notifications.ntfy.familiar'] = ntfyFamiliar
+  }
+  const NOTIFICATION_MOVES = {
+    'familiar.desktopNotifications': 'notifications.os.familiar',
+    'wellbeing.toastPosition': 'notifications.toastPosition',
+    'familiar.push.enabled': 'notifications.ntfy.enabled',
+    'familiar.push.server': 'notifications.ntfy.server',
+    'familiar.push.topic': 'notifications.ntfy.topic',
+    'familiar.push.token': 'notifications.ntfy.token',
+    // Folded into ntfy.attention / ntfy.familiar above; moved to nowhere.
+    'familiar.push.approval': null,
+    'familiar.push.parked': null,
+    'familiar.push.finished': null,
+    'familiar.push.brief': null
+  } as const
+  for (const [from, to] of Object.entries(NOTIFICATION_MOVES)) {
+    if (raw[from] === undefined) continue
+    if (to && raw[to] === undefined) raw[to] = raw[from]
+    delete raw[from]
+    changed = true
+  }
+
   // WS29-1: the Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']
   if (ollamaModels && typeof ollamaModels === 'object' && 'insights' in ollamaModels) {

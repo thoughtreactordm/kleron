@@ -26,6 +26,11 @@ export function useWebviewScreenSwap(
      * value wins at random.
      */
     manageVisibility?: boolean
+    /**
+     * A swap reason only this view has, on top of the global ones (menus,
+     * modals, panel drags) — e.g. an open toast over this view's area.
+     */
+    extraSwap?: Ref<boolean>
   } = {}
 ): {
   screenshotUri: Ref<string | null>
@@ -37,7 +42,9 @@ export function useWebviewScreenSwap(
   const screenshotUri = ref<string | null>(null)
   const { overlayActive } = useOverlayObserver()
 
-  const shouldSwap = computed(() => overlayActive.value || isPanelDragging.value)
+  const shouldSwap = computed(
+    () => overlayActive.value || isPanelDragging.value || (options.extraSwap?.value ?? false)
+  )
   const isSwapped = computed(() => screenshotUri.value !== null)
 
   // Bumped on every transition so a capture that resolves after the overlay has

@@ -8,6 +8,7 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
+import { registerNotificationHandlers } from './ipc/notificationHandlers'
 import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
@@ -231,6 +232,7 @@ app.whenReady().then(async () => {
   registerDelegatorHandlers()
   registerOllamaHandlers()
   registerUsageHandlers()
+  registerNotificationHandlers()
   registerFamiliarHandlers()
   // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
   installFamiliarHost()

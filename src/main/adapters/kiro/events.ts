@@ -20,7 +20,7 @@
  *   `available_commands_update`, the informational `session_info_update`
  *   kinds, and anything newer than this mapping. Never fatal.
  */
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { isAbsolute, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
   SessionConfigOption,
@@ -451,24 +451,40 @@ function ignore(state: KiroEventState, kind: string): KiroEvent[] {
 /**
  * Workspace-relative display path for an absolute path or `file://` URI.
  * Normalized first (`/ws/../x`), and left absolute when outside the cwd,
- * where no relative form exists.
+ * where no relative form exists. Forward slashes on every platform.
  */
 export function displayPath(path: string | undefined, ctx: KiroEventContext): string {
   if (!path) return ''
-  let abs = path
-  if (abs.startsWith('file:')) {
+  const abs = path.startsWith('file:') ? fileUriPath(path) : path
+  if (abs === undefined) return path
+  if (!isAbsolute(abs)) return slashes(abs)
+  const rel = relative(resolve(ctx.cwd), resolve(abs))
+  if (!rel) return '.'
+  // normalize, not resolve: a rooted `/x` on Windows stays `/x`, with no drive added.
+  if (rel.startsWith('..') || isAbsolute(rel)) return slashes(normalize(abs))
+  return slashes(rel)
+}
+
+/**
+ * The path a `file://` URI names. A drive-less URI (`file:///ws/x`), which
+ * `fileURLToPath` rejects on Windows, is the rooted path `/ws/x` there, read
+ * the way `/ws/x` itself is. A host or a malformed URI has no local path.
+ */
+function fileUriPath(uri: string): string | undefined {
+  try {
+    return fileURLToPath(uri)
+  } catch {
     try {
-      abs = fileURLToPath(abs)
+      const url = new URL(uri)
+      return url.host ? undefined : decodeURIComponent(url.pathname)
     } catch {
-      return path
+      return undefined
     }
   }
-  if (!isAbsolute(abs)) return abs
-  abs = resolve(abs)
-  const rel = relative(resolve(ctx.cwd), abs)
-  if (!rel) return '.'
-  if (rel.startsWith('..') || isAbsolute(rel)) return abs
-  return rel.split(sep).join('/')
+}
+
+function slashes(path: string): string {
+  return path.split(sep).join('/')
 }
 
 const PATH_KEYS = new Set(['path', 'targetFile', 'file_path', 'filePath', 'cwd'])

@@ -2282,21 +2282,192 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing'
   },
   {
-    key: 'wellbeing.toastPosition',
-    label: 'Toast Position',
-    valueType: 'string',
-    default: 'bottom-right',
-    description: 'Screen position for wellbeing toast notifications',
-    group: 'wellbeing',
-    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
-  },
-  {
     key: 'wellbeing.dynamicTimers',
     label: 'Custom Timers',
     valueType: 'record',
     default: {},
     description: 'User-defined custom wellbeing timers (max 5)',
     group: 'wellbeing'
+  },
+
+  // ── Notifications (WS34) ───────────────────────────────────────────────────
+  {
+    key: 'notifications.toastPosition',
+    label: 'Toast Position',
+    valueType: 'string',
+    default: 'bottom-right',
+    description: 'Where in-app toasts appear on screen.',
+    group: 'notifications',
+    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'],
+    tier: 'ungated' // placement only; every mode shows toasts
+  },
+  {
+    key: 'notifications.os.enabled',
+    label: 'Desktop Notifications',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Raise an OS notification when something needs you while you're not looking at Kleron.",
+    group: 'notifications',
+    tier: { min: 'lite' } // spec-notifications §3.3: every mode wants to hear when an agent waits
+  },
+  {
+    key: 'notifications.os.when',
+    label: 'Desktop Notifications: When',
+    valueType: 'string',
+    default: 'unfocused',
+    description:
+      'Only while no Kleron window is focused (another app or workspace counts), or always.',
+    group: 'notifications',
+    enum: ['unfocused', 'always'],
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.attention',
+    label: 'Desktop: Needs Your Input',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'A permission prompt or question waits on you, or Familiar needs an approval or parked a run.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.turnComplete',
+    label: 'Desktop: Turn Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn finished.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.turnError',
+    label: 'Desktop: Agent Error',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn ended in an agent error.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.familiar',
+    label: 'Desktop: Familiar Notices',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.wellbeing',
+    label: 'Desktop: Wellbeing',
+    valueType: 'boolean',
+    default: true,
+    description: 'Wellbeing reminders and dynamic timers.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.ntfy.enabled',
+    label: 'Phone Notifications (ntfy)',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Push events to your phone through ntfy or a relay that speaks its API. Pushes carry a type line, the agent and the project folder, never chat titles, prompts, output or file names.',
+    group: 'notifications',
+    tier: { min: 'nimble' } // spec-notifications §3.3: needs an external relay and a phone app
+  },
+  {
+    key: 'notifications.ntfy.when',
+    label: 'Phone Notifications: When',
+    valueType: 'string',
+    default: 'away',
+    description:
+      'Away (screen locked or idle 5 minutes), while no Kleron window is focused, or always.',
+    group: 'notifications',
+    enum: ['away', 'unfocused', 'always'],
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.attention',
+    label: 'Phone: Needs Your Input',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'A permission prompt or question waits on you, or Familiar needs an approval or parked a run. Sent at high priority.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.turnComplete',
+    label: 'Phone: Turn Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn finished.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.turnError',
+    label: 'Phone: Agent Error',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn ended in an agent error. Sent at high priority.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.familiar',
+    label: 'Phone: Familiar Notices',
+    valueType: 'boolean',
+    default: true,
+    description: 'A Familiar request finished, or the brief is ready.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.wellbeing',
+    label: 'Phone: Wellbeing',
+    valueType: 'boolean',
+    default: false,
+    description: 'Wellbeing reminders and dynamic timers.',
+    group: 'notifications',
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.server',
+    label: 'ntfy Server',
+    valueType: 'string',
+    default: '',
+    description:
+      'The relay to publish to. Empty uses https://ntfy.sh. Stored encrypted via the OS keyring when available.',
+    group: 'notifications',
+    secret: true,
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.topic',
+    label: 'ntfy Topic',
+    valueType: 'string',
+    default: '',
+    description:
+      "The ntfy topic your phone subscribes to. Anyone who knows it can read it, so pick one that's hard to guess. Stored encrypted via the OS keyring when available.",
+    group: 'notifications',
+    secret: true,
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+  },
+  {
+    key: 'notifications.ntfy.token',
+    label: 'ntfy Access Token',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional bearer token for a relay that needs one. Stored encrypted via the OS keyring when available.',
+    group: 'notifications',
+    secret: true,
+    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
 
   // ── Insights ───────────────────────────────────────────────────────────────
@@ -2456,16 +2627,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.desktopNotifications',
-    label: 'Desktop Notifications',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
     key: 'familiar.closeToTray',
     label: 'Close to Tray',
     valueType: 'boolean',
@@ -2610,85 +2771,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       "Used by Familiar's own GitHub checks when `gh auth token` has none. Never given to the agent, which pushes with your own git and gh sign-in. Stored encrypted via the OS keyring when available.",
-    group: 'familiar',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.enabled',
-    label: 'Push Notifications',
-    valueType: 'boolean',
-    default: false,
-    description:
-      "Send Familiar's notices to your phone through an ntfy-compatible push relay, whether or not the window is visible. Titles and counts only, never bodies or file names.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.approval',
-    label: 'Push: Approval Needed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Push when Familiar needs your approval. Sent at high priority.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.parked',
-    label: 'Push: Run Parked or Failed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Push when a run or a chain parks, or a run fails.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.finished',
-    label: 'Push: Request Finished',
-    valueType: 'boolean',
-    default: true,
-    description: 'Push when every run under a request has finished.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.brief',
-    label: 'Push: Brief Ready',
-    valueType: 'boolean',
-    default: true,
-    description: 'Push when the scheduled brief is written.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.server',
-    label: 'Push Server',
-    valueType: 'string',
-    default: '',
-    description:
-      'The push relay to publish to. Empty uses https://ntfy.sh. Stored encrypted via the OS keyring when available.',
-    group: 'familiar',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.topic',
-    label: 'Push Topic',
-    valueType: 'string',
-    default: '',
-    description:
-      "The ntfy topic your phone subscribes to. Anyone who knows it can read it, so pick one that's hard to guess. Stored encrypted via the OS keyring when available.",
-    group: 'familiar',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.push.token',
-    label: 'Push Access Token',
-    valueType: 'string',
-    default: '',
-    description:
-      'Optional bearer token for a relay that needs one. Stored encrypted via the OS keyring when available.',
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled

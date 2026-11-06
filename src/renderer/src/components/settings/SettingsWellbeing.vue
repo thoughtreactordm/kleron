@@ -13,20 +13,6 @@
         <USwitch v-model="wbEnabled" />
       </UFormField>
 
-      <UFormField
-        v-show="vis('wellbeing.toastPosition')"
-        :label="label('wellbeing.toastPosition')"
-        description="Where wellbeing toasts appear on screen."
-      >
-        <USelect
-          v-model="wbToastPosition"
-          :items="TOAST_POSITION_ITEMS"
-          value-key="value"
-          class="w-48"
-          :disabled="!wbEnabled"
-        />
-      </UFormField>
-
       <!-- Preset Timers -->
       <div :class="{ 'opacity-40 pointer-events-none': !wbEnabled }">
         <!-- Hydration -->
@@ -264,7 +250,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { SettingsSchema } from '@shared/settings/schema'
 import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
 import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
@@ -308,21 +293,6 @@ const settingsStore = useSettingsStore()
 const wbEnabled = computed({
   get: () => settingsStore.get('wellbeing.enabled'),
   set: (v: boolean) => settingsStore.set('wellbeing.enabled', v)
-})
-
-const TOAST_POSITION_ITEMS = [
-  { label: 'Top Left', value: 'top-left' },
-  { label: 'Top Center', value: 'top-center' },
-  { label: 'Top Right', value: 'top-right' },
-  { label: 'Bottom Left', value: 'bottom-left' },
-  { label: 'Bottom Center', value: 'bottom-center' },
-  { label: 'Bottom Right', value: 'bottom-right' }
-]
-
-const wbToastPosition = computed({
-  get: () => settingsStore.get('wellbeing.toastPosition'),
-  set: (v: string) =>
-    settingsStore.set('wellbeing.toastPosition', v as SettingsSchema['wellbeing.toastPosition'])
 })
 
 const wbHydrationEnabled = computed({

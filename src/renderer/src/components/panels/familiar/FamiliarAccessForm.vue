@@ -79,7 +79,7 @@
 
         <UFormField
           name="channels"
-          :description="`Approvals, parked runs, finished requests and the brief reach your phone while push is on in Settings → Familiar. Titles and counts only.${pushOn ? '' : ' Push is off there now.'}`"
+          :description="`Approvals, parked runs, finished requests and the brief reach your phone while phone notifications are on in Settings → Notifications. Titles and counts only.${pushOn ? '' : ' They are off there now.'}`"
         >
           <USwitch
             v-model="state.push"
@@ -547,7 +547,7 @@ const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(',
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
 const eventsDailyCap = computed(() => settings.get('familiar.events.dailyCap') as number)
-const pushOn = computed(() => settings.get('familiar.push.enabled') as boolean)
+const pushOn = computed(() => settings.get('notifications.ntfy.enabled') as boolean)
 const settingCheckTimeout = computed(
   () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
 )

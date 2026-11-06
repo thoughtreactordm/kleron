@@ -185,6 +185,8 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `familiar.enabled` (WS31-7) | min advanced | spec-familiar D12: Familiar is Advanced-only and off by default, so no mode changes it. The tier records that only Advanced may turn it on. |
 | `familiar.name`, `familiar.role`, `familiar.maxConcurrentRuns`, `familiar.defaultDailyCapUsd`, `familiar.runTimeoutMinutes` (WS31-7) | ungated | Sub-settings of `familiar.enabled`. |
 | `familiar.closeToTray`, `familiar.startAtLogin` (WS31-17) | ungated | Sub-settings of `familiar.enabled`, and inert while it is off: with Familiar off, closing quits as before and the login item is removed. |
+| `notifications.os.enabled` (WS34-1) | min lite | spec-notifications §3.3: every mode wants to hear when an agent waits on it. On by default. |
+| `notifications.ntfy.enabled` (WS34-4) | min nimble | spec-notifications §3.3: phone pushes need an external relay and a phone app, which is setup Lite doesn't ask for. Off by default, so no mode changes it. `lite` stays the alternative if phone pushes should be part of the simplest mode (spec-notifications §7). |
 | `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
 | Delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |

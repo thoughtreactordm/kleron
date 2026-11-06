@@ -100,6 +100,16 @@ function methodsIn(entries: TraceEntry[]): string[] {
   return entries.map((entry) => entry.method)
 }
 
+/**
+ * Delete a temp workspace a stub server was spawned in. The server's cwd is the
+ * workspace, and `shutdownAll` only *signals* the child — it returns before the
+ * process is gone. Windows refuses to remove a directory that is still a live
+ * process's cwd (EPERM), so retry until the exit lands rather than racing it.
+ */
+function removeWorkspace(dir: string): Promise<void> {
+  return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+}
+
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-lsp-'))
   fs.writeFileSync(path.join(root, ROOT_MARKER), '{}')
@@ -112,9 +122,9 @@ beforeEach(() => {
   manager = build()
 })
 
-afterEach(() => {
+afterEach(async () => {
   manager.shutdownAll()
-  fs.rmSync(root, { recursive: true, force: true })
+  await removeWorkspace(root)
 })
 
 describe('lifecycle', () => {
@@ -174,7 +184,9 @@ describe('lifecycle', () => {
 
       expect(new Set(manager.statuses().map((status) => status.root)).size).toBe(2)
     } finally {
-      fs.rmSync(otherRoot, { recursive: true, force: true })
+      // The other root's server is still running in it until it is shut down.
+      manager.shutdownAll()
+      await removeWorkspace(otherRoot)
     }
   })
 

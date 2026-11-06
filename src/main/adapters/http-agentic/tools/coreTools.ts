@@ -302,7 +302,9 @@ const grep: CoreTool = {
         return
       }
       if (content.includes('\0')) return // skip binary
-      const rel = relative(ctx.cwd, abs)
+      // Workspace-relative with forward slashes on every platform, as paths are
+      // everywhere else the model sees them; the path tools accept either.
+      const rel = relative(ctx.cwd, abs).replace(/\\/g, '/')
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i++) {
         if (matches.length >= GREP_MAX_MATCHES) {

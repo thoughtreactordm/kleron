@@ -742,7 +742,6 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
-  familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
   familiarConnectorStatus: () =>
     ipcRenderer.invoke('familiar:connectorStatus') as Promise<
       import('@shared/familiar/types').FamiliarConnectorStatus
@@ -928,6 +927,35 @@ const api = {
     ipcRenderer.on('familiar:notice', handler)
     return () => {
       ipcRenderer.removeListener('familiar:notice', handler)
+    }
+  },
+  notify: (req: import('@shared/notifications').NotifyRequest) => {
+    ipcRenderer.send('notifications:notify', req)
+  },
+  notificationTest: () => ipcRenderer.invoke('notifications:test') as Promise<void>,
+  notificationNtfyTest: () => ipcRenderer.invoke('notifications:ntfyTest') as Promise<void>,
+  onNotificationActivate: (
+    callback: (target: import('@shared/notifications').NotificationTarget) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      target: import('@shared/notifications').NotificationTarget
+    ): void => callback(target)
+    ipcRenderer.on('notifications:activate', handler)
+    return () => {
+      ipcRenderer.removeListener('notifications:activate', handler)
+    }
+  },
+  onNotificationToast: (
+    callback: (toast: import('@shared/notifications').NotificationToast) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      toast: import('@shared/notifications').NotificationToast
+    ): void => callback(toast)
+    ipcRenderer.on('notifications:toast', handler)
+    return () => {
+      ipcRenderer.removeListener('notifications:toast', handler)
     }
   },
   onFamiliarChanged: (

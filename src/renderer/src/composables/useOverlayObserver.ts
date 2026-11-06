@@ -1,4 +1,5 @@
-import { ref, readonly, onMounted, onUnmounted, watchEffect, type Ref } from 'vue'
+import { ref, shallowRef, readonly, onMounted, onUnmounted, watchEffect, type Ref } from 'vue'
+import type { Rect } from '@renderer/utils/toastPlacement'
 
 /**
  * Watches for Reka UI (Nuxt UI) overlay elements teleported to `<body>`.
@@ -12,7 +13,20 @@ import { ref, readonly, onMounted, onUnmounted, watchEffect, type Ref } from 'vu
  * Detection uses a `MutationObserver` on `<body>` child nodes — Reka UI's
  * Portal teleports overlay containers there. We then count elements matching
  * overlay-specific selectors inside each new container.
+ *
+ * Toasts are tracked apart from that count (spec-notifications §3.5). The
+ * toaster viewport reaches `<body>` once, at app mount, so the body observer
+ * never sees it arrive, and a toast should only freeze the views it actually
+ * covers — not all of them, as a menu does.
  */
+
+/**
+ * Reka's `ToastViewport` renders `<div role="region">` around an `<ol>` that
+ * carries Nuxt UI's `data-slot="viewport"`; each toast is an `<li>` in it whose
+ * `data-state` flips to `closed` for the exit animation.
+ */
+const TOASTER_SELECTOR = '[role="region"] > ol[data-slot="viewport"]'
+const OPEN_TOAST_SELECTOR = ':scope > li[data-state="open"]'
 
 /** Selectors that identify Reka UI overlay content inside a portal container. */
 const OVERLAY_SELECTOR = [
@@ -48,6 +62,56 @@ const tracked = new Set<HTMLElement>()
  * the portal after the container is appended).
  */
 const innerObservers = new Map<HTMLElement, MutationObserver>()
+
+let toaster: HTMLElement | null = null
+let toasterObserver: MutationObserver | null = null
+const toastRects = shallowRef<readonly Rect[]>([])
+
+function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (r, i) =>
+        r.x === b[i].x && r.y === b[i].y && r.width === b[i].width && r.height === b[i].height
+    )
+  )
+}
+
+/**
+ * Re-read the open toasts' rectangles. Toasts slide in and restack without a
+ * mutation the observer can see, so callers on a heartbeat re-measure too.
+ * Deduped, so a frame in which nothing moved triggers nothing.
+ */
+export function measureOpenToasts(): readonly Rect[] {
+  const next: Rect[] = []
+  if (toaster?.isConnected) {
+    for (const el of toaster.querySelectorAll(OPEN_TOAST_SELECTOR)) {
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        next.push({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+      }
+    }
+  }
+  if (!sameRects(next, toastRects.value)) toastRects.value = next
+  return toastRects.value
+}
+
+function attachToaster(): void {
+  if (toaster?.isConnected) return
+  toasterObserver?.disconnect()
+  toasterObserver = null
+  toaster = document.querySelector<HTMLElement>(TOASTER_SELECTOR)
+  if (toaster) {
+    toasterObserver = new MutationObserver(() => measureOpenToasts())
+    toasterObserver.observe(toaster, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-state']
+    })
+  }
+  measureOpenToasts()
+}
 
 function recount(): void {
   let count = 0
@@ -85,6 +149,8 @@ function startObserver(): void {
   if (observer) return
 
   observer = new MutationObserver((mutations) => {
+    // Normally a no-op: the toaster mounts once, before any consumer starts this.
+    attachToaster()
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
         if (node instanceof HTMLElement && node !== document.getElementById('app')) {
@@ -100,11 +166,16 @@ function startObserver(): void {
   })
 
   observer.observe(document.body, { childList: true })
+  attachToaster()
 }
 
 function stopObserver(): void {
   observer?.disconnect()
   observer = null
+  toasterObserver?.disconnect()
+  toasterObserver = null
+  toaster = null
+  toastRects.value = []
   for (const inner of innerObservers.values()) inner.disconnect()
   innerObservers.clear()
   tracked.clear()
@@ -117,7 +188,11 @@ function stopObserver(): void {
  *
  * Lifecycle-safe — starts/stops the shared MutationObserver automatically.
  */
-export function useOverlayObserver(): { overlayActive: Readonly<Ref<boolean>> } {
+export function useOverlayObserver(): {
+  overlayActive: Readonly<Ref<boolean>>
+  /** Rectangles of the open toasts, in CSS pixels. */
+  toastRects: Readonly<Ref<readonly Rect[]>>
+} {
   const overlayActive = ref(false)
 
   // Derive boolean from shared count. We use a manual sync rather than
@@ -137,5 +212,5 @@ export function useOverlayObserver(): { overlayActive: Readonly<Ref<boolean>> } 
     stop()
   })
 
-  return { overlayActive: readonly(overlayActive) }
+  return { overlayActive: readonly(overlayActive), toastRects }
 }

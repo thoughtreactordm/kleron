@@ -21,9 +21,21 @@ import { writeFile, readFile, rm, mkdir } from 'fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { createHash } from 'crypto'
 import { homedir } from 'os'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import type { KleronMcpEndpoint } from '../../../shared/adapters/types'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
+
+/**
+ * The agent CLI's config dir, resolved the way it does (2026.09.23): a non-blank
+ * `CURSOR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/cursor`, else `~/.cursor` on every
+ * platform, Windows included.
+ */
+function cursorConfigDir(): string {
+  const explicit = process.env.CURSOR_CONFIG_DIR
+  if (explicit?.trim()) return explicit
+  const xdg = process.env.XDG_CONFIG_HOME
+  return xdg?.trim() ? join(xdg, 'cursor') : join(homedir(), '.cursor')
+}
 
 interface McpJsonFile {
   mcpServers?: Record<string, unknown>
@@ -106,15 +118,12 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   /**
    * `--resume` of an id the CLI doesn't have opens an empty chat under that id,
    * with no error (2026.10.22), so check its chat store first: chats live in
-   * `<config>/chats/<md5 of cwd>/<id>/`. A store this can't find says nothing.
+   * `<config>/chats/<md5 of resolved cwd>/<id>/`. A store this can't find says nothing.
    */
   protected hasSession(cwd: string, id: string): boolean | undefined {
-    const root = join(
-      process.env.CURSOR_CONFIG_DIR || join(homedir(), '.config', 'cursor'),
-      'chats'
-    )
+    const root = join(cursorConfigDir(), 'chats')
     if (!existsSync(root)) return undefined
-    const project = createHash('md5').update(cwd).digest('hex')
+    const project = createHash('md5').update(resolve(cwd)).digest('hex')
     return existsSync(join(root, project, id))
   }
 

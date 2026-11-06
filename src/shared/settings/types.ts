@@ -695,16 +695,47 @@ export interface SettingsSchema {
   'wellbeing.extremeUsage.maxHours': number
   /** Enable brutal mode for extreme usage alert */
   'wellbeing.extremeUsage.brutalMode': boolean
-  /** Screen position for wellbeing toast notifications */
-  'wellbeing.toastPosition':
+  /** User-defined dynamic timers (max 5) */
+  'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
+
+  // Notifications (WS34) — toast placement and the app-wide OS channel
+  /** Screen position for every in-app toast */
+  'notifications.toastPosition':
     | 'top-left'
     | 'top-center'
     | 'top-right'
     | 'bottom-left'
     | 'bottom-center'
     | 'bottom-right'
-  /** User-defined dynamic timers (max 5) */
-  'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
+  /** Raise OS notifications for background events */
+  'notifications.os.enabled': boolean
+  /** Only while no Kleron window is focused, or always */
+  'notifications.os.when': 'unfocused' | 'always'
+  /** A permission prompt, ask_user, or a Familiar approval or parked run waits on you */
+  'notifications.os.attention': boolean
+  /** A chat turn finished */
+  'notifications.os.turnComplete': boolean
+  /** A chat turn ended in an agent error */
+  'notifications.os.turnError': boolean
+  /** Other Familiar notices (the brief) */
+  'notifications.os.familiar': boolean
+  /** Wellbeing reminders and timers */
+  'notifications.os.wellbeing': boolean
+  /** Push events to an ntfy-compatible relay (N3); content follows N7 */
+  'notifications.ntfy.enabled': boolean
+  /** Push while away (locked or idle), while no Kleron window is focused, or always */
+  'notifications.ntfy.when': 'away' | 'unfocused' | 'always'
+  'notifications.ntfy.attention': boolean
+  'notifications.ntfy.turnComplete': boolean
+  'notifications.ntfy.turnError': boolean
+  'notifications.ntfy.familiar': boolean
+  'notifications.ntfy.wellbeing': boolean
+  /** The relay's server URL; empty is https://ntfy.sh (secret) */
+  'notifications.ntfy.server': string
+  /** The ntfy topic to publish to (secret) */
+  'notifications.ntfy.topic': string
+  /** Optional access token for the relay (secret) */
+  'notifications.ntfy.token': string
 
   // Insights
   /** Which tab opens by default in the Insights panel */
@@ -737,8 +768,6 @@ export interface SettingsSchema {
   'familiar.chain.retries': number
   /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
   'familiar.chain.maxCoordinatorTurns': number
-  /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
-  'familiar.desktopNotifications': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
@@ -765,22 +794,6 @@ export interface SettingsSchema {
   'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
-  /** Send Familiar's notices to an ntfy-compatible push relay: titles and counts only */
-  'familiar.push.enabled': boolean
-  /** Push when Familiar needs an approval */
-  'familiar.push.approval': boolean
-  /** Push when a run or chain parks, or a run fails */
-  'familiar.push.parked': boolean
-  /** Push when a request's runs have all finished */
-  'familiar.push.finished': boolean
-  /** Push when the scheduled brief is ready */
-  'familiar.push.brief': boolean
-  /** The push relay's server URL; empty is https://ntfy.sh (secret) */
-  'familiar.push.server': string
-  /** The ntfy topic to publish to (secret) */
-  'familiar.push.topic': string
-  /** Optional access token for the push relay (secret) */
-  'familiar.push.token': string
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */

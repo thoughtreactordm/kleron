@@ -204,7 +204,10 @@ describe('AntigravityServerManager binary path resolution', () => {
     process.env.PATH = ''
     delete process.env.ANTIGRAVITY_LANGUAGE_SERVER
 
-    const candidates = AntigravityServerManager.binaryPathCandidates()
+    // Joined with the host's `path`, so normalise for a Windows test host.
+    const candidates = AntigravityServerManager.binaryPathCandidates().map((c) =>
+      c.replace(/\\/g, '/')
+    )
 
     expect(candidates).toContain('/opt/Antigravity/resources/bin/language_server')
     expect(candidates.some((c) => c.endsWith('.local/share/antigravity/bin/language_server'))).toBe(

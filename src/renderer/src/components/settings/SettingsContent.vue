@@ -123,6 +123,7 @@ import SettingsPreview from './SettingsPreview.vue'
 import SettingsKanban from './SettingsKanban.vue'
 import SettingsWiki from './SettingsWiki.vue'
 import SettingsProse from './SettingsProse.vue'
+import SettingsNotifications from './SettingsNotifications.vue'
 
 /** The tab component for each section in SETTINGS_SECTIONS. */
 const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
@@ -130,6 +131,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   appearance: SettingsAppearance,
   layout: SettingsLayout,
   shortcuts: SettingsShortcuts,
+  notifications: SettingsNotifications,
   wellbeing: SettingsWellbeing,
   widgets: SettingsWidgets,
   chat: SettingsChat,
