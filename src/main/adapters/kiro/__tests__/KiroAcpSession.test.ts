@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import type { PermissionDecision } from '../../../../shared/permissions'
@@ -585,10 +586,15 @@ function workspaceFixture(
   const ws = join(base, `ws${++wsCount}`)
   mkdirSync(ws)
   const recorded = name === 'cancel' ? '/tmp/kiro-probe/ws-cancel' : '/tmp/kiro-probe/ws-enforce'
+  // Swapped in parsed strings, not JSON text: a Windows `ws` has backslashes,
+  // and its URI form is `file:///C:/...`, not `file://` + the path.
+  const uri = pathToFileURL(ws).href
+  const swap = (_key: string, value: unknown): unknown =>
+    typeof value === 'string'
+      ? value.split(`file://${recorded}`).join(uri).split(recorded).join(ws)
+      : value
   const json = edit(JSON.stringify(loadFixture(name)))
-    .split(recorded)
-    .join(ws)
-  return { ws, fixture: JSON.parse(json) as FixtureEntry[] }
+  return { ws, fixture: JSON.parse(json, swap) as FixtureEntry[] }
 }
 
 /** Answer every card with its allow-once option, or reject the ones `deny` names (by card tool name). */
@@ -639,8 +645,9 @@ describe('KiroAcpSession client tools', () => {
     expect(readFileSync(join(ws, 'out.txt'), 'utf8')).toBe('hello from kiro')
     expect(exchange(h, 'terminal/create')?.reply).toEqual({ terminalId: 'term-1' })
     expect(exchange(h, 'terminal/wait_for_exit')?.reply).toEqual({ exitCode: 0, signal: null })
+    // Windows runs it in PowerShell, which ends its lines with CRLF.
     expect(exchange(h, 'terminal/output')?.reply).toMatchObject({
-      output: 'probe-42\n',
+      output: process.platform === 'win32' ? 'probe-42\r\n' : 'probe-42\n',
       truncated: false
     })
     expect(exchange(h, 'terminal/release')?.error).toBeUndefined()
