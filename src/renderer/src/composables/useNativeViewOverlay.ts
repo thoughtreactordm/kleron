@@ -1,5 +1,7 @@
-import { watch, onBeforeUnmount, computed, type Ref } from 'vue'
+import { watch, onBeforeUnmount, computed, ref, shallowReactive, type Ref } from 'vue'
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
+import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
+import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import type { PreviewSession } from '@shared/preview/preview'
 
 /**
@@ -32,12 +34,12 @@ export interface NativeViewOverlay {
   forceSync: () => void
 }
 
-interface Rect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+/**
+ * Session id → area rectangle, for every view laid out on screen (spec-
+ * notifications §3.5). App.vue reads it to keep toasts out from under native
+ * views. A view frozen behind a still frame stays listed: it is coming back.
+ */
+export const nativeViewRects = shallowReactive(new Map<string, Rect>())
 
 /**
  * Re-measure for a short window after any layout signal, then keep a slow
@@ -75,8 +77,16 @@ export function useNativeViewOverlay(options: {
 
   const inPopout = new URLSearchParams(window.location.search).has('popout')
 
+  /**
+   * An open toast intersects this view's area. Only this view freezes: the
+   * toaster has already picked the freest corner, so the rest stay live.
+   */
+  const toastOverlap = ref(false)
+  const { toastRects } = useOverlayObserver()
+
   const { isSwapped, wantsSwap, screenshotUri } = useWebviewScreenSwap(sessionId, {
-    manageVisibility: false
+    manageVisibility: false,
+    extraSwap: toastOverlap
   })
 
   /**
@@ -96,13 +106,7 @@ export function useNativeViewOverlay(options: {
    * `devicePixelRatio` displaces the view on any HiDPI display (the WS9-2
    * "preview off-screen on macOS" bug).
    */
-  function reportBounds(id: string, rect: DOMRect): void {
-    const next: Rect = {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
-    }
+  function reportBounds(id: string, next: Rect): void {
     if (
       pushedBounds &&
       pushedBounds.x === next.x &&
@@ -122,20 +126,50 @@ export function useNativeViewOverlay(options: {
     window.api.previewSetVisible(id, next)
   }
 
+  /** Deduped, so an unchanged rectangle doesn't re-run App.vue's readers. */
+  function publishRect(id: string, rect: Rect | null): void {
+    const prev = nativeViewRects.get(id)
+    if (!rect) {
+      if (prev) nativeViewRects.delete(id)
+      return
+    }
+    if (
+      prev &&
+      prev.x === rect.x &&
+      prev.y === rect.y &&
+      prev.width === rect.width &&
+      prev.height === rect.height
+    ) {
+      return
+    }
+    nativeViewRects.set(id, rect)
+  }
+
   function sync(): void {
     const id = sessionId.value
     const el = areaRef.value
     if (!id || inPopout) return
     if (!el) {
+      nativeViewRects.delete(id)
+      toastOverlap.value = false
       pushVisible(id, false)
       return
     }
-    const rect = el.getBoundingClientRect()
+    const domRect = el.getBoundingClientRect()
+    const rect: Rect = {
+      x: Math.round(domRect.left),
+      y: Math.round(domRect.top),
+      width: Math.round(domRect.width),
+      height: Math.round(domRect.height)
+    }
     // A zero-sized rect means the panel is collapsed or detached from layout;
     // showing the overlay then strands it at its last good bounds.
     const measured = rect.width > 0 && rect.height > 0
     if (measured) reportBounds(id, rect)
-    const wanted = panelVisible.value && measured && !isSwapped.value
+    const laidOut = panelVisible.value && measured
+    publishRect(id, laidOut ? rect : null)
+    toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
+    const wanted = laidOut && !isSwapped.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
     // paint straight over it. A view already showing keeps the swap's own rule.
@@ -188,12 +222,19 @@ export function useNativeViewOverlay(options: {
   )
 
   window.addEventListener('resize', scheduleSync)
-  watch([panelVisible, isSwapped, wantsSwap, () => session.value?.status], () => scheduleSync())
+  // Toasts are re-measured on every pass, so the settle window follows them as
+  // they slide in and restack; the heartbeat catches anything after that.
+  watch([panelVisible, isSwapped, wantsSwap, toastRects, () => session.value?.status], () =>
+    scheduleSync()
+  )
 
   // A session change (removal, repo switch, config switch) must take the old
   // view down: nothing else will, and it would keep painting over the panel.
   watch(sessionId, (id, previous) => {
-    if (previous && previous !== id) window.api.previewSetVisible(previous, false)
+    if (previous && previous !== id) {
+      window.api.previewSetVisible(previous, false)
+      nativeViewRects.delete(previous)
+    }
     forceSync()
   })
 
@@ -206,7 +247,10 @@ export function useNativeViewOverlay(options: {
     resizeObserver = null
     // A stranded overlay would paint over whatever takes the panel's place.
     const id = sessionId.value
-    if (id && !inPopout) window.api.previewSetVisible(id, false)
+    if (id && !inPopout) {
+      window.api.previewSetVisible(id, false)
+      nativeViewRects.delete(id)
+    }
   })
 
   return { screenshotUri, inPopout, scheduleSync, forceSync }

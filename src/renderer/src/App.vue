@@ -160,6 +160,8 @@ import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
 import { notifyError } from '@renderer/utils/notifyError'
+import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
+import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
 import type { ToastProps } from '@nuxt/ui'
 
 const appReady = ref(false)
@@ -214,8 +216,25 @@ const contentStyle = computed(() => ({
   bottom: store.currentProject ? '1.5rem' : '0px'
 }))
 
+// Native views paint over toasts, so the toaster takes the first corner none of
+// them covers (spec-notifications §3.5). Chosen as the first toast arrives and
+// held until the last one leaves, so open toasts never jump.
+const heldToastPosition = ref<ToastPosition | null>(null)
+watch(
+  () => toast.toasts.value.length > 0,
+  (open) => {
+    heldToastPosition.value = open
+      ? chooseToastPosition(
+          settingsStore.get('notifications.toastPosition'),
+          [...nativeViewRects.values()],
+          { width: window.innerWidth, height: window.innerHeight }
+        )
+      : null
+  }
+)
+
 const toasterConfig = computed(() => ({
-  position: settingsStore.get('notifications.toastPosition')
+  position: heldToastPosition.value ?? settingsStore.get('notifications.toastPosition')
 }))
 
 async function handleOpenFolder(): Promise<void> {
