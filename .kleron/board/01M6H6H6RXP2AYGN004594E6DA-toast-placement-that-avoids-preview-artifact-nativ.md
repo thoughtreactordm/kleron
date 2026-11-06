@@ -1,7 +1,7 @@
 ---
 taskId: 01M6H6H6RXP2AYGN004594E6DA
 title: Toast placement that avoids Preview/Artifact native views
-status: todo
+status: in-progress
 priority: medium
 labels:
   - 0.27.1
@@ -12,9 +12,9 @@ workstream: WS34
 workstreamId: WS34-5
 dependsOn:
   - 01M6H6GCWQP39R54VD7WWY8XC8
-order: 53
+order: 0
 created: '2026-11-03T17:15:26.874Z'
-updated: '2026-11-03T17:15:26.874Z'
+updated: '2026-11-06T04:56:06.788Z'
 ---
 Spec: [[spec-notifications]] §3.5, decision N8.
 
