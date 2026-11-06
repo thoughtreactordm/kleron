@@ -339,6 +339,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wellbeing.toastPosition': 'bottom-right',
   'wellbeing.dynamicTimers': {},
 
+  // Notifications
+  'notifications.os.enabled': true,
+  'notifications.os.when': 'unfocused',
+  'notifications.os.attention': true,
+  'notifications.os.turnComplete': true,
+  'notifications.os.turnError': true,
+  'notifications.os.familiar': true,
+  'notifications.os.wellbeing': true,
+
   // Insights
   'insights.defaultTab': 'console',
 

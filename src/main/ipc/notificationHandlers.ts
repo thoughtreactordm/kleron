@@ -1,0 +1,23 @@
+import { ipcMain } from 'electron'
+import { NOTIFICATION_TYPES, NOTIFICATIONS_IPC, type NotifyRequest } from '@shared/notifications'
+import { notify } from '../services/notifications'
+
+const isNotifyRequest = (req: unknown): req is NotifyRequest => {
+  const r = req as Partial<NotifyRequest> | null
+  return (
+    !!r &&
+    typeof r.title === 'string' &&
+    (NOTIFICATION_TYPES as readonly unknown[]).includes(r.type)
+  )
+}
+
+/** Renderer-raised events (chat turns, wellbeing): main decides whether they show. */
+export function registerNotificationHandlers(): void {
+  ipcMain.on(NOTIFICATIONS_IPC.notify, (_e, req: unknown) => {
+    if (!isNotifyRequest(req)) {
+      console.warn('[notifications] dropped a malformed notify request:', req)
+      return
+    }
+    notify(req)
+  })
+}

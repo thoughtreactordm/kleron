@@ -2299,6 +2299,78 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing'
   },
 
+  // ── Notifications (WS34) ───────────────────────────────────────────────────
+  // Grouped under General until WS34-2 adds the Notifications tab; the Familiar
+  // switch keeps its place on the Familiar tab until then.
+  {
+    key: 'notifications.os.enabled',
+    label: 'Desktop Notifications',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Raise an OS notification when something needs you while you're not looking at Kleron.",
+    group: 'general',
+    tier: { min: 'lite' } // spec-notifications §3.3: every mode wants to hear when an agent waits
+  },
+  {
+    key: 'notifications.os.when',
+    label: 'Desktop Notifications: When',
+    valueType: 'string',
+    default: 'unfocused',
+    description:
+      'Only while no Kleron window is focused (another app or workspace counts), or always.',
+    group: 'general',
+    enum: ['unfocused', 'always'],
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.attention',
+    label: 'Desktop: Needs Your Input',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'A permission prompt or question waits on you, or Familiar needs an approval or parked a run.',
+    group: 'general',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.turnComplete',
+    label: 'Desktop: Turn Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn finished.',
+    group: 'general',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.turnError',
+    label: 'Desktop: Agent Error',
+    valueType: 'boolean',
+    default: true,
+    description: 'A chat turn ended in an agent error.',
+    group: 'general',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.familiar',
+    label: 'Desktop: Familiar Notices',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+  {
+    key: 'notifications.os.wellbeing',
+    label: 'Desktop: Wellbeing',
+    valueType: 'boolean',
+    default: true,
+    description: 'Wellbeing reminders and dynamic timers.',
+    group: 'general',
+    tier: 'ungated' // sub-setting of notifications.os.enabled
+  },
+
   // ── Insights ───────────────────────────────────────────────────────────────
   {
     key: 'insights.defaultTab',

@@ -524,6 +524,16 @@ declare global {
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void
+      /** Raise a background event; main applies the focus gate and per-type switches. */
+      notify: (req: import('@shared/notifications').NotifyRequest) => void
+      /** A notification was clicked: open what it points at. */
+      onNotificationActivate: (
+        callback: (target: import('@shared/notifications').NotificationTarget) => void
+      ) => () => void
+      /** The OS refused a notification; show it as a toast instead. */
+      onNotificationToast: (
+        callback: (toast: import('@shared/notifications').NotificationToast) => void
+      ) => () => void
       onFamiliarChanged: (
         callback: (change: import('@shared/familiar/types').FamiliarChange) => void
       ) => () => void

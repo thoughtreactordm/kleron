@@ -706,6 +706,22 @@ export interface SettingsSchema {
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
 
+  // Notifications (WS34) — the app-wide OS channel
+  /** Raise OS notifications for background events */
+  'notifications.os.enabled': boolean
+  /** Only while no Kleron window is focused, or always */
+  'notifications.os.when': 'unfocused' | 'always'
+  /** A permission prompt, ask_user, or a Familiar approval or parked run waits on you */
+  'notifications.os.attention': boolean
+  /** A chat turn finished */
+  'notifications.os.turnComplete': boolean
+  /** A chat turn ended in an agent error */
+  'notifications.os.turnError': boolean
+  /** Other Familiar notices (the brief) */
+  'notifications.os.familiar': boolean
+  /** Wellbeing reminders and timers */
+  'notifications.os.wellbeing': boolean
+
   // Insights
   /** Which tab opens by default in the Insights panel */
   'insights.defaultTab': 'console' | 'network' | 'storage'

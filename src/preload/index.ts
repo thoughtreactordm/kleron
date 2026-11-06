@@ -930,6 +930,33 @@ const api = {
       ipcRenderer.removeListener('familiar:notice', handler)
     }
   },
+  notify: (req: import('@shared/notifications').NotifyRequest) => {
+    ipcRenderer.send('notifications:notify', req)
+  },
+  onNotificationActivate: (
+    callback: (target: import('@shared/notifications').NotificationTarget) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      target: import('@shared/notifications').NotificationTarget
+    ): void => callback(target)
+    ipcRenderer.on('notifications:activate', handler)
+    return () => {
+      ipcRenderer.removeListener('notifications:activate', handler)
+    }
+  },
+  onNotificationToast: (
+    callback: (toast: import('@shared/notifications').NotificationToast) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      toast: import('@shared/notifications').NotificationToast
+    ): void => callback(toast)
+    ipcRenderer.on('notifications:toast', handler)
+    return () => {
+      ipcRenderer.removeListener('notifications:toast', handler)
+    }
+  },
   onFamiliarChanged: (
     callback: (change: import('@shared/familiar/types').FamiliarChange) => void
   ) => {
