@@ -1,7 +1,7 @@
 ---
 taskId: 01M6H6G668YYNHJ8ZAR4J94K9F
 title: 'Notifications service, OS channel, focus gate'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - 0.27.1
@@ -9,9 +9,9 @@ labels:
   - notifications
 workstream: WS34
 workstreamId: WS34-1
-order: 125
+order: 4
 created: '2026-11-03T17:14:53.509Z'
-updated: '2026-11-06T03:53:39.294Z'
+updated: '2026-11-06T04:06:09.866Z'
 ---
 Spec: [[spec-notifications]] §3.1, decisions N1, N4, N5, N9.
 
