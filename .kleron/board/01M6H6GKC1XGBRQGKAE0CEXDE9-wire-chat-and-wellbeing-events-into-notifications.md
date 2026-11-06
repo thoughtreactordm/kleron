@@ -1,7 +1,7 @@
 ---
 taskId: 01M6H6GKC1XGBRQGKAE0CEXDE9
 title: Wire chat and wellbeing events into notifications
-status: in-progress
+status: in-review
 priority: high
 labels:
   - 0.27.1
@@ -11,9 +11,9 @@ workstream: WS34
 workstreamId: WS34-3
 dependsOn:
   - 01M6H6G668YYNHJ8ZAR4J94K9F
-order: 125
+order: 6
 created: '2026-11-03T17:15:07.005Z'
-updated: '2026-11-06T04:37:53.138Z'
+updated: '2026-11-06T04:42:14.241Z'
 ---
 Spec: [[spec-notifications]] §3.2.
 

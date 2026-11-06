@@ -1,7 +1,7 @@
 ---
 taskId: 01M6H6GZDB7TQB319833J9SXFS
 title: Move ntfy out of Familiar into the notifications layer
-status: todo
+status: in-progress
 priority: medium
 labels:
   - 0.27.1
@@ -13,9 +13,9 @@ workstreamId: WS34-4
 dependsOn:
   - 01M6H6G668YYNHJ8ZAR4J94K9F
   - 01M6H6GCWQP39R54VD7WWY8XC8
-order: 52
+order: 125
 created: '2026-11-03T17:15:19.336Z'
-updated: '2026-11-03T17:15:19.336Z'
+updated: '2026-11-06T04:42:51.522Z'
 ---
 Spec: [[spec-notifications]] §3.1, §3.3, decisions N2, N3, N7.
 
