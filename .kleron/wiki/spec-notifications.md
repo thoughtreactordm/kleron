@@ -178,6 +178,7 @@ Order: 1, then 2 and 3 in parallel (no shared files: 2 is settings and UI, 3 is 
 ## 7. Open questions
 
 - **ntfy `away` on Wayland.** Chromium's idle-time readout on Wayland may always return 0. WS34-4 probes this. If it's unreliable, `away` degrades to locked-or-unfocused.
+  - *WS34-4 (2026-11-05): not yet probed.* The card was built on Windows, so the Hyprland check is still open (carry it into WS34-6). Until it runs, `userAway()` treats a Wayland session (`XDG_SESSION_TYPE=wayland` or `WAYLAND_DISPLAY` set) as unable to report idle: `locked` and `idle` still count as away, but `active` falls back to "no Kleron window is focused". `unknown` falls back the same way on every platform. If the probe shows idle time works on Hyprland, drop the Wayland check in `src/main/services/notifications/index.ts`.
 - **Minimum turn duration for `turnComplete`** (e.g. skip turns under 10s)? Not built; decide after use.
 - **ntfy tier.** `nimble` is proposed; `lite` is the alternative if phone pushes should be part of the simplest mode.
 
