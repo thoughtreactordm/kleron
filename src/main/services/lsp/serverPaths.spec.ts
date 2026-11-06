@@ -59,19 +59,21 @@ describe('unpackedPath', () => {
 })
 
 describe('nodeModulesRoots', () => {
+  // `nodeModulesRoots` resolves its start directory, which on Windows prefixes
+  // the current drive, so expectations are resolved the same way.
   it('walks up, nearest first', () => {
     const roots = nodeModulesRoots('/a/b/c')
     expect(roots.slice(0, 3)).toEqual([
-      path.join('/a/b/c', 'node_modules'),
-      path.join('/a/b', 'node_modules'),
-      path.join('/a', 'node_modules')
+      path.resolve('/a/b/c', 'node_modules'),
+      path.resolve('/a/b', 'node_modules'),
+      path.resolve('/a', 'node_modules')
     ])
   })
 
   it('offers the unpacked twin alongside each archive path', () => {
     const roots = nodeModulesRoots('/apps/resources/app.asar/out/main')
-    expect(roots).toContain('/apps/resources/app.asar/node_modules')
-    expect(roots).toContain('/apps/resources/app.asar.unpacked/node_modules')
+    expect(roots).toContain(path.resolve('/apps/resources/app.asar/node_modules'))
+    expect(roots).toContain(path.resolve('/apps/resources/app.asar.unpacked/node_modules'))
   })
 
   it('terminates at the filesystem root', () => {
@@ -135,11 +137,13 @@ describe('findTypescriptLib', () => {
 })
 
 describe('executableCandidates', () => {
+  // Candidates follow the target platform's rules, so these expectations are
+  // literal whichever OS runs the suite.
   it('searches the extra directories before PATH', () => {
     const candidates = executableCandidates(
       'rust-analyzer',
       ['/home/dev/.cargo/bin'],
-      { PATH: ['/usr/bin', '/usr/local/bin'].join(path.delimiter) },
+      { PATH: '/usr/bin:/usr/local/bin' },
       'linux'
     )
 
@@ -160,10 +164,7 @@ describe('executableCandidates', () => {
       'win32'
     )
 
-    expect(candidates).toEqual([
-      path.join('C:\\bin', 'rust-analyzer.EXE'),
-      path.join('C:\\bin', 'rust-analyzer.CMD')
-    ])
+    expect(candidates).toEqual(['C:\\bin\\rust-analyzer.EXE', 'C:\\bin\\rust-analyzer.CMD'])
   })
 })
 

@@ -121,15 +121,15 @@ export function executableCandidates(
 ): string[] {
   const extensions =
     platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : ['']
-  // The delimiter follows the *target* platform, not the host's: `C:\bin` split
-  // on a colon is two directories that do not exist.
-  const delimiter = platform === 'win32' ? ';' : ':'
-  const dirs = [...extraDirs, ...(env.PATH ?? '').split(delimiter)]
+  // The delimiter and separator follow the *target* platform, not the host's:
+  // `C:\bin` split on a colon is two directories that do not exist.
+  const target = platform === 'win32' ? path.win32 : path.posix
+  const dirs = [...extraDirs, ...(env.PATH ?? '').split(target.delimiter)]
 
   const candidates: string[] = []
   for (const dir of dirs) {
     if (!dir) continue
-    for (const extension of extensions) candidates.push(path.join(dir, name + extension))
+    for (const extension of extensions) candidates.push(target.join(dir, name + extension))
   }
   return candidates
 }
