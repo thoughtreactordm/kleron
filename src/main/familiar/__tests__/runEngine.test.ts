@@ -4191,7 +4191,9 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     })
   })
 
-  describe('phase branch (WS31-42, real git)', () => {
+  // A chain spawns dozens of real git processes, which take seconds on Windows
+  // and longer under the full suite's parallel load: room past the 5s default.
+  describe('phase branch (WS31-42, real git)', { timeout: 30_000 }, () => {
     const sh = (cwd: string, ...args: string[]): string =>
       execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
@@ -4273,7 +4275,10 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
 
     const repos: string[] = []
     afterEach(() => {
-      while (repos.length) fs.rmSync(repos.pop()!, { recursive: true, force: true })
+      // Retries cover Windows' EPERM/EBUSY while a just-exited git still holds a file.
+      while (repos.length) {
+        fs.rmSync(repos.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      }
     })
 
     it('fast-forwards three serial steps into a linear phase branch', async () => {
@@ -4578,8 +4583,10 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         )
         expect(fs.readFileSync(bodyFile, 'utf8')).toBe(chain.landing!.body)
         expect(prompt).toContain('`git push origin familiar/ws31-1`')
+        // The path is one shell word: bare on POSIX, quoted where it has backslashes (Windows).
+        const bodyArg = /^[\w./:@-]+$/.test(bodyFile) ? bodyFile : `'${bodyFile}'`
         expect(prompt).toContain(
-          `gh pr create --base main --head familiar/ws31-1 --title 'WS31: familiar/ws31-1' --body-file ${bodyFile}`
+          `gh pr create --base main --head familiar/ws31-1 --title 'WS31: familiar/ws31-1' --body-file ${bodyArg}`
         )
         expect(prompt).toContain(chain.landing!.summary)
         expect(prompt).toMatch(/Never: edit and commit in your worktree/)

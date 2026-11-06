@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FileOpsService, assertMovable } from '../fileOps'
+import { FileOpsService, assertMovable, renameEntry } from '../fileOps'
 
 let tmp: string
 let rootA: string
@@ -162,19 +162,54 @@ describe('collisions', () => {
   })
 })
 
-describe('case-only renames', () => {
-  it('treats the same inode under another name as the source, not a clash', () => {
-    const src = write(path.join(rootA, 'readme.md'))
-    // A hard link stands in for a case-insensitive filesystem's case variant.
-    const variant = path.join(rootA, 'README.md')
-    fs.linkSync(src, variant)
-    expect(() => assertMovable(src, variant)).not.toThrow()
-  })
+/** Whether the temp folder tells `a` from `A`; NTFS and APFS don't by default. */
+function tmpIsCaseSensitive(): boolean {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'file-ops-case-'))
+  try {
+    fs.writeFileSync(path.join(dir, 'probe'), '')
+    return !fs.existsSync(path.join(dir, 'PROBE'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
 
-  it('still rejects a different file under the target name', () => {
+describe('case-only renames', () => {
+  // `readme.md` and `README.md` are two entries only on a case-sensitive
+  // filesystem, so each scenario runs where it can be set up.
+  const caseSensitive = tmpIsCaseSensitive()
+
+  it.runIf(caseSensitive)(
+    'treats the same inode under another name as the source, not a clash',
+    () => {
+      const src = write(path.join(rootA, 'readme.md'))
+      // A hard link stands in for a case-insensitive filesystem's case variant.
+      const variant = path.join(rootA, 'README.md')
+      fs.linkSync(src, variant)
+      expect(() => assertMovable(src, variant)).not.toThrow()
+    }
+  )
+
+  it.runIf(caseSensitive)('still rejects a different file under the target name', () => {
     const src = write(path.join(rootA, 'readme.md'))
     const other = write(path.join(rootA, 'README.md'))
     expect(() => assertMovable(src, other)).toThrow('"README.md" already exists')
+  })
+
+  it.runIf(!caseSensitive)('renames to a case variant that already names the source', () => {
+    const src = write(path.join(rootA, 'readme.md'), 'hi')
+    const variant = path.join(rootA, 'README.md')
+    expect(() => assertMovable(src, variant)).not.toThrow()
+    renameEntry(src, variant)
+    expect(fs.readdirSync(rootA)).toEqual(['README.md'])
+    expect(read(variant)).toBe('hi')
+  })
+
+  it.runIf(!caseSensitive)('still rejects a case variant that names a different file', () => {
+    write(path.join(rootA, 'readme.md'))
+    const src = write(path.join(rootA, 'other.md'))
+    expect(() => assertMovable(src, path.join(rootA, 'README.md'))).toThrow(
+      '"README.md" already exists'
+    )
   })
 })
 
