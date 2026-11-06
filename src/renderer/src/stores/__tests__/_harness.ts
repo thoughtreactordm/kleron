@@ -133,6 +133,9 @@ export function createApiMock(): ApiMock {
     ollamaChatAbort: vi.fn(),
     ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
 
+    // ── notifications (main applies the gate) ──
+    notify: vi.fn(),
+
     // ── misc ──
     popoutList: vi.fn(async () => [] as string[]),
     popoutCloseAll: vi.fn(async () => {}),

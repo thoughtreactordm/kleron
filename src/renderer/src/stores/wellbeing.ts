@@ -292,6 +292,17 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
       return
     }
 
+    // The toast below stays for when you're looking; main adds an OS
+    // notification only while Kleron isn't focused (spec-notifications §3.2).
+    // No fallback toast: this one already shows.
+    window.api.notify({
+      type: 'wellbeing',
+      title: name,
+      body: message,
+      push: { title: 'Wellbeing reminder', message: name },
+      fallbackToast: false
+    })
+
     if (isPresetId(id)) {
       const meta = PRESET_TIMERS[id]
 

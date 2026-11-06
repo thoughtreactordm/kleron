@@ -87,11 +87,13 @@ export function notify(req: NotifyRequest, opts: NotifyOptions = {}): boolean {
   if (!osWants(req.type)) return false
   const fallback =
     opts.fallback ??
-    ((): void =>
+    ((): void => {
+      if (req.fallbackToast === false) return
       broadcast(
         NOTIFICATIONS_IPC.toast,
         req.fallbackToast ?? { title: req.title, description: req.body }
-      ))
+      )
+    })
   showOsNotification({ title: req.title, body: req.body }, fallback, {
     key: targetKey(req.target),
     onClick: () => activate(req.target)

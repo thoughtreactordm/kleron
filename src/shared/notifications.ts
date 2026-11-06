@@ -27,8 +27,11 @@ export interface NotifyRequest {
   push?: { title: string; message: string; priority?: number; tags?: string[] }
   /** What a click opens. Omitted → just focus the main window. */
   target?: NotificationTarget
-  /** Toast to broadcast when the OS refuses (N9). */
-  fallbackToast?: NotificationToast
+  /**
+   * Toast to broadcast when the OS refuses (N9). Omitted → the title and body;
+   * `false` → none, because the caller already toasted.
+   */
+  fallbackToast?: NotificationToast | false
 }
 
 /** An in-app toast main asks the renderer to show. */

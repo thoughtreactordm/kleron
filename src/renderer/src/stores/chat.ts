@@ -47,6 +47,8 @@ import {
 } from '@renderer/composables/useAntigravityModels'
 import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
+import { chatNotifyRequest, type ChatNotificationEvent } from '@renderer/utils/chatNotification'
+import { agentBrandLabel } from '@shared/agentBrands'
 import { errorMessage, reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
@@ -1486,6 +1488,33 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
     pendingPermissions.set(convKey, [...list, req])
+    notifyChatEvent(convKey, { type: 'attention', toolName: req.toolName })
+  }
+
+  /**
+   * Hand a chat event to main's notifications layer (spec-notifications §3.2),
+   * which decides whether it shows. Reads the owning conversation, never the
+   * focused one. A draft has no row for a click to open, so it stays quiet.
+   */
+  function notifyChatEvent(convKey: string, event: ChatNotificationEvent): void {
+    if (convKey === DRAFT_KEY) return
+    const agent = agentConfigFor(convKey)
+    const brandLabel = agent?.brand ? agentBrandLabel(agent.brand) : 'Agent'
+    window.api.notify(
+      chatNotifyRequest(event, {
+        conversationId: convKey,
+        chatTitle: conversations.value.find((c) => c.id === convKey)?.title || 'Untitled chat',
+        agentName: agent?.label ?? brandLabel,
+        brandLabel,
+        projectName: useAppStore().currentProject?.name ?? null
+      })
+    )
+  }
+
+  /** A turn finished for real: a streaming bubble is still open to complete. */
+  function notifyTurnComplete(terminalId: string): void {
+    const found = findStreamingMessage(terminalId)
+    if (found) notifyChatEvent(found.convKey, { type: 'turnComplete' })
   }
 
   // Dev fixture (WS28-3): queue a synthetic option-list card on the focused
@@ -1902,19 +1931,26 @@ export const useChatStore = defineStore('chat', () => {
         }
         break
       case 'agent:complete':
+        // Notify before completing: completion is what clears the bubble that
+        // tells a real finish from an agent:complete trailing a turn:end.
+        notifyTurnComplete(terminalId)
         completeAgentMessage(terminalId, true, 'completed')
         break
-      case 'agent:error':
+      case 'agent:error': {
         if (event.message) {
           appendPart(terminalId, { type: 'error', text: event.message })
         }
+        const owner = ownerKeyOf(terminalId)
+        if (owner) notifyChatEvent(owner, { type: 'turnError', message: event.message })
         completeAgentMessage(terminalId, true, 'error')
         break
+      }
       case 'agent:warning':
         // Same card as an error, but the turn is still live — don't complete it.
         appendPart(terminalId, { type: 'error', text: event.message })
         break
       case 'turn:end':
+        notifyTurnComplete(terminalId)
         completeAgentMessage(terminalId, false)
         break
       case 'turn:waiting':

@@ -169,6 +169,12 @@ describe('toast fallback (N9)', () => {
     })
   })
 
+  it('skips the fallback when the caller already toasted', () => {
+    notify({ type: 'wellbeing', title: 'Drink water', fallbackToast: false })
+    last().emit('failed', {}, 'unsigned')
+    expect(h.broadcast).not.toHaveBeenCalled()
+  })
+
   it("runs a main-side caller's fallback instead of the broadcast", () => {
     const fallback = vi.fn()
     notify(req(), { fallback })
