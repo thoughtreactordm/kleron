@@ -37,6 +37,10 @@ const h = vi.hoisted(() => {
     FakeNotification,
     focused: null as object | null,
     settings: {} as Record<string, unknown>,
+    idle: 'active' as string,
+    secrets: { 'notifications.ntfy.topic': 'kleron-test' } as Record<string, string>,
+    sendPush: vi.fn(async () => {}),
+    sendTestPush: vi.fn(async () => {}),
     broadcast: vi.fn(),
     showAndSend: vi.fn(),
     showMainWindow: vi.fn()
@@ -45,8 +49,13 @@ const h = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   BrowserWindow: { getFocusedWindow: () => h.focused },
-  Notification: h.FakeNotification
+  Notification: h.FakeNotification,
+  powerMonitor: { getSystemIdleState: () => h.idle }
 }))
+vi.mock('../../secretsHost', () => ({
+  getSecretsService: () => ({ get: (key: string) => h.secrets[key] ?? '' })
+}))
+vi.mock('../ntfy', () => ({ sendPush: h.sendPush, sendTestPush: h.sendTestPush }))
 vi.mock('../../SettingsService', () => ({
   settingsService: { get: (key: string) => h.settings[key] }
 }))
@@ -57,7 +66,7 @@ vi.mock('../../../window/WindowManager', () => ({
   showMainWindow: h.showMainWindow
 }))
 
-const { notify, osWants, sendTestNotification } = await import('../index')
+const { notify, ntfyWants, osWants, sendTestNotification } = await import('../index')
 
 const req = (type: NotificationType = 'attention', conversationId = 'c1'): NotifyRequest => ({
   type,
@@ -71,6 +80,10 @@ const last = (): InstanceType<typeof h.FakeNotification> => h.FakeNotification.i
 beforeEach(() => {
   h.settings = { ...SETTINGS_DEFAULTS }
   h.focused = null
+  h.idle = 'active'
+  // A Wayland session degrades `away`; keep the matrix deterministic on any host.
+  vi.stubEnv('WAYLAND_DISPLAY', '')
+  vi.stubEnv('XDG_SESSION_TYPE', '')
   h.FakeNotification.supported = true
   h.FakeNotification.instances = []
   vi.clearAllMocks()
@@ -192,19 +205,118 @@ describe('toast fallback (N9)', () => {
 })
 
 describe('test notification', () => {
-  it('ignores the gate and the switches', () => {
+  it('ignores the gate and the switches', async () => {
     h.focused = {}
     h.settings['notifications.os.enabled'] = false
-    sendTestNotification()
+    await sendTestNotification()
     expect(last().shown).toBe(true)
+    expect(h.sendTestPush).not.toHaveBeenCalled()
   })
 
-  it('falls back to a toast that says the OS refused', () => {
-    sendTestNotification()
+  it('also pushes while ntfy is on', async () => {
+    h.settings['notifications.ntfy.enabled'] = true
+    await sendTestNotification()
+    expect(h.sendTestPush).toHaveBeenCalledWith(expect.objectContaining({ topic: 'kleron-test' }))
+  })
+
+  it('falls back to a toast that says the OS refused', async () => {
+    await sendTestNotification()
     last().emit('failed', {}, 'unsigned')
     expect(h.broadcast).toHaveBeenCalledWith(
       'notifications:toast',
       expect.objectContaining({ title: "The OS didn't show a desktop notification" })
     )
+  })
+})
+
+describe('ntfy channel (N3)', () => {
+  const pushReq = (type: NotificationType = 'turnComplete'): NotifyRequest => ({
+    ...req(type),
+    push: { title: 'Turn finished', message: 'Claude · kleron' }
+  })
+
+  beforeEach(() => {
+    h.settings['notifications.ntfy.enabled'] = true
+  })
+
+  it('is off until enabled', () => {
+    h.settings['notifications.ntfy.enabled'] = false
+    h.idle = 'locked'
+    expect(ntfyWants('attention')).toBe(false)
+  })
+
+  it("'away' pushes while locked or idle, not while merely unfocused", () => {
+    expect(ntfyWants('attention')).toBe(false)
+    h.idle = 'idle'
+    expect(ntfyWants('attention')).toBe(true)
+    h.idle = 'locked'
+    h.focused = {}
+    expect(ntfyWants('attention')).toBe(true)
+  })
+
+  it("'away' falls back to unfocused when idle state is unknown", () => {
+    h.idle = 'unknown'
+    expect(ntfyWants('attention')).toBe(true)
+    h.focused = {}
+    expect(ntfyWants('attention')).toBe(false)
+  })
+
+  it("'unfocused' and 'always'", () => {
+    h.settings['notifications.ntfy.when'] = 'unfocused'
+    expect(ntfyWants('attention')).toBe(true)
+    h.focused = {}
+    expect(ntfyWants('attention')).toBe(false)
+    h.settings['notifications.ntfy.when'] = 'always'
+    expect(ntfyWants('attention')).toBe(true)
+  })
+
+  it('wellbeing is off by default; every other type is on', () => {
+    h.settings['notifications.ntfy.when'] = 'always'
+    for (const type of NOTIFICATION_TYPES) expect(ntfyWants(type)).toBe(type !== 'wellbeing')
+  })
+
+  it('pushes the request content to the saved topic', () => {
+    h.idle = 'idle'
+    notify(pushReq())
+    expect(h.sendPush).toHaveBeenCalledWith(expect.anything(), {
+      topic: 'kleron-test',
+      title: 'Turn finished',
+      message: 'Claude · kleron',
+      priority: 3,
+      tags: []
+    })
+  })
+
+  it('sends nothing without push content or a topic', () => {
+    h.idle = 'idle'
+    notify(req())
+    h.secrets = {}
+    notify(pushReq())
+    expect(h.sendPush).not.toHaveBeenCalled()
+    h.secrets = { 'notifications.ntfy.topic': 'kleron-test' }
+  })
+
+  it('pushes independently of the OS gate, and `os: false` skips only the OS', () => {
+    h.settings['notifications.ntfy.when'] = 'always'
+    h.focused = {}
+    expect(notify(pushReq())).toBe(false)
+    expect(h.sendPush).toHaveBeenCalledOnce()
+    h.focused = null
+    expect(notify(pushReq(), { os: false })).toBe(false)
+    expect(h.FakeNotification.instances).toHaveLength(0)
+    expect(h.sendPush).toHaveBeenCalledTimes(2)
+  })
+
+  it('a failed push only logs', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.sendPush.mockRejectedValueOnce(new Error('The relay answered HTTP 500.'))
+    h.settings['notifications.ntfy.when'] = 'always'
+    notify(pushReq())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(warn).toHaveBeenCalledWith(
+      '[notifications] ntfy push "turnComplete" failed:',
+      'The relay answered HTTP 500.'
+    )
+    warn.mockRestore()
   })
 })

@@ -2286,7 +2286,6 @@ export const FAMILIAR_IPC = {
   /** invoke() → FamiliarLoginItem. */
   loginItem: 'familiar:loginItem',
   /** invoke() → void: send a test push with the saved server and topic; throws why it failed. */
-  pushTest: 'familiar:pushTest',
   /** invoke() → FamiliarConnectorStatus: the chat app's connection, bot and pairing. */
   connectorStatus: 'familiar:connectorStatus',
   /** invoke() → ConnectorPairCode: register `/pair` and mint a code; throws why it can't. */

@@ -742,7 +742,6 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
-  familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
   familiarConnectorStatus: () =>
     ipcRenderer.invoke('familiar:connectorStatus') as Promise<
       import('@shared/familiar/types').FamiliarConnectorStatus
@@ -934,6 +933,7 @@ const api = {
     ipcRenderer.send('notifications:notify', req)
   },
   notificationTest: () => ipcRenderer.invoke('notifications:test') as Promise<void>,
+  notificationNtfyTest: () => ipcRenderer.invoke('notifications:ntfyTest') as Promise<void>,
   onNotificationActivate: (
     callback: (target: import('@shared/notifications').NotificationTarget) => void
   ) => {

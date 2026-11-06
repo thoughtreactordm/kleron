@@ -410,7 +410,6 @@ declare global {
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
-      familiarPushTest: () => Promise<void>
       familiarConnectorStatus: () => Promise<
         import('@shared/familiar/types').FamiliarConnectorStatus
       >
@@ -528,6 +527,8 @@ declare global {
       notify: (req: import('@shared/notifications').NotifyRequest) => void
       /** One OS notification past the gate and switches (Send Test Notification). */
       notificationTest: () => Promise<void>
+      /** One ntfy push with the saved server and topic, even while ntfy is off. */
+      notificationNtfyTest: () => Promise<void>
       /** A notification was clicked: open what it points at. */
       onNotificationActivate: (
         callback: (target: import('@shared/notifications').NotificationTarget) => void

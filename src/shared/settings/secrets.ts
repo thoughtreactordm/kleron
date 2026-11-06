@@ -11,9 +11,9 @@ export const SECRET_SETTING_KEYS = [
   'typesafe.apiKey',
   'kimi.apiKey',
   'familiar.githubToken',
-  'familiar.push.server',
-  'familiar.push.topic',
-  'familiar.push.token',
+  'notifications.ntfy.server',
+  'notifications.ntfy.topic',
+  'notifications.ntfy.token',
   'familiar.connector.discord.token',
   'familiar.connector.telegram.token'
 ] as const

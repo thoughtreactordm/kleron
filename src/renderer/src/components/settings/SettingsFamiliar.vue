@@ -154,7 +154,7 @@
       </UFormField>
 
       <p class="text-sm text-muted">
-        Desktop notifications for approvals, blocked runs and the brief are set in
+        Desktop and phone notifications for approvals, blocked runs and the brief are set in
         <UButton
           label="Notifications"
           variant="link"
@@ -401,87 +401,6 @@
       </div>
     </div>
 
-    <!-- The ntfy push relay (spec-familiar-p3 P9) -->
-    <div v-show="anyVis(...PUSH_KEYS)">
-      <USeparator class="my-6" />
-      <p class="type-section-label text-muted mb-4">Push</p>
-      <div class="space-y-6">
-        <UFormField
-          v-show="vis('familiar.push.enabled')"
-          :label="label('familiar.push.enabled')"
-          description="Send Familiar's notices to your phone through ntfy or a relay that speaks its API, whether the window is open or not. Pushes carry a title and a count of what waits on you, never bodies, diffs or file names. Approving still happens in Kleron. A project access can opt out in its form."
-        >
-          <USwitch v-model="pushEnabled" />
-        </UFormField>
-
-        <UFormField
-          v-show="anyVis(...PUSH_EVENT_KEYS)"
-          label="Send"
-          description="Which notices push. Approvals arrive at high priority."
-        >
-          <div class="mt-1 flex flex-col gap-3">
-            <USwitch
-              v-for="item in PUSH_EVENT_ITEMS"
-              v-show="vis(item.key)"
-              :key="item.key"
-              :model-value="settingsStore.get(item.key) as boolean"
-              :label="item.label"
-              :disabled="!pushEnabled"
-              @update:model-value="(on: boolean) => save(item.key, on).catch(() => {})"
-            />
-          </div>
-        </UFormField>
-
-        <UFormField
-          v-show="vis('familiar.push.server')"
-          :label="label('familiar.push.server')"
-          description="The relay to publish to. Leave it empty for https://ntfy.sh, or give your own ntfy server's address. Never shown back after save."
-        >
-          <SecretInput
-            secret-key="familiar.push.server"
-            placeholder="https://ntfy.sh"
-          />
-        </UFormField>
-
-        <UFormField
-          v-show="vis('familiar.push.topic')"
-          :label="label('familiar.push.topic')"
-          description="The topic your phone's ntfy app subscribes to. On a public server anyone who knows it can read it, so pick one that's hard to guess. Never shown back after save."
-        >
-          <SecretInput
-            secret-key="familiar.push.topic"
-            placeholder="kleron-a-long-random-name"
-          />
-        </UFormField>
-
-        <UFormField
-          v-show="vis('familiar.push.token')"
-          :label="label('familiar.push.token')"
-          description="Only for a relay that needs one: sent as a bearer token. Never shown back after save."
-        >
-          <SecretInput
-            secret-key="familiar.push.token"
-            placeholder="Paste access token"
-          />
-        </UFormField>
-
-        <UFormField
-          v-show="!filter"
-          label="Test"
-          description="Send one push with the saved server and topic, even while push is off, to check your phone gets it."
-        >
-          <UButton
-            label="Send test"
-            icon="i-lucide-send"
-            color="neutral"
-            variant="subtle"
-            :loading="testing"
-            @click="sendTest"
-          />
-        </UFormField>
-      </div>
-    </div>
-
     <!-- The chat app connector (spec-familiar-connectors §3.5, §5) -->
     <div
       v-show="anyVis(...CHAT_KEYS)"
@@ -494,7 +413,7 @@
         <UFormField
           v-show="vis('familiar.connector.enabled')"
           :label="label('familiar.connector.enabled')"
-          description="Post Familiar's notices to a private Discord channel, and answer approvals, replies and Tells from there. Once the test message's buttons work, you can turn Push off."
+          description="Post Familiar's notices to a private Discord channel, and answer approvals, replies and Tells from there. Once the test message's buttons work, you can turn phone notifications off."
         >
           <USwitch v-model="chatEnabled" />
         </UFormField>
@@ -644,7 +563,7 @@
         <UFormField
           v-show="vis('familiar.connector.detail')"
           :label="label('familiar.connector.detail')"
-          description="Summaries carry a short line per notice; Counts send titles and counts only, like Push. Discord and Telegram bot chats are not end-to-end encrypted: Discord can read what Familiar posts."
+          description="Summaries carry a short line per notice; Counts send titles and counts only, like phone notifications. Discord and Telegram bot chats are not end-to-end encrypted: Discord can read what Familiar posts."
         >
           <USelect
             v-model="chatDetail"
@@ -789,30 +708,6 @@ type FamiliarNumberKey =
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
   | 'familiar.events.dailyCap'
-
-type PushEventKey =
-  | 'familiar.push.approval'
-  | 'familiar.push.parked'
-  | 'familiar.push.finished'
-  | 'familiar.push.brief'
-
-const PUSH_EVENT_ITEMS: { key: PushEventKey; label: string }[] = [
-  { key: 'familiar.push.approval', label: 'Approval needed' },
-  { key: 'familiar.push.parked', label: 'Run parked or failed' },
-  { key: 'familiar.push.finished', label: 'Request finished' },
-  { key: 'familiar.push.brief', label: 'Brief ready' }
-]
-
-const PUSH_EVENT_KEYS = PUSH_EVENT_ITEMS.map((i) => i.key)
-
-/** The Push group's rows, so its heading hides with them under a search. */
-const PUSH_KEYS = [
-  'familiar.push.enabled',
-  ...PUSH_EVENT_KEYS,
-  'familiar.push.server',
-  'familiar.push.topic',
-  'familiar.push.token'
-]
 
 type ChatProvider = SettingsSchema['familiar.connector.provider']
 type ChatDetail = SettingsSchema['familiar.connector.detail']
@@ -969,38 +864,6 @@ const linkPreviews = computed({
     save('familiar.linkPreviews.enabled', on).catch(() => {})
   }
 })
-
-// ── Push relay (spec-familiar-p3 P9) ─────────────────────────────────────────
-
-const pushEnabled = computed({
-  get: () => settingsStore.get('familiar.push.enabled') as boolean,
-  set: (on: boolean) => {
-    save('familiar.push.enabled', on).catch(() => {})
-  }
-})
-
-const testing = ref(false)
-
-async function sendTest(): Promise<void> {
-  testing.value = true
-  try {
-    await window.api.familiarPushTest()
-    useToast().add({
-      title: 'Test push sent',
-      description: 'It should reach your phone within a few seconds.',
-      icon: 'i-lucide-send',
-      color: 'success'
-    })
-  } catch (error) {
-    notifyError({
-      title: "Couldn't send the test push",
-      error,
-      description: 'Check the server and topic, and the token if your relay needs one.'
-    })
-  } finally {
-    testing.value = false
-  }
-}
 
 // ── Chat app (spec-familiar-connectors §3.5, §5) ─────────────────────────────
 

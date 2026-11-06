@@ -46,5 +46,6 @@ export const NOTIFICATIONS_IPC = {
   notify: 'notifications:notify',
   activate: 'notifications:activate',
   test: 'notifications:test',
+  ntfyTest: 'notifications:ntfyTest',
   toast: 'notifications:toast'
 } as const

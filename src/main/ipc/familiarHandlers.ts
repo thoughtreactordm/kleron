@@ -21,7 +21,7 @@ import { KLERON_DIR } from '@shared/kanban'
 import { writeMarkdownArtifact } from '../familiar/attachments'
 import { briefDocument } from '../familiar/brief'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
-import { familiarPushTest, familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
+import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
 import { knownMcpServers } from '../familiar/mcpServers'
 import {
@@ -152,7 +152,6 @@ export function registerFamiliarHandlers(): void {
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
   ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
-  ipcMain.handle(FAMILIAR_IPC.pushTest, () => familiarPushTest())
   ipcMain.handle(FAMILIAR_IPC.connectorStatus, () => connectorHub().overview())
   ipcMain.handle(FAMILIAR_IPC.connectorPair, () => connectorHub().pair())
   ipcMain.handle(FAMILIAR_IPC.connectorUnpair, () => connectorHub().unpair())

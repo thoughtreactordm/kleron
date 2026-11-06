@@ -54,7 +54,6 @@ import { discordPairing } from './connectors/pairing'
 import type { ConnectorConfig, ConnectorProvider } from './connectors/types'
 import type { SecretSettingKey } from '../../shared/settings/secrets'
 import { createFamiliarNotifier } from './notifier'
-import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
 import { listProjectTags, readTagLog } from './tags'
 import { createFamiliarGit } from './worktree'
@@ -181,23 +180,6 @@ const power: FamiliarPower = {
   }
 }
 
-/** The push relay's settings and secrets, read per push so an edit applies at once. */
-function readPushConfig(): PushConfig {
-  const secrets = getSecretsService()
-  return {
-    enabled: settingsService.get('familiar.push.enabled'),
-    server: secrets.get('familiar.push.server'),
-    topic: secrets.get('familiar.push.topic'),
-    token: secrets.get('familiar.push.token'),
-    events: {
-      approval: settingsService.get('familiar.push.approval'),
-      parked: settingsService.get('familiar.push.parked'),
-      finished: settingsService.get('familiar.push.finished'),
-      brief: settingsService.get('familiar.push.brief')
-    }
-  }
-}
-
 /** The chat app's settings, read per call so an edit applies at once. */
 function readConnectorConfig(): ConnectorConfig {
   return {
@@ -215,7 +197,6 @@ function readConnectorConfig(): ConnectorConfig {
 }
 
 const notifier = createFamiliarNotifier({
-  push: readPushConfig,
   connector: () => controller.host?.connectors ?? null
 })
 
@@ -229,11 +210,6 @@ const CONNECTOR_TOKENS: Partial<Record<SecretSettingKey, ConnectorProvider>> = {
 export function familiarSecretChanged(key: SecretSettingKey): void {
   const provider = CONNECTOR_TOKENS[key]
   if (provider) void controller.host?.connectors?.tokenChanged(provider)
-}
-
-/** Settings → Familiar → Send test: one push with the saved server and topic. */
-export function familiarPushTest(): Promise<void> {
-  return sendTestPush(readPushConfig(), settingsService.get('familiar.name').trim() || 'Familiar')
 }
 
 const controller = new FamiliarHostController(

@@ -5,9 +5,9 @@
 // `report` notices only count. A `report` marked `toast` ("brief ready") also
 // toasts while focused, and is the `familiar` type's OS notification while not.
 // Showing or focusing the window clears the count. A notice with a `push` event
-// also goes to the push relay (push.ts) whatever the window shows, since it's
-// for when you're away. One with a `connector` event goes to the chat app's hub
-// the same way.
+// also carries push content (push.ts) for the layer's ntfy channel, which
+// applies its own `when`. One with a `connector` event goes to the chat app's
+// hub whatever the window shows, since it's for when you're away.
 
 import type { BrowserWindow } from 'electron'
 import { FAMILIAR_IPC, type FamiliarNotice } from '../../shared/familiar/types'
@@ -15,7 +15,7 @@ import type { NotificationType } from '../../shared/notifications'
 import { appUnfocused, notify } from '../services/notifications'
 import { broadcast } from '../services/windowBroadcast'
 import { deliverConnector, type ConnectorHub } from './connectors/hub'
-import { deliverPush, type PushConfig } from './push'
+import { PUSH_EVENT_TYPES, pushContent } from './push'
 import { getMainWindow, setTrayBadge } from '../window/WindowManager'
 
 export interface FamiliarNotifier {
@@ -30,8 +30,6 @@ function osType(notice: FamiliarNotice): NotificationType | null {
 }
 
 export function createFamiliarNotifier(opts: {
-  /** Read when a push notice is raised, so a saved topic applies at once. */
-  push: () => PushConfig
   /** The running host's chat app hub, or null while Familiar is off. */
   connector: () => ConnectorHub | null
 }): FamiliarNotifier {
@@ -59,26 +57,29 @@ export function createFamiliarNotifier(opts: {
 
   return {
     alert(notice) {
-      if (notice.push) {
-        try {
-          void deliverPush(notice, opts.push())
-        } catch (err) {
-          console.warn('[familiar] push settings unreadable:', err)
-        }
-      }
       if (notice.connector) deliverConnector(notice, opts.connector())
       watchWindow()
       const away = appUnfocused()
       if (away) setTrayBadge(++unseen)
       else toast(notice)
-      const type = osType(notice)
+      const os = osType(notice)
+      const push = pushContent(notice)
+      // An away event's type wins, so a failed run (a report) pushes as attention.
+      const type = notice.push ? PUSH_EVENT_TYPES[notice.push] : os
       if (!type) return
-      // No OS notification: queue the in-app toast instead. Toast timers pause
-      // while the window is unfocused, so it waits for the user alongside the
-      // tray badge. Focused, the toast already showed.
       notify(
-        { type, title: notice.title, body: notice.body, target: { kind: 'familiar' } },
         {
+          type,
+          title: notice.title,
+          body: notice.body,
+          target: { kind: 'familiar' },
+          ...(push && { push })
+        },
+        {
+          os: os !== null,
+          // No OS notification: queue the in-app toast instead. Toast timers
+          // pause while the window is unfocused, so it waits for the user
+          // alongside the tray badge. Focused, the toast already showed.
           fallback: () => {
             if (away) toast(notice)
           }
