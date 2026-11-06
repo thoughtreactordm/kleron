@@ -1,7 +1,7 @@
 ---
 taskId: 01M6H6GCWQP39R54VD7WWY8XC8
 title: Notifications settings tab + toast-position move
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - 0.27.1
@@ -11,9 +11,9 @@ workstream: WS34
 workstreamId: WS34-2
 dependsOn:
   - 01M6H6G668YYNHJ8ZAR4J94K9F
-order: 125
+order: 5
 created: '2026-11-03T17:15:00.372Z'
-updated: '2026-11-06T04:14:11.965Z'
+updated: '2026-11-06T04:19:38.119Z'
 ---
 Spec: [[spec-notifications]] §3.3.
 
