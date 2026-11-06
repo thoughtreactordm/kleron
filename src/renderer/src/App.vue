@@ -215,7 +215,7 @@ const contentStyle = computed(() => ({
 }))
 
 const toasterConfig = computed(() => ({
-  position: settingsStore.get('wellbeing.toastPosition')
+  position: settingsStore.get('notifications.toastPosition')
 }))
 
 async function handleOpenFolder(): Promise<void> {

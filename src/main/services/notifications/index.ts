@@ -59,6 +59,27 @@ export interface NotifyOptions {
 }
 
 /**
+ * Settings → Notifications and the palette's Send Test Notification: one OS
+ * notification, past the gate and the switches, so you can see the OS shows it.
+ */
+export function sendTestNotification(): void {
+  showOsNotification(
+    {
+      title: 'Kleron notifications work',
+      body: 'This is how Kleron reaches you when you look away.'
+    },
+    () =>
+      broadcast(NOTIFICATIONS_IPC.toast, {
+        title: "The OS didn't show a desktop notification",
+        description: 'Kleron falls back to in-app toasts like this one.',
+        color: 'warning',
+        icon: 'i-lucide-bell-off'
+      }),
+    { key: 'test', onClick: () => showMainWindow() }
+  )
+}
+
+/**
  * Hand an event to the channels that take it. Returns true when the OS channel
  * took it (it may still fall back to a toast if the OS refuses).
  */

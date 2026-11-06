@@ -57,7 +57,7 @@ vi.mock('../../../window/WindowManager', () => ({
   showMainWindow: h.showMainWindow
 }))
 
-const { notify, osWants } = await import('../index')
+const { notify, osWants, sendTestNotification } = await import('../index')
 
 const req = (type: NotificationType = 'attention', conversationId = 'c1'): NotifyRequest => ({
   type,
@@ -182,5 +182,23 @@ describe('toast fallback (N9)', () => {
     const fallback = vi.fn()
     notify(req(), { fallback })
     expect(fallback).not.toHaveBeenCalled()
+  })
+})
+
+describe('test notification', () => {
+  it('ignores the gate and the switches', () => {
+    h.focused = {}
+    h.settings['notifications.os.enabled'] = false
+    sendTestNotification()
+    expect(last().shown).toBe(true)
+  })
+
+  it('falls back to a toast that says the OS refused', () => {
+    sendTestNotification()
+    last().emit('failed', {}, 'unsigned')
+    expect(h.broadcast).toHaveBeenCalledWith(
+      'notifications:toast',
+      expect.objectContaining({ title: "The OS didn't show a desktop notification" })
+    )
   })
 })

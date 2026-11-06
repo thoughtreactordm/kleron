@@ -2282,15 +2282,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing'
   },
   {
-    key: 'wellbeing.toastPosition',
-    label: 'Toast Position',
-    valueType: 'string',
-    default: 'bottom-right',
-    description: 'Screen position for wellbeing toast notifications',
-    group: 'wellbeing',
-    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
-  },
-  {
     key: 'wellbeing.dynamicTimers',
     label: 'Custom Timers',
     valueType: 'record',
@@ -2300,8 +2291,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
 
   // ── Notifications (WS34) ───────────────────────────────────────────────────
-  // Grouped under General until WS34-2 adds the Notifications tab; the Familiar
-  // switch keeps its place on the Familiar tab until then.
+  {
+    key: 'notifications.toastPosition',
+    label: 'Toast Position',
+    valueType: 'string',
+    default: 'bottom-right',
+    description: 'Where in-app toasts appear on screen.',
+    group: 'notifications',
+    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'],
+    tier: 'ungated' // placement only; every mode shows toasts
+  },
   {
     key: 'notifications.os.enabled',
     label: 'Desktop Notifications',
@@ -2309,7 +2308,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Raise an OS notification when something needs you while you're not looking at Kleron.",
-    group: 'general',
+    group: 'notifications',
     tier: { min: 'lite' } // spec-notifications §3.3: every mode wants to hear when an agent waits
   },
   {
@@ -2319,7 +2318,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'unfocused',
     description:
       'Only while no Kleron window is focused (another app or workspace counts), or always.',
-    group: 'general',
+    group: 'notifications',
     enum: ['unfocused', 'always'],
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
@@ -2330,7 +2329,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'A permission prompt or question waits on you, or Familiar needs an approval or parked a run.',
-    group: 'general',
+    group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
   {
@@ -2339,7 +2338,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'A chat turn finished.',
-    group: 'general',
+    group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
   {
@@ -2348,7 +2347,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'A chat turn ended in an agent error.',
-    group: 'general',
+    group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
   {
@@ -2358,7 +2357,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
-    group: 'familiar',
+    group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
   {
@@ -2367,7 +2366,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Wellbeing reminders and dynamic timers.',
-    group: 'general',
+    group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
 

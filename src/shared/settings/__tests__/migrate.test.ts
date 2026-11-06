@@ -463,6 +463,23 @@ describe('Markdown → Prose panel rename', () => {
     expect(raw).not.toHaveProperty('familiar.desktopNotifications')
   })
 
+  it('moves the toast position out of Wellbeing', () => {
+    const raw: Record<string, unknown> = { 'wellbeing.toastPosition': 'top-left' }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.toastPosition']).toBe('top-left')
+    expect(raw).not.toHaveProperty('wellbeing.toastPosition')
+  })
+
+  it('keeps a notifications toast position the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'wellbeing.toastPosition': 'top-left',
+      'notifications.toastPosition': 'bottom-center'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.toastPosition']).toBe('bottom-center')
+    expect(raw).not.toHaveProperty('wellbeing.toastPosition')
+  })
+
   it('drops the removed Explorer Insights model override and keeps the rest', () => {
     const raw: Record<string, unknown> = {
       'ollama.models': { insights: 'llama3', tabNaming: 'qwen3' }

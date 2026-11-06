@@ -153,13 +153,16 @@
         />
       </UFormField>
 
-      <UFormField
-        v-show="vis('notifications.os.familiar')"
-        :label="label('notifications.os.familiar')"
-        description="While no Kleron window is focused, raise an OS notification for Familiar's other notices, such as the brief being ready. Approvals and blocked runs follow Desktop: Needs Your Input. While Kleron is focused, these show as toasts either way."
-      >
-        <USwitch v-model="desktopNotifications" />
-      </UFormField>
+      <p class="text-sm text-muted">
+        Desktop notifications for approvals, blocked runs and the brief are set in
+        <UButton
+          label="Notifications"
+          variant="link"
+          size="sm"
+          class="p-0"
+          @click="settingsNavigation.requestSection('notifications')"
+        />.
+      </p>
 
       <UFormField
         v-show="vis('familiar.closeToTray')"
@@ -748,6 +751,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { FormError } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import {
   CHAT_APP_ANCHOR,
@@ -884,12 +888,7 @@ const chainRetries = computed(() => settingsStore.get('familiar.chain.retries') 
 const maxCoordinatorTurns = computed(
   () => settingsStore.get('familiar.chain.maxCoordinatorTurns') as number
 )
-const desktopNotifications = computed({
-  get: () => settingsStore.get('notifications.os.familiar') as boolean,
-  set: (on: boolean) => {
-    save('notifications.os.familiar', on).catch(() => {})
-  }
-})
+const settingsNavigation = useSettingsNavigationStore()
 
 const closeToTray = computed({
   get: () => settingsStore.get('familiar.closeToTray') as boolean,

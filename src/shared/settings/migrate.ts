@@ -216,13 +216,17 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS34-1: OS notifications moved into the app-wide layer. Familiar's switch
-  // becomes the `familiar` type's; `attention` keeps its default.
-  if (raw['familiar.desktopNotifications'] !== undefined) {
-    if (raw['notifications.os.familiar'] === undefined) {
-      raw['notifications.os.familiar'] = raw['familiar.desktopNotifications']
-    }
-    delete raw['familiar.desktopNotifications']
+  // WS34: notification settings moved into their own section. Familiar's switch
+  // becomes the `familiar` type's (`attention` keeps its default), and the toast
+  // position, which always applied to every toast, leaves Wellbeing.
+  const NOTIFICATION_MOVES = {
+    'familiar.desktopNotifications': 'notifications.os.familiar',
+    'wellbeing.toastPosition': 'notifications.toastPosition'
+  } as const
+  for (const [from, to] of Object.entries(NOTIFICATION_MOVES)) {
+    if (raw[from] === undefined) continue
+    if (raw[to] === undefined) raw[to] = raw[from]
+    delete raw[from]
     changed = true
   }
 

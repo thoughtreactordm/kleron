@@ -695,18 +695,18 @@ export interface SettingsSchema {
   'wellbeing.extremeUsage.maxHours': number
   /** Enable brutal mode for extreme usage alert */
   'wellbeing.extremeUsage.brutalMode': boolean
-  /** Screen position for wellbeing toast notifications */
-  'wellbeing.toastPosition':
+  /** User-defined dynamic timers (max 5) */
+  'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
+
+  // Notifications (WS34) — toast placement and the app-wide OS channel
+  /** Screen position for every in-app toast */
+  'notifications.toastPosition':
     | 'top-left'
     | 'top-center'
     | 'top-right'
     | 'bottom-left'
     | 'bottom-center'
     | 'bottom-right'
-  /** User-defined dynamic timers (max 5) */
-  'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
-
-  // Notifications (WS34) — the app-wide OS channel
   /** Raise OS notifications for background events */
   'notifications.os.enabled': boolean
   /** Only while no Kleron window is focused, or always */

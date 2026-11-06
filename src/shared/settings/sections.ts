@@ -62,6 +62,14 @@ export const SETTINGS_SECTIONS = [
     keywords: 'keybindings hotkeys'
   },
   {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: 'i-lucide-bell',
+    category: 'App',
+    description: 'Where toasts appear, and which events raise a desktop notification.',
+    keywords: 'notify alerts toasts desktop os focus'
+  },
+  {
     id: 'wellbeing',
     label: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',

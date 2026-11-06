@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { NOTIFICATION_TYPES, NOTIFICATIONS_IPC, type NotifyRequest } from '@shared/notifications'
-import { notify } from '../services/notifications'
+import { notify, sendTestNotification } from '../services/notifications'
 
 const isNotifyRequest = (req: unknown): req is NotifyRequest => {
   const r = req as Partial<NotifyRequest> | null
@@ -20,4 +20,5 @@ export function registerNotificationHandlers(): void {
     }
     notify(req)
   })
+  ipcMain.handle(NOTIFICATIONS_IPC.test, () => sendTestNotification())
 }

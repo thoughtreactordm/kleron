@@ -16,6 +16,7 @@ import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
 import { MODE_ORDER } from '@shared/settings/schema'
 import { notifyError } from '@renderer/utils/notifyError'
+import { sendTestNotification } from '@renderer/utils/testNotification'
 import {
   openFindInFiles,
   requestExplorerAction,
@@ -110,6 +111,12 @@ export function usePanelCommands(): void {
   registerAction('settings:open-shortcuts', () => {
     openSettingsSection('shortcuts')
   })
+
+  registerAction('settings:open-notifications', () => {
+    openSettingsSection('notifications')
+  })
+
+  registerAction('notifications:test', () => void sendTestNotification())
 
   registerAction('settings:open-provider-keys', () => {
     openSettingsSection('providers')

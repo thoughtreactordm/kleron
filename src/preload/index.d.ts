@@ -526,6 +526,8 @@ declare global {
       ) => () => void
       /** Raise a background event; main applies the focus gate and per-type switches. */
       notify: (req: import('@shared/notifications').NotifyRequest) => void
+      /** One OS notification past the gate and switches (Send Test Notification). */
+      notificationTest: () => Promise<void>
       /** A notification was clicked: open what it points at. */
       onNotificationActivate: (
         callback: (target: import('@shared/notifications').NotificationTarget) => void

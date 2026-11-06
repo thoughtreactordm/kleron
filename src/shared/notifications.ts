@@ -42,5 +42,6 @@ export interface NotificationToast {
 export const NOTIFICATIONS_IPC = {
   notify: 'notifications:notify',
   activate: 'notifications:activate',
+  test: 'notifications:test',
   toast: 'notifications:toast'
 } as const

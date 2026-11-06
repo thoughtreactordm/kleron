@@ -336,10 +336,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wellbeing.extremeUsage.enabled': false,
   'wellbeing.extremeUsage.maxHours': 8,
   'wellbeing.extremeUsage.brutalMode': false,
-  'wellbeing.toastPosition': 'bottom-right',
   'wellbeing.dynamicTimers': {},
 
   // Notifications
+  'notifications.toastPosition': 'bottom-right',
   'notifications.os.enabled': true,
   'notifications.os.when': 'unfocused',
   'notifications.os.attention': true,

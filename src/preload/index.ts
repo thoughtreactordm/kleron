@@ -933,6 +933,7 @@ const api = {
   notify: (req: import('@shared/notifications').NotifyRequest) => {
     ipcRenderer.send('notifications:notify', req)
   },
+  notificationTest: () => ipcRenderer.invoke('notifications:test') as Promise<void>,
   onNotificationActivate: (
     callback: (target: import('@shared/notifications').NotificationTarget) => void
   ) => {
