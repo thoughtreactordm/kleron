@@ -2528,16 +2528,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.desktopNotifications',
-    label: 'Desktop Notifications',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
     key: 'familiar.closeToTray',
     label: 'Close to Tray',
     valueType: 'boolean',

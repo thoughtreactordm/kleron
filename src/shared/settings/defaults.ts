@@ -366,7 +366,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.chain.retries': 1,
   'familiar.chain.maxCoordinatorTurns': 3,
-  'familiar.desktopNotifications': true,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
   'familiar.keepAwake': true,

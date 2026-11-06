@@ -753,8 +753,6 @@ export interface SettingsSchema {
   'familiar.chain.retries': number
   /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
   'familiar.chain.maxCoordinatorTurns': number
-  /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
-  'familiar.desktopNotifications': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */

@@ -445,6 +445,24 @@ describe('Markdown → Prose panel rename', () => {
     expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
   })
 
+  it("moves Familiar's desktop-notifications switch to the familiar notification type", () => {
+    const raw: Record<string, unknown> = { 'familiar.desktopNotifications': false }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.os.familiar']).toBe(false)
+    expect(raw).not.toHaveProperty('notifications.os.attention')
+    expect(raw).not.toHaveProperty('familiar.desktopNotifications')
+  })
+
+  it('keeps a familiar notification switch the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.desktopNotifications': false,
+      'notifications.os.familiar': true
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['notifications.os.familiar']).toBe(true)
+    expect(raw).not.toHaveProperty('familiar.desktopNotifications')
+  })
+
   it('drops the removed Explorer Insights model override and keeps the rest', () => {
     const raw: Record<string, unknown> = {
       'ollama.models': { insights: 'llama3', tabNaming: 'qwen3' }

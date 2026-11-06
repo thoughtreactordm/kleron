@@ -14,6 +14,7 @@ import { FAMILIAR_IPC, type FamiliarLoginItem } from '../../shared/familiar/type
 import { describeSlot } from '../../shared/familiar/wallClock'
 import { getStartAtLogin, setStartAtLogin, startedAtLogin } from '../platform'
 import { settingsService } from '../services/SettingsService'
+import { showOsNotification } from '../services/notifications/os'
 import { onBroadcast } from '../services/windowBroadcast'
 import { guardedQuit, setQuitPrompt } from '../window/closeGuard'
 import {
@@ -24,7 +25,6 @@ import {
 } from '../window/WindowManager'
 import type { FamiliarHost } from './FamiliarHost'
 import { getFamiliarHost, parkRunsOnQuit } from './familiarHostMain'
-import { showOsNotification } from './notifier'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
@@ -91,6 +91,8 @@ export function familiarLoginItem(): FamiliarLoginItem {
 /**
  * A tray click has no window to toast in, so failures raise an OS notification,
  * or a parentless error box when the OS won't show one (unsigned macOS builds).
+ * A failed action always reports (spec-notifications N6), so this skips the
+ * gate and the type switches.
  */
 function trayAction(what: string, run: (host: FamiliarHost) => unknown): void {
   try {

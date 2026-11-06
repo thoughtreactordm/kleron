@@ -154,9 +154,9 @@
       </UFormField>
 
       <UFormField
-        v-show="vis('familiar.desktopNotifications')"
-        :label="label('familiar.desktopNotifications')"
-        description="While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked. While it's visible, these show as toasts either way."
+        v-show="vis('notifications.os.familiar')"
+        :label="label('notifications.os.familiar')"
+        description="While no Kleron window is focused, raise an OS notification for Familiar's other notices, such as the brief being ready. Approvals and blocked runs follow Desktop: Needs Your Input. While Kleron is focused, these show as toasts either way."
       >
         <USwitch v-model="desktopNotifications" />
       </UFormField>
@@ -885,9 +885,9 @@ const maxCoordinatorTurns = computed(
   () => settingsStore.get('familiar.chain.maxCoordinatorTurns') as number
 )
 const desktopNotifications = computed({
-  get: () => settingsStore.get('familiar.desktopNotifications') as boolean,
+  get: () => settingsStore.get('notifications.os.familiar') as boolean,
   set: (on: boolean) => {
-    save('familiar.desktopNotifications', on).catch(() => {})
+    save('notifications.os.familiar', on).catch(() => {})
   }
 })
 

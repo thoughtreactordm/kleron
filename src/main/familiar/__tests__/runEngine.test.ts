@@ -292,7 +292,6 @@ const settings: FamiliarSettings = {
   'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.chain.retries': 1,
   'familiar.chain.maxCoordinatorTurns': 0,
-  'familiar.desktopNotifications': true,
   'familiar.keepAwake': true,
   'familiar.brief.enabled': true,
   'familiar.brief.time': '08:00',

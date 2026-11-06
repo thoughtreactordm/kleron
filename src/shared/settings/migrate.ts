@@ -216,6 +216,16 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS34-1: OS notifications moved into the app-wide layer. Familiar's switch
+  // becomes the `familiar` type's; `attention` keeps its default.
+  if (raw['familiar.desktopNotifications'] !== undefined) {
+    if (raw['notifications.os.familiar'] === undefined) {
+      raw['notifications.os.familiar'] = raw['familiar.desktopNotifications']
+    }
+    delete raw['familiar.desktopNotifications']
+    changed = true
+  }
+
   // WS29-1: the Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']
   if (ollamaModels && typeof ollamaModels === 'object' && 'insights' in ollamaModels) {

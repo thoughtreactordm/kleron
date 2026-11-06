@@ -117,7 +117,6 @@ export type FamiliarSettings = Pick<
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'
-  | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
   | 'familiar.brief.enabled'
   | 'familiar.brief.time'
