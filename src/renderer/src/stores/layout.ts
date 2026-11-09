@@ -649,7 +649,10 @@ function railHomeFor(
  * that asks for the panel must make it visible, the same as `railHomeFor` does
  * when it reopens one; activating a tab inside a 38px collapsed strip is not.
  */
-function expandRailOf(api: DockviewApi, panel: NonNullable<ReturnType<DockviewApi['getPanel']>>): void {
+function expandRailOf(
+  api: DockviewApi,
+  panel: NonNullable<ReturnType<DockviewApi['getPanel']>>
+): void {
   const location = panel.group.api.location
   if (location.type !== 'edge') return
   const edgeApi = api.getEdgeGroup((location as { position: EdgeGroupPosition }).position)

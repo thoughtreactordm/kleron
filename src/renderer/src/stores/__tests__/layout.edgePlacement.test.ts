@@ -45,7 +45,11 @@ interface RecordedAdd {
 }
 
 function makeGroup(id: string, location: { type: string; position?: string }): FakeGroup {
-  return { api: { id, location, setConstraints: vi.fn() }, model: { openPanel: vi.fn() }, panels: [] }
+  return {
+    api: { id, location, setConstraints: vi.fn() },
+    model: { openPanel: vi.fn() },
+    panels: []
+  }
 }
 
 function makePanel(id: string, group: FakeGroup): FakePanel {
