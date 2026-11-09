@@ -164,7 +164,8 @@
           class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-default/60 shadow-sm backdrop-blur-lg"
         >
           <DockviewProviders>
-            <Chat />
+            <!-- The welcome chat is the only chat here, so it carries the history sidebar. -->
+            <Chat show-sidebar />
           </DockviewProviders>
         </div>
       </main>

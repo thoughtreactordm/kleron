@@ -17,7 +17,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && !embedded && showSidebar"
+        v-if="chatStore.sidebarOpen && showSidebar"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -226,10 +226,7 @@
           :conversation-id="effectiveConvId"
           @action="onContextCardAction"
         />
-        <ChatUsageHUD
-          v-if="!embedded"
-          :conversation-id="effectiveConvId"
-        />
+        <ChatUsageHUD :conversation-id="effectiveConvId" />
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
@@ -511,6 +508,7 @@
             <AgentSelectorBar
               :streaming="convIsStreaming"
               :conversation-id="composerKey"
+              :show-history="showSidebar"
               @agent-change="onAgentChange"
               @clear-chat="clearChatThread"
             />
@@ -710,8 +708,12 @@ if (import.meta.env.DEV) {
 provideChatConversation(effectiveConvId)
 
 // At the start of an embedded chat (no messages yet), crunch the composer to
-// the vertical center; once the conversation begins it expands to fill.
-const centerComposer = computed(() => embedded && convMessages.value.length === 0)
+// the vertical center; once the conversation begins it expands to fill. A
+// thread picked from the welcome sidebar has no messages until it hydrates, so
+// hold the bottom layout while the skeleton shows instead of jumping to center.
+const centerComposer = computed(
+  () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
+)
 
 // Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
 const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
@@ -1612,6 +1614,13 @@ async function clearChatThread(): Promise<void> {
   // sidebar) and move THIS panel onto a brand-new conversation. This restores the
   // pre-binding behavior where Clear fell through to a fresh draft.
   chatStore.endSession(oldId)
+
+  // The welcome-screen chat is not a bound panel (no `conversationId` prop), so
+  // there is nothing to swap: return to the blank draft like onNewChat does.
+  if (!props.conversationId) {
+    chatStore.startNewChat()
+    return
+  }
 
   const newId = await chatStore.createConversation()
   const agent = composerAgent.value
