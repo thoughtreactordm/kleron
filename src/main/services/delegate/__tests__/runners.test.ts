@@ -18,8 +18,10 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
 
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
+  ANTIGRAVITY_MAX_MESSAGE_BYTES,
   DELEGATE_DEFAULTS,
   capToolInput,
+  composeDelegateMessage,
   delegateSystemPrompt,
   formatPreload,
   preloadBudgetBytes,
@@ -307,6 +309,69 @@ describe('formatPreload', () => {
     const out = formatPreload([{ label: 'a.ts', content: 'x' }], 0)
     expect(out).not.toContain('Reference material')
     expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
+  })
+})
+
+describe('composeDelegateMessage', () => {
+  it('keeps the complete prompt at the end when the preload is well over the cap', () => {
+    const prompt = 'Task: summarize the key exports and return a 5-line report.'
+    const out = composeDelegateMessage(
+      [
+        { label: 'first.ts', content: 'a'.repeat(220_000) },
+        { label: 'second.ts', content: 'b'.repeat(50_000) }
+      ],
+      prompt
+    )
+    expect(out.endsWith(prompt)).toBe(true)
+    expect(out).toContain('--- first.ts ---')
+    expect(out).toContain('…(truncated)')
+    expect(out).toMatch(/Not preloaded .*: second\.ts\)/)
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(DELEGATE_DEFAULTS.maxPreloadBytes)
+  })
+
+  it('caps an Antigravity user message at 150_000 bytes', () => {
+    expect(ANTIGRAVITY_MAX_MESSAGE_BYTES).toBe(150_000)
+    const prompt = 'Task: verify the Antigravity preload cap.'
+    const out = composeDelegateMessage(
+      [
+        { label: 'large-a.ts', content: 'x'.repeat(120_000) },
+        { label: 'large-b.ts', content: 'y'.repeat(120_000) }
+      ],
+      prompt,
+      ANTIGRAVITY_MAX_MESSAGE_BYTES
+    )
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(ANTIGRAVITY_MAX_MESSAGE_BYTES)
+    expect(out).toContain('…(truncated)')
+    expect(out.endsWith(prompt)).toBe(true)
+  })
+
+  it('emits no truncation marker when nothing had to be dropped', () => {
+    const prompt = 'Task: inspect the small file.'
+    const out = composeDelegateMessage(
+      [{ label: 'small.ts', content: 'export const x = 1' }],
+      prompt,
+      ANTIGRAVITY_MAX_MESSAGE_BYTES
+    )
+    expect(out).toContain('--- small.ts ---')
+    expect(out).toContain('export const x = 1')
+    expect(out).not.toContain('…(truncated)')
+    expect(out).not.toContain('Not preloaded')
+    expect(out).not.toContain('preload truncated')
+    expect(out.endsWith(prompt)).toBe(true)
+  })
+
+  it('drops the preload entirely when the prompt alone is near the cap and keeps the prompt intact', () => {
+    const prompt = 'p'.repeat(ANTIGRAVITY_MAX_MESSAGE_BYTES - 200)
+    const out = composeDelegateMessage(
+      [{ label: 'a.ts', content: 'export const skipped = true' }],
+      prompt,
+      ANTIGRAVITY_MAX_MESSAGE_BYTES
+    )
+    expect(out).not.toContain('Reference material')
+    expect(out).not.toContain('export const skipped = true')
+    expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
+    expect(out.endsWith(prompt)).toBe(true)
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(ANTIGRAVITY_MAX_MESSAGE_BYTES)
   })
 })
 

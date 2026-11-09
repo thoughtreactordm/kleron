@@ -139,6 +139,21 @@ const PRELOAD_RESERVE_TOKENS = 8192
 const PRELOAD_BYTES_PER_TOKEN = 3
 
 /**
+ * Total byte cap for an Antigravity delegate's user message (preload + prompt).
+ * The server truncates a single user message near 188,800 bytes (measured
+ * 2026-11-08), so 150,000 leaves headroom for the protocol envelope and ensures
+ * the task prompt at the end is never cut off.
+ */
+export const ANTIGRAVITY_MAX_MESSAGE_BYTES = 150_000
+
+/**
+ * Fixed headroom held back from a message's byte cap when sizing the preload,
+ * covering `formatPreload`'s wrapper lines, truncation marker, and omitted-doc
+ * notice so preload + prompt stays within `maxBytes`.
+ */
+const PRELOAD_WRAPPER_MARGIN_BYTES = 1024
+
+/**
  * The preload byte budget for a run. With a fixed context window (Ollama
  * `num_ctx`) an over-budget prompt isn't rejected — Ollama silently drops its
  * FRONT, which is exactly where the system prompt and preload sit. So the budget
@@ -226,6 +241,31 @@ export function formatPreload(
       : ''
   if (parts.length === 0) return omitted
   return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n' + omitted
+}
+
+/**
+ * Compose a delegate's user message from optional preloaded docs and the task
+ * prompt under a single total byte cap. The prompt is reserved first (plus a
+ * small fixed margin for `formatPreload`'s headers and truncation notice) so a
+ * large preload never pushes the task itself past the transport's limit.
+ */
+export function composeDelegateMessage(
+  docs: PreloadDoc[] | undefined,
+  prompt: string,
+  maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
+): string {
+  if (!docs || docs.length === 0) return prompt
+  const promptBytes = Buffer.byteLength(prompt, 'utf8')
+  const preloadBudget = Math.max(0, maxBytes - promptBytes - PRELOAD_WRAPPER_MARGIN_BYTES)
+  let preloadBlock = formatPreload(docs, preloadBudget)
+  const overflow = Buffer.byteLength(preloadBlock, 'utf8') + promptBytes - maxBytes
+  if (overflow > 0) {
+    preloadBlock = preloadBudget > overflow ? formatPreload(docs, preloadBudget - overflow) : ''
+    if (Buffer.byteLength(preloadBlock, 'utf8') + promptBytes > maxBytes) {
+      preloadBlock = ''
+    }
+  }
+  return preloadBlock + prompt
 }
 
 /** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
@@ -433,8 +473,14 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
         : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist, writable)
     }
   ]
-  const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
-  messages.push({ role: 'user', content: preloadBlock + params.prompt })
+  messages.push({
+    role: 'user',
+    content: composeDelegateMessage(
+      params.preload,
+      params.prompt,
+      preloadBudgetBytes(params.numCtx)
+    )
+  })
 
   let inputTokens = 0
   let outputTokens = 0
@@ -932,7 +978,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
           ])
     ],
     model: params.model,
-    stdin: formatPreload(params.preload) + params.prompt,
+    stdin: composeDelegateMessage(params.preload, params.prompt),
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
@@ -1021,7 +1067,7 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
       params.writable === true
     ),
     model: params.model,
-    stdin: formatPreload(params.preload) + params.prompt,
+    stdin: composeDelegateMessage(params.preload, params.prompt),
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
@@ -1135,7 +1181,7 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
     command: 'agent',
     args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
     model: params.model,
-    stdin: formatPreload(params.preload) + params.prompt,
+    stdin: composeDelegateMessage(params.preload, params.prompt),
     cwd: params.cwd,
     env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
     timeoutMs: params.timeoutMs,
@@ -1320,7 +1366,11 @@ export async function runAntigravityDelegate(
       })
     })
 
-    const userMessage = formatPreload(params.preload) + params.prompt
+    const userMessage = composeDelegateMessage(
+      params.preload,
+      params.prompt,
+      ANTIGRAVITY_MAX_MESSAGE_BYTES
+    )
     const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist, writable)
 
     let text = ''
