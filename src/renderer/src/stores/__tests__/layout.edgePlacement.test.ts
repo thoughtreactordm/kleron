@@ -5,7 +5,13 @@ import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
 import { chatPanelId } from '@shared/panelId'
 import { useSettingsStore } from '../settings'
 import { useWidgetStore } from '../widgets'
-import { dockviewApi, useLayoutStore, workspaceMode } from '../layout'
+import {
+  autoHideEdges,
+  dockviewApi,
+  repairChatPanels,
+  useLayoutStore,
+  workspaceMode
+} from '../layout'
 
 // ---------------------------------------------------------------------------
 // 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
@@ -22,6 +28,8 @@ interface FakeGroup {
     location: { type: string; position?: string }
     setConstraints: ReturnType<typeof vi.fn>
   }
+  /** `revealPanel` opens the tab through the group model without activating the group. */
+  model: { openPanel: ReturnType<typeof vi.fn> }
   panels: FakePanel[]
 }
 
@@ -37,21 +45,42 @@ interface RecordedAdd {
 }
 
 function makeGroup(id: string, location: { type: string; position?: string }): FakeGroup {
-  return { api: { id, location, setConstraints: vi.fn() }, panels: [] }
+  return { api: { id, location, setConstraints: vi.fn() }, model: { openPanel: vi.fn() }, panels: [] }
 }
 
 function makePanel(id: string, group: FakeGroup): FakePanel {
   return { id, group, api: { setActive: vi.fn() } }
 }
 
+/** An edge group api whose collapsed state actually follows collapse/expand. */
+function makeEdgeApi(id: string): {
+  id: string
+  isCollapsed: () => boolean
+  collapse: () => void
+  expand: () => void
+} {
+  let collapsed = false
+  return {
+    id,
+    isCollapsed: () => collapsed,
+    collapse: vi.fn(() => {
+      collapsed = true
+    }),
+    expand: vi.fn(() => {
+      collapsed = false
+    })
+  }
+}
+
 /**
  * An active left rail seeded like a preset would (Explorer, Agents, Git) plus
  * one main-grid group (Terminal) — the exact shape from the bug report. `omit`
- * drops whichever of those four occupants collides with the kind under test
- * and swaps in a neutral filler, so every kind in the catalog — including the
- * rail's own three occupants and the grid's — exercises the same "not yet
- * open" add path instead of the unrelated focus-if-open branch. `noGrid` drops
- * the main-grid group entirely, for the root-fallback case.
+ * drops the occupant that collides with the kind under test and swaps in a
+ * neutral filler, so each kind in `KINDS` exercises the same "not yet open"
+ * add path instead of the unrelated focus-if-open branch (in Orchestration,
+ * explorer and agents are rail-seeded and covered by the preset-reopen suite
+ * instead). `noGrid` drops the main-grid group entirely, for the root-fallback
+ * case.
  */
 function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
   api: DockviewApi
@@ -77,17 +106,9 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
   const adds: RecordedAdd[] = []
   const allPanels = (): FakePanel[] => groups.flatMap((g) => g.panels)
 
-  const edgeGroups = new Map<
-    string,
-    { id: string; isCollapsed: () => boolean; collapse: () => void; expand: () => void }
-  >()
+  const edgeGroups = new Map<string, ReturnType<typeof makeEdgeApi>>()
   if (rail.panels.length > 0) {
-    edgeGroups.set('left', {
-      id: rail.api.id,
-      isCollapsed: () => false,
-      collapse: vi.fn(),
-      expand: vi.fn()
-    })
+    edgeGroups.set('left', makeEdgeApi(rail.api.id))
   }
 
   const api = {
@@ -129,12 +150,7 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
     addEdgeGroup: (pos: string, options: { id: string }) => {
       const edgeGroup = makeGroup(options.id, { type: 'edge', position: pos })
       groups.push(edgeGroup)
-      const edgeApi = {
-        id: options.id,
-        isCollapsed: () => false,
-        collapse: vi.fn(),
-        expand: vi.fn()
-      }
+      const edgeApi = makeEdgeApi(options.id)
       edgeGroups.set(pos, edgeApi)
       return edgeApi
     },
@@ -487,5 +503,74 @@ describe('reopening a preset-seeded rail panel', () => {
     expect(adds).toHaveLength(1)
     expectLandsInGrid(api, grid, adds[0].position)
     expect(api.getPanel('explorer')?.group).toBe(grid)
+  })
+
+  it('Minimal preset: ensurePanel("explorer") expands the collapsed rail it already sits in', async () => {
+    settings._data['layout.activePreset'] = 'Minimal'
+    await layout.hydrate()
+    allow(PANEL_METADATA.explorer)
+    const { api, rail } = makeFakeApi()
+    dockviewApi.value = api
+    rail.panels = [makePanel('explorer', rail)]
+    const edgeApi = api.getEdgeGroup('left')!
+    edgeApi.collapse()
+    expect(edgeApi.isCollapsed()).toBe(true)
+
+    layout.ensurePanel('explorer')
+
+    // Activating a tab inside the 38px collapsed strip would leave it hidden.
+    expect(edgeApi.isCollapsed()).toBe(false)
+    expect(api.getPanel('explorer')?.api.setActive).toHaveBeenCalled()
+  })
+
+  it('Minimal preset: revealPanel("explorer") brings a dropped rail back collapsed, as the preset seeds it, and auto-hidden', async () => {
+    settings._data['layout.activePreset'] = 'Minimal'
+    await layout.hydrate()
+    allow(PANEL_METADATA.explorer)
+    vi.stubGlobal('document', { activeElement: null })
+    autoHideEdges.value = new Set()
+    const { api } = makeFakeApi({ omit: 'explorer' })
+    dockviewApi.value = api
+    api.removeEdgeGroup('left')
+    expect(api.getEdgeGroup('left')).toBeUndefined()
+
+    layout.revealPanel('explorer')
+
+    const reopened = api.getPanel('explorer')
+    expect(reopened?.group.api.location.type).toBe('edge')
+    expect(api.getEdgeGroup('left')?.isCollapsed()).toBe(true)
+    // "auto-hide ⇔ collapsed": without this, hover could never collapse the
+    // rail again and a save would restore it pinned open.
+    expect(autoHideEdges.value.has('left')).toBe(true)
+    expect(reopened?.group.model.openPanel).toHaveBeenCalledWith(reopened, {
+      skipSetGroupActive: true
+    })
+  })
+})
+
+describe('repairChatPanels re-seed', () => {
+  beforeEach(() => {
+    setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  afterEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  it('a Chat Mode dock left without a zone gets its chat back in the main grid, never the active rail', async () => {
+    const { api, rail } = makeFakeApi({ noGrid: true })
+    dockviewApi.value = api
+
+    await repairChatPanels(api)
+
+    const chatPanel = api.panels.find((p) => p.id.startsWith('chat:'))
+    expect(chatPanel).toBeDefined()
+    expect(chatPanel?.group).not.toBe(rail)
+    expect(chatPanel?.group.api.location.type).toBe('grid')
+    expect(rail.panels.map((p) => p.id)).toEqual(['explorer', 'agents', 'git'])
   })
 })

@@ -73,7 +73,7 @@ export default defineConfig(
           selector:
             'CallExpression[callee.type="MemberExpression"][callee.property.name="addPanel"]',
           message:
-            'Place panels through the layout store (ensurePanel / addInstancePanel / openWidgetPanel / resolvePosition). Programmatic opens must land in the main grid, never in an edge rail. See the rule on resolvePosition in stores/layout.ts.'
+            'Place panels through the layout store (ensurePanel / togglePanel / revealPanel / addInstancePanel / openWidgetPanel / openTimerPanel / openConversationPanel). Programmatic opens must land in the main grid, never in an edge rail. See the rule on resolvePosition in stores/layout.ts.'
         }
       ]
     }
