@@ -392,8 +392,8 @@ function buildAntigravityAgents(
     label: m.displayName,
     model: m.key,
     brand: 'antigravity' as const,
-    // Google's glyph for the whole group. Pickers draw a Google / vendor split
-    // glyph from `vendor` for a third party; chat and other surfaces show Google.
+    // Google's glyph for the whole group. Pickers draw the vendor's
+    // glyph with a Google badge for a third party; chat and other surfaces show Google.
     icon: 'simple-icons:google',
     vendor: m.vendor,
     cliCommand: 'antigravity',

@@ -24,12 +24,12 @@
         :class="block ? 'w-full justify-between' : undefined"
       >
         <template
-          v-if="selectedSplitIcon"
+          v-if="selectedVendorIcon"
           #leading
         >
-          <VendorSplitIcon
-            :primary="selectedIcon"
-            :secondary="selectedSplitIcon"
+          <VendorBadgeIcon
+            :icon="selectedVendorIcon"
+            :badge="selectedIcon"
             :class="leadingIconClass"
           />
         </template>
@@ -94,10 +94,10 @@
           @update:model-value="onPaletteSelect"
         >
           <template #item-leading="{ item }">
-            <VendorSplitIcon
-              v-if="splitIconFor(item)"
-              :primary="leadingIconFor(item) ?? 'i-lucide-bot'"
-              :secondary="splitIconFor(item) ?? ''"
+            <VendorBadgeIcon
+              v-if="vendorIconFor(item)"
+              :icon="vendorIconFor(item) ?? ''"
+              :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
               class="size-5 shrink-0"
             />
             <UIcon
@@ -160,7 +160,7 @@ import AgentSelectorTrailing, {
   type AgentSelectorBadge,
   type AgentSelectorTrailingMeta
 } from './AgentSelectorTrailing.vue'
-import VendorSplitIcon from './VendorSplitIcon.vue'
+import VendorBadgeIcon from './VendorBadgeIcon.vue'
 import { antigravityVendorIcon } from '@shared/antigravityCatalog'
 
 type AgentBrand = NonNullable<AgentConfig['brand']>
@@ -168,8 +168,8 @@ type AgentBrand = NonNullable<AgentConfig['brand']>
 interface AgentPaletteItem extends CommandPaletteItem {
   id: string
   keywords?: string
-  /** Vendor half of the split glyph for a third-party Antigravity model. */
-  splitIcon?: string
+  /** Maker glyph for a third-party Antigravity model; the Google icon becomes its badge. */
+  vendorIcon?: string
 }
 
 /**
@@ -507,7 +507,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         id: agent.id,
         label: agent.label,
         icon: agent.icon ?? 'i-lucide-bot',
-        splitIcon: splitIconOf(agent),
+        vendorIcon: vendorIconOf(agent),
         // While the rail is doing the brand work the suffix is better spent on
         // the raw model id (plus vendor for non-Google Antigravity entries); a
         // search re-labels it with the brand for context.
@@ -533,15 +533,15 @@ function thirdPartyVendor(agent: AgentConfig): string | undefined {
   return agent.vendor
 }
 
-/** The vendor half of the Google / vendor split glyph, when the model has one. */
-function splitIconOf(agent: AgentConfig | undefined): string | undefined {
+/** The maker's glyph for a third-party model, drawn with a Google corner badge. */
+function vendorIconOf(agent: AgentConfig | undefined): string | undefined {
   if (!agent || !thirdPartyVendor(agent)) return undefined
   return antigravityVendorIcon(agent.vendor)
 }
 
-const selectedSplitIcon = computed(() => splitIconOf(selectedAgent.value))
+const selectedVendorIcon = computed(() => vendorIconOf(selectedAgent.value))
 
-/** Same size UButton gives its own leading icon, for the slot-rendered split glyph. */
+/** Same size UButton gives its own leading icon, for the slot-rendered badged glyph. */
 const leadingIconClass = computed(() => {
   const size = props.size ?? 'sm'
   if (size === 'xs' || size === 'sm') return 'size-4'
@@ -553,11 +553,11 @@ const leadingIconClass = computed(() => {
  * The palette's slot props type its item loosely, so the two row helpers read
  * the fields defensively (`id` keeps the parameter from being a weak type).
  */
-type PaletteRow = { id?: unknown; icon?: unknown; splitIcon?: unknown } | string | null | undefined
+type PaletteRow = { id?: unknown; icon?: unknown; vendorIcon?: unknown } | string | null | undefined
 
-function splitIconFor(item: PaletteRow): string | undefined {
+function vendorIconFor(item: PaletteRow): string | undefined {
   if (!item || typeof item === 'string') return undefined
-  return typeof item.splitIcon === 'string' ? item.splitIcon : undefined
+  return typeof item.vendorIcon === 'string' ? item.vendorIcon : undefined
 }
 
 function leadingIconFor(item: PaletteRow): string | undefined {

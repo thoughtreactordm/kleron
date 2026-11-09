@@ -125,7 +125,7 @@ describe('usesStreamSession', () => {
         'simple-icons:google',
         'simple-icons:google'
       ])
-      // ...and the vendor rides along so pickers can draw the split glyph.
+      // ...and the vendor rides along so pickers can draw its glyph with a Google badge.
       expect([gemini, opus, gptOss].map((a) => a?.vendor)).toEqual([
         'Google',
         'Anthropic',

@@ -16,8 +16,8 @@ export interface AgentConfig {
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
   /**
-   * For a model Antigravity fronts: who serves it. Pickers render a Google /
-   * vendor split glyph for a third party; other surfaces keep `icon`.
+   * For a model Antigravity fronts: who serves it. Pickers render the
+   * vendor's glyph with a Google badge for a third party; other surfaces keep `icon`.
    */
   vendor?: AntigravityModelVendor
   /** Brand the model is delivered through — used to group agents in pickers. */
