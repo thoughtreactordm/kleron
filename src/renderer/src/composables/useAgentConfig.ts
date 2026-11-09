@@ -12,7 +12,7 @@ import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
-import { antigravityVendorIcon, type AntigravityModelVendor } from '@shared/antigravityCatalog'
+import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
 import { KIRO_AGENT_PREFIX, useKiroModels } from '@renderer/composables/useKiroModels'
 import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
@@ -392,8 +392,10 @@ function buildAntigravityAgents(
     label: m.displayName,
     model: m.key,
     brand: 'antigravity' as const,
-    // Same group as the Gemini models; the glyph says which vendor serves it.
-    icon: antigravityVendorIcon(m.vendor),
+    // Google's glyph for the whole group. Pickers draw a Google / vendor split
+    // glyph from `vendor` for a third party; chat and other surfaces show Google.
+    icon: 'simple-icons:google',
+    vendor: m.vendor,
     cliCommand: 'antigravity',
     shell: AGENT_SHELL,
     supportsRemoteControl: false,

@@ -22,7 +22,18 @@
         :size="size"
         :disabled="disabled"
         :class="block ? 'w-full justify-between' : undefined"
-      />
+      >
+        <template
+          v-if="selectedSplitIcon"
+          #leading
+        >
+          <VendorSplitIcon
+            :primary="selectedIcon"
+            :secondary="selectedSplitIcon"
+            :class="leadingIconClass"
+          />
+        </template>
+      </UButton>
     </slot>
 
     <template #content>
@@ -82,6 +93,20 @@
           }"
           @update:model-value="onPaletteSelect"
         >
+          <template #item-leading="{ item }">
+            <VendorSplitIcon
+              v-if="splitIconFor(item)"
+              :primary="leadingIconFor(item) ?? 'i-lucide-bot'"
+              :secondary="splitIconFor(item) ?? ''"
+              class="size-5 shrink-0"
+            />
+            <UIcon
+              v-else-if="leadingIconFor(item)"
+              :name="leadingIconFor(item) ?? ''"
+              class="size-5 shrink-0"
+            />
+          </template>
+
           <template #item-trailing="{ item }">
             <AgentSelectorTrailing
               :meta="trailingFor(item)"
@@ -135,12 +160,16 @@ import AgentSelectorTrailing, {
   type AgentSelectorBadge,
   type AgentSelectorTrailingMeta
 } from './AgentSelectorTrailing.vue'
+import VendorSplitIcon from './VendorSplitIcon.vue'
+import { antigravityVendorIcon } from '@shared/antigravityCatalog'
 
 type AgentBrand = NonNullable<AgentConfig['brand']>
 
 interface AgentPaletteItem extends CommandPaletteItem {
   id: string
   keywords?: string
+  /** Vendor half of the split glyph for a third-party Antigravity model. */
+  splitIcon?: string
 }
 
 /**
@@ -473,11 +502,12 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
     id: `brand-${brand}`,
     label: brandLabel,
     items: brandAgents.map((agent): AgentPaletteItem => {
-      const vendor = antigravityVendor(agent)
+      const vendor = thirdPartyVendor(agent)
       return {
         id: agent.id,
         label: agent.label,
         icon: agent.icon ?? 'i-lucide-bot',
+        splitIcon: splitIconOf(agent),
         // While the rail is doing the brand work the suffix is better spent on
         // the raw model id (plus vendor for non-Google Antigravity entries); a
         // search re-labels it with the brand for context.
@@ -494,33 +524,52 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
 }
 
 /**
- * Non-Google vendor tag for an Antigravity-fronted model (`Anthropic`,
- * `OpenAI`, `Other`), keyed by catalog key. Google entries are omitted so
- * their rows stay unchanged visually.
+ * Vendor of a model Antigravity fronts that is not Google's own (`Anthropic`
+ * for Claude served through Antigravity). Google entries and every other brand
+ * yield undefined, so their rows stay as they were.
  */
-const antigravityVendorByKey = computed(() => {
-  const map = new Map<string, string>()
-  for (const m of antigravity.models.value) {
-    if (m.vendor && m.vendor !== 'Google') {
-      map.set(m.key, m.vendor)
-    }
-  }
-  return map
+function thirdPartyVendor(agent: AgentConfig): string | undefined {
+  if (agent.brand !== 'antigravity' || !agent.vendor || agent.vendor === 'Google') return undefined
+  return agent.vendor
+}
+
+/** The vendor half of the Google / vendor split glyph, when the model has one. */
+function splitIconOf(agent: AgentConfig | undefined): string | undefined {
+  if (!agent || !thirdPartyVendor(agent)) return undefined
+  return antigravityVendorIcon(agent.vendor)
+}
+
+const selectedSplitIcon = computed(() => splitIconOf(selectedAgent.value))
+
+/** Same size UButton gives its own leading icon, for the slot-rendered split glyph. */
+const leadingIconClass = computed(() => {
+  const size = props.size ?? 'sm'
+  if (size === 'xs' || size === 'sm') return 'size-4'
+  if (size === 'xl') return 'size-6'
+  return 'size-5'
 })
 
-function antigravityVendor(agent: AgentConfig): string | undefined {
-  if (agent.brand !== 'antigravity') return undefined
-  const key =
-    agent.model ??
-    (agent.id.startsWith('antigravity:') ? agent.id.slice('antigravity:'.length) : agent.id)
-  return antigravityVendorByKey.value.get(key)
+/**
+ * The palette's slot props type its item loosely, so the two row helpers read
+ * the fields defensively (`id` keeps the parameter from being a weak type).
+ */
+type PaletteRow = { id?: unknown; icon?: unknown; splitIcon?: unknown } | string | null | undefined
+
+function splitIconFor(item: PaletteRow): string | undefined {
+  if (!item || typeof item === 'string') return undefined
+  return typeof item.splitIcon === 'string' ? item.splitIcon : undefined
+}
+
+function leadingIconFor(item: PaletteRow): string | undefined {
+  if (!item || typeof item === 'string') return undefined
+  return typeof item.icon === 'string' ? item.icon : undefined
 }
 
 /** The model id (prefixed with vendor for non-Google Antigravity entries), when it adds context. */
 function modelSuffix(agent: AgentConfig): string | undefined {
   const model = agent.model
   const raw = model && model.toLowerCase() !== agent.label.toLowerCase() ? model : undefined
-  const vendor = antigravityVendor(agent)
+  const vendor = thirdPartyVendor(agent)
   if (vendor && raw) return `${vendor} · ${raw}`
   return vendor ?? raw
 }

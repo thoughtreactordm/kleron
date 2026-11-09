@@ -99,7 +99,7 @@ describe('usesStreamSession', () => {
     })
   })
 
-  it('keeps third-party Antigravity models in the Google group, with their own vendor icon', () => {
+  it('keeps third-party Antigravity models in the Google group, carrying their vendor', () => {
     setActivePinia(createPinia())
     const antigravity = useAntigravityModels()
     const before = antigravity.models.value
@@ -119,10 +119,18 @@ describe('usesStreamSession', () => {
         'antigravity',
         'antigravity'
       ])
-      // ...and the glyph names the vendor that serves each one.
-      expect(gemini?.icon).toBe('simple-icons:google')
-      expect(opus?.icon).toBe('simple-icons:anthropic')
-      expect(gptOss?.icon).toBe('simple-icons:openai')
+      // ...the Google glyph on each, since chat and other surfaces show the group...
+      expect([gemini, opus, gptOss].map((a) => a?.icon)).toEqual([
+        'simple-icons:google',
+        'simple-icons:google',
+        'simple-icons:google'
+      ])
+      // ...and the vendor rides along so pickers can draw the split glyph.
+      expect([gemini, opus, gptOss].map((a) => a?.vendor)).toEqual([
+        'Google',
+        'Anthropic',
+        'OpenAI'
+      ])
     } finally {
       antigravity.models.value = before
     }
