@@ -268,7 +268,9 @@ describe('previewRoute', () => {
     const got = await previewRoute({ prompt: SUMMARIZE }, env({ router: null, available }))
     expect(got).toMatchObject({ routed: false, fallback: null })
     if (got.routed) throw new Error('expected no route')
-    expect(got.reasons.join(' ')).toMatch(/"claude:haiku" is not available: claude CLI not installed/)
+    expect(got.reasons.join(' ')).toMatch(
+      /"claude:haiku" is not available: claude CLI not installed/
+    )
   })
 })
 

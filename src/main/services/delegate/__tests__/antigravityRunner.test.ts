@@ -56,15 +56,17 @@ const {
 
   // Typed with the real constructor's arity so a test can key its instance's
   // behaviour on the `{ strictModel }` option the runner passes.
-  const clientCtor = vi.fn(function (_server?: unknown, _opts?: { strictModel?: boolean }) {
-    const inst: ClientInstance = {
-      startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
-      cancelInvocation: vi.fn().mockResolvedValue(undefined),
-      stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+  const clientCtor = vi.fn<(server?: unknown, opts?: { strictModel?: boolean }) => ClientInstance>(
+    function () {
+      const inst: ClientInstance = {
+        startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
+        cancelInvocation: vi.fn().mockResolvedValue(undefined),
+        stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+      }
+      clientInstances.push(inst)
+      return inst
     }
-    clientInstances.push(inst)
-    return inst
-  })
+  )
 
   const protocolCtor = vi.fn(function (opts: ProtocolOpts) {
     const inst: ProtocolInstance = {
@@ -333,17 +335,22 @@ describe('runAntigravityDelegate', () => {
   it('surfaces a strict-resolution miss as a failed result naming the available keys', async () => {
     // Only a strict client misses: a fallback client would run on the default,
     // so this test fails if the runner stops asking for strictModel.
-    clientCtor.mockImplementationOnce(function (_server: unknown, opts?: { strictModel?: boolean }) {
+    clientCtor.mockImplementationOnce(function (
+      _server: unknown,
+      opts?: { strictModel?: boolean }
+    ) {
       const inst = {
-        startCascade: vi.fn().mockImplementation(() =>
-          opts?.strictModel
-            ? Promise.reject(
-                new Error(
-                  'Antigravity model argon-4 not found; available keys: gemini-4-argon-medium'
+        startCascade: vi
+          .fn()
+          .mockImplementation(() =>
+            opts?.strictModel
+              ? Promise.reject(
+                  new Error(
+                    'Antigravity model argon-4 not found; available keys: gemini-4-argon-medium'
+                  )
                 )
-              )
-            : Promise.resolve({ cascadeId: 'fallback-cascade' })
-        ),
+              : Promise.resolve({ cascadeId: 'fallback-cascade' })
+          ),
         cancelInvocation: vi.fn().mockResolvedValue(undefined),
         stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
       }
