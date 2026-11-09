@@ -54,7 +54,9 @@ const {
 
   const applyServerConfigMock = vi.fn()
 
-  const clientCtor = vi.fn(function () {
+  // Typed with the real constructor's arity so a test can key its instance's
+  // behaviour on the `{ strictModel }` option the runner passes.
+  const clientCtor = vi.fn(function (_server?: unknown, _opts?: { strictModel?: boolean }) {
     const inst: ClientInstance = {
       startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
       cancelInvocation: vi.fn().mockResolvedValue(undefined),

@@ -74,7 +74,7 @@ function fakeServer(catalog: Map<string, AntigravityModelInfo> | null): Antigrav
 beforeEach(() => {
   detectCapabilities.mockResolvedValue({
     'cli.claude': { available: true },
-    'cli.openai': { available: false },
+    'cli.codex': { available: false },
     'cli.cursor': { available: false }
   })
   cachedCapabilities.mockReturnValue(null)
@@ -135,12 +135,26 @@ describe('ladderRoster — antigravity', () => {
     expect(row).toEqual({ id: 'antigravity:gemini-4-argon-medium', runnable: true })
   })
 
-  it('never spawns the server: with no endpoint yet the id passes and the strict runner decides', async () => {
-    const server = fakeServer(CATALOG)
+  it('never spawns the server: with no endpoint and nothing cached the id passes and the strict runner decides', async () => {
+    const server = fakeServer(null)
     vi.mocked(server.currentEndpoint).mockReturnValue(null)
     vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
     const [row] = await ladderRoster(['antigravity:argon-4'])
     expect(row).toEqual({ id: 'antigravity:argon-4', runnable: true })
+    expect(server.getAvailableModels).not.toHaveBeenCalled()
+  })
+
+  it('never spawns the server: with no endpoint but a catalog cached this session, the cache decides', async () => {
+    const server = fakeServer(CATALOG)
+    vi.mocked(server.currentEndpoint).mockReturnValue(null)
+    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
+    const rows = await ladderRoster(['antigravity:argon-4', 'antigravity:gemini-4-argon-medium'])
+    expect(rows[0]).toEqual({
+      id: 'antigravity:argon-4',
+      runnable: false,
+      reason: 'not in the catalog'
+    })
+    expect(rows[1].runnable).toBe(true)
     expect(server.getAvailableModels).not.toHaveBeenCalled()
   })
 
@@ -273,7 +287,7 @@ describe('knownDelegateIds', () => {
   it('omits a CLI brand once detection has found its CLI missing, without probing', () => {
     cachedCapabilities.mockReturnValue({
       'cli.claude': { available: true },
-      'cli.openai': { available: false },
+      'cli.codex': { available: false },
       'cli.cursor': { available: false }
     })
     const brands = knownDelegateIds().map((k) => k.brand)
