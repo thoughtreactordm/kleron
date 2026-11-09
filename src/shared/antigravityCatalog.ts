@@ -14,3 +14,21 @@ export interface AntigravityCatalogModel {
   displayName: string
   vendor: AntigravityModelVendor
 }
+
+/**
+ * Picker glyph for an entry in the Google (Antigravity) group. Third-party
+ * models stay in that group, since Antigravity fronts them, but carry their
+ * own vendor's icon so they read as what they are.
+ */
+export function antigravityVendorIcon(vendor: AntigravityModelVendor | undefined): string {
+  switch (vendor) {
+    case 'Anthropic':
+      return 'simple-icons:anthropic'
+    case 'OpenAI':
+      return 'simple-icons:openai'
+    case 'Other':
+      return 'i-lucide-bot'
+    default:
+      return 'simple-icons:google'
+  }
+}
