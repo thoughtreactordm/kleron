@@ -1,6 +1,7 @@
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import type { ModelCapability, ReasoningEffort } from '@shared/modelCapabilities'
 import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
+import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
 
 export type EffortLevel = ReasoningEffort
 
@@ -14,6 +15,11 @@ export interface AgentConfig {
   adapter?: KleronAgentAdapter
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
+  /**
+   * For a model Antigravity fronts: who serves it. Pickers render the
+   * vendor's glyph with a Google badge for a third party; other surfaces keep `icon`.
+   */
+  vendor?: AntigravityModelVendor
   /** Brand the model is delivered through — used to group agents in pickers. */
   brand?: AgentBrand
   /** CLI binary name, expected on PATH (e.g. 'claude', 'agent') */

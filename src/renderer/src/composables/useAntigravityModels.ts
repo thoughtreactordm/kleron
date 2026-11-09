@@ -7,10 +7,14 @@
 // to a small seed list when discovery fails; `health` explains why.
 
 import { ref } from 'vue'
+import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
+
+export type { AntigravityModelVendor }
 
 export interface AntigravityModelInfo {
   key: string
   displayName: string
+  vendor?: AntigravityModelVendor
 }
 
 export interface AntigravityCatalogHealth {

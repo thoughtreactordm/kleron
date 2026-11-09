@@ -550,7 +550,11 @@ declare global {
         reqs: import('../shared/agents/runCost').RunPricingRequest[]
       ) => Promise<Record<string, import('../shared/agents/runCost').RunPricing | null>>
       antigravityListModels: () => Promise<{
-        models: { key: string; displayName: string }[]
+        models: {
+          key: string
+          displayName: string
+          vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
+        }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
       }>
       antigravityIsInstalled: () => Promise<boolean>

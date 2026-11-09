@@ -22,7 +22,18 @@
         :size="size"
         :disabled="disabled"
         :class="block ? 'w-full justify-between' : undefined"
-      />
+      >
+        <template
+          v-if="selectedVendorIcon"
+          #leading
+        >
+          <VendorBadgeIcon
+            :icon="selectedVendorIcon"
+            :badge="selectedIcon"
+            :class="leadingIconClass"
+          />
+        </template>
+      </UButton>
     </slot>
 
     <template #content>
@@ -82,6 +93,20 @@
           }"
           @update:model-value="onPaletteSelect"
         >
+          <template #item-leading="{ item }">
+            <VendorBadgeIcon
+              v-if="vendorIconFor(item)"
+              :icon="vendorIconFor(item) ?? ''"
+              :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
+              class="size-5 shrink-0"
+            />
+            <UIcon
+              v-else-if="leadingIconFor(item)"
+              :name="leadingIconFor(item) ?? ''"
+              class="size-5 shrink-0"
+            />
+          </template>
+
           <template #item-trailing="{ item }">
             <AgentSelectorTrailing
               :meta="trailingFor(item)"
@@ -135,12 +160,16 @@ import AgentSelectorTrailing, {
   type AgentSelectorBadge,
   type AgentSelectorTrailingMeta
 } from './AgentSelectorTrailing.vue'
+import VendorBadgeIcon from './VendorBadgeIcon.vue'
+import { antigravityVendorIcon } from '@shared/antigravityCatalog'
 
 type AgentBrand = NonNullable<AgentConfig['brand']>
 
 interface AgentPaletteItem extends CommandPaletteItem {
   id: string
   keywords?: string
+  /** Maker glyph for a third-party Antigravity model; the Google icon becomes its badge. */
+  vendorIcon?: string
 }
 
 /**
@@ -472,26 +501,77 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   return {
     id: `brand-${brand}`,
     label: brandLabel,
-    items: brandAgents.map(
-      (agent): AgentPaletteItem => ({
+    items: brandAgents.map((agent): AgentPaletteItem => {
+      const vendor = thirdPartyVendor(agent)
+      return {
         id: agent.id,
         label: agent.label,
         icon: agent.icon ?? 'i-lucide-bot',
+        vendorIcon: vendorIconOf(agent),
         // While the rail is doing the brand work the suffix is better spent on
-        // the raw model id; a search re-labels it with the brand for context.
-        suffix: searching.value ? brandLabel : modelSuffix(agent),
+        // the raw model id (plus vendor for non-Google Antigravity entries); a
+        // search re-labels it with the brand for context.
+        suffix: searching.value
+          ? vendor
+            ? `${brandLabel} · ${vendor}`
+            : brandLabel
+          : modelSuffix(agent),
         active: agent.id === props.selectedId,
-        keywords: [agent.label, brandLabel, agent.model, agent.id].filter(Boolean).join(' ')
-      })
-    )
+        keywords: [agent.label, brandLabel, vendor, agent.model, agent.id].filter(Boolean).join(' ')
+      }
+    })
   }
 }
 
-/** The model id, when it adds something the label doesn't already say. */
+/**
+ * Vendor of a model Antigravity fronts that is not Google's own (`Anthropic`
+ * for Claude served through Antigravity). Google entries and every other brand
+ * yield undefined, so their rows stay as they were.
+ */
+function thirdPartyVendor(agent: AgentConfig): string | undefined {
+  if (agent.brand !== 'antigravity' || !agent.vendor || agent.vendor === 'Google') return undefined
+  return agent.vendor
+}
+
+/** The maker's glyph for a third-party model, drawn with a Google corner badge. */
+function vendorIconOf(agent: AgentConfig | undefined): string | undefined {
+  if (!agent || !thirdPartyVendor(agent)) return undefined
+  return antigravityVendorIcon(agent.vendor)
+}
+
+const selectedVendorIcon = computed(() => vendorIconOf(selectedAgent.value))
+
+/** Same size UButton gives its own leading icon, for the slot-rendered badged glyph. */
+const leadingIconClass = computed(() => {
+  const size = props.size ?? 'sm'
+  if (size === 'xs' || size === 'sm') return 'size-4'
+  if (size === 'xl') return 'size-6'
+  return 'size-5'
+})
+
+/**
+ * The palette's slot props type its item loosely, so the two row helpers read
+ * the fields defensively (`id` keeps the parameter from being a weak type).
+ */
+type PaletteRow = { id?: unknown; icon?: unknown; vendorIcon?: unknown } | string | null | undefined
+
+function vendorIconFor(item: PaletteRow): string | undefined {
+  if (!item || typeof item === 'string') return undefined
+  return typeof item.vendorIcon === 'string' ? item.vendorIcon : undefined
+}
+
+function leadingIconFor(item: PaletteRow): string | undefined {
+  if (!item || typeof item === 'string') return undefined
+  return typeof item.icon === 'string' ? item.icon : undefined
+}
+
+/** The model id (prefixed with vendor for non-Google Antigravity entries), when it adds context. */
 function modelSuffix(agent: AgentConfig): string | undefined {
   const model = agent.model
-  if (!model) return undefined
-  return model.toLowerCase() === agent.label.toLowerCase() ? undefined : model
+  const raw = model && model.toLowerCase() !== agent.label.toLowerCase() ? model : undefined
+  const vendor = thirdPartyVendor(agent)
+  if (vendor && raw) return `${vendor} · ${raw}`
+  return vendor ?? raw
 }
 
 const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {

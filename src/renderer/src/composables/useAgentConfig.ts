@@ -12,6 +12,7 @@ import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
 import { KIRO_AGENT_PREFIX, useKiroModels } from '@renderer/composables/useKiroModels'
 import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
@@ -383,13 +384,18 @@ export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
  * `isAgentAvailable` fails open; discovery itself reports install/sign-in
  * problems via `health` rather than gating the brand out of the picker.
  */
-function buildAntigravityAgents(models: { key: string; displayName: string }[]): AgentConfig[] {
+function buildAntigravityAgents(
+  models: { key: string; displayName: string; vendor?: AntigravityModelVendor }[]
+): AgentConfig[] {
   return models.map((m) => ({
     id: `${ANTIGRAVITY_AGENT_PREFIX}${m.key}`,
     label: m.displayName,
     model: m.key,
     brand: 'antigravity' as const,
+    // Google's glyph for the whole group. Pickers draw the vendor's
+    // glyph with a Google badge for a third party; chat and other surfaces show Google.
     icon: 'simple-icons:google',
+    vendor: m.vendor,
     cliCommand: 'antigravity',
     shell: AGENT_SHELL,
     supportsRemoteControl: false,

@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 
 import { adapterOf, useAgentConfig, usesStreamSession } from '../useAgentConfig'
 import { useKiroModels } from '../useKiroModels'
+import { useAntigravityModels } from '../useAntigravityModels'
 import { EMPTY_KIRO_CATALOG, type KiroCatalog } from '@shared/kiroCatalog'
 import { resolveEffectiveEffort } from '@shared/agents/chatBounds'
 import type { AgentConfig } from '@renderer/types'
@@ -96,6 +97,43 @@ describe('usesStreamSession', () => {
       brand: 'antigravity',
       supportsToolUse: true
     })
+  })
+
+  it('keeps third-party Antigravity models in the Google group, carrying their vendor', () => {
+    setActivePinia(createPinia())
+    const antigravity = useAntigravityModels()
+    const before = antigravity.models.value
+    antigravity.models.value = [
+      { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)', vendor: 'Google' },
+      { key: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', vendor: 'Anthropic' },
+      { key: 'gpt-oss-120b-medium', displayName: 'GPT-OSS 120B (Medium)', vendor: 'OpenAI' }
+    ]
+    try {
+      const { getAgentById } = useAgentConfig()
+      const gemini = getAgentById('antigravity:gemini-3.8-flash-high')
+      const opus = getAgentById('antigravity:claude-opus-5-5-high')
+      const gptOss = getAgentById('antigravity:gpt-oss-120b-medium')
+      // One brand (the picker's Google group) for all three...
+      expect([gemini, opus, gptOss].map((a) => a?.brand)).toEqual([
+        'antigravity',
+        'antigravity',
+        'antigravity'
+      ])
+      // ...the Google glyph on each, since chat and other surfaces show the group...
+      expect([gemini, opus, gptOss].map((a) => a?.icon)).toEqual([
+        'simple-icons:google',
+        'simple-icons:google',
+        'simple-icons:google'
+      ])
+      // ...and the vendor rides along so pickers can draw its glyph with a Google badge.
+      expect([gemini, opus, gptOss].map((a) => a?.vendor)).toEqual([
+        'Google',
+        'Anthropic',
+        'OpenAI'
+      ])
+    } finally {
+      antigravity.models.value = before
+    }
   })
 })
 

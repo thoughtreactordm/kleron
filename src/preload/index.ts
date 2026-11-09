@@ -994,7 +994,11 @@ const api = {
   // language server; falls back to a seed list (see ProviderCatalogHealth).
   antigravityListModels: () =>
     ipcRenderer.invoke('antigravity:listModels') as Promise<{
-      models: { key: string; displayName: string }[]
+      models: {
+        key: string
+        displayName: string
+        vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
+      }[]
       health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
     }>,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
