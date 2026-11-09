@@ -12,7 +12,8 @@ import {
   bareGeminiModelKey,
   discoverGeminiCatalog,
   entitledModelEnums,
-  selectGeminiModels
+  selectGeminiModels,
+  vendorFromApiProvider
 } from '../models'
 
 afterEach(() => vi.restoreAllMocks())
@@ -32,18 +33,53 @@ function googleModel(
 }
 
 describe('selectGeminiModels', () => {
-  it('filters to only apiProvider === API_PROVIDER_GOOGLE_GEMINI entries', () => {
+  it('keeps non-Google entries and derives vendor from apiProvider', () => {
     const catalog = new Map<string, AntigravityModelInfo>([
       googleModel('gemini-a', 'MODEL_A', 'Gemini A'),
       [
-        'gpt-x',
-        { key: 'gpt-x', enum: 'MODEL_X', displayName: 'GPT X', apiProvider: 'API_PROVIDER_OPENAI' }
+        'claude-opus-5-5-high',
+        {
+          key: 'claude-opus-5-5-high',
+          enum: 'MODEL_CLAUDE_OPUS',
+          displayName: 'Claude Opus 5.5 (High)',
+          apiProvider: 'API_PROVIDER_ANTHROPIC'
+        }
       ],
-      ['claude-y', { key: 'claude-y', enum: 'MODEL_Y', displayName: 'Claude Y' }]
+      [
+        'gpt-oss-120b-medium',
+        {
+          key: 'gpt-oss-120b-medium',
+          enum: 'MODEL_GPT_OSS',
+          displayName: 'GPT-OSS 120B (Medium)',
+          apiProvider: 'API_PROVIDER_OPENAI'
+        }
+      ],
+      ['custom-y', { key: 'custom-y', enum: 'MODEL_Y', displayName: 'Custom Y' }]
     ])
     expect(selectGeminiModels(catalog, new Set())).toEqual([
-      { key: 'gemini-a', displayName: 'Gemini A' }
+      { key: 'gemini-a', displayName: 'Gemini A', vendor: 'Google' },
+      {
+        key: 'claude-opus-5-5-high',
+        displayName: 'Claude Opus 5.5 (High)',
+        vendor: 'Anthropic'
+      },
+      {
+        key: 'gpt-oss-120b-medium',
+        displayName: 'GPT-OSS 120B (Medium)',
+        vendor: 'OpenAI'
+      },
+      { key: 'custom-y', displayName: 'Custom Y', vendor: 'Other' }
     ])
+  })
+
+  it('maps apiProvider strings to Google, Anthropic, OpenAI, or Other', () => {
+    expect(vendorFromApiProvider('API_PROVIDER_GOOGLE_GEMINI')).toBe('Google')
+    expect(vendorFromApiProvider('API_PROVIDER_ANTHROPIC')).toBe('Anthropic')
+    expect(vendorFromApiProvider('API_PROVIDER_ANTHROPIC_VERTEX')).toBe('Anthropic')
+    expect(vendorFromApiProvider('API_PROVIDER_OPENAI')).toBe('OpenAI')
+    expect(vendorFromApiProvider('API_PROVIDER_OPENAI_COMPATIBLE')).toBe('OpenAI')
+    expect(vendorFromApiProvider('API_PROVIDER_INTERNAL')).toBe('Other')
+    expect(vendorFromApiProvider(undefined)).toBe('Other')
   })
 
   it('respects a non-empty entitledEnums set, excluding non-entitled models', () => {
@@ -52,7 +88,7 @@ describe('selectGeminiModels', () => {
       googleModel('gemini-b', 'MODEL_B', 'Gemini B')
     ])
     const result = selectGeminiModels(catalog, new Set(['MODEL_A']))
-    expect(result).toEqual([{ key: 'gemini-a', displayName: 'Gemini A' }])
+    expect(result).toEqual([{ key: 'gemini-a', displayName: 'Gemini A', vendor: 'Google' }])
   })
 
   it('falls back to unfiltered when entitledEnums is empty (older server, no entitlement data)', () => {
@@ -72,16 +108,78 @@ describe('selectGeminiModels', () => {
     expect(selectGeminiModels(catalog, new Set()).map((m) => m.key)).toEqual(['gemini-a'])
   })
 
-  it('sorts the result by displayName', () => {
+  it('sorts Google first, then Anthropic, then OpenAI, then Other, and alphabetically by displayName within each group', () => {
     const catalog = new Map<string, AntigravityModelInfo>([
+      [
+        'other-b',
+        {
+          key: 'other-b',
+          enum: 'MODEL_OB',
+          displayName: 'Beta Other',
+          apiProvider: 'API_PROVIDER_MISC'
+        }
+      ],
+      [
+        'other-a',
+        {
+          key: 'other-a',
+          enum: 'MODEL_OA',
+          displayName: 'Alpha Other',
+          apiProvider: 'API_PROVIDER_MISC'
+        }
+      ],
+      [
+        'openai-b',
+        {
+          key: 'openai-b',
+          enum: 'MODEL_OAB',
+          displayName: 'GPT Zulu',
+          apiProvider: 'API_PROVIDER_OPENAI'
+        }
+      ],
+      [
+        'openai-a',
+        {
+          key: 'openai-a',
+          enum: 'MODEL_OAA',
+          displayName: 'GPT Alpha',
+          apiProvider: 'API_PROVIDER_OPENAI'
+        }
+      ],
+      [
+        'claude-s',
+        {
+          key: 'claude-s',
+          enum: 'MODEL_CS',
+          displayName: 'Claude Sonnet 5.5 (Medium)',
+          apiProvider: 'API_PROVIDER_ANTHROPIC'
+        }
+      ],
+      [
+        'claude-o',
+        {
+          key: 'claude-o',
+          enum: 'MODEL_CO',
+          displayName: 'Claude Opus 5.5 (High)',
+          apiProvider: 'API_PROVIDER_ANTHROPIC'
+        }
+      ],
       googleModel('gemini-z', 'MODEL_Z', 'Zeta'),
       googleModel('gemini-a', 'MODEL_A', 'Alpha'),
       googleModel('gemini-m', 'MODEL_M', 'Mid')
     ])
-    expect(selectGeminiModels(catalog, new Set()).map((m) => m.displayName)).toEqual([
-      'Alpha',
-      'Mid',
-      'Zeta'
+    expect(
+      selectGeminiModels(catalog, new Set()).map((m) => `${m.vendor}:${m.displayName}`)
+    ).toEqual([
+      'Google:Alpha',
+      'Google:Mid',
+      'Google:Zeta',
+      'Anthropic:Claude Opus 5.5 (High)',
+      'Anthropic:Claude Sonnet 5.5 (Medium)',
+      'OpenAI:GPT Alpha',
+      'OpenAI:GPT Zulu',
+      'Other:Alpha Other',
+      'Other:Beta Other'
     ])
   })
 })
@@ -168,8 +266,8 @@ describe('stable catalog keys', () => {
 
   it('seeds exactly the two proven keys, newest first', () => {
     expect(SEED_GEMINI_MODELS).toEqual([
-      { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)' },
-      { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }
+      { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)', vendor: 'Google' },
+      { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)', vendor: 'Google' }
     ])
   })
 })
@@ -194,7 +292,7 @@ describe('discoverGeminiCatalog', () => {
 
     const result = await discoverGeminiCatalog(server)
 
-    expect(result.models).toEqual([{ key: 'gemini-a', displayName: 'Gemini A' }])
+    expect(result.models).toEqual([{ key: 'gemini-a', displayName: 'Gemini A', vendor: 'Google' }])
     expect(result.health).toEqual({ state: 'ok' })
   })
 
@@ -208,7 +306,7 @@ describe('discoverGeminiCatalog', () => {
 
     const result = await discoverGeminiCatalog(server)
 
-    expect(result.models).toEqual([{ key: 'gemini-a', displayName: 'Gemini A' }])
+    expect(result.models).toEqual([{ key: 'gemini-a', displayName: 'Gemini A', vendor: 'Google' }])
     expect(result.health).toEqual({ state: 'ok' })
   })
 
@@ -376,7 +474,9 @@ describe('discoverGeminiCatalog', () => {
       expect(result.health.detail).toMatch(/2\.1\.4.*2\.2\.0/)
       // The catalog itself is still the real one — a version skew degrades
       // trust in completeness, it does not fall back to the seed list.
-      expect(result.models).toEqual([{ key: 'gemini-a', displayName: 'Gemini A' }])
+      expect(result.models).toEqual([
+        { key: 'gemini-a', displayName: 'Gemini A', vendor: 'Google' }
+      ])
     })
   })
 })

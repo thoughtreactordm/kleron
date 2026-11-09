@@ -472,26 +472,57 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   return {
     id: `brand-${brand}`,
     label: brandLabel,
-    items: brandAgents.map(
-      (agent): AgentPaletteItem => ({
+    items: brandAgents.map((agent): AgentPaletteItem => {
+      const vendor = antigravityVendor(agent)
+      return {
         id: agent.id,
         label: agent.label,
         icon: agent.icon ?? 'i-lucide-bot',
         // While the rail is doing the brand work the suffix is better spent on
-        // the raw model id; a search re-labels it with the brand for context.
-        suffix: searching.value ? brandLabel : modelSuffix(agent),
+        // the raw model id (plus vendor for non-Google Antigravity entries); a
+        // search re-labels it with the brand for context.
+        suffix: searching.value
+          ? vendor
+            ? `${brandLabel} · ${vendor}`
+            : brandLabel
+          : modelSuffix(agent),
         active: agent.id === props.selectedId,
-        keywords: [agent.label, brandLabel, agent.model, agent.id].filter(Boolean).join(' ')
-      })
-    )
+        keywords: [agent.label, brandLabel, vendor, agent.model, agent.id].filter(Boolean).join(' ')
+      }
+    })
   }
 }
 
-/** The model id, when it adds something the label doesn't already say. */
+/**
+ * Non-Google vendor tag for an Antigravity-fronted model (`Anthropic`,
+ * `OpenAI`, `Other`), keyed by catalog key. Google entries are omitted so
+ * their rows stay unchanged visually.
+ */
+const antigravityVendorByKey = computed(() => {
+  const map = new Map<string, string>()
+  for (const m of antigravity.models.value) {
+    if (m.vendor && m.vendor !== 'Google') {
+      map.set(m.key, m.vendor)
+    }
+  }
+  return map
+})
+
+function antigravityVendor(agent: AgentConfig): string | undefined {
+  if (agent.brand !== 'antigravity') return undefined
+  const key =
+    agent.model ??
+    (agent.id.startsWith('antigravity:') ? agent.id.slice('antigravity:'.length) : agent.id)
+  return antigravityVendorByKey.value.get(key)
+}
+
+/** The model id (prefixed with vendor for non-Google Antigravity entries), when it adds context. */
 function modelSuffix(agent: AgentConfig): string | undefined {
   const model = agent.model
-  if (!model) return undefined
-  return model.toLowerCase() === agent.label.toLowerCase() ? undefined : model
+  const raw = model && model.toLowerCase() !== agent.label.toLowerCase() ? model : undefined
+  const vendor = antigravityVendor(agent)
+  if (vendor && raw) return `${vendor} · ${raw}`
+  return vendor ?? raw
 }
 
 const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {

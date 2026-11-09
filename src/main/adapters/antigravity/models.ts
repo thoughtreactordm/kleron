@@ -13,13 +13,20 @@
  * Callers MUST apply the server config first (`configure()` does not
  * re-version a running server, so whoever spawns first decides it).
  *
- * The catalog spans several vendors (Antigravity also fronts Anthropic and
- * OpenAI models). Only Google-served entries are offered here; the point of
- * this brand is the Cascade agent loop against a Gemini model, not fronting
- * other vendors' models through a second, unrelated path.
+ * The catalog spans several vendors (besides Gemini, Antigravity fronts
+ * Anthropic and OpenAI-served models such as `claude-opus-5-5-high`,
+ * `claude-sonnet-5-5-medium`, and `gpt-oss-120b-medium`). Starting 2026-11-09,
+ * every entitled, labelled model in the catalog is surfaced here with a
+ * derived `vendor` tag — the same Cascade agent loop runs all of them, and
+ * `kleron_delegate` already advertises the full set, so the chat picker now
+ * offers them too (sorted with Google first so Gemini remains the default).
  */
 
 import type { AntigravityModelInfo } from './AntigravityServerManager'
+import type {
+  AntigravityCatalogModel,
+  AntigravityModelVendor
+} from '../../../shared/antigravityCatalog'
 import {
   AntigravityServerManager,
   AntigravityVersionGateError,
@@ -28,6 +35,25 @@ import {
 
 /** `apiProvider` value the language server reports for Google-served models. */
 const GOOGLE_API_PROVIDER = 'API_PROVIDER_GOOGLE_GEMINI'
+
+export type { AntigravityCatalogModel, AntigravityModelVendor }
+
+const VENDOR_ORDER: Record<AntigravityModelVendor, number> = {
+  Google: 0,
+  Anthropic: 1,
+  OpenAI: 2,
+  Other: 3
+}
+
+/**
+ * Map a raw `apiProvider` string from `GetAvailableModels` to a vendor bucket.
+ */
+export function vendorFromApiProvider(apiProvider: string | undefined): AntigravityModelVendor {
+  if (apiProvider === GOOGLE_API_PROVIDER) return 'Google'
+  if (apiProvider?.includes('ANTHROPIC')) return 'Anthropic'
+  if (apiProvider?.includes('OPENAI')) return 'OpenAI'
+  return 'Other'
+}
 
 /**
  * Catalog-health shape, local to this brand (no cross-provider registry in
@@ -55,11 +81,10 @@ export interface ProviderCatalogHealth {
  * list as soon as the server is reached, so persisted selections of older
  * keys still resolve there.
  */
-export const SEED_GEMINI_MODELS: ReadonlyArray<{ key: string; displayName: string }> =
-  Object.freeze([
-    { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)' },
-    { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }
-  ])
+export const SEED_GEMINI_MODELS: ReadonlyArray<AntigravityCatalogModel> = Object.freeze([
+  { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)', vendor: 'Google' },
+  { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)', vendor: 'Google' }
+])
 
 /** Default model key for a new Antigravity session. */
 export const DEFAULT_GEMINI_MODEL_KEY = DEFAULT_ANTIGRAVITY_MODEL_KEY
@@ -76,7 +101,11 @@ export function bareGeminiModelKey(raw: string | undefined | null): string {
 }
 
 /**
- * Google-served models the signed-in account may use, newest-looking first.
+ * Entitled, labelled Cascade-capable models the signed-in account may use,
+ * across all vendors Antigravity fronts (kept under the `selectGeminiModels`
+ * name for caller stability). Sorted by vendor (`Google`, `Anthropic`,
+ * `OpenAI`, `Other`) and then alphabetically by `displayName` inside each
+ * vendor group, so Gemini stays at the top.
  *
  * `entitledEnums` is the set of model enums from `clientModelConfigs`. It is
  * the account's entitlement, not the build's catalog: a model present in
@@ -88,17 +117,23 @@ export function bareGeminiModelKey(raw: string | undefined | null): string {
 export function selectGeminiModels(
   catalog: Map<string, AntigravityModelInfo>,
   entitledEnums: ReadonlySet<string>
-): Array<{ key: string; displayName: string }> {
-  const out: Array<{ key: string; displayName: string }> = []
+): AntigravityCatalogModel[] {
+  const out: AntigravityCatalogModel[] = []
   for (const info of catalog.values()) {
-    if (info.apiProvider !== GOOGLE_API_PROVIDER) continue
     if (entitledEnums.size > 0 && !entitledEnums.has(info.enum)) continue
     // An unlabelled entry is an internal/experimental slot (the server returns
     // several with no displayName). Nothing useful to show the user.
     if (!info.displayName) continue
-    out.push({ key: info.key, displayName: info.displayName })
+    out.push({
+      key: info.key,
+      displayName: info.displayName,
+      vendor: vendorFromApiProvider(info.apiProvider)
+    })
   }
-  return out.sort((a, b) => a.displayName.localeCompare(b.displayName))
+  return out.sort(
+    (a, b) =>
+      VENDOR_ORDER[a.vendor] - VENDOR_ORDER[b.vendor] || a.displayName.localeCompare(b.displayName)
+  )
 }
 
 /** Read the account's entitled model enums out of a raw GetUserStatus payload. */
@@ -123,7 +158,7 @@ export function entitledModelEnums(userStatus: unknown): Set<string> {
 }
 
 export interface GeminiCatalogResult {
-  models: Array<{ key: string; displayName: string }>
+  models: AntigravityCatalogModel[]
   health: ProviderCatalogHealth
 }
 
