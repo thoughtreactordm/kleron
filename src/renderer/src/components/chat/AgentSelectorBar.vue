@@ -87,9 +87,9 @@ const props = defineProps<{
    */
   conversationId?: string | null
   /**
-   * True only for the chat-zone pane. That pane alone carries the history
-   * toggle (Lite mode has no other way to reach past chats); child chat panels
-   * show no toggle and open past chats from the Agents panel instead.
+   * True when the parent Chat hosts the history sidebar: the chat-zone pane and
+   * the welcome-screen chat (Lite mode has no other way to reach past chats).
+   * Child chat panels show no toggle and open past chats from the Agents panel.
    */
   showHistory?: boolean
 }>()
