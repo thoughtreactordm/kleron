@@ -19,6 +19,8 @@ export class OllamaService {
   private activePulls = new Map<string, AbortController>()
   /** Cache of `/api/show` probe results — stable per installed model. */
   private probeCache = new Map<string, OllamaModelProbe>()
+  /** Names from the last successful `listModels`, for callers that must not hit the daemon. */
+  private lastListed: string[] | null = null
 
   private getBaseUrl(): string {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
@@ -160,13 +162,26 @@ export class OllamaService {
   }
 
   async listModels(): Promise<Array<{ name: string; size: number; modified_at: string }>> {
-    return this.callWithAutoStart(async () => {
-      const url = `${this.getBaseUrl()}/api/tags`
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`Ollama listModels failed: ${res.status}`)
-      const data = await res.json()
-      return data.models ?? []
-    })
+    const models = await this.callWithAutoStart(
+      async (): Promise<Array<{ name: string; size: number; modified_at: string }>> => {
+        const url = `${this.getBaseUrl()}/api/tags`
+        const res = await fetch(url)
+        if (!res.ok) throw new Error(`Ollama listModels failed: ${res.status}`)
+        const data = await res.json()
+        return data.models ?? []
+      }
+    )
+    this.lastListed = models.map((m) => m.name)
+    return models
+  }
+
+  /**
+   * Installed model names as of the last successful `listModels`, or null
+   * before one. Never touches (or starts) the daemon — for hot paths such as
+   * tool descriptions that only want what Kleron already knows.
+   */
+  cachedModelNames(): string[] | null {
+    return this.lastListed ? [...this.lastListed] : null
   }
 
   /**
@@ -284,6 +299,8 @@ export class OllamaService {
         }
         if (buffer.trim()) handleLine(buffer)
         progress.flush()
+        // Keep the cached listing current without another /api/tags round trip.
+        if (this.lastListed && !this.lastListed.includes(model)) this.lastListed.push(model)
       })
     } finally {
       this.activePulls.delete(model)
@@ -313,6 +330,9 @@ export class OllamaService {
         throw new Error(`Ollama delete failed: ${res.status} ${res.statusText}`)
       }
       this.probeCache.delete(model)
+      // A bare name deletes its `:latest` tag; drop both spellings from the cache.
+      this.lastListed =
+        this.lastListed?.filter((n) => n !== model && n !== `${model}:latest`) ?? null
     })
   }
 

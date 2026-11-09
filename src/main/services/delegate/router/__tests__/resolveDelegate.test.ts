@@ -57,6 +57,59 @@ describe('resolveDelegate', () => {
     )
   })
 
+  describe('pre-flight through env.available (WS21-15)', () => {
+    const miss = {
+      ok: false,
+      reason: 'not in the catalog',
+      available: [{ id: 'antigravity:gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' }]
+    }
+
+    it('an explicit id the brand cannot run throws `unavailable`, naming the ids it can', async () => {
+      const available = vi.fn().mockResolvedValue(miss)
+      const promise = resolveDelegate(
+        { explicit: 'antigravity:argon-4', prompt: 'x' },
+        env({ available })
+      )
+      await expect(promise).rejects.toMatchObject({
+        name: 'DelegateIdError',
+        kind: 'unavailable',
+        message: expect.stringMatching(
+          /"antigravity:argon-4" is not available: not in the catalog\. .*antigravity:gemini-4-argon-medium \(Gemini 4 Argon \(Medium\)\)/
+        )
+      })
+      expect(available).toHaveBeenCalledWith('antigravity:argon-4')
+    })
+
+    it('an explicit id that passes resolves as before', async () => {
+      const available = vi.fn().mockResolvedValue({ ok: true })
+      const got = await resolveDelegate(
+        { explicit: 'antigravity:gemini-4-argon-medium', prompt: 'x' },
+        env({ available })
+      )
+      expect(got).toEqual({ id: 'antigravity:gemini-4-argon-medium', source: 'explicit' })
+    })
+
+    it('the configured default is checked too', async () => {
+      const available = vi.fn().mockResolvedValue({ ok: false, reason: 'not installed' })
+      await expect(
+        resolveDelegate({ prompt: 'x' }, env({ router: null, available }))
+      ).rejects.toMatchObject({ kind: 'unavailable' })
+      expect(available).toHaveBeenCalledWith('claude:haiku')
+    })
+
+    it('a router pick is not re-checked: the ladder is already roster-gated', async () => {
+      const available = vi.fn().mockResolvedValue(miss)
+      const got = await resolveDelegate({ prompt: SUMMARIZE }, env({ available }))
+      expect(got?.source).toBe('router')
+      expect(available).not.toHaveBeenCalled()
+    })
+
+    it('without env.available nothing is checked (pure callers, previews)', async () => {
+      const got = await resolveDelegate({ explicit: 'antigravity:argon-4', prompt: 'x' }, env())
+      expect(got).toEqual({ id: 'antigravity:argon-4', source: 'explicit' })
+    })
+  })
+
   it('router off → the default delegate, or null when none is set', async () => {
     const prepare = vi.fn()
     expect(await resolveDelegate({ prompt: SUMMARIZE }, env({ router: null, prepare }))).toEqual({
@@ -208,6 +261,16 @@ describe('previewRoute', () => {
       fallback: 'claude:haiku'
     })
     expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('reports a default the brand cannot run as no fallback instead of throwing', async () => {
+    const available = vi.fn().mockResolvedValue({ ok: false, reason: 'claude CLI not installed' })
+    const got = await previewRoute({ prompt: SUMMARIZE }, env({ router: null, available }))
+    expect(got).toMatchObject({ routed: false, fallback: null })
+    if (got.routed) throw new Error('expected no route')
+    expect(got.reasons.join(' ')).toMatch(
+      /"claude:haiku" is not available: claude CLI not installed/
+    )
   })
 })
 

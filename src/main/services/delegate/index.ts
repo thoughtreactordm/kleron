@@ -45,7 +45,7 @@ import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { agentSessionService } from '../AgentSessionService'
-import { routeDeps } from './roster'
+import { delegateAvailability, routeDeps } from './roster'
 import {
   previewRoute,
   resolveDelegate,
@@ -82,7 +82,8 @@ export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
-export { ladderStatus, suggestRouterLadder } from './roster'
+export { ladderStatus, suggestRouterLadder, knownDelegateIds } from './roster'
+export { describeDelegateIds, type KnownDelegateIds, type DelegateModelId } from './modelIds'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
 export interface RunDelegateOptions {
@@ -632,7 +633,8 @@ function resolveEnv(
       deps: await routeDeps(router!.ladder)
     }),
     onRouteFailed: (reasons) =>
-      console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
+      console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`),
+    available: delegateAvailability
   }
 }
 

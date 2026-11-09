@@ -1281,7 +1281,10 @@ export async function runAntigravityDelegate(
 
   const server = AntigravityServerManager.shared()
   applyAntigravityServerConfig(server)
-  const client = new AntigravityCascadeClient(server)
+  // Strict: the delegate was asked for THIS model. A key the live catalog does
+  // not list fails the start (naming the available keys) rather than running
+  // on the default behind the caller's back — the job's `model` is honest.
+  const client = new AntigravityCascadeClient(server, { strictModel: true })
 
   const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs)
   const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)

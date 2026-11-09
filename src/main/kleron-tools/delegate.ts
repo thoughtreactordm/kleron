@@ -7,12 +7,13 @@ import {
   resolveRoutingProfile,
   routerEnabled,
   previewDelegateRoute,
+  knownDelegateIds,
+  describeDelegateIds,
   type DelegateResolution
 } from '../services/delegate'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
-import { DelegateIdError } from '../services/delegate/delegateId'
 import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
@@ -41,6 +42,9 @@ function pinnedProfile(
 
 export const delegate = defineTool({
   name: 'kleron_delegate',
+  // Advertised with the MODEL IDS this install can run right now (cache-only:
+  // no network, no server spawn), so the orchestrator copies a real id.
+  describe: () => delegate.description + describeDelegateIds(knownDelegateIds()),
   description:
     'Run a bounded job on a separate CHEAPER model (a small local model or a cheap tier) and get ' +
     'a jobId back immediately; collect the result with kleron_delegate_await. Prefer this over ' +
@@ -68,7 +72,7 @@ export const delegate = defineTool({
       .string()
       .optional()
       .describe(
-        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-5.5" or "claude:haiku"); overrides smart routing and the configured default. Omit it to let Kleron choose'
+        'Exact brand-qualified delegate id, "<brand>:<model>", copied from the MODEL IDS list in this tool\'s description; overrides smart routing and the configured default. An id the brand cannot run fails the call and the error lists the valid ids. Omit it to let Kleron choose'
       ),
     profile: z
       .string()
@@ -142,13 +146,14 @@ export const delegate = defineTool({
         ...delegateRoots(ctx)
       })
     } catch (err) {
-      if (err instanceof DelegateIdError) return textResult(err.message, true)
+      // DelegateIdError included: its message already names the runnable ids.
       return textResult(errMessage(err), true)
     }
     if (!resolved) {
       return textResult(
-        'No delegate model is configured. Pass model (e.g. "ollama:qwen3:8b" or "claude:haiku"), ' +
-          'set a default in Settings → agents.delegator.defaultDelegate, or fill the router ladder.',
+        "No delegate model is configured. Pass model (one of the MODEL IDS in this tool's " +
+          'description), set a default in Settings → agents.delegator.defaultDelegate, or fill ' +
+          'the router ladder.',
         true
       )
     }

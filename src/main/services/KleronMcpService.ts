@@ -33,6 +33,7 @@ import {
   exposesKleronTool,
   nudgeBlocks,
   toolProfileGate,
+  toolDescription,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
@@ -548,7 +549,7 @@ export class KleronMcpService {
   private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
     mcp.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.inputSchema },
+      { description: toolDescription(tool), inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
         const nudges = result.isError ? [] : nudgeBlocks(tool, ctx)

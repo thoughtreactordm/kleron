@@ -54,15 +54,19 @@ const {
 
   const applyServerConfigMock = vi.fn()
 
-  const clientCtor = vi.fn(function () {
-    const inst: ClientInstance = {
-      startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
-      cancelInvocation: vi.fn().mockResolvedValue(undefined),
-      stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+  // Typed with the real constructor's arity so a test can key its instance's
+  // behaviour on the `{ strictModel }` option the runner passes.
+  const clientCtor = vi.fn<(server?: unknown, opts?: { strictModel?: boolean }) => ClientInstance>(
+    function () {
+      const inst: ClientInstance = {
+        startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
+        cancelInvocation: vi.fn().mockResolvedValue(undefined),
+        stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+      }
+      clientInstances.push(inst)
+      return inst
     }
-    clientInstances.push(inst)
-    return inst
-  })
+  )
 
   const protocolCtor = vi.fn(function (opts: ProtocolOpts) {
     const inst: ProtocolInstance = {
@@ -316,6 +320,50 @@ describe('runAntigravityDelegate', () => {
     await runAntigravityDelegate({ model: 'm', prompt: 'x' })
 
     expect(applyServerConfigMock).toHaveBeenCalledWith({ id: 'shared-server' })
+  })
+
+  it('builds a strictModel client: a key the catalog lacks fails the start instead of running on the default (WS21-15)', async () => {
+    nextRunEvents.push(async function* () {
+      yield { type: 'complete', cursor: 0 }
+    })
+
+    await runAntigravityDelegate({ model: 'm', prompt: 'x' })
+
+    expect(clientCtor).toHaveBeenCalledWith({ id: 'shared-server' }, { strictModel: true })
+  })
+
+  it('surfaces a strict-resolution miss as a failed result naming the available keys', async () => {
+    // Only a strict client misses: a fallback client would run on the default,
+    // so this test fails if the runner stops asking for strictModel.
+    clientCtor.mockImplementationOnce(function (
+      _server: unknown,
+      opts?: { strictModel?: boolean }
+    ) {
+      const inst = {
+        startCascade: vi
+          .fn()
+          .mockImplementation(() =>
+            opts?.strictModel
+              ? Promise.reject(
+                  new Error(
+                    'Antigravity model argon-4 not found; available keys: gemini-4-argon-medium'
+                  )
+                )
+              : Promise.resolve({ cascadeId: 'fallback-cascade' })
+          ),
+        cancelInvocation: vi.fn().mockResolvedValue(undefined),
+        stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+      }
+      clientInstances.push(inst)
+      return inst
+    })
+
+    const result = await runAntigravityDelegate({ model: 'argon-4', prompt: 'x' })
+
+    expect(result.success).toBe(false)
+    expect(result.model).toBe('argon-4')
+    expect(result.error).toMatch(/argon-4 not found; available keys: gemini-4-argon-medium/)
+    expect(protocolInstances).toHaveLength(0)
   })
 
   it('passes the Cascade invocation budget, not the KRA loop guard, as maxGeneratorInvocations', async () => {

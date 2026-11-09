@@ -79,7 +79,7 @@ import {
   familiarResult
 } from './familiar'
 
-export type { KleronTool, KleronToolContext } from './core'
+export { toolDescription, type KleronTool, type KleronToolContext } from './core'
 export {
   kleronToolGateInput,
   exposesKleronTool,

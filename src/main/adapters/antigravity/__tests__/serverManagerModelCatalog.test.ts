@@ -161,14 +161,15 @@ describe('AntigravityServerManager.resolveModelEnum', () => {
       expect(line).toMatch(new RegExp(DEFAULT_ANTIGRAVITY_MODEL_KEY))
     })
 
-    it('caches the fallback enum under the originally requested key', async () => {
+    it('never caches the fallback: the next lookup re-reads the catalog and warns again (WS21-15)', async () => {
       const { manager, rpc } = managerReturning(CATALOG_WITH_DEFAULT)
-      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       await manager.resolveModelEnum('gemini-3.7-flash-tiered', EP)
       await manager.resolveModelEnum('gemini-3.7-flash-tiered', EP)
 
-      expect(rpc).toHaveBeenCalledTimes(1)
+      expect(rpc).toHaveBeenCalledTimes(2)
+      expect(warn).toHaveBeenCalledTimes(2)
     })
 
     it('still throws, naming both keys, when the default is also missing from the catalog', async () => {
@@ -178,5 +179,63 @@ describe('AntigravityServerManager.resolveModelEnum', () => {
         new RegExp(DEFAULT_ANTIGRAVITY_MODEL_KEY)
       )
     })
+
+    describe('with fallback: false (the delegate runner)', () => {
+      it('throws on a miss, listing the available keys, and does not warn', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const { manager } = managerReturning(CATALOG_WITH_DEFAULT)
+
+        await expect(manager.resolveModelEnum('argon-4', EP, { fallback: false })).rejects.toThrow(
+          /argon-4 not found; available keys: gemini-3-flash-agent, gemini-3.8/
+        )
+        expect(warn).not.toHaveBeenCalled()
+      })
+
+      it('does not mention the default as "also unavailable" — it was never tried', async () => {
+        const { manager } = managerReturning(CATALOG_WITH_DEFAULT)
+
+        await expect(
+          manager.resolveModelEnum('argon-4', EP, { fallback: false })
+        ).rejects.not.toThrow(/also unavailable/)
+      })
+
+      it('shares the shared instance safely: a chat fallback leaves nothing a strict lookup could inherit', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const { manager } = managerReturning(CATALOG_WITH_DEFAULT)
+
+        await manager.resolveModelEnum('argon-4', EP) // the composer path, falls back
+        await expect(manager.resolveModelEnum('argon-4', EP, { fallback: false })).rejects.toThrow(
+          /not found/
+        )
+      })
+
+      it('still resolves and caches a real key', async () => {
+        const { manager, rpc } = managerReturning(CATALOG_WITH_DEFAULT)
+
+        await expect(
+          manager.resolveModelEnum('gemini-3-flash-agent', EP, { fallback: false })
+        ).resolves.toBe('MODEL_PLACEHOLDER_M1')
+        await manager.resolveModelEnum('gemini-3-flash-agent', EP, { fallback: false })
+        expect(rpc).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+})
+
+describe('AntigravityServerManager.cachedCatalog', () => {
+  it('is null before any fetch and the fetched models after, without an RPC', async () => {
+    const manager = new AntigravityServerManager()
+    const rpc = vi
+      .spyOn(manager as unknown as { rpc: () => Promise<unknown> }, 'rpc')
+      .mockResolvedValue({
+        response: { models: { 'gemini-3-flash-agent': { model: 'M1', displayName: 'Flash' } } }
+      })
+
+    expect(manager.cachedCatalog()).toBeNull()
+    await manager.getAvailableModels(EP)
+    expect(manager.cachedCatalog()).toEqual([
+      expect.objectContaining({ key: 'gemini-3-flash-agent', enum: 'M1', displayName: 'Flash' })
+    ])
+    expect(rpc).toHaveBeenCalledTimes(1)
   })
 })

@@ -588,6 +588,8 @@ export class AntigravityServerManager {
         else {
           this.endpoint = null
           this.closeOpenStreams('endpoint unhealthy')
+          // Enums are per endpoint; a replaced hub may number them differently.
+          this.enumCache.clear()
         }
       }
 
@@ -929,7 +931,10 @@ export class AntigravityServerManager {
         // Stop rather than forget: discovery matches any `--subclient_type hub`
         // process, so our own child would come back as `owned: false`.
         if (ep.owned) this.stop()
-        else this.endpoint = null
+        else {
+          this.endpoint = null
+          this.enumCache.clear()
+        }
       }
     }
     // Unreachable: the loop either returns or throws on every path.
@@ -949,6 +954,9 @@ export class AntigravityServerManager {
     const models = data.response?.models ?? {}
     const out = new Map<string, AntigravityModelInfo>()
     for (const [key, v] of Object.entries(models)) {
+      // An entry without a server enum cannot be requested; listing it would
+      // advertise a key that `matchModelInCatalog` then rejects.
+      if (typeof v?.model !== 'string' || v.model.length === 0) continue
       out.set(key, {
         key,
         enum: v.model,
@@ -998,17 +1006,34 @@ export class AntigravityServerManager {
   }
 
   /**
-   * Resolve a stable model KEY (or displayName) to the server's current enum.
-   * Cached per endpoint.
-   *
-   * A miss falls back ONCE to `DEFAULT_ANTIGRAVITY_MODEL_KEY`: a persisted or
-   * seeded key can age out of the live catalog (the backend's model lineup
-   * rotates roughly weekly), and dead-ending the turn on a missing key hands
-   * the user a raw "not found; available keys: ..." error with no way
-   * forward. If the default also misses, this still throws, since a fuzzy
-   * nearest-key match would guess wrong more often than it helps.
+   * The last fetched catalog, without touching the server: null before the
+   * first `getAvailableModels`. For callers that may run on a hot path (tool
+   * descriptions, pickers at boot) and must never spawn the language server.
    */
-  async resolveModelEnum(keyOrDisplayName: string, ep?: AntigravityEndpoint): Promise<string> {
+  cachedCatalog(): AntigravityModelInfo[] | null {
+    return this.catalogCache ? [...this.catalogCache.values()] : null
+  }
+
+  /**
+   * Resolve a stable model KEY (or displayName) to the server's current enum.
+   * Cached per endpoint — but only real matches are cached, never a fallback.
+   *
+   * A miss falls back ONCE to `DEFAULT_ANTIGRAVITY_MODEL_KEY` unless
+   * `fallback: false`: a persisted or seeded key can age out of the live
+   * catalog (the backend's model lineup rotates roughly weekly), and
+   * dead-ending a chat turn on a missing key hands the user a raw "not found;
+   * available keys: ..." error with no way forward. The fallback is NOT cached
+   * under the missed key, so every later start on that key warns again and a
+   * strict caller sharing this instance (the delegate runner, which must run
+   * the model it was asked for or fail) never inherits a chat session's
+   * substitution. If the default also misses, this still throws, since a
+   * fuzzy nearest-key match would guess wrong more often than it helps.
+   */
+  async resolveModelEnum(
+    keyOrDisplayName: string,
+    ep?: AntigravityEndpoint,
+    opts: { fallback?: boolean } = {}
+  ): Promise<string> {
     const cached = this.enumCache.get(keyOrDisplayName)
     if (cached) return cached
     const endpoint = ep ?? (await this.ensureRunning())
@@ -1020,22 +1045,22 @@ export class AntigravityServerManager {
       return enumName
     }
 
-    if (keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY) {
+    const fallback = opts.fallback ?? true
+    if (fallback && keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY) {
       const fallbackEnum = matchModelInCatalog(catalog, DEFAULT_ANTIGRAVITY_MODEL_KEY)
       if (fallbackEnum) {
         console.warn(
           `[Antigravity] model "${keyOrDisplayName}" not found in the live catalog; ` +
             `falling back to default model "${DEFAULT_ANTIGRAVITY_MODEL_KEY}".`
         )
-        this.enumCache.set(keyOrDisplayName, fallbackEnum)
         return fallbackEnum
       }
     }
 
     throw new Error(
       `Antigravity model ${keyOrDisplayName} not found; available keys: ` +
-        `${[...catalog.keys()].join(', ')}` +
-        (keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY
+        ([...catalog.keys()].join(', ') || '(none)') +
+        (fallback && keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY
           ? ` (default model ${DEFAULT_ANTIGRAVITY_MODEL_KEY} is also unavailable)`
           : '')
     )
