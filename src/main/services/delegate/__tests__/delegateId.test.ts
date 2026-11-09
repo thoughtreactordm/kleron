@@ -86,6 +86,11 @@ describe('pickDelegateId', () => {
     expect(pickDelegateId('  ', 'ollama:llama3')).toBe('ollama:llama3')
   })
 
+  it('returns the canonical form, so padded input still matches ladder and roster ids', () => {
+    expect(pickDelegateId(' ollama : qwen3:8b ')).toBe('ollama:qwen3:8b')
+    expect(pickDelegateId(undefined, 'claude: haiku')).toBe('claude:haiku')
+  })
+
   it('returns null when neither is set', () => {
     expect(pickDelegateId()).toBeNull()
     expect(pickDelegateId('', '')).toBeNull()

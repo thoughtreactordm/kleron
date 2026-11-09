@@ -11,20 +11,27 @@ import {
   type AntigravityModelInfo
 } from '../../../adapters/antigravity/AntigravityServerManager'
 
-const { listModels, probeModel, cachedModelNames, resolveProvider, detectCapabilities } =
-  vi.hoisted(() => ({
-    listModels: vi.fn(),
-    probeModel: vi.fn(),
-    cachedModelNames: vi.fn(),
-    resolveProvider: vi.fn(),
-    detectCapabilities: vi.fn()
-  }))
+const {
+  listModels,
+  probeModel,
+  cachedModelNames,
+  resolveProvider,
+  detectCapabilities,
+  cachedCapabilities
+} = vi.hoisted(() => ({
+  listModels: vi.fn(),
+  probeModel: vi.fn(),
+  cachedModelNames: vi.fn(),
+  resolveProvider: vi.fn(),
+  detectCapabilities: vi.fn(),
+  cachedCapabilities: vi.fn()
+}))
 
 vi.mock('../../OllamaService', () => ({
   ollamaService: { listModels, probeModel, cachedModelNames }
 }))
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
-vi.mock('../../CapabilityService', () => ({ detectCapabilities }))
+vi.mock('../../CapabilityService', () => ({ detectCapabilities, cachedCapabilities }))
 vi.mock('../../decision', () => ({ getDecisionService: () => ({ decide: vi.fn() }) }))
 vi.mock('../../../adapters/antigravity/serverConfig', () => ({
   applyAntigravityServerConfig: vi.fn()
@@ -70,6 +77,7 @@ beforeEach(() => {
     'cli.openai': { available: false },
     'cli.cursor': { available: false }
   })
+  cachedCapabilities.mockReturnValue(null)
   listModels.mockResolvedValue([{ name: 'qwen3:8b', size: 1, modified_at: '' }])
   probeModel.mockResolvedValue({ tools: true, vision: false, contextLength: 32_000 })
   cachedModelNames.mockReturnValue(null)
@@ -190,6 +198,13 @@ describe('delegateAvailability', () => {
   it('a malformed id throws, like every other id entry point', async () => {
     await expect(delegateAvailability('nope')).rejects.toThrow(/must be "<brand>:<model>"/)
   })
+
+  it('a non-CLI id never runs CLI detection', async () => {
+    await delegateAvailability('antigravity:gemini-4-argon-medium')
+    expect(detectCapabilities).not.toHaveBeenCalled()
+    await delegateAvailability('codex:gpt-5.5')
+    expect(detectCapabilities).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('knownDelegateIds', () => {
@@ -230,13 +245,6 @@ describe('knownDelegateIds', () => {
     expect(known.find((k) => k.brand === 'ollama')).toBeUndefined()
   })
 
-  it('a non-CLI id never runs CLI detection', async () => {
-    await delegateAvailability('antigravity:gemini-4-argon-medium')
-    expect(detectCapabilities).not.toHaveBeenCalled()
-    await delegateAvailability('codex:gpt-5.5')
-    expect(detectCapabilities).toHaveBeenCalledTimes(1)
-  })
-
   it('omits Antigravity when the IDE is not installed', () => {
     vi.mocked(AntigravityServerManager.isInstalled).mockReturnValue(false)
     expect(knownDelegateIds().find((k) => k.brand === 'antigravity')).toBeUndefined()
@@ -260,5 +268,18 @@ describe('knownDelegateIds', () => {
     })
     expect(known).toContainEqual({ brand: 'codex', source: 'none', ids: [] })
     expect(known).toContainEqual({ brand: 'cursor', source: 'none', ids: [] })
+  })
+
+  it('omits a CLI brand once detection has found its CLI missing, without probing', () => {
+    cachedCapabilities.mockReturnValue({
+      'cli.claude': { available: true },
+      'cli.openai': { available: false },
+      'cli.cursor': { available: false }
+    })
+    const brands = knownDelegateIds().map((k) => k.brand)
+    expect(brands).toContain('claude')
+    expect(brands).not.toContain('codex')
+    expect(brands).not.toContain('cursor')
+    expect(detectCapabilities).not.toHaveBeenCalled()
   })
 })

@@ -24,6 +24,15 @@ const execFileAsync = promisify(execFile)
  */
 let _cache: CapabilityMap | null = null
 
+/**
+ * The last detection result without probing: null until `detectCapabilities`
+ * has run once. For synchronous hot paths (tool descriptions) that may only
+ * report what Kleron already knows.
+ */
+export function cachedCapabilities(): CapabilityMap | null {
+  return _cache
+}
+
 const CODEX_CMD = process.platform === 'win32' ? 'codex.cmd' : 'codex'
 
 /**

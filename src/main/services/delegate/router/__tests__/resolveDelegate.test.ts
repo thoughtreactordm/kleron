@@ -262,6 +262,14 @@ describe('previewRoute', () => {
     })
     expect(prepare).not.toHaveBeenCalled()
   })
+
+  it('reports a default the brand cannot run as no fallback instead of throwing', async () => {
+    const available = vi.fn().mockResolvedValue({ ok: false, reason: 'claude CLI not installed' })
+    const got = await previewRoute({ prompt: SUMMARIZE }, env({ router: null, available }))
+    expect(got).toMatchObject({ routed: false, fallback: null })
+    if (got.routed) throw new Error('expected no route')
+    expect(got.reasons.join(' ')).toMatch(/"claude:haiku" is not available: claude CLI not installed/)
+  })
 })
 
 describe('profile floor (spec-familiar-sidekick SK8)', () => {

@@ -12,7 +12,7 @@
 
 import type { RouteDecision, RouteHints, Tier } from '../../../../shared/delegate/route'
 import { belowFloor, ladderTierOf } from '../../../../shared/delegate/route'
-import { pickDelegateId } from '../delegateId'
+import { DelegateIdError, pickDelegateId } from '../delegateId'
 import { unavailableError, type DelegateIdAvailability } from '../modelIds'
 import { routeDelegate, RouteError } from './route'
 import type { PreloadManifest, RouteDeps, RouterConfig } from './types'
@@ -173,7 +173,9 @@ export async function previewRoute(
       }
     })
   } catch (err) {
-    if (!(err instanceof DelegateFloorError)) throw err
+    // A preview reports a default the call could not use (below the floor,
+    // malformed, or one the brand cannot run) instead of failing the preview.
+    if (!(err instanceof DelegateFloorError) && !(err instanceof DelegateIdError)) throw err
     return { routed: false, reasons: [...failed, err.message], fallback: null }
   }
   if (res?.route) {

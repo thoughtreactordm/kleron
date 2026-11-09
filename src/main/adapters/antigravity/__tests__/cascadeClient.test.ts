@@ -288,6 +288,29 @@ describe('AntigravityCascadeClient.sendUserCascadeMessage', () => {
     )
   })
 
+  it('a strictModel client resolves without the default-model fallback on a follow-up turn too', async () => {
+    const server = fakeServer()
+    server.resolveModelEnum.mockRejectedValue(new Error('Antigravity model argon-4 not found'))
+    const c = new AntigravityCascadeClient(server as unknown as AntigravityServerManager, {
+      strictModel: true
+    })
+
+    await expect(
+      c.sendUserCascadeMessage({
+        cascadeId: 'cascade-1',
+        text: 'hi',
+        modelKeyOrEnum: 'argon-4',
+        blocking: false,
+        maxGeneratorInvocations: 40,
+        userInteractionTimeoutSeconds: 30,
+        toolOutputMaxBytes: 48_000
+      })
+    ).rejects.toThrow(/argon-4 not found/)
+
+    expect(server.resolveModelEnum).toHaveBeenCalledWith('argon-4', undefined, { fallback: false })
+    expect(server.callRpc).not.toHaveBeenCalled()
+  })
+
   it('skips resolution when already given a server enum', async () => {
     const server = fakeServer()
     const c = client(server)

@@ -67,7 +67,7 @@ export function parseDelegateId(id: string): DelegateTarget {
       `Delegate id "${id}" must be "<brand>:<model>" (e.g. "ollama:qwen3:8b" or "claude:haiku").`
     )
   }
-  const brand = trimmed.slice(0, colon)
+  const brand = trimmed.slice(0, colon).trim()
   const model = trimmed.slice(colon + 1).trim()
   if (!isDelegateBrand(brand)) {
     throw new DelegateIdError(
@@ -88,12 +88,14 @@ export function parseDelegateId(id: string): DelegateTarget {
  * Precedence + structural validation for a call's delegate model: an explicit
  * per-call id wins, else the configured default, else null. The chosen id is
  * validated via `parseDelegateId` (throws `DelegateIdError` on a
- * malformed/unknown id). Pure — the electron-bound `resolveDelegateModel` reads
- * the configured default from settings and delegates here. See [[delegator-design]] (Q6).
+ * malformed/unknown id) and returned in canonical `<brand>:<model>` form, so
+ * ladder and roster lookups that compare ids by string match a padded input.
+ * Pure — the electron-bound `resolveDelegateModel` reads the configured
+ * default from settings and delegates here. See [[delegator-design]] (Q6).
  */
 export function pickDelegateId(explicit?: string, configured?: string): string | null {
   const candidate = explicit?.trim() || configured?.trim() || ''
   if (!candidate) return null
-  parseDelegateId(candidate) // throws DelegateIdError on a malformed/unknown id
-  return candidate
+  const { brand, model } = parseDelegateId(candidate) // throws DelegateIdError on a bad id
+  return `${brand}:${model}`
 }

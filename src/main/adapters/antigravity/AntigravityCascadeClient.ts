@@ -796,8 +796,10 @@ export class AntigravityCascadeClient {
     timeoutMs = START_CASCADE_TIMEOUT_MS,
     abortSignal?: AbortSignal
   ): Promise<StartCascadeResult> {
-    await this.ensureWorkspaceTracked(workspacePath, timeoutMs, abortSignal)
+    // Resolve the model first: a strict miss must not spend one of the
+    // server's tracked-workspace slots on a cascade that never starts.
     const modelEnum = await this.toModelEnum(modelKeyOrEnum)
+    await this.ensureWorkspaceTracked(workspacePath, timeoutMs, abortSignal)
     const res = await this.server.callRpc<{ cascadeId?: string }>(
       'StartCascade',
       buildStartCascadeRequest(workspacePath, modelEnum),

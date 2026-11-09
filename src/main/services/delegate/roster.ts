@@ -4,7 +4,7 @@
 // explicit `kleron_delegate` model — built from the lists Kleron already
 // keeps: CLI detection, installed Ollama models, the (cached) keyed HTTP
 // catalogs and Antigravity's live model catalog. "Suggest from catalog"
-// gathers from the same sources.
+// gathers from the first three (Antigravity ids are not ladder suggestions).
 
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import {
@@ -26,7 +26,7 @@ import {
   type LadderStatus,
   type TierLadder
 } from '../../../shared/delegate/route'
-import { detectCapabilities } from '../CapabilityService'
+import { cachedCapabilities, detectCapabilities } from '../CapabilityService'
 import { getDecisionService } from '../decision'
 import { ollamaService } from '../OllamaService'
 import { DELEGATE_BRANDS, parseDelegateId, type DelegateBrand } from './delegateId'
@@ -80,8 +80,10 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
  * that would not load). Never spawns the language server: the roster runs
  * inside a synchronous tool call (the pre-flight) and inside the settings
  * ladder editor, and a cold start plus the 30 s catalog RPC could outlive
- * the MCP client's ~60 s patience. A delegate on a cold server is still
- * caught: the strict runner fails a miss at start, naming the keys.
+ * the MCP client's ~60 s patience. A cold or failed read falls back to the
+ * catalog cached earlier in this session, if any; a delegate on a cold server
+ * with nothing cached is still caught: the strict runner fails a miss at
+ * start, naming the keys.
  */
 async function antigravityCatalog(): Promise<
   Map<string, AntigravityModelInfo> | null | 'not-installed'
@@ -89,9 +91,13 @@ async function antigravityCatalog(): Promise<
   if (!AntigravityServerManager.isInstalled()) return 'not-installed'
   const server = AntigravityServerManager.shared()
   applyAntigravityServerConfig(server)
+  const fromCache = (): Map<string, AntigravityModelInfo> | null => {
+    const cached = server.cachedCatalog()
+    return cached && cached.length > 0 ? new Map(cached.map((m) => [m.key, m])) : null
+  }
   const endpoint = server.currentEndpoint()
-  if (!endpoint) return null
-  return server.getAvailableModels(endpoint).catch(() => null)
+  if (!endpoint) return fromCache()
+  return server.getAvailableModels(endpoint).catch(fromCache)
 }
 
 /** The catalog entry an Antigravity delegate id names: by key, else by display name. */
@@ -268,10 +274,15 @@ const CLAUDE_CLI_ALIASES = ['haiku', 'sonnet', 'opus'] as const
  * Antigravity session/delegate fetched the catalog, Ollama after its last
  * listing. Keyed HTTP brands advertise their featured subset (the catalogs
  * run to hundreds of ids) once a key is set, and are omitted without one.
+ * CLI brands are omitted once detection has found their CLI missing; before
+ * detection runs they are advertised, since the pre-flight catches a miss.
  */
 export function knownDelegateIds(): KnownDelegateIds[] {
   const out: KnownDelegateIds[] = []
+  const capabilities = cachedCapabilities()
   for (const brand of DELEGATE_BRANDS) {
+    const cli = CLI_CAPABILITY[brand]
+    if (cli && capabilities && capabilities[BRAND_CAPABILITY[cli]]?.available === false) continue
     // Catalog brands: null = not loaded yet (advertised as such, so the
     // orchestrator knows a list exists); loaded but empty = nothing to run, omitted.
     if (brand === 'antigravity') {

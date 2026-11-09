@@ -168,9 +168,19 @@ export interface KleronTool {
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
 }
 
-/** The description to advertise: the live one when the tool builds it. */
+/**
+ * The description to advertise: the live one when the tool builds it. A
+ * failing `describe` degrades to the static text rather than taking down the
+ * whole tool list (every MCP server build and HTTP-agentic turn calls this).
+ */
 export function toolDescription(tool: KleronTool): string {
-  return tool.describe?.() ?? tool.description
+  if (!tool.describe) return tool.description
+  try {
+    return tool.describe() || tool.description
+  } catch (err) {
+    console.warn(`[kleron-tools] ${tool.name}.describe() failed: ${errMessage(err)}`)
+    return tool.description
+  }
 }
 
 /** Typed authoring helper — preserves per-tool arg typing while erasing to KleronTool. */

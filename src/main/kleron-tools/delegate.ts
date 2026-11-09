@@ -14,7 +14,6 @@ import {
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
-import { DelegateIdError } from '../services/delegate/delegateId'
 import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
@@ -73,7 +72,7 @@ export const delegate = defineTool({
       .string()
       .optional()
       .describe(
-        'Exact brand-qualified delegate id, "<brand>:<model>", from the MODEL IDS list in this tool\'s description (e.g. "antigravity:gemini-3.8-flash-high", "ollama:qwen3:8b", "claude:haiku"); overrides smart routing and the configured default. An id the brand cannot run fails the call and the error lists the valid ids. Omit it to let Kleron choose'
+        'Exact brand-qualified delegate id, "<brand>:<model>", copied from the MODEL IDS list in this tool\'s description; overrides smart routing and the configured default. An id the brand cannot run fails the call and the error lists the valid ids. Omit it to let Kleron choose'
       ),
     profile: z
       .string()
@@ -147,7 +146,7 @@ export const delegate = defineTool({
         ...delegateRoots(ctx)
       })
     } catch (err) {
-      if (err instanceof DelegateIdError) return textResult(err.message, true)
+      // DelegateIdError included: its message already names the runnable ids.
       return textResult(errMessage(err), true)
     }
     if (!resolved) {

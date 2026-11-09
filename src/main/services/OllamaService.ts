@@ -299,6 +299,8 @@ export class OllamaService {
         }
         if (buffer.trim()) handleLine(buffer)
         progress.flush()
+        // Keep the cached listing current without another /api/tags round trip.
+        if (this.lastListed && !this.lastListed.includes(model)) this.lastListed.push(model)
       })
     } finally {
       this.activePulls.delete(model)
@@ -328,6 +330,9 @@ export class OllamaService {
         throw new Error(`Ollama delete failed: ${res.status} ${res.statusText}`)
       }
       this.probeCache.delete(model)
+      // A bare name deletes its `:latest` tag; drop both spellings from the cache.
+      this.lastListed =
+        this.lastListed?.filter((n) => n !== model && n !== `${model}:latest`) ?? null
     })
   }
 

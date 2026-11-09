@@ -329,13 +329,19 @@ describe('runAntigravityDelegate', () => {
   })
 
   it('surfaces a strict-resolution miss as a failed result naming the available keys', async () => {
-    clientCtor.mockImplementationOnce(function () {
+    // Only a strict client misses: a fallback client would run on the default,
+    // so this test fails if the runner stops asking for strictModel.
+    clientCtor.mockImplementationOnce(function (_server: unknown, opts?: { strictModel?: boolean }) {
       const inst = {
-        startCascade: vi
-          .fn()
-          .mockRejectedValue(
-            new Error('Antigravity model argon-4 not found; available keys: gemini-4-argon-medium')
-          ),
+        startCascade: vi.fn().mockImplementation(() =>
+          opts?.strictModel
+            ? Promise.reject(
+                new Error(
+                  'Antigravity model argon-4 not found; available keys: gemini-4-argon-medium'
+                )
+              )
+            : Promise.resolve({ cascadeId: 'fallback-cascade' })
+        ),
         cancelInvocation: vi.fn().mockResolvedValue(undefined),
         stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
       }

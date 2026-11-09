@@ -588,6 +588,8 @@ export class AntigravityServerManager {
         else {
           this.endpoint = null
           this.closeOpenStreams('endpoint unhealthy')
+          // Enums are per endpoint; a replaced hub may number them differently.
+          this.enumCache.clear()
         }
       }
 
@@ -929,7 +931,10 @@ export class AntigravityServerManager {
         // Stop rather than forget: discovery matches any `--subclient_type hub`
         // process, so our own child would come back as `owned: false`.
         if (ep.owned) this.stop()
-        else this.endpoint = null
+        else {
+          this.endpoint = null
+          this.enumCache.clear()
+        }
       }
     }
     // Unreachable: the loop either returns or throws on every path.
@@ -949,6 +954,9 @@ export class AntigravityServerManager {
     const models = data.response?.models ?? {}
     const out = new Map<string, AntigravityModelInfo>()
     for (const [key, v] of Object.entries(models)) {
+      // An entry without a server enum cannot be requested; listing it would
+      // advertise a key that `matchModelInCatalog` then rejects.
+      if (typeof v?.model !== 'string' || v.model.length === 0) continue
       out.set(key, {
         key,
         enum: v.model,
@@ -1051,7 +1059,7 @@ export class AntigravityServerManager {
 
     throw new Error(
       `Antigravity model ${keyOrDisplayName} not found; available keys: ` +
-        `${[...catalog.keys()].join(', ')}` +
+        ([...catalog.keys()].join(', ') || '(none)') +
         (fallback && keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY
           ? ` (default model ${DEFAULT_ANTIGRAVITY_MODEL_KEY} is also unavailable)`
           : '')
