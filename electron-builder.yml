@@ -4,6 +4,8 @@ directories:
   buildResources: resources
   output: dist/${version}
 afterPack: scripts/electron-builder-after-pack.cjs
+# Both native modules (better-sqlite3, node-pty) ship Node-API prebuilds; skip node-gyp rebuild.
+npmRebuild: false
 files:
   # Preserve versioned release folders without packing prior artifacts into future builds.
   - '!dist/**'
@@ -14,7 +16,7 @@ files:
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   # node-pty prebuilds are arch-specific and conflict when merging universal builds.
-  # @electron/rebuild already compiles the correct binary into build/Release/ for each arch.
+  # scripts/stage-native-prebuilds.cjs copies the target prebuild into build/Release/ before packaging.
   - '!**/node_modules/node-pty/prebuilds/**'
 extraResources:
   - from: resources/icon.png
