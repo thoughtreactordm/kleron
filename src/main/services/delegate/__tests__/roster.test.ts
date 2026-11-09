@@ -80,7 +80,10 @@ beforeEach(() => {
   vi.spyOn(AntigravityServerManager, 'shared').mockReturnValue(fakeServer(CATALOG))
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+})
 
 describe('ladderRoster — antigravity', () => {
   it('a catalog key is runnable, with the catalog context window', async () => {

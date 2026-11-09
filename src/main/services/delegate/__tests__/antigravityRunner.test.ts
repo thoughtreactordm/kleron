@@ -329,7 +329,7 @@ describe('runAntigravityDelegate', () => {
   })
 
   it('surfaces a strict-resolution miss as a failed result naming the available keys', async () => {
-    clientCtor.mockImplementationOnce(() => {
+    clientCtor.mockImplementationOnce(function () {
       const inst = {
         startCascade: vi
           .fn()
