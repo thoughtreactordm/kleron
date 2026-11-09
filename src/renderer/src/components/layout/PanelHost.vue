@@ -317,13 +317,11 @@ function onReady(event: DockviewReadyEvent): void {
       const convId = stillExists
         ? removedConv
         : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
+      // Positioned through the ladder: a bare add goes to Dockview's active
+      // group, which can be an edge rail. The zone role still stops following
+      // the center position once the re-add lands, so record where it went.
       if (convId) {
         reAddedConv = convId
-        // A position-less addPanel opens inside Dockview's active group (which
-        // then holds the first chat panel), or in a fresh group at grid slot
-        // [0] when none is active (which lands last in the group map). Either
-        // way the zone role stops following the center position — record
-        // where it landed.
         const activeGroupBefore = event.api.activeGroup?.api.id ?? null
         const reAddedId = chatPanelId(convId)
         event.api.addPanel({
@@ -331,7 +329,8 @@ function onReady(event: DockviewReadyEvent): void {
           component: 'chatPanel',
           title: 'Chat',
           tabComponent: 'panelTab',
-          params: { conversationId: convId }
+          params: { conversationId: convId },
+          position: resolvePosition(event.api, 'center')
         })
         lockChatZone(event.api)
         traceChatZone({
@@ -355,7 +354,8 @@ function onReady(event: DockviewReadyEvent): void {
             component: 'chatPanel',
             title: 'Chat',
             tabComponent: 'panelTab',
-            params: { conversationId: id }
+            params: { conversationId: id },
+            position: resolvePosition(event.api, 'center')
           })
           lockChatZone(event.api)
           traceChatZone({

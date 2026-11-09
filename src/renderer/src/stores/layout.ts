@@ -221,8 +221,9 @@ export function lockChatZone(api: DockviewApi): void {
   }
 }
 
-function isEdgeGroup(group: DockviewGroupPanel): boolean {
-  return group.api.location.type === 'edge'
+/** True for a group docked in the main grid — not an edge rail, a floating window, or a popout. */
+export function isMainGridGroup(group: DockviewGroupPanel): boolean {
+  return group.api.location.type === 'grid'
 }
 
 function directionForSlot(slot: PanelSlot): Direction {
@@ -232,47 +233,65 @@ function directionForSlot(slot: PanelSlot): Direction {
 /**
  * Translate a panel's defaultSlot into a concrete Dockview position.
  *
+ * Product rule (2026-10-09): an edge rail holds only what the active preset
+ * seeds there (Agentic and Designer seed Explorer, Agents and Git; Minimal and
+ * Writing seed Explorer alone) plus what the user places there deliberately — via
+ * that rail's own `+` picker (`usePanelCatalog.ts`'s explicit `referenceGroup`)
+ * or by dragging a tab in. Every programmatic open (a file click, a Settings
+ * button, a palette command, an agent opening a doc) goes through this function
+ * instead, and every step below considers only main-grid groups, so it can
+ * never land in a rail — nor in a floating window or a popout. The other
+ * sanctioned paths into a rail are preset edge seeding (`addEdgePlacement`) and
+ * `pinToEdge`. The one exception is `railHomeFor`: a panel the active preset
+ * seeds into a rail goes back to that rail when reopened by command, so
+ * `togglePanel`, `ensurePanel` and `revealPanel` consult it before falling back
+ * here.
+ *
  * The fallback ladder (spec §4) — the intended default, not a frozen algorithm;
  * what matters is that it terminates in a valid placement that never stacks into
  * the protected zone and never depends on a specific main-grid anchor:
  *
- *   1. reuse a non-protected group already serving the slot (tab into it);
- *   2. otherwise split from the active non-edge group;
- *   3. otherwise split from the first non-edge group;
- *   4. with no main-grid group at all, add without a position (becomes root).
+ *   1. reuse a non-protected main-grid group already serving the slot (tab into it);
+ *   2. otherwise split from the active group, when it is a main-grid group;
+ *   3. otherwise split from the first main-grid group;
+ *   4. with no main-grid group at all, open one and tab into it.
  *
  * Steps 2–3 split *adjacent to* their reference group, so splitting from the
  * chat zone yields a neighbour beside it — it never re-enters the zone.
+ *
+ * Step 4 must never degrade to an unpositioned add: Dockview resolves a
+ * position-less `addPanel` against the active group, and when a rail is all
+ * that is on screen the rail *is* the active group (2026-10-10, alpha13: Editor
+ * Mode with an empty grid, a markdown click put Prose into the left rail).
  */
-export function resolvePosition(
-  api: DockviewApi,
-  slot: PanelSlot
-): AddPanelPositionOptions | undefined {
+export function resolvePosition(api: DockviewApi, slot: PanelSlot): AddPanelPositionOptions {
   const zone = chatZoneGroup(api)
 
-  // 1. reuse a non-protected group already serving this slot
+  // 1. reuse a non-protected main-grid group already serving this slot
   if (slot !== 'center') {
     for (const group of api.groups) {
-      if (group === zone) continue
+      if (group === zone || !isMainGridGroup(group)) continue
       const serves = group.panels.some((p) => PANEL_METADATA[panelKind(p.id)]?.defaultSlot === slot)
       if (serves) return { referenceGroup: group, direction: 'within' }
     }
   }
 
-  // 2. split from the active non-edge group
+  // 2. split from the active group, when it is a main-grid group
   const active = api.activeGroup
-  if (active && !isEdgeGroup(active)) {
+  if (active && isMainGridGroup(active)) {
     return { referenceGroup: active, direction: directionForSlot(slot) }
   }
 
-  // 3. split from the first non-edge group
-  const first = api.groups.find((g) => !isEdgeGroup(g))
+  // 3. split from the first main-grid group
+  const first = api.groups.find((g) => isMainGridGroup(g))
   if (first) {
     return { referenceGroup: first, direction: directionForSlot(slot) }
   }
 
-  // 4. no main-grid group — add unpositioned; Dockview makes it the root
-  return undefined
+  // 4. no main-grid group — open one. `addGroup()` with no options always
+  // creates it at grid location [0], independent of the active group.
+  const opened = api.addGroup()
+  return { referenceGroup: opened, direction: 'within' }
 }
 
 const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
@@ -560,7 +579,11 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   })
 }
 
-function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
+function addEdgePlacement(
+  api: DockviewApi,
+  edge: EdgePlacement,
+  opts?: { inactive?: boolean }
+): void {
   const edgeApi = api.addEdgeGroup(edge.position, {
     id: `edge-${edge.position}`,
     initialSize: edge.position === 'bottom' ? 240 : 280,
@@ -577,10 +600,63 @@ function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
       title: PANEL_METADATA[kind]?.title ?? id,
       tabComponent: 'panelTab',
       position: { referenceGroup: edgeGroup, direction: 'within' },
-      inactive: i > 0
+      inactive: opts?.inactive || i > 0
     })
   })
   if (edge.collapsed) edgeApi.collapse()
+}
+
+/**
+ * Where a preset-seeded rail panel goes when reopened by command. Returns the
+ * rail's group when the active preset seeds `panelId` into an edge and that
+ * rail is on screen; recreates the rail (with `panelId` already in it) and
+ * returns `'placed'` when the preset seeds it but the rail was dropped because
+ * it emptied; returns `null` for every other panel, including panels of a
+ * custom preset, which then take the `resolvePosition` ladder.
+ */
+function railHomeFor(
+  api: DockviewApi,
+  panelId: string,
+  presetName: string,
+  inactive: boolean
+): AddPanelPositionOptions | 'placed' | null {
+  const topology = PRESET_TOPOLOGIES[presetName as LayoutPresetName]
+  if (!topology) return null
+  const edge = topology.edges.find((e) => e.ids.includes(panelId))
+  if (!edge) return null
+  const edgeApi = api.getEdgeGroup(edge.position)
+  const group = edgeApi && api.groups.find((g) => g.api.id === edgeApi.id)
+  if (group) {
+    // A command that asks for the panel must show it: a rail collapsed by
+    // auto-hide or by emptying would otherwise swallow the reopen unseen.
+    // An agent-driven reveal (`inactive`) leaves the rail as it was.
+    if (!inactive && edgeApi.isCollapsed()) edgeApi.expand()
+    return { referenceGroup: group, direction: 'within' }
+  }
+  // A dropped rail comes back expanded for a command, and in the preset's own
+  // collapsed state for a reveal that must not shift the layout. A collapsed
+  // rail is an auto-hidden one ("auto-hide ⇔ collapsed", see
+  // restoreAutoHideEdges), so record it, or hover could never collapse it
+  // again and a save would restore it pinned open.
+  const collapsed = inactive && edge.collapsed === true
+  addEdgePlacement(api, { position: edge.position, ids: [panelId], collapsed }, { inactive })
+  if (collapsed) autoHideEdges.value.add(edge.position)
+  return 'placed'
+}
+
+/**
+ * Show the rail a mounted panel sits in when that rail is collapsed. A command
+ * that asks for the panel must make it visible, the same as `railHomeFor` does
+ * when it reopens one; activating a tab inside a 38px collapsed strip is not.
+ */
+function expandRailOf(
+  api: DockviewApi,
+  panel: NonNullable<ReturnType<DockviewApi['getPanel']>>
+): void {
+  const location = panel.group.api.location
+  if (location.type !== 'edge') return
+  const edgeApi = api.getEdgeGroup((location as { position: EdgeGroupPosition }).position)
+  if (edgeApi?.isCollapsed()) edgeApi.expand()
 }
 
 /**
@@ -699,7 +775,9 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
     }
   }
 
-  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed.
+  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed. Through
+  // the ladder: a bare add goes to the active group, and a chat landing in a
+  // rail never counts as the zone, so Chat Mode would stay without one.
   if (workspaceMode.value === 'chat' && !chatZoneGroup(api)) {
     const id = chatPanelId(seedConvId)
     if (!api.getPanel(id)) {
@@ -708,7 +786,8 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
         component: 'chatPanel',
         title: 'Chat',
         tabComponent: 'panelTab',
-        params: { conversationId: seedConvId }
+        params: { conversationId: seedConvId },
+        position: resolvePosition(api, 'center')
       })
     }
   }
@@ -1240,19 +1319,14 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const existing = api.getPanel(panelId)
     if (existing) {
+      // Closing the last panel in a rail must drop the rail at once, as
+      // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
+      // auto-collapses and the next reopen tabs into it unseen.
+      const wasInRail = existing.group.api.location.type === 'edge'
       api.removePanel(existing)
+      if (wasInRail) cleanupEmptyEdgeGroups(api)
     } else if (guardPanel(panelId)) {
-      const meta = PANEL_METADATA[panelId]
-      if (meta) {
-        api.addPanel({
-          id: panelId,
-          component: panelId + 'Panel',
-          title: meta.title,
-          tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
-        })
-        applyPanelConstraints(api, panelId)
-      }
+      mountCatalogPanel(api, panelId, false)
     }
   }
 
@@ -1288,9 +1362,14 @@ export const useLayoutStore = defineStore('layout', () => {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
     } else {
       const referenceId = opts?.referenceId ?? baseId
-      position = api.getPanel(referenceId)
-        ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
-        : resolvePosition(api, meta.defaultSlot)
+      const reference = api.getPanel(referenceId)
+      // A reference panel sitting in an edge rail (or a floating/popped-out
+      // group) is not a valid split anchor for a programmatic open — fall back
+      // to the same main-grid ladder used when there is no reference at all.
+      position =
+        reference?.group && isMainGridGroup(reference.group)
+          ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
+          : resolvePosition(api, meta.defaultSlot)
     }
 
     api.addPanel({
@@ -1388,15 +1467,20 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     const meta = PANEL_METADATA.chat
+    // A reference panel sitting in an edge rail (or a floating/popped-out
+    // group) is not a valid split anchor: the branch below only fires for a
+    // genuine main-grid reference, otherwise this falls through to the same
+    // main-grid branches used when there is no reference at all.
+    const reference = opts?.referenceId ? api.getPanel(opts.referenceId) : undefined
     let position: Parameters<typeof api.addPanel>[0]['position']
     // Which branch placed the panel — carried on the `chat-zone` trace below.
     let placement: string
     if (opts?.referenceGroup) {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
       placement = `referenceGroup ${opts.referenceGroup.api.id} ${opts.direction ?? 'right'}`
-    } else if (opts?.referenceId && api.getPanel(opts.referenceId)) {
-      position = { referencePanel: opts.referenceId, direction: opts.direction ?? 'right' }
-      placement = `referencePanel ${opts.referenceId} ${opts.direction ?? 'right'}`
+    } else if (reference?.group && isMainGridGroup(reference.group)) {
+      position = { referencePanel: reference.id, direction: opts?.direction ?? 'right' }
+      placement = `referencePanel ${reference.id} ${opts?.direction ?? 'right'}`
     } else if (workspaceMode.value === 'chat') {
       const zone = chatZoneGroup(api)
       if (zone && zone.panels.length > 0) {
@@ -1628,6 +1712,34 @@ export const useLayoutStore = defineStore('layout', () => {
     else api.moveToPrevious()
   }
 
+  /**
+   * Add a catalog panel that is not open yet: into its preset rail when
+   * `railHomeFor` claims it, else through the `resolvePosition` ladder. The one
+   * add path behind togglePanel, ensurePanel and revealPanel; `inactive` keeps
+   * the add from taking the active group (agent-driven reveals).
+   */
+  function mountCatalogPanel(
+    api: DockviewApi,
+    panelId: string,
+    inactive: boolean
+  ): ReturnType<DockviewApi['getPanel']> {
+    const meta = PANEL_METADATA[panelId]
+    if (!meta) return undefined
+    const home = railHomeFor(api, panelId, activePreset.value, inactive)
+    if (home !== 'placed') {
+      api.addPanel({
+        id: panelId,
+        component: panelId + 'Panel',
+        title: meta.title,
+        tabComponent: 'panelTab',
+        position: home ?? resolvePosition(api, meta.defaultSlot),
+        ...(inactive && { inactive: true })
+      })
+    }
+    applyPanelConstraints(api, panelId)
+    return api.getPanel(panelId)
+  }
+
   function ensurePanel(panelId: string): void {
     if (panelId === 'chat') {
       void launchConversation()
@@ -1637,19 +1749,10 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const existing = api.getPanel(panelId)
     if (existing) {
+      expandRailOf(api, existing)
       existing.api.setActive()
     } else if (guardPanel(panelId)) {
-      const meta = PANEL_METADATA[panelId]
-      if (meta) {
-        api.addPanel({
-          id: panelId,
-          component: panelId + 'Panel',
-          title: meta.title,
-          tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
-        })
-        applyPanelConstraints(api, panelId)
-      }
+      mountCatalogPanel(api, panelId, false)
     }
   }
 
@@ -1666,17 +1769,8 @@ export const useLayoutStore = defineStore('layout', () => {
     let panel = api.getPanel(panelId)
     if (!panel) {
       if (!guardPanel(panelId)) return
-      const meta = PANEL_METADATA[panelId]
-      if (!meta) return
-      panel = api.addPanel({
-        id: panelId,
-        component: panelId + 'Panel',
-        title: meta.title,
-        tabComponent: 'panelTab',
-        position: resolvePosition(api, meta.defaultSlot),
-        inactive: true
-      })
-      applyPanelConstraints(api, panelId)
+      panel = mountCatalogPanel(api, panelId, true)
+      if (!panel) return
     }
     panel.group.model.openPanel(panel, { skipSetGroupActive: true })
     // Belt and braces: if anything above moved DOM focus, hand it back.
@@ -1737,6 +1831,34 @@ export const useLayoutStore = defineStore('layout', () => {
     return id
   }
 
+  /**
+   * Open (or focus, if already docked) a dynamic timer panel (WellbeingPanel's
+   * pop-to-panel button). Ids are `timer-<timerId>` with no corresponding
+   * `PANEL_METADATA` kind, so nothing gates availability. `applyPanelConstraints`
+   * is still called for parity with every other panel-adding function here —
+   * it no-ops until a timer kind ever gets real metadata.
+   */
+  function openTimerPanel(timerId: string, name: string): string {
+    const api = dockviewApi.value
+    if (!api) return ''
+    const id = `timer-${timerId}`
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      return id
+    }
+    api.addPanel({
+      id,
+      component: 'dynamicTimerPanel',
+      title: name,
+      tabComponent: 'panelTab',
+      params: { timerId },
+      position: resolvePosition(api, 'right')
+    })
+    applyPanelConstraints(api, id)
+    return id
+  }
+
   function pinToEdge(panelId: string, position: EdgeGroupPosition): void {
     const api = dockviewApi.value
     if (!api || !panelCapabilitiesFor(api, panelId).pinnable) return
@@ -1767,13 +1889,15 @@ export const useLayoutStore = defineStore('layout', () => {
     if (panel) {
       panel.api.moveTo({ group: edgeGroupPanel })
     } else {
+      // Straight into the rail: a bare add would mount it in the active group
+      // first (possibly the chat zone) and fire add/remove events there.
       panel = api.addPanel({
         id: panelId,
         component: panelKind(panelId) + 'Panel',
         title: meta.title,
-        tabComponent: 'panelTab'
+        tabComponent: 'panelTab',
+        position: { referenceGroup: edgeGroupPanel, direction: 'within' }
       })
-      panel.api.moveTo({ group: edgeGroupPanel })
     }
 
     if (autoHide) {
@@ -2129,6 +2253,7 @@ export const useLayoutStore = defineStore('layout', () => {
     multipleChatsAllowed,
     guardPanel,
     openWidgetPanel,
+    openTimerPanel,
     isPanelOpen,
     openPanelIds,
     launchConversation,
