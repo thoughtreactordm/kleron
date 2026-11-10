@@ -1,5 +1,5 @@
 <template>
-  <div class="relative h-full w-full overflow-hidden">
+  <div class="relative h-full w-full overflow-hidden spaced:bg-canvas">
     <!-- Oversized brand watermark anchored bottom-right -->
     <Logo
       class="pointer-events-none absolute -top-[18%] -left-[8%] h-[72vh] w-auto -rotate-[17.5deg] text-secondary opacity-[0.04]"

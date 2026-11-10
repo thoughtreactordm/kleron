@@ -1,9 +1,12 @@
 <template>
   <UApp>
     <UTheme :ui="{}">
-      <div class="popout-shell flex flex-col h-screen bg-default">
+      <!-- Spaced mode (S20): no Dockview here, so the shell carries the same
+           rules itself — canvas behind the titlebar, and the panel as one
+           outlined card inset by the gap, with no tab strip. -->
+      <div class="popout-shell flex flex-col h-screen bg-default spaced:bg-canvas">
         <div
-          class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0"
+          class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0 spaced:bg-canvas"
           style="-webkit-app-region: drag"
         >
           <div class="flex items-center h-full px-3 gap-2">
@@ -40,7 +43,9 @@
           </div>
         </div>
 
-        <div class="flex-1 min-h-0 overflow-hidden">
+        <div
+          class="flex-1 min-h-0 overflow-hidden spaced:mx-(--kleron-panel-gap-px) spaced:mb-(--kleron-panel-gap-px) spaced:rounded-xl spaced:border spaced:border-default spaced:bg-default"
+        >
           <component
             :is="panelComponent"
             v-if="ready && panelComponent"
