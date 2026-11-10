@@ -450,7 +450,7 @@ describe('per-conversation composer selection', () => {
     await caps.refresh()
     await nextTick()
 
-    // Selection must NOT be clobbered to Fable 5.1 or fallback
+    // Selection must NOT be clobbered to Fable 5.2 or fallback
     expect(chat.selectedAgent?.id).toBe('antigravity:gemini-3-flash-agent')
     expect(chat.selectedAgent?.metered).not.toBe(true)
 
