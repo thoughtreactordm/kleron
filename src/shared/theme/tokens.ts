@@ -46,7 +46,7 @@ export const TOKEN_GROUPS = [
   { id: 'surface', label: 'Surfaces', help: 'Backgrounds, from the window through to a popover.' },
   { id: 'text', label: 'Text', help: 'The weights of foreground text, dimmest to brightest.' },
   { id: 'border', label: 'Borders', help: 'Dividers, outlines and control edges.' },
-  { id: 'shape', label: 'Shape', help: 'Corner rounding.' },
+  { id: 'shape', label: 'Shape', help: 'Corner rounding and the space between panels.' },
   { id: 'type', label: 'Type', help: 'Fonts for headings, code and everything else.' },
   {
     id: 'motion',
@@ -155,6 +155,21 @@ function accentDescriptors(): TokenDescriptor[] {
  * rewired. The editor and terminal chrome derive from the same tokens.
  */
 const SEMANTIC_COLORS: readonly Omit<TokenDescriptor, 'kind' | 'public'>[] = [
+  /*
+   * The one surface Nuxt UI has no variable for. It sits behind the panels:
+   * the tab strips in both modes, and the gaps between the cards once panel
+   * spacing is above zero. A colour rather than a mix of `surface.base`,
+   * because the native window chrome needs it as a literal hex.
+   */
+  {
+    id: 'surface.canvas',
+    cssVar: '--kleron-surface-canvas',
+    group: 'surface',
+    label: 'Canvas',
+    help: 'Behind the panels — the tab strips, and the gaps between panels when spacing is on.',
+    keywords: ['background', 'bg', 'behind', 'gap', 'strip', 'tabs', 'desktop'],
+    order: 5
+  },
   {
     id: 'surface.base',
     cssVar: '--kleron-surface-base',
@@ -314,6 +329,22 @@ const STRUCTURAL: readonly TokenDescriptor[] = [
     help: 'The base rounding. Every larger radius in the app is a multiple of it.',
     keywords: ['rounded', 'corner', 'square', 'radius'],
     order: 10,
+    public: true
+  },
+  /*
+   * The gap between docked panels. Zero is flush, the default; anything above
+   * zero is spaced mode, which is derived from this value rather than stored
+   * beside it. Only `px` and `rem` mean anything — see `panelGapPx`.
+   */
+  {
+    id: 'shape.panelGap',
+    cssVar: '--kleron-shape-panel-gap',
+    kind: 'length',
+    group: 'shape',
+    label: 'Panel spacing',
+    help: 'The gap between docked panels, up to 24px. 0 keeps them flush; above that each panel becomes a card on the canvas.',
+    keywords: ['gap', 'spacing', 'gutter', 'spaced', 'flush', 'cards', 'padding'],
+    order: 20,
     public: true
   },
   /*

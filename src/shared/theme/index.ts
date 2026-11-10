@@ -57,6 +57,8 @@ export {
   type ThemeOverrides
 } from './resolve'
 
+export { PANEL_GAP_MAX_PX, isSpaced, panelGapPx } from './spacing'
+
 export {
   selectTheme,
   windowChrome,

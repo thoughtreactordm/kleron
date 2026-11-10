@@ -12,6 +12,13 @@
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
 
+/*
+ * `spaced:` applies when panel spacing is above zero. `applyTheme` sets the
+ * attribute on <html>, and the inline script in index.html replays it before
+ * first paint. Shell components use it instead of scoped CSS.
+ */
+@custom-variant spaced (&:where([data-panel-spacing='spaced'], [data-panel-spacing='spaced'] *));
+
 :root {
   --ui-header-height: 2.2rem;
 }
