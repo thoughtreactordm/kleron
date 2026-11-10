@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_THEME_ID, findTheme, isSpaced, panelGapPx, resolveTheme } from '@shared/theme'
+import {
+  DEFAULT_THEME_ID,
+  findTheme,
+  isSpaced,
+  panelGapPx,
+  resolveTheme,
+  themeHex,
+  windowChrome
+} from '@shared/theme'
 
 const gap = (value: string | undefined): number =>
   panelGapPx(new Map(value === undefined ? [] : [['shape.panelGap', value]]))
@@ -57,5 +65,28 @@ describe('isSpaced', () => {
     expect(isSpaced(spaced.tokens)).toBe(true)
     const junk = resolveTheme({ theme, mode: 'dark', overrides: { 'shape.panelGap': 'banana' } })
     expect(isSpaced(junk.tokens)).toBe(false)
+  })
+})
+
+describe('windowChrome', () => {
+  const theme = findTheme(DEFAULT_THEME_ID)!
+
+  it('paints the window and titlebar with the base surface when flush', () => {
+    const resolved = resolveTheme({ theme, mode: 'dark' })
+    const hex = themeHex(resolved.tokens)
+    const chrome = windowChrome(resolved)
+    expect(chrome.background).toBe(hex.token('surface.base'))
+    expect(chrome.titlebar).toBe(hex.token('surface.base'))
+  })
+
+  it('moves the window and titlebar onto the canvas when spaced (S11)', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const resolved = resolveTheme({ theme, mode, overrides: { 'shape.panelGap': '8px' } })
+      const hex = themeHex(resolved.tokens)
+      const chrome = windowChrome(resolved)
+      expect(chrome.background, mode).toBe(hex.token('surface.canvas'))
+      expect(chrome.titlebar, mode).toBe(hex.token('surface.canvas'))
+      expect(chrome.background, mode).not.toBe(hex.token('surface.base'))
+    }
   })
 })

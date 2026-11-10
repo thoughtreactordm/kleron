@@ -5,6 +5,7 @@
  */
 
 import { themeHex } from './hex'
+import { isSpaced } from './spacing'
 import { resolveTheme, type ResolvedTheme, type ThemeOverrides } from './resolve'
 import {
   BUILT_IN_THEMES,
@@ -65,13 +66,16 @@ export interface WindowChrome {
 /**
  * Derived from the resolved surface rather than a constant, so the window, the
  * overlay and the header behind it stay one surface across every theme,
- * variant, dark-surface choice and override.
+ * variant, dark-surface choice and override. In spaced mode the header sits on
+ * the canvas, so the window and overlay follow it there (spec-spaced-panels
+ * S11); flush keeps the base surface.
  */
 export function windowChrome(resolved: ResolvedTheme): WindowChrome {
   const hex = themeHex(resolved.tokens)
+  const surface = isSpaced(resolved.tokens) ? 'surface.canvas' : 'surface.base'
   return {
-    background: hex.token('surface.base'),
-    titlebar: hex.token('surface.base'),
+    background: hex.token(surface),
+    titlebar: hex.token(surface),
     titlebarSymbol: hex.token('text.muted')
   }
 }

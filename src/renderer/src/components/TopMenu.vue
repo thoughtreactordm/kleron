@@ -1,7 +1,10 @@
 <template>
   <UHeader
     title=""
-    :ui="{ root: 'titlebar-drag titlebar-inset', container: 'mx-0 !px-2 !max-w-none' }"
+    :ui="{
+      root: 'titlebar-drag titlebar-inset spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0',
+      container: 'mx-0 !px-2 !max-w-none'
+    }"
     :toggle="false"
   >
     <template #left>
