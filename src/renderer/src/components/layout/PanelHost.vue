@@ -1117,6 +1117,55 @@ html[data-panel-spacing='spaced']
   .dv-drop-target-anchor.dv-drop-target-content {
   border-radius: var(--kleron-panel-radius);
 }
+
+/* Sashes (§5.5). The gap separates the cards, so there is no resting line:
+   clear Kleron's `::after`, Dockview's separator (`.dv-view::before`) and its
+   delayed 4px hover fill. Dockview centres the 4px sash in the gap (main grid
+   and the shell's rail splitviews alike), so the hover/drag bar centres on the
+   sash: half the gap wide, inset by the card radius so it ends where the
+   cards' straight edges do. Disabled sashes (collapsed rails) stay bare. */
+html[data-panel-spacing='spaced'] .dockview-theme-kleron {
+  --dv-separator-border: transparent;
+  --dv-active-sash-color: transparent;
+  --kleron-sash-bar: max(2px, calc(var(--kleron-panel-gap-px, 0px) / 2));
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container
+  > .dv-sash-container
+  > .dv-sash::after {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container.dv-horizontal
+  > .dv-sash-container
+  > .dv-sash::after {
+  top: var(--kleron-panel-radius);
+  bottom: var(--kleron-panel-radius);
+  width: var(--kleron-sash-bar);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash::after {
+  left: var(--kleron-panel-radius);
+  right: var(--kleron-panel-radius);
+  height: var(--kleron-sash-bar);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled):is(:hover, :active)::after {
+  background-color: var(--ui-secondary);
+}
 </style>
 
 <style scoped>
