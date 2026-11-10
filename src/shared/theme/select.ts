@@ -61,6 +61,11 @@ export interface WindowChrome {
   readonly titlebar: string
   /** Titlebar overlay glyphs — minimise, maximise, close. */
   readonly titlebarSymbol: string
+  /**
+   * Backdrop of a native view (Preview, Artifact) before its page paints. The
+   * view sits inside a panel, so this stays the panel surface in both modes.
+   */
+  readonly view: string
 }
 
 /**
@@ -76,6 +81,7 @@ export function windowChrome(resolved: ResolvedTheme): WindowChrome {
   return {
     background: hex.token(surface),
     titlebar: hex.token(surface),
-    titlebarSymbol: hex.token('text.muted')
+    titlebarSymbol: hex.token('text.muted'),
+    view: hex.token('surface.base')
   }
 }

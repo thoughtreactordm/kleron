@@ -29,6 +29,23 @@ export function panelGapPx(tokens: ResolvedTokens): number {
   return Math.round(Math.min(Math.max(value, 0), PANEL_GAP_MAX_PX))
 }
 
+/**
+ * The card radius is `--radius-xl`: three of the base radius, per the ladder in
+ * `bridge.css`, and the value `PanelHost` gives `--kleron-panel-radius`.
+ */
+const PANEL_RADIUS_STEPS = 3
+
+/**
+ * The spaced card's corner radius in px, for code that cannot read CSS (native
+ * views). Unparseable radii are 0, the same rule as the gap.
+ */
+export function panelRadiusPx(tokens: ResolvedTokens): number {
+  const match = LENGTH.exec(tokens.get('shape.radius') ?? '')
+  if (!match) return 0
+  const value = Number(match[1]) * (match[2].toLowerCase() === 'rem' ? REM_PX : 1)
+  return value * PANEL_RADIUS_STEPS
+}
+
 /** Spaced mode is derived from the gap, never stored beside it (S2). */
 export function isSpaced(tokens: ResolvedTokens): boolean {
   return panelGapPx(tokens) > 0
