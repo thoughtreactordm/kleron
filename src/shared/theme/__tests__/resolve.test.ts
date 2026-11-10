@@ -222,6 +222,18 @@ describe('dark surfaces', () => {
     expect(oled.get('surface.elevated')).toBe(dark.get('surface.elevated'))
   })
 
+  it('puts the canvas one stop below the window, except under oled', () => {
+    const light = withSurface(DEFAULT_THEME_ID, 'light', 'default')
+    const dark = withSurface(DEFAULT_THEME_ID, 'dark', 'default')
+    const dim = withSurface(DEFAULT_THEME_ID, 'dark', 'dim')
+    const oled = withSurface(DEFAULT_THEME_ID, 'dark', 'oled')
+    expect(light.get('surface.canvas')).toBe(light.get('color.neutral-100'))
+    expect(dark.get('surface.canvas')).toBe(dark.get('color.neutral-950'))
+    expect(dim.get('surface.canvas')).toBe('oklch(0% 0 0)')
+    // A lifted canvas would turn the flush strip into a grey band over black.
+    expect(oled.get('surface.canvas')).toBe(oled.get('surface.base'))
+  })
+
   it('does nothing in light mode', () => {
     const light = withSurface(DEFAULT_THEME_ID, 'light', 'default')
     for (const surface of DARK_SURFACES) {

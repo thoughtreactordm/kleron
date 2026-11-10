@@ -179,6 +179,17 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     demand: 'normal',
     where: 'text on a recessed surface — a table header'
   },
+  /*
+   * The canvas carries the tab strip in both modes, and in spaced mode the
+   * titlebar and bottom bar as well. `text.muted` on the canvas is in the
+   * strict set below, not here.
+   */
+  {
+    foreground: 'text.base',
+    background: 'surface.canvas',
+    demand: 'normal',
+    where: 'the titlebar and bottom bar when panels are spaced'
+  },
   {
     foreground: 'text.inverted',
     background: 'surface.inverted',
@@ -236,7 +247,14 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 ]
 
 /**
- * The two pairs the shipped defaults deliberately do not meet.
+ * The pairs the shipped defaults deliberately do not meet.
+ *
+ * `text.muted` on the canvas is the inactive tab label on the strip. In light
+ * mode it measures 4.28–4.41:1 on most built-ins, because neutral-500 on
+ * neutral-100 sits just under AA. It is not new: the strip was already that
+ * colour as a 97% mix before the canvas token existed, and the token made the
+ * pair measurable. Moving the canvas to 50 would pass, but the canvas would
+ * barely separate from white cards in spaced mode.
  *
  * Kept as data rather than deleted, because a dropped check that leaves no
  * trace is indistinguishable from a check nobody thought of. The High Contrast
@@ -256,5 +274,11 @@ export const STRICT_CONTRAST_PAIRS: readonly ContrastPair[] = [
     background: 'surface.base',
     demand: 'nonText',
     where: 'input outlines and the hovered scrollbar thumb'
+  },
+  {
+    foreground: 'text.muted',
+    background: 'surface.canvas',
+    demand: 'normal',
+    where: 'inactive tab labels on the strip'
   }
 ]

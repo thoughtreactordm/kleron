@@ -124,6 +124,8 @@
   --ui-bg-elevated: var(--kleron-surface-elevated);
   --ui-bg-accented: var(--kleron-surface-accented);
   --ui-bg-inverted: var(--kleron-surface-inverted);
+  /* Kleron's own: behind the panels. Registered as `bg-canvas` below. */
+  --ui-bg-canvas: var(--kleron-surface-canvas);
 
   --ui-text-dimmed: var(--kleron-text-dimmed);
   --ui-text-muted: var(--kleron-text-muted);
@@ -178,6 +180,15 @@
 
   --font-sans: var(--kleron-type-body-family);
   --font-mono: var(--kleron-type-mono-family);
+}
+
+/*
+ * `bg-canvas`, registered the way Nuxt UI registers `bg-default` — an inline
+ * theme variable pointing at a `--ui-*` one, so the utility compiles to a live
+ * variable reference rather than a build-time colour.
+ */
+@theme inline {
+  --background-color-canvas: var(--ui-bg-canvas);
 }
 
 /*

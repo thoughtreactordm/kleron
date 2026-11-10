@@ -33,6 +33,12 @@ const step = (role: ColorRoleId, s: string): SemanticSource => ({ role, step: s 
  * no-op rather than a redesign — except the accents, below.
  */
 const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
+  /*
+   * Canvas values replace the tab strip's old `color-mix(base p%, black)` and
+   * stay within one ramp step of it (spec-spaced-panels §9.1). Light's 97% mix
+   * landed on 100 almost exactly.
+   */
+  'surface.canvas': step('neutral', '100'),
   'surface.base': WHITE,
   'surface.muted': step('neutral', '50'),
   'surface.elevated': step('neutral', '100'),
@@ -92,6 +98,8 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
 }
 
 const DARK_MAPPING: Readonly<Record<string, SemanticSource>> = {
+  /* One step below the window, a shade deeper than the old 91.5% mix. */
+  'surface.canvas': step('neutral', '950'),
   'surface.base': step('neutral', '900'),
   'surface.muted': step('neutral', '800'),
   'surface.elevated': step('neutral', '800'),
@@ -147,6 +155,8 @@ export const DARK_SURFACE_MAPPING: Readonly<
 > = {
   /* Every neutral background and border one step deeper. */
   dim: {
+    /* The next stop below 950. */
+    'surface.canvas': BLACK,
     'surface.base': step('neutral', '950'),
     'surface.muted': step('neutral', '900'),
     'surface.elevated': step('neutral', '900'),
@@ -159,8 +169,13 @@ export const DARK_SURFACE_MAPPING: Readonly<
    * True black for the window only. Raised surfaces and borders keep their
    * dark-mode steps so a popover still reads as in front of the window rather
    * than as a hole in it.
+   *
+   * The canvas is black too, the same as the window. A lifted canvas turns the
+   * flush tab strip into a grey band over black panels; in spaced mode the
+   * `border.base` outline separates the cards on its own.
    */
   oled: {
+    'surface.canvas': BLACK,
     'surface.base': BLACK,
     'border.muted': step('neutral', '800'),
     'border.base': step('neutral', '800')
@@ -180,6 +195,8 @@ export const DARK_SURFACE_MAPPING: Readonly<
  */
 export const STRUCTURAL_DEFAULTS: Readonly<Record<string, string>> = {
   'shape.radius': '0.25rem',
+  /* Flush. Spaced mode is opt-in while it is experimental. */
+  'shape.panelGap': '0px',
 
   'type.baseSize': '1rem',
   'type.heading.family': fontStack('nunito'),

@@ -58,6 +58,20 @@ describe('Noctalia palette boundary', () => {
     expect(saved['surface.base']).toBe('#000000')
   })
 
+  it('derives the canvas as a hex a step below the surface, keeping its hue', () => {
+    const palette = parseNoctaliaPalette(exportedPalette())
+    palette.dark.surface = '#1e2a3a'
+    palette.light.surface = '#f4f7fb'
+    for (const mode of ['dark', 'light'] as const) {
+      const canvas = withNoctaliaColors({}, palette, mode)['surface.canvas'] as string
+      expect(canvas).toMatch(/^#[\da-f]{6}$/)
+      const surface = parseColor(palette[mode].surface)!
+      const lowered = parseColor(canvas)!
+      expect(lowered.l, mode).toBeLessThan(surface.l)
+      expect(Math.abs(lowered.h - surface.h), mode).toBeLessThan(5)
+    }
+  })
+
   it.each([
     // Material-ish dark and light schemes: on_surface_variant close to on_surface.
     ['dark', '#141218', '#1d1b20', '#e6e0e9', '#cac4d0'],

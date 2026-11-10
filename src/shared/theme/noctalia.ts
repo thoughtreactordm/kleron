@@ -82,6 +82,26 @@ const MUTED_STEP = 0.3
 const DIMMED_STEP = 0.55
 
 /**
+ * How much of `surface` the canvas keeps when mixed with black — the tab
+ * strip's old `color-mix(in oklab, base p%, black)`, per mode. Material has a
+ * `surface_container_lowest`, but adding a role would invalidate every palette
+ * file already on disk, and computing the old mix keeps a Noctalia strip
+ * exactly where it was (spec-spaced-panels S16).
+ */
+const CANVAS_MIX: Record<ThemeMode, number> = { light: 0.97, dark: 0.915 }
+
+/**
+ * Mixing with black in OKLab scales L, a and b alike, so in OKLCH it scales
+ * lightness and chroma and keeps the hue.
+ */
+function canvasFrom(surface: string, mode: ThemeMode): string {
+  const color = parseColor(surface)
+  if (!color) return surface
+  const p = CANVAS_MIX[mode]
+  return toHex(clampToGamut(oklch(color.l * p, color.c * p, color.h)))
+}
+
+/**
  * Step `text` toward `surface` by `amount`, backing off until it still clears
  * `minContrast` against every background it is read on.
  */
@@ -124,6 +144,7 @@ export function withNoctaliaColors(
     'accent.primary': c.primary,
     'accent.secondary': c.secondary,
     'accent.error': c.error,
+    'surface.canvas': canvasFrom(c.surface, mode),
     'surface.base': c.surface,
     'surface.muted': c.surface_container_low,
     'surface.elevated': c.surface_container,
