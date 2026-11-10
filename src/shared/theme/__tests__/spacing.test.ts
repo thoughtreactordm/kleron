@@ -4,6 +4,7 @@ import {
   findTheme,
   isSpaced,
   panelGapPx,
+  panelRadiusPx,
   resolveTheme,
   themeHex,
   windowChrome
@@ -52,6 +53,30 @@ describe('panelGapPx', () => {
   })
 })
 
+const radius = (value: string | undefined): number =>
+  panelRadiusPx(new Map(value === undefined ? [] : [['shape.radius', value]]))
+
+describe('panelRadiusPx', () => {
+  it('is three steps of the base radius (--radius-xl)', () => {
+    expect(radius('0.25rem')).toBe(12)
+    expect(radius('4px')).toBe(12)
+    expect(radius('2px')).toBe(6)
+    expect(radius('0px')).toBe(0)
+  })
+
+  it('treats junk as square', () => {
+    for (const junk of ['banana', '', '4', 'calc(2px + 2px)', '-2px']) {
+      expect(radius(junk), junk).toBe(0)
+    }
+    expect(radius(undefined)).toBe(0)
+  })
+
+  it('reads the default theme', () => {
+    const resolved = resolveTheme({ theme: findTheme(DEFAULT_THEME_ID)!, mode: 'dark' })
+    expect(panelRadiusPx(resolved.tokens)).toBe(12)
+  })
+})
+
 describe('isSpaced', () => {
   it('is false for the default theme, which ships flush', () => {
     const resolved = resolveTheme({ theme: findTheme(DEFAULT_THEME_ID)!, mode: 'dark' })
@@ -87,6 +112,13 @@ describe('windowChrome', () => {
       expect(chrome.background, mode).toBe(hex.token('surface.canvas'))
       expect(chrome.titlebar, mode).toBe(hex.token('surface.canvas'))
       expect(chrome.background, mode).not.toBe(hex.token('surface.base'))
+    }
+  })
+
+  it('keeps native views on the panel surface in both modes', () => {
+    for (const overrides of [{}, { 'shape.panelGap': '8px' }] as Record<string, string>[]) {
+      const resolved = resolveTheme({ theme, mode: 'dark', overrides })
+      expect(windowChrome(resolved).view).toBe(themeHex(resolved.tokens).token('surface.base'))
     }
   })
 })

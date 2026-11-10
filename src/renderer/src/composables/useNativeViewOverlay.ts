@@ -1,7 +1,9 @@
 import { watch, onBeforeUnmount, computed, ref, shallowReactive, type Ref } from 'vue'
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
+import { currentTheme } from './useThemeSync'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
+import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
 
 /**
@@ -56,6 +58,54 @@ export const nativeViewRects = shallowReactive(new Map<string, Rect>())
  */
 const SETTLE_FRAMES = 30
 const HEARTBEAT_MS = 250
+
+/** The spaced card's edge: a `border` inside the content container's box. */
+const CARD_EDGE_PX = 1
+
+/**
+ * How far a native view stops short of a spaced card's bottom edge, or null in
+ * flush mode (spec-spaced-panels §5.7, S14).
+ *
+ * Views paint above the DOM, so CSS cannot clip them to the card's rounded
+ * corners, and Electron's view border radius rounds all four corners where only
+ * the bottom two are round (toolbars stay square). So the view stays square and ends
+ * above the corners instead. The tracked area already sits inside the card's
+ * border, so the sides need nothing; the bottom clears the inner radius, which
+ * is the card radius less the border. At radius 0 the inset is 0.
+ *
+ * Read from the resolved theme, not the DOM, so a live mode or radius change
+ * re-syncs without waiting for a layout signal.
+ */
+const spacedBottomInset = computed<number | null>(() => {
+  const tokens = currentTheme.value.resolved.tokens
+  if (!isSpaced(tokens)) return null
+  return Math.ceil(Math.max(0, panelRadiusPx(tokens) - CARD_EDGE_PX))
+})
+
+/**
+ * The area's rectangle in CSS px. Flush rounds each value, as it always has.
+ * Spaced rounds inward (ceil the top-left, floor the bottom-right) so a
+ * fractional offset can never push the view half a pixel over the card edge,
+ * then lifts the bottom clear of the rounded corners.
+ */
+function viewRect(domRect: DOMRect, bottomInset: number | null): Rect {
+  if (bottomInset === null) {
+    return {
+      x: Math.round(domRect.left),
+      y: Math.round(domRect.top),
+      width: Math.round(domRect.width),
+      height: Math.round(domRect.height)
+    }
+  }
+  const x = Math.ceil(domRect.left)
+  const y = Math.ceil(domRect.top)
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.floor(domRect.right) - x),
+    height: Math.max(0, Math.floor(domRect.bottom) - bottomInset - y)
+  }
+}
 
 export function useNativeViewOverlay(options: {
   session: Ref<PreviewSession | null>
@@ -155,13 +205,7 @@ export function useNativeViewOverlay(options: {
       pushVisible(id, false)
       return
     }
-    const domRect = el.getBoundingClientRect()
-    const rect: Rect = {
-      x: Math.round(domRect.left),
-      y: Math.round(domRect.top),
-      width: Math.round(domRect.width),
-      height: Math.round(domRect.height)
-    }
+    const rect = viewRect(el.getBoundingClientRect(), spacedBottomInset.value)
     // A zero-sized rect means the panel is collapsed or detached from layout;
     // showing the overlay then strands it at its last good bounds.
     const measured = rect.width > 0 && rect.height > 0
@@ -224,8 +268,17 @@ export function useNativeViewOverlay(options: {
   window.addEventListener('resize', scheduleSync)
   // Toasts are re-measured on every pass, so the settle window follows them as
   // they slide in and restack; the heartbeat catches anything after that.
-  watch([panelVisible, isSwapped, wantsSwap, toastRects, () => session.value?.status], () =>
-    scheduleSync()
+  // The inset follows the theme, so a live spacing or radius change re-syncs.
+  watch(
+    [
+      panelVisible,
+      isSwapped,
+      wantsSwap,
+      toastRects,
+      () => session.value?.status,
+      spacedBottomInset
+    ],
+    () => scheduleSync()
   )
 
   // A session change (removal, repo switch, config switch) must take the old

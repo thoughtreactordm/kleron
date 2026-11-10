@@ -1504,9 +1504,9 @@ export class PreviewSessionManager extends EventEmitter {
         ...(record.partition ? { partition: record.partition } : {})
       }
     })
-    // Paint the theme's window background so page reloads (HMR full-reload)
-    // don't flash white through to the "Starting preview…" fallback.
-    view.setBackgroundColor(currentWindowChrome().background)
+    // Paint the panel surface so page reloads (HMR full-reload) don't flash
+    // white through to the "Starting preview…" fallback.
+    view.setBackgroundColor(currentWindowChrome().view)
     record.view = view
 
     try {
