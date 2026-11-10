@@ -633,6 +633,12 @@ onBeforeUnmount(() => {
      keep using the alias. */
   --kleron-tab-chrome: var(--kleron-border-base);
 
+  /* Top tab corners and their flares share one radius: a step up the ladder
+     from the base, so they sit between the controls and the card. Capped so
+     a large base radius cannot round a 29px tab into a pill, or push a flare
+     past the next tab's padding into its label. */
+  --kleron-tab-radius: min(var(--radius-lg), 10px);
+
   /* Surfaces. The canvas is painted by the host, and the group and strip are
      transparent over it, in both modes (spec S16). A transparent strip is what
      lets the 1px strip shift below open the line under the active tab only. */
@@ -690,7 +696,7 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+  border-radius: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
@@ -807,6 +813,21 @@ onBeforeUnmount(() => {
   translate: 0 1px;
 }
 
+/* The tabs container clips, so the first and last tabs' flares need room
+   inside it. At radius 0 this is today's 5px first-tab inset. */
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container {
+  padding-inline: max(4px, var(--kleron-tab-radius));
+}
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tab:first-child {
+  margin-left: 1px;
+}
+
 /* Spaced cards already carry a full outline. */
 html:not([data-panel-spacing='spaced'])
   .dockview-theme-kleron
@@ -834,7 +855,7 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  --kleron-flare-size: calc(var(--ui-radius) + min(var(--ui-radius), 1px));
+  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
   position: relative;
 }
 
@@ -1073,22 +1094,16 @@ html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
   overflow: hidden;
 }
 
-/* Keep tabs and header actions clear of the card's rounded top corners and
-   the active tab's flares. Padding on the strip rather than a margin on the
-   first tab, so overflowing tabs cannot scroll over the corner. Top strips
-   only; the rails get their own variants in a later card. */
+/* Keep tabs and header actions clear of the card's rounded top corners.
+   Padding on the strip, outside the clipping tabs container, so overflowing
+   tabs cannot scroll over the corner. The flares' own room is the tabs
+   container's padding above. Top strips only; the rails get their own
+   variants in a later card. */
 html[data-panel-spacing='spaced']
   .dockview-theme-kleron
   .dv-groupview-header-top
   > .dv-tabs-and-actions-container {
-  padding-inline: max(5px, calc(var(--kleron-panel-radius) + var(--ui-radius)));
-}
-html[data-panel-spacing='spaced']
-  .dockview-theme-kleron
-  .dv-groupview-header-top
-  > .dv-tabs-and-actions-container
-  .dv-tab:first-child {
-  margin-left: 0;
+  padding-inline: var(--kleron-panel-radius);
 }
 
 /* Drop targets inside a card take its radius. The card clips the outer
