@@ -70,7 +70,7 @@ export default {
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
 import type { DockviewReadyEvent, DockviewTheme, EdgeGroupPosition } from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
@@ -97,13 +97,23 @@ import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { currentTheme } from '@renderer/composables/useThemeSync'
+import { panelGapPx } from '@shared/theme'
 
 const layout = useLayoutStore()
 
-const kleronTheme: DockviewTheme = {
+// Its own computed so a theme change that leaves the gap alone does not hand
+// Dockview a new theme object and re-run its layout.
+const panelGap = computed(() => panelGapPx(currentTheme.value.resolved.tokens))
+
+// `gap` only, not Dockview's stock `.dockview-spaced` class, which would
+// override the strip height, radius and content background (spec S3).
+const kleronTheme = computed<DockviewTheme>(() => ({
   name: 'kleron',
-  className: 'dockview-theme-kleron'
-}
+  className: 'dockview-theme-kleron',
+  gap: panelGap.value,
+  dndPanelOverlay: 'content'
+}))
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -618,13 +628,14 @@ onBeforeUnmount(() => {
   --dv-active-sash-transition-delay: 0.2s;
   --dv-transition-duration: 150ms;
 
-  /* Active-tab outline. Dark uses 800 on a ~900 surface — a one-step-lighter
-     edge, not a semantic border. Light mirrors that with 200 on a ~50 surface. */
-  --kleron-tab-chrome: var(--color-neutral-800);
+  /* Active-tab and card outline. An alias for `border.base` in both colour
+     modes, so themes own it (spec S13). The tab matrix and rail rules below
+     keep using the alias. */
+  --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Surfaces */
+  /* Surfaces. The strip sits on the canvas in both modes (spec S16). */
   --dv-group-view-background-color: var(--ui-bg);
-  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 91.5%, black);
+  --dv-tabs-and-actions-container-background-color: var(--kleron-surface-canvas);
   --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg);
@@ -652,13 +663,6 @@ onBeforeUnmount(() => {
   --dv-tabs-container-scrollbar-color: var(--ui-border-accented);
   --dv-scrollbar-background-color: color-mix(in oklab, var(--ui-text) 20%, transparent);
   --dv-floating-box-shadow: 0 8px 24px color-mix(in oklab, black 50%, transparent);
-}
-
-html:not(.dark) .dockview-theme-kleron {
-  --kleron-tab-chrome: var(--color-neutral-200);
-  /* Same mix-toward-black as dark, but 8.5% black on a ~50 surface reads as
-     stone-200 and swallows the tab outline. A 3% mix keeps the recess. */
-  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 97%, black);
 }
 
 /* Content + void containers */
@@ -936,6 +940,71 @@ html:not(.dark) .dockview-theme-kleron {
 .dockview-theme-kleron .dv-tabs-container-vertical .dv-tab svg {
   writing-mode: horizontal-tb;
 }
+
+/* ── Spaced mode (shape.panelGap above 0) ─────────────────────────────── */
+/* Each group becomes a card on the canvas: the strip sits on the canvas and */
+/* the card is the content area. Nothing here matches in flush mode, so     */
+/* flush keeps square, touching panels (spec S5). No shadows (S12).         */
+/* Dockview puts the theme class on its root and `.dv-shell` as well as the */
+/* host, so overrides target the class rather than `.panel-host` alone.     */
+
+html[data-panel-spacing='spaced'] .dockview-theme-kleron {
+  /* The card radius, from the shared ladder (S4). */
+  --kleron-panel-radius: var(--radius-xl);
+  --dv-group-view-background-color: transparent;
+  background-color: var(--kleron-surface-canvas);
+}
+
+/* A collapsed edge rail is a bare strip on the canvas (S15). Dockview hides
+   its content container already; hover-expanded rails drop the class and get
+   the card like any other group. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview:not(.dv-edge-collapsed)
+  > .dv-content-container {
+  border: 1px solid var(--kleron-tab-chrome);
+  border-radius: var(--kleron-panel-radius);
+  overflow: hidden;
+}
+
+/* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
+   content container's border box. A transparent border keeps the card's own
+   outline visible through it. */
+html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
+  border: 1px solid transparent;
+  border-radius: var(--kleron-panel-radius);
+  overflow: hidden;
+}
+
+/* Keep tabs and header actions clear of the card's rounded top corners and
+   the active tab's flares. Padding on the strip rather than a margin on the
+   first tab, so overflowing tabs cannot scroll over the corner. Top strips
+   only; the rails get their own variants in a later card. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview-header-top
+  > .dv-tabs-and-actions-container {
+  padding-inline: max(5px, calc(var(--kleron-panel-radius) + var(--ui-radius)));
+}
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview-header-top
+  > .dv-tabs-and-actions-container
+  .dv-tab:first-child {
+  margin-left: 0;
+}
+
+/* Drop targets inside a card take its radius. The card clips the outer
+   corners; this rounds the inner edges of a half-panel selection. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-content-container
+  .dv-drop-target-selection:not(.dv-drop-target-selection-line),
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-drop-target-anchor.dv-drop-target-content {
+  border-radius: var(--kleron-panel-radius);
+}
 </style>
 
 <style scoped>
@@ -947,6 +1016,9 @@ html:not(.dark) .dockview-theme-kleron {
   flex: 1;
   min-height: 0;
   background: var(--ui-bg);
+  /* Dockview's gap only runs between groups; this puts the same gap between
+     the outer cards and the window edge. 0px in flush mode. */
+  padding: var(--kleron-panel-gap-px, 0px);
 }
 
 .panel-host__dock {
