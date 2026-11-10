@@ -633,9 +633,11 @@ onBeforeUnmount(() => {
      keep using the alias. */
   --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Surfaces. The strip sits on the canvas in both modes (spec S16). */
-  --dv-group-view-background-color: var(--ui-bg);
-  --dv-tabs-and-actions-container-background-color: var(--kleron-surface-canvas);
+  /* Surfaces. The canvas is painted by the host, and the group and strip are
+     transparent over it, in both modes (spec S16). A transparent strip is what
+     lets the 1px strip shift below open the line under the active tab only. */
+  --dv-group-view-background-color: transparent;
+  --dv-tabs-and-actions-container-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg);
@@ -663,6 +665,8 @@ onBeforeUnmount(() => {
   --dv-tabs-container-scrollbar-color: var(--ui-border-accented);
   --dv-scrollbar-background-color: color-mix(in oklab, var(--ui-text) 20%, transparent);
   --dv-floating-box-shadow: 0 8px 24px color-mix(in oklab, black 50%, transparent);
+
+  background-color: var(--kleron-surface-canvas);
 }
 
 /* Content + void containers */
@@ -783,6 +787,101 @@ onBeforeUnmount(() => {
   background-color: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
   opacity: 0.85;
+}
+
+/* ── Strip line and flares (top tabs) ─────────────────────────────────── */
+/* The line under the strip is the content container's top edge in both    */
+/* modes: a border-top in flush, the card outline in spaced. The strip is   */
+/* transparent and shifted 1px down over that edge, so the line shows       */
+/* under inactive tabs and header buttons and the opaque active tab covers  */
+/* it (spec §5.4, §9.3). The active tab's outline then meets the line       */
+/* through two concave flares (§9.4). Main-grid top strips only: edge rails */
+/* get their own variants later, and a shifted rail strip would leave its   */
+/* card.                                                                     */
+
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container {
+  position: relative;
+  z-index: 1;
+  translate: 0 1px;
+}
+
+/* Spaced cards already carry a full outline. */
+html:not([data-panel-spacing='spaced'])
+  .dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-content-container {
+  border-top: 1px solid var(--kleron-tab-chrome);
+}
+
+/* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
+   content container's border box, above the strip. A transparent top border
+   lets the line, and the active tab covering it, show through. Spaced mode
+   gives the overlay a transparent border on every side, further down. */
+html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overlay {
+  border-top: 1px solid transparent;
+}
+
+/* Flares: each a square of side r + min(r, 1px) at the tab's bottom corner,
+   offset outward by the same amount so it covers the tab's own 1px side
+   border. A scoop corner turns the square into a concave fillet whose border
+   runs from the tab side down into the line. At radius 0 the side is 0 and
+   the join is square. They hang off the tab part, not the tab: dockview owns
+   `.dv-tab::before` (divider) and `::after` (focus ring). */
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  --kleron-flare-size: calc(var(--ui-radius) + min(var(--ui-radius), 1px));
+  position: relative;
+}
+
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::before,
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: var(--kleron-flare-size);
+  height: var(--kleron-flare-size);
+  border: 0 solid var(--kleron-tab-chrome);
+  border-top-width: 1px;
+  background-color: var(--ui-bg);
+  corner-shape: scoop;
+  pointer-events: none;
+}
+
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::before {
+  left: calc(-1 * var(--kleron-flare-size));
+  border-left-width: 1px;
+  border-top-left-radius: 100%;
+}
+
+.dockview-theme-kleron
+  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::after {
+  right: calc(-1 * var(--kleron-flare-size));
+  border-right-width: 1px;
+  border-top-right-radius: 100%;
 }
 
 /* Sash styling — 1px visible line, 4px drag target */
@@ -951,8 +1050,6 @@ onBeforeUnmount(() => {
 html[data-panel-spacing='spaced'] .dockview-theme-kleron {
   /* The card radius, from the shared ladder (S4). */
   --kleron-panel-radius: var(--radius-xl);
-  --dv-group-view-background-color: transparent;
-  background-color: var(--kleron-surface-canvas);
 }
 
 /* A collapsed edge rail is a bare strip on the canvas (S15). Dockview hides
@@ -1015,7 +1112,8 @@ html[data-panel-spacing='spaced']
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--ui-bg);
+  /* The canvas, under the transparent groups and strips (spec §9.3). */
+  background: var(--kleron-surface-canvas);
   /* Dockview's gap only runs between groups; this puts the same gap between
      the outer cards and the window edge. 0px in flush mode. */
   padding: var(--kleron-panel-gap-px, 0px);
