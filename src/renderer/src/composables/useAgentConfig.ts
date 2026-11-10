@@ -132,16 +132,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     ...CLAUDE_BASE,
-    id: 'claude-fable-5.1',
-    label: 'Fable 5.1',
-    model: 'claude-fable-5-1',
-    metered: true
-  },
-  {
-    ...CLAUDE_BASE,
-    id: 'claude-fable-5',
-    label: 'Fable 5',
-    model: 'claude-fable-5',
+    id: 'claude-fable-5.2',
+    label: 'Fable 5.2',
+    model: 'claude-fable-5-2',
     metered: true
   },
   // -- Codex (via `codex` CLI) --
@@ -308,16 +301,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     ...CURSOR_AGENT_BASE,
-    id: 'cursor-fable-5.1',
-    label: 'Fable 5.1',
-    model: 'claude-fable-5-1',
-    metered: true
-  },
-  {
-    ...CURSOR_AGENT_BASE,
-    id: 'cursor-fable-5',
-    label: 'Fable 5',
-    model: 'claude-fable-5',
+    id: 'cursor-fable-5.2',
+    label: 'Fable 5.2',
+    model: 'claude-fable-5-2',
     metered: true
   }
 ]
