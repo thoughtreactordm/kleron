@@ -624,23 +624,27 @@ function selectWorktree(wt: WorktreeInfo): Promise<void> {
 const recentProjects = ref<RecentProject[]>([])
 const recentWorkspaces = ref<RecentWorkspace[]>([])
 
+let recentsSeq = 0
+
 async function refreshRecents(): Promise<void> {
+  const seq = ++recentsSeq
   try {
     const [rawProjects, rawWorkspaces] = await Promise.all([
       window.api.storeGet('recentProjects'),
       workspacesEnabled() ? window.api.storeGet('recentWorkspaces') : Promise.resolve([])
     ])
+    if (seq !== recentsSeq) return
     recentProjects.value = (Array.isArray(rawProjects) ? rawProjects : [])
       .filter(
         (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
       )
-      .filter((r) => r.path !== appStore.currentProject?.path)
+      .filter((r) => !pathsEqual(r.path, appStore.currentProject?.path))
       .slice(0, 10)
     recentWorkspaces.value = (Array.isArray(rawWorkspaces) ? rawWorkspaces : [])
       .filter(
         (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
       )
-      .filter((w) => w.path !== workspaceStore.workspace?.filePath)
+      .filter((w) => !pathsEqual(w.path, workspaceStore.workspace?.filePath))
       .slice(0, 10)
   } catch (error) {
     console.warn('[RepoSwitcher] Failed to refresh recents', error)
