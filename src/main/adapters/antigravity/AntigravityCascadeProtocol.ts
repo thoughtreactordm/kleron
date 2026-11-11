@@ -427,26 +427,37 @@ const CANCEL_INVOCATION_TIMEOUT_MS = 5_000
 
 /** Distinct from any `CascadeUserInteractionDecision`, so narrowing is exact. */
 const HANDLER_TIMEOUT = Symbol('cascade-interaction-handler-timeout')
+const HANDLER_ABORTED = Symbol('cascade-interaction-handler-aborted')
 
 /**
- * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`. A
- * rejection arriving after the timeout already won is absorbed by the race's
- * own handler, so it never surfaces as an unhandled rejection.
+ * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`, or
+ * `HANDLER_ABORTED` as soon as `signal` aborts. A rejection arriving after the
+ * timeout or abort already won is absorbed by the race's own handler, so it
+ * never surfaces as an unhandled rejection.
  */
 async function withTimeout<T>(
   promise: Promise<T>,
-  ms: number
-): Promise<T | typeof HANDLER_TIMEOUT> {
+  ms: number,
+  signal?: AbortSignal
+): Promise<T | typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED> {
+  if (signal?.aborted) {
+    promise.catch(() => {})
+    return HANDLER_ABORTED
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<typeof HANDLER_TIMEOUT>((resolve) => {
+      new Promise<typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED>((resolve) => {
+        onAbort = (): void => resolve(HANDLER_ABORTED)
+        signal?.addEventListener('abort', onAbort, { once: true })
         timer = setTimeout(() => resolve(HANDLER_TIMEOUT), ms)
       })
     ])
   } finally {
     clearTimeout(timer)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -881,6 +892,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
 export function isCascadeTurnTerminal(step: CascadeStep): boolean {
   if (step.type === STEP_TYPE_FINISH) return true
   if (step.type !== STEP_TYPE_PLANNER_RESPONSE) return false
+  if (isTerminalStepStatus(step.status) && step.status !== STATUS_DONE) return true
   const pr = step.plannerResponse ?? {}
   if (pr.stopReason === STOP_REASON_CLIENT_STREAM_ERROR) return true
   // Truncated drafts carry no tool calls, so without this they read as a
@@ -1142,9 +1154,17 @@ export class AntigravityCascadeProtocol {
         continue
       }
       sawText = true
+      const trimmedEndState = state.text.trimEnd()
+      const trimmedState = state.text.trim()
       if (ev.content.startsWith(state.text)) {
         const rest = ev.content.slice(state.text.length)
         if (rest.length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedEndState.length > 0 && ev.content.trimEnd().startsWith(trimmedEndState)) {
+        const rest = ev.content.slice(trimmedEndState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedState.length > 0 && ev.content.trim().startsWith(trimmedState)) {
+        const rest = ev.content.trim().slice(trimmedState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
       } else {
         out.push({ type: 'text', content: REVISED_ANSWER_NOTICE + ev.content })
       }
@@ -1211,8 +1231,12 @@ export class AntigravityCascadeProtocol {
           step,
           abortSignal
         }),
-        interactionTimeoutMs
+        interactionTimeoutMs,
+        abortSignal
       )
+      if (answered === HANDLER_ABORTED || abortSignal?.aborted) {
+        return { outcome: 'aborted' }
+      }
       if (answered === HANDLER_TIMEOUT) {
         return {
           outcome: 'failed',
@@ -1223,6 +1247,7 @@ export class AntigravityCascadeProtocol {
       }
       decision = answered
     } catch (err) {
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
       return {
         outcome: 'failed',
         error: `The interaction handler failed (${describeError(err)}); cancelled the turn.`
@@ -1442,7 +1467,7 @@ export class AntigravityCascadeProtocol {
           feed.mode = 'poll'
           slog('transport', { cascadeId, mode: 'poll', reason: feed.reason ?? 'stream dropped' })
         } else {
-          lastSyncAt = 0
+          lastSyncAt = Number.NEGATIVE_INFINITY
         }
       }
 
@@ -1670,6 +1695,7 @@ export class AntigravityCascadeProtocol {
             abortSignal
           )
         } catch (err) {
+          if (abortSignal?.aborted) return
           yield* this.giveUp(cascadeId, nudgeRejectedMessage(plan.idleMs, describeError(err)))
           return
         }
@@ -1773,6 +1799,7 @@ export class AntigravityCascadeProtocol {
       )
       cursor = cursorHint + (before.steps?.length ?? 0)
     } catch (err) {
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
@@ -1824,10 +1851,13 @@ export class AntigravityCascadeProtocol {
       return
     }
 
+    preopened?.cache.resetRunState()
+
     try {
       await this.sendWithExecutorRetry(sendParams, timeoutMs, abortSignal)
     } catch (err) {
       preopened?.close()
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }

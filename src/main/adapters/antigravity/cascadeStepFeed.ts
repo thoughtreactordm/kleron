@@ -75,6 +75,12 @@ export class CascadeStreamCache {
     this.wake()
   }
 
+  /** Clear pre-send run state so an idle transition from before the send cannot end the new turn. */
+  resetRunState(): void {
+    this.sawRunning = false
+    this.fullyIdle = false
+  }
+
   /** The contiguous run of cached steps starting at `cursor`; stops at the first gap. */
   from(cursor: number): CascadeStep[] {
     const out: CascadeStep[] = []
