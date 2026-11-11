@@ -14,7 +14,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/main/adapters/antigravity/__live__/**/*.live.ts'],
+    // `npm run probe:claude` covers the Claude CLI probes under services.
+    include: [
+      'src/main/adapters/antigravity/__live__/**/*.live.ts',
+      'src/main/services/__live__/**/*.live.ts'
+    ],
     // Probes run one at a time: they share the language server and a real
     // model, and concurrent cascades would muddy timing measurements.
     fileParallelism: false,

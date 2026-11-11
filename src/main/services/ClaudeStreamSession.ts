@@ -4,6 +4,7 @@
 
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
+import { STREAM_INPUT_FLAGS } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
 import { getSecretsService } from './secretsHost'
@@ -155,25 +156,6 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const STREAM_INPUT_FLAGS = [
-  '--verbose',
-  '--input-format',
-  'stream-json',
-  '--output-format',
-  'stream-json',
-  // Route permission decisions over the stream-json control protocol instead of
-  // bypassing them. The CLI emits a `can_use_tool` control_request per gated
-  // tool (and for AskUserQuestion / ExitPlanMode), which we forward to the
-  // renderer and answer with a `control_response`. Verified on claude 2.1.156:
-  // this is the only flag needed — no `--permission-mode` (acceptEdits /
-  // bypassPermissions never emit system/init over this transport), and
-  // permissions need no initialize handshake (resume uses one; see
-  // confirmResume). The session starts in `default` mode; the renderer
-  // drives auto-approve (Auto), prompt (Default), or `set_permission_mode plan`.
-  '--permission-prompt-tool',
-  'stdio'
-]
 
 // Claude weights a system-prompt instruction far more than a lone MCP tool
 // description, and left to its own priors it reads large content itself or
