@@ -639,6 +639,11 @@ onBeforeUnmount(() => {
      past the next tab's padding into its label. */
   --kleron-tab-radius: min(var(--radius-lg), 10px);
 
+  /* Flare side and outward offset (§9.4): r + min(r, 1px) covers the tab's
+     1px side border, and min() makes the flare vanish at radius 0. */
+  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
+  --kleron-flare-out: calc(-1 * var(--kleron-flare-size));
+
   /* Surfaces. The canvas is painted by the host, and the group and strip are
      transparent over it, in both modes (spec S16). A transparent strip is what
      lets the 1px strip shift below open the line under the active tab only. */
@@ -690,13 +695,9 @@ onBeforeUnmount(() => {
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
-/* Smooth transitions on all tabs */
-.dockview-theme-kleron .dv-tab:first-child {
-  margin-left: 5px;
-}
-
+/* Corners, open side and margin come from the strip geometry table below. */
 .dockview-theme-kleron .dv-tab {
-  border-radius: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
+  border-radius: var(--kleron-tab-corners);
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
@@ -711,7 +712,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border: 1px solid var(--kleron-tab-chrome) !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
 }
 .dockview-theme-kleron
   .dv-groupview.dv-active-group
@@ -727,7 +728,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
   box-shadow: none;
 }
 .dockview-theme-kleron
@@ -744,7 +745,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border: 1px solid var(--kleron-tab-chrome) !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
 }
 .dockview-theme-kleron
   .dv-groupview.dv-inactive-group
@@ -760,7 +761,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
   box-shadow: none;
 }
 .dockview-theme-kleron
@@ -795,114 +796,163 @@ onBeforeUnmount(() => {
   opacity: 0.85;
 }
 
-/* ── Strip line and flares (top tabs) ─────────────────────────────────── */
-/* The line under the strip is the content container's top edge in both    */
-/* modes: a border-top in flush, the card outline in spaced. The strip is   */
-/* transparent and shifted 1px down over that edge, so the line shows       */
-/* under inactive tabs and header buttons and the opaque active tab covers  */
-/* it (spec §5.4, §9.3). The active tab's outline then meets the line       */
-/* through two concave flares (§9.4). Main-grid top strips only: edge rails */
-/* get their own variants later, and a shifted rail strip would leave its   */
-/* card.                                                                     */
+/* ── Strip line and flares (every strip side) ─────────────────────────── */
+/* The line between strip and content is the content container's edge on   */
+/* the strip side, in both modes: a border in flush, the card outline in    */
+/* spaced. The strip is transparent and shifted 1px over that edge, so the  */
+/* line shows under inactive tabs and header buttons and the opaque active  */
+/* tab covers it (spec §5.4, §9.3). The active tab's outline then meets the */
+/* line through two concave flares (§9.4). Rails (left, right, bottom) are  */
+/* the top strip rotated, so every side-dependent value lives in one table: */
+/*   strip-shift   which way the strip moves to sit on the line             */
+/*   strip-line    the flush content border, on the strip side only         */
+/*   tab-border    tab border widths; the panel-facing side stays open      */
+/*   tab-corners   rounded on the side away from the panel                  */
+/*   flare-*       the start (top/left) and end (bottom/right) flares: the  */
+/*                 inset that hangs each off the tab's panel-facing corners, */
+/*                 and the one corner they scoop, with its two borders       */
+/* The root carries the top-strip values, so a tab outside any group (a     */
+/* drag ghost) still resolves. Physical values throughout: vertical rails   */
+/* set writing-mode on the tabs container, and these must not rotate.       */
 
-.dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
-  > .dv-tabs-and-actions-container {
+.dockview-theme-kleron {
+  --kleron-strip-shift: 0 1px;
+  --kleron-strip-line: 1px 0 0;
+  --kleron-tab-border: 1px 1px 0;
+  --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
+  --kleron-flare-start-inset: auto auto 0 var(--kleron-flare-out);
+  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-radius: 100% 0 0 0;
+  --kleron-flare-end-inset: auto var(--kleron-flare-out) 0 auto;
+  --kleron-flare-end-border: 1px 1px 0 0;
+  --kleron-flare-end-radius: 0 100% 0 0;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-bottom {
+  --dv-tab-margin: 0 1px 3px;
+  --kleron-strip-shift: 0 -1px;
+  --kleron-strip-line: 0 0 1px;
+  --kleron-tab-border: 0 1px 1px;
+  --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
+  --kleron-flare-start-inset: 0 auto auto var(--kleron-flare-out);
+  --kleron-flare-start-border: 0 0 1px 1px;
+  --kleron-flare-start-radius: 0 0 0 100%;
+  --kleron-flare-end-inset: 0 var(--kleron-flare-out) auto auto;
+  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-radius: 0 0 100% 0;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-left {
+  --dv-tab-margin: 1px 0 1px 3px;
+  --kleron-strip-shift: 1px 0;
+  --kleron-strip-line: 0 0 0 1px;
+  --kleron-tab-border: 1px 0 1px 1px;
+  --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
+  --kleron-flare-start-inset: var(--kleron-flare-out) 0 auto auto;
+  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-radius: 100% 0 0 0;
+  --kleron-flare-end-inset: auto 0 var(--kleron-flare-out) auto;
+  --kleron-flare-end-border: 0 0 1px 1px;
+  --kleron-flare-end-radius: 0 0 0 100%;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-right {
+  --dv-tab-margin: 1px 3px 1px 0;
+  --kleron-strip-shift: -1px 0;
+  --kleron-strip-line: 0 1px 0 0;
+  --kleron-tab-border: 1px 1px 1px 0;
+  --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
+  --kleron-flare-start-inset: var(--kleron-flare-out) auto auto 0;
+  --kleron-flare-start-border: 1px 1px 0 0;
+  --kleron-flare-start-radius: 0 100% 0 0;
+  --kleron-flare-end-inset: auto auto var(--kleron-flare-out) 0;
+  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-radius: 0 0 100% 0;
+}
+
+/* A collapsed rail hides its content, so there is no line for the active tab
+   to open into (S15): close its outline and round every corner instead. Must
+   follow the side rules above, which tie on specificity. */
+.dockview-theme-kleron .dv-groupview.dv-edge-collapsed {
+  --kleron-tab-border: 1px;
+  --kleron-tab-corners: var(--kleron-tab-radius);
+}
+
+.dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container {
   position: relative;
   z-index: 1;
-  translate: 0 1px;
+  translate: var(--kleron-strip-shift);
 }
 
 /* The tabs container clips, so the first and last tabs' flares need room
-   inside it. At radius 0 this is today's 5px first-tab inset. */
-.dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container {
+   inside it. Logical padding, so it runs down a vertical rail's tabs (their
+   container is vertical-rl) and across every other strip. */
+.dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container .dv-tabs-container {
+  box-sizing: border-box;
   padding-inline: max(4px, var(--kleron-tab-radius));
 }
-.dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
-  > .dv-tabs-and-actions-container
-  .dv-tab:first-child {
-  margin-left: 1px;
-}
 
-/* Spaced cards already carry a full outline. */
+/* Spaced cards already carry a full outline. A collapsed rail's content is
+   hidden, so it has no line (S15). */
 html:not([data-panel-spacing='spaced'])
   .dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  .dv-groupview
   > .dv-content-container {
-  border-top: 1px solid var(--kleron-tab-chrome);
+  border: 0 solid var(--kleron-tab-chrome);
+  border-width: var(--kleron-strip-line);
 }
 
 /* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
-   content container's border box, above the strip. A transparent top border
-   lets the line, and the active tab covering it, show through. Spaced mode
-   gives the overlay a transparent border on every side, further down. */
+   content container's border box, above the strip. The overlay doesn't know
+   its group's strip side, so a transparent border on every side lets the
+   line, and the active tab covering it, show through wherever the widget is
+   docked. Spaced mode adds the card radius, further down. */
 html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overlay {
-  border-top: 1px solid transparent;
+  border: 1px solid transparent;
 }
 
-/* Flares: each a square of side r + min(r, 1px) at the tab's bottom corner,
-   offset outward by the same amount so it covers the tab's own 1px side
-   border. A scoop corner turns the square into a concave fillet whose border
-   runs from the tab side down into the line. At radius 0 the side is 0 and
-   the join is square. They hang off the tab part, not the tab: dockview owns
-   `.dv-tab::before` (divider) and `::after` (focus ring). */
+/* Flares: each a square of side r + min(r, 1px) at one of the tab's
+   panel-facing corners, offset outward along the strip by the same amount so
+   it covers the tab's own 1px side border. A scoop corner turns the square
+   into a concave fillet whose border runs from the tab side into the line. At
+   radius 0 the side is 0 and the join is square. They hang off the tab part,
+   not the tab: dockview owns `.dv-tab::before` (divider) and `::after` (focus
+   ring). Hidden while dragging, and on a collapsed rail, which has no line to
+   rise out of. */
 .dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
-  position: relative;
-}
-
-.dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  .dv-groupview:not(.dv-edge-collapsed)
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
   > .dv-vue-part::before,
 .dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  .dv-groupview:not(.dv-edge-collapsed)
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
   > .dv-vue-part::after {
   content: '';
   position: absolute;
-  bottom: 0;
+  inset: var(--kleron-flare-start-inset);
   width: var(--kleron-flare-size);
   height: var(--kleron-flare-size);
   border: 0 solid var(--kleron-tab-chrome);
-  border-top-width: 1px;
+  border-width: var(--kleron-flare-start-border);
+  border-radius: var(--kleron-flare-start-radius);
   background-color: var(--ui-bg);
   corner-shape: scoop;
   pointer-events: none;
 }
 
 .dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
-  > .dv-vue-part::before {
-  left: calc(-1 * var(--kleron-flare-size));
-  border-left-width: 1px;
-  border-top-left-radius: 100%;
-}
-
-.dockview-theme-kleron
-  .dv-groupview.dv-groupview-header-top:not(.dv-groupview-edge)
+  .dv-groupview:not(.dv-edge-collapsed)
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
   > .dv-vue-part::after {
-  right: calc(-1 * var(--kleron-flare-size));
-  border-right-width: 1px;
-  border-top-right-radius: 100%;
+  inset: var(--kleron-flare-end-inset);
+  border-width: var(--kleron-flare-end-border);
+  border-radius: var(--kleron-flare-end-radius);
 }
 
 /* Sash styling — 1px visible line, 4px drag target */
@@ -940,112 +990,7 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   background-color: var(--ui-secondary);
 }
 
-/* ── Edge group tab overrides ────────────────────────────────────────── */
-/* data-testid and .dv-groupview are on the SAME element — no space.     */
-/* Tabs jut off the panel the way top tabs do: rounded corners + air on */
-/* the outer side, open border + flush against the panel-facing side.   */
-
-/* Radius + gap — rounded/air away from the panel, flush toward it */
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-left'] .dv-tab {
-  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
-  margin: 1px 0 1px 3px;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-right'] .dv-tab {
-  border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
-  margin: 1px 3px 1px 0;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
-  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
-  margin: 0 1px 3px;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-top'] .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
-  margin: 3px 1px 0;
-}
-
-/* Left — open on the right (panel), chrome on the left (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-right: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-right: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Right — open on the left (panel), chrome on the right (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-left: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-left: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Bottom — open on the top (panel), chrome on the bottom (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-top: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-top: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Top — same as default top tabs (open on the bottom / panel) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-top']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-top']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-bottom: none !important;
-}
-
+/* ── Vertical rail tabs ───────────────────────────────────────────────── */
 /* Vertical edge tabs use writing-mode: vertical-rl. Physical margin-right on
    the icon becomes a cross-axis shift, so the glyph sits left of the text
    column. Keep icons as horizontal-tb squares and center them on the label. */
@@ -1094,16 +1039,24 @@ html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
   overflow: hidden;
 }
 
-/* Keep tabs and header actions clear of the card's rounded top corners.
-   Padding on the strip, outside the clipping tabs container, so overflowing
-   tabs cannot scroll over the corner. The flares' own room is the tabs
-   container's padding above. Top strips only; the rails get their own
-   variants in a later card. */
+/* Keep tabs and header actions clear of the card's rounded corners on the
+   strip side. Padding on the strip, outside the clipping tabs container, so
+   overflowing tabs cannot scroll over a corner. The flares' own room is the
+   tabs container's padding above. Vertical rail strips pad along their
+   length. Collapsed rails keep it too, so an auto-hide hover doesn't shift
+   the tabs. */
 html[data-panel-spacing='spaced']
   .dockview-theme-kleron
-  .dv-groupview-header-top
+  .dv-groupview
   > .dv-tabs-and-actions-container {
   padding-inline: var(--kleron-panel-radius);
+}
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container.dv-groupview-header-vertical {
+  padding-block: var(--kleron-panel-radius);
+  padding-inline: 0;
 }
 
 /* Drop targets inside a card take its radius. The card clips the outer
