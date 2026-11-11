@@ -143,6 +143,48 @@ describe('AntigravitySession -- hardening', () => {
     ).toBe(true)
   })
 
+  // Stop, send, Stop again inside the few hundred ms the first turn takes to
+  // unwind: the second Stop found nothing new to abort, and the queued turn
+  // then started and ran with its bubble already closed.
+  it('does not start a queued restart that a second Stop cancelled', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    let releaseFirstTurn: (() => void) | undefined
+    const firstTurnBlocked = new Promise<void>((resolve) => {
+      releaseFirstTurn = resolve
+    })
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      await firstTurnBlocked
+      yield { type: 'complete', cursor: 1 }
+    })
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: 'third turn answer' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'first')
+    await vi.waitFor(() => {
+      if (protocolInstances[0]?.run.mock.calls.length !== 1) throw new Error('turn 1 not started')
+    })
+
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'second')).toBe(true)
+    session.interrupt('c1')
+    releaseFirstTurn?.()
+
+    // The first turn closes the bubble itself; 'second' never reaches the agent.
+    await waitForEventCount('turn:end', 1)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(protocolInstances[0].run.mock.calls).toHaveLength(1)
+    expect(parserEvents().filter((e) => e.type === 'turn:start')).toHaveLength(1)
+
+    // The session is usable afterwards.
+    expect(session.sendUser('c1', 'third')).toBe(true)
+    await waitForEventCount('turn:end', 2)
+    expect(protocolInstances[0].run.mock.calls).toHaveLength(2)
+  })
+
   // The old `configured` latch was never reset, so the FIRST session of the app
   // baked in `antigravity.overrideIdeVersion` for every later one.
   it('re-reads the server config on every start, not just the first', async () => {

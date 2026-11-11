@@ -152,6 +152,12 @@ interface AntigravitySessionEntry {
    */
   pendingClose: boolean
   /**
+   * The send waiting behind an unwinding turn (see `chainRestart()`), until it
+   * starts. `interrupt()` cancels it: a Stop must also stop a turn that has
+   * not begun yet.
+   */
+  queuedRestart: { cancelled: boolean } | null
+  /**
    * Every native `invoke_subagent` child ever spawned this session, keyed by
    * `conversationId`, retained even after the task is cleared from
    * `outstanding`. A child can `send_message` a second time after its first
@@ -477,6 +483,7 @@ export class AntigravitySession {
       turnPromise: null,
       stopping: null,
       pendingClose: false,
+      queuedRestart: null,
       knownChildren: new Map(),
       taskCommands: new Map(),
       trajectoryCursor: null,
@@ -691,8 +698,17 @@ export class AntigravitySession {
     priorTurn: Promise<void> | null,
     text: string
   ): void {
+    const ticket = { cancelled: false }
+    entry.queuedRestart = ticket
     const settled = priorTurn ? priorTurn.catch(() => {}) : Promise.resolve()
-    void settled.then(() => this.startTurn(entry, text))
+    void settled.then(() => {
+      if (entry.queuedRestart === ticket) entry.queuedRestart = null
+      if (ticket.cancelled) {
+        slog('restart-cancelled', entry.conversationId)
+        return
+      }
+      this.startTurn(entry, text)
+    })
   }
 
   /**
@@ -1506,6 +1522,14 @@ export class AntigravitySession {
     // interrupts, and must not kill a build the turn just started.
     const commands = opts?.endCommands ? this.takeTaskCommands(entry) : null
     const stoppedTurn = entry.turnPromise
+    // A send queued behind the turn being replaced has not started, and Stop
+    // means it never does. That turn is closing for itself again, so its
+    // settlement emits the `turn:end` the queued one would have owned.
+    if (entry.queuedRestart) {
+      entry.queuedRestart.cancelled = true
+      entry.queuedRestart = null
+      entry.pendingClose = false
+    }
     this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) entry.stopping = this.stopCascade(entry, entry.cascadeId)
