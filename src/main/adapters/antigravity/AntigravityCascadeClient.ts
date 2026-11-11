@@ -58,6 +58,7 @@
  */
 
 import { existsSync } from 'fs'
+import { errorMessage } from '../../../shared/errorStrategy'
 import { fileURLToPath } from 'url'
 import { AntigravityServerManager, DEFAULT_ANTIGRAVITY_MODEL_KEY } from './AntigravityServerManager'
 import {
@@ -658,10 +659,6 @@ export function permissionPresetFor(mode: CascadeInteractionMode): string {
 
 const PRESET_REQUEST_REVIEW = 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW'
 
-function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 /**
  * `UpdateConversationAnnotationsRequest {cascadeId (1), annotations (2),
  * mergeAnnotations (3)}`. [LIVE 2026-11-11] `mergeAnnotations: true` leaves
@@ -687,12 +684,13 @@ export function isConversationPresetUnsupportedError(err: unknown): boolean {
 }
 
 /**
- * Preset last applied per `<endpoint epoch>:<cascadeId>`, and the epochs that
- * refuse presets. Module-level for the same reason as `sweptEpochs`: every
- * delegate run builds its own client.
+ * What is known about presets on the current server incarnation: the preset
+ * last applied per cascade, and whether the server refuses them. Reset when
+ * the endpoint epoch changes, so nothing outlives the server it describes.
+ * Module-level for the same reason as `sweptEpochs`: every delegate run
+ * builds its own client.
  */
-const appliedPresets = new Map<string, string>()
-const presetUnsupportedEpochs = new Set<string>()
+const presets = { epoch: '', unsupported: false, applied: new Map<string, string>() }
 
 export class AntigravityCascadeClient {
   private readonly server: AntigravityServerManager
@@ -971,10 +969,14 @@ export class AntigravityCascadeClient {
     abortSignal?: AbortSignal
   ): Promise<void> {
     const epoch = this.server.endpointEpoch() ?? ''
-    if (presetUnsupportedEpochs.has(epoch)) return
+    if (presets.epoch !== epoch) {
+      presets.epoch = epoch
+      presets.unsupported = false
+      presets.applied.clear()
+    }
+    if (presets.unsupported) return
     const preset = permissionPresetFor(mode)
-    const key = `${epoch}:${cascadeId}`
-    if (appliedPresets.get(key) === preset) return
+    if (presets.applied.get(cascadeId) === preset) return
     try {
       await this.server.callRpc(
         'UpdateConversationAnnotations',
@@ -982,12 +984,12 @@ export class AntigravityCascadeClient {
         SET_PERMISSION_PRESET_TIMEOUT_MS,
         abortSignal
       )
-      appliedPresets.set(key, preset)
+      if (presets.epoch === epoch) presets.applied.set(cascadeId, preset)
     } catch (err) {
       // Stop during the call: let it end the send, it is not a preset failure.
       if (abortSignal?.aborted) throw err
       if (isConversationPresetUnsupportedError(err)) {
-        presetUnsupportedEpochs.add(epoch)
+        if (presets.epoch === epoch) presets.unsupported = true
         console.info(
           '[AntigravityCascadeClient] this server has no conversation permission presets'
         )
@@ -996,7 +998,7 @@ export class AntigravityCascadeClient {
       if (preset === PRESET_REQUEST_REVIEW) {
         throw new Error(
           'Could not put this conversation back on asking before commands run, so the ' +
-            `message was not sent. Send it again. (${errMessage(err)})`
+            `message was not sent. Send it again. (${errorMessage(err)})`
         )
       }
       console.warn(`[AntigravityCascadeClient] permission preset not applied: ${String(err)}`)
