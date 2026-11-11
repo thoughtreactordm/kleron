@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <div
-      class="w-full h-full flex flex-col overflow-hidden bg-default"
+      class="w-full h-full flex flex-col overflow-hidden"
       tabindex="-1"
       data-tour-id="kanban"
       @keydown="onPanelKeydown"

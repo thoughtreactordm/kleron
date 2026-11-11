@@ -142,7 +142,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     // If clicking the currently-active ref's expand toggle area (right 20% of element)
     // or if a preview is already shown for this path — toggle
     const rect = ref.getBoundingClientRect()
-    const panelRect = ref.closest('.panel-body')?.getBoundingClientRect() ?? null
+    const panelRect = ref.closest('[data-panel-body]')?.getBoundingClientRect() ?? null
     const clickX = event.clientX - rect.left
     const isToggle = clickX > rect.width * 0.75 // right quarter → toggle preview
 

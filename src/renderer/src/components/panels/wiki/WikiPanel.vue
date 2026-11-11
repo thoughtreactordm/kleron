@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <div
-      class="flex flex-col h-full overflow-hidden bg-default"
+      class="flex flex-col h-full overflow-hidden"
       tabindex="-1"
       data-tour-id="wiki"
       @keydown="onKeydown"

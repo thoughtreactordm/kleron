@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div
+      class="flex size-full flex-col overflow-hidden"
+      data-panel-body
+    >
       <TerminalPaneGroup :group-id="groupId" />
     </div>
   </DockviewProviders>
@@ -54,13 +57,3 @@ watch(
   }
 )
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-</style>

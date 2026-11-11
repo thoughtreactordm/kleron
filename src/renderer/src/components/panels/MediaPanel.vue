@@ -7,10 +7,18 @@
       to="body"
       :disabled="!isFullscreen"
     >
-      <!-- Explorer (or Git changes) file drags drop in here, filling the panel. -->
+      <!-- Explorer (or Git changes) file drags drop in here, filling the panel.
+           "Fullscreen" is a fixed overlay — the native Fullscreen API is a no-op
+           in this frameless window — on a black ground that keeps the transport
+           bar legible. -->
+      <!-- raw-colour-ok: fullscreen video ground -->
       <div
-        class="panel-body"
-        :class="{ 'is-fullscreen': isFullscreen, 'ring-2 ring-inset ring-primary/50': isDragOver }"
+        class="flex size-full flex-col overflow-hidden"
+        data-panel-body
+        :class="{
+          'fixed inset-0 z-1000 bg-black': isFullscreen,
+          'ring-2 ring-inset ring-primary/50': isDragOver
+        }"
         @dragenter="onDragEnter"
         @dragover="onDragOver"
         @dragleave="onDragLeave"
@@ -642,15 +650,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ui-bg);
-}
-
 .media-toolbar {
   display: flex;
   align-items: center;
@@ -695,16 +694,6 @@ onBeforeUnmount(() => {
   max-width: 100%;
   max-height: 100%;
   background: #000; /* raw-colour-ok: video letterbox */
-}
-
-/* "Fullscreen" via a fixed overlay — the native Fullscreen API is a no-op in
-   this frameless Electron window. Fills the renderer viewport, sits above the
-   panel/dockview chrome, and keeps the transport bar legible on black. */
-.panel-body.is-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: #000; /* raw-colour-ok: fullscreen video ground */
 }
 
 .media-audio-wrap {

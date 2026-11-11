@@ -4,22 +4,19 @@
     class="@container/agents h-full flex flex-col overflow-hidden"
     data-tour-id="agents"
   >
-    <!-- Header -->
-    <div class="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-default">
-      <div class="flex items-center gap-2 min-w-0">
-        <UIcon
-          name="i-lucide-bot"
-          class="size-4 text-muted shrink-0"
-        />
-        <h2 class="type-panel-title text-highlighted">Agents</h2>
-      </div>
-      <span
+    <PanelHeader
+      title="Agents"
+      icon="i-lucide-bot"
+    >
+      <template
         v-if="headerSummary"
-        class="text-xs text-muted tabular-nums truncate"
+        #actions
       >
-        {{ headerSummary }}
-      </span>
-    </div>
+        <span class="text-xs text-muted tabular-nums truncate">
+          {{ headerSummary }}
+        </span>
+      </template>
+    </PanelHeader>
 
     <!-- Empty state -->
     <div
@@ -174,6 +171,7 @@ import { PROSE_AI_OWNER } from '@shared/prose'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { pageHistoryByDay } from '../agents/runFormat'
+import PanelHeader from './_shared/PanelHeader.vue'
 import AgentRunRow from '../agents/AgentRunRow.vue'
 import AgentRunTable from '../agents/AgentRunTable.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
