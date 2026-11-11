@@ -143,6 +143,31 @@ describe('AntigravitySession -- hardening', () => {
     ).toBe(true)
   })
 
+  // Streamed text arrives in pieces, and a piece can be just the whitespace
+  // between two others. Each blank piece used to be swapped for a
+  // "(model returned no text)" stand-in in the middle of the reply.
+  it('passes a whitespace-only piece of streamed text through unchanged', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: '| 4 oz' }
+      yield { type: 'text', content: ' ' }
+      yield { type: 'text', content: '| ~6.6 oz |' }
+      yield { type: 'text', content: '\n' }
+      yield { type: 'complete', cursor: 1 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventCount('turn:end', 1)
+
+    const text = parserEvents()
+      .filter((e) => e.type === 'agent:reasoning')
+      .map((e) => e.content)
+      .join('')
+    expect(text).toBe('| 4 oz | ~6.6 oz |\n')
+  })
+
   // Stop, send, Stop again inside the few hundred ms the first turn takes to
   // unwind: the second Stop found nothing new to abort, and the queued turn
   // then started and ran with its bubble already closed.

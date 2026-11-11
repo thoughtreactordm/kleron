@@ -1309,11 +1309,13 @@ export class AntigravitySession {
       })
       pendingCalls.delete(ev.id)
     } else if (ev.type === 'text') {
-      this.emit(entry, {
-        type: 'agent:reasoning',
-        message: '',
-        content: ev.content.trim().length === 0 ? '(model returned no text)' : ev.content
-      })
+      // Passed through as it arrives. Text streams in pieces now, and a piece
+      // can be only the space or line break between two words or table cells.
+      // The "(model returned no text)" stand-in that used to replace a blank
+      // event dates from whole-step text, and landed mid-sentence in the reply.
+      if (ev.content.length > 0) {
+        this.emit(entry, { type: 'agent:reasoning', message: '', content: ev.content })
+      }
     } else if (ev.type === 'thinking') {
       // Streamed reasoning (WS21-30), rendered the way Kiro's thought chunks are.
       this.emit(entry, { type: 'agent:thinking', message: '', content: ev.content })
