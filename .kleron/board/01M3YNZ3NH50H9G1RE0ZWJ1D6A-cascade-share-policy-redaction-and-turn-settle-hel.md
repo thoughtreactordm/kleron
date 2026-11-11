@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NH50H9G1RE0ZWJ1D6A
 title: 'cascade: share policy, redaction and turn-settle helpers with the Kiro adapter'
-status: backlog
+status: todo
 priority: low
 labels:
   - antigravity
@@ -13,9 +13,9 @@ workstreamId: WS21-34
 workstreamDependsOn:
   - WS28
 effort: medium
-order: 143
+order: 40
 created: '2026-10-02T16:08:13.232Z'
-updated: '2026-10-02T16:08:13.232Z'
+updated: '2026-11-10T22:10:38.027Z'
 ---
 **Michael's Kiro adapter (WS28) has helpers that don't depend on ACP, and Cascade has its own versions of some of them. Share them, per the AGENTS.md "lean on existing patterns" rule.**
 

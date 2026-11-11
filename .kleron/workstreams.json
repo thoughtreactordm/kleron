@@ -31,7 +31,7 @@
       "description": "Panel system, layout presets, and panel chrome. Dockview edge-group preset persistence bug, reworked default layout presets (5 new replacing the old 4), Preview-webview-off-screen-on-Mac bug, new Media panel (audio/image/video), AgentsPanel responsive pass, in-panel tab normalization (→ UTabs, Wiki-styled, close icon visible), and relocating the add-tab '+' to cap the tab row.",
       "color": "green",
       "order": 8,
-      "cardCounter": 28
+      "cardCounter": 38
     },
     {
       "tag": "WS10",

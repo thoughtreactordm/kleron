@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSYZCWYB8SBB3TJ4WEDKNX
 title: 'Jira Cloud adapter (ADF → markdown, statusCategory + resolution)'
-status: backlog
+status: todo
 priority: medium
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-12
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: high
-order: 167
+order: 47
 created: '2026-10-14T18:14:30.554Z'
-updated: '2026-10-14T18:14:30.554Z'
+updated: '2026-11-10T22:10:38.120Z'
 ---
 **Goal:** A read-only Jira Cloud provider. Spec: [[spec-kanban-upgrades]] §4.1, §4.3, §5, §10.
 

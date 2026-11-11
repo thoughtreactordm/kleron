@@ -1,7 +1,7 @@
 ---
 taskId: 01M35QHTJT496MYH0JHQ3GZ53N
 title: 'cascade: gate background-launch detection to run_command and schedule'
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -10,9 +10,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-7
 effort: medium
-order: 88
+order: 7
 created: '2026-09-22T23:34:54.288Z'
-updated: '2026-09-23T15:10:13.363Z'
+updated: '2026-11-10T22:10:37.562Z'
 ---
 **Root cause of the ghost background tasks — and of the waiting-bar spinner that never stops.**
 

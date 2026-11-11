@@ -1,7 +1,7 @@
 ---
 taskId: 01M6EVG97WSPGMENQTNZ3W9W3S
 title: Replace ReturnType<typeof vi.fn> with Mock in tests
-status: backlog
+status: todo
 priority: low
 labels:
   - test
@@ -11,9 +11,9 @@ workstreamId: WS33-11
 dependsOn:
   - 01M6EFNGMFR1AYJ7AWVCZYQBXY
 effort: low
-order: 173
+order: 53
 created: '2026-11-02T19:24:13.431Z'
-updated: '2026-11-02T19:24:13.431Z'
+updated: '2026-11-10T22:10:38.198Z'
 ---
 ## Why
 

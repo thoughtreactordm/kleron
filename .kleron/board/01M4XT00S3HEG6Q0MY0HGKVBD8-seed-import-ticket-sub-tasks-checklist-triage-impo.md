@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XT00S3HEG6Q0MY0HGKVBD8
 title: 'Seed import: ticket sub-tasks + checklist → triage (''imported'')'
-status: backlog
+status: todo
 priority: low
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-17
 dependsOn:
   - 01M4XSYC0157149BTPXD2N75TZ
 effort: medium
-order: 172
+order: 52
 created: '2026-10-14T18:15:04.736Z'
-updated: '2026-10-14T18:15:04.736Z'
+updated: '2026-11-10T22:10:38.185Z'
 ---
 **Goal:** Turn a ticket's existing breakdown into candidate microtasks, using the triage flow. Spec: [[spec-kanban-upgrades]] decision D15.
 

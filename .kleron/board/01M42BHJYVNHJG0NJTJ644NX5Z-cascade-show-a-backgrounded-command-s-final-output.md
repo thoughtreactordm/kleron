@@ -1,7 +1,7 @@
 ---
 taskId: 01M42BHJYVNHJG0NJTJ644NX5Z
 title: 'cascade: show a backgrounded command''s final output on its task chip'
-status: backlog
+status: todo
 priority: low
 labels:
   - antigravity
@@ -10,9 +10,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-40
 effort: medium
-order: 148
+order: 41
 created: '2026-10-04T02:30:00.000Z'
-updated: '2026-10-04T02:30:00.000Z'
+updated: '2026-11-10T22:10:38.041Z'
 ---
 **The tool card for a backgrounded `run_command` settles when the command goes async, with the output captured up to then; the full output arrives later in the `task_notification` system message, which the chat does not render, so the user sees the final output only through Gemini's own report.**
 

@@ -3,7 +3,7 @@ taskId: 01M3AXPNSX0MD1CM9J6VJNTN82
 title: >-
   delegate: diagnose ~4-minute Antigravity delegate stalls and add runner
   diagnostics
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -12,9 +12,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-16
 effort: medium
-order: 99
+order: 16
 created: '2026-09-24T23:58:36.849Z'
-updated: '2026-09-24T23:58:36.849Z'
+updated: '2026-11-10T22:10:37.691Z'
 ---
 **Half of the Antigravity delegate jobs on 2026-09-24 died with a stall error, and nothing recorded why.**
 

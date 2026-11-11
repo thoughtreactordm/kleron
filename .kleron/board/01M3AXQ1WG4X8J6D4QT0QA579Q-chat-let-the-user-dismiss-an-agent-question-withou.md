@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXQ1WG4X8J6D4QT0QA579Q
 title: 'chat: let the user dismiss an agent question without answering'
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
@@ -9,9 +9,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-18
 effort: low
-order: 101
+order: 18
 created: '2026-09-24T23:58:49.219Z'
-updated: '2026-09-24T23:58:49.219Z'
+updated: '2026-11-10T22:10:37.718Z'
 ---
 **The "The agent needs your input" card has no way to decline.** It offers only its options, an optional note and Submit.
 

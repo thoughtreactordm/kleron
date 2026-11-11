@@ -3,7 +3,7 @@ taskId: 01M3CFSG1S6QRZY0KA4P5M2NCE
 title: >-
   subagent UI: merge the drawer/modal body and the duplicated capping and status
   helpers
-status: backlog
+status: todo
 priority: low
 labels:
   - chat-ui
@@ -12,9 +12,9 @@ labels:
 workstream: WS25
 workstreamId: WS25-12
 effort: medium
-order: 109
+order: 21
 created: '2026-09-25T14:33:58.060Z'
-updated: '2026-09-25T14:33:58.060Z'
+updated: '2026-11-10T22:10:37.757Z'
 ---
 Duplication in the subagent views. There is no performance cost; this is maintenance and drift.
 

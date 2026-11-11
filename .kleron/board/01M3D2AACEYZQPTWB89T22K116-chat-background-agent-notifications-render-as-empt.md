@@ -3,16 +3,16 @@ taskId: 01M3D2AACEYZQPTWB89T22K116
 title: >-
   chat: background-agent notifications render as empty replies, and a dead
   subagent stays "running"
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
   - subagents
 workstream: WS21
 workstreamId: WS21-23
-order: 115
+order: 24
 created: '2026-09-25T19:57:43.680Z'
-updated: '2026-09-25T19:57:43.680Z'
+updated: '2026-11-10T22:10:37.796Z'
 ---
 **When a Claude session's background agents finish, the chat shows extra "Agent completed with no text output" replies, and an agent that never ran stays shown as "1 subagent running" indefinitely.**
 

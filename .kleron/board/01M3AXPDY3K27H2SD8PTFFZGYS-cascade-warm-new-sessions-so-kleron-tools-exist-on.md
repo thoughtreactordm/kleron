@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXPDY3K27H2SD8PTFFZGYS
 title: 'cascade: warm new sessions so Kleron tools exist on turn 1'
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -13,9 +13,9 @@ workstreamId: WS21-15
 dependsOn:
   - 01M3AXP0W0YRYSBTRRK5P4WRM1
 effort: medium
-order: 98
+order: 15
 created: '2026-09-24T23:58:28.791Z'
-updated: '2026-09-24T23:58:28.791Z'
+updated: '2026-11-10T22:10:37.677Z'
 ---
 **Kleron's MCP tools are missing on the first turn of every new cascade, on every model.**
 

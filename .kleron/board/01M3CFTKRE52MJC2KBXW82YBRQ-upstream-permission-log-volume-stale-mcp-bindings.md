@@ -3,7 +3,7 @@ taskId: 01M3CFTKRE52MJC2KBXW82YBRQ
 title: >-
   upstream: permission log volume, stale MCP bindings, agentRuns eviction,
   login-shell PATH retries
-status: backlog
+status: todo
 priority: low
 labels:
   - upstream
@@ -13,9 +13,9 @@ labels:
 workstream: WS25
 workstreamId: WS25-16
 effort: medium
-order: 113
+order: 22
 created: '2026-09-25T14:34:34.624Z'
-updated: '2026-09-25T14:34:34.624Z'
+updated: '2026-11-10T22:10:37.771Z'
 ---
 **For Michael.** These findings are in his code. They came from the 2026-09-25 review and are listed here for his decision; they aren't Stephen's to change unilaterally.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M35QJFYGZ2ZRRG25THDCRRF8
 title: 'cascade: strip &lt;WAITING_FOR_MESSAGES&gt; scaffolding from agent replies'
-status: backlog
+status: todo
 priority: medium
 labels:
   - antigravity
@@ -11,9 +11,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-9
 effort: low
-order: 90
+order: 9
 created: '2026-09-22T23:35:16.167Z'
-updated: '2026-09-23T15:10:14.757Z'
+updated: '2026-11-10T22:10:37.590Z'
 ---
 When Gemini 3.8 Flash delegates to a subagent and finishes its tool calls, it emits internal scaffolding into `pr.response`:
 

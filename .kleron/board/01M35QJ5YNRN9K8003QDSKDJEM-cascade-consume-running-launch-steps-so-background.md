@@ -1,7 +1,7 @@
 ---
 taskId: 01M35QJ5YNRN9K8003QDSKDJEM
 title: 'cascade: consume RUNNING launch steps so background work actually resumes'
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -12,9 +12,9 @@ workstreamId: WS21-8
 dependsOn:
   - 01M35QHTJT496MYH0JHQ3GZ53N
 effort: high
-order: 89
+order: 8
 created: '2026-09-22T23:35:05.933Z'
-updated: '2026-09-23T15:10:13.984Z'
+updated: '2026-11-10T22:10:37.576Z'
 ---
 **Real background launches are never registered at all, so a parked turn never resumes.**
 

@@ -1,16 +1,16 @@
 ---
 taskId: 01M3M8AX6F2C60JSG274QDASF2
 title: Stop marker system message on turn stop
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat
   - ux
 workstream: WS10
 workstreamId: WS10-16
-order: 130
+order: 37
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-10-12T13:11:00.351Z'
+updated: '2026-11-10T22:10:37.984Z'
 ---
 **Stopping a turn leaves the partial reply sitting in the transcript with no indication the user cut it off.**
 

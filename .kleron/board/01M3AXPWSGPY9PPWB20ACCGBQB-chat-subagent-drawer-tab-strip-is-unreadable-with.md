@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXPWSGPY9PPWB20ACCGBQB
 title: 'chat: subagent drawer tab strip is unreadable with many agents'
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
@@ -9,9 +9,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-17
 effort: medium
-order: 100
+order: 17
 created: '2026-09-24T23:58:44.005Z'
-updated: '2026-09-24T23:58:44.005Z'
+updated: '2026-11-10T22:10:37.704Z'
 ---
 **With many subagents, the drawer's tab strip collapses into a row of identical bot icons labelled "D…".**
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXV81Q3FWVRXN53D04Z34V
 title: 'chat: stale plan and permission cards become actionable again after a reload'
-status: backlog
+status: todo
 priority: high
 labels:
   - chat-ui
@@ -10,9 +10,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-19
 effort: medium
-order: 102
+order: 19
 created: '2026-09-25T00:01:06.601Z'
-updated: '2026-09-25T00:01:06.601Z'
+updated: '2026-11-10T22:10:37.731Z'
 ---
 **After a renderer reload (Ctrl+R), old plan cards in a conversation came back with live Approve / Reject buttons, and clicking one re-sent an approval the agent had already acted on.**
 

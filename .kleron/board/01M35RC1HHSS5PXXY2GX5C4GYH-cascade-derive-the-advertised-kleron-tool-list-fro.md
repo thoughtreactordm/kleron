@@ -3,7 +3,7 @@ taskId: 01M35RC1HHSS5PXXY2GX5C4GYH
 title: >-
   cascade: derive the advertised Kleron tool list from the registry instead of
   hardcoded prose
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -13,9 +13,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-13
 effort: medium
-order: 93
+order: 12
 created: '2026-09-22T23:49:13.383Z'
-updated: '2026-09-23T15:10:17.664Z'
+updated: '2026-11-10T22:10:37.633Z'
 ---
 **Every non-Claude agent can only use the handful of tools someone remembered to name in a string.**
 

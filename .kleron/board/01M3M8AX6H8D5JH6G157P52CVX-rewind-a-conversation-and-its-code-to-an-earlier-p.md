@@ -1,7 +1,7 @@
 ---
 taskId: 01M3M8AX6H8D5JH6G157P52CVX
 title: Rewind a conversation and its code to an earlier prompt
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat
@@ -9,9 +9,9 @@ labels:
   - ux
 workstream: WS10
 workstreamId: WS10-17
-order: 132
+order: 39
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-10-12T13:11:14.244Z'
+updated: '2026-11-10T22:10:38.014Z'
 ---
 **There is no way to roll a conversation back to an earlier prompt, or revert the workspace to the git state it was in at that point — unlike Claude Code CLI's native `/rewind`.**
 

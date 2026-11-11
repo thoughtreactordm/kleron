@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSYK6EV8WVHRARN7JD4ZW9
 title: 'GitHub Issues adapter (gh token reuse, sub-issues, checklist)'
-status: backlog
+status: todo
 priority: medium
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-10
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: medium
-order: 165
+order: 45
 created: '2026-10-14T18:14:18.060Z'
-updated: '2026-10-14T18:14:18.060Z'
+updated: '2026-11-10T22:10:38.092Z'
 ---
 **Goal:** A read-only GitHub Issues provider. Spec: [[spec-kanban-upgrades]] §4.1, §4.3, §5.
 

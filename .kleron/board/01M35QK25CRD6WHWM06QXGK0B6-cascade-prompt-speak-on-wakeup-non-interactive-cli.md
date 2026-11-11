@@ -3,7 +3,7 @@ taskId: 01M35QK25CRD6WHWM06QXGK0B6
 title: >-
   cascade prompt: speak on wakeup, non-interactive CLI, stop redundant task
   polling
-status: backlog
+status: todo
 priority: medium
 labels:
   - antigravity
@@ -12,9 +12,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-11
 effort: low
-order: 92
+order: 11
 created: '2026-09-22T23:35:34.821Z'
-updated: '2026-09-23T15:10:16.185Z'
+updated: '2026-11-10T22:10:37.618Z'
 ---
 Behavioural steering in `src/main/adapters/antigravity/cascadeSystemPrompt.ts` (and the CLI guidance in `AGENTS.md`). Three rules, all drawn from the session `47f00c38` trace.
 

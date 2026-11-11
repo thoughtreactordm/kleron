@@ -3,7 +3,7 @@ taskId: 01M3CAJ1NXJ928ZTEQNSH5WKXJ
 title: >-
   chat: Cascade tool cards show "call_mcp_tool" and an empty {} result instead
   of what actually ran
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
@@ -11,9 +11,9 @@ labels:
   - cascade
 workstream: WS21
 workstreamId: WS21-21
-order: 97
+order: 14
 created: '2026-09-25T13:02:31.090Z'
-updated: '2026-09-25T13:02:31.090Z'
+updated: '2026-11-10T22:10:37.662Z'
 ---
 **Gemini tool cards tell the user nothing: the header reads `call_mcp_tool` and the result box shows `{}`, even when the call succeeded and returned data.**
 

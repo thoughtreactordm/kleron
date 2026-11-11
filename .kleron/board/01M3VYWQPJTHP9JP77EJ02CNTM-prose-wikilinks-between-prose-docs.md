@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYWQPJTHP9JP77EJ02CNTM
 title: 'Prose: [[wikilinks]] between prose docs'
-status: backlog
+status: todo
 priority: low
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstream: WS27
 workstreamId: WS27-16
 dependsOn:
   - 01M3VYTZMT6SDF0PAG900E4ZAB
-order: 127
+order: 35
 created: '2026-10-01T14:46:29.327Z'
-updated: '2026-10-01T14:46:29.327Z'
+updated: '2026-11-10T22:10:37.954Z'
 ---
 **Agent:** _tbd_ · Deferred from v1. Spec: [[spec-prose-panel]] (Out of scope).
 

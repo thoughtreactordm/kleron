@@ -3,7 +3,7 @@ taskId: 01M35QJRZR7TV8VR41KH27TM2E
 title: >-
   terminal: force a non-interactive environment for headless agent command
   spawns
-status: backlog
+status: todo
 priority: medium
 labels:
   - terminal
@@ -12,9 +12,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-10
 effort: medium
-order: 91
+order: 10
 created: '2026-09-22T23:35:25.424Z'
-updated: '2026-09-23T15:10:15.425Z'
+updated: '2026-11-10T22:10:37.604Z'
 ---
 **The failure that made an agent look dead for hours.**
 

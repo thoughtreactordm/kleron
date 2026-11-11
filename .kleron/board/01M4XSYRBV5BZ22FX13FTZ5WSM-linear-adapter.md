@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSYRBV5BZ22FX13FTZ5WSM
 title: Linear adapter
-status: backlog
+status: todo
 priority: medium
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-11
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: medium
-order: 166
+order: 46
 created: '2026-10-14T18:14:23.352Z'
-updated: '2026-10-14T18:14:23.352Z'
+updated: '2026-11-10T22:10:38.106Z'
 ---
 **Goal:** A read-only Linear provider. Spec: [[spec-kanban-upgrades]] §4.1, §4.3, §5.
 

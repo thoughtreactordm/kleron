@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXP0W0YRYSBTRRK5P4WRM1
 title: 'cascade: live probe harness and test battery'
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -10,9 +10,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-14
 effort: high
-order: 97
+order: 13
 created: '2026-09-24T23:58:15.411Z'
-updated: '2026-09-24T23:58:15.411Z'
+updated: '2026-11-10T22:10:37.648Z'
 ---
 **Nothing in Kleron's Cascade integration has ever been tested against a real language server.** Every test under `src/main/adapters/antigravity/__tests__/` uses fakes. The `cascade-spike/*` docs cited in code comments came from the Nimbalyst origin and are not in the repo. Many behaviours are only inferred or `[DESCRIPTOR-ONLY]` in `PROTOCOL.md`.
 
