@@ -38,10 +38,10 @@ type SpawnInternals = {
   isHealthy: () => Promise<boolean>
 }
 
-function manager(ports: number[]): AntigravityServerManager & SpawnInternals {
+function manager(ports: number[]): SpawnInternals {
   const m = new AntigravityServerManager()
   m.configure({ overrideIdeVersion: '9.9.9', spawnPortCandidates: ports })
-  const internals = m as unknown as AntigravityServerManager & SpawnInternals
+  const internals = m as unknown as SpawnInternals
   vi.spyOn(internals, 'isHealthy').mockResolvedValue(false)
   return internals
 }
