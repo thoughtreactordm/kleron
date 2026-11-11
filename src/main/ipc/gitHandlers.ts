@@ -69,6 +69,50 @@ function parseGraphLog(raw: string): RawGraphCommit[] {
   return commits
 }
 
+const GIT_PATH_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  t: 9,
+  n: 10,
+  v: 11,
+  f: 12,
+  r: 13,
+  '"': 34,
+  '\\': 92
+}
+
+/**
+ * Undo git's C-style quoting of a path. With the default `core.quotepath` a
+ * path with a space, a quote or a non-ASCII character comes out quoted, with
+ * each non-ASCII byte as an octal escape: `"caf\303\251.txt"`. Dropping the
+ * quotes alone left a name that matches no file.
+ */
+function unquoteGitPath(raw: string): string {
+  const quoted = /^"(.*)"$/.exec(raw)
+  if (!quoted) return raw
+  const body = quoted[1]
+  const bytes: number[] = []
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      const end = body.codePointAt(i)! > 0xffff ? i + 2 : i + 1
+      bytes.push(...Buffer.from(body.slice(i, end), 'utf8'))
+      i = end - 1
+      continue
+    }
+    const octal = /^[0-7]{1,3}/.exec(body.slice(i + 1))
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8) & 0xff)
+      i += octal[0].length
+      continue
+    }
+    const next = body[i + 1]
+    if (next === undefined) break
+    bytes.push(GIT_PATH_ESCAPES[next] ?? next.charCodeAt(0))
+    i++
+  }
+  return Buffer.from(bytes).toString('utf8')
+}
+
 /**
  * Parse `git status --porcelain=v1 --ignored=traditional` output into the
  * `{ filepath, status }` entries the Explorer decoration feed consumes.
@@ -82,10 +126,7 @@ function parseFileStatuses(output: string): { filepath: string; status: string }
     if (line.length < 3) continue
     const x = line[0]
     const y = line[1]
-    const filepath = line
-      .slice(3)
-      .trimEnd()
-      .replace(/^"(.*)"$/, '$1')
+    const filepath = unquoteGitPath(line.slice(3).trimEnd())
     if (!filepath) continue
     let status: string
     if (x === '?' && y === '?') {
@@ -466,7 +507,12 @@ export function registerGitHandlers(): void {
     const git = getGit()
     const status = await git.status()
     const file = status.files.find((f) => f.path === filepath)
-    if (file?.index === 'A') {
+    if (file?.index === 'A' && file.working_dir === 'M') {
+      // Staged as new, then edited again. HEAD has no copy to restore, and
+      // unstaging alone left the file and every edit on disk, so Discard
+      // discarded nothing. Remove it from the index and the working tree.
+      await git.raw(['rm', '-f', '--', filepath])
+    } else if (file?.index === 'A') {
       // Newly staged file (not in HEAD): just unstage it without touching the working tree
       await git.reset(['HEAD', '--', filepath])
     } else {

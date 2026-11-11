@@ -58,7 +58,36 @@ describe('registerGitHandlers review fixes', () => {
     })
   })
 
+  describe('git:fileStatuses quoting', () => {
+    it("undoes git's escapes in a quoted path, not just the quotes", async () => {
+      h.git.raw.mockResolvedValue(
+        '?? "caf\\303\\251.txt"\n M "a\\"b.ts"\n?? "tab\\there.md"\n M plain.ts\n'
+      )
+
+      const statuses = await invoke('git:fileStatuses')
+
+      expect(statuses).toEqual([
+        { filepath: 'caf\u00e9.txt', status: 'untracked' },
+        { filepath: 'a"b.ts', status: 'modified' },
+        { filepath: 'tab\there.md', status: 'untracked' },
+        { filepath: 'plain.ts', status: 'modified' }
+      ])
+    })
+  })
+
   describe('git:discardFile', () => {
+    it('removes a newly staged file that was edited again, index and working tree', async () => {
+      h.git.status.mockResolvedValue({
+        files: [{ path: 'src/new.ts', index: 'A', working_dir: 'M' }]
+      })
+
+      await invoke('git:discardFile', { filepath: 'src/new.ts' })
+
+      expect(h.git.raw).toHaveBeenCalledWith(['rm', '-f', '--', 'src/new.ts'])
+      expect(h.git.reset).not.toHaveBeenCalled()
+      expect(h.git.checkout).not.toHaveBeenCalled()
+    })
+
     it('unstages a newly added file (index === A) without checking out HEAD', async () => {
       h.git.status.mockResolvedValue({
         files: [{ path: 'src/new.ts', index: 'A', working_dir: ' ' }]
