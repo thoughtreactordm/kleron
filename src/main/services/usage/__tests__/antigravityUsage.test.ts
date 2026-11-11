@@ -22,7 +22,6 @@ function createFakeContext(overrides?: Partial<UsageFetchContext>): UsageFetchCo
   }
 }
 
-
 interface FakeServer {
   currentEndpoint: Mock
   getUserStatus: Mock
@@ -304,15 +303,37 @@ describe('parseAntigravityQuotaSummary', () => {
     expect(gemini5h?.label).toBe('Session')
     expect(gemini5h?.windowMinutes).toBe(300)
     expect(gemini5h?.pool).toBe('Gemini Models')
-    expect(gemini5h?.appliesTo).toEqual(['gemini'])
+    expect(gemini5h?.appliesTo).toEqual(['gemini-flash', 'gemini-pro'])
     expect(gemini5h?.percentUsed).toBeCloseTo(7.8, 1)
 
     const claudeWeekly = windows.find((w) => w.id === '3p-weekly')
     expect(claudeWeekly).toBeDefined()
-    expect(claudeWeekly?.appliesTo).toEqual(['claude', 'gptoss'])
+    expect(claudeWeekly?.appliesTo).toEqual(['claude-opus', 'claude-sonnet', 'gpt-oss'])
     expect(claudeWeekly?.windowMinutes).toBe(10080)
     expect(claudeWeekly?.pool).toBe('Claude and GPT models')
     expect(claudeWeekly?.label).toBe('Weekly')
+  })
+
+  it('keeps full model names so two Gemini pools stay distinct', () => {
+    const windows = parseAntigravityQuotaSummary({
+      groups: [
+        {
+          // The server's own wording (RetrieveUserQuotaSummary, 2026-11-11): the
+          // Argon pool's description lists no models, so its name is the source.
+          displayName: 'Gemini 4 Argon',
+          description:
+            'For paid Pro plans, Argon quota is separate. Higher Argon quota (included as part of the larger Gemini quota bucket) is available on Ultra plans.',
+          buckets: [{ bucketId: 'argon-weekly', window: 'weekly', remainingFraction: 0.55 }]
+        },
+        {
+          // No model list: fall back to the displayName, minus generic words.
+          displayName: 'Claude and GPT models',
+          buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 1 }]
+        }
+      ]
+    })
+    expect(windows.find((w) => w.id === 'argon-weekly')?.appliesTo).toEqual(['gemini-4-argon'])
+    expect(windows.find((w) => w.id === '3p-5h')?.appliesTo).toEqual(['claude', 'gpt'])
   })
 
   it('accepts unwrapped { groups } shape, and returns [] for null, {}, and a group with no buckets', () => {

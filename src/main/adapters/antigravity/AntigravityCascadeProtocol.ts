@@ -166,6 +166,7 @@ export const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
 // types the probe never triggered (e.g. run_command).
 const STEP_TYPE_PLANNER_RESPONSE = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
 const STEP_TYPE_GENERIC = 'CORTEX_STEP_TYPE_GENERIC'
+const STEP_TYPE_SEARCH_WEB = 'CORTEX_STEP_TYPE_SEARCH_WEB'
 const STEP_TYPE_RUN_COMMAND = 'CORTEX_STEP_TYPE_RUN_COMMAND'
 const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
 const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
@@ -427,26 +428,37 @@ const CANCEL_INVOCATION_TIMEOUT_MS = 5_000
 
 /** Distinct from any `CascadeUserInteractionDecision`, so narrowing is exact. */
 const HANDLER_TIMEOUT = Symbol('cascade-interaction-handler-timeout')
+const HANDLER_ABORTED = Symbol('cascade-interaction-handler-aborted')
 
 /**
- * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`. A
- * rejection arriving after the timeout already won is absorbed by the race's
- * own handler, so it never surfaces as an unhandled rejection.
+ * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`, or
+ * `HANDLER_ABORTED` as soon as `signal` aborts. A rejection arriving after the
+ * timeout or abort already won is absorbed by the race's own handler, so it
+ * never surfaces as an unhandled rejection.
  */
 async function withTimeout<T>(
   promise: Promise<T>,
-  ms: number
-): Promise<T | typeof HANDLER_TIMEOUT> {
+  ms: number,
+  signal?: AbortSignal
+): Promise<T | typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED> {
+  if (signal?.aborted) {
+    promise.catch(() => {})
+    return HANDLER_ABORTED
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<typeof HANDLER_TIMEOUT>((resolve) => {
+      new Promise<typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED>((resolve) => {
+        onAbort = (): void => resolve(HANDLER_ABORTED)
+        signal?.addEventListener('abort', onAbort, { once: true })
         timer = setTimeout(() => resolve(HANDLER_TIMEOUT), ms)
       })
     ])
   } finally {
     clearTimeout(timer)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -550,9 +562,34 @@ function extractResultPayload(step: CascadeStep): string {
     default: {
       const generic = step.generic
       if (typeof generic?.result?.result === 'string') return generic.result.result
-      return JSON.stringify(step.generic ?? {})
+      if (generic) return JSON.stringify(generic)
+      // A typed step with no case above (search_web, read_url_content,
+      // grep_search, an MCP tool) has no `generic` at all. Its result used to
+      // come out as "{}", which the chat drew as "[object Object]".
+      const payload = typedStepPayload(step)
+      // Seen live on 2.31.0: `searchWeb{query, summary, thirdPartyConfig,
+      // searchType}`. The summary is the result the model reads.
+      if (step.type === STEP_TYPE_SEARCH_WEB && typeof payload?.summary === 'string') {
+        return payload.summary
+      }
+      return JSON.stringify(payload ?? {})
     }
   }
+}
+
+/**
+ * The payload of a typed step, read from the field named after its type:
+ * `CORTEX_STEP_TYPE_SEARCH_WEB` carries `searchWeb`. That naming holds for
+ * every typed step mapped above, so it is used for the ones that are not.
+ */
+function typedStepPayload(step: CascadeStep): Record<string, unknown> | undefined {
+  const name = step.type?.replace(/^CORTEX_STEP_TYPE_/, '')
+  if (!name) return undefined
+  const field = name.toLowerCase().replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())
+  const payload = (step as unknown as Record<string, unknown>)[field]
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : undefined
 }
 
 // Observed on-disk (trajectory transcript log, not the RPC wire shape): a
@@ -881,6 +918,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
 export function isCascadeTurnTerminal(step: CascadeStep): boolean {
   if (step.type === STEP_TYPE_FINISH) return true
   if (step.type !== STEP_TYPE_PLANNER_RESPONSE) return false
+  if (isTerminalStepStatus(step.status) && step.status !== STATUS_DONE) return true
   const pr = step.plannerResponse ?? {}
   if (pr.stopReason === STOP_REASON_CLIENT_STREAM_ERROR) return true
   // Truncated drafts carry no tool calls, so without this they read as a
@@ -1142,9 +1180,17 @@ export class AntigravityCascadeProtocol {
         continue
       }
       sawText = true
+      const trimmedEndState = state.text.trimEnd()
+      const trimmedState = state.text.trim()
       if (ev.content.startsWith(state.text)) {
         const rest = ev.content.slice(state.text.length)
         if (rest.length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedEndState.length > 0 && ev.content.trimEnd().startsWith(trimmedEndState)) {
+        const rest = ev.content.slice(trimmedEndState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedState.length > 0 && ev.content.trim().startsWith(trimmedState)) {
+        const rest = ev.content.trim().slice(trimmedState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
       } else {
         out.push({ type: 'text', content: REVISED_ANSWER_NOTICE + ev.content })
       }
@@ -1211,8 +1257,12 @@ export class AntigravityCascadeProtocol {
           step,
           abortSignal
         }),
-        interactionTimeoutMs
+        interactionTimeoutMs,
+        abortSignal
       )
+      if (answered === HANDLER_ABORTED || abortSignal?.aborted) {
+        return { outcome: 'aborted' }
+      }
       if (answered === HANDLER_TIMEOUT) {
         return {
           outcome: 'failed',
@@ -1223,6 +1273,7 @@ export class AntigravityCascadeProtocol {
       }
       decision = answered
     } catch (err) {
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
       return {
         outcome: 'failed',
         error: `The interaction handler failed (${describeError(err)}); cancelled the turn.`
@@ -1442,7 +1493,7 @@ export class AntigravityCascadeProtocol {
           feed.mode = 'poll'
           slog('transport', { cascadeId, mode: 'poll', reason: feed.reason ?? 'stream dropped' })
         } else {
-          lastSyncAt = 0
+          lastSyncAt = Number.NEGATIVE_INFINITY
         }
       }
 
@@ -1670,6 +1721,7 @@ export class AntigravityCascadeProtocol {
             abortSignal
           )
         } catch (err) {
+          if (abortSignal?.aborted) return
           yield* this.giveUp(cascadeId, nudgeRejectedMessage(plan.idleMs, describeError(err)))
           return
         }
@@ -1773,6 +1825,7 @@ export class AntigravityCascadeProtocol {
       )
       cursor = cursorHint + (before.steps?.length ?? 0)
     } catch (err) {
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
@@ -1824,10 +1877,13 @@ export class AntigravityCascadeProtocol {
       return
     }
 
+    preopened?.cache.resetRunState()
+
     try {
       await this.sendWithExecutorRetry(sendParams, timeoutMs, abortSignal)
     } catch (err) {
       preopened?.close()
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }

@@ -446,7 +446,7 @@ export function trackedWorkspaceUriToPath(uri: string): string | null {
  * per-instance: every delegate run builds its own client, and one sweep per
  * server incarnation is enough.
  */
-const sweptEpochs = new Set<string>()
+const sweptEpochs = new Map<string, Promise<void>>()
 
 /**
  * One contract check per server incarnation, shared across clients for the
@@ -667,10 +667,23 @@ export class AntigravityCascadeClient {
     // Deleted worktrees and scratch dirs stay tracked forever otherwise, and
     // the server caps tracked workspaces (TRACKED_WORKSPACE_LIMIT). One sweep
     // per server incarnation keeps the table from filling with dead paths.
-    if (!sweptEpochs.has(epoch)) {
-      sweptEpochs.add(epoch)
-      await this.sweepStaleWorkspaces(timeoutMs, abortSignal).catch(() => undefined)
+    // The promise is shared, not just a flag: a second session starting while
+    // the first is still sweeping has to wait for the slots it frees, or its
+    // own add hits the cap and then finds nothing left to sweep.
+    let sweep = sweptEpochs.get(epoch)
+    if (!sweep) {
+      // A sweep that failed or was cancelled with its caller has freed
+      // nothing: forget it, so the next session runs its own.
+      const started: Promise<void> = this.sweepStaleWorkspaces(timeoutMs, abortSignal).then(
+        () => undefined,
+        () => {
+          if (sweptEpochs.get(epoch) === started) sweptEpochs.delete(epoch)
+        }
+      )
+      sweep = started
+      sweptEpochs.set(epoch, sweep)
     }
+    await sweep
     const add = (): Promise<unknown> =>
       this.server.callRpc(
         'AddTrackedWorkspace',
@@ -844,7 +857,10 @@ export class AntigravityCascadeClient {
       try {
         await this.loadTrajectory(persistedCascadeId, timeoutMs, abortSignal)
         return { cascadeId: persistedCascadeId, resumed: true }
-      } catch {
+      } catch (err) {
+        // A cancelled reattach is not a stale id: starting a fresh cascade
+        // here would run on after the user stopped.
+        if (abortSignal?.aborted) throw err
         // Stale or unresolvable id -- fall through and start over.
       }
     }

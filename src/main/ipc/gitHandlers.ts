@@ -70,23 +70,30 @@ function parseGraphLog(raw: string): RawGraphCommit[] {
 }
 
 /**
- * Parse `git status --porcelain=v1 --ignored=traditional` output into the
- * `{ filepath, status }` entries the Explorer decoration feed consumes.
+ * `-z` ends each entry with NUL and prints paths as they are. Without it git
+ * quotes any path with a space, a quote or a non-ASCII character and escapes
+ * the bytes (`"caf\303\251.txt"`), and Windows adds a `\r` to every line.
+ */
+const FILE_STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--ignored=traditional']
+
+/**
+ * Parse `FILE_STATUS_ARGS` output into the `{ filepath, status }` entries the
+ * Explorer decoration feed consumes.
  * Trailing-slash entries are collapsed ignored directories, kept verbatim so
  * the renderer can prefix-test them (see the git store). Shared by the
  * single-repo `git:fileStatuses` and the multi-root `git:statusesForRoots`.
  */
 function parseFileStatuses(output: string): { filepath: string; status: string }[] {
   const result: { filepath: string; status: string }[] = []
-  for (const line of output.split('\n')) {
-    if (line.length < 3) continue
-    const x = line[0]
-    const y = line[1]
-    const filepath = line
-      .slice(3)
-      .replace(/^"(.*)"$/, '$1')
-      .trim()
-    if (!filepath) continue
+  const entries = output.split('\0')
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
+    if (entry.length < 4) continue
+    const x = entry[0]
+    const y = entry[1]
+    const filepath = entry.slice(3)
+    // A rename or copy is followed by its original path as an entry of its own.
+    if (x === 'R' || x === 'C') i++
     let status: string
     if (x === '?' && y === '?') {
       status = 'untracked'
@@ -203,9 +210,11 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:push', async () => {
     const g = getGit()
     const status = await g.status()
+    if (!status.current || status.detached) {
+      throw new Error('Cannot push: HEAD is detached. Check out a branch first.')
+    }
     if (!status.tracking) {
-      const branch = status.current ?? 'HEAD'
-      await g.push(['--set-upstream', 'origin', branch])
+      await g.push(['--set-upstream', 'origin', status.current])
     } else {
       await g.push()
     }
@@ -279,7 +288,7 @@ export function registerGitHandlers(): void {
       // single `node_modules/` entry instead of listing every file under it —
       // cheap to compute, and exactly the shape the tree needs to dim a folder
       // at its own row. Trailing-slash entries are therefore directories.
-      const output = await getGit().raw(['status', '--porcelain=v1', '--ignored=traditional'])
+      const output = await getGit().raw(FILE_STATUS_ARGS)
       return parseFileStatuses(output)
     } catch {
       return []
@@ -296,11 +305,7 @@ export function registerGitHandlers(): void {
     await Promise.all(
       (roots ?? []).map(async (root) => {
         try {
-          const output = await createGit(root).raw([
-            'status',
-            '--porcelain=v1',
-            '--ignored=traditional'
-          ])
+          const output = await createGit(root).raw(FILE_STATUS_ARGS)
           result[root] = parseFileStatuses(output)
         } catch {
           result[root] = []
@@ -388,12 +393,19 @@ export function registerGitHandlers(): void {
       .map((f) => f.path)
 
     let unpushed = 0
-    try {
-      const branch = status.current ?? 'HEAD'
-      const output = await g.raw(['rev-list', '--count', `origin/${branch}..${branch}`])
-      unpushed = parseInt(output.trim(), 10) || 0
-    } catch {
-      // No origin counterpart for this branch: nothing to push to, so 0.
+    if (status.tracking) {
+      unpushed = status.ahead
+    } else if (status.current && !status.detached) {
+      try {
+        const output = await g.raw([
+          'rev-list',
+          '--count',
+          `origin/${status.current}..${status.current}`
+        ])
+        unpushed = parseInt(output.trim(), 10) || 0
+      } catch {
+        // No origin counterpart for this branch: nothing to push to, so 0.
+      }
     }
 
     return {
@@ -457,8 +469,13 @@ export function registerGitHandlers(): void {
     const git = getGit()
     const status = await git.status()
     const file = status.files.find((f) => f.path === filepath)
-    if (file?.index === 'A' && (file.working_dir === ' ' || file.working_dir === '')) {
-      // Newly staged file with no working-tree changes: just unstage it
+    if (file?.index === 'A' && file.working_dir === 'M') {
+      // Staged as new, then edited again. HEAD has no copy to restore, and
+      // unstaging alone left the file and every edit on disk, so Discard
+      // discarded nothing. Remove it from the index and the working tree.
+      await git.raw(['rm', '-f', '--', filepath])
+    } else if (file?.index === 'A') {
+      // Newly staged file (not in HEAD): just unstage it without touching the working tree
       await git.reset(['HEAD', '--', filepath])
     } else {
       // Restore to HEAD — discards staged changes and working-tree changes

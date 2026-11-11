@@ -1346,6 +1346,8 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamLostResume: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:lostResume', conversationId) as Promise<boolean>,
   claudeStreamGetActiveTurn: (
     conversationId: string
   ): Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null> =>

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { existsSync } from 'fs'
 import { mkdtemp, rm, writeFile, utimes } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -58,5 +59,16 @@ describe('spawnLock', () => {
     await writeFile(p, '2147483647')
     expect(await acquireSpawnLock(p, { staleMs: 600_000 })).toBe(true)
     await releaseSpawnLock(p)
+  })
+
+  // A spawner that overran the wait has its lock stolen. Its own release then
+  // arrives late and must leave the new holder's lock in place.
+  it('leaves a lock that another process now holds, unless forced', async () => {
+    const p = await freshLockPath()
+    await writeFile(p, String(process.ppid))
+    await releaseSpawnLock(p)
+    expect(existsSync(p)).toBe(true)
+    await releaseSpawnLock(p, { force: true })
+    expect(existsSync(p)).toBe(false)
   })
 })

@@ -1,0 +1,165 @@
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
+import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
+import type { AgentConfig, ChatMessage } from '@renderer/types'
+
+// Reattaching a conversation to a session that is no longer alive (app
+// restart, idle timeout): what the first send waits for, what it carries, and
+// what a Stop during that setup does.
+
+vi.mock('@renderer/composables/useKickoff', () => ({
+  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: vi.fn(async () => '/proj') })
+}))
+vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),
+  usesStreamSession: () => true
+}))
+
+import { useChatSend } from '../useChatSend'
+
+const CONV = 'conv-1'
+const GEMINI = {
+  id: 'gemini-flash',
+  label: 'Gemini',
+  brand: 'antigravity',
+  cliCommand: 'antigravity',
+  shell: 'bash',
+  supportsResume: true
+} as AgentConfig
+
+function queued(id: string, text: string): QueuedChatMessage {
+  return { id, text, agentPrompt: text, displayContent: text, queuedAt: '2026-11-11T00:00:00Z' }
+}
+
+function prior(id: string, role: 'user' | 'agent', content: string): ChatMessage {
+  return { id, role, content, timestamp: '2026-11-10T00:00:00Z' }
+}
+
+/** Make the session start hang until the returned function is called. */
+function holdSessionStart(h: ApiMock): () => void {
+  let release: () => void = () => undefined
+  h.api.claudeStreamStart = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+  )
+  return () => release()
+}
+
+/** The prompt text of the first message sent to the agent. */
+function sentPrompt(h: ApiMock): string {
+  return (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
+}
+
+describe('useChatSend: first send into a session that has to be restarted', () => {
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+
+  beforeEach(() => {
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    h = setupHarness()
+    h.api.gitHeadSha = vi.fn(async () => 'abc123')
+    h.api.gitDiffNames = vi.fn(async () => [] as string[])
+    h.api.usageActivity = vi.fn()
+    chat = useChatStore()
+    vi.spyOn(chat, 'agentConfigFor').mockReturnValue(GEMINI)
+    chat.currentConversationId = CONV
+    chat.ensureConvState(CONV)
+    chat.addMessageTo(CONV, prior('u0', 'user', 'earlier question'))
+    chat.addMessageTo(CONV, prior('a0', 'agent', 'earlier answer'))
+    h.api.chatGetMessages = vi.fn(async () => [...chat.getMessagesFor(CONV)])
+    const session = chat.getChatSessionFor(CONV)
+    session.sessionIds = { antigravity: 'cascade-1', antigravityAgentId: GEMINI.id }
+  })
+
+  // The wait was for an event Antigravity only emits once a message is sent,
+  // so it ran out its 30 s every time and then replayed the whole thread.
+  it('sends straight away and leaves the history to the resumed cascade', async () => {
+    await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: CONV, resumeSessionId: 'cascade-1' })
+    )
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
+  })
+
+  it('replays the history when the session reports its resume lost', async () => {
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+
+    const prompt = sentPrompt(h)
+    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('earlier answer')
+    expect(prompt.endsWith('next question')).toBe(true)
+  })
+
+  it('does not send a turn that was stopped while its session was starting', async () => {
+    const releaseStart = holdSessionStart(h)
+    const { sendMessage } = useChatSend()
+
+    const sending = sendMessage(CONV, queued('u1', 'stopped question'))
+    await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
+    chat.stopCurrentTurn(CONV)
+    releaseStart()
+    await sending
+
+    expect(h.api.claudeStreamSendUser).not.toHaveBeenCalled()
+    expect(chat.isStreamingFor(CONV)).toBe(false)
+
+    // The conversation is free again: the resend goes out at once.
+    h.api.claudeStreamStart = vi.fn(async () => {})
+    await sendMessage(CONV, queued('u2', 'resent question'))
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledTimes(1)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'resent question', undefined)
+  })
+
+  // Only a Stop drops the turn. A bubble closed by anything else during setup
+  // (a late event from the session that died) used to drop it silently too.
+  it('still sends when the bubble closed during setup without a Stop', async () => {
+    const releaseStart = holdSessionStart(h)
+
+    const sending = useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+    await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
+    chat.completeAgentMessage(`stream:${CONV}`, false)
+    releaseStart()
+    await sending
+
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
+  })
+
+  it('keeps the history owed when the send that carried it is rejected', async () => {
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+    h.api.claudeStreamSendUser = vi.fn(async () => false)
+    const { sendMessage } = useChatSend()
+    await sendMessage(CONV, queued('u1', 'rejected question'))
+
+    // The session start() made is alive, so the retry does not re-examine it.
+    h.api.claudeStreamIsAlive = vi.fn(async () => true)
+    h.api.claudeStreamSendUser = vi.fn(async () => true)
+    await sendMessage(CONV, queued('u2', 'retried question'))
+
+    expect(sentPrompt(h)).toContain('<conversation_history>')
+  })
+
+  it('still gives a fresh session its history after the turn carrying it was stopped', async () => {
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+    const releaseStart = holdSessionStart(h)
+    const { sendMessage } = useChatSend()
+
+    const sending = sendMessage(CONV, queued('u1', 'stopped question'))
+    await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
+    chat.stopCurrentTurn(CONV)
+    releaseStart()
+    await sending
+
+    // The session that start() made is alive now, so nothing would recompute it.
+    h.api.claudeStreamIsAlive = vi.fn(async () => true)
+    await sendMessage(CONV, queued('u2', 'resent question'))
+
+    const prompt = sentPrompt(h)
+    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('earlier answer')
+  })
+})

@@ -36,10 +36,11 @@ export interface ProviderUsageWindow {
   /** The provider flags this window as the one currently binding (Claude `limits[].is_active`). */
   active?: boolean
   /**
-   * For quota pools shared by several models (Antigravity's "Gemini models" and
-   * "Claude and GPT models"): the model families the pool covers, as normalized
-   * prefixes (lowercase letters and digits only, e.g. `gemini`, `claude`,
-   * `gptoss`). A model belongs to the pool when its normalized id starts with one.
+   * For quota pools shared by several models (Antigravity's "Gemini models",
+   * "Gemini 4 Argon", and "Claude and GPT models"): the model names the pool
+   * covers, as lowercase alphanumeric tokens joined by `-` (e.g. `gemini-flash`,
+   * `gemini-4-argon`, `gpt-oss`). A model belongs to the pool when every token
+   * of an entry appears, in order, among its id's tokens; see `windowsForModel`.
    */
   appliesTo?: string[]
   /** Display name of the pool this window belongs to, e.g. `Gemini models`. */
@@ -367,18 +368,34 @@ export function sortWindowsByPressure(
     .map(({ w }) => w)
 }
 
-/** `antigravity:Gemini-3.8-Flash (High)` → `gemini38flashhigh`; drops any `brand:` prefix. */
-function normalizeModelKey(model: string): string {
-  return model
-    .slice(model.lastIndexOf(':') + 1)
+/** Lowercase alphanumeric tokens: `Gemini 3.8 Flash (High)` → `['gemini', '3', '8', 'flash', 'high']`. */
+export function nameTokens(text: string): string[] {
+  return text
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+/**
+ * How specifically a pool entry (`gemini-4-argon`) names a model: its token
+ * count when every token appears in order among the model's tokens, else 0.
+ */
+function poolEntryScore(entry: string, modelTokens: readonly string[]): number {
+  const want = entry.split('-').filter(Boolean)
+  if (!want.length) return 0
+  let i = 0
+  for (const token of modelTokens) {
+    if (token === want[i]) i++
+    if (i === want.length) return want.length
+  }
+  return 0
 }
 
 /**
  * The windows that apply to a conversation's model. Pooled windows (those with
- * `appliesTo`) are narrowed to the pool covering the model, so a Gemini chat
- * sees Gemini's session and weekly limits and not the Claude and GPT pool.
+ * `appliesTo`) are narrowed to the pool naming the model most specifically, so
+ * a Gemini 3.8 Flash chat sees the "Gemini models" pool and not "Gemini 4
+ * Argon" or "Claude and GPT models", even though two pools are Gemini.
  * Windows without `appliesTo` always apply. With no model, or a model no pool
  * claims, every window is returned.
  */
@@ -387,10 +404,13 @@ export function windowsForModel(
   model?: string | null
 ): ProviderUsageWindow[] {
   if (!model || !windows.some((w) => w.appliesTo?.length)) return [...windows]
-  const key = normalizeModelKey(model)
-  const inPool = windows.filter((w) => w.appliesTo?.some((prefix) => key.startsWith(prefix)))
-  if (!inPool.length) return [...windows]
-  return windows.filter((w) => !w.appliesTo?.length || inPool.includes(w))
+  // Drop any `brand:` prefix (`antigravity:gemini-3.8-flash-low`).
+  const tokens = nameTokens(model.slice(model.lastIndexOf(':') + 1))
+  const score = (w: ProviderUsageWindow): number =>
+    Math.max(0, ...(w.appliesTo ?? []).map((entry) => poolEntryScore(entry, tokens)))
+  const best = Math.max(0, ...windows.map(score))
+  if (best === 0) return [...windows]
+  return windows.filter((w) => !w.appliesTo?.length || score(w) === best)
 }
 
 function matchesModel(win: ProviderUsageWindow, model: string): boolean {

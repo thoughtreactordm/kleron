@@ -42,6 +42,19 @@ const SETTINGS: Record<string, unknown> = {
   'antigravity.backgroundWaitMaxSeconds': 900
 }
 
+/** Queue a first turn that stays in flight until the returned function is called. */
+function holdFirstTurn(): () => void {
+  let release: () => void = () => undefined
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+    await blocked
+    yield { type: 'complete', cursor: 1 }
+  })
+  return () => release()
+}
+
 describe('AntigravitySession -- hardening', () => {
   beforeEach(() => {
     vi.mocked(settingsService.get).mockImplementation(
@@ -110,14 +123,7 @@ describe('AntigravitySession -- hardening', () => {
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
 
-    let releaseFirstTurn: (() => void) | undefined
-    const firstTurnBlocked = new Promise<void>((resolve) => {
-      releaseFirstTurn = resolve
-    })
-    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
-      await firstTurnBlocked
-      yield { type: 'complete', cursor: 1 }
-    })
+    const releaseFirstTurn = holdFirstTurn()
     nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
       yield { type: 'text', content: 'second turn answer' }
       yield { type: 'complete', cursor: 2 }
@@ -131,7 +137,7 @@ describe('AntigravitySession -- hardening', () => {
     session.interrupt('c1')
     // Lands while the interrupted turn is still unwinding -- queued, not rejected.
     expect(session.sendUser('c1', 'second')).toBe(true)
-    releaseFirstTurn?.()
+    releaseFirstTurn()
 
     // The restarted turn ran AND closed itself.
     await vi.waitFor(() => {
@@ -141,6 +147,99 @@ describe('AntigravitySession -- hardening', () => {
     expect(
       parserEvents().some((e) => e.type === 'agent:reasoning' && e.content === 'second turn answer')
     ).toBe(true)
+  })
+
+  // Pushing a queued message interrupts too, without `endCommands`. It must
+  // not cancel a send that is already queued: that message was accepted, and
+  // dropping it would lose it without an error. The second push is refused.
+  it('keeps a queued restart when a pushed message interrupts, and refuses the push', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    const releaseFirstTurn = holdFirstTurn()
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: 'second turn answer' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'first')
+    await vi.waitFor(() => {
+      if (protocolInstances[0]?.run.mock.calls.length !== 1) throw new Error('turn 1 not started')
+    })
+
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'second')).toBe(true)
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'third')).toBe(false)
+    releaseFirstTurn()
+
+    await vi.waitFor(() => {
+      if (protocolInstances[0].run.mock.calls.length < 2) throw new Error('turn 2 never started')
+    })
+    await waitForEventCount('turn:end', 1)
+    expect(
+      parserEvents().some((e) => e.type === 'agent:reasoning' && e.content === 'second turn answer')
+    ).toBe(true)
+  })
+
+  // Streamed text arrives in pieces, and a piece can be just the whitespace
+  // between two others. Each blank piece used to be swapped for a
+  // "(model returned no text)" stand-in in the middle of the reply.
+  it('passes a whitespace-only piece of streamed text through unchanged', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: '| 4 oz' }
+      yield { type: 'text', content: ' ' }
+      yield { type: 'text', content: '| ~6.6 oz |' }
+      yield { type: 'text', content: '\n' }
+      yield { type: 'complete', cursor: 1 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventCount('turn:end', 1)
+
+    const text = parserEvents()
+      .filter((e) => e.type === 'agent:reasoning')
+      .map((e) => e.content)
+      .join('')
+    expect(text).toBe('| 4 oz | ~6.6 oz |\n')
+  })
+
+  // Stop, send, Stop again inside the few hundred ms the first turn takes to
+  // unwind: the second Stop found nothing new to abort, and the queued turn
+  // then started and ran with its bubble already closed.
+  it('does not start a queued restart that a second Stop cancelled', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    const releaseFirstTurn = holdFirstTurn()
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: 'third turn answer' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'first')
+    await vi.waitFor(() => {
+      if (protocolInstances[0]?.run.mock.calls.length !== 1) throw new Error('turn 1 not started')
+    })
+
+    session.interrupt('c1', { endCommands: true })
+    expect(session.sendUser('c1', 'second')).toBe(true)
+    session.interrupt('c1', { endCommands: true })
+    releaseFirstTurn()
+
+    // The first turn closes the bubble itself; 'second' never reaches the agent.
+    await waitForEventCount('turn:end', 1)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(protocolInstances[0].run.mock.calls).toHaveLength(1)
+    expect(parserEvents().filter((e) => e.type === 'turn:start')).toHaveLength(1)
+
+    // The session is usable afterwards.
+    expect(session.sendUser('c1', 'third')).toBe(true)
+    await waitForEventCount('turn:end', 2)
+    expect(protocolInstances[0].run.mock.calls).toHaveLength(2)
   })
 
   // The old `configured` latch was never reset, so the FIRST session of the app

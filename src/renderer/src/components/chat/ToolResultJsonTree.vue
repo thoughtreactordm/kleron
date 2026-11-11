@@ -79,8 +79,11 @@ function typeOf(v: unknown): ValueType {
   return 'null'
 }
 
+/** Also draws an empty object or array, which has no rows: `{}`, not "[object Object]". */
 function formatPrimitive(v: unknown): string {
-  return typeof v === 'string' ? JSON.stringify(v) : String(v)
+  return typeof v === 'string' || (typeof v === 'object' && v !== null)
+    ? JSON.stringify(v)
+    : String(v)
 }
 
 function buildItems(value: unknown, parentPath: string, depth: number): JsonTreeItem[] {

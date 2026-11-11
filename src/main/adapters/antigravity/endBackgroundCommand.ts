@@ -71,7 +71,21 @@ function isProcessAlive(pid: number): boolean {
  * of whitespace to a single space, and trim ends.
  */
 function normalizeCommandLine(commandLine: string): string {
-  return commandLine.toLowerCase().replace(/"/g, '').replace(/\s+/g, ' ').trim()
+  // A quoted executable path can hold spaces ("C:\Program Files\nodejs\node.exe"
+  // server.js). Once the quotes are gone the first-token split below cuts it at
+  // `C:\Program`, so it is reduced to its bare name while they still mark its end.
+  const quoted = /^\s*"([^"]+)"/.exec(commandLine)
+  const text = quoted
+    ? bareExecutable(quoted[1]) + commandLine.slice(quoted[0].length)
+    : commandLine
+  return text.toLowerCase().replace(/"/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/** `C:\tools\node.exe` -> `node`: no directory, no .exe, .cmd, .bat or .com. */
+function bareExecutable(token: string): string {
+  const lastSep = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'))
+  const basename = lastSep === -1 ? token : token.slice(lastSep + 1)
+  return basename.replace(/\.(exe|cmd|bat|com)$/i, '')
 }
 
 /**
@@ -84,11 +98,7 @@ export function normalizeExecutableToken(commandLine: string): string {
   const firstToken = firstSpace === -1 ? commandLine : commandLine.slice(0, firstSpace)
   const rest = firstSpace === -1 ? '' : commandLine.slice(firstSpace)
 
-  const lastSep = Math.max(firstToken.lastIndexOf('/'), firstToken.lastIndexOf('\\'))
-  const basename = lastSep === -1 ? firstToken : firstToken.slice(lastSep + 1)
-  const bareToken = basename.replace(/\.(exe|cmd|bat|com)$/i, '')
-
-  return bareToken + rest
+  return bareExecutable(firstToken) + rest
 }
 
 /**

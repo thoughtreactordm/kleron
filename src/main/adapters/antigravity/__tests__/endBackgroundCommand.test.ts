@@ -60,6 +60,18 @@ describe('findCommandRoots', () => {
     expect(roots).toEqual([200])
   })
 
+  it('matches a process whose quoted executable path contains spaces', () => {
+    const rows: ProcessRow[] = [
+      {
+        pid: 200,
+        ppid: 100,
+        startedAtMs: 1000,
+        commandLine: '"C:\\Program Files\\nodejs\\node.exe" server.js'
+      }
+    ]
+    expect(findCommandRoots(rows, 100, 'node server.js', 1000)).toEqual([200])
+  })
+
   it('matches Windows-shaped wrapper and child processes, returning topmost wrapper', () => {
     const rows: ProcessRow[] = [
       { pid: 100, ppid: 1, startedAtMs: 1000, commandLine: 'antigravity-server' },

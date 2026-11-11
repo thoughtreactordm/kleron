@@ -109,6 +109,29 @@ describe('AntigravityServerManager.getModelResponse retry', () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 
+  it('stops the server a version-gate rejection came from, and only that one', async () => {
+    const m = freshManager()
+    const tm = testable(m)
+    const state = m as unknown as { endpoint: AntigravityEndpoint | null }
+    vi.spyOn(tm, 'ensureRunning').mockResolvedValue(EP1)
+    vi.spyOn(tm, 'rpc').mockResolvedValue({ response: 'this build is no longer supported' })
+    const stop = vi.spyOn(m, 'stop').mockImplementation(() => {})
+
+    state.endpoint = EP1
+    await expect(m.getModelResponse('p', 'MODEL_TEST', 1000)).rejects.toBeInstanceOf(
+      AntigravityVersionGateError
+    )
+    expect(stop).toHaveBeenCalledTimes(1)
+
+    // A second call that was already in flight on EP1 is rejected after the
+    // first one's recovery has started EP2: that server must be left alone.
+    state.endpoint = EP2
+    await expect(m.getModelResponse('p', 'MODEL_TEST', 1000)).rejects.toBeInstanceOf(
+      AntigravityVersionGateError
+    )
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
   it('gives up after a second timeout on the respawned server', async () => {
     const m = freshManager()
     const tm = testable(m)
@@ -120,5 +143,34 @@ describe('AntigravityServerManager.getModelResponse retry', () => {
 
     await expect(m.getModelResponse('p', 'MODEL_TEST', 1000)).rejects.toThrow(/timed out/)
     expect(rpc).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('AntigravityServerManager.retireEndpoint', () => {
+  type Retiring = {
+    endpoint: AntigravityEndpoint | null
+    retireEndpoint: (ep: AntigravityEndpoint) => void
+  }
+
+  // Two calls that fail on the same dead endpoint both try to retire it. The
+  // second arrives after the first has already brought up a replacement.
+  it('leaves a replacement endpoint alone when asked to retire the old one', () => {
+    const m = freshManager()
+    const internals = m as unknown as Retiring
+    const stop = vi.spyOn(m, 'stop')
+    internals.endpoint = EP2
+    internals.retireEndpoint(EP1)
+    expect(stop).not.toHaveBeenCalled()
+    expect(internals.endpoint).toBe(EP2)
+  })
+
+  it('stops our own server when it is still the current endpoint', () => {
+    const m = freshManager()
+    const internals = m as unknown as Retiring
+    const stop = vi.spyOn(m, 'stop')
+    internals.endpoint = EP1
+    internals.retireEndpoint(EP1)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(internals.endpoint).toBeNull()
   })
 })
