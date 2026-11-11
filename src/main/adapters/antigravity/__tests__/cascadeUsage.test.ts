@@ -5,7 +5,9 @@ import {
   accumulateCascadeUsage,
   beginCascadeUsageTurn,
   newCascadeUsageTotals,
+  readCascadeContextWindow,
   readCascadeStepUsage,
+  setCascadeContextWindow,
   type CascadeStepUsage
 } from '../cascadeUsage'
 
@@ -83,5 +85,52 @@ describe('accumulateCascadeUsage', () => {
     accumulateCascadeUsage(totals, u(undefined, 5, 1), 1000)
     accumulateCascadeUsage(totals, u(undefined, 5, 1), 1000)
     expect(totals.inputTokens).toBe(110)
+  })
+})
+
+describe('server-reported context window', () => {
+  const call = (
+    messageId: string,
+    inputTokens: number,
+    outputTokens: number
+  ): CascadeStepUsage => ({
+    messageId,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: 0
+  })
+
+  it('reads a frame and ignores one that names no budget', () => {
+    expect(
+      readCascadeContextWindow({ estimatedTokensUsed: 20152, maxContextTokens: 256000 })
+    ).toEqual({ usedTokens: 20152, maxTokens: 256000 })
+    expect(readCascadeContextWindow({ maxContextTokens: 256000 })).toEqual({
+      usedTokens: 0,
+      maxTokens: 256000
+    })
+    expect(readCascadeContextWindow({ estimatedTokensUsed: 5 })).toBeNull()
+    expect(readCascadeContextWindow(undefined)).toBeNull()
+  })
+
+  it('replaces the catalog limit and the per-call estimate once the server reports', () => {
+    const totals = newCascadeUsageTotals()
+    expect(accumulateCascadeUsage(totals, call('a', 100, 10), 1_048_576)).toMatchObject({
+      contextUsedTokens: 110,
+      contextLimit: 1_048_576
+    })
+    expect(setCascadeContextWindow(totals, { usedTokens: 20152, maxTokens: 256000 })).toMatchObject(
+      {
+        inputTokens: 100,
+        outputTokens: 10,
+        contextUsedTokens: 20152,
+        contextLimit: 256000
+      }
+    )
+    // A later model call adds to the totals but leaves the context figures to the server.
+    expect(accumulateCascadeUsage(totals, call('b', 200, 20), 1_048_576)).toMatchObject({
+      inputTokens: 300,
+      contextUsedTokens: 20152,
+      contextLimit: 256000
+    })
   })
 })

@@ -79,6 +79,8 @@ const CASCADE_TRAJECTORY_TYPE = 'CORTEX_TRAJECTORY_TYPE_CASCADE'
 
 const ADD_TRACKED_WORKSPACE_TIMEOUT_MS = 30_000
 const START_CASCADE_TIMEOUT_MS = 30_000
+// Short: it sits in front of every send, and the turn works without it.
+const SET_PERMISSION_PRESET_TIMEOUT_MS = 5_000
 const LOAD_TRAJECTORY_TIMEOUT_MS = 30_000
 // A blocking SendUserCascadeMessage returns at turn end (confirmed live:
 // 6.71s/10.28s/27.58s calls tracked turn complexity, not a fixed "accepted"
@@ -635,6 +637,59 @@ export interface AntigravityCascadeClientOptions {
   strictModel?: boolean
 }
 
+/**
+ * The conversation permission preset that matches an interaction mode.
+ * [LIVE 2026-11-11, 2.31.0] The per-turn `toolConfig` fields alone leave the
+ * server on its sandbox-first default: a command is tried sandboxed with no
+ * prompt, and only the model's `BypassSandbox` retry reaches the handler.
+ * Where the sandbox cannot start (every attempt on the probe machine), each
+ * command costs two failed attempts first, in every mode. A preset on the
+ * conversation removes the sandbox leg:
+ *
+ * - `REQUEST_REVIEW`: every command parks in WAITING, once, before it runs.
+ *   That is what `'ask'` promises, and what `'deny-all'` needs so its
+ *   auto-deny sees every command.
+ * - `TURBO`: commands run once, unprompted. `'auto-allow'` already answers
+ *   the bypass prompt itself, so the sandbox was never a boundary there.
+ */
+export function permissionPresetFor(mode: CascadeInteractionMode): string {
+  return mode === 'auto-allow'
+    ? 'AGENT_PERMISSION_PRESET_TURBO'
+    : 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW'
+}
+
+/**
+ * `UpdateConversationAnnotationsRequest {cascadeId (1), annotations (2),
+ * mergeAnnotations (3)}`. [LIVE 2026-11-11] `mergeAnnotations: true` leaves
+ * the conversation's title and other annotations alone; the response is `{}`
+ * and the preset reads back on `trajectorySummaries[id].annotations`.
+ */
+export function buildSetPermissionPresetRequest(
+  cascadeId: string,
+  permissionPreset: string
+): Record<string, unknown> {
+  return { cascadeId, annotations: { permissionPreset }, mergeAnnotations: true }
+}
+
+/**
+ * [LIVE 2026-11-11] 2.29.0 answers HTTP 400 `failed_precondition:
+ * permission_preset: conversation-scoped permissions are not enabled`. That
+ * is the whole server saying no, so it is not asked again until it restarts.
+ */
+export function isConversationPresetUnsupportedError(err: unknown): boolean {
+  return /conversation-scoped permissions are not enabled|HTTP 404: 404 page not found|"code":"unimplemented"/.test(
+    String(err)
+  )
+}
+
+/**
+ * Preset last applied per `<endpoint epoch>:<cascadeId>`, and the epochs that
+ * refuse presets. Module-level for the same reason as `sweptEpochs`: every
+ * delegate run builds its own client.
+ */
+const appliedPresets = new Map<string, string>()
+const presetUnsupportedEpochs = new Set<string>()
+
 export class AntigravityCascadeClient {
   private readonly server: AntigravityServerManager
   private readonly strictModel: boolean
@@ -882,12 +937,53 @@ export class AntigravityCascadeClient {
     abortSignal?: AbortSignal
   ): Promise<void> {
     const modelEnum = await this.toModelEnum(params.modelKeyOrEnum)
+    await this.ensurePermissionPreset(
+      params.cascadeId,
+      params.interactionMode ?? 'auto-allow',
+      abortSignal
+    )
     await this.server.callRpc(
       'SendUserCascadeMessage',
       buildSendUserCascadeMessageRequest({ ...params, modelEnum }),
       timeoutMs,
       abortSignal
     )
+  }
+
+  /**
+   * Put the conversation on the permission preset for `mode` (see
+   * `permissionPresetFor`). One RPC when the mode changes, nothing otherwise.
+   * Never rejects: without the preset the turn still runs, on the server's
+   * slower sandbox-first default, so a refusal must not fail the send.
+   */
+  async ensurePermissionPreset(
+    cascadeId: string,
+    mode: CascadeInteractionMode,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    const epoch = this.server.endpointEpoch() ?? ''
+    if (presetUnsupportedEpochs.has(epoch)) return
+    const preset = permissionPresetFor(mode)
+    const key = `${epoch}:${cascadeId}`
+    if (appliedPresets.get(key) === preset) return
+    try {
+      await this.server.callRpc(
+        'UpdateConversationAnnotations',
+        buildSetPermissionPresetRequest(cascadeId, preset),
+        SET_PERMISSION_PRESET_TIMEOUT_MS,
+        abortSignal
+      )
+      appliedPresets.set(key, preset)
+    } catch (err) {
+      if (isConversationPresetUnsupportedError(err)) {
+        presetUnsupportedEpochs.add(epoch)
+        console.info(
+          '[AntigravityCascadeClient] this server has no conversation permission presets'
+        )
+      } else {
+        console.warn(`[AntigravityCascadeClient] permission preset not applied: ${String(err)}`)
+      }
+    }
   }
 
   /**
@@ -1028,6 +1124,8 @@ export interface CascadeAgentStateUpdate {
   executableStatus?: string
   executorLoopStatus?: string
   fullyIdle?: boolean
+  /** [LIVE 2026-11-11] How full the window is; see `readCascadeContextWindow`. */
+  contextWindowUsage?: { estimatedTokensUsed?: number; maxContextTokens?: number }
   mainTrajectoryUpdate?: {
     trajectoryType?: string
     stepsUpdate?: {

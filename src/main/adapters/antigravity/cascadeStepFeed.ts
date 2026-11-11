@@ -16,6 +16,7 @@
  * plain polling. Nothing here knows about events or stall budgets.
  */
 import type { CascadeAgentStateUpdate, CascadeStep } from './AntigravityCascadeClient'
+import { readCascadeContextWindow, type CascadeContextWindow } from './cascadeUsage'
 
 export const RUN_STATUS_IDLE = 'CASCADE_RUN_STATUS_IDLE'
 export const RUN_STATUS_RUNNING = 'CASCADE_RUN_STATUS_RUNNING'
@@ -35,6 +36,8 @@ export class CascadeStreamCache {
    */
   sawRunning = false
   totalLength: number | undefined
+  /** The last `contextWindowUsage` a frame carried: a new object per reading. */
+  contextWindow: CascadeContextWindow | undefined
   framesSeen = 0
   lastFrameAt = 0
 
@@ -52,6 +55,8 @@ export class CascadeStreamCache {
     } else if (update.fullyIdle === true) {
       this.fullyIdle = true
     }
+    const contextWindow = readCascadeContextWindow(update.contextWindowUsage)
+    if (contextWindow) this.contextWindow = contextWindow
     const su = update.mainTrajectoryUpdate?.stepsUpdate
     if (su) {
       const indices = Array.isArray(su.indices) ? su.indices : []

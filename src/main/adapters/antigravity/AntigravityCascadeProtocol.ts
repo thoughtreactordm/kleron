@@ -87,7 +87,11 @@ import {
   DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS
 } from './AntigravityCascadeClient'
 import type { McpEndpointInput } from './cascadeMcpConfig'
-import { readCascadeStepUsage, type CascadeStepUsage } from './cascadeUsage'
+import {
+  readCascadeStepUsage,
+  type CascadeContextWindow,
+  type CascadeStepUsage
+} from './cascadeUsage'
 import {
   STATUS_WAITING,
   checkWaitingStep,
@@ -358,6 +362,10 @@ export type CascadeProtocolEvent =
   // `metadata.modelUsage` (WS9-23). Emitted once per step the cursor passes,
   // so steps a resumed leg starts beyond are never reported again.
   | { type: 'usage'; usage: CascadeStepUsage }
+  // The server's reading of how full the window is, whenever the push stream
+  // reports a new one. Never emitted on the polling feed, which has no source
+  // for it; the host then keeps deriving the figure from `usage`.
+  | { type: 'context_window'; contextWindow: CascadeContextWindow }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
   // up exactly where this leg left off. `trajectoryId` is this leg's harvest,
@@ -1473,6 +1481,7 @@ export class AntigravityCascadeProtocol {
     let progressed = 0
     let lastSyncAt = this.now()
     let framesAtLastIteration = feed.sub?.cache.framesSeen ?? 0
+    let reportedContextWindow: CascadeContextWindow | undefined
 
     // Which feed each leg ran on, for diagnostics (the WS21-30 card asks for it).
     slog('transport', {
@@ -1657,6 +1666,12 @@ export class AntigravityCascadeProtocol {
       }
       cursor += advanced
       progressed += advanced
+
+      const contextWindow = feed.mode === 'stream' ? feed.sub?.cache.contextWindow : undefined
+      if (contextWindow && contextWindow !== reportedContextWindow) {
+        reportedContextWindow = contextWindow
+        yield { type: 'context_window', contextWindow }
+      }
 
       // WS21-29: the server's own idle signal ends a leg whose step shapes
       // did not. Only after RUNNING was seen, this leg consumed something and

@@ -54,6 +54,7 @@ import {
   accumulateCascadeUsage,
   beginCascadeUsageTurn,
   newCascadeUsageTotals,
+  setCascadeContextWindow,
   type CascadeStepUsage,
   type CascadeUsageTotals
 } from './cascadeUsage'
@@ -1321,6 +1322,14 @@ export class AntigravitySession {
       this.emit(entry, { type: 'agent:thinking', message: '', content: ev.content })
     } else if (ev.type === 'usage') {
       this.onUsage(entry, ev.usage)
+    } else if (ev.type === 'context_window') {
+      this.emit(entry, {
+        type: 'agent:usage',
+        message: '',
+        usageSource: 'antigravity',
+        model: entry.model,
+        ...setCascadeContextWindow(entry.usage, ev.contextWindow)
+      })
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {
