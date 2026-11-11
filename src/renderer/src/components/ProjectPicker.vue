@@ -98,16 +98,26 @@ const branchLabel = computed<string | null>(() => {
 
 // Keep the detached-HEAD short SHA on the trigger current, live, without needing
 // the popover open — the trigger must show it per spec.
+let headShaSeq = 0
+
 watch(
   branch,
   (b) => {
+    const seq = ++headShaSeq
     if (b !== 'HEAD') {
       detachedSha.value = null
       return
     }
-    void window.api.gitHeadSha().then((sha) => {
-      detachedSha.value = sha ? sha.slice(0, 7) : null
-    })
+    void window.api
+      .gitHeadSha()
+      .then((sha) => {
+        if (seq !== headShaSeq) return
+        detachedSha.value = sha ? sha.slice(0, 7) : null
+      })
+      .catch(() => {
+        if (seq !== headShaSeq) return
+        detachedSha.value = null
+      })
   },
   { immediate: true }
 )

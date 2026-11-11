@@ -84,8 +84,8 @@ function parseFileStatuses(output: string): { filepath: string; status: string }
     const y = line[1]
     const filepath = line
       .slice(3)
+      .trimEnd()
       .replace(/^"(.*)"$/, '$1')
-      .trim()
     if (!filepath) continue
     let status: string
     if (x === '?' && y === '?') {
@@ -203,9 +203,11 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:push', async () => {
     const g = getGit()
     const status = await g.status()
+    if (!status.current || status.detached) {
+      throw new Error('Cannot push: HEAD is detached. Check out a branch first.')
+    }
     if (!status.tracking) {
-      const branch = status.current ?? 'HEAD'
-      await g.push(['--set-upstream', 'origin', branch])
+      await g.push(['--set-upstream', 'origin', status.current])
     } else {
       await g.push()
     }
@@ -388,12 +390,19 @@ export function registerGitHandlers(): void {
       .map((f) => f.path)
 
     let unpushed = 0
-    try {
-      const branch = status.current ?? 'HEAD'
-      const output = await g.raw(['rev-list', '--count', `origin/${branch}..${branch}`])
-      unpushed = parseInt(output.trim(), 10) || 0
-    } catch {
-      // No origin counterpart for this branch: nothing to push to, so 0.
+    if (status.tracking) {
+      unpushed = status.ahead
+    } else if (status.current && !status.detached) {
+      try {
+        const output = await g.raw([
+          'rev-list',
+          '--count',
+          `origin/${status.current}..${status.current}`
+        ])
+        unpushed = parseInt(output.trim(), 10) || 0
+      } catch {
+        // No origin counterpart for this branch: nothing to push to, so 0.
+      }
     }
 
     return {
@@ -457,8 +466,8 @@ export function registerGitHandlers(): void {
     const git = getGit()
     const status = await git.status()
     const file = status.files.find((f) => f.path === filepath)
-    if (file?.index === 'A' && (file.working_dir === ' ' || file.working_dir === '')) {
-      // Newly staged file with no working-tree changes: just unstage it
+    if (file?.index === 'A') {
+      // Newly staged file (not in HEAD): just unstage it without touching the working tree
       await git.reset(['HEAD', '--', filepath])
     } else {
       // Restore to HEAD — discards staged changes and working-tree changes

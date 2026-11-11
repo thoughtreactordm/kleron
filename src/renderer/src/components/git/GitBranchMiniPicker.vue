@@ -44,16 +44,26 @@ const branchLabel = computed(() => {
   return gitStore.branch
 })
 
+let headShaSeq = 0
+
 watch(
   () => gitStore.branch,
   (b) => {
+    const seq = ++headShaSeq
     if (b !== 'HEAD') {
       detachedSha.value = null
       return
     }
-    void window.api.gitHeadSha().then((sha) => {
-      detachedSha.value = sha ? sha.slice(0, 7) : null
-    })
+    void window.api
+      .gitHeadSha()
+      .then((sha) => {
+        if (seq !== headShaSeq) return
+        detachedSha.value = sha ? sha.slice(0, 7) : null
+      })
+      .catch(() => {
+        if (seq !== headShaSeq) return
+        detachedSha.value = null
+      })
   },
   { immediate: true }
 )

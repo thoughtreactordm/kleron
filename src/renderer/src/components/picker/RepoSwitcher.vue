@@ -190,6 +190,11 @@ async function run(task: () => Promise<unknown>): Promise<void> {
   busy.value = true
   try {
     await task()
+  } catch (error) {
+    notifyError({
+      title: "Couldn't complete action",
+      error
+    })
   } finally {
     busy.value = false
   }
@@ -276,14 +281,19 @@ const allowMultiFolder = computed(() => workspacesEnabled())
 // the active repo (WS19-12); git:branchesForRoots is the cheap per-root read.
 const gitByPath = ref<Record<string, { branch: string | null; dirty: boolean }>>({})
 
+let folderGitSeq = 0
+
 async function refreshFolderGit(): Promise<void> {
+  const seq = ++folderGitSeq
   const paths = workspaceStore.folders.filter((f) => f.available).map((f) => f.path)
   if (paths.length === 0) {
     gitByPath.value = {}
     return
   }
   try {
-    gitByPath.value = await window.api.gitBranchesForRoots(paths)
+    const result = await window.api.gitBranchesForRoots(paths)
+    if (seq !== folderGitSeq) return
+    gitByPath.value = result
   } catch {
     // Transient git failure — keep the last known labels rather than blanking.
   }
@@ -344,7 +354,13 @@ function renameFolder(folder: WorkspaceFolder): void {
 function setPmRoot(folder: WorkspaceFolder): Promise<void> {
   return run(async () => {
     const result = await workspaceStore.setPmRoot(folder.id)
-    if (!result.ok) return
+    if (!result.ok) {
+      notifyError({
+        title: `Couldn't set ${folder.name} as PM root`,
+        description: 'Make sure the folder is available and try again.'
+      })
+      return
+    }
     toast.add({
       title: `${folder.name} is now the PM root`,
       description: 'Board, wiki and chat re-pointed to this folder.',
@@ -357,13 +373,20 @@ function setPmRoot(folder: WorkspaceFolder): Promise<void> {
 function removeFolder(folder: WorkspaceFolder): Promise<void> {
   return run(async () => {
     const result = await workspaceStore.removeFolder(folder.id)
-    if (!result.ok && result.reason === 'pm-root') {
-      toast.add({
-        title: 'Cannot remove the PM root',
-        description: 'Set another folder as the PM root first.',
-        color: 'warning',
-        icon: 'i-lucide-shield-alert'
-      })
+    if (!result.ok) {
+      if (result.reason === 'pm-root') {
+        toast.add({
+          title: 'Cannot remove the PM root',
+          description: 'Set another folder as the PM root first.',
+          color: 'warning',
+          icon: 'i-lucide-shield-alert'
+        })
+      } else {
+        notifyError({
+          title: `Couldn't remove ${folder.name}`,
+          description: 'Make sure the folder can be removed from this workspace and try again.'
+        })
+      }
     }
   })
 }
@@ -398,7 +421,7 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
   ]
 }
 
-const ADD_REJECTIONS: Record<'duplicate' | 'nested' | 'claimed', string> = {
+const ADD_REJECTIONS: Record<string, string | undefined> = {
   duplicate: 'That folder is already in the workspace.',
   nested: 'That folder overlaps a folder already in the workspace.',
   claimed: 'That folder is open in another Kleron window.'
@@ -412,7 +435,9 @@ function addFolder(): Promise<void> {
     if (!result.ok) {
       toast.add({
         title: 'Could not add folder',
-        description: ADD_REJECTIONS[result.reason],
+        description:
+          ADD_REJECTIONS[result.reason] ??
+          'Could not add that folder to the workspace. Try another folder.',
         color: 'warning',
         icon: 'i-lucide-folder-x'
       })
@@ -518,12 +543,26 @@ async function checkout(name: string): Promise<boolean> {
 // each bound card's workstream tag (falling back to a truncated title).
 const bindings = ref<TaskWorktreeBinding[]>([])
 
+let bindingsSeq = 0
+
 async function refreshBindings(): Promise<void> {
+  const seq = ++bindingsSeq
   try {
-    bindings.value = await window.api.taskListBindings()
+    const result = await window.api.taskListBindings()
+    if (seq !== bindingsSeq) return
+    bindings.value = result
   } catch {
+    if (seq !== bindingsSeq) return
     bindings.value = []
   }
+}
+
+function normalizePath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function pathsEqual(a: string, b: string | null | undefined): boolean {
+  return !!a && !!b && normalizePath(a) === normalizePath(b)
 }
 
 function cardLabelFor(worktreeId: string): string | undefined {
@@ -538,7 +577,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
   if (!showBranches.value) return []
   const all = worktreesStore.activeWorktrees
   return (searching.value ? all : all.slice(0, WORKTREE_LIMIT)).map((wt) => {
-    const active = wt.path === workspaceStore.activeRepoPath
+    const active = pathsEqual(wt.path, workspaceStore.activeRepoPath)
     const card = cardLabelFor(wt.id)
     return {
       id: `worktree:${wt.id}`,
@@ -556,7 +595,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
 // added to `folders`, so the owning folder's row reverts it in one click.
 function selectWorktree(wt: WorktreeInfo): Promise<void> {
   return run(async () => {
-    if (wt.path === workspaceStore.activeRepoPath) {
+    if (pathsEqual(wt.path, workspaceStore.activeRepoPath)) {
       emit('close')
       return
     }
@@ -586,22 +625,26 @@ const recentProjects = ref<RecentProject[]>([])
 const recentWorkspaces = ref<RecentWorkspace[]>([])
 
 async function refreshRecents(): Promise<void> {
-  const [rawProjects, rawWorkspaces] = await Promise.all([
-    window.api.storeGet('recentProjects'),
-    workspacesEnabled() ? window.api.storeGet('recentWorkspaces') : Promise.resolve([])
-  ])
-  recentProjects.value = (Array.isArray(rawProjects) ? rawProjects : [])
-    .filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-    .filter((r) => r.path !== appStore.currentProject?.path)
-    .slice(0, 10)
-  recentWorkspaces.value = (Array.isArray(rawWorkspaces) ? rawWorkspaces : [])
-    .filter(
-      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
-    )
-    .filter((w) => w.path !== workspaceStore.workspace?.filePath)
-    .slice(0, 10)
+  try {
+    const [rawProjects, rawWorkspaces] = await Promise.all([
+      window.api.storeGet('recentProjects'),
+      workspacesEnabled() ? window.api.storeGet('recentWorkspaces') : Promise.resolve([])
+    ])
+    recentProjects.value = (Array.isArray(rawProjects) ? rawProjects : [])
+      .filter(
+        (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
+      )
+      .filter((r) => r.path !== appStore.currentProject?.path)
+      .slice(0, 10)
+    recentWorkspaces.value = (Array.isArray(rawWorkspaces) ? rawWorkspaces : [])
+      .filter(
+        (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
+      )
+      .filter((w) => w.path !== workspaceStore.workspace?.filePath)
+      .slice(0, 10)
+  } catch (error) {
+    console.warn('[RepoSwitcher] Failed to refresh recents', error)
+  }
 }
 
 function openRecentProject(r: RecentProject): Promise<void> {
