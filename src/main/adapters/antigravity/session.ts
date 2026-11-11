@@ -794,6 +794,9 @@ export class AntigravitySession {
     const token = entry.mcpSessionToken
     if (entry.mcpWarmed || !token || params.mcpEndpoints.length === 0) return
     entry.mcpWarmed = true
+    // Until the warm-up message is sent the server has not seen the MCP config,
+    // so a failure or a Stop before that leaves the next turn to try again.
+    let sent = false
     const startedAt = Date.now()
     slog('warmup-start', entry.conversationId, { cascadeId: params.cascadeId })
     try {
@@ -825,6 +828,7 @@ export class AntigravitySession {
         undefined,
         signal
       )
+      sent = true
       const handshake = await connected
       await this.cascadeClient.cancelInvocation(params.cascadeId, false, undefined, signal)
       // The server rejects the next send with "executor has not processed the
@@ -848,6 +852,7 @@ export class AntigravitySession {
       )
       slog('warmup-done', entry.conversationId, { ms: Date.now() - startedAt, handshake, settled })
     } catch (err) {
+      if (!sent) entry.mcpWarmed = false
       if (signal.aborted) return
       slog('warmup-failed', entry.conversationId, {
         ms: Date.now() - startedAt,
@@ -1273,8 +1278,11 @@ export class AntigravitySession {
       // invoke_subagent's own announced args (Subagents[].Role/Prompt/Model)
       // are still needed by the subagents_spawned event that follows this
       // one in the same stream -- see onSubagentsSpawned, which deletes this
-      // entry once it has consumed them.
-      if (ev.name !== 'invoke_subagent') pendingCalls.delete(ev.id)
+      // entry once it has consumed them. A run_command's CommandLine is kept
+      // the same way for background_task_started, which also follows its
+      // tool_result: deleting it here left Stop matching on the server's
+      // description of the command instead of the command itself.
+      if (ev.name !== 'invoke_subagent' && ev.name !== 'run_command') pendingCalls.delete(ev.id)
     } else if (ev.type === 'tool_error') {
       this.emit(entry, {
         type: 'agent:tool-result',
@@ -1369,6 +1377,7 @@ export class AntigravitySession {
       announced.args.CommandLine.length > 0
         ? announced.args.CommandLine
         : ev.commandLine
+    pendingCalls.delete(ev.toolCallId)
     if (commandLine) {
       entry.taskCommands.set(task.id, {
         commandLine,
@@ -1714,6 +1723,15 @@ export class AntigravitySession {
           timeoutMinutes,
           reason: 'parked-on-background-tasks'
         })
+        this.resetIdleTimer(conversationId)
+        return
+      }
+      // A turn still running is not idle either. The timer is only re-armed
+      // when a turn starts or settles, so one that outlasts the timeout (a long
+      // foreground command, a long tool loop) used to be stopped mid-flight.
+      // The turn's own stall watchdog and timeouts are what bound it.
+      if (entry.abort !== null && !entry.abort.signal.aborted) {
+        slog('idle-timeout-deferred', conversationId, { timeoutMinutes, reason: 'turn-in-flight' })
         this.resetIdleTimer(conversationId)
         return
       }

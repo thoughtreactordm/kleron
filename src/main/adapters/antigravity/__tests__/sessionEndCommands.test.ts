@@ -163,6 +163,8 @@ describe('AntigravitySession -- end background commands on close/stop', () => {
         name: 'run_command',
         args: { CommandLine: 'ping -n 40 127.0.0.1' }
       }
+      // The protocol's real order: the launch is reported after the result.
+      yield { type: 'tool_result', id: 'call_1', name: 'run_command', result: 'running' }
       yield {
         type: 'background_task_started',
         taskId: 'task-1',
@@ -214,5 +216,30 @@ describe('AntigravitySession -- end background commands on close/stop', () => {
     })
 
     expect(vi.mocked(endBackgroundCommand).mock.calls[0][1]).toBe('ping -n 40 127.0.0.1')
+  })
+
+  it('does not idle out a session whose turn is still running', async () => {
+    SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 0.001 // 60 ms
+    try {
+      const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+      await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+      nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+        // Several idle timeouts long, as a foreground command would be.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        yield { type: 'text', content: 'done' }
+        yield { type: 'complete', cursor: 1 }
+      })
+
+      session.sendUser('c1', 'go')
+      await waitForEventCount('turn:end', 1)
+
+      const channels = vi.mocked(broadcast).mock.calls.map(([channel]) => channel)
+      expect(channels).not.toContain('stream:idle-end')
+      expect(session.isAlive('c1')).toBe(true)
+      session.stop('c1')
+    } finally {
+      SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 60
+    }
   })
 })
