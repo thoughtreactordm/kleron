@@ -240,7 +240,8 @@ export const useUsageStore = defineStore('usage', () => {
    * poll retries it.
    */
   function recordActivity(brand: AgentBrand): void {
-    window.api.usageActivity(brand).catch((err: unknown) => {
+    // Promise.resolve: a ping that returns nothing (test mocks) must not abort the caller.
+    Promise.resolve(window.api.usageActivity(brand)).catch((err: unknown) => {
       console.warn('[usage] activity ping failed', err)
     })
   }
