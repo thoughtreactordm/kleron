@@ -16,6 +16,7 @@
  * plain polling. Nothing here knows about events or stall budgets.
  */
 import type { CascadeAgentStateUpdate, CascadeStep } from './AntigravityCascadeClient'
+import { readCascadeContextWindow, type CascadeContextWindow } from './cascadeUsage'
 
 export const RUN_STATUS_IDLE = 'CASCADE_RUN_STATUS_IDLE'
 export const RUN_STATUS_RUNNING = 'CASCADE_RUN_STATUS_RUNNING'
@@ -35,6 +36,8 @@ export class CascadeStreamCache {
    */
   sawRunning = false
   totalLength: number | undefined
+  /** The last `contextWindowUsage` a frame carried: a new object when the figures change. */
+  contextWindow: CascadeContextWindow | undefined
   framesSeen = 0
   lastFrameAt = 0
 
@@ -51,6 +54,16 @@ export class CascadeStreamCache {
       this.fullyIdle = update.fullyIdle === true
     } else if (update.fullyIdle === true) {
       this.fullyIdle = true
+    }
+    const contextWindow = readCascadeContextWindow(update.contextWindowUsage)
+    // Identity is how the protocol knows there is something new to report, so
+    // a frame repeating the same figures must not look like a new reading.
+    if (
+      contextWindow &&
+      (contextWindow.usedTokens !== this.contextWindow?.usedTokens ||
+        contextWindow.maxTokens !== this.contextWindow?.maxTokens)
+    ) {
+      this.contextWindow = contextWindow
     }
     const su = update.mainTrajectoryUpdate?.stepsUpdate
     if (su) {

@@ -6,7 +6,9 @@ import { pathToFileURL } from 'url'
 import {
   AntigravityCascadeClient,
   TRACKED_WORKSPACE_LIMIT,
+  isConversationPresetUnsupportedError,
   isTooManyTrackedWorkspacesError,
+  permissionPresetFor,
   trackedWorkspaceUriToPath,
   buildAddTrackedWorkspaceRequest,
   buildCancelCascadeInvocationRequest,
@@ -14,6 +16,7 @@ import {
   buildHandleCascadeUserInteractionRequest,
   buildLoadTrajectoryRequest,
   buildSendUserCascadeMessageRequest,
+  buildSetPermissionPresetRequest,
   buildStartCascadeRequest,
   toTrackedWorkspacePath,
   toWorkspaceUri
@@ -870,5 +873,160 @@ describe('review fixes: sweep sharing and cancelled reattach', () => {
       })
     ).rejects.toThrow('Operation cancelled')
     expect(callsTo(server, 'StartCascade')).toHaveLength(0)
+  })
+})
+
+describe('conversation permission preset', () => {
+  const send = (
+    c: AntigravityCascadeClient,
+    cascadeId: string,
+    interactionMode?: 'ask' | 'auto-allow' | 'deny-all'
+  ): Promise<void> =>
+    c.sendUserCascadeMessage({
+      cascadeId,
+      text: 'hi',
+      modelKeyOrEnum: 'MODEL_X',
+      blocking: false,
+      maxGeneratorInvocations: 1,
+      userInteractionTimeoutSeconds: 30,
+      toolOutputMaxBytes: 1000,
+      ...(interactionMode ? { interactionMode } : {})
+    })
+
+  it('maps every mode that must see each command to REQUEST_REVIEW, and auto-allow to TURBO', () => {
+    expect(permissionPresetFor('ask')).toBe('AGENT_PERMISSION_PRESET_REQUEST_REVIEW')
+    expect(permissionPresetFor('deny-all')).toBe('AGENT_PERMISSION_PRESET_REQUEST_REVIEW')
+    expect(permissionPresetFor('auto-allow')).toBe('AGENT_PERMISSION_PRESET_TURBO')
+  })
+
+  it('merges the preset into the annotations rather than replacing them', () => {
+    expect(buildSetPermissionPresetRequest('c1', 'AGENT_PERMISSION_PRESET_TURBO')).toEqual({
+      cascadeId: 'c1',
+      annotations: { permissionPreset: 'AGENT_PERMISSION_PRESET_TURBO' },
+      mergeAnnotations: true
+    })
+  })
+
+  it('sets the preset before the first send, and again only when the mode changes', async () => {
+    const server = fakeServer('epoch-preset-1')
+    const c = client(server)
+    await send(c, 'c1', 'ask')
+    await send(c, 'c1', 'ask')
+    expect(server.callRpc.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      'UpdateConversationAnnotations',
+      'SendUserCascadeMessage',
+      'SendUserCascadeMessage'
+    ])
+    await send(c, 'c1')
+    expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(2)
+    expect(callsTo(server, 'UpdateConversationAnnotations')[1][1]).toMatchObject({
+      annotations: { permissionPreset: 'AGENT_PERMISSION_PRESET_TURBO' }
+    })
+  })
+
+  it('sets it again after a respawn, and remembers it across clients', async () => {
+    const server = fakeServer('epoch-preset-2')
+    await send(client(server), 'c1', 'ask')
+    await send(client(server), 'c1', 'ask')
+    expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(1)
+    server.endpointEpoch.mockReturnValue('epoch-preset-3')
+    await send(client(server), 'c1', 'ask')
+    expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(2)
+  })
+
+  it('still sends, and stops asking, on a server without conversation presets', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const server = fakeServer('epoch-preset-old')
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'UpdateConversationAnnotations') {
+        throw new Error(
+          'HTTP 400: {"code":"failed_precondition","message":"failed_precondition: permission_preset: conversation-scoped permissions are not enabled"}'
+        )
+      }
+      return {}
+    })
+    const c = client(server)
+    await send(c, 'c1', 'ask')
+    await send(c, 'c2', 'ask')
+    expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(1)
+    expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
+  })
+
+  it('still sends in auto-allow when the preset fails, and retries it next turn', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const server = fakeServer('epoch-preset-flaky')
+    server.callRpc.mockImplementationOnce(async () => {
+      throw new Error('socket hang up')
+    })
+    const c = client(server)
+    await send(c, 'c1', 'auto-allow')
+    await send(c, 'c1', 'auto-allow')
+    expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(2)
+    expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
+  })
+
+  // The conversation may still be on TURBO from an auto-allow turn. Sending
+  // anyway would run commands unprompted in a chat the user set to ask.
+  it.each(['ask', 'deny-all'] as const)(
+    'does not send in %s mode when the switch to REQUEST_REVIEW fails',
+    async (mode) => {
+      const server = fakeServer(`epoch-preset-downgrade-${mode}`)
+      const c = client(server)
+      await send(c, 'c1', 'auto-allow')
+      server.callRpc.mockImplementationOnce(async () => {
+        throw new Error('Antigravity UpdateConversationAnnotations timed out')
+      })
+      await expect(send(c, 'c1', mode)).rejects.toThrow(/was not sent/)
+      expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(1)
+
+      // Nothing was cached for the failed attempt: the next send asks again.
+      await send(c, 'c1', mode)
+      expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(3)
+      expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
+    }
+  )
+
+  it('lets a Stop during the preset call end the send', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const server = fakeServer('epoch-preset-abort')
+    const ac = new AbortController()
+    server.callRpc.mockImplementationOnce(async () => {
+      ac.abort()
+      throw new Error('Operation cancelled')
+    })
+    await expect(
+      client(server).sendUserCascadeMessage(
+        {
+          cascadeId: 'c1',
+          text: 'hi',
+          modelKeyOrEnum: 'MODEL_X',
+          blocking: false,
+          maxGeneratorInvocations: 1,
+          userInteractionTimeoutSeconds: 30,
+          toolOutputMaxBytes: 1000
+        },
+        1000,
+        ac.signal
+      )
+    ).rejects.toThrow('Operation cancelled')
+    expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(0)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('tells a refusal from any other failure', () => {
+    expect(
+      isConversationPresetUnsupportedError(
+        new Error('HTTP 400: conversation-scoped permissions are not enabled')
+      )
+    ).toBe(true)
+    expect(isConversationPresetUnsupportedError(new Error('HTTP 404: 404 page not found'))).toBe(
+      true
+    )
+    expect(
+      isConversationPresetUnsupportedError(
+        new Error('HTTP 400: permission_preset NONE is not a conversation preset')
+      )
+    ).toBe(false)
+    expect(isConversationPresetUnsupportedError(new Error('socket hang up'))).toBe(false)
   })
 })
