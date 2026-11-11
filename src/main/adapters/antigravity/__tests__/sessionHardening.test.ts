@@ -42,6 +42,19 @@ const SETTINGS: Record<string, unknown> = {
   'antigravity.backgroundWaitMaxSeconds': 900
 }
 
+/** Queue a first turn that stays in flight until the returned function is called. */
+function holdFirstTurn(): () => void {
+  let release: () => void = () => undefined
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+    await blocked
+    yield { type: 'complete', cursor: 1 }
+  })
+  return () => release()
+}
+
 describe('AntigravitySession -- hardening', () => {
   beforeEach(() => {
     vi.mocked(settingsService.get).mockImplementation(
@@ -110,14 +123,7 @@ describe('AntigravitySession -- hardening', () => {
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
 
-    let releaseFirstTurn: (() => void) | undefined
-    const firstTurnBlocked = new Promise<void>((resolve) => {
-      releaseFirstTurn = resolve
-    })
-    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
-      await firstTurnBlocked
-      yield { type: 'complete', cursor: 1 }
-    })
+    const releaseFirstTurn = holdFirstTurn()
     nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
       yield { type: 'text', content: 'second turn answer' }
       yield { type: 'complete', cursor: 2 }
@@ -131,7 +137,7 @@ describe('AntigravitySession -- hardening', () => {
     session.interrupt('c1')
     // Lands while the interrupted turn is still unwinding -- queued, not rejected.
     expect(session.sendUser('c1', 'second')).toBe(true)
-    releaseFirstTurn?.()
+    releaseFirstTurn()
 
     // The restarted turn ran AND closed itself.
     await vi.waitFor(() => {
@@ -150,14 +156,7 @@ describe('AntigravitySession -- hardening', () => {
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
 
-    let releaseFirstTurn: (() => void) | undefined
-    const firstTurnBlocked = new Promise<void>((resolve) => {
-      releaseFirstTurn = resolve
-    })
-    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
-      await firstTurnBlocked
-      yield { type: 'complete', cursor: 1 }
-    })
+    const releaseFirstTurn = holdFirstTurn()
     nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
       yield { type: 'text', content: 'second turn answer' }
       yield { type: 'complete', cursor: 2 }
@@ -172,7 +171,7 @@ describe('AntigravitySession -- hardening', () => {
     expect(session.sendUser('c1', 'second')).toBe(true)
     session.interrupt('c1')
     expect(session.sendUser('c1', 'third')).toBe(false)
-    releaseFirstTurn?.()
+    releaseFirstTurn()
 
     await vi.waitFor(() => {
       if (protocolInstances[0].run.mock.calls.length < 2) throw new Error('turn 2 never started')
@@ -215,14 +214,7 @@ describe('AntigravitySession -- hardening', () => {
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
 
-    let releaseFirstTurn: (() => void) | undefined
-    const firstTurnBlocked = new Promise<void>((resolve) => {
-      releaseFirstTurn = resolve
-    })
-    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
-      await firstTurnBlocked
-      yield { type: 'complete', cursor: 1 }
-    })
+    const releaseFirstTurn = holdFirstTurn()
     nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
       yield { type: 'text', content: 'third turn answer' }
       yield { type: 'complete', cursor: 2 }
@@ -236,7 +228,7 @@ describe('AntigravitySession -- hardening', () => {
     session.interrupt('c1', { endCommands: true })
     expect(session.sendUser('c1', 'second')).toBe(true)
     session.interrupt('c1', { endCommands: true })
-    releaseFirstTurn?.()
+    releaseFirstTurn()
 
     // The first turn closes the bubble itself; 'second' never reaches the agent.
     await waitForEventCount('turn:end', 1)

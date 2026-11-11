@@ -54,11 +54,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
+import { useDetachedHeadSha } from '@renderer/composables/useDetachedHeadSha'
 import RepoSwitcher from './picker/RepoSwitcher.vue'
 
 const appStore = useAppStore()
@@ -89,36 +90,10 @@ const activeFolderName = computed<string | null>(() => {
 
 // Detached HEAD reads as `HEAD` off git; show the short SHA instead. A non-git
 // folder has no branch at all — the trigger then renders the name with no divider.
-const detachedSha = ref<string | null>(null)
+const detachedSha = useDetachedHeadSha(() => branch.value)
 const branchLabel = computed<string | null>(() => {
   if (!branch.value) return null
   if (branch.value === 'HEAD') return detachedSha.value ?? 'detached'
   return branch.value
 })
-
-// Keep the detached-HEAD short SHA on the trigger current, live, without needing
-// the popover open — the trigger must show it per spec.
-let headShaSeq = 0
-
-watch(
-  branch,
-  (b) => {
-    const seq = ++headShaSeq
-    if (b !== 'HEAD') {
-      detachedSha.value = null
-      return
-    }
-    void window.api
-      .gitHeadSha()
-      .then((sha) => {
-        if (seq !== headShaSeq) return
-        detachedSha.value = sha ? sha.slice(0, 7) : null
-      })
-      .catch(() => {
-        if (seq !== headShaSeq) return
-        detachedSha.value = null
-      })
-  },
-  { immediate: true }
-)
 </script>

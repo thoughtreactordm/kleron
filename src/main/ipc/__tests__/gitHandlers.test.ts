@@ -43,34 +43,28 @@ describe('registerGitHandlers review fixes', () => {
   })
 
   describe('git:fileStatuses', () => {
-    it('strips outer quotes on paths with spaces under CRLF porcelain output', async () => {
+    // Paths arrive unquoted and NUL-terminated, so spaces, quotes and
+    // non-ASCII names need no decoding and a CRLF console adds nothing.
+    it('asks for -z output and reads paths as they are', async () => {
       h.git.raw.mockResolvedValue(
-        ' M "src/my file.ts"\r\n?? "docs/new notes.md"\r\n!! "node_modules/"\r\n'
+        ' M src/my file.ts\0?? caf\u00e9.txt\0 M a"b.ts\0!! node_modules/\0R  new name.ts\0old name.ts\0A  added.ts\0'
       )
 
       const statuses = await invoke('git:fileStatuses')
 
+      expect(h.git.raw).toHaveBeenCalledWith([
+        'status',
+        '--porcelain=v1',
+        '-z',
+        '--ignored=traditional'
+      ])
+      // The rename is skipped, and so is the original path that follows it.
       expect(statuses).toEqual([
         { filepath: 'src/my file.ts', status: 'modified' },
-        { filepath: 'docs/new notes.md', status: 'untracked' },
-        { filepath: 'node_modules/', status: 'ignored' }
-      ])
-    })
-  })
-
-  describe('git:fileStatuses quoting', () => {
-    it("undoes git's escapes in a quoted path, not just the quotes", async () => {
-      h.git.raw.mockResolvedValue(
-        '?? "caf\\303\\251.txt"\n M "a\\"b.ts"\n?? "tab\\there.md"\n M plain.ts\n'
-      )
-
-      const statuses = await invoke('git:fileStatuses')
-
-      expect(statuses).toEqual([
         { filepath: 'caf\u00e9.txt', status: 'untracked' },
         { filepath: 'a"b.ts', status: 'modified' },
-        { filepath: 'tab\there.md', status: 'untracked' },
-        { filepath: 'plain.ts', status: 'modified' }
+        { filepath: 'node_modules/', status: 'ignored' },
+        { filepath: 'added.ts', status: 'new' }
       ])
     })
   })

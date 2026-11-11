@@ -29,42 +29,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
+import { useDetachedHeadSha } from '@renderer/composables/useDetachedHeadSha'
 import RepoSwitcher from '../picker/RepoSwitcher.vue'
 
 const gitStore = useGitStore()
 const open = ref(false)
 
 // Detached HEAD reads as `HEAD` off git; show the short SHA instead.
-const detachedSha = ref<string | null>(null)
+const detachedSha = useDetachedHeadSha(() => gitStore.branch)
 const branchLabel = computed(() => {
   if (!gitStore.branch) return 'HEAD'
   if (gitStore.branch === 'HEAD') return detachedSha.value ?? 'detached'
   return gitStore.branch
 })
-
-let headShaSeq = 0
-
-watch(
-  () => gitStore.branch,
-  (b) => {
-    const seq = ++headShaSeq
-    if (b !== 'HEAD') {
-      detachedSha.value = null
-      return
-    }
-    void window.api
-      .gitHeadSha()
-      .then((sha) => {
-        if (seq !== headShaSeq) return
-        detachedSha.value = sha ? sha.slice(0, 7) : null
-      })
-      .catch(() => {
-        if (seq !== headShaSeq) return
-        detachedSha.value = null
-      })
-  },
-  { immediate: true }
-)
 </script>

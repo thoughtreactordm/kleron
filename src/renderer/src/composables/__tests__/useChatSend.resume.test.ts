@@ -35,6 +35,18 @@ function prior(id: string, role: 'user' | 'agent', content: string): ChatMessage
   return { id, role, content, timestamp: '2026-11-10T00:00:00Z' }
 }
 
+/** Make the session start hang until the returned function is called. */
+function holdSessionStart(h: ApiMock): () => void {
+  let release: () => void = () => undefined
+  h.api.claudeStreamStart = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+  )
+  return () => release()
+}
+
 /** The prompt text of the first message sent to the agent. */
 function sentPrompt(h: ApiMock): string {
   return (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
@@ -84,19 +96,13 @@ describe('useChatSend: first send into a session that has to be restarted', () =
   })
 
   it('does not send a turn that was stopped while its session was starting', async () => {
-    let releaseStart: (() => void) | undefined
-    h.api.claudeStreamStart = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseStart = resolve
-        })
-    )
+    const releaseStart = holdSessionStart(h)
     const { sendMessage } = useChatSend()
 
     const sending = sendMessage(CONV, queued('u1', 'stopped question'))
     await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
     chat.stopCurrentTurn(CONV)
-    releaseStart?.()
+    releaseStart()
     await sending
 
     expect(h.api.claudeStreamSendUser).not.toHaveBeenCalled()
@@ -112,18 +118,12 @@ describe('useChatSend: first send into a session that has to be restarted', () =
   // Only a Stop drops the turn. A bubble closed by anything else during setup
   // (a late event from the session that died) used to drop it silently too.
   it('still sends when the bubble closed during setup without a Stop', async () => {
-    let releaseStart: (() => void) | undefined
-    h.api.claudeStreamStart = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseStart = resolve
-        })
-    )
+    const releaseStart = holdSessionStart(h)
 
     const sending = useChatSend().sendMessage(CONV, queued('u1', 'next question'))
     await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
     chat.completeAgentMessage(`stream:${CONV}`, false)
-    releaseStart?.()
+    releaseStart()
     await sending
 
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
@@ -145,19 +145,13 @@ describe('useChatSend: first send into a session that has to be restarted', () =
 
   it('still gives a fresh session its history after the turn carrying it was stopped', async () => {
     h.api.claudeStreamLostResume = vi.fn(async () => true)
-    let releaseStart: (() => void) | undefined
-    h.api.claudeStreamStart = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseStart = resolve
-        })
-    )
+    const releaseStart = holdSessionStart(h)
     const { sendMessage } = useChatSend()
 
     const sending = sendMessage(CONV, queued('u1', 'stopped question'))
     await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
     chat.stopCurrentTurn(CONV)
-    releaseStart?.()
+    releaseStart()
     await sending
 
     // The session that start() made is alive now, so nothing would recompute it.

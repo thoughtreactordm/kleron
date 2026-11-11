@@ -119,6 +119,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { notifyError } from '@renderer/utils/notifyError'
+import { samePath } from '@renderer/utils/samePath'
 import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
 import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import type { WorktreeInfo } from '@renderer/types/worktree'
@@ -557,14 +558,6 @@ async function refreshBindings(): Promise<void> {
   }
 }
 
-function normalizePath(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '')
-}
-
-function pathsEqual(a: string, b: string | null | undefined): boolean {
-  return !!a && !!b && normalizePath(a) === normalizePath(b)
-}
-
 function cardLabelFor(worktreeId: string): string | undefined {
   const binding = bindings.value.find((b) => b.worktreeId === worktreeId)
   if (!binding) return undefined
@@ -577,7 +570,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
   if (!showBranches.value) return []
   const all = worktreesStore.activeWorktrees
   return (searching.value ? all : all.slice(0, WORKTREE_LIMIT)).map((wt) => {
-    const active = pathsEqual(wt.path, workspaceStore.activeRepoPath)
+    const active = samePath(wt.path, workspaceStore.activeRepoPath)
     const card = cardLabelFor(wt.id)
     return {
       id: `worktree:${wt.id}`,
@@ -595,7 +588,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
 // added to `folders`, so the owning folder's row reverts it in one click.
 function selectWorktree(wt: WorktreeInfo): Promise<void> {
   return run(async () => {
-    if (pathsEqual(wt.path, workspaceStore.activeRepoPath)) {
+    if (samePath(wt.path, workspaceStore.activeRepoPath)) {
       emit('close')
       return
     }
@@ -638,13 +631,13 @@ async function refreshRecents(): Promise<void> {
       .filter(
         (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
       )
-      .filter((r) => !pathsEqual(r.path, appStore.currentProject?.path))
+      .filter((r) => !samePath(r.path, appStore.currentProject?.path))
       .slice(0, 10)
     recentWorkspaces.value = (Array.isArray(rawWorkspaces) ? rawWorkspaces : [])
       .filter(
         (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
       )
-      .filter((w) => !pathsEqual(w.path, workspaceStore.workspace?.filePath))
+      .filter((w) => !samePath(w.path, workspaceStore.workspace?.filePath))
       .slice(0, 10)
   } catch (error) {
     console.warn('[RepoSwitcher] Failed to refresh recents', error)

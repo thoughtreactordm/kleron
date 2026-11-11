@@ -6,6 +6,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import type { GitRepoFailure } from '@shared/gitHealth'
+import { samePath } from '@renderer/utils/samePath'
 
 // Priority order: lower index = higher priority
 const STATUS_PRIORITY: GitFileStatusValue[] = [
@@ -449,12 +450,6 @@ function buildRootStatus(entries: FileStatusEntry[]): RootStatus {
   // Longest-first so the prefix scan settles on the most specific match.
   ignoredDirs.sort((a, b) => b.length - a.length)
   return { files, dirs, ignoredDirs }
-}
-
-/** Path equality across separator style and a trailing slash. */
-function samePath(a: string, b: string): boolean {
-  const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
-  return norm(a) === norm(b)
 }
 
 function toRelative(absolutePath: string, projectRoot: string): string {
