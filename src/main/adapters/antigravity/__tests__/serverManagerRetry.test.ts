@@ -122,3 +122,32 @@ describe('AntigravityServerManager.getModelResponse retry', () => {
     expect(rpc).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('AntigravityServerManager.retireEndpoint', () => {
+  type Retiring = {
+    endpoint: AntigravityEndpoint | null
+    retireEndpoint: (ep: AntigravityEndpoint) => void
+  }
+
+  // Two calls that fail on the same dead endpoint both try to retire it. The
+  // second arrives after the first has already brought up a replacement.
+  it('leaves a replacement endpoint alone when asked to retire the old one', () => {
+    const m = freshManager()
+    const internals = m as unknown as Retiring
+    const stop = vi.spyOn(m, 'stop')
+    internals.endpoint = EP2
+    internals.retireEndpoint(EP1)
+    expect(stop).not.toHaveBeenCalled()
+    expect(internals.endpoint).toBe(EP2)
+  })
+
+  it('stops our own server when it is still the current endpoint', () => {
+    const m = freshManager()
+    const internals = m as unknown as Retiring
+    const stop = vi.spyOn(m, 'stop')
+    internals.endpoint = EP1
+    internals.retireEndpoint(EP1)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(internals.endpoint).toBeNull()
+  })
+})

@@ -109,6 +109,31 @@ describe('AntigravityServerManager running hub discovery', () => {
     await expect(tm.discoverRunningHub()).resolves.toBeNull()
   })
 
+  // Several hubs run at once (the IDE's own, one another Kleron instance
+  // spawned). Only the first was ever looked at, so when it could not be
+  // attached to, a healthy one further down was missed and a duplicate spawned.
+  it('moves on to the next Windows hub when the first cannot be attached to', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+
+    const manager = freshManager()
+    const tm = testable(manager)
+    const powershell = vi
+      .spyOn(tm, 'runPowerShell')
+      .mockResolvedValue('ide-csrf|23801|52048\r\nkleron-csrf|51717|43992\r\n')
+    vi.spyOn(tm, 'isHealthy').mockImplementation(
+      async (endpoint) => endpoint.csrf === 'kleron-csrf'
+    )
+
+    await expect(tm.discoverRunningHub()).resolves.toEqual({
+      httpsPort: 51717,
+      csrf: 'kleron-csrf',
+      owned: false,
+      pid: 43992
+    })
+    // Other products ship a `language_server.exe` hub too; only Antigravity's are listed.
+    expect(powershell.mock.calls[0][0]).toContain('--app_data_dir[= ]antigravity')
+  })
+
   // Linux used to `return null` before discovery ran at all, so an IDE hub
   // sitting right there was never adopted -- and because the Linux binary path
   // was wrong too, the spawn fallback also failed and the provider vanished

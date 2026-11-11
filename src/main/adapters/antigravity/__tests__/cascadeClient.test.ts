@@ -801,3 +801,53 @@ describe('HandleCascadeUserInteraction', () => {
     )
   })
 })
+
+describe('review fixes: sweep sharing and cancelled reattach', () => {
+  it('makes a second session wait for a sweep already in progress before adding its workspace', async () => {
+    const server = fakeServer('epoch-shared-sweep')
+    const order: string[] = []
+    let releaseSweep: () => void = () => undefined
+    server.callRpc.mockImplementation(async (method: string, body: { workspace?: string }) => {
+      if (method === 'GetWorkspaceInfos') {
+        order.push('sweep-start')
+        await new Promise<void>((resolve) => (releaseSweep = resolve))
+        order.push('sweep-end')
+        return { workspaceInfos: [] }
+      }
+      if (method === 'AddTrackedWorkspace') order.push(`add ${body.workspace}`)
+      return {}
+    })
+    const first = client(server).ensureWorkspaceTracked('C:/a')
+    const second = client(server).ensureWorkspaceTracked('C:/b')
+    await vi.waitFor(() => expect(order).toContain('sweep-start'))
+    // Neither add may go out while the sweep that frees slots is still running.
+    expect(order).toEqual(['sweep-start'])
+    releaseSweep()
+    await Promise.all([first, second])
+    expect(order.slice(0, 2)).toEqual(['sweep-start', 'sweep-end'])
+    expect(order.filter((entry) => entry.startsWith('add'))).toHaveLength(2)
+    expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(1)
+  })
+
+  it('does not start a fresh cascade when the reattach was cancelled', async () => {
+    const server = fakeServer('epoch-cancelled-reattach')
+    const ac = new AbortController()
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'LoadTrajectory') {
+        ac.abort()
+        throw new Error('Operation cancelled')
+      }
+      if (method === 'StartCascade') return { cascadeId: 'fresh-cascade' }
+      return {}
+    })
+    await expect(
+      client(server).ensureCascade({
+        workspacePath: 'C:/proj',
+        modelKeyOrEnum: 'MODEL_X',
+        persistedCascadeId: 'old-cascade',
+        abortSignal: ac.signal
+      })
+    ).rejects.toThrow('Operation cancelled')
+    expect(callsTo(server, 'StartCascade')).toHaveLength(0)
+  })
+})
