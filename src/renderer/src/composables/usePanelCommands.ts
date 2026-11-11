@@ -13,7 +13,14 @@ import { useProjectPicker } from './useProjectPicker'
 import { useModeSwitch } from './useModeSwitch'
 import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
-import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
+import {
+  darkSurfaceCommandId,
+  modeCommandId,
+  panelSpacingCommandId,
+  themeCommandId
+} from '@shared/commands'
+import { PANEL_SPACINGS } from '@shared/theme/spacing'
+import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { MODE_ORDER } from '@shared/settings/schema'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
@@ -178,5 +185,9 @@ export function usePanelCommands(): void {
       darkSurfaceCommandId(surface),
       () => void settingsStore.set('theme.darkSurface', surface)
     )
+  }
+  // setPanelSpacing reports its own failures.
+  for (const spacing of PANEL_SPACINGS) {
+    registerAction(panelSpacingCommandId(spacing.id), () => void setPanelSpacing(spacing.id))
   }
 }

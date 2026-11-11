@@ -50,3 +50,17 @@ export function panelRadiusPx(tokens: ResolvedTokens): number {
 export function isSpaced(tokens: ResolvedTokens): boolean {
   return panelGapPx(tokens) > 0
 }
+
+/**
+ * The Panel spacing presets (spec §5.9): the Appearance control and the
+ * `Panel Spacing: …` palette commands. Each writes its gap as the
+ * `shape.panelGap` override; any other gap is a custom value, set in the
+ * token editor.
+ */
+export const PANEL_SPACINGS = [
+  { id: 'flush', label: 'Flush', px: 0 },
+  { id: 'snug', label: 'Snug', px: 4 },
+  { id: 'comfortable', label: 'Comfortable', px: 8 }
+] as const
+
+export type PanelSpacing = (typeof PANEL_SPACINGS)[number]['id']
