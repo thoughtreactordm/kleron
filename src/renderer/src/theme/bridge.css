@@ -9,7 +9,8 @@
  *
  * Nothing here declares a value. Every right-hand side is a `--kleron-*`
  * custom property that `applyTheme.ts` writes at runtime, so there is exactly
- * one place a colour can enter the app.
+ * one place a colour can enter the app. The one exception is the `@property`
+ * floor for the length tokens below.
  *
  * The variable block is deliberately unlayered: Nuxt UI declares its own
  * `--ui-*` defaults inside `@layer theme`, and an unlayered declaration beats
@@ -17,6 +18,31 @@
  * bottom are the opposite case and sit in `@layer base`, so a component's own
  * `font-bold` or `font-mono` utility still wins over the role default.
  */
+
+/*
+ * The length tokens the ladders below multiply. Unregistered, a value that is
+ * not a length (a bare `0`, junk from an old cache) makes every `calc()` built
+ * on it invalid at computed-value time, which drops each consumer to its
+ * initial value: square corners by accident, and a 0px-long sash bar wherever a
+ * radius is used as an inset. Registered as `<length>`, an invalid value falls
+ * back to `initial-value` instead, so the ladders always compute.
+ *
+ * `resolveTheme` already rejects non-lengths before they get here; this is the
+ * floor for the boot replay of a stale cache and anything else that bypasses
+ * it. The initial values are the default theme's (0.25rem and 1rem), in px
+ * because `initial-value` must be computationally independent.
+ */
+@property --kleron-shape-radius {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 4px;
+}
+
+@property --kleron-type-base-size {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 16px;
+}
 
 :root {
   /*

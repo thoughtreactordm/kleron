@@ -13,7 +13,7 @@
  * The `.dark` class is not written here: VueUse owns it (see `useThemeSync`).
  */
 
-import { panelGapPx, type SelectedTheme } from '@shared/theme'
+import { lengthPx, panelGapPx, type SelectedTheme } from '@shared/theme'
 
 /**
  * localStorage key holding the last applied custom properties, replayed by the
@@ -34,11 +34,8 @@ let applied: readonly string[] = []
  * length by a length.
  */
 function iconScale(baseSize: string | undefined): string {
-  const match = /^\s*([\d.]+)(rem|px)\s*$/.exec(baseSize ?? '')
-  if (!match) return '1'
-  const value = Number(match[1])
-  const rem = match[2] === 'px' ? value / 16 : value
-  return rem > 0 ? String(rem) : '1'
+  const px = lengthPx(baseSize)
+  return px ? String(px / 16) : '1'
 }
 
 /**

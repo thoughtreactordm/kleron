@@ -57,7 +57,14 @@ export {
   type ThemeOverrides
 } from './resolve'
 
-export { PANEL_GAP_MAX_PX, isSpaced, panelGapPx, panelRadiusPx } from './spacing'
+export {
+  PANEL_GAP_MAX_PX,
+  isSpaced,
+  lengthPx,
+  normalizeLength,
+  panelGapPx,
+  panelRadiusPx
+} from './spacing'
 
 export {
   selectTheme,
