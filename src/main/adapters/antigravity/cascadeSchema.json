@@ -174,12 +174,18 @@
       "StreamAgentStateUpdates": {
         "request": ["conversationId", "subscriberId"],
         "response": [
+          "update.contextWindowUsage.estimatedTokensUsed",
+          "update.contextWindowUsage.maxContextTokens",
           "update.fullyIdle",
           "update.mainTrajectoryUpdate.stepsUpdate.indices[]",
           "update.mainTrajectoryUpdate.stepsUpdate.steps[]",
           "update.mainTrajectoryUpdate.stepsUpdate.totalLength",
           "update.status"
         ]
+      },
+      "UpdateConversationAnnotations": {
+        "request": ["annotations.permissionPreset", "cascadeId", "mergeAnnotations"],
+        "response": []
       }
     },
     "enums": {
@@ -230,12 +236,16 @@
         "CASCADE_RUN_STATUS_RUNNING"
       ],
       "StartCascade:request:source": ["CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT"],
-      "StartCascade:request:trajectoryType": ["CORTEX_TRAJECTORY_TYPE_CASCADE"]
+      "StartCascade:request:trajectoryType": ["CORTEX_TRAJECTORY_TYPE_CASCADE"],
+      "UpdateConversationAnnotations:request:annotations.permissionPreset": [
+        "AGENT_PERMISSION_PRESET_REQUEST_REVIEW",
+        "AGENT_PERMISSION_PRESET_TURBO"
+      ]
     }
   },
   "pinned": {
-    "antigravityVersion": "2.19.1",
-    "languageServerSha256": "d569b7a0fb5c2e3eb6dc867be17e6cde1ad1fac94c7dcda2909d6612c7c31532",
+    "antigravityVersion": "2.31.0",
+    "languageServerSha256": "77b76711786bd78b51a6879fa57e66f9f5d398ac5d369cf8b5b3e2fb5cfc741b",
     "rpcs": {
       "AddTrackedWorkspace": {
         "input": ".exa.language_server_pb.AddTrackedWorkspaceRequest",
@@ -305,6 +315,10 @@
         "input": ".exa.jetski_cortex_pb.StreamAgentStateUpdatesRequest",
         "output": ".exa.jetski_cortex_pb.StreamAgentStateUpdatesResponse",
         "serverStreaming": true
+      },
+      "UpdateConversationAnnotations": {
+        "input": ".exa.language_server_pb.UpdateConversationAnnotationsRequest",
+        "output": ".exa.language_server_pb.UpdateConversationAnnotationsResponse"
       }
     },
     "fields": {
@@ -1087,6 +1101,10 @@
         }
       },
       ".exa.jetski_cortex_pb.AgentStateUpdate": {
+        "contextWindowUsage": {
+          "number": 28,
+          "type": "message:.exa.jetski_cortex_pb.ContextWindowUsage"
+        },
         "fullyIdle": {
           "number": 18,
           "type": "bool"
@@ -1098,6 +1116,16 @@
         "status": {
           "number": 3,
           "type": "enum:.exa.cortex_pb.CascadeRunStatus"
+        }
+      },
+      ".exa.jetski_cortex_pb.ContextWindowUsage": {
+        "estimatedTokensUsed": {
+          "number": 3,
+          "type": "int32"
+        },
+        "maxContextTokens": {
+          "number": 4,
+          "type": "int32"
         }
       },
       ".exa.jetski_cortex_pb.TrajectoryUpdate": {
@@ -1120,6 +1148,26 @@
         "totalLength": {
           "number": 3,
           "type": "uint32"
+        }
+      },
+      ".exa.language_server_pb.UpdateConversationAnnotationsRequest": {
+        "annotations": {
+          "number": 2,
+          "type": "message:.exa.jetski_cortex_pb.ConversationAnnotations"
+        },
+        "cascadeId": {
+          "number": 1,
+          "type": "string"
+        },
+        "mergeAnnotations": {
+          "number": 3,
+          "type": "bool"
+        }
+      },
+      ".exa.jetski_cortex_pb.ConversationAnnotations": {
+        "permissionPreset": {
+          "number": 19,
+          "type": "enum:.exa.codeium_common_pb.AgentPermissionPreset"
         }
       }
     },
@@ -1175,6 +1223,10 @@
       },
       ".exa.cortex_pb.CortexTrajectoryType": {
         "CORTEX_TRAJECTORY_TYPE_CASCADE": 4
+      },
+      ".exa.codeium_common_pb.AgentPermissionPreset": {
+        "AGENT_PERMISSION_PRESET_REQUEST_REVIEW": 2,
+        "AGENT_PERMISSION_PRESET_TURBO": 3
       }
     }
   }

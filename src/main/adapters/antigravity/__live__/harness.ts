@@ -1,7 +1,7 @@
 import * as os from 'os'
 import * as path from 'path'
 import { mkdtemp, writeFile, rm, mkdir } from 'fs/promises'
-import { AntigravityServerManager } from '../AntigravityServerManager'
+import { AntigravityServerManager, type AntigravityEndpoint } from '../AntigravityServerManager'
 import {
   AntigravityCascadeClient,
   type CascadeStep,
@@ -43,6 +43,26 @@ export interface ProbeStack {
   }>
 }
 
+/**
+ * `CASCADE_PROBE_ENDPOINT="<httpsPort>|<csrf>[|<pid>]"` aims the battery at
+ * one language server instead of whichever hub discovery finds first. A hub
+ * started before an Antigravity update keeps running the previous build
+ * ([LIVE 2026-11-11]: a 2.29.0 process under a 2.31.0 install), so a probe of
+ * a new version has to name a server known to be on it. `ensureRunning()`
+ * keeps a healthy endpoint, which is all this relies on.
+ */
+function pinProbeEndpoint(server: AntigravityServerManager): void {
+  const [port, csrf, pid] = (process.env.CASCADE_PROBE_ENDPOINT ?? '').split('|')
+  if (!port || !csrf) return
+  const endpoint: AntigravityEndpoint = {
+    httpsPort: Number(port),
+    csrf,
+    owned: false,
+    ...(pid ? { pid: Number(pid) } : {})
+  }
+  ;(server as unknown as { endpoint: AntigravityEndpoint | null }).endpoint = endpoint
+}
+
 export function createProbeStack(opts?: {
   allowCommands?: string[]
   /**
@@ -52,6 +72,7 @@ export function createProbeStack(opts?: {
   transport?: 'auto' | 'poll'
 }): ProbeStack {
   const server = AntigravityServerManager.shared()
+  pinProbeEndpoint(server)
   const client = new AntigravityCascadeClient(server)
   const interactions: ProbeStack['interactions'] = []
 
