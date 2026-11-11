@@ -918,7 +918,9 @@ export class AntigravityServerManager {
         const text = res.response ?? ''
         if (typeof text === 'string' && text.includes('no longer supported')) {
           this.noteVersionGateRejection()
-          this.stop()
+          // Like retireEndpoint: a second call rejected on the same endpoint
+          // must not stop the server the first one's recovery just started.
+          if (this.endpoint === ep) this.stop()
           throw new AntigravityVersionGateError(
             `Antigravity backend rejected the build (version gate). Server must run with ` +
               `--override_ide_version ${this.effectiveIdeVersionSync()}. Got: ${text}`

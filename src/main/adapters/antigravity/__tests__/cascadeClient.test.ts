@@ -829,6 +829,27 @@ describe('review fixes: sweep sharing and cancelled reattach', () => {
     expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(1)
   })
 
+  // A failed sweep used to be remembered as done for the server's lifetime,
+  // so later sessions skipped the one thing that frees tracked-workspace slots.
+  it('runs the sweep again for the next session when the first one failed', async () => {
+    const server = fakeServer('epoch-failed-sweep')
+    let failSweep = true
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'GetWorkspaceInfos') {
+        if (failSweep) throw new Error('Operation cancelled')
+        return { workspaceInfos: [] }
+      }
+      return {}
+    })
+    await client(server).ensureWorkspaceTracked('C:/failed-a')
+    failSweep = false
+    await client(server).ensureWorkspaceTracked('C:/failed-b')
+    expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(2)
+    // A sweep that worked is still shared for the rest of the epoch.
+    await client(server).ensureWorkspaceTracked('C:/failed-c')
+    expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(2)
+  })
+
   it('does not start a fresh cascade when the reattach was cancelled', async () => {
     const server = fakeServer('epoch-cancelled-reattach')
     const ac = new AbortController()

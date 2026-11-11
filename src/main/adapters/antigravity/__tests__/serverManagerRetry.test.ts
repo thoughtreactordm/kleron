@@ -109,6 +109,29 @@ describe('AntigravityServerManager.getModelResponse retry', () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 
+  it('stops the server a version-gate rejection came from, and only that one', async () => {
+    const m = freshManager()
+    const tm = testable(m)
+    const state = m as unknown as { endpoint: AntigravityEndpoint | null }
+    vi.spyOn(tm, 'ensureRunning').mockResolvedValue(EP1)
+    vi.spyOn(tm, 'rpc').mockResolvedValue({ response: 'this build is no longer supported' })
+    const stop = vi.spyOn(m, 'stop').mockImplementation(() => {})
+
+    state.endpoint = EP1
+    await expect(m.getModelResponse('p', 'MODEL_TEST', 1000)).rejects.toBeInstanceOf(
+      AntigravityVersionGateError
+    )
+    expect(stop).toHaveBeenCalledTimes(1)
+
+    // A second call that was already in flight on EP1 is rejected after the
+    // first one's recovery has started EP2: that server must be left alone.
+    state.endpoint = EP2
+    await expect(m.getModelResponse('p', 'MODEL_TEST', 1000)).rejects.toBeInstanceOf(
+      AntigravityVersionGateError
+    )
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
   it('gives up after a second timeout on the respawned server', async () => {
     const m = freshManager()
     const tm = testable(m)

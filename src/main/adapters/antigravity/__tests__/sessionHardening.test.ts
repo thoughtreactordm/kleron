@@ -143,6 +143,46 @@ describe('AntigravitySession -- hardening', () => {
     ).toBe(true)
   })
 
+  // Pushing a queued message interrupts too, without `endCommands`. It must
+  // not cancel a send that is already queued: that message was accepted, and
+  // dropping it would lose it without an error. The second push is refused.
+  it('keeps a queued restart when a pushed message interrupts, and refuses the push', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    let releaseFirstTurn: (() => void) | undefined
+    const firstTurnBlocked = new Promise<void>((resolve) => {
+      releaseFirstTurn = resolve
+    })
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      await firstTurnBlocked
+      yield { type: 'complete', cursor: 1 }
+    })
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'text', content: 'second turn answer' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'first')
+    await vi.waitFor(() => {
+      if (protocolInstances[0]?.run.mock.calls.length !== 1) throw new Error('turn 1 not started')
+    })
+
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'second')).toBe(true)
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'third')).toBe(false)
+    releaseFirstTurn?.()
+
+    await vi.waitFor(() => {
+      if (protocolInstances[0].run.mock.calls.length < 2) throw new Error('turn 2 never started')
+    })
+    await waitForEventCount('turn:end', 1)
+    expect(
+      parserEvents().some((e) => e.type === 'agent:reasoning' && e.content === 'second turn answer')
+    ).toBe(true)
+  })
+
   // Streamed text arrives in pieces, and a piece can be just the whitespace
   // between two others. Each blank piece used to be swapped for a
   // "(model returned no text)" stand-in in the middle of the reply.
@@ -193,9 +233,9 @@ describe('AntigravitySession -- hardening', () => {
       if (protocolInstances[0]?.run.mock.calls.length !== 1) throw new Error('turn 1 not started')
     })
 
-    session.interrupt('c1')
+    session.interrupt('c1', { endCommands: true })
     expect(session.sendUser('c1', 'second')).toBe(true)
-    session.interrupt('c1')
+    session.interrupt('c1', { endCommands: true })
     releaseFirstTurn?.()
 
     // The first turn closes the bubble itself; 'second' never reaches the agent.

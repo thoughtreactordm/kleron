@@ -1526,8 +1526,11 @@ export class AntigravitySession {
     const stoppedTurn = entry.turnPromise
     // A send queued behind the turn being replaced has not started, and Stop
     // means it never does. That turn is closing for itself again, so its
-    // settlement emits the `turn:end` the queued one would have owned.
-    if (entry.queuedRestart) {
+    // settlement emits the `turn:end` the queued one would have owned. Only
+    // the user's own Stop does this (it is the one that ends commands): a
+    // pushed message interrupts too, and cancelling here would drop the send
+    // already queued without a word. That push is refused by sendUser instead.
+    if (entry.queuedRestart && opts?.endCommands) {
       entry.queuedRestart.cancelled = true
       entry.queuedRestart = null
       entry.pendingClose = false

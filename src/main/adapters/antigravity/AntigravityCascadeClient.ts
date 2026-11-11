@@ -672,10 +672,15 @@ export class AntigravityCascadeClient {
     // own add hits the cap and then finds nothing left to sweep.
     let sweep = sweptEpochs.get(epoch)
     if (!sweep) {
-      sweep = this.sweepStaleWorkspaces(timeoutMs, abortSignal).then(
+      // A sweep that failed or was cancelled with its caller has freed
+      // nothing: forget it, so the next session runs its own.
+      const started: Promise<void> = this.sweepStaleWorkspaces(timeoutMs, abortSignal).then(
         () => undefined,
-        () => undefined
+        () => {
+          if (sweptEpochs.get(epoch) === started) sweptEpochs.delete(epoch)
+        }
       )
+      sweep = started
       sweptEpochs.set(epoch, sweep)
     }
     await sweep
