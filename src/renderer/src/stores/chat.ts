@@ -250,6 +250,12 @@ export const useChatStore = defineStore('chat', () => {
     streamingTurnTerminalId: string | null
     /** Terminal ID whose output should be discarded after a soft stop in this conversation. */
     softStopTerminal: string | null
+    /**
+     * How many times the user has stopped a stream turn here. A send compares
+     * it across its session setup to tell a Stop from a bubble that closed for
+     * another reason (see `useChatSend`).
+     */
+    stopCount: number
     /** The last user-submitted prompt text — cleared on natural completion. */
     lastSubmittedPrompt: string
     /**
@@ -400,6 +406,7 @@ export const useChatStore = defineStore('chat', () => {
       activeTerminalId: null,
       streamingTurnTerminalId: null,
       softStopTerminal: null,
+      stopCount: 0,
       lastSubmittedPrompt: '',
       backgroundWaitTasks: [],
       messageQueue: [],
@@ -875,6 +882,10 @@ export const useChatStore = defineStore('chat', () => {
     const msgs = readState(convId).messages
     const last = msgs[msgs.length - 1]
     return !!last && last.role === 'agent' && !!last.parts?.includes(part)
+  }
+
+  function stopCountFor(convId: string | null): number {
+    return readState(convId).stopCount
   }
 
   function isStreamingFor(convId: string | null): boolean {
@@ -2510,6 +2521,7 @@ export const useChatStore = defineStore('chat', () => {
       // streamSessionKickoff detects !isAlive and injects full
       // conversation history into the first prompt.
       state.softStopTerminal = state.streamingTurnTerminalId
+      state.stopCount++
       const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
       window.api.claudeStreamInterrupt(streamConvId, { endCommands: opts?.endCommands !== false })
       completeAgentMessage(state.streamingTurnTerminalId, false)
@@ -3487,6 +3499,7 @@ export const useChatStore = defineStore('chat', () => {
     lastAgentMessageIdFor,
     isPlanPartLive,
     isStreamingFor,
+    stopCountFor,
     isHydratingFor,
     loadOlderMessages,
     hasMoreOlderFor,

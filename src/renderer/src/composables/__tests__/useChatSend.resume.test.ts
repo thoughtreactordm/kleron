@@ -109,6 +109,40 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'resent question', undefined)
   })
 
+  // Only a Stop drops the turn. A bubble closed by anything else during setup
+  // (a late event from the session that died) used to drop it silently too.
+  it('still sends when the bubble closed during setup without a Stop', async () => {
+    let releaseStart: (() => void) | undefined
+    h.api.claudeStreamStart = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseStart = resolve
+        })
+    )
+
+    const sending = useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+    await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
+    chat.completeAgentMessage(`stream:${CONV}`, false)
+    releaseStart?.()
+    await sending
+
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
+  })
+
+  it('keeps the history owed when the send that carried it is rejected', async () => {
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+    h.api.claudeStreamSendUser = vi.fn(async () => false)
+    const { sendMessage } = useChatSend()
+    await sendMessage(CONV, queued('u1', 'rejected question'))
+
+    // The session start() made is alive, so the retry does not re-examine it.
+    h.api.claudeStreamIsAlive = vi.fn(async () => true)
+    h.api.claudeStreamSendUser = vi.fn(async () => true)
+    await sendMessage(CONV, queued('u2', 'retried question'))
+
+    expect(sentPrompt(h)).toContain('<conversation_history>')
+  })
+
   it('still gives a fresh session its history after the turn carrying it was stopped', async () => {
     h.api.claudeStreamLostResume = vi.fn(async () => true)
     let releaseStart: (() => void) | undefined
