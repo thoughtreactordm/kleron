@@ -36,7 +36,7 @@ export class CascadeStreamCache {
    */
   sawRunning = false
   totalLength: number | undefined
-  /** The last `contextWindowUsage` a frame carried: a new object per reading. */
+  /** The last `contextWindowUsage` a frame carried: a new object when the figures change. */
   contextWindow: CascadeContextWindow | undefined
   framesSeen = 0
   lastFrameAt = 0
@@ -56,7 +56,15 @@ export class CascadeStreamCache {
       this.fullyIdle = true
     }
     const contextWindow = readCascadeContextWindow(update.contextWindowUsage)
-    if (contextWindow) this.contextWindow = contextWindow
+    // Identity is how the protocol knows there is something new to report, so
+    // a frame repeating the same figures must not look like a new reading.
+    if (
+      contextWindow &&
+      (contextWindow.usedTokens !== this.contextWindow?.usedTokens ||
+        contextWindow.maxTokens !== this.contextWindow?.maxTokens)
+    ) {
+      this.contextWindow = contextWindow
+    }
     const su = update.mainTrajectoryUpdate?.stepsUpdate
     if (su) {
       const indices = Array.isArray(su.indices) ? su.indices : []

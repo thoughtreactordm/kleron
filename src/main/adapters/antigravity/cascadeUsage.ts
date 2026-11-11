@@ -30,8 +30,15 @@ export interface CascadeUsageTotals {
   turnCacheReadTokens: number
   /** Model calls already counted, so a step read twice is counted once. */
   seen: Set<string>
-  /** The server's latest reading of the window, once the push stream has sent one. */
+  /**
+   * The server's reading of the window for the current turn, once the push
+   * stream has sent one. Dropped when a turn starts: a turn that falls back to
+   * polling gets no readings, and the last turn's figure would stay on the
+   * meter for the rest of the session.
+   */
   contextWindow?: CascadeContextWindow
+  /** The budget from the last reading. It belongs to the model, so it is kept. */
+  serverContextLimit?: number
 }
 
 /**
@@ -70,6 +77,7 @@ export function beginCascadeUsageTurn(totals: CascadeUsageTotals): void {
   totals.turnInputTokens = 0
   totals.turnOutputTokens = 0
   totals.turnCacheReadTokens = 0
+  totals.contextWindow = undefined
 }
 
 function count(value: string | number | undefined): number {
@@ -143,6 +151,7 @@ export function setCascadeContextWindow(
   contextWindow: CascadeContextWindow
 ): CascadeUsageFields {
   totals.contextWindow = contextWindow
+  totals.serverContextLimit = contextWindow.maxTokens
   return usageFields(totals, contextWindow.usedTokens, contextWindow.maxTokens)
 }
 
@@ -172,5 +181,9 @@ export function accumulateCascadeUsage(
   totals.turnCacheReadTokens += u.cacheReadTokens
   const server = totals.contextWindow
   if (server) return usageFields(totals, server.usedTokens, server.maxTokens)
-  return usageFields(totals, u.inputTokens + u.cacheReadTokens + u.outputTokens, contextLimit)
+  return usageFields(
+    totals,
+    u.inputTokens + u.cacheReadTokens + u.outputTokens,
+    totals.serverContextLimit ?? contextLimit
+  )
 }

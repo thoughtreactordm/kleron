@@ -133,4 +133,16 @@ describe('server-reported context window', () => {
       contextLimit: 256000
     })
   })
+
+  // A turn on the polling feed gets no readings. The last turn's figure used
+  // to stay on the meter for the rest of the session.
+  it("starts a turn without the last turn's reading, but keeps the server's limit", () => {
+    const totals = newCascadeUsageTotals()
+    setCascadeContextWindow(totals, { usedTokens: 20152, maxTokens: 256000 })
+    beginCascadeUsageTurn(totals)
+    expect(accumulateCascadeUsage(totals, call('c', 30000, 500), 1_048_576)).toMatchObject({
+      contextUsedTokens: 30500,
+      contextLimit: 256000
+    })
+  })
 })

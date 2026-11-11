@@ -21,6 +21,10 @@ describe('CascadeStreamCache context window', () => {
     cache.apply({ contextWindowUsage: { estimatedTokensUsed: 20152, maxContextTokens: 256000 } })
     expect(cache.contextWindow).not.toBe(first)
     expect(cache.contextWindow).toEqual({ usedTokens: 20152, maxTokens: 256000 })
+    // A frame repeating the same figures is not a new reading to report.
+    const second = cache.contextWindow
+    cache.apply({ contextWindowUsage: { estimatedTokensUsed: 20152, maxContextTokens: 256000 } })
+    expect(cache.contextWindow).toBe(second)
   })
 
   it('ignores a reading with no budget', () => {

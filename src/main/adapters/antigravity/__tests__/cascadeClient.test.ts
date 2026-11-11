@@ -952,17 +952,65 @@ describe('conversation permission preset', () => {
     expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
   })
 
-  it('retries next turn after a failure that is not a refusal', async () => {
+  it('still sends in auto-allow when the preset fails, and retries it next turn', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const server = fakeServer('epoch-preset-flaky')
     server.callRpc.mockImplementationOnce(async () => {
       throw new Error('socket hang up')
     })
     const c = client(server)
-    await send(c, 'c1', 'ask')
-    await send(c, 'c1', 'ask')
+    await send(c, 'c1', 'auto-allow')
+    await send(c, 'c1', 'auto-allow')
     expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(2)
     expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
+  })
+
+  // The conversation may still be on TURBO from an auto-allow turn. Sending
+  // anyway would run commands unprompted in a chat the user set to ask.
+  it.each(['ask', 'deny-all'] as const)(
+    'does not send in %s mode when the switch to REQUEST_REVIEW fails',
+    async (mode) => {
+      const server = fakeServer(`epoch-preset-downgrade-${mode}`)
+      const c = client(server)
+      await send(c, 'c1', 'auto-allow')
+      server.callRpc.mockImplementationOnce(async () => {
+        throw new Error('Antigravity UpdateConversationAnnotations timed out')
+      })
+      await expect(send(c, 'c1', mode)).rejects.toThrow(/was not sent/)
+      expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(1)
+
+      // Nothing was cached for the failed attempt: the next send asks again.
+      await send(c, 'c1', mode)
+      expect(callsTo(server, 'UpdateConversationAnnotations')).toHaveLength(3)
+      expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(2)
+    }
+  )
+
+  it('lets a Stop during the preset call end the send', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const server = fakeServer('epoch-preset-abort')
+    const ac = new AbortController()
+    server.callRpc.mockImplementationOnce(async () => {
+      ac.abort()
+      throw new Error('Operation cancelled')
+    })
+    await expect(
+      client(server).sendUserCascadeMessage(
+        {
+          cascadeId: 'c1',
+          text: 'hi',
+          modelKeyOrEnum: 'MODEL_X',
+          blocking: false,
+          maxGeneratorInvocations: 1,
+          userInteractionTimeoutSeconds: 30,
+          toolOutputMaxBytes: 1000
+        },
+        1000,
+        ac.signal
+      )
+    ).rejects.toThrow('Operation cancelled')
+    expect(callsTo(server, 'SendUserCascadeMessage')).toHaveLength(0)
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('tells a refusal from any other failure', () => {

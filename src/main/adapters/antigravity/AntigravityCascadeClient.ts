@@ -653,9 +653,13 @@ export interface AntigravityCascadeClientOptions {
  *   the bypass prompt itself, so the sandbox was never a boundary there.
  */
 export function permissionPresetFor(mode: CascadeInteractionMode): string {
-  return mode === 'auto-allow'
-    ? 'AGENT_PERMISSION_PRESET_TURBO'
-    : 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW'
+  return mode === 'auto-allow' ? 'AGENT_PERMISSION_PRESET_TURBO' : PRESET_REQUEST_REVIEW
+}
+
+const PRESET_REQUEST_REVIEW = 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW'
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 /**
@@ -953,8 +957,13 @@ export class AntigravityCascadeClient {
   /**
    * Put the conversation on the permission preset for `mode` (see
    * `permissionPresetFor`). One RPC when the mode changes, nothing otherwise.
-   * Never rejects: without the preset the turn still runs, on the server's
-   * slower sandbox-first default, so a refusal must not fail the send.
+   *
+   * A server without presets is fine: the turn runs on its slower
+   * sandbox-first default. A `TURBO` that fails to apply is fine too, for the
+   * same reason. A `REQUEST_REVIEW` that fails is not: the conversation may
+   * still carry `TURBO` from an earlier auto-allow turn (the annotation
+   * outlives this process), and the server would run commands unprompted
+   * whatever this turn asks for. That rejects, and the send does not happen.
    */
   async ensurePermissionPreset(
     cascadeId: string,
@@ -975,14 +984,22 @@ export class AntigravityCascadeClient {
       )
       appliedPresets.set(key, preset)
     } catch (err) {
+      // Stop during the call: let it end the send, it is not a preset failure.
+      if (abortSignal?.aborted) throw err
       if (isConversationPresetUnsupportedError(err)) {
         presetUnsupportedEpochs.add(epoch)
         console.info(
           '[AntigravityCascadeClient] this server has no conversation permission presets'
         )
-      } else {
-        console.warn(`[AntigravityCascadeClient] permission preset not applied: ${String(err)}`)
+        return
       }
+      if (preset === PRESET_REQUEST_REVIEW) {
+        throw new Error(
+          'Could not put this conversation back on asking before commands run, so the ' +
+            `message was not sent. Send it again. (${errMessage(err)})`
+        )
+      }
+      console.warn(`[AntigravityCascadeClient] permission preset not applied: ${String(err)}`)
     }
   }
 
