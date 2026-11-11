@@ -75,15 +75,21 @@ describe('sessionWindowFor', () => {
   })
 })
 
-// Antigravity's RetrieveUserQuotaSummary: two pools, each with a 5-hour and a weekly bucket.
-const gemini = { pool: 'Gemini Models', appliesTo: ['gemini'] }
-const thirdParty = { pool: 'Claude and GPT models', appliesTo: ['claude', 'gptoss'] }
+// Antigravity's RetrieveUserQuotaSummary: pools with a 5-hour and/or weekly bucket.
+// Two pools are Gemini, so the pool is picked by the most specific model name.
+const gemini = { pool: 'Gemini Models', appliesTo: ['gemini-flash', 'gemini-pro'] }
+const argon = { pool: 'Gemini 4 Argon', appliesTo: ['gemini-4-argon'] }
+const thirdParty = {
+  pool: 'Claude and GPT models',
+  appliesTo: ['claude-opus', 'claude-sonnet', 'gpt-oss']
+}
 const pools = [
   win('gemini-weekly', 61, WEEK, gemini),
   win('gemini-5h', 8, 5 * HOUR, gemini),
   win('3p-weekly', 0, WEEK, thirdParty),
   win('3p-5h', 0, 5 * HOUR, thirdParty)
 ]
+const poolsWithArgon = [win('argon-weekly', 45, WEEK, argon), ...pools]
 
 describe('windowsForModel', () => {
   it("narrows pooled windows to the model's pool", () => {
@@ -94,6 +100,20 @@ describe('windowsForModel', () => {
     expect(windowsForModel(pools, 'gpt-oss-120b-medium').map((w) => w.id)).toEqual([
       '3p-weekly',
       '3p-5h'
+    ])
+  })
+
+  it('keeps a second Gemini pool out of the other Gemini models', () => {
+    expect(windowsForModel(poolsWithArgon, 'gemini-3.8-flash-low').map((w) => w.id)).toEqual([
+      'gemini-weekly',
+      'gemini-5h'
+    ])
+    expect(windowsForModel(poolsWithArgon, 'gemini-4-argon-high').map((w) => w.id)).toEqual([
+      'argon-weekly'
+    ])
+    expect(windowsForModel(poolsWithArgon, 'Gemini 3.1 Pro (High)').map((w) => w.id)).toEqual([
+      'gemini-weekly',
+      'gemini-5h'
     ])
   })
 
@@ -119,6 +139,13 @@ describe('sessionWindowFor with pools', () => {
   it("shows the 5-hour bucket of the chat's own pool", () => {
     expect(sessionWindowFor(pools, 'gemini-3.8-flash-high')?.id).toBe('gemini-5h')
     expect(sessionWindowFor(pools, 'claude-opus-4-6')?.id).toBe('3p-5h')
+  })
+
+  it("a Flash chat's session chip ignores the Argon pool's weekly cap", () => {
+    expect(sessionWindowFor(poolsWithArgon, 'antigravity:gemini-3.8-flash-low')?.id).toBe(
+      'gemini-5h'
+    )
+    expect(sessionWindowFor(poolsWithArgon, 'gemini-4-argon-high')?.id).toBe('argon-weekly')
   })
 })
 

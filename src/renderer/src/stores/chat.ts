@@ -2170,6 +2170,9 @@ export const useChatStore = defineStore('chat', () => {
       // composer. Only the scroll nudge is genuinely focus-scoped.
       state.lastSubmittedPrompt = ''
       if (isForeground) notifyScroll()
+      // The turn just spent plan quota: tell the usage poller, so the HUD picks
+      // up figures that include it (the send-time fetch ran before it).
+      if (msg.brand) useUsageStore().recordActivity(msg.brand)
     }
 
     // Terminal/turn cleanup — always on the OWNING conversation's state.

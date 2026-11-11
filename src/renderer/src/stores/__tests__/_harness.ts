@@ -95,6 +95,9 @@ export function createApiMock(): ApiMock {
     storeSet: vi.fn(async () => {}),
     storeSetSync: vi.fn(() => {}),
 
+    // ── provider usage (a finished turn pings the poller) ──
+    usageActivity: vi.fn(async () => {}),
+
     // ── claude stream session ──
     claudeStreamIsAlive: vi.fn(async () => false),
     claudeStreamGetActiveTurn: vi.fn(async () => null),

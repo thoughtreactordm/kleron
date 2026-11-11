@@ -166,7 +166,9 @@ describe('ProviderUsageService', () => {
     service.recordActivity('claude')
     await vi.advanceTimersByTimeAsync(0)
     expect(fetch).toHaveBeenCalledTimes(1)
+    // The activity inside the gap gets its trailing fetch when the gap ends.
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    expect(fetch).toHaveBeenCalledTimes(2)
     service.recordActivity('claude')
     await vi.advanceTimersByTimeAsync(0)
     expect(fetch).toHaveBeenCalledTimes(2)
@@ -241,6 +243,21 @@ describe('ProviderUsageService', () => {
       expect(service.getAll()).toEqual([])
       service.dispose()
     })
+  })
+
+  it('follows a turn that ends inside the gap with one trailing fetch', async () => {
+    const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+    service.recordActivity('claude') // turn starts: immediate fetch
+    await vi.advanceTimersByTimeAsync(20_000)
+    service.recordActivity('claude') // turn ends 20s later
+    service.recordActivity('claude') // a second event in the same gap adds nothing
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    service.dispose()
   })
 
   it('passes a per-call context stamped with the fetch time', async () => {

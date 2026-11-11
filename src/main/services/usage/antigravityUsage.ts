@@ -12,6 +12,7 @@ import {
   clampPercent,
   describeWindowMinutes,
   makeUsageSnapshot,
+  nameTokens,
   sortWindowsByPressure,
   titleCaseWords,
   type ProviderUsageCredits,
@@ -201,39 +202,35 @@ export function parseAntigravityUserStatus(
   }
 }
 
+/** Words in a pool name that never appear in a model id. */
+const GENERIC_POOL_WORDS = new Set(['model', 'models'])
+
+/** Split a list of model names into `appliesTo` entries (`Gemini 4 Argon` → `gemini-4-argon`). */
+function poolEntries(list: string): string[] {
+  const entries = list
+    .split(/,|&|\band\b/i)
+    .map((name) => nameTokens(name).filter((t) => !GENERIC_POOL_WORDS.has(t)))
+    .filter((tokens) => tokens.length > 0)
+    .map((tokens) => tokens.join('-'))
+  return [...new Set(entries)]
+}
+
 /**
- * Extract normalized model family prefixes from a group's description or displayName.
+ * The model names a pool covers, from its description's list or else its displayName.
+ * Full names are kept, not just the family: the server has more than one Gemini
+ * pool, so `gemini` alone cannot tell them apart.
  *
- * e.g. "Models within this group: Gemini Flash, Gemini Pro" -> ['gemini']
- * e.g. "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS" -> ['claude', 'gptoss']
+ * e.g. "Models within this group: Gemini Flash, Gemini Pro" -> ['gemini-flash', 'gemini-pro']
+ * e.g. "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS"
+ *        -> ['claude-opus', 'claude-sonnet', 'gpt-oss']
+ * e.g. displayName "Gemini 4 Argon" (no list) -> ['gemini-4-argon']
  */
 function parseAppliesTo(description: unknown, displayName: unknown): string[] {
   if (typeof description === 'string' && description.includes(':')) {
-    const afterColon = description.slice(description.indexOf(':') + 1)
-    const rawEntries = afterColon
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    const seen = new Set<string>()
-    const result: string[] = []
-    for (const entry of rawEntries) {
-      const firstWord = entry.split(/\s+/)[0] || ''
-      const normalized = firstWord.toLowerCase().replace(/[^a-z0-9]/g, '')
-      if (normalized && !seen.has(normalized)) {
-        seen.add(normalized)
-        result.push(normalized)
-      }
-    }
-    if (result.length > 0) return result
+    const listed = poolEntries(description.slice(description.indexOf(':') + 1))
+    if (listed.length > 0) return listed
   }
-
-  if (typeof displayName === 'string') {
-    const firstWord = displayName.trim().split(/\s+/)[0] || ''
-    const normalized = firstWord.toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (normalized) return [normalized]
-  }
-
-  return []
+  return typeof displayName === 'string' ? poolEntries(displayName) : []
 }
 
 /**
