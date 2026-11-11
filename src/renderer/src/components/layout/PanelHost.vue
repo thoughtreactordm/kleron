@@ -1076,11 +1076,16 @@ html[data-panel-spacing='spaced']
    delayed 4px hover fill. Dockview centres the 4px sash in the gap (main grid
    and the shell's rail splitviews alike), so the hover/drag bar centres on the
    sash: half the gap wide, inset by the card radius so it ends where the
-   cards' straight edges do. Disabled sashes (collapsed rails) stay bare. */
+   cards' straight edges do. Disabled sashes (collapsed rails) stay bare.
+   The bar's ends take the card radius too, so a square theme (radius 0)
+   gets a square bar and a rounded one a pill (the radius clamps to half the
+   bar). The inset is capped at a quarter of the sash, so a radius larger
+   than a short sash can't eat the bar. */
 html[data-panel-spacing='spaced'] .dockview-theme-kleron {
   --dv-separator-border: transparent;
   --dv-active-sash-color: transparent;
   --kleron-sash-bar: max(2px, calc(var(--kleron-panel-gap-px, 0px) / 2));
+  --kleron-sash-inset: min(var(--kleron-panel-radius), 25%);
 }
 
 html[data-panel-spacing='spaced']
@@ -1089,7 +1094,7 @@ html[data-panel-spacing='spaced']
   > .dv-sash-container
   > .dv-sash::after {
   background-color: transparent;
-  border-radius: 9999px;
+  border-radius: var(--kleron-panel-radius);
 }
 
 html[data-panel-spacing='spaced']
@@ -1097,8 +1102,8 @@ html[data-panel-spacing='spaced']
   .dv-split-view-container.dv-horizontal
   > .dv-sash-container
   > .dv-sash::after {
-  top: var(--kleron-panel-radius);
-  bottom: var(--kleron-panel-radius);
+  top: var(--kleron-sash-inset);
+  bottom: var(--kleron-sash-inset);
   width: var(--kleron-sash-bar);
 }
 
@@ -1107,8 +1112,8 @@ html[data-panel-spacing='spaced']
   .dv-split-view-container.dv-vertical
   > .dv-sash-container
   > .dv-sash::after {
-  left: var(--kleron-panel-radius);
-  right: var(--kleron-panel-radius);
+  left: var(--kleron-sash-inset);
+  right: var(--kleron-sash-inset);
   height: var(--kleron-sash-bar);
 }
 
@@ -1132,8 +1137,10 @@ html[data-panel-spacing='spaced']
   /* The canvas, under the transparent groups and strips (spec §9.3). */
   background: var(--kleron-surface-canvas);
   /* Dockview's gap only runs between groups; this puts the same gap between
-     the outer cards and the window edge. 0px in flush mode. */
-  padding: var(--kleron-panel-gap-px, 0px);
+     the outer cards and the window's sides and bottom. 0px in flush mode. The
+     top stays at 0: the header and tab strip already sit on the canvas, so a
+     gap there only adds dead space above the cards. */
+  padding: 0 var(--kleron-panel-gap-px, 0px) var(--kleron-panel-gap-px, 0px);
 }
 
 .panel-host__dock {
