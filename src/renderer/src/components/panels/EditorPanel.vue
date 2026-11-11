@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div
+      class="flex size-full flex-col overflow-hidden"
+      data-panel-body
+    >
       <div class="flex flex-col h-full overflow-hidden">
         <!--
           `activation-mode="manual"`: Reka activates a tab on focus by default, so
@@ -238,13 +241,3 @@ function confirmClose(): void {
   closeConfirmOpen.value = false
 }
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-</style>

@@ -1,104 +1,107 @@
 <template>
   <DockviewProviders>
     <div class="size-full overflow-hidden flex flex-col">
-      <!-- Toolbar -->
-      <div class="flex items-center gap-1 px-2 py-1 border-b border-default bg-muted shrink-0">
-        <!-- Navigation buttons -->
-        <UButton
-          icon="i-lucide-arrow-left"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="!hasActiveSession"
-          @click="goBack"
-        />
-        <UButton
-          icon="i-lucide-arrow-right"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="!hasActiveSession"
-          @click="goForward"
-        />
-        <UButton
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="!hasActiveSession"
-          @click="reload"
-        />
+      <!-- Toolbar. Its height feeds the native view's rect, which
+           useNativeViewOverlay measures from the preview area below. -->
+      <PanelHeader>
+        <div class="flex flex-1 items-center gap-1 min-w-0">
+          <!-- Navigation buttons -->
+          <UButton
+            icon="i-lucide-arrow-left"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :disabled="!hasActiveSession"
+            @click="goBack"
+          />
+          <UButton
+            icon="i-lucide-arrow-right"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :disabled="!hasActiveSession"
+            @click="goForward"
+          />
+          <UButton
+            icon="i-lucide-refresh-cw"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :disabled="!hasActiveSession"
+            @click="reload"
+          />
 
-        <!-- URL bar -->
-        <UInput
-          ref="urlBarRef"
-          v-model="urlInput"
-          size="xs"
-          variant="outline"
-          color="neutral"
-          placeholder="URL"
-          class="flex-1 min-w-0"
-          :loading="isLoading"
-          :readonly="!hasActiveSession"
-          @keydown.enter="navigateToUrl"
-        />
+          <!-- URL bar -->
+          <UInput
+            ref="urlBarRef"
+            v-model="urlInput"
+            size="xs"
+            variant="outline"
+            color="neutral"
+            placeholder="URL"
+            class="flex-1 min-w-0"
+            :loading="isLoading"
+            :readonly="!hasActiveSession"
+            @keydown.enter="navigateToUrl"
+          />
 
-        <!-- Build config dropdown -->
-        <USelect
-          v-model="selectedConfigName"
-          :items="configNames"
-          size="xs"
-          variant="outline"
-          color="neutral"
-          class="w-40 shrink-0"
-        />
+          <!-- Build config dropdown -->
+          <USelect
+            v-model="selectedConfigName"
+            :items="configNames"
+            size="xs"
+            variant="outline"
+            color="neutral"
+            class="w-40 shrink-0"
+          />
 
-        <!-- Page zoom -->
-        <UDropdownMenu
-          :items="zoomItems"
-          :content="{ align: 'end' }"
-        >
-          <UTooltip text="Page zoom">
-            <UButton
-              :label="zoomLabel"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              class="shrink-0 tabular-nums"
-              :disabled="!hasActiveSession"
-            />
-          </UTooltip>
-        </UDropdownMenu>
+          <!-- Page zoom -->
+          <UDropdownMenu
+            :items="zoomItems"
+            :content="{ align: 'end' }"
+          >
+            <UTooltip text="Page zoom">
+              <UButton
+                :label="zoomLabel"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                class="shrink-0 tabular-nums"
+                :disabled="!hasActiveSession"
+              />
+            </UTooltip>
+          </UDropdownMenu>
 
-        <!-- Picker toggle -->
-        <UButton
-          icon="i-lucide-crosshair"
-          size="xs"
-          :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
-          :color="previewStore.pickerActive ? 'primary' : 'neutral'"
-          :disabled="!hasActiveSession"
-          @click="togglePicker"
-        />
+          <!-- Picker toggle -->
+          <UButton
+            icon="i-lucide-crosshair"
+            size="xs"
+            :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
+            :color="previewStore.pickerActive ? 'primary' : 'neutral'"
+            :disabled="!hasActiveSession"
+            @click="togglePicker"
+          />
 
-        <!-- Screenshot capture toggle -->
-        <UButton
-          icon="i-lucide-camera"
-          size="xs"
-          :variant="captureScreenshots ? 'solid' : 'ghost'"
-          :color="captureScreenshots ? 'primary' : 'neutral'"
-          :disabled="!hasActiveSession"
-          @click="captureScreenshots = !captureScreenshots"
-        />
+          <!-- Screenshot capture toggle -->
+          <UButton
+            icon="i-lucide-camera"
+            size="xs"
+            :variant="captureScreenshots ? 'solid' : 'ghost'"
+            :color="captureScreenshots ? 'primary' : 'neutral'"
+            :disabled="!hasActiveSession"
+            @click="captureScreenshots = !captureScreenshots"
+          />
 
-        <!-- Play / Stop toggle -->
-        <UButton
-          :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          @click="hasActiveSession ? stopSession() : startSession()"
-        />
-      </div>
+          <!-- Play / Stop toggle -->
+          <UButton
+            :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="hasActiveSession ? stopSession() : startSession()"
+          />
+        </div>
+      </PanelHeader>
 
       <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
            Always visible while a grant is live; the Stop button revokes it. -->
@@ -137,7 +140,7 @@
       <div
         v-else
         ref="previewAreaRef"
-        class="flex-1 relative min-h-0 bg-default"
+        class="flex-1 relative min-h-0"
       >
         <div
           v-if="!activeSession"
@@ -295,6 +298,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'

@@ -1,6 +1,6 @@
 <template>
   <DockviewProviders>
-    <div class="flex h-full w-full flex-col overflow-hidden bg-default">
+    <div class="flex h-full w-full flex-col overflow-hidden">
       <!-- Artifact directory is gone / store read failed -->
       <PanelEmpty
         v-if="entry?.error"
@@ -21,138 +21,141 @@
       </div>
 
       <template v-else-if="entry?.meta">
-        <!-- Header — title, type, version switcher (WS14-8). -->
-        <div class="flex shrink-0 items-center gap-2 border-b border-default bg-elevated px-2 py-1">
-          <UIcon
-            name="i-lucide-shapes"
-            class="size-4 shrink-0 text-muted"
-          />
-          <span class="truncate text-sm text-highlighted">{{ entry.meta.title }}</span>
-          <UBadge
-            :label="entry.meta.type"
-            size="sm"
-            variant="subtle"
-            color="neutral"
-          />
-
-          <!-- "v3 of 3" — a plain chip while there is nothing to switch to. -->
-          <UDropdownMenu
-            v-if="versions.length > 1"
-            :items="versionItems"
-            :content="{ align: 'start' }"
-          >
-            <UTooltip text="Switch version">
-              <UButton
-                :label="versionLabel"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                trailing-icon="i-lucide-chevron-down"
-                class="shrink-0 font-mono"
-              />
-            </UTooltip>
-          </UDropdownMenu>
-          <span
-            v-else
-            class="shrink-0 font-mono text-xs text-dimmed"
-            >{{ versionLabel }}</span
-          >
-
-          <!-- Older revisions are read-only, and getting back is one click. -->
-          <UTooltip
-            v-if="!onLatest"
-            text="Back to the latest version"
-          >
-            <UButton
-              label="Latest"
-              icon="i-lucide-history"
-              size="xs"
-              variant="soft"
-              color="warning"
-              class="shrink-0"
-              @click="selectVersion(latestVersion)"
+        <!-- Header — title, type, version switcher (WS14-8). Its height feeds
+             the native view's rect, measured from the view area below. -->
+        <PanelHeader>
+          <div class="flex flex-1 items-center gap-2 min-w-0">
+            <UIcon
+              name="i-lucide-shapes"
+              class="size-4 shrink-0 text-muted"
             />
-          </UTooltip>
+            <span class="truncate text-sm text-highlighted">{{ entry.meta.title }}</span>
+            <UBadge
+              :label="entry.meta.type"
+              size="sm"
+              variant="subtle"
+              color="neutral"
+            />
 
-          <div class="ml-auto flex items-center gap-0.5">
-            <!-- Hand this artifact to any configured model, whatever agent is
-                 driving chat (WS14-11). -->
-            <UTooltip text="Refine with…">
-              <UButton
-                icon="i-lucide-wand-sparkles"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Refine with…"
-                :loading="refineRunning"
-                :disabled="refineRunning"
-                @click="refineOpen = true"
-              />
-            </UTooltip>
-            <!-- Never disabled: for html this doubles as the recovery path
-                 when the view is *not* ready, which is the only time the user
-                 reaches for it. -->
-            <UTooltip text="Reload">
-              <UButton
-                icon="i-lucide-refresh-cw"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Reload"
-                @click="reload"
-              />
-            </UTooltip>
-            <UTooltip
-              v-if="isHtml"
-              text="Save a screenshot"
-            >
-              <UButton
-                icon="i-lucide-camera"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Save a screenshot"
-                :disabled="!viewReady"
-                :loading="capturing"
-                @click="saveScreenshot"
-              />
-            </UTooltip>
-            <UTooltip text="Open in browser">
-              <UButton
-                icon="i-lucide-external-link"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Open in browser"
-                @click="openExternal"
-              />
-            </UTooltip>
-            <UTooltip text="Save as…">
-              <UButton
-                icon="i-lucide-download"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Save as…"
-                @click="saveAs"
-              />
-            </UTooltip>
+            <!-- "v3 of 3" — a plain chip while there is nothing to switch to. -->
             <UDropdownMenu
-              :items="actionItems"
-              :content="{ align: 'end' }"
+              v-if="versions.length > 1"
+              :items="versionItems"
+              :content="{ align: 'start' }"
             >
-              <UTooltip text="More actions">
+              <UTooltip text="Switch version">
                 <UButton
-                  icon="i-lucide-ellipsis-vertical"
+                  :label="versionLabel"
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  aria-label="More actions"
+                  trailing-icon="i-lucide-chevron-down"
+                  class="shrink-0 font-mono"
                 />
               </UTooltip>
             </UDropdownMenu>
+            <span
+              v-else
+              class="shrink-0 font-mono text-xs text-dimmed"
+              >{{ versionLabel }}</span
+            >
+
+            <!-- Older revisions are read-only, and getting back is one click. -->
+            <UTooltip
+              v-if="!onLatest"
+              text="Back to the latest version"
+            >
+              <UButton
+                label="Latest"
+                icon="i-lucide-history"
+                size="xs"
+                variant="soft"
+                color="warning"
+                class="shrink-0"
+                @click="selectVersion(latestVersion)"
+              />
+            </UTooltip>
+
+            <div class="ml-auto flex items-center gap-0.5">
+              <!-- Hand this artifact to any configured model, whatever agent is
+                 driving chat (WS14-11). -->
+              <UTooltip text="Refine with…">
+                <UButton
+                  icon="i-lucide-wand-sparkles"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="Refine with…"
+                  :loading="refineRunning"
+                  :disabled="refineRunning"
+                  @click="refineOpen = true"
+                />
+              </UTooltip>
+              <!-- Never disabled: for html this doubles as the recovery path
+                 when the view is *not* ready, which is the only time the user
+                 reaches for it. -->
+              <UTooltip text="Reload">
+                <UButton
+                  icon="i-lucide-refresh-cw"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="Reload"
+                  @click="reload"
+                />
+              </UTooltip>
+              <UTooltip
+                v-if="isHtml"
+                text="Save a screenshot"
+              >
+                <UButton
+                  icon="i-lucide-camera"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="Save a screenshot"
+                  :disabled="!viewReady"
+                  :loading="capturing"
+                  @click="saveScreenshot"
+                />
+              </UTooltip>
+              <UTooltip text="Open in browser">
+                <UButton
+                  icon="i-lucide-external-link"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="Open in browser"
+                  @click="openExternal"
+                />
+              </UTooltip>
+              <UTooltip text="Save as…">
+                <UButton
+                  icon="i-lucide-download"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="Save as…"
+                  @click="saveAs"
+                />
+              </UTooltip>
+              <UDropdownMenu
+                :items="actionItems"
+                :content="{ align: 'end' }"
+              >
+                <UTooltip text="More actions">
+                  <UButton
+                    icon="i-lucide-ellipsis-vertical"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    aria-label="More actions"
+                  />
+                </UTooltip>
+              </UDropdownMenu>
+            </div>
           </div>
-        </div>
+        </PanelHeader>
 
         <!-- Refinement run state. The artifact underneath stays live and
              unchanged throughout — a new version only appears once the run
@@ -187,7 +190,7 @@
         <div
           v-if="isHtml"
           ref="viewAreaRef"
-          class="relative min-h-0 flex-1 bg-default"
+          class="relative min-h-0 flex-1"
         >
           <div
             v-if="viewError"
@@ -290,6 +293,7 @@ import type { DockviewPanelApi } from 'dockview-core'
 import type { AlertProps, DropdownMenuItem } from '@nuxt/ui'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
 import ArtifactEmptyState from './artifacts/ArtifactEmptyState.vue'
 import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'

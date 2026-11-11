@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div
+      class="flex size-full flex-col overflow-hidden"
+      data-panel-body
+    >
       <FileExplorer />
     </div>
   </DockviewProviders>
@@ -10,13 +13,3 @@
 import DockviewProviders from './DockviewProviders.vue'
 import FileExplorer from '../FileExplorer.vue'
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-</style>
