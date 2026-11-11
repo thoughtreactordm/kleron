@@ -46,6 +46,29 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.panelSpacing')"
+        label="Panel Spacing"
+        description="Gaps between panels, each one a rounded card on the window background. Flush keeps them touching. For another gap, set Panel spacing under Customize tokens."
+      >
+        <template #label>
+          Panel Spacing
+          <UBadge
+            label="Experimental"
+            color="warning"
+            variant="subtle"
+            size="sm"
+            class="ms-1.5 align-middle"
+          />
+        </template>
+        <USelect
+          v-model="panelSpacing"
+          :items="panelSpacingItems"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
+      <UFormField
         v-if="!syncingNoctalia"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
@@ -81,8 +104,10 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
-import type { DarkSurface, ThemeOverrides } from '@shared/theme'
-import { resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { panelGapPx, type DarkSurface, type ThemeOverrides } from '@shared/theme'
+import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
+import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
@@ -141,6 +166,29 @@ const themeOverrides = computed({
   get: () => settingsStore.get('theme.overrides'),
   set: (v: ThemeOverrides) => settingsStore.set('theme.overrides', v)
 })
+
+// Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no
+// settings key or experience-mode tier and shows in every mode (spec S2, S20).
+// It reads the painted gap, so a custom value from the token editor shows as
+// Custom rather than as the nearest preset.
+const CUSTOM_SPACING = 'custom'
+const panelGap = computed(() => panelGapPx(currentTheme.value.resolved.tokens))
+
+const panelSpacing = computed({
+  get: (): PanelSpacing | typeof CUSTOM_SPACING =>
+    PANEL_SPACINGS.find((p) => p.px === panelGap.value)?.id ?? CUSTOM_SPACING,
+  set: (id: PanelSpacing | typeof CUSTOM_SPACING) => {
+    // setPanelSpacing reports its own failures.
+    if (id !== CUSTOM_SPACING) void setPanelSpacing(id)
+  }
+})
+
+const panelSpacingItems = computed(() => [
+  ...PANEL_SPACINGS.map((p) => ({ label: `${p.label} (${p.px}px)`, value: p.id as string })),
+  ...(panelSpacing.value === CUSTOM_SPACING
+    ? [{ label: `Custom (${panelGap.value}px)`, value: CUSTOM_SPACING, disabled: true }]
+    : [])
+])
 
 const uiScale = computed({
   get: () => settingsStore.get('appearance.uiScale'),

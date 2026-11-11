@@ -11,6 +11,7 @@ import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './me
 import { PANEL_METADATA } from './panels'
 import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
 import type { ShortcutAction } from './shortcuts'
+import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
 
 // ---------------------------------------------------------------------------
@@ -1283,6 +1284,14 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
       category: 'General',
       icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
     })
+  ),
+  ...PANEL_SPACINGS.map(
+    (spacing): CommandSeed => ({
+      id: panelSpacingCommandId(spacing.id),
+      label: `Panel Spacing: ${spacing.label}`,
+      category: 'General',
+      icon: 'i-lucide-space'
+    })
   )
 ]
 
@@ -1294,6 +1303,11 @@ export function themeCommandId(themeId: string): string {
 /** Palette command selecting a dark-surface depth. */
 export function darkSurfaceCommandId(surface: DarkSurface): string {
   return `theme:surface-${surface}`
+}
+
+/** Palette command applying a Panel spacing preset (spec-spaced-panels §5.9). */
+export function panelSpacingCommandId(spacing: PanelSpacing): string {
+  return `theme:spacing-${spacing}`
 }
 
 // ---------------------------------------------------------------------------

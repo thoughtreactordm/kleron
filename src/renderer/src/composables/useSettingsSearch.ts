@@ -22,6 +22,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       'Switch between Lite, Nimble and Advanced, and see the settings you have customized away from your mode'
   },
   {
+    id: 'appearance.panelSpacing',
+    section: 'appearance',
+    label: 'Panel Spacing',
+    description:
+      'Experimental: gaps between panels as rounded cards — Flush, Snug or Comfortable (theme override shape.panelGap)'
+  },
+  {
     id: 'mcp.library',
     section: 'bridge',
     label: 'External MCP Servers',
