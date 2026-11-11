@@ -166,6 +166,7 @@ export const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
 // types the probe never triggered (e.g. run_command).
 const STEP_TYPE_PLANNER_RESPONSE = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
 const STEP_TYPE_GENERIC = 'CORTEX_STEP_TYPE_GENERIC'
+const STEP_TYPE_SEARCH_WEB = 'CORTEX_STEP_TYPE_SEARCH_WEB'
 const STEP_TYPE_RUN_COMMAND = 'CORTEX_STEP_TYPE_RUN_COMMAND'
 const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
 const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
@@ -561,9 +562,34 @@ function extractResultPayload(step: CascadeStep): string {
     default: {
       const generic = step.generic
       if (typeof generic?.result?.result === 'string') return generic.result.result
-      return JSON.stringify(step.generic ?? {})
+      if (generic) return JSON.stringify(generic)
+      // A typed step with no case above (search_web, read_url_content,
+      // grep_search, an MCP tool) has no `generic` at all. Its result used to
+      // come out as "{}", which the chat drew as "[object Object]".
+      const payload = typedStepPayload(step)
+      // Seen live on 2.31.0: `searchWeb{query, summary, thirdPartyConfig,
+      // searchType}`. The summary is the result the model reads.
+      if (step.type === STEP_TYPE_SEARCH_WEB && typeof payload?.summary === 'string') {
+        return payload.summary
+      }
+      return JSON.stringify(payload ?? {})
     }
   }
+}
+
+/**
+ * The payload of a typed step, read from the field named after its type:
+ * `CORTEX_STEP_TYPE_SEARCH_WEB` carries `searchWeb`. That naming holds for
+ * every typed step mapped above, so it is used for the ones that are not.
+ */
+function typedStepPayload(step: CascadeStep): Record<string, unknown> | undefined {
+  const name = step.type?.replace(/^CORTEX_STEP_TYPE_/, '')
+  if (!name) return undefined
+  const field = name.toLowerCase().replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())
+  const payload = (step as unknown as Record<string, unknown>)[field]
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : undefined
 }
 
 // Observed on-disk (trajectory transcript log, not the RPC wire shape): a

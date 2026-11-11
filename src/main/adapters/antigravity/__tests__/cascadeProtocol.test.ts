@@ -233,6 +233,48 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
     ])
   })
 
+  // Wire shape read from a live 2.31.0 trajectory. With no `generic` on the
+  // step the result came out as "{}", drawn in the chat as "[object Object]".
+  it("returns a search_web step's summary as its result", () => {
+    const step = {
+      type: 'CORTEX_STEP_TYPE_SEARCH_WEB',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_s', name: 'search_web' } },
+      searchWeb: {
+        query: 'double-double price irvine',
+        summary: 'About $5.50 to $5.90 [1][2].',
+        thirdPartyConfig: { provider: 'THIRD_PARTY_WEB_SEARCH_PROVIDER_GEMINI' },
+        searchType: 'SEARCH_WEB_TYPE_WEB'
+      }
+    } as CascadeStep
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_s',
+        name: 'search_web',
+        result: 'About $5.50 to $5.90 [1][2].'
+      }
+    ])
+  })
+
+  it('returns the typed payload of a step it has no case for, not an empty object', () => {
+    const readUrlContent = { url: 'https://example.com', webDocument: { title: 'Example' } }
+    const step = {
+      type: 'CORTEX_STEP_TYPE_READ_URL_CONTENT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_u', name: 'read_url_content' } },
+      readUrlContent
+    } as CascadeStep
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_u',
+        name: 'read_url_content',
+        result: JSON.stringify(readUrlContent)
+      }
+    ])
+  })
+
   it('maps an ERROR-status result step to tool_error using Step.error, not generic.result', () => {
     const step: CascadeStep = {
       type: 'CORTEX_STEP_TYPE_LIST_DIRECTORY',
