@@ -7,22 +7,57 @@
       <UPopover
         v-model:open="open"
         :modal="false"
-        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom', sideOffset: 4 }"
-        :ui="{ content: 'w-[min(22rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
+        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom', sideOffset: 0 }"
+        :ui="{ content: contentClass }"
       >
         <UTooltip text="Add panel">
           <UButton
+            ref="trigger"
             icon="i-lucide-plus"
             size="xs"
             variant="ghost"
             color="secondary"
             square
+            class="px-2"
+            :class="buttonClass"
           />
         </UTooltip>
 
         <template #content>
+          <template v-if="join">
+            <!-- Erases the popover's ring where it meets the open button, so the
+                 two read as one tab-and-sheet shape. -->
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute h-px bg-default"
+              :class="join.side === 'top' ? '-bottom-px' : '-top-px'"
+              :style="{ left: `${join.left}px`, width: `${join.width}px` }"
+            />
+            <!-- The panel tabs' concave flare (PanelHost §9.4) on the button's
+                 trailing corner. It sits in the popover, which stacks above the
+                 button, so it paints over the sheet's ring the way a tab flare
+                 paints over the strip line. Its first column covers the
+                 button's side ring. -->
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute size-(--flare) border-r border-default bg-default [corner-shape:scoop]"
+              :class="
+                join.side === 'top'
+                  ? 'top-full border-b rounded-br-[100%]'
+                  : 'bottom-full border-t rounded-tr-[100%]'
+              "
+              :style="{
+                left: `${join.left + join.width}px`,
+                '--flare': `calc(${join.radius} + min(${join.radius}, 1px))`
+              }"
+            />
+          </template>
           <!-- Capture phase so a quick-pick digit is swallowed before the input sees it. -->
-          <div @keydown.capture="onQuickPick">
+          <div
+            ref="sheet"
+            class="overflow-hidden rounded-[inherit]"
+            @keydown.capture="onQuickPick"
+          >
             <UCommandPalette
               v-model:search-term="searchTerm"
               :groups="groups"
@@ -203,10 +238,69 @@ watch(
   }
 )
 
-watch(open, (isOpen) => {
+// ── Open button joins the popover ──────────────────────────────────────────
+// While open, the button becomes a tab and the popover hangs flush off it
+// (sideOffset 0), lifting the sheet over the strip line. `join` records where
+// the button sits along the popover's edge so the ring between them can be
+// erased; collision handling can flip the side or shift the sheet, so it is
+// measured rather than assumed.
+const trigger = ref<{ $el: HTMLElement } | null>(null)
+const sheet = ref<HTMLElement | null>(null)
+const join = ref<{
+  side: 'top' | 'bottom'
+  left: number
+  width: number
+  /** The tabs' `--kleron-tab-radius`; the portaled popover can't inherit it. */
+  radius: string
+} | null>(null)
+
+/** The button's square corner is only flush when it sits at the sheet's start. */
+const flushStart = computed(() => !!join.value && Math.abs(join.value.left) < 1)
+
+const contentClass = computed(() => {
+  const corner = !flushStart.value
+    ? ''
+    : join.value?.side === 'top'
+      ? 'rounded-bl-none'
+      : 'rounded-tl-none'
+  return `relative w-[min(22rem,calc(100vw-2rem))] p-0 ${corner}`
+})
+
+const buttonClass = computed(() => {
+  if (!open.value) return ''
+  const side = join.value?.side ?? (isEdgeGroup.value ? 'top' : 'bottom')
+  return [
+    'bg-default! text-highlighted ring ring-default',
+    side === 'top' ? 'rounded-t-none' : 'rounded-b-none'
+  ]
+})
+
+function measureJoin(): void {
+  const button = trigger.value?.$el
+  const content = sheet.value?.closest<HTMLElement>('[data-side]')
+  // The wrapper is only translated; the content scales in, so its rect lies
+  // mid-animation.
+  const wrapper = content?.parentElement
+  if (!open.value || !button || !content || !wrapper) return
+  const b = button.getBoundingClientRect()
+  const w = wrapper.getBoundingClientRect()
+  join.value = {
+    side: content.dataset.side === 'top' ? 'top' : 'bottom',
+    left: b.left - w.left,
+    width: b.width,
+    radius: getComputedStyle(button).getPropertyValue('--kleron-tab-radius').trim() || '0px'
+  }
+}
+
+watch(open, async (isOpen) => {
+  join.value = null
   if (!isOpen) return
   searchTerm.value = ''
   refresh()
+  // Floating UI places the wrapper asynchronously after mount; until then it
+  // parks it off-screen, so wait two frames before reading its rect.
+  await nextTick()
+  requestAnimationFrame(() => requestAnimationFrame(measureJoin))
 })
 
 const GROUPS: Array<{ kind: PanelCatalogKind; label: string }> = [
