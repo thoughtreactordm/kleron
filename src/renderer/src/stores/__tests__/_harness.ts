@@ -100,6 +100,7 @@ export function createApiMock(): ApiMock {
 
     // ── claude stream session ──
     claudeStreamIsAlive: vi.fn(async () => false),
+    claudeStreamLostResume: vi.fn(async () => false),
     claudeStreamGetActiveTurn: vi.fn(async () => null),
     claudeStreamEnd: vi.fn(),
     claudeStreamInterrupt: vi.fn(),

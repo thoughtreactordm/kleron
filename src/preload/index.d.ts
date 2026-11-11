@@ -786,6 +786,8 @@ declare global {
       ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      /** True when the session was started to resume one its agent no longer has. */
+      claudeStreamLostResume: (conversationId: string) => Promise<boolean>
       claudeStreamGetActiveTurn: (
         conversationId: string
       ) => Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null>

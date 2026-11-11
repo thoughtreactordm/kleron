@@ -1805,8 +1805,16 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   })
 }
 
+// One click on Submit calls `onSubmit` twice: `UChatPromptSubmit` renders
+// `type="submit"` whatever it is passed, so the form's own submit follows the
+// click handler. (The click handler has to stay: the form does not submit an
+// empty prompt, and a pin-only send has one.) The second call used to find the
+// text still in the box whenever composing waited on IPC for a pinned image,
+// and queued a copy of the message being sent.
+let composing = false
+
 async function onSubmit(): Promise<void> {
-  if (chatStore.isReplayingHistory || !canSubmit.value) return
+  if (composing || chatStore.isReplayingHistory || !canSubmit.value) return
 
   const text = input.value.trim()
 
@@ -1817,7 +1825,13 @@ async function onSubmit(): Promise<void> {
   }
 
   // Empty typed text is allowed when pins carry the prompt.
-  const queued = await composeQueued(text)
+  composing = true
+  let queued: QueuedChatMessage
+  try {
+    queued = await composeQueued(text)
+  } finally {
+    composing = false
+  }
   followThread({ smooth: true })
 
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the

@@ -25,6 +25,10 @@ export function registerClaudeStreamHandlers(): void {
     }
   )
 
+  ipcMain.handle('claudeStream:lostResume', (_event, conversationId: string) => {
+    return agentSessionService.lostResume(conversationId)
+  })
+
   ipcMain.handle(
     'claudeStream:interrupt',
     (_event, conversationId: string, opts?: { endCommands?: boolean }) => {
