@@ -29,3 +29,28 @@ export const STREAM_INPUT_FLAGS: readonly string[] = [
   '--thinking-display',
   'summarized'
 ]
+
+// Argv for resuming (or forking) an existing Claude session.
+//
+// `--system-prompt-snapshot` defaults to `on`: the CLI records the system
+// prompt, `--append-system-prompt` included, on a conversation's first request
+// and reuses it on every request and resume, even when a later launch passes
+// different text, until the conversation is compacted. Kleron rebuilds its
+// steers (experience mode, workspace, delegator and preview guidance) on every
+// spawn, so with the snapshot on a changed setting never reaches a resumed
+// conversation. Turning it off on resume makes the CLI use the text passed now.
+// Verified on claude 2.1.319: a session started with an appended rule ALPHA and
+// resumed with BRAVO still answered ALPHA; with `--system-prompt-snapshot off`
+// it followed BRAVO. It costs no cache when the steer is unchanged: the first
+// resumed turn read 32,399 cache tokens against 32,398 with the default, and the
+// cache is only rewritten when the steer text really changed. New sessions keep
+// the default, so this is not part of STREAM_INPUT_FLAGS.
+export function resumeFlags(sessionId: string, fork?: boolean): string[] {
+  return [
+    '--resume',
+    sessionId,
+    ...(fork ? ['--fork-session'] : []),
+    '--system-prompt-snapshot',
+    'off'
+  ]
+}

@@ -91,6 +91,22 @@ describe('ClaudeStreamSession forkSession', () => {
     const args = spawned[0]
     const resumeAt = args.indexOf('--resume')
     expect(args.slice(resumeAt, resumeAt + 3)).toEqual(['--resume', 'sess-1', '--fork-session'])
+    const snapAt = args.indexOf('--system-prompt-snapshot')
+    expect(args[snapAt + 1]).toBe('off')
+  })
+
+  it('turns the system prompt snapshot off on a resume so current steers apply', async () => {
+    await start({ conversationId: 'snap', cwd: '/tmp', resumeSessionId: 'sess-3' })
+    const args = spawned[0]
+    const snapAt = args.indexOf('--system-prompt-snapshot')
+    expect(snapAt).toBeGreaterThanOrEqual(0)
+    expect(args[snapAt + 1]).toBe('off')
+  })
+
+  it('leaves the snapshot default alone on a fresh session', async () => {
+    await start({ conversationId: 'fresh', cwd: '/tmp' })
+    expect(spawned[0]).not.toContain('--resume')
+    expect(spawned[0]).not.toContain('--system-prompt-snapshot')
   })
 
   it('resumes without --fork-session when fork was not asked', async () => {
