@@ -180,8 +180,12 @@ export class ProviderUsageService {
     if (sinceFetch >= minGap) {
       void this.refresh(brand)
     } else if (sinceFetch > 0 && !state.trailing) {
+      const fetchedAt = state.lastFetchAt
       state.trailing = setTimeout(() => {
         state.trailing = null
+        // A fetch since then (the poll, a manual refresh) already has figures
+        // that include the activity, and another now would break the gap.
+        if (state.lastFetchAt !== fetchedAt) return
         void this.refresh(brand)
       }, minGap - sinceFetch)
       state.trailing.unref?.()

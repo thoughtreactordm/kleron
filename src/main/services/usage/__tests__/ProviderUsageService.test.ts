@@ -260,6 +260,22 @@ describe('ProviderUsageService', () => {
     service.dispose()
   })
 
+  // The trailing fetch was scheduled against the fetch it followed. Another
+  // fetch since then already covers the activity, and a second one would land
+  // inside the gap the fetcher asked for (ten minutes for Claude).
+  it('drops the trailing fetch when another fetch ran in the meantime', async () => {
+    const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(20_000)
+    service.recordActivity('claude') // trailing fetch due in 40s
+    await vi.advanceTimersByTimeAsync(30_000)
+    await service.refresh('claude') // a manual refresh gets there first
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    service.dispose()
+  })
+
   it('passes a per-call context stamped with the fetch time', async () => {
     let seen: UsageFetchContext | null = null
     const { service } = build(async (ctx) => {
