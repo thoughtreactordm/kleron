@@ -121,18 +121,36 @@ describe('useMessageSegments — thinking is shown only in Verbose', () => {
     expect(roundSummary(roundOf(segments.value).parts)).toBe('Reasoning · 1 tool call')
   })
 
-  it('keeps same-name tool calls apart when a hidden thought sat between them', () => {
+  const readThinkRead = (): ChatMessagePart[] => [
+    p({ type: 'tool-use', toolName: 'Read', callId: 'a', summary: 'Read a' }),
+    p({ type: 'thinking', text: 'hm' }),
+    p({ type: 'tool-use', toolName: 'Read', callId: 'b', summary: 'Read b' })
+  ]
+
+  it('merges same-name tool calls into one chip across a hidden thought', () => {
     setDensity('default')
-    const { segments } = useMessageSegments(
-      msgRef([
-        p({ type: 'tool-use', toolName: 'Read', callId: 'a', summary: 'Read a' }),
-        p({ type: 'thinking', text: 'hm' }),
-        p({ type: 'tool-use', toolName: 'Read', callId: 'b', summary: 'Read b' })
-      ])
-    )
+    const { segments } = useMessageSegments(msgRef(readThinkRead()))
     const parts = roundOf(segments.value).parts
-    expect(parts).toHaveLength(2)
-    expect(parts.map((x) => (x.type === 'tool-use' ? x.count : 0))).toEqual([1, 1])
+    expect(parts).toHaveLength(1)
+    expect(parts[0].type === 'tool-use' && parts[0].count).toBe(2)
+  })
+
+  it('keeps those tool calls apart in Verbose, where the thought separates them', () => {
+    setDensity('verbose')
+    const { segments } = useMessageSegments(msgRef(readThinkRead()))
+    expect(roundOf(segments.value).parts.map((x) => x.type)).toEqual([
+      'tool-use',
+      'thinking',
+      'tool-use'
+    ])
+  })
+
+  it('yields no segments for a thinking-only message outside Verbose, one round in Verbose', () => {
+    setDensity('default')
+    const { segments } = useMessageSegments(msgRef([p({ type: 'thinking', text: 'hm' })]))
+    expect(segments.value).toEqual([])
+    setDensity('verbose')
+    expect(segments.value.map((s) => s.kind)).toEqual(['round'])
   })
 
   it('follows the setting reactively for an already-built message', async () => {

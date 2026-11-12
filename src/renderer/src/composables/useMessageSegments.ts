@@ -295,12 +295,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
   // failed edit is visible.
   const slicedCallIds = new Set<string>()
 
-  // True after a hidden thought inside the open round, so the tool-use before
-  // and after it stay separate chips exactly as they were with the thought shown.
-  let hiddenThinkingGap = false
-
   const flushRound = (): void => {
-    hiddenThinkingGap = false
     if (currentRound && currentRound.length > 0) {
       out.push(
         sharedAwaitResults
@@ -378,10 +373,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
     ) {
       continue
     }
-    if (part.type === 'thinking' && !showThinking) {
-      hiddenThinkingGap = true
-      continue
-    }
+    if (part.type === 'thinking' && !showThinking) continue
     if (!currentRound) currentRound = []
     if (part.type === 'tool-use') {
       const prev = currentRound[currentRound.length - 1]
@@ -390,7 +382,6 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
       // each keyed to its own callId, not one "Agent ×3" chip that can only
       // ever correlate the first child (observed live 2026-09-22).
       const sameTool =
-        !hiddenThinkingGap &&
         prev?.type === 'tool-use' &&
         prev.toolName === part.toolName &&
         !prev.filePath &&
@@ -401,11 +392,9 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
         prev.summary = part.summary
         continue
       }
-      hiddenThinkingGap = false
       currentRound.push({ ...part, count: 1 })
       continue
     }
-    hiddenThinkingGap = false
     currentRound.push(part)
   }
   flushRound()

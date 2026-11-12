@@ -8,7 +8,7 @@ import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
-import type { SettingMetadata } from './types'
+import { CHAT_DENSITY_MODES, type SettingMetadata } from './types'
 
 // WS24 keys land here ahead of the cards that enforce them, `hidden` until
 // then: each card unhides its keys when it wires the behaviour and the control.
@@ -1037,7 +1037,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), Quiet (tight; tool activity hidden), or Verbose (Default layout plus the agent's thinking, which every other mode hides)",
     group: 'chat',
-    enum: ['default', 'spacious', 'compact', 'quiet', 'verbose']
+    enum: [...CHAT_DENSITY_MODES]
   },
   {
     key: 'chat.queue.autoSend',

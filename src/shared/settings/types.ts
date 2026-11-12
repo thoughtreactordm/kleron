@@ -66,7 +66,8 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
  * - `quiet` — tight spacing; tool activity suppressed (messages + rich UI only)
  * - `verbose` — default layout, plus the agent's thinking (the only mode that shows it)
  */
-export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet' | 'verbose'
+export const CHAT_DENSITY_MODES = ['default', 'spacious', 'compact', 'quiet', 'verbose'] as const
+export type ChatDensityMode = (typeof CHAT_DENSITY_MODES)[number]
 
 /**
  * Auto-expansion mode for individual tool call cards in the chat transcript.

@@ -5,7 +5,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
 import { agentBrandLabel } from '@shared/agentBrands'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import { CHAT_DENSITY_MODES, type ChatDensityMode } from '@shared/settings/schema'
 import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSpeech, speakableText } from './useSpeech'
 import { useKiroModels } from './useKiroModels'
@@ -13,7 +13,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from './useSpeechToText'
 import { useClearRunHistory } from './useClearRunHistory'
 
-const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet', 'verbose']
+const DENSITY_CYCLE = CHAT_DENSITY_MODES
 const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {
   default: { label: 'Chat density: Default / Cozy', icon: 'i-lucide-rows-3' },
   spacious: { label: 'Chat density: Spacious', icon: 'i-lucide-unfold-vertical' },

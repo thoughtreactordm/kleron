@@ -287,7 +287,10 @@ const densityMode = computed(() => settingsStore.get('chat.densityMode') as Chat
  * here outside verbose: useMessageSegments filters it out of the rounds.
  */
 const useToolCards = computed(
-  () => densityMode.value !== 'compact' && densityMode.value !== 'quiet'
+  () =>
+    densityMode.value === 'default' ||
+    densityMode.value === 'spacious' ||
+    densityMode.value === 'verbose'
 )
 
 /** Spacious keeps tool-card bodies open so airy layout isn't empty shells. */
