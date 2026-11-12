@@ -19,7 +19,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
-import { PARTIAL_MESSAGES_FLAG, STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
+import { STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
 import { AgentParser } from '../StreamParserService'
 
 const MODEL = process.env.KLERON_PROBE_CLAUDE_MODEL ?? 'haiku'
@@ -37,6 +37,10 @@ interface ProbeRun {
   msToWholeText: number | null
   exitCode: number | null
   stderr: string
+}
+
+function withoutPartialMessages(flags: readonly string[]): string[] {
+  return flags.filter((f) => f !== '--include-partial-messages')
 }
 
 function runTurn(flags: readonly string[]): Promise<ProbeRun> {
@@ -122,7 +126,7 @@ function runTurn(flags: readonly string[]): Promise<ProbeRun> {
 
 describe('Claude reply streaming (live)', () => {
   it('with Kleron flags: reasoning streams before the whole line and adds up to it', async () => {
-    const run = await runTurn([...STREAM_INPUT_FLAGS, PARTIAL_MESSAGES_FLAG])
+    const run = await runTurn(STREAM_INPUT_FLAGS)
     const reasoning = run.events.filter((e) => e.type === 'agent:reasoning')
     console.log(
       `[probe] streaming: ${reasoning.length} agent:reasoning events for ${run.wholeTexts.length} ` +
@@ -138,7 +142,7 @@ describe('Claude reply streaming (live)', () => {
   })
 
   it('control, without --include-partial-messages: one reasoning event per text block', async () => {
-    const run = await runTurn(STREAM_INPUT_FLAGS)
+    const run = await runTurn(withoutPartialMessages(STREAM_INPUT_FLAGS))
     const reasoning = run.events.filter((e) => e.type === 'agent:reasoning')
     console.log(
       `[probe] control: ${reasoning.length} agent:reasoning events for ${run.wholeTexts.length} ` +

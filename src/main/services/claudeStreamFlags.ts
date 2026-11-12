@@ -27,14 +27,13 @@ export const STREAM_INPUT_FLAGS: readonly string[] = [
   // beats the user's `showThinkingSummaries` setting, which Kleron's chat would
   // otherwise silently depend on.
   '--thinking-display',
-  'summarized'
+  'summarized',
+  // Adds `stream_event` lines that wrap the API stream, so reply text and
+  // thinking arrive token by token instead of only when a whole block ends
+  // (seconds later on a long answer). Verified on claude 2.1.319: the
+  // whole-block `assistant` line still arrives for every block, so the parser
+  // emits the deltas and skips the whole-block text it already streamed.
+  // Always passed; whether the deltas are shown is decided by the parser from
+  // the `chat.claudeStreamReplies` setting, so the switch works on live sessions.
+  '--include-partial-messages'
 ]
-
-// Adds `stream_event` lines that wrap the API stream, so reply text and
-// thinking arrive token by token instead of only when a whole block ends
-// (seconds later on a long answer). Verified on claude 2.1.319: the
-// whole-block `assistant` line still arrives for every block, so the parser
-// emits the deltas and skips the whole-block text it already streamed.
-// Not part of STREAM_INPUT_FLAGS: ClaudeStreamSession adds it only while the
-// `chat.claudeStreamReplies` setting is on.
-export const PARTIAL_MESSAGES_FLAG = '--include-partial-messages'

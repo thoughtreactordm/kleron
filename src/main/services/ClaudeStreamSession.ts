@@ -4,7 +4,7 @@
 
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
-import { PARTIAL_MESSAGES_FLAG, STREAM_INPUT_FLAGS } from './claudeStreamFlags'
+import { STREAM_INPUT_FLAGS } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
 import { getSecretsService } from './secretsHost'
@@ -229,7 +229,6 @@ export class ClaudeStreamSessionService {
     const terminalId = makeTerminalId(conversationId)
 
     const args: string[] = [...STREAM_INPUT_FLAGS]
-    if (this.streamRepliesEnabled()) args.push(PARTIAL_MESSAGES_FLAG)
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
     if (resumeSessionId) {
@@ -341,7 +340,8 @@ export class ClaudeStreamSessionService {
       'claude',
       'stream-session',
       model,
-      permissionGate && ((request) => this.gatePermission(entry, request))
+      permissionGate && ((request) => this.gatePermission(entry, request)),
+      () => this.streamRepliesEnabled()
     )
 
     const proc = spawn('claude', args, {
@@ -872,7 +872,7 @@ export class ClaudeStreamSessionService {
     }
   }
 
-  /** Whether to ask the CLI for partial-message deltas (default on). */
+  /** Whether the parser shows reply deltas (`chat.claudeStreamReplies`, default on). */
   private streamRepliesEnabled(): boolean {
     try {
       return settingsService.get('chat.claudeStreamReplies') !== false

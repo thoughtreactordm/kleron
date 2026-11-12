@@ -12,7 +12,7 @@ interface Harness {
   feed: (...frames: object[]) => void
 }
 
-function harness(): Harness {
+function harness(streamReplies?: () => boolean): Harness {
   const events: StreamEvent[] = []
   const decisions: string[][] = []
   const parser = new AgentParser(
@@ -21,7 +21,10 @@ function harness(): Harness {
     (e: StreamEvent) => events.push(e),
     () => {},
     (handoff: { decisions: string[] }) => decisions.push(handoff.decisions),
-    'stream-session'
+    'stream-session',
+    undefined,
+    'claude',
+    streamReplies
   )
   return {
     events,
@@ -328,6 +331,131 @@ describe('Claude token streaming (stream-session)', () => {
     expect(ofType(h.events, 'agent:reasoning').map((e) => e.content)).toEqual([
       'One.',
       'Two, whole.'
+    ])
+  })
+})
+
+describe('Claude token streaming switch (streamReplies)', () => {
+  const thinkingLine = assistant({ type: 'thinking', thinking: 'Let me think.', signature: 's' })
+  const textLine = assistant({ type: 'text', text: '\n\nHello there, world.\n' })
+  const isDelta = (e: StreamEvent): boolean => e.message === ''
+  const ring = (h: Harness): StreamEvent[] =>
+    (h.parser as unknown as { ringBuffer: StreamEvent[] }).ringBuffer.filter(
+      (e) => e.type === 'agent:reasoning' || e.type === 'agent:thinking'
+    )
+  // The stream events of a two-block message, between the whole-block lines.
+  const thinkingStream = [
+    start(0, 'thinking'),
+    thinkingDelta(0, 'Let me '),
+    thinkingDelta(0, 'think.')
+  ]
+  const textStream = [
+    start(1, 'text'),
+    textDelta(1, ' Hello'),
+    textDelta(1, ' there, '),
+    textDelta(1, 'world.\n')
+  ]
+
+  it('off for the whole message: no deltas, one whole-block event per block', () => {
+    const on = { value: false }
+    const h = harness(() => on.value)
+    h.feed(init, ...thinkingStream, thinkingLine, stop(0), ...textStream, textLine, stop(1), result)
+
+    const plain = harness()
+    plain.feed(init, thinkingLine, textLine, result)
+
+    const reasoning = ofType(h.events, 'agent:reasoning')
+    const thinking = ofType(h.events, 'agent:thinking')
+    expect(reasoning.some(isDelta) || thinking.some(isDelta)).toBe(false)
+    expect(reasoning).toHaveLength(1)
+    expect(thinking).toHaveLength(1)
+    const strip = (events: StreamEvent[]): object[] =>
+      events
+        .filter((e) => e.type === 'agent:reasoning' || e.type === 'agent:thinking')
+        .map((e) => ({ type: e.type, message: e.message, content: e.content }))
+    expect(strip(h.events)).toEqual(strip(plain.events))
+    expect(ring(h).map((e) => [e.type, e.message, e.content])).toEqual(
+      ring(plain).map((e) => [e.type, e.message, e.content])
+    )
+    expect(h.decisions).toEqual(plain.decisions)
+  })
+
+  it('on to off between blocks: thinking streams, text arrives whole', () => {
+    const state = { on: true }
+    const h = harness(() => state.on)
+    h.feed(init, ...thinkingStream, thinkingLine, stop(0))
+    state.on = false
+    h.feed(...textStream, textLine, stop(1), result)
+
+    expect(joined(h.events, 'agent:thinking')).toBe('Let me think.')
+    expect(ofType(h.events, 'agent:thinking').length).toBeGreaterThan(1)
+    const reasoning = ofType(h.events, 'agent:reasoning')
+    expect(reasoning).toHaveLength(1)
+    expect(reasoning[0].message).toBe('Hello there, world.')
+    expect(reasoning[0].content).toBe('Hello there, world.')
+  })
+
+  it('off to on between blocks: first block whole, second as deltas', () => {
+    const state = { on: false }
+    const h = harness(() => state.on)
+    h.feed(init, ...thinkingStream, thinkingLine, stop(0))
+    state.on = true
+    h.feed(...textStream, textLine, stop(1), result)
+
+    const thinking = ofType(h.events, 'agent:thinking')
+    expect(thinking).toHaveLength(1)
+    expect(thinking[0].message).toBe('Thinking: Let me think.')
+    expect(joined(h.events, 'agent:reasoning')).toBe('Hello there, world.')
+    expect(ofType(h.events, 'agent:reasoning').length).toBeGreaterThan(1)
+    expect(ofType(h.events, 'agent:reasoning').every(isDelta)).toBe(true)
+  })
+
+  it('flipped off in the middle of a block: the block keeps streaming, text once', () => {
+    const state = { on: true }
+    const h = harness(() => state.on)
+    h.feed(init, start(0, 'text'), textDelta(0, 'Hello '))
+    state.on = false
+    h.feed(textDelta(0, 'world.'), assistant({ type: 'text', text: 'Hello world.' }), stop(0))
+    expect(ofType(h.events, 'agent:reasoning').every(isDelta)).toBe(true)
+    expect(joined(h.events, 'agent:reasoning')).toBe('Hello world.')
+    // The next block, seen with the switch off, comes whole.
+    h.feed(assistant({ type: 'text', text: 'Next.' }), result)
+    expect(ofType(h.events, 'agent:reasoning').map((e) => e.content)).toContain('Next.')
+    expect(joined(h.events, 'agent:reasoning')).toBe('Hello world.Next.')
+  })
+
+  it('flipped on in the middle of a block: the block stays whole, text once', () => {
+    const state = { on: false }
+    const h = harness(() => state.on)
+    h.feed(init, start(0, 'text'), textDelta(0, 'Hello '))
+    state.on = true
+    h.feed(
+      textDelta(0, 'world.'),
+      assistant({ type: 'text', text: 'Hello world.' }),
+      stop(0),
+      result
+    )
+    const reasoning = ofType(h.events, 'agent:reasoning')
+    expect(reasoning).toHaveLength(1)
+    expect(reasoning[0].content).toBe('Hello world.')
+    expect(reasoning[0].message).toBe('Hello world.')
+  })
+
+  it('keeps later blocks aligned when an earlier one was not live', () => {
+    const state = { on: false }
+    const h = harness(() => state.on)
+    h.feed(init, start(0, 'text'), textDelta(0, 'One.'))
+    state.on = true
+    h.feed(start(1, 'text'), textDelta(1, 'Two.'))
+    h.feed(
+      assistant({ type: 'text', text: 'One.' }),
+      assistant({ type: 'text', text: 'Two.' }),
+      result
+    )
+    expect(ofType(h.events, 'agent:reasoning').map((e) => [e.message, e.content])).toEqual([
+      // The streamed delta goes out as it arrives; the whole block follows with the line.
+      ['', 'Two.'],
+      ['One.', 'One.']
     ])
   })
 })

@@ -46,7 +46,7 @@
         <UFormField
           v-show="vis('chat.claudeStreamReplies')"
           :label="label('chat.claudeStreamReplies')"
-          description="Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Applies the next time a Claude session starts."
+          description="Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away."
         >
           <!-- Only persistent stream sessions can stream replies. -->
           <USwitch

@@ -1005,7 +1005,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Applies the next time a Claude session starts.",
+      "Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away.",
     group: 'agents',
     tier: 'ungated' // sub-setting of chat.claudeStreamInput
   },

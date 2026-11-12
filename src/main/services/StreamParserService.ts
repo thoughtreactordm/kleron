@@ -219,6 +219,11 @@ type StreamedKind = 'text' | 'thinking'
 /** One content block being streamed as deltas (`--include-partial-messages`). */
 interface StreamedBlock {
   kind: StreamedKind
+  /**
+   * Decided once, when the block is first seen, from the `streamReplies` setting.
+   * A block that is not live emits no deltas and renders from its whole-block line.
+   */
+  live: boolean
   /** Set when the block's first delta is emitted; its whole-block line is then skipped. */
   emitted: boolean
   /** Text emitted so far (text blocks: trimmed at the start, and at the end until more follows). */
@@ -378,7 +383,9 @@ export class AgentParser {
     private emitHandoffFn: (handoff: HandoffData) => void,
     transportMode: TransportMode = 'one-shot',
     configuredModel?: string,
-    usageSource: UsageSource = 'claude'
+    usageSource: UsageSource = 'claude',
+    /** Asked once per content block; false shows that block whole. Omitted: stream. */
+    private streamReplies?: () => boolean
   ) {
     this.transportMode = transportMode
     this.usageSource = usageSource
@@ -882,7 +889,8 @@ export class AgentParser {
       delta?.type === 'text_delta' ? 'text' : delta?.type === 'thinking_delta' ? 'thinking' : null
     const chunk = kind === 'text' ? delta?.text : delta?.thinking
     if (!kind || typeof chunk !== 'string' || !chunk) return
-    this.emitDelta(this.streamedBlock(messageId, index, kind), chunk)
+    const block = this.streamedBlock(messageId, index, kind)
+    if (block.live) this.emitDelta(block, chunk)
   }
 
   private streamedBlock(messageId: string, index: number, kind: StreamedKind): StreamedBlock {
@@ -897,7 +905,13 @@ export class AgentParser {
     }
     let block = message.blocks.get(index)
     if (!block) {
-      block = { kind, emitted: false, sent: '', heldSpace: '' }
+      block = {
+        kind,
+        live: this.streamReplies?.() ?? true,
+        emitted: false,
+        sent: '',
+        heldSpace: ''
+      }
       message.blocks.set(index, block)
       message.byKind[kind].push(block)
     }
@@ -2178,7 +2192,9 @@ export class StreamParserService {
      * Takes the tab's permission requests main-side: they reach this instead
      * of the `parser:event` broadcast, so no card and no renderer reply.
      */
-    onPermissionRequest?: (permission: PermissionRequest) => void
+    onPermissionRequest?: (permission: PermissionRequest) => void,
+    /** Whether to show Claude's reply as deltas (asked per content block). Omitted: yes. */
+    streamReplies?: () => boolean
   ): void {
     const emitFn = (event: StreamEvent): void => {
       if (onPermissionRequest && event.type === 'agent:permission-request' && event.permission) {
@@ -2214,7 +2230,8 @@ export class StreamParserService {
         emitHandoffFn,
         transportMode,
         configuredModel,
-        agentBrand === 'cursor' ? 'cursor' : 'claude'
+        agentBrand === 'cursor' ? 'cursor' : 'claude',
+        streamReplies
       )
     )
   }
