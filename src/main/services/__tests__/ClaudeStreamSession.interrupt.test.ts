@@ -74,8 +74,9 @@ afterEach(() => {
 
 const proc = (): FakeProc => procs[0]
 const interruptWrites = (): string[] => proc().writes.filter((w) => w.includes('"interrupt"'))
-const emitResult = (): boolean =>
-  proc().stdout.emit('data', Buffer.from(JSON.stringify({ type: 'result' }) + '\n'))
+const emit = (msg: object): boolean =>
+  proc().stdout.emit('data', Buffer.from(JSON.stringify(msg) + '\n'))
+const emitResult = (): boolean => emit({ type: 'result' })
 
 describe('ClaudeStreamSession interrupt fallback', () => {
   it('does not SIGINT a turn sent after an interrupt that had nothing to interrupt', () => {
@@ -104,6 +105,48 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     vi.advanceTimersByTime(5000)
 
     expect(proc().kill).not.toHaveBeenCalled()
+  })
+
+  it('SIGINTs an interrupt during a turn the CLI started itself', () => {
+    emit({ type: 'system', subtype: 'init', session_id: 's' })
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+
+  it('does not SIGINT after a resume-like idle start with status lines only', () => {
+    emit({ type: 'system', subtype: 'status' })
+    emit({ type: 'system', subtype: 'commands_changed' })
+    service.interrupt(CONV)
+    service.sendUser(CONV, 'corrected message')
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).not.toHaveBeenCalled()
+  })
+
+  it('does not SIGINT an interrupt after the turn already finished', () => {
+    service.sendUser(CONV, 'hello')
+    emitResult()
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).not.toHaveBeenCalled()
+  })
+
+  it('decides in-flight by the last of init/result within one chunk', () => {
+    const init = JSON.stringify({ type: 'system', subtype: 'init' })
+    const result = JSON.stringify({ type: 'result' })
+
+    proc().stdout.emit('data', Buffer.from(`${result}\n${init}\n`))
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+    expect(proc().kill).toHaveBeenCalledTimes(1)
+
+    proc().stdout.emit('data', Buffer.from(`${init}\n${result}\n`))
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+    expect(proc().kill).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the fallback armed when a pushed message is sent before the result', () => {

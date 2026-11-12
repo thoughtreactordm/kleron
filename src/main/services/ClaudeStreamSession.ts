@@ -114,10 +114,15 @@ interface SessionEntry {
   initAt: number | undefined
   /** Timestamp of the most recent sendUser — used to measure model round-trip. */
   lastSendAt: number | undefined
+  /**
+   * A turn is running: set by `sendUser` and by a `system/init` line (the CLI
+   * also starts turns itself), cleared by the turn's `result`.
+   */
+  turnInFlight: boolean
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
   /**
-   * Armed by `interrupt()` only while a turn is in flight (`lastSendAt` set):
+   * Armed by `interrupt()` only while a turn is in flight (`turnInFlight`):
    * SIGINTs the process if the in-band control request didn't end the turn in
    * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`.
    * Never armed for an idle session, since no `result` would ever disarm it.
@@ -141,6 +146,13 @@ interface SessionEntry {
  * is mid-way through; short enough that a stuck turn still dies promptly.
  */
 const INTERRUPT_FALLBACK_MS = 4000
+
+/** Index of the last match of a global `re` in `text`, or -1. */
+function lastMatchIndex(text: string, re: RegExp): number {
+  let last = -1
+  for (const m of text.matchAll(re)) last = m.index ?? last
+  return last
+}
 
 /**
  * How long a `--resume` spawn gets to answer the `initialize` handshake. A
@@ -360,6 +372,7 @@ export class ClaudeStreamSessionService {
       startedAt: Date.now(),
       initAt: undefined,
       lastSendAt: undefined,
+      turnInFlight: false,
       mcpToken,
       interruptFallback: null,
       heldStdout: null,
@@ -406,6 +419,15 @@ export class ClaudeStreamSessionService {
         }
         this.clearInterruptFallback(entry)
       }
+
+      // Turn in flight: the CLI emits system/init at the start of EVERY turn,
+      // including ones it starts itself (a finished background task), but not on
+      // a resume until a message arrives. A chunk can hold several lines, so the
+      // state is decided by whichever of init/result comes LAST in the chunk.
+      const lastInit = lastMatchIndex(data, /"subtype"\s*:\s*"init"/g)
+      const lastResult = lastMatchIndex(data, /"type"\s*:\s*"result"/g)
+      if (lastInit > lastResult) entry.turnInFlight = true
+      else if (lastResult >= 0) entry.turnInFlight = false
 
       this.resetIdleTimer(conversationId)
     }
@@ -567,6 +589,7 @@ export class ClaudeStreamSessionService {
 
     slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
     entry.lastSendAt = Date.now()
+    entry.turnInFlight = true
 
     // Vision-capable models take the image(s) as inline content blocks alongside
     // the text; without images the content stays a bare string (unchanged wire
@@ -700,7 +723,8 @@ export class ClaudeStreamSessionService {
    * kills the process, and the renderer recovers by replaying history into a
    * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
    *
-   * The fallback is armed only while a turn is in flight (`lastSendAt` set).
+   * The fallback is armed only while a turn is in flight (`entry.turnInFlight`,
+   * which also covers turns the CLI starts itself, e.g. after a background task).
    * With no turn there is nothing to interrupt and no `result` will come to
    * disarm it, so the control request is still written but no timer is armed.
    * `sendUser` deliberately does NOT disarm it: a pushed message is sent right
@@ -717,7 +741,7 @@ export class ClaudeStreamSessionService {
       request_id: requestId,
       request: { subtype: 'interrupt' }
     })
-    const turnInFlight = entry.lastSendAt != null
+    const turnInFlight = entry.turnInFlight
     slog(
       'interrupt',
       conversationId,
