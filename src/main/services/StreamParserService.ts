@@ -214,6 +214,32 @@ function emptyTurn(): TurnAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
 }
 
+type StreamedKind = 'text' | 'thinking'
+
+/** One content block being streamed as deltas (`--include-partial-messages`). */
+interface StreamedBlock {
+  kind: StreamedKind
+  /** Position among this message's blocks of the same kind, as the whole-block lines count them. */
+  ordinal: number
+  /** Text emitted so far (text blocks: trimmed at the start, and at the end until more follows). */
+  sent: string
+  /** Trailing whitespace of a text block, held back until more text follows. */
+  heldSpace: string
+  /** The block's single ring-buffer event, updated in place as deltas arrive. */
+  ringEvent?: StreamEvent
+}
+
+/** Streaming bookkeeping for one API message, keyed by its id. */
+interface StreamedMessage {
+  blocks: Map<number, StreamedBlock>
+  /** Blocks opened so far, per kind. */
+  opened: Record<StreamedKind, number>
+  /** Blocks the whole-block `assistant` lines have carried so far, per kind. */
+  wholeSeen: Record<StreamedKind, number>
+  /** Ordinals for which at least one delta was emitted, per kind. */
+  emitted: Record<StreamedKind, Set<number>>
+}
+
 export class AgentParser {
   private jsonBuffer = ''
   private braceDepth = 0
@@ -245,6 +271,12 @@ export class AgentParser {
   >()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
+  /**
+   * Messages whose text or thinking was streamed as deltas, by API message id.
+   * The whole-block `assistant` line still follows every block, so this lets the
+   * `assistant` case skip what was already emitted. Cleared per turn on init.
+   */
+  private streamedMessages = new Map<string, StreamedMessage>()
   /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
   private apiErrorShown = false
   /** Most recent model name (from system/init or assistant messages). */
@@ -808,10 +840,92 @@ export class AgentParser {
       if (event.type === 'turn:start') this.turnOpen = true
       else if (TURN_CLOSERS.has(event.type)) this.turnOpen = false
       if (this.dropsInterrupted(event.type)) continue
-      this.ringBuffer.push(event)
-      if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+      this.remember(event)
       this.emitFn(event)
     }
+  }
+
+  private remember(event: StreamEvent): void {
+    this.ringBuffer.push(event)
+    if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+  }
+
+  /**
+   * Streamed text and thinking: the `stream_event` lines `--include-partial-messages`
+   * adds. Deltas go out one by one as plain `agent:reasoning` / `agent:thinking`
+   * events (house pattern, as the other brands); the ring buffer keeps ONE event
+   * per block, shaped like the whole-block event, so handoff extraction is unchanged.
+   */
+  private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
+    if (!messageId) return
+    const index = inner.index as number
+    if (inner.type === 'content_block_start') {
+      const type = (inner.content_block as { type?: string } | undefined)?.type
+      if (type === 'text' || type === 'thinking') this.streamedBlock(messageId, index, type)
+      return
+    }
+    if (inner.type !== 'content_block_delta') return
+    // input_json_delta / signature_delta are ignored: tool calls come from the whole line.
+    const delta = inner.delta as { type?: string; text?: string; thinking?: string } | undefined
+    const kind: StreamedKind | null =
+      delta?.type === 'text_delta' ? 'text' : delta?.type === 'thinking_delta' ? 'thinking' : null
+    const chunk = kind === 'text' ? delta?.text : delta?.thinking
+    if (!kind || typeof chunk !== 'string' || !chunk) return
+    this.emitDelta(messageId, this.streamedBlock(messageId, index, kind), chunk)
+  }
+
+  private streamedBlock(messageId: string, index: number, kind: StreamedKind): StreamedBlock {
+    let message = this.streamedMessages.get(messageId)
+    if (!message) {
+      message = {
+        blocks: new Map(),
+        opened: { text: 0, thinking: 0 },
+        wholeSeen: { text: 0, thinking: 0 },
+        emitted: { text: new Set(), thinking: new Set() }
+      }
+      this.streamedMessages.set(messageId, message)
+    }
+    let block = message.blocks.get(index)
+    if (!block) {
+      block = { kind, ordinal: message.opened[kind]++, sent: '', heldSpace: '' }
+      message.blocks.set(index, block)
+    }
+    return block
+  }
+
+  private emitDelta(messageId: string, block: StreamedBlock, chunk: string): void {
+    let body = chunk
+    if (block.kind === 'text') {
+      // Whole-block text is trimmed: drop leading whitespace, hold trailing whitespace
+      // until more text follows, and emit nothing for a block that is only whitespace.
+      let text = block.heldSpace + chunk
+      if (!block.sent) text = text.trimStart()
+      body = text.trimEnd()
+      block.heldSpace = text.slice(body.length)
+    }
+    if (!body) return
+    const type: StreamEventType = block.kind === 'text' ? 'agent:reasoning' : 'agent:thinking'
+    this.streamedMessages.get(messageId)?.emitted[block.kind].add(block.ordinal)
+    block.sent += body
+    const message =
+      block.kind === 'text'
+        ? block.sent.slice(0, 300)
+        : `Thinking: ${block.sent.slice(0, 150)}${block.sent.length > 150 ? '…' : ''}`
+    if (block.ringEvent) {
+      block.ringEvent.message = message
+      block.ringEvent.content = block.sent
+    } else {
+      block.ringEvent = this.makeEvent(type, message, { content: block.sent })
+      this.remember(block.ringEvent)
+    }
+    this.emitFn(this.makeEvent(type, '', { content: body }))
+  }
+
+  /** True when the next whole-block text/thinking line of `messageId` was already streamed. */
+  private wasStreamed(messageId: string | undefined, kind: StreamedKind): boolean {
+    const message = messageId ? this.streamedMessages.get(messageId) : undefined
+    if (!message) return false
+    return message.emitted[kind].has(message.wholeSeen[kind]++)
   }
 
   private parseLine(line: string): StreamEvent[] {
@@ -826,7 +940,9 @@ export class AgentParser {
     if (eventType === 'stream_event') {
       const inner = obj.event as Record<string, unknown> | undefined
       if (!inner) return []
-      return this.processStreamObject(inner)
+      // A subagent's stream (non-null parent) is routed from its whole lines, not streamed.
+      if (!obj.parent_tool_use_id) this.handleStreamEvent(inner, obj.api_message_id as string)
+      return []
     }
 
     switch (eventType) {
@@ -842,6 +958,7 @@ export class AgentParser {
           this.turn = emptyTurn()
           this.apiErrorShown = false
           this.messageUsage.clear()
+          this.streamedMessages.clear()
           this.cacheMissReason = undefined
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
@@ -1145,6 +1262,11 @@ export class AgentParser {
             name?: string
             input?: Record<string, unknown>
             id?: string
+          }
+
+          // Text and thinking already streamed as deltas are not emitted again.
+          if ((b.type === 'text' || b.type === 'thinking') && this.wasStreamed(msg.id, b.type)) {
+            continue
           }
 
           if (b.type === 'thinking' && b.thinking) {

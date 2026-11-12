@@ -119,11 +119,22 @@ describe('Claude thinking display (live)', () => {
       `[probe] flagged: ${run.rawThinkingBlocks} thinking blocks (${run.emptyThinkingBlocks} empty), ` +
         `${thinking.length} agent:thinking events, first tool at ${toolAt}, exit ${run.exitCode}`
     )
-    for (const t of thinking) console.log(`[probe] thinking: ${t.content?.slice(0, 160)}`)
+    console.log(
+      `[probe] thinking: ${thinking
+        .map((t) => t.content)
+        .join('')
+        .slice(0, 160)}`
+    )
 
     expect(run.rawThinkingBlocks, `no thinking at all; stderr: ${run.stderr}`).toBeGreaterThan(0)
     expect(thinking.length).toBeGreaterThan(0)
-    expect(thinking.every((t) => (t.content ?? '').trim().length > 0)).toBe(true)
+    // Streamed thinking arrives as many deltas, any of which may be only whitespace.
+    expect(
+      thinking
+        .map((t) => t.content ?? '')
+        .join('')
+        .trim().length
+    ).toBeGreaterThan(0)
     expect(toolAt).toBeGreaterThanOrEqual(0)
     expect(firstIndex(run.events, ['agent:thinking'])).toBeLessThan(toolAt)
   })
