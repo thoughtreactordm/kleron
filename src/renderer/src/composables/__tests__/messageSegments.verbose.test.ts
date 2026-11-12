@@ -8,6 +8,10 @@ import {
   type Segment
 } from '../useMessageSegments'
 import { useSettingsStore } from '@renderer/stores/settings'
+import {
+  NO_OUTPUT_PLACEHOLDER,
+  TOOL_CALLS_ONLY_PLACEHOLDER
+} from '@renderer/utils/conversationHistory'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 
@@ -183,5 +187,72 @@ describe('useMessageSegments — thinking is shown only in Verbose', () => {
     const after = segments.value
     expect(after).toHaveLength(before.length)
     after.forEach((seg, i) => expect(seg).toBe(before[i]))
+  })
+})
+
+// A turn that only thought keeps `content === ''` (the store builds no flat
+// text from thinking, and the history builders drop empty turns). Outside
+// Verbose the thought is hidden, so the bubble falls back to the no-output
+// note; AgentMessage renders `fallbackContentHtml` only when there are no
+// segments, so Verbose shows the thought and never the note.
+describe('useMessageSegments — a finished turn that only thought', () => {
+  const NOTE_HTML = `<p>${NO_OUTPUT_PLACEHOLDER}</p>`
+  const thoughtOnly = (): ChatMessagePart[] => [p({ type: 'thinking', text: 'hm' })]
+
+  function turn(parts: ChatMessagePart[], content: string, streaming: boolean): Ref<ChatMessage> {
+    const msg = msgRef(parts)
+    msg.value.content = content
+    msg.value.streaming = streaming
+    return msg
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it.each<ChatDensityMode>(['default', 'spacious', 'compact', 'quiet'])(
+    'shows the no-output note in %s',
+    (mode) => {
+      setDensity(mode)
+      const { segments, fallbackContentHtml } = useMessageSegments(turn(thoughtOnly(), '', false))
+      expect(segments.value).toEqual([])
+      expect(fallbackContentHtml.value).toBe(NOTE_HTML)
+    }
+  )
+
+  it('shows the thought and not the note in Verbose', () => {
+    setDensity('verbose')
+    const { segments, fallbackContentHtml } = useMessageSegments(turn(thoughtOnly(), '', false))
+    expect(segments.value.map((s) => s.kind)).toEqual(['round'])
+    expect(fallbackContentHtml.value).toBe('')
+  })
+
+  it('shows no note while the turn is still streaming', () => {
+    setDensity('default')
+    const { segments, fallbackContentHtml } = useMessageSegments(turn(thoughtOnly(), '', true))
+    expect(segments.value).toEqual([])
+    expect(fallbackContentHtml.value).toBe('')
+  })
+
+  it('leaves a turn with thinking plus text unchanged', () => {
+    setDensity('default')
+    const parts = [p({ type: 'thinking', text: 'hm' }), p({ type: 'text', text: 'answer' })]
+    const { segments, fallbackContentHtml } = useMessageSegments(turn(parts, 'answer', false))
+    expect(segments.value.map((s) => s.kind)).toEqual(['text'])
+    expect(fallbackContentHtml.value).toBe('<p>answer</p>')
+  })
+
+  it('leaves a turn with thinking plus a tool call unchanged', () => {
+    setDensity('default')
+    const parts = [
+      p({ type: 'thinking', text: 'hm' }),
+      p({ type: 'tool-use', toolName: 'Read', callId: 'a', summary: 'Read a' }),
+      p({ type: 'tool-result', callId: 'a', content: 'ok' })
+    ]
+    const { segments, fallbackContentHtml } = useMessageSegments(
+      turn(parts, TOOL_CALLS_ONLY_PLACEHOLDER, false)
+    )
+    expect(segments.value.map((s) => s.kind)).toEqual(['round'])
+    expect(fallbackContentHtml.value).toBe(`<p>${TOOL_CALLS_ONLY_PLACEHOLDER}</p>`)
   })
 })

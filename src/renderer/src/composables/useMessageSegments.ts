@@ -9,6 +9,7 @@ import {
   subagentSpecsFromToolUse
 } from './useSubagentSpecs'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { NO_OUTPUT_PLACEHOLDER } from '@renderer/utils/conversationHistory'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -448,9 +449,19 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return map
   })
 
-  const fallbackContentHtml = computed(() =>
-    msg.value.content ? renderMarkdown(msg.value.content) : ''
-  )
+  /**
+   * A finished turn with nothing visible here (it only thought, and thoughts
+   * show only in Verbose) has empty content, so it falls back to the no-output
+   * note. The note is display-only: written into `content` it would be replayed
+   * to the agent as a lost reply.
+   */
+  const fallbackContentHtml = computed(() => {
+    if (msg.value.content) return renderMarkdown(msg.value.content)
+    if (!msg.value.streaming && segments.value.length === 0) {
+      return renderMarkdown(NO_OUTPUT_PLACEHOLDER)
+    }
+    return ''
+  })
 
   /**
    * Rounds collapse once the message finishes streaming AND the message has at

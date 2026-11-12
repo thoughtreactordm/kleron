@@ -49,7 +49,7 @@
             <!-- Fallback: plain content -->
             <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
             <div
-              v-else-if="msg.content"
+              v-else-if="fallbackContentHtml"
               class="chat-markdown text-base leading-relaxed"
               @click="onMarkdownClick"
               v-html="fallbackContentHtml"
