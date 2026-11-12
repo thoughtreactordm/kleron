@@ -185,7 +185,8 @@ const { status, isRunning, statusLabel, statusColor, title, role, model, duratio
     // Antigravity children commonly declare `Model: "inherit"`, and a run
     // persisted before enum resolution existed carries a raw placeholder —
     // both mean "whatever the parent is running".
-    () => chatStore.agentActivity.get(conversationId.value ?? '')?.model
+    () => chatStore.agentActivity.get(conversationId.value ?? '')?.model,
+    chatStore.modelLabel
   )
 
 const hue = computed(() => (status.value === 'failed' ? 'var(--ui-error)' : 'var(--ui-primary)'))

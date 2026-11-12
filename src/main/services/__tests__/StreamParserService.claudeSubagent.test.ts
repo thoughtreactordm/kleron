@@ -284,7 +284,11 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
     expect(updates[0].subagentStep).toMatchObject({ kind: 'text', text: '17 × 23 = 391' })
     expect(updates[0].backgroundTask?.id).toBe('task1')
     // The prompt went out once on task-started; a step must not carry it again.
-    expect(updates[0].backgroundTask?.subagent).toBeUndefined()
+    // Only the model the subagent replied with rides along, on its first reply.
+    expect(updates[0].backgroundTask?.subagent).toEqual({
+      source: 'claude-native',
+      model: 'claude-haiku-4-5-20251001'
+    })
   })
 
   it('routes tagged child tool_use/tool_result to steps, not agent:tool-use/agent:tool-result', () => {
@@ -560,5 +564,65 @@ describe('AgentParser — unregistered subagent rows and background_tasks_change
     const { events, parser } = run([TASK_STARTED, snapshot()])
     expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
     expect(parser.hasPendingBackgroundTasks()).toBe(true)
+  })
+})
+
+describe('AgentParser — the model a subagent actually replied with', () => {
+  const childLine = (model: string, text: string): object => ({
+    ...CHILD_TEXT,
+    message: { ...CHILD_TEXT.message, model, content: [{ type: 'text', text }] }
+  })
+  const updatesOf = (events: StreamEvent[]): StreamEvent[] =>
+    events.filter((e) => e.type === 'agent:task-updated' && e.subagentStep)
+
+  it("reports the model once, on the subagent's first reply", () => {
+    const { events } = run([
+      PARENT_TOOL_USE,
+      TASK_STARTED,
+      childLine('claude-haiku-5-5', 'one'),
+      childLine('claude-haiku-5-5', 'two'),
+      {
+        ...CHILD_TOOL_USE,
+        message: { ...CHILD_TOOL_USE.message, model: 'claude-haiku-5-5' }
+      }
+    ])
+    const updates = updatesOf(events)
+    expect(updates).toHaveLength(3)
+    expect(updates[0].backgroundTask?.subagent).toEqual({
+      source: 'claude-native',
+      model: 'claude-haiku-5-5'
+    })
+    expect(updates[1].backgroundTask?.subagent).toBeUndefined()
+    expect(updates[2].backgroundTask?.subagent).toBeUndefined()
+  })
+
+  it('reports again only when the model changes', () => {
+    const { events } = run([
+      PARENT_TOOL_USE,
+      TASK_STARTED,
+      childLine('claude-haiku-5-5', 'one'),
+      childLine('claude-sonnet-5-5', 'two')
+    ])
+    const updates = updatesOf(events)
+    expect(updates[1].backgroundTask?.subagent?.model).toBe('claude-sonnet-5-5')
+  })
+
+  it('ignores <synthetic> and keeps the task done event carrying the real model', () => {
+    const { events } = run([
+      PARENT_TOOL_USE,
+      TASK_STARTED,
+      childLine('<synthetic>', 'noise'),
+      childLine('claude-haiku-5-5', 'real'),
+      TASK_UPDATED,
+      TASK_NOTIFICATION
+    ])
+    const updates = updatesOf(events)
+    expect(updates[0].backgroundTask?.subagent).toBeUndefined()
+    expect(updates[1].backgroundTask?.subagent?.model).toBe('claude-haiku-5-5')
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done!.backgroundTask?.subagent).toMatchObject({
+      model: 'claude-haiku-5-5',
+      result: '17 × 23 = 391'
+    })
   })
 })

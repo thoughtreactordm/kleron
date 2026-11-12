@@ -90,6 +90,7 @@ const { title, role, model, statusLabel, statusColor, isRunning, durationLabel }
     () => task.value,
     undefined,
     () => props.open,
-    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model
+    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
+    chatStore.modelLabel
   )
 </script>

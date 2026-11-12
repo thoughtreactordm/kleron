@@ -88,6 +88,17 @@ export function shortModelLabel(model: string | undefined | null): string | unde
   return stripped.length > 0 ? stripped : undefined
 }
 
+/** Display name for a model id or alias; undefined when unknown (see `agentModelLabel`). */
+export type ModelLabelFn = (model: string | null | undefined) => string | undefined
+
+/** A subagent's model as shown: its display name when known, else the brand-stripped id. */
+export function subagentModelName(
+  model: string | undefined,
+  modelLabel?: ModelLabelFn
+): string | undefined {
+  return modelLabel?.(model) ?? shortModelLabel(model)
+}
+
 /** Normalizes a raw task label or prompt into a single-line title without `Delegate (model):` noise. */
 export function cleanSubagentTitle(
   raw: string | undefined | null,
@@ -209,7 +220,9 @@ export function useSubagentStatus(
   visible: () => boolean = () => true,
   /** The spawning session's own model — shown when the child declares
    *  `inherit` or an enum that was never resolved to a label. */
-  parentModel: () => string | undefined = () => undefined
+  parentModel: () => string | undefined = () => undefined,
+  /** Display name for a model id or alias (`chatStore.modelLabel`); omitted → the raw id. */
+  modelLabel?: ModelLabelFn
 ): {
   status: ComputedRef<SubagentStatus>
   isRunning: ComputedRef<boolean>
@@ -241,11 +254,12 @@ export function useSubagentStatus(
     // `inherit` and unresolved enums are skipped rather than shown, so the
     // badge lands on the parent's real model instead of `MODEL_PLACEHOLDER_M318`.
     model: computed(() =>
-      shortModelLabel(
+      subagentModelName(
         displayableModel(task()?.subagent?.model) ??
           displayableModel(fallback?.()?.awaitResult?.model) ??
           displayableModel(fallback?.()?.model) ??
-          displayableModel(parentModel())
+          displayableModel(parentModel()),
+        modelLabel
       )
     ),
     durationLabel: computed(
