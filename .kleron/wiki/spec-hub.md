@@ -1,16 +1,16 @@
 ---
 title: 'Spec: The Hub'
 created: '2026-11-12T05:08:00.708Z'
-updated: '2026-11-12T05:08:00.708Z'
+updated: '2026-11-12T20:24:52.929Z'
 ---
 # Spec: The Hub
 
-**Status:** first-pass draft, 2026-11-12. Not reviewed. No workstream or cards cut.
+**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports.
 **Source:** design walkthrough with Mikku (decisions below are his answers unless marked *proposed*).
 
 ## Summary
 
-The Hub replaces the Welcome page as Kleron's home. From it you launch and watch **Spaces**, talk to a Hub chat that can act across them, and work with Familiar. Opening a space switches the single window into it; a Hub button returns you, and everything in the space you left keeps running.
+The Hub replaces the Welcome page as Kleron's home. From it you launch and watch **Spaces**, talk to a Hub chat that can act across them, and work with Familiar. Opening a space switches the single window into it. The header logo opens a thin Spaces strip, and the strip's Hub button takes you back. Everything in the space you left keeps running.
 
 A **Space** is anything you can open:
 
@@ -31,13 +31,14 @@ A **Space** is anything you can open:
 - **Per-root tool binding**: `toolRoot(ctx)`, `kanbanFor`, `wikiFor`, `workstreamsFor`, `artifactsFor` in `src/main/kleron-tools/core.ts`, built for Familiar. This is the seam cross-space tools reuse.
 - **Standalone chat**: the Welcome chat uses a scratch `chat.db` keyed `<welcome-scratch>`; its conversations are adopted into a project when one opens.
 - **Cross-space tools**: `kleron_open_project`, `kleron_create_project`, `kleron_workspace_info`, `kleron_familiar_handoff`, `kleron_familiar_result`.
+- **Header logo**: `Logo.vue` in `TopMenu.vue` is decorative today (a plain `<span>`): beside the collapsed menu on Windows/Linux, beside the traffic lights on macOS.
 - **Remote execution**: none in code. [[spec-agent-sandboxing]] (draft) proposes a `resolveSpawnTarget` seam for containers and SSH. [[spec-kleron-remote]] (draft) is the phone client and is unrelated.
 
 ## Decisions
 
 | # | Decision |
 | --- | --- |
-| H1 | The Hub is the home surface of the single window. One space is visible at a time; a Hub button in the header returns home. No project tabs, no window per space. |
+| H1 | The Hub is the home surface of the single window. One space is visible at a time. No project tabs, no window per space. The way home is the logo and the Spaces strip (H15). |
 | H2 | Leaving a space keeps everything live: agent turns, terminals, dev servers and preview, watchers. A space ends only on an explicit Suspend or Close. |
 | H3 | The umbrella term is **Space**. The manager is titled Spaces. |
 | H4 | The manager is a persistent registry, not a recents list. No cap. Entries stay until removed. |
@@ -51,17 +52,57 @@ A **Space** is anything you can open:
 | H12 | Explorer, Editor, Git, Wiki and Kanban reach a Detached Space's files **through the target**, via a provider seam. No mount requirement. |
 | H13 | On disconnect (sleep, quit, network drop) remote processes stop. On reconnect, turns are marked interrupted and sessions resume as after a local restart. |
 | H14 | The Hub ships in every experience mode with several live spaces and cross-space tools. Only Workspaces and Detached Spaces are Advanced. |
+| H15 | **The Kleron logo is the Hub button, and it peeks before it jumps.** In a space, clicking the logo opens the Spaces strip (Layout B's collapsed rail); clicking it again closes the strip. The strip's Hub button routes to the Hub. Switching a whole space is jarring, so the first click only shows you the other spaces. |
+| H16 | **The strip is a peek, not a project manager.** It shows the Hub button, the live spaces and the pinned spaces. Creating, managing and browsing the other inactive spaces stay in the Hub. |
+| H17 | **Hovering a tile previews the space; clicking it switches.** The logo click is the look-before-you-jump step, so a tile click goes straight to the space. |
+| H18 | **The strip lives on the left edge only**, on a transparent canvas background, so it reads as sitting outside whatever panel or closed edge group is next to it. |
+| H19 | **Strip order: pins are fixed, the rest sort by how long they have waited.** Pinned spaces keep fixed slots at the top. The other live spaces sort by their oldest unresolved notification, longest-waiting first. Spaces with no pending notification fall to the bottom. |
+
+## Navigation: the logo and the Spaces strip
+
+**Logo.** It becomes a button: tooltip "Spaces", a hover state, `aria-expanded` bound to the strip. Clicking it toggles the strip; Esc closes the strip while focus is inside it. It keeps its current position on every platform.
+
+**Strip contents**, top to bottom, about 56px wide:
+
+1. **Hub** button (routes to the Hub).
+2. **Pinned** spaces, in fixed slots set by the user's pin order. A live pinned space shows its status dot; a pinned space that is not live is dimmed with no dot. Pins never move on their own, even when they have notifications.
+3. A small gap, then the **other live spaces**, sorted by H19:
+   - spaces with pending notifications first, ordered by the time of their oldest unresolved one, so the space that has waited longest is on top;
+   - then spaces with nothing pending. *Proposed:* these keep the order they were opened in, so they don't shuffle.
+
+   Each tile shows a letter and a status dot (`running`, `idle`, `needs-you`). The visible space's tile is marked as current wherever it sits.
+
+Nothing else. No New button, no list of unpinned inactive spaces, no cards (H16).
+
+**A notification** here is an unresolved attention item, the same set the Needs-you inbox shows (permission prompts, `ask_user`, Familiar approvals, unreachable notices). It counts until it is resolved, not when it is seen. Visiting a space doesn't clear it.
+
+**No reordering under the pointer.** *Proposed:* while the pointer is over the strip or a tile has focus, the order is frozen and changes apply when the pointer leaves, so a tile never moves just as you click it.
+
+**Tiles** (H17):
+
+- **Hover** (or keyboard focus) opens a peek popover after a short delay. For a live space it shows H7's peek: agents and current step, pending approval, dev servers, board counts, and a Suspend action. For a pinned space that is not live it shows the location, branch and when it was last opened. The popover stays open while the pointer moves into it, so its actions can be clicked. It reuses the Hub's peek component.
+- **Click** switches to that space. On a pinned space that is not live, the click opens it, so it becomes live.
+
+**One strip, both surfaces.** The Hub's collapsed Spaces column is this same strip, at the same position and in the same order. Going from a space to the Hub, or back, the strip stays put and only the area to its right changes. That continuity is the point: it is what makes the jump feel less abrupt. In the Hub the logo toggles the Spaces column between full and the strip.
+
+**Placement and surface** (H18). The strip is a shell column on the window's left edge, outside Dockview, and opening it narrows the grid by its width. Its background is transparent, so the app canvas (`surface.canvas` from [[spec-spaced-panels]]) shows through and it does not look like part of the Explorer edge rail or whatever panel sits beside it. It has no border or divider of its own. Pushing the grid instead of overlaying it also keeps it clear of native views: Preview and Artifacts are WebContentsViews painted above the DOM.
+
+**Attention on the logo.** With the strip closed, a dot on the logo means another live space needs you. With the strip open, the tile dots carry it. The source is the same event as the WS34 `attention` notification. The visible space's own prompts do not light the logo, because they are already on screen.
+
+**State.** Whether the strip is open is remembered across space switches and restarts. *Proposed:* closed by default, stored as a settings key (`hub.stripOpen`), `tier: 'ungated'` since the Hub ships in every mode (H14).
+
+**Keyboard and palette** (standing policy): Go to Hub, Toggle Spaces strip, Switch to space… (lists live and pinned spaces), and Back to last space, which also toggles Hub ↔ last space. Bindings are chosen against the shortcut audit.
 
 ## Layout
 
-Chosen from five mockups (artifacts `hub-layout-a-three-columns` through `hub-layout-e-needs-you`; sources in `docs/plans/hub-layouts/`): A's structure, B's collapsing, D's peek and E's inbox.
+Chosen from five mockups (artifacts `hub-layout-a-three-columns` through `hub-layout-e-needs-you`; sources in `docs/plans/hub-layouts/`): A's structure, B's collapsing, D's peek and E's inbox. B's collapsed rail is also the in-space Spaces strip (H15).
 
-- **Spaces rail** (about 300px): a New split-button (New project, Open folder, Open workspace, Add Detached Space), Active cards, then Inactive with a filter.
+- **Spaces rail** (about 300px): a New split-button (New project, Open folder, Open workspace, Add Detached Space), Active cards, then Inactive with a filter. Collapsed, it is the Spaces strip.
 - **Card**, three lines at most: name with status dot; location and branch (`Local`, `SSH homelab.local`, `Devcontainer`); what is running, with a "needs you" marker. The card that needs you gets a faint amber border tint. No left stripes.
 - **Hub chat**: standalone chats live in a dropdown in the chat header.
 - **Right column**: Needs you, then Vivi, with "Tell Vivi…" pinned at the bottom.
 
-Build it from Nuxt UI primitives and existing chat and Familiar components. The embedded `<Chat>` and the Familiar feed components are reused, not forked.
+Build it from Nuxt UI primitives and existing chat and Familiar components. The embedded `<Chat>` and the Familiar feed components are reused, not forked. The strip's tiles use `UButton` and `UChip` for the dot, and the peek uses `UPopover` in hover mode (`mode="hover"` with open and close delays).
 
 ## Space registry
 
@@ -77,19 +118,20 @@ interface SpaceEntry {
     | { type: 'ssh'; host: string; path: string }
     | { type: 'devcontainer'; path: string }     // local folder holding devcontainer.json
   pinned: boolean
+  pinOrder?: number             // fixed strip slot when pinned (H19)
   lastOpened: string
 }
 ```
 
-Runtime state is derived, never stored: `live` (loaded in main; shown as a card), `inactive` (closed; shown in the list), `unreachable` (detached target not answering). A live space reports `running`, `idle` or `needs-you`.
+Runtime state is derived, never stored: `live` (loaded in main; shown as a card), `inactive` (closed; shown in the list), `unreachable` (detached target not answering). A live space reports `running`, `idle` or `needs-you`, plus the time of its oldest unresolved attention item, which drives the strip order (H19). `pinned` also decides which inactive spaces appear in the strip (H16).
 
 ## Phases
 
-**P1: Surface and registry.** The Hub view replaces `/welcome`. Registry, migration, cards and list, collapse behaviour, Vivi in the right column. Runs on today's one-space runtime, so only the current space can be live. Shippable alone.
+**P1: Surface and registry.** The Hub view replaces `/welcome`. Registry, migration, cards and list, collapse behaviour, Vivi in the right column. The logo becomes the toggle and the Spaces strip ships with its Hub button, the current space's tile and pinned tiles in their fixed slots (click opens; the hover preview shows location and last opened). Runs on today's one-space runtime, so only the current space can be live. Shippable alone.
 
-**P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The peek ships here.
+**P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The peek ships here, in both the Hub's right column and the strip's hover popover, along with multiple live tiles and Back to last space.
 
-**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification.
+**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention dot, the `needs-you` tile dot and the H19 sort ship here, on the same feed. Until then unpinned live tiles keep the order they were opened in.
 
 **P4: Detached Spaces.** SSH first, then devcontainer. Builds on [[spec-agent-sandboxing]]'s `resolveSpawnTarget` for agents and terminals, and adds a file/git/watch/search provider that runs through the same channel. MCP reachability via `ssh -R`; dev-server preview via a forwarded port.
 
@@ -105,6 +147,7 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 - Building images, compose files, or a container lifecycle UI.
 - A remote Kleron node (deferred, H10).
 - Project tabs or one window per space (H1).
+- A project manager inside a space (H16).
 
 ## Open questions
 
