@@ -210,8 +210,8 @@ export class AgentParser {
   >()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
-  /** Text of an API-failure `assistant` line, so the `result` that repeats it adds no second warning. */
-  private apiErrorText: string | null = null
+  /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
+  private apiErrorShown = false
   /** Most recent model name (from system/init or assistant messages). */
   private model: string | undefined
   /**
@@ -631,22 +631,6 @@ export class AgentParser {
     ])
   }
 
-  /**
-   * Text to warn with for a failed `result`, or null when the turn succeeded, was
-   * interrupted, or its failure was already reported by the preceding API-error line.
-   */
-  private takeFailureText(obj: Record<string, unknown>): string | null {
-    const reported = this.apiErrorText
-    this.apiErrorText = null
-    if (obj.is_error !== true || obj.terminal_reason === 'aborted_streaming') return null
-    const errors = Array.isArray(obj.errors) ? obj.errors : []
-    const text =
-      (typeof errors[0] === 'string' && errors[0].trim()) ||
-      (typeof obj.result === 'string' && obj.result.trim()) ||
-      'The agent could not complete this turn.'
-    return text === reported ? null : text
-  }
-
   private emitParsedObject(json: string): void {
     let parsed: Record<string, unknown>
     try {
@@ -710,6 +694,7 @@ export class AgentParser {
             typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
           this.model = model
           this.turn = emptyTurn()
+          this.apiErrorShown = false
           this.messageUsage.clear()
           this.cacheMissReason = undefined
           if (this.contextLimit == null)
@@ -1007,9 +992,9 @@ export class AgentParser {
             )
           } else if (b.type === 'text' && b.text?.trim()) {
             const full = b.text.trim()
-            if (this.transportMode === 'stream-session' && typeof obj.error === 'string') {
+            if (typeof obj.error === 'string') {
               // API failure: the text is the CLI's error message, not Claude's reply.
-              this.apiErrorText = full
+              this.apiErrorShown = true
               results.push(this.makeEvent('agent:warning', full))
             } else {
               results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
@@ -1141,8 +1126,21 @@ export class AgentParser {
         // `error_max_turns` or `error_during_execution`). Warn rather than error:
         // `agent:error` would end a session whose process is still healthy. A user
         // interrupt (`aborted_streaming`) is not a failure.
-        const failureText = this.takeFailureText(obj)
-        if (this.transportMode === 'stream-session' && failureText) {
+        // A preceding API-error line already showed this failure, and the existing
+        // `subtype === 'error'` branch below reports its own `agent:error`.
+        const alreadyShown = this.apiErrorShown
+        this.apiErrorShown = false
+        if (
+          obj.is_error === true &&
+          obj.terminal_reason !== 'aborted_streaming' &&
+          obj.subtype !== 'error' &&
+          !alreadyShown
+        ) {
+          const errors = Array.isArray(obj.errors) ? obj.errors : []
+          const failureText =
+            (typeof errors[0] === 'string' && errors[0].trim()) ||
+            (typeof obj.result === 'string' && obj.result.trim()) ||
+            'The agent could not complete this turn.'
           events.push(this.makeEvent('agent:warning', failureText))
         }
 

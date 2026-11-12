@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { StreamEvent } from '../../../shared/streamEvents'
+import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
 const { AgentParser } = await import('../StreamParserService')
 
-function run(frames: object[]): { events: StreamEvent[] } {
+function run(
+  frames: object[],
+  transportMode: TransportMode = 'stream-session'
+): { events: StreamEvent[] } {
   const events: StreamEvent[] = []
   const parser = new AgentParser(
     'stream:conv1',
@@ -13,7 +16,7 @@ function run(frames: object[]): { events: StreamEvent[] } {
     (e: StreamEvent) => events.push(e),
     () => {},
     () => {},
-    'stream-session'
+    transportMode
   )
   parser.feed(frames.map((f) => JSON.stringify(f)).join('\n') + '\n')
   return { events }
@@ -159,5 +162,57 @@ describe('Claude failed turns (stream-session)', () => {
     expect(ofType(events, 'agent:error')).toHaveLength(0)
     expect(ofType(events, 'agent:reasoning')).toHaveLength(1)
     expect(ofType(events, 'turn:end')).toHaveLength(1)
+  })
+})
+
+const apiErrorLine = {
+  type: 'assistant',
+  error: 'model_not_found',
+  parent_tool_use_id: null,
+  message: {
+    model: '<synthetic>',
+    role: 'assistant',
+    content: [{ type: 'text', text: BAD_MODEL_TEXT }]
+  }
+}
+const failedResult = {
+  type: 'result',
+  subtype: 'success',
+  is_error: true,
+  terminal_reason: 'api_error',
+  result: BAD_MODEL_TEXT,
+  total_cost_usd: 0
+}
+
+describe('Claude failed turns (other transports and stale state)', () => {
+  it('warns once and still completes in one-shot transport', () => {
+    const { events } = run([init, apiErrorLine, failedResult], 'one-shot')
+
+    expect(ofType(events, 'agent:warning')).toHaveLength(1)
+    expect(ofType(events, 'agent:reasoning')).toHaveLength(0)
+    expect(ofType(events, 'agent:complete')).toHaveLength(1)
+  })
+
+  it('leaves a subtype "error" result to the existing agent:error branch', () => {
+    const { events } = run([
+      init,
+      { type: 'result', subtype: 'error', is_error: true, error: 'boom', total_cost_usd: 0 }
+    ])
+
+    expect(ofType(events, 'agent:error')).toHaveLength(1)
+    expect(ofType(events, 'agent:warning')).toHaveLength(0)
+  })
+
+  it('does not carry an API-error line into a later turn that ended without a result', () => {
+    const { events } = run([
+      init,
+      apiErrorLine,
+      init,
+      { ...failedResult, result: 'Some other failure' }
+    ])
+
+    const warnings = ofType(events, 'agent:warning')
+    expect(warnings).toHaveLength(2)
+    expect(warnings[1].message).toBe('Some other failure')
   })
 })
