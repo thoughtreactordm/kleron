@@ -1362,8 +1362,10 @@ async function retryLastMessage(): Promise<void> {
     return
   }
 
-  // Non-stream retry path (unchanged)
-  const { userMsg } = chatStore.removeLastTurn()
+  // Non-stream retry path. The turn was persisted like any other, so delete
+  // it from SQLite too, or it reappears after a restart. No id: the welcome
+  // draft, which has no rows.
+  const { userMsg } = chatStore.removeLastTurn(convId ?? undefined)
   if (!userMsg) return
   input.value = userMsg.displayContent ?? userMsg.content
   if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {

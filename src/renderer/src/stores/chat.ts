@@ -2445,7 +2445,8 @@ export const useChatStore = defineStore('chat', () => {
    * rather than resuming the session that included the now-removed response.
    *
    * @param cleanupConversationId — when provided, also deletes the removed
-   *   messages from SQLite (used by stream-session retry to keep DB in sync).
+   *   messages from SQLite (Retry passes it on every path to keep the DB in
+   *   sync; omit it only when the turn was never persisted).
    */
   function removeLastTurn(cleanupConversationId?: string): RemovedTurn {
     const state = readState(_currentConvId.value)
@@ -2484,23 +2485,19 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     if (cleanupConversationId) {
-      window.api
-        .chatDeleteMessage(agentMsg.id)
-        .catch(reportPersistFailure('retry cleanup (agent message)'))
-      if (userMsg) {
-        window.api
-          .chatDeleteMessage(userMsg.id)
-          .catch(reportPersistFailure('retry cleanup (user message)'))
-      }
-      // A marker's write may still be queued behind the message it marks; the
-      // delete waits for it, or the row would land afterwards and survive.
-      for (const marker of markers) {
-        const pending = inflightPersist.get(marker.id)
-        const remove = (): Promise<void> => window.api.chatDeleteMessage(marker.id)
+      // A row's own write may still be in flight (the prompt's send-time
+      // persist, the reply's completion chain, a marker queued behind either).
+      // The delete waits for it, or the row would land afterwards and survive.
+      const deleteAfterWrite = (id: string, what: string): void => {
+        const pending = inflightPersist.get(id)
+        const remove = (): Promise<void> => window.api.chatDeleteMessage(id)
         ;(pending ? pending.catch(() => undefined).then(remove) : remove()).catch(
-          reportPersistFailure('retry cleanup (stop marker)')
+          reportPersistFailure(`retry cleanup (${what})`)
         )
       }
+      deleteAfterWrite(agentMsg.id, 'agent message')
+      if (userMsg) deleteAfterWrite(userMsg.id, 'user message')
+      for (const marker of markers) deleteAfterWrite(marker.id, 'stop marker')
       // WS20-4: persistMessage no longer reloads every summary, so mirror the
       // DB-side maintenance here — drop the deleted turn from the sidebar
       // entry's count and re-derive its preview from the remaining tail.
@@ -2885,7 +2882,8 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Writes still in flight, by message id: a user prompt's send-time persist, or
    * an agent reply's whole completion chain. A stop marker waits on its marked
-   * message's entry so the marker row is never written first.
+   * message's entry so the marker row is never written first, and Retry's
+   * deletes wait on each row's entry so a delete never precedes its insert.
    */
   const inflightPersist = new Map<string, Promise<unknown>>()
   function trackPersist<T>(id: string, p: Promise<T>): Promise<T> {

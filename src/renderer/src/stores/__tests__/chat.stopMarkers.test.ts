@@ -36,6 +36,19 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     )
   }
 
+  const add = (): ReturnType<typeof vi.fn> => h.api.chatAddMessage as ReturnType<typeof vi.fn>
+  /** Hold the next SQLite write until the returned function is called. */
+  function holdNextWrite(): () => void {
+    let release: () => void = () => undefined
+    add().mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    )
+    return () => release()
+  }
+
   /** A sent prompt with the agent's bubble open and nothing streamed yet. */
   function startTurn(prompt = 'do the thing'): string {
     chat.currentConversationId = CONV
@@ -232,18 +245,6 @@ describe('stopping a turn: cancelled and stopped markers', () => {
   describe('write order and reload', () => {
     type Row = ChatMessage & { sortOrder: number }
     const asRows = (): Row[] => persisted() as Row[]
-    const add = (): ReturnType<typeof vi.fn> => h.api.chatAddMessage as ReturnType<typeof vi.fn>
-    /** Hold the next SQLite write until the returned function is called. */
-    function holdNextWrite(): () => void {
-      let release: () => void = () => undefined
-      add().mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            release = resolve
-          })
-      )
-      return () => release()
-    }
     /** What a reload sees: rows by load order, folded. */
     const reloaded = (rows: Row[]): ReturnType<typeof foldStopMarkers<ChatMessage>> =>
       foldStopMarkers([...rows].sort((a, b) => a.sortOrder - b.sortOrder))
@@ -457,6 +458,73 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
       await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+    })
+
+    /** The row's insert went out before its delete. */
+    function expectInsertBeforeDelete(id: string): void {
+      const addAt = add().mock.calls.findIndex((c) => (c[1] as ChatMessage).id === id)
+      const delAt = del().mock.calls.findIndex((c) => c[0] === id)
+      expect(addAt).toBeGreaterThanOrEqual(0)
+      expect(delAt).toBeGreaterThanOrEqual(0)
+      expect(add().mock.invocationCallOrder[addAt]).toBeLessThan(
+        del().mock.invocationCallOrder[delAt]
+      )
+    }
+
+    it("deletes the reply only after the reply's own write has gone out", async () => {
+      earlierTurn()
+      const agentId = startTurn()
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
+      await flushFrame()
+      const release = holdNextWrite() // the reply's completion write
+      h.emitParserEvent(streamEvent('turn:end', TERM))
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
+
+      chat.removeLastTurn(CONV)
+      await flushFrame()
+      expect(del()).not.toHaveBeenCalledWith(agentId)
+
+      release()
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(agentId))
+      expectInsertBeforeDelete(agentId)
+    })
+
+    it("deletes the prompt only after the prompt's own write has gone out", async () => {
+      earlierTurn()
+      const prompt = user('u1', 'do the thing')
+      chat.addMessageTo(CONV, prompt)
+      const release = holdNextWrite()
+      void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
+      const agentId = chat.startAgentMessage(TERM, 'Claude')
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
+      h.emitParserEvent(streamEvent('turn:end', TERM))
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
+      await flushFrame()
+
+      chat.removeLastTurn(CONV)
+      await flushFrame()
+      // The reply's write is done, so its delete goes; the prompt's waits.
+      expect(del()).toHaveBeenCalledWith(agentId)
+      expect(del()).not.toHaveBeenCalledWith('u1')
+
+      release()
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith('u1'))
+      expectInsertBeforeDelete('u1')
+    })
+
+    it('with no write pending, deletes the reply and the prompt at once', async () => {
+      earlierTurn()
+      const agentId = startTurn()
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
+      h.emitParserEvent(streamEvent('turn:end', TERM))
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
+      await flushFrame()
+
+      chat.removeLastTurn(CONV)
+
+      // Synchronously, as before: nothing to wait for.
+      expect(del()).toHaveBeenCalledWith(agentId)
+      expect(del()).toHaveBeenCalledWith('u1')
     })
   })
 
