@@ -498,17 +498,21 @@ export class AgentParser {
   }
 
   /**
-   * Reconcile unregistered rows against a `system/background_tasks_changed`
-   * snapshot (every task the CLI is running; `[]` when none): a row whose id the
-   * snapshot does not list is finished, so close it with the same terminal event
-   * a real finish produces. Only unregistered rows are reconciled. They have no
-   * `task_updated` / `task_notification` of their own, so the snapshot is the
-   * only sign they ended; registered tasks keep their lifecycle from those events.
+   * Close every unregistered row with the terminal event a real finish
+   * produces, and stop tracking them. Called when `system/background_tasks_changed`
+   * reports an EMPTY list (the CLI has nothing running, so any row still shown
+   * as running is stale) and when the session ends.
+   *
+   * Only an empty snapshot is a safe signal: rows are keyed by a tool_use_id
+   * while snapshots list task_ids, so a non-empty snapshot cannot say whether a
+   * given row's subagent is among the running tasks. Trade-off: a stale row can
+   * outlive its subagent until all background work has finished. Registered
+   * tasks are not touched; they keep their lifecycle from `task_updated` /
+   * `task_notification`, whereas unregistered rows have no terminal event.
    */
-  private reconcileUnregisteredRows(listed: Set<string>): StreamEvent[] {
+  private closeUnregisteredRows(): StreamEvent[] {
     const events: StreamEvent[] = []
     for (const [id, row] of this.unregisteredRows) {
-      if (listed.has(id)) continue
       this.unregisteredRows.delete(id)
       events.push(
         this.makeEvent('agent:task-done', row.label, {
@@ -538,15 +542,16 @@ export class AgentParser {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
 
-    // The session is over: no snapshot will arrive to reconcile these rows.
-    this.unregisteredRows.clear()
-
     if (this.transportMode === 'stream-session') {
       // A final event the CLI wrote without its trailing newline.
       if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
       this.lineBuffer = ''
       // The session end is not part of an interrupted turn: always report it.
       this.interruptedTurn = null
+      // The session is over and no snapshot will arrive. The renderer's
+      // backgroundTasks store only reacts to agent:task-* events (nothing there
+      // drops a terminal's running rows on agent:complete), so close them here.
+      this.emitEvents(this.closeUnregisteredRows())
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
@@ -867,10 +872,10 @@ export class AgentParser {
         // parked-vs-done at `result` time (→ `turn:waiting`) and mirrors each
         // transition as an `agent:task-*` event for the live task list.
         if (obj.subtype === 'background_tasks_changed') {
-          const tasks = Array.isArray(obj.tasks) ? (obj.tasks as { task_id?: string }[]) : []
-          return this.reconcileUnregisteredRows(
-            new Set(tasks.map((t) => t.task_id).filter((id): id is string => !!id))
-          )
+          if (Array.isArray(obj.tasks) && obj.tasks.length === 0) {
+            return this.closeUnregisteredRows()
+          }
+          return []
         }
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined

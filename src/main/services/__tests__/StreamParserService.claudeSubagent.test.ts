@@ -529,11 +529,31 @@ describe('AgentParser — unregistered subagent rows and background_tasks_change
     expect(rowEvents()).toHaveLength(2)
   })
 
-  it('leaves an unregistered row running while a later snapshot still lists it', () => {
-    const { events, parser } = run([RESUME_CHILD_TEXT, snapshot('toolu_parent1')])
+  it('a non-empty snapshot closes nothing; the following empty snapshot closes the row', () => {
+    const { events, parser } = run([RESUME_CHILD_TEXT, snapshot('task1')])
     expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
     parser.feed(JSON.stringify(snapshot()) + '\n')
     expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(1)
+  })
+
+  it('keeps two unregistered rows running through a sibling finishing, then closes both when nothing runs', () => {
+    const child = (id: string): object => ({ ...CHILD_TEXT, parent_tool_use_id: id })
+    const { events, parser } = run([child('toolu_x'), child('toolu_y'), snapshot('taskY')])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    const done = events.filter((e) => e.type === 'agent:task-done')
+    expect(done.map((e) => e.backgroundTask?.id).sort()).toEqual(['toolu_x', 'toolu_y'])
+  })
+
+  it('closes tracked rows when the session ends', () => {
+    const { events, parser } = run([RESUME_CHILD_TEXT])
+    parser.finalize(0)
+    const types = events.map((e) => e.type)
+    const done = types.indexOf('agent:task-done')
+    expect(done).toBeGreaterThan(-1)
+    expect(done).toBeLessThan(types.indexOf('agent:complete'))
+    expect(events[done].backgroundTask).toMatchObject({ id: 'toolu_parent1', status: 'done' })
   })
 
   it('does not touch registered tasks', () => {
