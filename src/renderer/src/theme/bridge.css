@@ -181,6 +181,18 @@
   --radius-4xl: calc(var(--kleron-shape-radius) * 8);
 
   /*
+   * Tab corners and their flares share one radius: a step up the ladder from
+   * the base, so they sit between the controls and the card. Capped so a large
+   * base radius cannot round a 29px tab into a pill, or push a flare past the
+   * next tab's padding into its label. The flare side, r + min(r, 1px), covers
+   * the tab's 1px side border, and min() makes the flare vanish at radius 0
+   * (spaced-panels §9.4). On :root, not the dock, so tab joins elsewhere (the
+   * top menu, portaled sheets) inherit them.
+   */
+  --kleron-tab-radius: min(var(--radius-lg), 10px);
+  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
+
+  /*
    * Type scale, on Tailwind's ratios against its 1rem `--text-base`. Tailwind's
    * `--text-*--line-height` values are unitless ratios, so line height follows
    * the size without being restated here.

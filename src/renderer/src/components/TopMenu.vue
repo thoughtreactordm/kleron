@@ -19,17 +19,27 @@
           :items="mobileMenuItems"
           size="sm"
           :modal="false"
-          :content="{ align: 'start', onCloseAutoFocus }"
+          :open="openMenu === COLLAPSED_MENU"
+          :content="menuContent"
           :ui="{ content: 'w-56' }"
           :class="minimalTopMenu ? '' : 'lg:hidden'"
+          @update:open="setMenuOpen(COLLAPSED_MENU, $event)"
         >
           <UButton
+            :ref="(el) => setMenuTrigger(COLLAPSED_MENU, el)"
             icon="i-lucide-menu"
             variant="ghost"
             color="neutral"
             size="sm"
             aria-label="Menu"
+            :class="openMenu === COLLAPSED_MENU ? menuTriggerClass : ''"
           />
+          <template #content-top="{ sub }">
+            <TabJoinSeam
+              v-if="!sub"
+              :join="openMenu === COLLAPSED_MENU ? menuJoin : null"
+            />
+          </template>
         </UDropdownMenu>
         <span class="font-mono text-lg font-medium text-primary">
           <Logo
@@ -50,16 +60,26 @@
               :items="menu.items"
               size="sm"
               :modal="false"
-              :content="{ align: 'start', onCloseAutoFocus }"
+              :open="openMenu === menu.label"
+              :content="menuContent"
               :ui="{ content: 'w-56' }"
+              @update:open="setMenuOpen(menu.label, $event)"
             >
               <UButton
+                :ref="(el) => setMenuTrigger(menu.label, el)"
                 :label="menu.label"
                 variant="ghost"
                 color="neutral"
                 size="sm"
+                :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
               />
+              <template #content-top="{ sub }">
+                <TabJoinSeam
+                  v-if="!sub"
+                  :join="openMenu === menu.label ? menuJoin : null"
+                />
+              </template>
             </UDropdownMenu>
             <UButton
               v-else
@@ -288,6 +308,8 @@
 <script setup lang="ts">
 import Logo from './layout/Logo.vue'
 import ProjectPicker from './ProjectPicker.vue'
+import TabJoinSeam from './layout/TabJoinSeam.vue'
+import { useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
@@ -528,6 +550,43 @@ function onCloseAutoFocus(event: Event): void {
   const lost = !document.activeElement || document.activeElement === document.body
   if (target && lost) restoreEditTarget(target)
 }
+
+// ── Open menu joins its sheet ──────────────────────────────────────────────
+// As with the panel "+" (PanelTabAdd), the open menu button becomes a tab and
+// its sheet hangs flush off it. One menu is open at a time, so the bar and the
+// collapsed menu share a single join keyed by the open menu.
+const COLLAPSED_MENU = '\0collapsed'
+const openMenu = ref<string | null>(null)
+const menuTriggers = new Map<string, HTMLElement>()
+
+function setMenuTrigger(key: string, el: unknown): void {
+  const node = (el as { $el?: unknown } | null)?.$el
+  if (node instanceof HTMLElement) menuTriggers.set(key, node)
+  else menuTriggers.delete(key)
+}
+
+function setMenuOpen(key: string, value: boolean): void {
+  if (value) openMenu.value = key
+  else if (openMenu.value === key) openMenu.value = null
+}
+
+const {
+  join: menuJoin,
+  sheetCornerClass: menuCornerClass,
+  triggerClass: menuTriggerClass
+} = useTabJoin(
+  () => openMenu.value,
+  () => (openMenu.value ? menuTriggers.get(openMenu.value) : null)
+)
+
+const menuContent = computed(() => ({
+  align: 'start' as const,
+  sideOffset: 0,
+  onCloseAutoFocus,
+  // The root sheet only; sub-menus take `ui.content`. `relative` places the
+  // seam, and the flare sits outside the sheet, so it must not clip.
+  class: `relative overflow-visible ${menuCornerClass.value}`
+}))
 
 function isEditDisabled(command: EditCommand): boolean {
   const target = menuTarget.value

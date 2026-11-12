@@ -633,15 +633,9 @@ onBeforeUnmount(() => {
      keep using the alias. */
   --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Top tab corners and their flares share one radius: a step up the ladder
-     from the base, so they sit between the controls and the card. Capped so
-     a large base radius cannot round a 29px tab into a pill, or push a flare
-     past the next tab's padding into its label. */
-  --kleron-tab-radius: min(var(--radius-lg), 10px);
-
-  /* Flare side and outward offset (§9.4): r + min(r, 1px) covers the tab's
-     1px side border, and min() makes the flare vanish at radius 0. */
-  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
+  /* Flare outward offset (§9.4). `--kleron-tab-radius` and
+     `--kleron-flare-size` live on :root in theme/bridge.css, so tab joins
+     outside the dock (the top menu, portaled sheets) share them. */
   --kleron-flare-out: calc(-1 * var(--kleron-flare-size));
 
   /* Surfaces. The canvas is painted by the host, and the group and strip are
