@@ -6,6 +6,7 @@ import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
 import { CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
+import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import type {
   ChatMessagesPage,
   ChatMessagesPageOptions,
@@ -463,13 +464,20 @@ export function createMessage(
     db.prepare(
       `UPDATE conversations SET
          updatedAt = @now,
-         messageCount = messageCount + 1,
+         messageCount = messageCount + @counted,
          lastMessagePreview = (
            SELECT content FROM messages WHERE conversationId = @id
+             AND content NOT LIKE @marker
            ORDER BY sortOrder DESC LIMIT 1
          )
        WHERE id = @id`
-    ).run({ now: Date.now(), id: conversationId })
+    ).run({
+      now: Date.now(),
+      id: conversationId,
+      // A stop marker is bookkeeping, not a message: it neither counts nor previews.
+      counted: input.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
+      marker: STOP_MARKER_LIKE
+    })
   })
 
   try {
@@ -638,10 +646,11 @@ export function deleteMessage(projectPath: string, messageId: string): void {
          messageCount = MAX(messageCount - 1, 0),
          lastMessagePreview = (
            SELECT content FROM messages WHERE conversationId = @id
+             AND content NOT LIKE @marker
            ORDER BY sortOrder DESC LIMIT 1
          )
        WHERE id = @id`
-    ).run({ id: owner.conversationId })
+    ).run({ id: owner.conversationId, marker: STOP_MARKER_LIKE })
   })()
 }
 
@@ -679,7 +688,9 @@ export function searchMessages(
   const db = getChatDatabase(projectPath)
 
   const params: unknown[] = [match]
-  let where = 'messages_fts MATCH ?'
+  // Stop markers are rows in the index too; they are not text anyone wrote.
+  let where = 'messages_fts MATCH ? AND m.content NOT LIKE ?'
+  params.push(STOP_MARKER_LIKE)
   if (opts.conversationId) {
     where += ' AND m.conversationId = ?'
     params.push(opts.conversationId)

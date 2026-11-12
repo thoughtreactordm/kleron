@@ -1,3 +1,5 @@
+import { STOP_MARKER_LABEL, STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
+
 /**
  * Return the conversation turns that PRECEDE the current send — i.e. everything
  * before the trailing user message.
@@ -34,27 +36,28 @@ export function agentContentForHistory(content: string): string {
   return content
 }
 
-/** What a user Stop left behind: the prompt was cancelled, or a partial reply was cut short. */
-export type StopMarkKind = 'cancelled' | 'stopped'
+export type { StopMarkKind }
 
 /**
- * Content of the persisted `system` row that records a user Stop. It is a
- * separate row (SQLite has no update-message path), but the transcript never
- * shows it as a line of its own: `foldStopMarkers` turns it into a badge on the
- * message it follows. As a `system` row it is skipped by every history builder,
- * so no agent ever sees it.
+ * The persisted `system` row that records a user Stop (tokens in
+ * `@shared/chatStopMarker`). It is a separate row (SQLite has no update-message
+ * path), but the transcript never shows it as a line of its own:
+ * `foldStopMarkers` turns it into a badge on the message it follows. As a
+ * `system` row it is skipped by every history builder, so no agent ever sees it.
  */
-export const STOP_MARKER_CONTENT: Record<StopMarkKind, string> = {
-  cancelled: 'Cancelled',
-  stopped: 'Stopped by you'
-}
 
 /** The marker kind a message records, or null for any other message. */
 export function stopMarkerKind(msg: { role: string; content: string }): StopMarkKind | null {
   if (msg.role !== 'system') return null
-  if (msg.content === STOP_MARKER_CONTENT.cancelled) return 'cancelled'
-  if (msg.content === STOP_MARKER_CONTENT.stopped) return 'stopped'
+  if (msg.content === STOP_MARKER_TOKEN.cancelled) return 'cancelled'
+  if (msg.content === STOP_MARKER_TOKEN.stopped) return 'stopped'
   return null
+}
+
+/** The wording to show for a message: a marker's label (never its token), else its content. */
+export function displayTextOf(msg: { role: string; content: string }): string {
+  const kind = stopMarkerKind(msg)
+  return kind ? STOP_MARKER_LABEL[kind] : msg.content
 }
 
 /**

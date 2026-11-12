@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
+import { STOP_MARKER_LABEL, STOP_MARKER_TOKEN } from '@shared/chatStopMarker'
 import {
+  displayTextOf,
   foldStopMarkers,
-  NO_OUTPUT_PLACEHOLDER,
-  STOP_MARKER_CONTENT
+  NO_OUTPUT_PLACEHOLDER
 } from '../../utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 
@@ -57,13 +58,15 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     expect(prompt).toBe('do the thing')
     expect(chat.draftFor(CONV)).toBe('do the thing')
     expect(chat.messages.map((m) => m.role)).toEqual(['user', 'system'])
-    expect(chat.messages[1].content).toBe(STOP_MARKER_CONTENT.cancelled)
+    // The row holds a machine token; the label is only ever display.
+    expect(chat.messages[1].content).toBe(STOP_MARKER_TOKEN.cancelled)
+    expect(displayTextOf(chat.messages[1])).toBe(STOP_MARKER_LABEL.cancelled)
     expect(foldStopMarkers(chat.messages)).toEqual([{ msg: chat.messages[0], mark: 'cancelled' }])
     expect(chat.isStreamingFor(CONV)).toBe(false)
 
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
     const rows = persisted()
-    expect(rows.map((m) => [m.role, m.content])).toEqual([['system', 'Cancelled']])
+    expect(rows.map((m) => [m.role, m.content])).toEqual([['system', STOP_MARKER_TOKEN.cancelled]])
     expect(rows.some((m) => m.content === NO_OUTPUT_PLACEHOLDER)).toBe(false)
   })
 
@@ -97,7 +100,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     expect(prompt).toBe('do the thing')
     expect(chat.draftFor(CONV)).toBe('do the thing')
     expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent', 'system'])
-    expect(chat.messages[2].content).toBe(STOP_MARKER_CONTENT.stopped)
+    expect(chat.messages[2].content).toBe(STOP_MARKER_TOKEN.stopped)
     const rows = foldStopMarkers(chat.messages)
     expect(rows).toHaveLength(2)
     expect(rows[0].mark).toBeUndefined()
@@ -133,7 +136,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
     expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent', 'system'])
     expect(chat.messages[1].content).toBe('just arrived')
-    expect(chat.messages[2].content).toBe(STOP_MARKER_CONTENT.stopped)
+    expect(chat.messages[2].content).toBe(STOP_MARKER_TOKEN.stopped)
   })
 
   it('offers no Retry on the earlier reply once a cancelled prompt follows it', () => {
@@ -145,13 +148,15 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       content: 'earlier answer',
       timestamp: '2026-11-12T00:00:00Z'
     })
-    expect(chat.lastAgentMessageIdFor(CONV)).toBe('a0')
+    expect(chat.retryTargetIdFor(CONV)).toBe('a0')
 
     startTurn()
     chat.stopCurrentTurn(CONV, { reason: 'user' })
 
     // Retry would remove 'a0' and its prompt, not the cancelled turn.
-    expect(chat.lastAgentMessageIdFor(CONV)).toBeNull()
+    expect(chat.retryTargetIdFor(CONV)).toBeNull()
+    // The general accessor keeps its meaning.
+    expect(chat.lastAgentMessageIdFor(CONV)).toBe('a0')
   })
 
   it('does not overwrite a composer the user is already typing in', () => {
@@ -220,6 +225,138 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.stopCurrentTurn(CONV)
 
       expect(chat.messages.find((m) => m.id === id)?.content).toBe(NO_OUTPUT_PLACEHOLDER)
+    })
+  })
+
+  describe('write order and reload', () => {
+    type Row = ChatMessage & { sortOrder: number }
+    const asRows = (): Row[] => persisted() as Row[]
+    const add = (): ReturnType<typeof vi.fn> => h.api.chatAddMessage as ReturnType<typeof vi.fn>
+    /** Hold the next SQLite write until the returned function is called. */
+    function holdNextWrite(): () => void {
+      let release: () => void = () => undefined
+      add().mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve
+          })
+      )
+      return () => release()
+    }
+    /** What a reload sees: rows by load order, folded. */
+    const reloaded = (rows: Row[]): ReturnType<typeof foldStopMarkers<ChatMessage>> =>
+      foldStopMarkers([...rows].sort((a, b) => a.sortOrder - b.sortOrder))
+
+    it('a cancelled marker is written after a slow prompt write and sorts after the prompt', async () => {
+      chat.currentConversationId = CONV
+      const prompt = user('u1', 'do the thing')
+      chat.addMessageTo(CONV, prompt)
+      const release = holdNextWrite()
+      void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
+      chat.lastSubmittedPrompt = 'do the thing'
+      chat.startAgentMessage(TERM, 'Claude')
+
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+      await flushFrame()
+      // The marker waits for the prompt's write rather than racing it.
+      expect(add()).toHaveBeenCalledTimes(1)
+
+      release()
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
+      const rows = asRows()
+      expect(rows.map((r) => r.id)[0]).toBe('u1')
+      expect(rows[1].sortOrder).toBeGreaterThan(rows[0].sortOrder)
+      expect(reloaded(rows).map((r) => [r.msg.role, r.mark])).toEqual([['user', 'cancelled']])
+    })
+
+    it('a stopped marker is written after the slow reply it marks and sorts after it', async () => {
+      chat.currentConversationId = CONV
+      const prompt = user('u1', 'do the thing')
+      chat.addMessageTo(CONV, prompt)
+      chat.lastSubmittedPrompt = 'do the thing'
+      chat.startAgentMessage(TERM, 'Claude')
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'partial' }))
+      await flushFrame()
+      const release = holdNextWrite() // the reply's write, still in flight
+
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+      await flushFrame()
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
+      // Only the reply has been issued; the marker waits behind it.
+      expect(asRows()[0].role).toBe('agent')
+
+      release()
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
+      const rows = asRows()
+      expect(rows[1].content).toBe(STOP_MARKER_TOKEN.stopped)
+      expect(rows[1].sortOrder).toBeGreaterThan(rows[0].sortOrder)
+      const all = [{ ...prompt, sortOrder: 0 }, ...rows]
+      expect(reloaded(all).map((r) => [r.msg.role, r.mark])).toEqual([
+        ['user', undefined],
+        ['agent', 'stopped']
+      ])
+    })
+  })
+
+  describe('which turn a Stop applies to', () => {
+    it('two rapid Stops leave exactly one marker and restore the prompt once', async () => {
+      startTurn()
+
+      const first = chat.stopCurrentTurn(CONV, { reason: 'user' })
+      chat.setDraftFor(CONV, '')
+      const second = chat.stopCurrentTurn(CONV, { reason: 'user' })
+
+      expect(first).toBe('do the thing')
+      expect(second).toBe('')
+      expect(chat.draftFor(CONV)).toBe('')
+      expect(chat.messages.map((m) => m.role)).toEqual(['user', 'system'])
+      await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalledTimes(1))
+    })
+
+    it('a second Stop does not mark a reply that already finished', () => {
+      startTurn()
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
+      h.emitParserEvent(streamEvent('turn:end', TERM))
+
+      expect(chat.stopCurrentTurn(CONV, { reason: 'user' })).toBe('')
+
+      expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent'])
+      expect(chat.draftFor(CONV)).toBe('')
+    })
+
+    it('Stop with no turn running marks nothing and restores nothing', () => {
+      chat.currentConversationId = CONV
+      chat.addMessageTo(CONV, user('u1', 'old prompt'))
+      chat.lastSubmittedPrompt = 'old prompt'
+
+      expect(chat.stopCurrentTurn(CONV, { reason: 'user' })).toBe('')
+
+      expect(chat.messages.map((m) => m.role)).toEqual(['user'])
+      expect(chat.draftFor(CONV)).toBe('')
+    })
+
+    it("stopping a background conversation acts on that conversation's own state", () => {
+      const BG = 'conv-bg'
+      chat.currentConversationId = BG
+      chat.addMessageTo(BG, user('b1', 'background prompt'))
+      chat.lastSubmittedPrompt = 'background prompt'
+      chat.startAgentMessage(streamTerminal(BG), 'Claude')
+
+      chat.currentConversationId = CONV
+      chat.addMessageTo(CONV, user('f1', 'focused prompt'))
+      chat.lastSubmittedPrompt = 'focused prompt'
+      chat.startAgentMessage(TERM, 'Claude')
+      chat.setDraftFor(CONV, 'typing here')
+
+      chat.stopCurrentTurn(BG, { reason: 'user' })
+
+      expect(chat.getMessagesFor(BG).map((m) => m.role)).toEqual(['user', 'system'])
+      expect(chat.draftFor(BG)).toBe('background prompt')
+      // The focused conversation is untouched and still running.
+      expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent'])
+      expect(chat.draftFor(CONV)).toBe('typing here')
+      expect(chat.lastSubmittedPrompt).toBe('focused prompt')
+      expect(chat.isStreamingFor(CONV)).toBe(true)
     })
   })
 

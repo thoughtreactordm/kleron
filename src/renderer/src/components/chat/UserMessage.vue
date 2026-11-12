@@ -118,7 +118,7 @@
         :class="{ 'mt-2': userTextToRender || imageParts.length || pinParts.length }"
       >
         <UBadge
-          label="Cancelled"
+          :label="STOP_MARKER_LABEL.cancelled"
           icon="i-lucide-ban"
           color="neutral"
           variant="subtle"
@@ -131,6 +131,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import UserContextCardPart from './UserContextCardPart.vue'

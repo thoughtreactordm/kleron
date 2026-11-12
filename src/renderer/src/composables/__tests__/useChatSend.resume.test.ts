@@ -161,6 +161,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
 
     const prompt = sentPrompt(h)
     expect(prompt).toContain('abandoned question')
+    expect(prompt).not.toContain('stop-marker')
     expect(prompt).not.toContain('Cancelled')
     expect(prompt).not.toContain('output lost by client')
   })

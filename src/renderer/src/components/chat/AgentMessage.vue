@@ -58,7 +58,7 @@
             <!-- The user cut this reply short. -->
             <UBadge
               v-if="stopped"
-              label="Stopped by you"
+              :label="STOP_MARKER_LABEL.stopped"
               icon="i-lucide-square"
               color="neutral"
               variant="subtle"
@@ -128,6 +128,7 @@
 import { computed, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { ContextCard } from '@shared/contextCards'
+import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
@@ -260,7 +261,7 @@ function onMenuOpen(open: boolean): void {
 
 const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
-  return chatStore.lastAgentMessageIdFor(conversationId.value) === props.msg.id
+  return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
 
 // ── Speak / Stop ──────────────────────────────────────────────────────────────

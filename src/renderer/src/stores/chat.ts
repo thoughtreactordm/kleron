@@ -59,10 +59,10 @@ import {
 import type { ChatEffortCeiling } from '@shared/settings'
 import {
   NO_OUTPUT_PLACEHOLDER,
-  STOP_MARKER_CONTENT,
-  TOOL_CALLS_ONLY_PLACEHOLDER,
-  type StopMarkKind
+  stopMarkerKind,
+  TOOL_CALLS_ONLY_PLACEHOLDER
 } from '@renderer/utils/conversationHistory'
+import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 
 export interface SlashCommand {
   name: string
@@ -866,13 +866,22 @@ export const useChatStore = defineStore('chat', () => {
    * per component. Reads the messages array, so it re-runs only when a message
    * is added/removed/hydrated, never on streamed token deltas (which mutate
    * `parts`, not the array).
-   *
-   * A user message after the last reply (a cancelled prompt whose empty bubble
-   * was removed) means that reply is no longer the tail of the thread, so it
-   * offers no Retry: Retry removes the last agent message and the user message
-   * before it, which would delete the earlier turn instead of the cancelled one.
    */
   function lastAgentMessageIdFor(convId: string | null): string | null {
+    const msgs = readState(convId).messages
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'agent') return msgs[i].id
+    }
+    return null
+  }
+
+  /**
+   * The agent message Retry applies to: the last reply, but only while it is
+   * the tail turn. A user message after it (a cancelled prompt whose empty
+   * bubble was removed) means Retry would remove that earlier reply and its
+   * prompt instead of the cancelled turn, so no reply offers it.
+   */
+  function retryTargetIdFor(convId: string | null): string | null {
     const msgs = readState(convId).messages
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].role === 'agent') return msgs[i].id
@@ -2157,7 +2166,7 @@ export const useChatStore = defineStore('chat', () => {
         // project root, for the diff card.
         const streamCwd =
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
-        enhancePlanContent(msg)
+        const persistChain = enhancePlanContent(msg)
           // A bubble that never streamed anything (a send that failed before
           // the agent saw it) must not pick up a "Net changes" card for work
           // the previous turn did — it read as a reply to a message that was
@@ -2176,6 +2185,8 @@ export const useChatStore = defineStore('chat', () => {
             return syncConversationIcon(realConvId)
           })
           .catch(reportPersistFailure('agent message'))
+        // Tracked so a stop marker for this reply is written after it.
+        trackPersist(msg.id, persistChain)
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
         // Draft bucket: no async persist chain runs, so freeze inline (the
@@ -2477,7 +2488,7 @@ export const useChatStore = defineStore('chat', () => {
       const summary = conversations.value.find((c) => c.id === cleanupConversationId)
       if (summary) {
         summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
-        summary.lastMessagePreview = msgs.length > 0 ? msgs[msgs.length - 1].content : null
+        summary.lastMessagePreview = msgs.findLast((m) => !stopMarkerKind(m))?.content ?? null
       }
     }
 
@@ -2524,35 +2535,42 @@ export const useChatStore = defineStore('chat', () => {
 
     if (opts?.pauseQueue !== false && state.messageQueue.length > 0) state.queuePaused = true
 
+    const reason = opts?.reason
+    // Only a turn that is actually running can be stopped: a second Stop, or a
+    // Stop on an idle conversation, finds no terminal and touches nothing.
+    const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
+    if (!stopTerminal) return ''
+
+    // The prompt, the bubble, the marker and the draft all belong to the
+    // conversation that OWNS the stopped terminal, which is the caller's
+    // `state` unless the terminal was registered to another thread.
+    // Drain parts still buffered for this frame BEFORE the soft stop below,
+    // which makes them be discarded: a part that arrived with the Stop still
+    // counts as output.
+    applyBufferedParts(stopTerminal)
+    const found = findStreamingMessage(stopTerminal)
+    const owner = found?.state ?? state
+
     // Capture the prompt BEFORE any completeAgentMessage call: for the focused
     // conversation, completeAgentMessage clears lastSubmittedPrompt, so reading
     // it afterwards would always return '' (the latent quirk B1 locked, fixed
     // here in B6 so the "reinstate the prompt into the input box" path works).
-    const prompt = state.lastSubmittedPrompt
+    const prompt = owner.lastSubmittedPrompt
 
-    const reason = opts?.reason
-    const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
-    let mark: { kind: StopMarkKind; at: number; owner: ConversationState; convKey: string } | null =
-      null
-    if (stopTerminal && reason) {
-      // Drain parts still buffered for this frame BEFORE the soft stop below,
-      // which makes them be discarded: a part that arrived with the Stop still
-      // counts as output.
-      applyBufferedParts(stopTerminal)
-      const found = findStreamingMessage(stopTerminal)
-      if (found) {
-        const { state: owner, msg, convKey } = found
-        const at = owner.messages.findIndex((m) => m.id === msg.id)
-        if (at !== -1 && !msg.parts?.some((p) => p.type !== 'thinking')) {
-          // Nothing but thinking: the reply never began, so drop the bubble
-          // (it was never persisted) rather than finalize it as an empty turn.
-          owner.messages.splice(at, 1)
-          if (reason === 'user' && owner.messages[at - 1]?.role === 'user') {
-            mark = { kind: 'cancelled', at, owner, convKey }
-          }
-        } else if (at !== -1 && reason === 'user') {
-          mark = { kind: 'stopped', at: at + 1, owner, convKey }
+    let mark: { kind: StopMarkKind; at: number; after: string; convKey: string } | null = null
+    if (found && reason) {
+      const { msg, convKey } = found
+      const at = owner.messages.findIndex((m) => m.id === msg.id)
+      if (at !== -1 && !msg.parts?.some((p) => p.type !== 'thinking')) {
+        // Nothing but thinking: the reply never began, so drop the bubble
+        // (it was never persisted) rather than finalize it as an empty turn.
+        const prompted = owner.messages[at - 1]
+        owner.messages.splice(at, 1)
+        if (reason === 'user' && prompted?.role === 'user') {
+          mark = { kind: 'cancelled', at, after: prompted.id, convKey }
         }
+      } else if (at !== -1 && reason === 'user') {
+        mark = { kind: 'stopped', at: at + 1, after: msg.id, convKey }
       }
     }
 
@@ -2573,29 +2591,41 @@ export const useChatStore = defineStore('chat', () => {
       window.api.terminalInterrupt({ id: termId })
       completeAgentMessage(termId)
     } else {
-      return ''
+      window.api.terminalInterrupt({ id: stopTerminal })
+      completeAgentMessage(stopTerminal)
     }
 
-    state.lastSubmittedPrompt = ''
+    owner.lastSubmittedPrompt = ''
 
     if (mark) {
       // One persisted `system` row right after the message it marks; the
       // transcript folds it into a badge (foldStopMarkers), history skips it.
+      // Its content is a machine token, never the label.
       const marker: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'system',
-        content: STOP_MARKER_CONTENT[mark.kind],
+        content: STOP_MARKER_TOKEN[mark.kind],
         timestamp: new Date().toISOString()
       }
-      mark.owner.messages.splice(mark.at, 0, marker)
+      owner.messages.splice(mark.at, 0, marker)
       notifyScroll()
       // The draft bucket has no SQLite id yet; the marker stays in memory.
       if (mark.convKey !== DRAFT_KEY) {
-        persistMessage(mark.convKey, marker).catch(reportPersistFailure('stop marker'))
+        // Load order is `sortOrder` = the row's array position, and the marker
+        // sits right after the message it marks, so it sorts after it whatever
+        // order the writes land in. The write itself also waits for the marked
+        // message's own persist (the prompt's, or the reply's whole completion
+        // chain), so the marker is never written first.
+        const convKey = mark.convKey
+        const marked = inflightPersist.get(mark.after)
+        const write = marked
+          ? marked.catch(() => undefined).then(() => persistMessage(convKey, marker))
+          : persistMessage(convKey, marker)
+        write.catch(reportPersistFailure('stop marker'))
       }
     }
     // Hand the prompt back to an empty composer; typed text is never overwritten.
-    if (reason === 'user' && prompt && !state.draft.trim()) state.draft = prompt
+    if (reason === 'user' && prompt && !owner.draft.trim()) owner.draft = prompt
     return prompt
   }
 
@@ -2828,7 +2858,26 @@ export const useChatStore = defineStore('chat', () => {
     return Date.now()
   }
 
-  async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+  /**
+   * Writes still in flight, by message id: a user prompt's send-time persist, or
+   * an agent reply's whole completion chain. A stop marker waits on its marked
+   * message's entry so the marker row is never written first.
+   */
+  const inflightPersist = new Map<string, Promise<unknown>>()
+  function trackPersist<T>(id: string, p: Promise<T>): Promise<T> {
+    inflightPersist.set(id, p)
+    const clear = (): void => {
+      if (inflightPersist.get(id) === p) inflightPersist.delete(id)
+    }
+    p.then(clear, clear)
+    return p
+  }
+
+  function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+    return trackPersist(msg.id, writeMessage(conversationId, msg))
+  }
+
+  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<void> {
     // Synthetic executor session keys are not conversations rows — skip SQLite.
     if (isExecutorSessionId(conversationId)) return
     const rawMsg = toRaw(msg)
@@ -2854,8 +2903,11 @@ export const useChatStore = defineStore('chat', () => {
     // freshly promoted draft racing the initial list fetch).
     const summary = conversations.value.find((c) => c.id === conversationId)
     if (summary) {
-      summary.messageCount += 1
-      summary.lastMessagePreview = rawMsg.content
+      // A stop marker neither counts nor previews (main skips it the same way).
+      if (!stopMarkerKind(rawMsg)) {
+        summary.messageCount += 1
+        summary.lastMessagePreview = rawMsg.content
+      }
       summary.updatedAt = Date.now()
     } else {
       await loadConversations()
@@ -3559,6 +3611,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedTasks,
     getMessagesFor,
     lastAgentMessageIdFor,
+    retryTargetIdFor,
     isPlanPartLive,
     isStreamingFor,
     stopCountFor,

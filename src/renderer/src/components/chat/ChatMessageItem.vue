@@ -5,7 +5,7 @@
     :data-message-id="msg.id"
     class="chat-msg-root flex justify-center py-2"
   >
-    <p class="text-sm text-muted">{{ msg.content }}</p>
+    <p class="text-sm text-muted">{{ displayTextOf(msg) }}</p>
   </div>
 
   <!-- User message -->
@@ -59,7 +59,7 @@ import type {
   BinaryChoicePart,
   PlanPart
 } from '@renderer/composables/useMessageSegments'
-import type { StopMarkKind } from '@renderer/utils/conversationHistory'
+import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 import UserMessage from './UserMessage.vue'
 import AgentMessage from './AgentMessage.vue'
