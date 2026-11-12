@@ -48,7 +48,11 @@
           :label="label('chat.claudeStreamReplies')"
           description="Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Applies the next time a Claude session starts."
         >
-          <USwitch v-model="chatClaudeStreamReplies" />
+          <!-- Only persistent stream sessions can stream replies. -->
+          <USwitch
+            v-model="chatClaudeStreamReplies"
+            :disabled="!chatClaudeStreamInput"
+          />
         </UFormField>
         <UFormField
           v-show="vis('chat.claudeSessionIdleTimeoutMinutes')"
