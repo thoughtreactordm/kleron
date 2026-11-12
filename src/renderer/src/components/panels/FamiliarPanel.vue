@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden">
-      <div class="shrink-0 flex items-center gap-2 border-b border-default px-3 py-1.5">
+      <PanelHeader>
         <UTabs
           v-model="tab"
           :items="tabs"
@@ -9,7 +9,6 @@
           variant="pill"
           size="xs"
         />
-        <span class="flex-1" />
         <!-- Familiar's face: what it's doing right now. Drop a pin on it to hand it over. -->
         <UTooltip
           v-if="familiar.running && familiar.status"
@@ -35,7 +34,7 @@
             >
           </span>
         </UTooltip>
-      </div>
+      </PanelHeader>
 
       <PanelEmpty
         v-if="!familiar.running"
@@ -96,6 +95,7 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
 import FamiliarInbox from './familiar/FamiliarInbox.vue'
 import FamiliarBrief from './familiar/FamiliarBrief.vue'
 import FamiliarRuns from './familiar/FamiliarRuns.vue'

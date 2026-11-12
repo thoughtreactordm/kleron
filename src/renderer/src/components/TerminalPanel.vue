@@ -19,7 +19,7 @@
       variant="link"
       size="xs"
       class="shrink-0"
-      :ui="PANEL_TABS_UI"
+      :ui="PANEL_TABS_UI_UNSHADED"
       @update:model-value="onTabSelect"
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop"
@@ -90,16 +90,20 @@
       </template>
 
       <template #list-trailing>
-        <UTooltip text="Close pane">
-          <UButton
-            class="ml-auto"
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="emit('close-pane')"
-          />
-        </UTooltip>
+        <!-- Group tools (new panel, split) from TerminalPaneGroup share the
+             strip, so tabs and tools sit in one bar. -->
+        <div class="ml-auto flex items-center gap-1 self-center">
+          <slot name="tools" />
+          <UTooltip text="Close pane">
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="emit('close-pane')"
+            />
+          </UTooltip>
+        </div>
       </template>
     </UTabs>
 
@@ -130,8 +134,8 @@
       v-else
       class="flex flex-col h-full"
     >
-      <div class="flex items-center justify-end border-b border-default px-2 py-1 shrink-0">
-        <div class="flex items-center gap-1">
+      <PanelHeader>
+        <div class="ml-auto flex items-center gap-1">
           <UButton
             icon="i-lucide-plus"
             size="xs"
@@ -139,8 +143,9 @@
             color="neutral"
             @click="handleNewTerminal"
           />
+          <slot name="tools" />
         </div>
-      </div>
+      </PanelHeader>
       <div class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
           <UIcon
@@ -161,7 +166,8 @@ import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
-import { PANEL_TABS_UI } from './panels/_shared/panelTabs'
+import PanelHeader from './panels/_shared/PanelHeader.vue'
+import { PANEL_TABS_UI_UNSHADED } from './panels/_shared/panelTabs'
 
 const props = defineProps<{
   groupId: string

@@ -1,29 +1,9 @@
 <template>
   <section class="flex flex-col h-full overflow-hidden">
-    <!-- Shared header bar -->
-    <div class="flex items-center justify-end border-b border-default px-2 py-1 shrink-0 gap-1">
-      <UTooltip text="New terminal panel">
-        <UButton
-          icon="i-lucide-copy-plus"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          @click="handleNewPanel"
-        />
-      </UTooltip>
-      <UTooltip :text="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'">
-        <UButton
-          :icon="panes.length > 0 ? 'i-lucide-columns-2' : 'i-lucide-plus'"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="panes.length >= 3"
-          @click="handleSplit"
-        />
-      </UTooltip>
-    </div>
+    <!-- Pane container. The group tools (new panel, split) ride in the last
+         pane's tab strip, so tabs and tools share one bar; the empty state
+         has its own New terminal action. -->
 
-    <!-- Pane container -->
     <div class="flex flex-1 min-h-0 overflow-hidden">
       <!-- Empty state -->
       <PanelEmpty
@@ -64,7 +44,32 @@
             :group-id="groupId"
             :pane-id="pane.id"
             @close-pane="handleClosePane(pane.id)"
-          />
+          >
+            <template
+              v-if="index === panes.length - 1"
+              #tools
+            >
+              <UTooltip text="New terminal panel">
+                <UButton
+                  icon="i-lucide-copy-plus"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click.stop="handleNewPanel"
+                />
+              </UTooltip>
+              <UTooltip :text="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'">
+                <UButton
+                  icon="i-lucide-columns-2"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  :disabled="panes.length >= 3"
+                  @click.stop="handleSplit"
+                />
+              </UTooltip>
+            </template>
+          </TerminalPanel>
         </div>
       </template>
     </div>

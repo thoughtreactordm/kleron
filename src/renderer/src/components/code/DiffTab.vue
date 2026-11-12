@@ -1,104 +1,106 @@
 <template>
   <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-1">
-      <UTooltip :text="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
-        <UButton
-          :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          @click="toggleLayout"
-        />
-      </UTooltip>
+    <PanelHeader>
+      <div class="flex min-w-0 flex-1 items-center gap-1">
+        <UTooltip :text="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
+          <UButton
+            :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="toggleLayout"
+          />
+        </UTooltip>
 
-      <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
-
-      <UTooltip text="Previous change (Shift+F7)">
-        <UButton
-          icon="i-lucide-chevron-up"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="chunkState.total === 0"
-          @click="goToPrev"
-        />
-      </UTooltip>
-      <UTooltip text="Next change (F7)">
-        <UButton
-          icon="i-lucide-chevron-down"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="chunkState.total === 0"
-          @click="goToNext"
-        />
-      </UTooltip>
-
-      <template v-if="!tab.readOnly">
         <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
 
-        <UTooltip text="Accept this change — keep the modified side">
+        <UTooltip text="Previous change (Shift+F7)">
           <UButton
-            icon="i-lucide-check"
-            size="xs"
-            variant="ghost"
-            color="success"
-            :disabled="chunkState.total === 0"
-            @click="accept"
-          />
-        </UTooltip>
-        <UTooltip text="Revert this change — restore the original">
-          <UButton
-            icon="i-lucide-undo-2"
-            size="xs"
-            variant="ghost"
-            color="error"
-            :disabled="chunkState.total === 0"
-            @click="revert"
-          />
-        </UTooltip>
-
-        <UDropdownMenu :items="bulkItems">
-          <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-lucide-chevron-up"
             size="xs"
             variant="ghost"
             color="neutral"
             :disabled="chunkState.total === 0"
+            @click="goToPrev"
           />
-        </UDropdownMenu>
-      </template>
-
-      <span class="ml-auto flex items-center gap-3 text-xs text-muted select-none">
-        <UTooltip
-          v-if="tab.modifiedFromBuffer"
-          text="This file has unsaved changes in an open editor, so the modified side is that buffer rather than what is on disk."
-        >
-          <span class="flex items-center gap-1 text-warning">
-            <UIcon
-              name="i-lucide-file-pen"
-              class="size-3"
-            />
-            Unsaved buffer
-          </span>
+        </UTooltip>
+        <UTooltip text="Next change (F7)">
+          <UButton
+            icon="i-lucide-chevron-down"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :disabled="chunkState.total === 0"
+            @click="goToNext"
+          />
         </UTooltip>
 
-        <span>{{ chunkLabel }}</span>
+        <template v-if="!tab.readOnly">
+          <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
 
-        <UButton
-          v-if="canApply"
-          size="xs"
-          variant="soft"
-          color="primary"
-          icon="i-lucide-save"
-          :loading="applying"
-          @click="applyToFile"
-        >
-          {{ edited ? 'Apply •' : 'Apply' }}
-        </UButton>
-        <span v-else-if="tab.readOnly">Read-only diff</span>
-      </span>
-    </div>
+          <UTooltip text="Accept this change — keep the modified side">
+            <UButton
+              icon="i-lucide-check"
+              size="xs"
+              variant="ghost"
+              color="success"
+              :disabled="chunkState.total === 0"
+              @click="accept"
+            />
+          </UTooltip>
+          <UTooltip text="Revert this change — restore the original">
+            <UButton
+              icon="i-lucide-undo-2"
+              size="xs"
+              variant="ghost"
+              color="error"
+              :disabled="chunkState.total === 0"
+              @click="revert"
+            />
+          </UTooltip>
+
+          <UDropdownMenu :items="bulkItems">
+            <UButton
+              icon="i-lucide-ellipsis"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="chunkState.total === 0"
+            />
+          </UDropdownMenu>
+        </template>
+
+        <span class="ml-auto flex items-center gap-3 text-xs text-muted select-none">
+          <UTooltip
+            v-if="tab.modifiedFromBuffer"
+            text="This file has unsaved changes in an open editor, so the modified side is that buffer rather than what is on disk."
+          >
+            <span class="flex items-center gap-1 text-warning">
+              <UIcon
+                name="i-lucide-file-pen"
+                class="size-3"
+              />
+              Unsaved buffer
+            </span>
+          </UTooltip>
+
+          <span>{{ chunkLabel }}</span>
+
+          <UButton
+            v-if="canApply"
+            size="xs"
+            variant="soft"
+            color="primary"
+            icon="i-lucide-save"
+            :loading="applying"
+            @click="applyToFile"
+          >
+            {{ edited ? 'Apply •' : 'Apply' }}
+          </UButton>
+          <span v-else-if="tab.readOnly">Read-only diff</span>
+        </span>
+      </div>
+    </PanelHeader>
 
     <div
       ref="containerRef"
@@ -126,6 +128,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 // real binding.
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
+import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useGitStore } from '@renderer/stores/git'

@@ -1,90 +1,92 @@
 <template>
-  <div class="flex items-center gap-2 px-3 py-2 border-b border-default bg-default shrink-0">
-    <template v-if="editor">
-      <UEditorToolbar
-        :editor="editor"
-        :items="formattingItems"
-        layout="fixed"
+  <PanelHeader>
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <template v-if="editor">
+        <UEditorToolbar
+          :editor="editor"
+          :items="formattingItems"
+          layout="fixed"
+        >
+          <template #link>
+            <ProseLinkPopover :editor="editor" />
+          </template>
+        </UEditorToolbar>
+        <UDropdownMenu
+          v-if="!hasFrontmatter"
+          :items="propertyItems"
+        >
+          <UTooltip text="Add properties">
+            <UButton
+              icon="i-lucide-list-plus"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              aria-label="Add properties"
+            />
+          </UTooltip>
+        </UDropdownMenu>
+        <USeparator
+          orientation="vertical"
+          decorative
+          class="h-6"
+        />
+      </template>
+      <UTooltip text="Unsaved changes">
+        <span
+          v-if="tab.isDirty"
+          class="size-2 rounded-full bg-warning shrink-0"
+        />
+      </UTooltip>
+      <UButton
+        icon="i-lucide-save"
+        label="Save"
+        size="sm"
+        variant="soft"
+        color="primary"
+        :disabled="!tab.isDirty"
+        @click="emit('save')"
+      />
+      <UTooltip
+        v-if="loose"
+        text="Save into a pinned folder"
       >
-        <template #link>
-          <ProseLinkPopover :editor="editor" />
-        </template>
-      </UEditorToolbar>
+        <UButton
+          icon="i-lucide-folder-input"
+          label="Save to…"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          @click="proseStore.saveToTabId = tab.id"
+        />
+      </UTooltip>
+      <UTooltip
+        text="Toggle source mode"
+        :kbds="toggleKbds"
+      >
+        <UTabs
+          :model-value="tab.mode"
+          :items="MODE_ITEMS"
+          :content="false"
+          variant="pill"
+          size="xs"
+          class="ml-auto"
+          @update:model-value="(v: string | number) => proseStore.setMode(tab.id, v as ProseMode)"
+        />
+      </UTooltip>
       <UDropdownMenu
-        v-if="!hasFrontmatter"
-        :items="propertyItems"
+        v-if="overflowItems.length"
+        :items="overflowItems"
       >
-        <UTooltip text="Add properties">
-          <UButton
-            icon="i-lucide-list-plus"
-            size="sm"
-            color="neutral"
-            variant="ghost"
-            aria-label="Add properties"
-          />
-        </UTooltip>
+        <UButton
+          icon="i-lucide-ellipsis"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          aria-label="More actions"
+        />
       </UDropdownMenu>
-      <USeparator
-        orientation="vertical"
-        decorative
-        class="h-6"
-      />
-    </template>
-    <UTooltip text="Unsaved changes">
-      <span
-        v-if="tab.isDirty"
-        class="size-2 rounded-full bg-warning shrink-0"
-      />
-    </UTooltip>
-    <UButton
-      icon="i-lucide-save"
-      label="Save"
-      size="sm"
-      variant="soft"
-      color="primary"
-      :disabled="!tab.isDirty"
-      @click="emit('save')"
-    />
-    <UTooltip
-      v-if="loose"
-      text="Save into a pinned folder"
-    >
-      <UButton
-        icon="i-lucide-folder-input"
-        label="Save to…"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        @click="proseStore.saveToTabId = tab.id"
-      />
-    </UTooltip>
-    <UTooltip
-      text="Toggle source mode"
-      :kbds="toggleKbds"
-    >
-      <UTabs
-        :model-value="tab.mode"
-        :items="MODE_ITEMS"
-        :content="false"
-        variant="pill"
-        size="xs"
-        class="ml-auto"
-        @update:model-value="(v: string | number) => proseStore.setMode(tab.id, v as ProseMode)"
-      />
-    </UTooltip>
-    <UDropdownMenu
-      v-if="overflowItems.length"
-      :items="overflowItems"
-    >
-      <UButton
-        icon="i-lucide-ellipsis"
-        size="sm"
-        color="neutral"
-        variant="ghost"
-        aria-label="More actions"
-      />
-    </UDropdownMenu>
-  </div>
+    </div>
+  </PanelHeader>
 </template>
 
 <script setup lang="ts">
@@ -99,6 +101,7 @@ import { splitFrontmatter } from '@renderer/utils/frontmatter'
 import type { ProseMode, ProseTab } from '@renderer/types'
 import { addPropertyItems } from './ProseProperties.vue'
 import ProseLinkPopover from './ProseLinkPopover.vue'
+import PanelHeader from '../_shared/PanelHeader.vue'
 
 const props = defineProps<{
   tab: ProseTab

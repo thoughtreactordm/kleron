@@ -1,24 +1,63 @@
 /**
- * Shared UTabs styling for in-panel sub-tabs (Editor / Terminal / Wiki / Markdown).
+ * Shared UTabs styling for in-panel sub-tabs (Editor / Terminal / Wiki / Prose).
  *
- * Reproduces the Wiki "folder tab" look — rounded top, themed active background
- * that connects to the content below, and a hidden sliding underline — so every
- * in-panel tab strip reads the same. Pair with `variant="link"`, `color="neutral"`,
- * `size="xs"`. Per-panel `:ui` overrides can be merged on top (e.g. an extra
- * `content` class) since Vue shallow-merges object props at the call site.
+ * The dock's tab treatment, one level down (spaced-panels §9.4): the strip
+ * carries an offset shade, the active tab is open at the bottom, covers the
+ * strip line so the line breaks under it, and meets the line through two
+ * concave scoop flares. Corners and flares share `--kleron-tab-radius` /
+ * `--kleron-flare-size` with the dock tabs, so a radius-0 theme gets square
+ * joins here too. Pair with `variant="link"`, `color="neutral"`, `size="xs"`.
+ *
+ * The flares are the trigger's `::before` (start) and `::after` (end). The link
+ * variant only uses `::after` for its SSR underline fallback, which needs the
+ * indicator element absent; `indicator: 'hidden'` keeps it in the DOM, so the
+ * pseudo-elements are free.
  *
  * The close button is rendered per-panel in the `#trailing` slot and is always
  * visible by design (fixes the Wiki strip's old hide-on-unfocused behaviour).
  */
+// `border-default` only colours the bottom border the link variant already
+// draws. `mb-0` drops the variant's `-mb-px`, which pulls that line under the
+// next element: a positioned one (Terminal's xterm stack) paints over it. The
+// inline padding leaves the first and last tabs' flares room.
+const LIST = 'p-0 mb-0 shrink-0 gap-0.5 px-[max(4px,var(--kleron-tab-radius))] pt-1 border-default'
+
 export const PANEL_TABS_UI = {
   root: 'items-stretch',
-  // `border-default` only colours the bottom border the link variant already draws.
-  list: 'p-0 shrink-0 gap-0.5 px-1 pt-1 border-default',
+  // The Terminal panel's offset shade, so the tabs read as a row apart from the
+  // content and the active tab as part of it.
+  list: `${LIST} bg-elevated dark:bg-neutral-950/40`,
   // Hide the sliding underline; the active trigger's background is the indicator.
   indicator: 'hidden',
   trigger: [
-    'max-w-48 rounded-t-md rounded-b-none border border-transparent',
-    'data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:border-b-transparent'
+    'max-w-48 rounded-t-(--kleron-tab-radius) rounded-b-none border border-transparent',
+    'data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:border-b-transparent',
+    // Cover the list's bottom border under the tab with a 1px shadow in the
+    // content colour. Not a 1px stretch: that changes the tab's height, so its
+    // centred label jumps half a pixel each time a tab gains or loses focus.
+    'data-[state=active]:shadow-[0_1px_0_var(--ui-bg)]',
+    // Flares: a square of side r + min(r, 1px) on each bottom corner, outside
+    // the tab and over its 1px side border. A scoop corner turns it into a
+    // concave fillet whose border runs from the tab side down into the line.
+    // `bottom` is from the padding edge, above the tab's 1px bottom border, so
+    // -2px lands the flare's last row on the line just below the tab.
+    "data-[state=active]:before:content-[''] data-[state=active]:after:content-['']",
+    'data-[state=active]:before:absolute data-[state=active]:after:absolute',
+    'data-[state=active]:before:-bottom-[2px] data-[state=active]:after:-bottom-[2px]',
+    'data-[state=active]:before:right-full data-[state=active]:after:left-full',
+    'data-[state=active]:before:size-(--kleron-flare-size) data-[state=active]:after:size-(--kleron-flare-size)',
+    'data-[state=active]:before:bg-default data-[state=active]:after:bg-default',
+    'data-[state=active]:before:border-default data-[state=active]:after:border-default',
+    'data-[state=active]:before:border-t data-[state=active]:before:border-l data-[state=active]:before:rounded-tl-[100%]',
+    'data-[state=active]:after:border-t data-[state=active]:after:border-r data-[state=active]:after:rounded-tr-[100%]',
+    'data-[state=active]:before:[corner-shape:scoop] data-[state=active]:after:[corner-shape:scoop]',
+    'before:pointer-events-none after:pointer-events-none'
   ].join(' '),
   content: 'flex-1 min-h-0 relative'
 }
+
+/**
+ * For a panel that already paints the offset shade behind its tabs (Terminal,
+ * whose whole section carries it). A second, translucent layer would darken it.
+ */
+export const PANEL_TABS_UI_UNSHADED = { ...PANEL_TABS_UI, list: LIST }

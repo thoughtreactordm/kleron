@@ -1,36 +1,47 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <!-- Search -->
-    <div class="border-b border-default px-4 py-2 shrink-0">
-      <UInput
-        ref="searchInputRef"
-        v-model="searchQuery"
-        icon="i-lucide-search"
-        placeholder="Search settings..."
-        size="sm"
-        :ui="{ root: 'w-full', trailing: 'pointer-events-auto' }"
-        @keydown.escape="clearSearch"
-      >
-        <template
-          v-if="searchQuery"
-          #trailing
+    <!-- Search is the header: the host's actions (Settings panel: Edit as
+         JSON, Close) sit beside it instead of under a redundant title. -->
+    <PanelHeader>
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <UInput
+          ref="searchInputRef"
+          v-model="searchQuery"
+          icon="i-lucide-search"
+          placeholder="Search settings..."
+          size="sm"
+          class="min-w-0 flex-1"
+          :ui="{ trailing: 'pointer-events-auto' }"
+          @keydown.escape="clearSearch"
         >
-          <UButton
-            icon="i-lucide-x"
-            size="2xs"
-            variant="ghost"
-            color="neutral"
-            @click="clearSearch"
-          />
-        </template>
-      </UInput>
-      <p
-        v-if="hasQuery"
-        class="text-xs text-muted mt-1"
+          <template
+            v-if="searchQuery"
+            #trailing
+          >
+            <UButton
+              icon="i-lucide-x"
+              size="2xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Clear search"
+              @click="clearSearch"
+            />
+          </template>
+        </UInput>
+        <span
+          v-if="hasQuery"
+          class="type-supporting text-muted shrink-0 whitespace-nowrap"
+        >
+          {{ matchCount }} {{ matchCount === 1 ? 'setting' : 'settings' }}
+        </span>
+      </div>
+      <template
+        v-if="$slots.actions"
+        #actions
       >
-        {{ matchCount }} {{ matchCount === 1 ? 'setting' : 'settings' }} found
-      </p>
-    </div>
+        <slot name="actions" />
+      </template>
+    </PanelHeader>
 
     <!-- Sidebar + content (normal mode) -->
     <div
@@ -98,6 +109,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
+import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
 import SettingsAppearance from './SettingsAppearance.vue'
 import SettingsLayout from './SettingsLayout.vue'

@@ -1,10 +1,11 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <!-- Files | Search (WS29-12), then the workspace tools. The tab labels
-         truncate to make room; the tools never shrink. -->
+    <!-- Files | Search (WS29-12), then the workspace tools. The tools never
+         shrink; below 20rem of panel width they fold into one menu so the
+         tabs keep their labels. -->
     <div
       v-if="store.currentProject"
-      class="px-2 border-b border-default shrink-0 flex items-center gap-1"
+      class="@container/explorer-bar px-2 border-b border-default shrink-0 flex items-center gap-1"
     >
       <UTabs
         v-model="explorerTab"
@@ -15,7 +16,23 @@
         class="min-w-0"
       />
 
-      <div class="ml-auto shrink-0 flex items-center gap-0.5">
+      <UDropdownMenu
+        :items="toolMenuItems"
+        size="sm"
+        :modal="false"
+        :content="{ align: 'end', onCloseAutoFocus: keepInlineFocus }"
+        class="ml-auto @xs/explorer-bar:hidden"
+      >
+        <UButton
+          icon="i-lucide-ellipsis"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Explorer tools"
+        />
+      </UDropdownMenu>
+
+      <div class="ml-auto shrink-0 hidden @xs/explorer-bar:flex items-center gap-0.5">
         <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
         <template v-if="soleRoot && explorerTab === 'files'">
           <UTooltip
@@ -115,6 +132,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -160,6 +178,46 @@ const hideIgnoredFiles = computed({
   get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,
   set: (v: boolean) => settingsStore.set('explorer.hideIgnoredFiles', v)
 })
+
+// The same tools as the bar, for when it is too narrow to show them.
+const toolMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const root = soleRoot.value
+  const rootTools: DropdownMenuItem[] =
+    root && explorerTab.value === 'files'
+      ? ROOT_TOOLS.map((tool) => ({
+          label: tool.label,
+          icon: tool.icon,
+          onSelect: () => requestExplorerAction(tool.action, { rootId: root.id })
+        }))
+      : []
+  const workspaceTools: DropdownMenuItem[] = [
+    ...(workspacesEnabled()
+      ? [
+          {
+            label: 'Add folder to workspace',
+            icon: 'i-lucide-folder-plus',
+            onSelect: addFolderToWorkspace
+          }
+        ]
+      : []),
+    {
+      label: 'Hide ignored files',
+      icon: 'i-lucide-eye-off',
+      type: 'checkbox' as const,
+      checked: hideIgnoredFiles.value,
+      onUpdateChecked: (checked: boolean) => {
+        hideIgnoredFiles.value = checked
+      }
+    }
+  ]
+  return [rootTools, workspaceTools].filter((group) => group.length > 0)
+})
+
+// New File / New Folder open an inline input in the tree; the menu handing
+// focus back to its trigger on close would blur it and cancel the create.
+function keepInlineFocus(event: Event): void {
+  event.preventDefault()
+}
 
 // The active file is the selection unless several rows are picked: switching
 // editor tabs moves a single selection along, but never drops a multi-select.

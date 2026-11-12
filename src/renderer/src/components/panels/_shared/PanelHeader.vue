@@ -1,8 +1,14 @@
 <template>
   <!-- The one panel header: one padding, no background of its own (the
        Dockview content container owns the surface), square corners. Toolbars
-       that aren't a title fill the default slot instead. -->
-  <div class="flex items-center justify-between gap-2 border-b border-default px-4 py-2 shrink-0">
+       that aren't a title fill the default slot instead; put inputs and
+       selects there at size="sm" and icon buttons at size="xs" (Settings is
+       the reference). The minimum height is an sm control (1.75rem) plus the
+       padding and border, so a row of buttons alone matches a row with a
+       search field. -->
+  <div
+    class="flex min-h-[calc(--spacing(11)+1px)] items-center justify-between gap-2 border-b border-default px-4 py-2 shrink-0"
+  >
     <slot>
       <div class="flex items-center gap-2 min-w-0">
         <UIcon

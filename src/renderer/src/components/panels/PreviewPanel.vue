@@ -35,7 +35,7 @@
           <UInput
             ref="urlBarRef"
             v-model="urlInput"
-            size="xs"
+            size="sm"
             variant="outline"
             color="neutral"
             placeholder="URL"
@@ -49,7 +49,7 @@
           <USelect
             v-model="selectedConfigName"
             :items="configNames"
-            size="xs"
+            size="sm"
             variant="outline"
             color="neutral"
             class="w-40 shrink-0"

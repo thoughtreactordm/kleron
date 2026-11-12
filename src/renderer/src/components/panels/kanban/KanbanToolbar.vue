@@ -1,84 +1,86 @@
 <template>
-  <div class="flex items-center gap-2 px-3 py-2 border-b border-default shrink-0">
-    <UInput
-      ref="filterInput"
-      v-model="text"
-      size="sm"
-      icon="i-lucide-search"
-      placeholder="Filter by title, ID, label…"
-      class="flex-1 max-w-72"
-      :ui="{ trailing: 'gap-1' }"
-      @keydown.esc.stop="onFilterEscape"
-    >
-      <template
-        v-if="kanban.boardFilterActive"
-        #trailing
+  <PanelHeader>
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <UInput
+        ref="filterInput"
+        v-model="text"
+        size="sm"
+        icon="i-lucide-search"
+        placeholder="Filter by title, ID, label…"
+        class="flex-1 max-w-72"
+        :ui="{ trailing: 'gap-1' }"
+        @keydown.esc.stop="onFilterEscape"
       >
-        <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
-        <UButton
-          v-if="text"
-          icon="i-lucide-x"
-          size="xs"
-          variant="link"
-          color="neutral"
-          aria-label="Clear search"
-          @click="setText('')"
-        />
-      </template>
-    </UInput>
-    <UDropdownMenu
-      :items="facetItems"
-      :content="{ align: 'start' }"
-      :ui="{ content: 'w-52' }"
-    >
-      <UTooltip text="Filter by work state, readiness, recency or card fields">
-        <UButton
-          size="xs"
-          :variant="menuFacetCount ? 'soft' : 'ghost'"
-          :color="menuFacetCount ? 'primary' : 'neutral'"
-          icon="i-lucide-list-filter"
-          :label="menuFacetCount ? `Filter · ${menuFacetCount}` : 'Filter'"
-          trailing-icon="i-lucide-chevron-down"
-        />
-      </UTooltip>
-    </UDropdownMenu>
-    <!-- Labels are an open-ended list, so they get a typeahead like the card
+        <template
+          v-if="kanban.boardFilterActive"
+          #trailing
+        >
+          <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
+          <UButton
+            v-if="text"
+            icon="i-lucide-x"
+            size="xs"
+            variant="link"
+            color="neutral"
+            aria-label="Clear search"
+            @click="setText('')"
+          />
+        </template>
+      </UInput>
+      <UDropdownMenu
+        :items="facetItems"
+        :content="{ align: 'start' }"
+        :ui="{ content: 'w-52' }"
+      >
+        <UTooltip text="Filter by work state, readiness, recency or card fields">
+          <UButton
+            size="xs"
+            :variant="menuFacetCount ? 'soft' : 'ghost'"
+            :color="menuFacetCount ? 'primary' : 'neutral'"
+            icon="i-lucide-list-filter"
+            :label="menuFacetCount ? `Filter · ${menuFacetCount}` : 'Filter'"
+            trailing-icon="i-lucide-chevron-down"
+          />
+        </UTooltip>
+      </UDropdownMenu>
+      <!-- Labels are an open-ended list, so they get a typeahead like the card
          editor's label picker rather than a submenu. -->
-    <USelectMenu
-      v-if="labelOptions.length"
-      :model-value="kanban.boardFilter.labels"
-      :items="labelOptions"
-      multiple
-      size="xs"
-      :variant="selectedLabels.length ? 'soft' : 'ghost'"
-      :color="selectedLabels.length ? 'primary' : 'neutral'"
-      icon="i-lucide-tag"
-      :search-input="{ placeholder: 'Filter labels…' }"
-      :ui="{ base: 'w-auto', content: 'min-w-52' }"
-      @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
-    >
-      {{ selectedLabels.length ? `Labels · ${selectedLabels.length}` : 'Labels' }}
-    </USelectMenu>
-    <UFieldGroup
-      v-if="workstreamsEnabled"
-      size="xs"
-    >
-      <UButton
-        :variant="viewMode === 'board' ? 'subtle' : 'outline'"
-        :color="viewMode === 'board' ? 'primary' : 'neutral'"
-        icon="i-lucide-columns-3"
-        label="Board"
-        @click="emit('update:view-mode', 'board')"
-      />
-      <UButton
-        :variant="viewMode === 'streams' ? 'subtle' : 'outline'"
-        :color="viewMode === 'streams' ? 'primary' : 'neutral'"
-        icon="i-lucide-table-properties"
-        label="Streams"
-        @click="emit('update:view-mode', 'streams')"
-      />
-    </UFieldGroup>
-    <div class="flex items-center gap-0.5 ml-auto">
+      <USelectMenu
+        v-if="labelOptions.length"
+        :model-value="kanban.boardFilter.labels"
+        :items="labelOptions"
+        multiple
+        size="xs"
+        :variant="selectedLabels.length ? 'soft' : 'ghost'"
+        :color="selectedLabels.length ? 'primary' : 'neutral'"
+        icon="i-lucide-tag"
+        :search-input="{ placeholder: 'Filter labels…' }"
+        :ui="{ base: 'w-auto', content: 'min-w-52' }"
+        @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
+      >
+        {{ selectedLabels.length ? `Labels · ${selectedLabels.length}` : 'Labels' }}
+      </USelectMenu>
+      <UFieldGroup
+        v-if="workstreamsEnabled"
+        size="xs"
+      >
+        <UButton
+          :variant="viewMode === 'board' ? 'subtle' : 'outline'"
+          :color="viewMode === 'board' ? 'primary' : 'neutral'"
+          icon="i-lucide-columns-3"
+          label="Board"
+          @click="emit('update:view-mode', 'board')"
+        />
+        <UButton
+          :variant="viewMode === 'streams' ? 'subtle' : 'outline'"
+          :color="viewMode === 'streams' ? 'primary' : 'neutral'"
+          icon="i-lucide-table-properties"
+          label="Streams"
+          @click="emit('update:view-mode', 'streams')"
+        />
+      </UFieldGroup>
+    </div>
+    <template #actions>
       <UButton
         v-if="kanban.hasCardSelection && kanban.selectedCount > 1"
         size="xs"
@@ -149,13 +151,14 @@
           @click="emit('refresh')"
         />
       </UTooltip>
-    </div>
-  </div>
+    </template>
+  </PanelHeader>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
+import PanelHeader from '../_shared/PanelHeader.vue'
 import type {
   KanbanBoardFilter,
   KanbanCard,

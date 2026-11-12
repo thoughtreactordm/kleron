@@ -1,27 +1,31 @@
 <template>
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden @container">
-      <div class="shrink-0 flex items-center gap-2 border-b border-default px-3 py-1.5">
-        <UTabs
-          v-model="scope"
-          :items="SCOPE_ITEMS"
-          :content="false"
-          variant="pill"
-          size="xs"
-        />
-        <span class="flex-1 text-xs text-muted truncate">
-          {{ summary }}
-        </span>
-        <UButton
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          aria-label="Refresh history"
-          :loading="loading"
-          @click="load"
-        />
-      </div>
+      <PanelHeader>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <UTabs
+            v-model="scope"
+            :items="SCOPE_ITEMS"
+            :content="false"
+            variant="pill"
+            size="xs"
+          />
+          <span class="flex-1 text-xs text-muted truncate">
+            {{ summary }}
+          </span>
+        </div>
+        <template #actions>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Refresh history"
+            :loading="loading"
+            @click="load"
+          />
+        </template>
+      </PanelHeader>
 
       <PanelEmpty
         v-if="!appStore.currentProject"
@@ -105,6 +109,7 @@ import { buildCommitContextCard } from '@renderer/utils/commitContextCard'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
 import HistoryGraph from '../git/HistoryGraph.vue'
 import HistoryRow from '../git/HistoryRow.vue'
 
