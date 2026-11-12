@@ -567,6 +567,10 @@ export class ClaudeStreamSessionService {
 
     slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
     entry.lastSendAt = Date.now()
+    // Sent before an interrupted turn's `result` (a resend or a pushed message):
+    // the chat has opened this message's bubble, which that turn's closing
+    // events would otherwise close.
+    streamParserService.supersedeInterruptedTurn(entry.terminalId)
 
     // Vision-capable models take the image(s) as inline content blocks alongside
     // the text; without images the content stays a bare string (unchanged wire
@@ -710,9 +714,10 @@ export class ClaudeStreamSessionService {
    * ignored the interrupt must still be SIGINTed.
    *
    * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
-   * remaining events through its `result` (`markTurnInterrupted`). The chat has
-   * already closed the turn, and the CLI may start it only now: a late
-   * `turn:start` would open a phantom bubble, a late `turn:end` close the next.
+   * remaining start and content through its `result` (`markTurnInterrupted`).
+   * The chat has already closed the turn, and the CLI may start it only now: a
+   * late `turn:start` would open a phantom bubble. Its closing events pass
+   * unless `sendUser` sends a newer message first, whose bubble they would close.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -725,9 +730,9 @@ export class ClaudeStreamSessionService {
       request: { subtype: 'interrupt' }
     })
     const turnInFlight = this.hasWorkInFlight(entry)
-    // The chat closes the turn at Stop, so the turn's late events must not reach
-    // it. Only when a `result` will come to end the drop: never on a session
-    // that is idle or only parked on background tasks.
+    // The chat closes the turn at Stop, so the turn's late start and content
+    // must not reach it. Only when a `result` will come to end the drop: never
+    // on a session that is idle or only parked on background tasks.
     const dropTurn = this.hasTurnInFlight(entry)
     slog('interrupt', conversationId, {
       requestId,

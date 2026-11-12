@@ -39,7 +39,7 @@ function setup(): {
 }
 
 describe('AgentParser - interrupted turn', () => {
-  it('drops the marked turn through its result, then lets the next turn through', () => {
+  it('drops the marked turn content through its result, passes its closer, then the next turn', () => {
     const { parser, events, feed } = setup()
     feed(INIT, text('before'))
     parser.markTurnInterrupted()
@@ -55,14 +55,39 @@ describe('AgentParser - interrupted turn', () => {
       'agent:started',
       'turn:start',
       'text:before',
-      // The interrupted turn's result still reports its cost.
+      // The interrupted turn's result still reports its cost and closes it.
       'agent:cost-update',
+      'turn:end',
+      'agent:handoff',
       'turn:start',
       'text:next',
       'agent:cost-update',
       'turn:end',
       'agent:handoff'
     ])
+  })
+
+  it('drops the closer too once a newer message supersedes the marked turn', () => {
+    const { parser, events, feed } = setup()
+    feed(INIT, text('before'))
+    parser.markTurnInterrupted()
+    parser.supersedeInterruptedTurn()
+    feed(text('after'), RESULT_INTERRUPTED, INIT, text('next'), RESULT)
+
+    expect(
+      events
+        .filter((e) => e.type.startsWith('turn:') || e.type === 'agent:reasoning')
+        .map((e) => (e.type === 'agent:reasoning' ? `text:${e.content}` : e.type))
+    ).toEqual(['turn:start', 'text:before', 'turn:start', 'text:next', 'turn:end'])
+  })
+
+  it('ignores a supersede with no marked turn', () => {
+    const { parser, events, feed } = setup()
+    feed(INIT, text('before'), RESULT)
+    parser.supersedeInterruptedTurn()
+    feed(INIT, text('reply'), RESULT)
+
+    expect(events.filter((e) => e.type === 'turn:start')).toHaveLength(2)
   })
 
   it('clears the mark at process exit so a crash is still reported', () => {

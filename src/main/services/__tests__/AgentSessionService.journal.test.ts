@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
 // A reloaded renderer replays the active turn from main's TurnJournal. Stop
-// closes the turn's bubble, so the stopped turn must not be replayable: its
-// closing turn:end may never arrive (Claude drops an interrupted turn's events).
+// closes the turn's bubble, so the stopped turn must not be replayable. Claude
+// drops a stopped turn's closer when a newer message is sent before it ends,
+// so its entry is forgotten at interrupt. Other brands are left as they were.
 
 const listeners = vi.hoisted(() => [] as Array<(channel: string, args: unknown[]) => void>)
 vi.mock('../windowBroadcast', () => ({
@@ -18,12 +19,17 @@ const claude = vi.hoisted(() => ({
   interrupt: vi.fn(),
   isAlive: () => true
 }))
+const kiro = vi.hoisted(() => ({
+  start: vi.fn(async () => 'stream:conv'),
+  interrupt: vi.fn(),
+  isAlive: () => true
+}))
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: claude }))
+vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: kiro }))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: {} }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: {} }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: {} }))
 vi.mock('../../adapters/antigravity/session', () => ({ antigravitySession: {} }))
-vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: {} }))
 
 const { AgentSessionService } = await import('../AgentSessionService')
 
@@ -34,7 +40,7 @@ const publish = (events: StreamEvent[]): void => {
 }
 
 describe('AgentSessionService turn journal', () => {
-  it('forgets the active turn on interrupt', async () => {
+  it('forgets a Claude conversation active turn on interrupt', async () => {
     const service = new AgentSessionService()
     await service.start({ conversationId: 'conv', cwd: '/tmp' })
     publish([event('turn:start'), event('agent:reasoning')])
@@ -44,5 +50,16 @@ describe('AgentSessionService turn journal', () => {
 
     expect(claude.interrupt).toHaveBeenCalled()
     expect(service.getActiveTurn('conv')).toBeNull()
+  })
+
+  it('leaves another brand journal untouched on interrupt', async () => {
+    const service = new AgentSessionService()
+    await service.start({ conversationId: 'conv', cwd: '/tmp', brand: 'kiro' })
+    publish([event('turn:start'), event('agent:reasoning')])
+
+    service.interrupt('conv')
+
+    expect(kiro.interrupt).toHaveBeenCalled()
+    expect(service.getActiveTurn('conv')).not.toBeNull()
   })
 })

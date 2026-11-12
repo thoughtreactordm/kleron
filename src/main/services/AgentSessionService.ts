@@ -140,10 +140,15 @@ export class AgentSessionService {
   }
 
   interrupt(conversationId: string, opts?: InterruptOptions): void {
-    this.resolve(conversationId).interrupt(conversationId, opts)
-    // Stop closes the turn in the chat, so a reload must not replay it. Its
-    // closing event may also never come (Claude drops an interrupted turn's).
-    this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
+    const impl = this.resolve(conversationId)
+    impl.interrupt(conversationId, opts)
+    // Claude drops a stopped turn's closing event when a newer message is sent
+    // before it ends, so its journal entry would stay open until the new turn's
+    // turn:start, and a reload in between would replay the stopped turn. Stop
+    // already closed it in the chat, so forget it now.
+    if (impl === claudeStreamSessionService) {
+      this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
+    }
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {

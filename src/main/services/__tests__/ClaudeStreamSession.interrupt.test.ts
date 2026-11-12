@@ -240,17 +240,19 @@ describe('ClaudeStreamSession interrupt fallback', () => {
 })
 
 // The renderer closes the turn's bubble at Stop. The interrupted turn's late
-// events (the CLI may not even have started it yet) must not reach it: a late
-// turn:start opens a phantom bubble, and a late turn:end closes the next one.
+// start and content (the CLI may not even have started it yet) must not reach
+// it: a late turn:start opens a phantom bubble. Its closer passes (it finds no
+// bubble, and the Agents panel and the waiting chip need it) unless a newer
+// message was sent first, whose bubble it would close.
 describe('ClaudeStreamSession interrupted turn', () => {
-  it('drops the turn of a message stopped before the CLI started it', () => {
+  it('drops the start of a message stopped before the CLI started it, and passes its closer', () => {
     service.sendUser(CONV, 'hello')
     service.interrupt(CONV)
     emit(INIT)
     emit({ type: 'user', message: { role: 'user', content: 'hello' } })
     emit(RESULT_INTERRUPTED)
 
-    expect(turnEvents()).toEqual([])
+    expect(turnEvents()).toEqual(['turn:end', 'agent:handoff'])
     expect(streamParserService.hasOpenTurn(TERMINAL)).toBe(false)
     // The CLI session id still reaches the renderer, on agent:started, which
     // opens no bubble; the result's cost is still reported.
@@ -272,6 +274,28 @@ describe('ClaudeStreamSession interrupted turn', () => {
     expect(turnEvents()).toEqual(['turn:start', 'text:second reply', 'turn:end', 'agent:handoff'])
   })
 
+  it('drops the closer of a turn stopped mid-way when a message is pushed before it ends', () => {
+    service.sendUser(CONV, 'first')
+    emit(INIT)
+    emit(assistantText('before stop'))
+    service.interrupt(CONV)
+    service.sendUser(CONV, 'pushed')
+    emit(assistantText('after stop'))
+    emit(RESULT_INTERRUPTED)
+    emit(INIT)
+    emit(assistantText('pushed reply'))
+    emitResult()
+
+    expect(turnEvents()).toEqual([
+      'turn:start',
+      'text:before stop',
+      'turn:start',
+      'text:pushed reply',
+      'turn:end',
+      'agent:handoff'
+    ])
+  })
+
   it('suppresses nothing after an interrupt on an idle session', () => {
     service.interrupt(CONV)
     service.sendUser(CONV, 'hello')
@@ -282,7 +306,7 @@ describe('ClaudeStreamSession interrupted turn', () => {
     expect(turnEvents()).toEqual(['turn:start', 'text:reply', 'turn:end', 'agent:handoff'])
   })
 
-  it('drops the rest of a turn interrupted mid-way, and the next turn is normal', () => {
+  it('drops the content of a turn interrupted mid-way, passes its closer, and the next turn is normal', () => {
     service.sendUser(CONV, 'hello')
     emit(INIT)
     emit(assistantText('before stop'))
@@ -299,6 +323,8 @@ describe('ClaudeStreamSession interrupted turn', () => {
     expect(turnEvents()).toEqual([
       'turn:start',
       'text:before stop',
+      'turn:end',
+      'agent:handoff',
       'turn:start',
       'text:next reply',
       'turn:end',
@@ -334,7 +360,7 @@ describe('ClaudeStreamSession interrupted turn', () => {
     ])
   })
 
-  it('clears the mark on a result that parks the stopped turn on a background task', () => {
+  it('passes turn:waiting for a stopped turn parked on a background task, and clears the mark there', () => {
     service.sendUser(CONV, 'hello')
     emit(INIT)
     emit({
@@ -355,6 +381,9 @@ describe('ClaudeStreamSession interrupted turn', () => {
 
     expect(turnEvents()).toEqual([
       'turn:start',
+      'turn:waiting',
+      'agent:handoff',
+      // The CLI's own turn after the task: the mark ended at the result above.
       'turn:start',
       'text:task done',
       'turn:end',
