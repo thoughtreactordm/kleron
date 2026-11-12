@@ -19,6 +19,13 @@ const CATALOGUE: AgentConfig[] = [
   entry('cursor-gpt-5.5', 'GPT 5.5 (Cursor)', 'gpt-5.5', 'cursor'),
   entry('codex-gpt-5.5', 'GPT 5.5', 'gpt-5.5', 'openai'),
   entry(
+    'openrouter:claude-sonnet-4-5',
+    'Claude Sonnet 4.5 (OpenRouter)',
+    'claude-sonnet-4-5',
+    'openrouter'
+  ),
+  entry('claude-sonnet-4.5', 'Sonnet 4.5', 'claude-sonnet-4-5', 'claude'),
+  entry(
     'antigravity:gemini-3.8-flash-high',
     'Gemini 3.8 Flash (High)',
     'gemini-3.8-flash-high',
@@ -49,6 +56,29 @@ describe('agentModelLabel', () => {
 
   it('leaves ids with their own colon alone when the prefix is not a brand', () => {
     expect(agentModelLabel('qwen3:8b', CATALOGUE)).toBeUndefined()
+  })
+
+  it('lets a recognised prefix decide the brand over the argument', () => {
+    expect(agentModelLabel('openrouter:claude-sonnet-4-5', CATALOGUE, 'claude')).toBe(
+      'Claude Sonnet 4.5 (OpenRouter)'
+    )
+    expect(agentModelLabel('claude:claude-sonnet-4-5', CATALOGUE, 'openrouter')).toBe('Sonnet 4.5')
+    // No prefix: the argument still breaks the tie.
+    expect(agentModelLabel('claude-sonnet-4-5', CATALOGUE, 'openrouter')).toBe(
+      'Claude Sonnet 4.5 (OpenRouter)'
+    )
+  })
+
+  it('derives a label for the older version-before-family claude ids', () => {
+    expect(agentModelLabel('claude-3-5-sonnet-20241022', [])).toBe('Sonnet 3.5')
+    expect(agentModelLabel('claude-3-opus-20240229', [])).toBe('Opus 3')
+    expect(agentModelLabel('claude-3-5-haiku', [])).toBe('Haiku 3.5')
+    // A catalogue match still wins over derivation.
+    expect(
+      agentModelLabel('claude-3-5-sonnet-20241022', [
+        entry('x', 'My Sonnet', 'claude-3-5-sonnet', 'claude')
+      ])
+    ).toBe('My Sonnet')
   })
 
   it('prefers the entry of the same brand when several share a model', () => {

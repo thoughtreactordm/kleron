@@ -38,6 +38,7 @@ import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executo
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
@@ -1841,18 +1842,23 @@ export const useChatStore = defineStore('chat', () => {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
-    // The label names the model that replied. Failing that, the conversation's
-    // last label; the event's own label only when nothing else is known and it
-    // names more than a bare brand (Claude's is the literal 'claude').
-    const model = hint?.model ?? activity?.model ?? ''
+    const model = hint?.model || activity?.model || ''
+    // The event's own label counts only when it names more than a bare brand
+    // (Claude's is the literal 'claude').
     const eventLabel = isBareBrandName(hint?.agentLabel) ? undefined : hint?.agentLabel
-    startAgentMessage(
-      terminalId,
-      modelLabel(hint?.model, activity?.brand) ?? activity?.agentLabel ?? eventLabel ?? 'Agent',
-      activity?.agentIcon,
-      model,
-      activity?.brand
-    )
+    // The label names the model that replied. When one was reported but the
+    // catalogue does not know it, never inherit the conversation's last label (it
+    // names the previous turn's model): use the event's own label (a non-Claude
+    // session sends its agent's label), else the reported id. With no reported
+    // model (empty or a placeholder) that last label is the best name there is.
+    const reported = displayableModel(hint?.model)
+    const label = reported
+      ? (modelLabel(reported, activity?.brand) ??
+        eventLabel ??
+        shortModelLabel(reported) ??
+        'Agent')
+      : (activity?.agentLabel ?? eventLabel ?? 'Agent')
+    startAgentMessage(terminalId, label, activity?.agentIcon, model, activity?.brand)
   }
 
   /**

@@ -55,6 +55,35 @@ describe('chat bubble labels follow the model that replied', () => {
     expect(bubble.agentLabel).toBe('Fable 5.2')
   })
 
+  it('shows the reported id, not the previous model name, when the catalogue does not know it', () => {
+    const convId = 'conv-self-started-unlisted'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Fable 5.2', 'simple-icons:claude', 'claude-fable-5-2', 'claude')
+    h.emitParserEvent(streamEvent('turn:end', term))
+
+    h.emitParserEvent(
+      streamEvent('turn:start', term, { agentLabel: 'claude', model: 'openrouter:vendor/unlisted' })
+    )
+
+    const bubble = chat.messages.filter((m) => m.role === 'agent').at(-1)!
+    expect(bubble.agentLabel).toBe('vendor/unlisted')
+  })
+
+  it('keeps the known model when a self-started turn reports an empty one', () => {
+    const convId = 'conv-self-started-empty'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Fable 5.2', 'simple-icons:claude', 'claude-fable-5-2', 'claude')
+    h.emitParserEvent(streamEvent('turn:end', term))
+
+    h.emitParserEvent(streamEvent('turn:start', term, { agentLabel: 'claude', model: '' }))
+
+    expect(chat.agentActivity.get(convId)?.model).toBe('claude-fable-5-2')
+    const bubble = chat.messages.filter((m) => m.role === 'agent').at(-1)!
+    expect(bubble.agentLabel).toBe('Fable 5.2')
+  })
+
   it('keeps a user-sent bubble label when the stream reports the same model', () => {
     const convId = 'conv-same-model'
     const term = streamTerminal(convId)

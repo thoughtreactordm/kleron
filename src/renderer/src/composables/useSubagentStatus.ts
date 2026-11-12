@@ -69,6 +69,9 @@ const RAW_MODEL_ENUM_RE = /^MODEL_[A-Z0-9_]*$/
  */
 const INHERIT_MODEL = 'inherit'
 
+/** Parser fillers that name no model: the CLI's `<synthetic>` line stamp and the `unknown` init fallback. */
+const PLACEHOLDER_MODELS = new Set(['unknown', '<synthetic>'])
+
 const BRAND_PREFIX_RE = /^(?:antigravity|claude|ollama|openrouter|codex|cursor|kiro|[a-z]+):/i
 const DELEGATE_LABEL_PREFIX_RE = /^Delegate(?:\s*\([^)]*\))?:\s*/i
 
@@ -76,6 +79,7 @@ const DELEGATE_LABEL_PREFIX_RE = /^Delegate(?:\s*\([^)]*\))?:\s*/i
 export function displayableModel(model: string | undefined): string | undefined {
   if (!model) return undefined
   if (model.toLowerCase() === INHERIT_MODEL) return undefined
+  if (PLACEHOLDER_MODELS.has(model.toLowerCase())) return undefined
   if (RAW_MODEL_ENUM_RE.test(model)) return undefined
   return model
 }

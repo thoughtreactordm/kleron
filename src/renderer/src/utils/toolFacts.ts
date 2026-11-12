@@ -3,6 +3,7 @@
  * from the tool input and (truncated) result content — no model calls.
  */
 import type { ChatMessagePart } from '../types'
+import type { ModelLabelFn } from '../composables/useSubagentStatus'
 import { toolCategory, kleronOp } from './toolPartUi'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
@@ -20,13 +21,11 @@ export interface ToolFact {
 
 const EXIT_CODE_LINE = /^Exit code (\d+)\s*$/m
 
-/** Display name for a model id (`chatStore.modelLabel`); omitted → the raw id. */
-type ModelLabel = (model: string) => string | undefined
-
+/** `modelLabel` (`chatStore.modelLabel`) names a model; omitted → the raw id. */
 export function toolFacts(
   toolUse: ToolUsePart,
   result?: ToolResultPart,
-  modelLabel?: ModelLabel
+  modelLabel?: ModelLabelFn
 ): ToolFact[] {
   switch (toolCategory(toolUse.toolName)) {
     case 'write':
@@ -130,7 +129,7 @@ function lastOutputLine(content: string): string | null {
 
 // ─── MCP / JSON results ──────────────────────────────────────────────────────
 
-function delegateAwaitFacts(content: string, modelLabel?: ModelLabel): ToolFact[] | null {
+function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFact[] | null {
   const value = parseJson(content)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const obj = value as Record<string, unknown>
