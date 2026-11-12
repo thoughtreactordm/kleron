@@ -132,6 +132,12 @@ export interface DelegateJobSnapshot {
   error?: string
 }
 
+/** What `cancelAll` did: jobs it cancelled, and jobs that had already finished. */
+export interface DelegateCancelOutcome {
+  cancelled: string[]
+  alreadyFinished: string[]
+}
+
 const CONCURRENCY_PER_CONVERSATION = 4
 const COMPLETED_RETENTION_PER_CONVERSATION = 20
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
@@ -285,6 +291,27 @@ export class DelegateJobService {
       this.finished(job)
     }
     return true
+  }
+
+  /**
+   * Cancel every unfinished job of a conversation (the user's Stop, or
+   * `kleron_delegate_cancel` with no jobId) via `cancel`. Unlike
+   * `clearConversation` the jobs stay registered, so an `await` still returns
+   * their cancelled result. Queued jobs leave the queue here, synchronously, so
+   * none starts when a running one frees its slot.
+   */
+  cancelAll(conversationId: string): DelegateCancelOutcome {
+    const outcome: DelegateCancelOutcome = { cancelled: [], alreadyFinished: [] }
+    for (const job of Array.from(this.jobs.values())) {
+      if (job.conversationId !== conversationId) continue
+      if (job.result) {
+        outcome.alreadyFinished.push(job.jobId)
+      } else {
+        this.cancel(conversationId, job.jobId)
+        outcome.cancelled.push(job.jobId)
+      }
+    }
+    return outcome
   }
 
   /** Drop a conversation's jobs (session end) — aborts anything in flight. */

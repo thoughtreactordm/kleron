@@ -30,6 +30,7 @@ import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
+import { delegateJobService } from './delegate'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import {
   STREAM_TERMINAL_PREFIX,
@@ -46,8 +47,10 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
 
 /**
  * `endCommands`: the user pressed Stop, so a brand that can end the background
- * commands its turn started should (Antigravity, WS21-37). Pushing a queued
- * message interrupts without it.
+ * commands its turn started should (Antigravity, WS21-37), and every brand's
+ * `kleron_delegate` jobs for the conversation are cancelled. Pushing a queued
+ * message interrupts without it: the next message goes to the same session,
+ * which may still await those jobs.
  */
 export interface InterruptOptions {
   endCommands?: boolean
@@ -149,6 +152,9 @@ export class AgentSessionService {
     if (impl === claudeStreamSessionService) {
       this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
     }
+    // The user's Stop also stops the delegates the conversation started, or
+    // they run (and queued ones start) with nobody left to read the result.
+    if (opts?.endCommands) delegateJobService.cancelAll(conversationId)
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
