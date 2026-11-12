@@ -41,8 +41,13 @@ const streamEvent = (event: object, id = MSG, parent: string | null = null): obj
   parent_tool_use_id: parent,
   api_message_id: id
 })
-const start = (index: number, type: 'text' | 'thinking' | 'tool_use', id?: string): object =>
-  streamEvent({ type: 'content_block_start', index, content_block: { type, text: '' } }, id)
+const start = (
+  index: number,
+  type: 'text' | 'thinking' | 'tool_use',
+  id?: string,
+  parent: string | null = null
+): object =>
+  streamEvent({ type: 'content_block_start', index, content_block: { type, text: '' } }, id, parent)
 const stop = (index: number, id?: string): object =>
   streamEvent({ type: 'content_block_stop', index }, id)
 const textDelta = (
@@ -218,15 +223,58 @@ describe('Claude token streaming (stream-session)', () => {
     expect(texts).toEqual(['Hi', ' \n there'])
   })
 
+  it('ignores a delta with no block index', () => {
+    const h = harness()
+    h.feed(
+      init,
+      streamEvent({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'lost' } }),
+      result
+    )
+    expect(ofType(h.events, 'agent:reasoning')).toHaveLength(0)
+    expect(ofType(h.events, 'agent:warning')).toHaveLength(0)
+  })
+
+  it('still warns for an API-error line whose message id was streamed', () => {
+    const h = harness()
+    h.feed(
+      init,
+      start(0, 'text'),
+      textDelta(0, 'Partial.'),
+      { ...(assistant({ type: 'text', text: 'Boom.' }) as object), error: 'api_error' },
+      result
+    )
+    expect(ofType(h.events, 'agent:warning').map((e) => e.message)).toEqual(['Boom.'])
+  })
+
+  it('previews long streamed blocks exactly as the whole-block branch does', () => {
+    const longText = 'word '.repeat(200).trim()
+    const longThinking = 'idea '.repeat(100).trim()
+    const chunks = (t: string): string[] => t.match(/.{1,7}/g)!
+    const h = harness()
+    h.feed(init, start(0, 'thinking'), ...chunks(longThinking).map((c) => thinkingDelta(0, c)))
+    h.feed(start(1, 'text'), ...chunks(longText).map((c) => textDelta(1, c)))
+    const ring = (h.parser as unknown as { ringBuffer: StreamEvent[] }).ringBuffer
+    const whole = harness()
+    whole.feed(
+      init,
+      assistant({ type: 'thinking', thinking: longThinking }),
+      assistant({ type: 'text', text: longText })
+    )
+    for (const type of ['agent:thinking', 'agent:reasoning']) {
+      const streamed = ring.filter((e) => e.type === type)
+      expect(streamed).toHaveLength(1)
+      const expected = ofType(whole.events, type)[0]
+      expect(streamed[0].message).toBe(expected.message)
+      expect(streamed[0].content).toBe(expected.content)
+    }
+    expect(ring.find((e) => e.type === 'agent:reasoning')!.message).toBe(longText.slice(0, 300))
+  })
+
   it('ignores stream events from a subagent', () => {
     const h = harness()
     h.feed(
       init,
-      streamEvent(
-        { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
-        MSG,
-        'toolu_parent'
-      ),
+      start(0, 'text', MSG, 'toolu_parent'),
       textDelta(0, 'from a subagent', MSG, 'toolu_parent'),
       result
     )

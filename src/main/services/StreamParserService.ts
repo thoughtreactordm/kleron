@@ -219,8 +219,8 @@ type StreamedKind = 'text' | 'thinking'
 /** One content block being streamed as deltas (`--include-partial-messages`). */
 interface StreamedBlock {
   kind: StreamedKind
-  /** Position among this message's blocks of the same kind, as the whole-block lines count them. */
-  ordinal: number
+  /** Set when the block's first delta is emitted; its whole-block line is then skipped. */
+  emitted: boolean
   /** Text emitted so far (text blocks: trimmed at the start, and at the end until more follows). */
   sent: string
   /** Trailing whitespace of a text block, held back until more text follows. */
@@ -231,13 +231,23 @@ interface StreamedBlock {
 
 /** Streaming bookkeeping for one API message, keyed by its id. */
 interface StreamedMessage {
+  /** Lookup by content-block index. */
   blocks: Map<number, StreamedBlock>
-  /** Blocks opened so far, per kind. */
-  opened: Record<StreamedKind, number>
+  /** Blocks per kind, in the order the whole-block lines will carry them. */
+  byKind: Record<StreamedKind, StreamedBlock[]>
   /** Blocks the whole-block `assistant` lines have carried so far, per kind. */
   wholeSeen: Record<StreamedKind, number>
-  /** Ordinals for which at least one delta was emitted, per kind. */
-  emitted: Record<StreamedKind, Set<number>>
+}
+
+/** Characters of a block the chat-facing `message` previews. */
+const PREVIEW_CHARS: Record<StreamedKind, number> = { text: 300, thinking: 150 }
+
+/** The `message` of a whole text or thinking block's event. */
+function blockPreview(kind: StreamedKind, text: string): string {
+  const preview = text.slice(0, PREVIEW_CHARS[kind])
+  return kind === 'text'
+    ? preview
+    : `Thinking: ${preview}${text.length > PREVIEW_CHARS[kind] ? '…' : ''}`
 }
 
 export class AgentParser {
@@ -858,7 +868,8 @@ export class AgentParser {
    */
   private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
     if (!messageId) return
-    const index = inner.index as number
+    const index = inner.index
+    if (typeof index !== 'number') return
     if (inner.type === 'content_block_start') {
       const type = (inner.content_block as { type?: string } | undefined)?.type
       if (type === 'text' || type === 'thinking') this.streamedBlock(messageId, index, type)
@@ -871,7 +882,7 @@ export class AgentParser {
       delta?.type === 'text_delta' ? 'text' : delta?.type === 'thinking_delta' ? 'thinking' : null
     const chunk = kind === 'text' ? delta?.text : delta?.thinking
     if (!kind || typeof chunk !== 'string' || !chunk) return
-    this.emitDelta(messageId, this.streamedBlock(messageId, index, kind), chunk)
+    this.emitDelta(this.streamedBlock(messageId, index, kind), chunk)
   }
 
   private streamedBlock(messageId: string, index: number, kind: StreamedKind): StreamedBlock {
@@ -879,21 +890,21 @@ export class AgentParser {
     if (!message) {
       message = {
         blocks: new Map(),
-        opened: { text: 0, thinking: 0 },
-        wholeSeen: { text: 0, thinking: 0 },
-        emitted: { text: new Set(), thinking: new Set() }
+        byKind: { text: [], thinking: [] },
+        wholeSeen: { text: 0, thinking: 0 }
       }
       this.streamedMessages.set(messageId, message)
     }
     let block = message.blocks.get(index)
     if (!block) {
-      block = { kind, ordinal: message.opened[kind]++, sent: '', heldSpace: '' }
+      block = { kind, emitted: false, sent: '', heldSpace: '' }
       message.blocks.set(index, block)
+      message.byKind[kind].push(block)
     }
     return block
   }
 
-  private emitDelta(messageId: string, block: StreamedBlock, chunk: string): void {
+  private emitDelta(block: StreamedBlock, chunk: string): void {
     let body = chunk
     if (block.kind === 'text') {
       // Whole-block text is trimmed: drop leading whitespace, hold trailing whitespace
@@ -905,17 +916,19 @@ export class AgentParser {
     }
     if (!body) return
     const type: StreamEventType = block.kind === 'text' ? 'agent:reasoning' : 'agent:thinking'
-    this.streamedMessages.get(messageId)?.emitted[block.kind].add(block.ordinal)
+    block.emitted = true
+    const before = block.sent.length
     block.sent += body
-    const message =
-      block.kind === 'text'
-        ? block.sent.slice(0, 300)
-        : `Thinking: ${block.sent.slice(0, 150)}${block.sent.length > 150 ? '…' : ''}`
     if (block.ringEvent) {
-      block.ringEvent.message = message
       block.ringEvent.content = block.sent
+      // Slicing flattens the accumulated string, so only do it while the preview can still change.
+      if (before <= PREVIEW_CHARS[block.kind]) {
+        block.ringEvent.message = blockPreview(block.kind, block.sent)
+      }
     } else {
-      block.ringEvent = this.makeEvent(type, message, { content: block.sent })
+      block.ringEvent = this.makeEvent(type, blockPreview(block.kind, block.sent), {
+        content: block.sent
+      })
       this.remember(block.ringEvent)
     }
     this.emitFn(this.makeEvent(type, '', { content: body }))
@@ -925,7 +938,7 @@ export class AgentParser {
   private wasStreamed(messageId: string | undefined, kind: StreamedKind): boolean {
     const message = messageId ? this.streamedMessages.get(messageId) : undefined
     if (!message) return false
-    return message.emitted[kind].has(message.wholeSeen[kind]++)
+    return message.byKind[kind][message.wholeSeen[kind]++]?.emitted === true
   }
 
   private parseLine(line: string): StreamEvent[] {
@@ -1265,18 +1278,19 @@ export class AgentParser {
           }
 
           // Text and thinking already streamed as deltas are not emitted again.
-          if ((b.type === 'text' || b.type === 'thinking') && this.wasStreamed(msg.id, b.type)) {
+          if (
+            typeof obj.error !== 'string' &&
+            (b.type === 'text' || b.type === 'thinking') &&
+            this.wasStreamed(msg.id, b.type)
+          ) {
             continue
           }
 
           if (b.type === 'thinking' && b.thinking) {
-            const preview = b.thinking.slice(0, 150)
             results.push(
-              this.makeEvent(
-                'agent:thinking',
-                `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`,
-                { content: b.thinking }
-              )
+              this.makeEvent('agent:thinking', blockPreview('thinking', b.thinking), {
+                content: b.thinking
+              })
             )
           } else if (b.type === 'text' && b.text?.trim()) {
             const full = b.text.trim()
@@ -1285,7 +1299,9 @@ export class AgentParser {
               this.apiErrorShown = true
               results.push(this.makeEvent('agent:warning', full))
             } else {
-              results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
+              results.push(
+                this.makeEvent('agent:reasoning', blockPreview('text', full), { content: full })
+              )
             }
           } else if (b.type === 'tool_use' && b.name) {
             const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
@@ -1343,6 +1359,8 @@ export class AgentParser {
       }
 
       case 'result': {
+        // Nothing is held while the session idles between turns.
+        this.streamedMessages.clear()
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
         const usage = this.extractUsage(obj)
