@@ -46,9 +46,16 @@ vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
   onBroadcast: () => () => {}
 }))
+const settingOverrides: Record<string, unknown> = {}
+
 vi.mock('../SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'chat.claudeSessionIdleTimeoutMinutes' ? 30 : false)
+    get: (key: string) =>
+      key in settingOverrides
+        ? settingOverrides[key]
+        : key === 'chat.claudeSessionIdleTimeoutMinutes'
+          ? 30
+          : false
   }
 }))
 vi.mock('../KleronMcpService', () => ({
@@ -69,6 +76,7 @@ afterEach(async () => {
   for (const service of services) service.stopAll()
   services.length = 0
   spawned.length = 0
+  for (const key of Object.keys(settingOverrides)) delete settingOverrides[key]
   await new Promise((r) => setImmediate(r))
 })
 
@@ -103,5 +111,23 @@ describe('ClaudeStreamSession forkSession', () => {
     await start({ conversationId: 'flag-only', cwd: '/tmp', forkSession: true })
     expect(spawned[0]).not.toContain('--resume')
     expect(spawned[0]).not.toContain('--fork-session')
+  })
+})
+
+describe('ClaudeStreamSession reply streaming flag', () => {
+  it('passes --include-partial-messages when chat.claudeStreamReplies is on', async () => {
+    settingOverrides['chat.claudeStreamReplies'] = true
+    await start({ conversationId: 'stream-on', cwd: '/tmp' })
+    expect(spawned[0]).toContain('--include-partial-messages')
+  })
+
+  it('omits it when chat.claudeStreamReplies is off, leaving the rest of argv unchanged', async () => {
+    settingOverrides['chat.claudeStreamReplies'] = true
+    await start({ conversationId: 'stream-on', cwd: '/tmp' })
+    settingOverrides['chat.claudeStreamReplies'] = false
+    await start({ conversationId: 'stream-off', cwd: '/tmp' })
+    const [on, off] = spawned
+    expect(off).not.toContain('--include-partial-messages')
+    expect(on.filter((a) => a !== '--include-partial-messages')).toEqual(off)
   })
 })

@@ -17,8 +17,11 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
-import { STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
+import { PARTIAL_MESSAGES_FLAG, STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
 import { AgentParser } from '../StreamParserService'
+
+// Kleron's default: reply streaming on (chat.claudeStreamReplies).
+const KLERON_FLAGS = [...STREAM_INPUT_FLAGS, PARTIAL_MESSAGES_FLAG]
 
 const MODEL = process.env.KLERON_PROBE_CLAUDE_MODEL ?? 'haiku'
 const PROMPT =
@@ -112,7 +115,7 @@ function firstIndex(events: StreamEvent[], types: string[]): number {
 
 describe('Claude thinking display (live)', () => {
   it('with Kleron flags: thinking text reaches the parser before the tool call', async () => {
-    const run = await runTurn(STREAM_INPUT_FLAGS)
+    const run = await runTurn(KLERON_FLAGS)
     const thinking = run.events.filter((e) => e.type === 'agent:thinking')
     const toolAt = firstIndex(run.events, ['agent:shell-cmd', 'agent:tool-use'])
     console.log(
@@ -140,7 +143,7 @@ describe('Claude thinking display (live)', () => {
   })
 
   it('control, without --thinking-display: thinking arrives empty and nothing renders', async () => {
-    const run = await runTurn(withoutThinkingDisplay(STREAM_INPUT_FLAGS))
+    const run = await runTurn(withoutThinkingDisplay(KLERON_FLAGS))
     const thinking = run.events.filter((e) => e.type === 'agent:thinking')
     console.log(
       `[probe] control: ${run.rawThinkingBlocks} thinking blocks (${run.emptyThinkingBlocks} empty), ` +

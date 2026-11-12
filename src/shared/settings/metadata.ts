@@ -1000,6 +1000,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'chat.claudeStreamReplies',
+    label: 'Stream Replies',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Applies the next time a Claude session starts.",
+    group: 'agents',
+    tier: 'ungated' // sub-setting of chat.claudeStreamInput
+  },
+  {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
     label: 'Session Idle Timeout (minutes)',
     valueType: 'number',
