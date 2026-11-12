@@ -875,6 +875,9 @@ export class AgentParser {
    */
   private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
     if (!messageId) return
+    // Deltas bypass `emitEvents`, so an interrupted turn's are dropped here; its
+    // whole-block lines then go through `emitEvents` and are dropped there.
+    if (this.interruptedTurn) return
     const index = inner.index
     if (typeof index !== 'number') return
     if (inner.type === 'content_block_start') {
