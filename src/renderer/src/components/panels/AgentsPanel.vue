@@ -4,10 +4,31 @@
     class="@container/agents h-full flex flex-col overflow-hidden"
     data-tour-id="agents"
   >
-    <PanelHeader
-      title="Agents"
-      icon="i-lucide-bot"
-    >
+    <!-- The tab already says Agents, so the header is the search. -->
+    <PanelHeader>
+      <UInput
+        v-model="query"
+        icon="i-lucide-search"
+        placeholder="Search agents..."
+        size="sm"
+        class="min-w-0 flex-1"
+        :ui="{ trailing: 'pointer-events-auto' }"
+        @keydown.escape="query = ''"
+      >
+        <template
+          v-if="query"
+          #trailing
+        >
+          <UButton
+            icon="i-lucide-x"
+            size="2xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Clear search"
+            @click="query = ''"
+          />
+        </template>
+      </UInput>
       <template
         v-if="headerSummary"
         #actions
@@ -18,9 +39,16 @@
       </template>
     </PanelHeader>
 
+    <PanelEmpty
+      v-if="totalCount === 0 && query.trim()"
+      icon="i-lucide-search-x"
+      :title="noMatchTitle"
+      description="Search looks at the chat title, agent, model and branch."
+    />
+
     <!-- Empty state -->
     <div
-      v-if="totalCount === 0"
+      v-else-if="totalCount === 0"
       class="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6"
     >
       <UIcon
@@ -44,6 +72,7 @@
       <AgentRunTable
         v-if="isWide"
         :relative-now="relativeNow"
+        :query="query"
         class="px-1"
         @open-subagent="openSubagentModal"
       />
@@ -170,8 +199,10 @@ import { useClearRunHistory } from '@renderer/composables/useClearRunHistory'
 import { PROSE_AI_OWNER } from '@shared/prose'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import type { BackgroundTask } from '@shared/streamEvents'
-import { pageHistoryByDay } from '../agents/runFormat'
+import { pageHistoryByDay, runGroupMatches } from '../agents/runFormat'
+import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import PanelHeader from './_shared/PanelHeader.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import AgentRunRow from '../agents/AgentRunRow.vue'
 import AgentRunTable from '../agents/AgentRunTable.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
@@ -191,6 +222,14 @@ const agentRunsStore = useAgentRunsStore()
 const { needsInputGroups, runningGroups, idleGroups, historyGroups } = storeToRefs(agentRunsStore)
 const { requestClearHistory } = useClearRunHistory()
 
+// Fuzzy search over the rows. Sections and counts follow the filtered rows;
+// the header summary stays on everything, since it reports what's live.
+const query = ref('')
+function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
+  return query.value.trim() ? groups.filter((g) => runGroupMatches(query.value, g)) : groups
+}
+const noMatchTitle = computed(() => `No agents match "${query.value.trim()}"`)
+
 const DETACHED_LABELS: Record<string, string> = { [PROSE_AI_OWNER]: 'Prose AI' }
 
 // Subagents with no chat to hang off, grouped by the panel that ran them.
@@ -200,7 +239,9 @@ const backgroundTasksStore = useBackgroundTasksStore()
 void backgroundTasksStore.loadPersistedCounts()
 const detachedGroups = computed(() => {
   const groups = new Map<string, BackgroundTask[]>()
+  const q = query.value.trim()
   for (const { owner, task } of backgroundTasksStore.detachedSubagents()) {
+    if (q && fuzzyScore(q, task.label) === 0) continue
     groups.set(owner, [...(groups.get(owner) ?? []), task])
   }
   return [...groups].map(([owner, tasks]) => ({
@@ -233,7 +274,7 @@ function plainSection(key: string, label: string, groups: ConversationRunGroup[]
 }
 
 const historySection = computed<RunSection>(() => {
-  const groups = historyGroups.value
+  const groups = matching(historyGroups.value)
   const base = { key: 'history', label: 'History', count: groups.length }
   if (historyCollapsed.value) return { ...base, blocks: [], hidden: 0 }
   const { days, hidden } = pageHistoryByDay(groups, historyLimit.value, relativeNow.value)
@@ -243,9 +284,9 @@ const historySection = computed<RunSection>(() => {
 // D8 order. Needs input comes first so a waiting conversation tops the panel.
 const sections = computed(() =>
   [
-    plainSection('needs-input', 'Needs input', needsInputGroups.value),
-    plainSection('running', 'Running', runningGroups.value),
-    plainSection('idle', 'Idle', idleGroups.value),
+    plainSection('needs-input', 'Needs input', matching(needsInputGroups.value)),
+    plainSection('running', 'Running', matching(runningGroups.value)),
+    plainSection('idle', 'Idle', matching(idleGroups.value)),
     historySection.value
   ].filter((s) => s.count > 0)
 )

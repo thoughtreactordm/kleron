@@ -509,6 +509,7 @@ import {
   churnSummary,
   runCost,
   runCostDetail,
+  runGroupMatches,
   runTime,
   runTotals,
   type RunCost,
@@ -525,6 +526,8 @@ import AgentRunWorkToggle from './AgentRunWorkToggle.vue'
 const props = defineProps<{
   /** The panel's slow clock (epoch ms) for relative times and day buckets. */
   relativeNow: number
+  /** The panel's search; rows must fuzzy-match it (see `runGroupMatches`). */
+  query?: string
 }>()
 
 const emit = defineEmits<{
@@ -610,16 +613,21 @@ const stats = computed<
 })
 
 // ── Filter ──────────────────────────────────────────────────────────────────
-const activeGroups = computed(() => [
-  ...needsInputGroups.value,
-  ...runningGroups.value,
-  ...idleGroups.value
-])
+// The panel's search narrows every tab; the summary tiles above stay on all runs.
+function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
+  return props.query?.trim() ? groups.filter((g) => runGroupMatches(props.query ?? '', g)) : groups
+}
+
+const activeGroups = computed(() =>
+  matching([...needsInputGroups.value, ...runningGroups.value, ...idleGroups.value])
+)
+const matchedHistory = computed(() => matching(historyGroups.value))
+const matchedAll = computed(() => matching(conversationGroups.value))
 
 const filteredGroups = computed(() => {
   if (filter.value === 'active') return activeGroups.value
-  if (filter.value === 'history') return historyGroups.value
-  return conversationGroups.value
+  if (filter.value === 'history') return matchedHistory.value
+  return matchedAll.value
 })
 
 // Counts are quiet subtle badges, so the active tab's underline carries the selection.
@@ -628,9 +636,9 @@ function countBadge(count: number): TabsItem['badge'] {
 }
 
 const filterItems = computed<TabsItem[]>(() => [
-  { label: 'All', value: 'all', badge: countBadge(conversationGroups.value.length) },
+  { label: 'All', value: 'all', badge: countBadge(matchedAll.value.length) },
   { label: 'Active', value: 'active', badge: countBadge(activeGroups.value.length) },
-  { label: 'History', value: 'history', badge: countBadge(historyGroups.value.length) }
+  { label: 'History', value: 'history', badge: countBadge(matchedHistory.value.length) }
 ])
 
 const FILTER_EMPTY: Record<RunFilter, string> = {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { AgentRun } from '@shared/agents/run'
+import type { AgentRun, ConversationRunGroup } from '@shared/agents/run'
 import type { RunPricing } from '@shared/agents/runCost'
 import {
   formatCost,
@@ -22,7 +22,8 @@ import {
   liveMs,
   runTime,
   toolSummary,
-  churnSummary
+  churnSummary,
+  runGroupMatches
 } from '../runFormat'
 
 describe('formatCost', () => {
@@ -457,5 +458,33 @@ describe('churnSummary', () => {
 
   it('is undefined with neither', () => {
     expect(churnSummary({ runs: [run(0)] })).toBeUndefined()
+  })
+})
+
+describe('runGroupMatches', () => {
+  const group = {
+    title: 'Fix sash hover',
+    agentLabel: 'Claude Code',
+    branch: 'ws9/spaced-panels',
+    models: ['opus-5.5']
+  } as ConversationRunGroup
+
+  it('matches everything on an empty or blank query', () => {
+    expect(runGroupMatches('', group)).toBe(true)
+    expect(runGroupMatches('   ', group)).toBe(true)
+  })
+
+  it('fuzzy-matches the title, agent, branch and models', () => {
+    expect(runGroupMatches('sash', group)).toBe(true)
+    expect(runGroupMatches('fsh', group)).toBe(true)
+    expect(runGroupMatches('claude', group)).toBe(true)
+    expect(runGroupMatches('ws9', group)).toBe(true)
+    expect(runGroupMatches('opus', group)).toBe(true)
+  })
+
+  it('does not match by stringing letters across two fields', () => {
+    // "rcl": the r ends the title ("hover"), "cl" starts the agent ("Claude").
+    expect(runGroupMatches('rcl', group)).toBe(false)
+    expect(runGroupMatches('gemini', group)).toBe(false)
   })
 })
