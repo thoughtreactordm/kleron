@@ -313,6 +313,14 @@ export class AgentParser {
    * Insertion-ordered and capped like `endedTasks`.
    */
   private spawnToolUseIds = new Map<string, string>()
+  /**
+   * Rows `routeSubagentStep` emitted for a child message whose spawning call is
+   * not in `backgroundTasks` (keyed by that call's `tool_use_id`). They are not
+   * registered, so no `task_updated` / `task_notification` ever finishes them;
+   * `system/background_tasks_changed` clears them once the CLI stops listing
+   * them. Insertion-ordered and capped like `endedTasks`.
+   */
+  private unregisteredRows = new Map<string, BackgroundTask>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -474,12 +482,41 @@ export class AgentParser {
       status: 'running',
       subagent: { source: 'claude-native', ...(subagentType != null && { role: subagentType }) }
     }
+    if (!this.unregisteredRows.has(parentToolUseId)) {
+      this.unregisteredRows.set(parentToolUseId, ephemeral)
+      if (this.unregisteredRows.size > AgentParser.MAX_ENDED_TASKS) {
+        const oldest = this.unregisteredRows.keys().next().value
+        if (oldest !== undefined) this.unregisteredRows.delete(oldest)
+      }
+    }
     return [
       this.makeEvent('agent:task-updated', ephemeral.label, {
         backgroundTask: ephemeral,
         subagentStep: step
       })
     ]
+  }
+
+  /**
+   * Reconcile unregistered rows against a `system/background_tasks_changed`
+   * snapshot (every task the CLI is running; `[]` when none): a row whose id the
+   * snapshot does not list is finished, so close it with the same terminal event
+   * a real finish produces. Only unregistered rows are reconciled. They have no
+   * `task_updated` / `task_notification` of their own, so the snapshot is the
+   * only sign they ended; registered tasks keep their lifecycle from those events.
+   */
+  private reconcileUnregisteredRows(listed: Set<string>): StreamEvent[] {
+    const events: StreamEvent[] = []
+    for (const [id, row] of this.unregisteredRows) {
+      if (listed.has(id)) continue
+      this.unregisteredRows.delete(id)
+      events.push(
+        this.makeEvent('agent:task-done', row.label, {
+          backgroundTask: { ...row, status: 'done', finishedAt: Date.now() }
+        })
+      )
+    }
+    return events
   }
 
   private extractMeaningfulError(): string {
@@ -500,6 +537,9 @@ export class AgentParser {
   finalize(exitCode?: number): void {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
+
+    // The session is over: no snapshot will arrive to reconcile these rows.
+    this.unregisteredRows.clear()
 
     if (this.transportMode === 'stream-session') {
       // A final event the CLI wrote without its trailing newline.
@@ -826,6 +866,12 @@ export class AgentParser {
         // `Task`/sub-agent). Maintains the in-flight registry that decides
         // parked-vs-done at `result` time (→ `turn:waiting`) and mirrors each
         // transition as an `agent:task-*` event for the live task list.
+        if (obj.subtype === 'background_tasks_changed') {
+          const tasks = Array.isArray(obj.tasks) ? (obj.tasks as { task_id?: string }[]) : []
+          return this.reconcileUnregisteredRows(
+            new Set(tasks.map((t) => t.task_id).filter((id): id is string => !!id))
+          )
+        }
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined
           if (!taskId) return []

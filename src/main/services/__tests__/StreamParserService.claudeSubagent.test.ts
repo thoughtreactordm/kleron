@@ -490,3 +490,55 @@ describe('AgentParser — a subagent resumed with SendMessage', () => {
     expect(parser.hasPendingBackgroundTasks()).toBe(false)
   })
 })
+
+// After an app restart the new parser never saw the subagent's first
+// `task_started`, so the resumed subagent's messages (tagged with the original
+// Agent call id) match no registered task and surface as an unregistered row.
+// The CLI's `background_tasks_changed` snapshot is what ends that row.
+describe('AgentParser — unregistered subagent rows and background_tasks_changed', () => {
+  const snapshot = (...ids: string[]): object => ({
+    type: 'system',
+    subtype: 'background_tasks_changed',
+    tasks: ids.map((task_id) => ({ task_id, task_type: 'local_agent' }))
+  })
+
+  it('closes an unregistered row once the CLI snapshot no longer lists it', () => {
+    const { events, parser } = run([
+      snapshot('task1'),
+      RESUME_TASK_STARTED,
+      RESUME_CHILD_TEXT,
+      TASK_UPDATED,
+      RESUME_TASK_NOTIFICATION
+    ])
+    const rowEvents = (): StreamEvent[] =>
+      events.filter((e) => e.backgroundTask?.id === 'toolu_parent1')
+    // Running after the child line, and nothing closes it yet.
+    expect(rowEvents().map((e) => [e.type, e.backgroundTask?.status])).toEqual([
+      ['agent:task-updated', 'running']
+    ])
+
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    const closing = rowEvents().at(-1)!
+    expect(closing.type).toBe('agent:task-done')
+    expect(closing.backgroundTask).toMatchObject({ status: 'done' })
+    expect(closing.backgroundTask?.finishedAt).toBeTypeOf('number')
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+
+    // Closed once only: a later empty snapshot adds nothing.
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    expect(rowEvents()).toHaveLength(2)
+  })
+
+  it('leaves an unregistered row running while a later snapshot still lists it', () => {
+    const { events, parser } = run([RESUME_CHILD_TEXT, snapshot('toolu_parent1')])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(1)
+  })
+
+  it('does not touch registered tasks', () => {
+    const { events, parser } = run([TASK_STARTED, snapshot()])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+    expect(parser.hasPendingBackgroundTasks()).toBe(true)
+  })
+})
