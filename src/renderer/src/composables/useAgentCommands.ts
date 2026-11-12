@@ -13,12 +13,13 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from './useSpeechToText'
 import { useClearRunHistory } from './useClearRunHistory'
 
-const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet']
+const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet', 'verbose']
 const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {
   default: { label: 'Chat density: Default / Cozy', icon: 'i-lucide-rows-3' },
   spacious: { label: 'Chat density: Spacious', icon: 'i-lucide-unfold-vertical' },
   compact: { label: 'Chat density: Compact', icon: 'i-lucide-fold-vertical' },
-  quiet: { label: 'Chat density: Quiet', icon: 'i-lucide-eye-off' }
+  quiet: { label: 'Chat density: Quiet', icon: 'i-lucide-eye-off' },
+  verbose: { label: 'Chat density: Verbose', icon: 'i-lucide-brain' }
 }
 
 export function useAgentCommands(): void {

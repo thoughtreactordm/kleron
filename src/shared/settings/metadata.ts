@@ -1035,9 +1035,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'default',
     description:
-      'Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), or Quiet (tight; tools and thinking hidden)',
+      "Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), Quiet (tight; tool activity hidden), or Verbose (Default layout plus the agent's thinking, which every other mode hides)",
     group: 'chat',
-    enum: ['default', 'spacious', 'compact', 'quiet']
+    enum: ['default', 'spacious', 'compact', 'quiet', 'verbose']
   },
   {
     key: 'chat.queue.autoSend',

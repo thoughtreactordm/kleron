@@ -8,6 +8,7 @@ import {
   isDelegateToolName,
   subagentSpecsFromToolUse
 } from './useSubagentSpecs'
+import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -274,8 +275,13 @@ function collectDelegateAwaits(parts: ChatMessagePart[]): {
  *
  * The round segment is what lets the template hide the full reasoning/tool
  * activity behind a single disclosure once the message stops streaming.
+ *
+ * `thinking` parts only enter a round when `showThinking` (Verbose density).
+ * Otherwise they are skipped here — the stored parts are untouched — so a round
+ * of nothing but thinking never forms, and downstream summaries and tool cards
+ * never see the hidden thoughts.
  */
-function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
+function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boolean): Segment[] {
   if (!parts || parts.length === 0) return []
   const { awaitResults, droppedIndices } = collectDelegateAwaits(parts)
   const sharedAwaitResults: ReadonlyMap<string, DelegateAwaitResult> | undefined =
@@ -289,7 +295,12 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
   // failed edit is visible.
   const slicedCallIds = new Set<string>()
 
+  // True after a hidden thought inside the open round, so the tool-use before
+  // and after it stay separate chips exactly as they were with the thought shown.
+  let hiddenThinkingGap = false
+
   const flushRound = (): void => {
+    hiddenThinkingGap = false
     if (currentRound && currentRound.length > 0) {
       out.push(
         sharedAwaitResults
@@ -367,6 +378,10 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
     ) {
       continue
     }
+    if (part.type === 'thinking' && !showThinking) {
+      hiddenThinkingGap = true
+      continue
+    }
     if (!currentRound) currentRound = []
     if (part.type === 'tool-use') {
       const prev = currentRound[currentRound.length - 1]
@@ -375,6 +390,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
       // each keyed to its own callId, not one "Agent ×3" chip that can only
       // ever correlate the first child (observed live 2026-09-22).
       const sameTool =
+        !hiddenThinkingGap &&
         prev?.type === 'tool-use' &&
         prev.toolName === part.toolName &&
         !prev.filePath &&
@@ -385,9 +401,11 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
         prev.summary = part.summary
         continue
       }
+      hiddenThinkingGap = false
       currentRound.push({ ...part, count: 1 })
       continue
     }
+    hiddenThinkingGap = false
     currentRound.push(part)
   }
   flushRound()
@@ -401,8 +419,13 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
  * classification are unchanged.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
+  // Thoughts render only in Verbose. Reading the setting here makes a density
+  // switch recompute every message's segments, so already-rendered turns follow.
+  const settingsStore = useSettingsStore()
+  const showThinking = computed(() => settingsStore.get('chat.densityMode') === 'verbose')
+
   const segments = computed<Segment[]>((previous) =>
-    shareSegments(previous ?? [], buildSegments(msg.value.parts))
+    shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
   )
 
   /**
