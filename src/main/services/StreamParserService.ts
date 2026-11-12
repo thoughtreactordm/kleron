@@ -323,6 +323,15 @@ export class AgentParser {
     return this.backgroundTasks.size > 0
   }
 
+  /**
+   * True between `turn:start` and the turn's closing event. The CLI also starts
+   * turns by itself (a finished background task), so this is the only signal
+   * that a turn is running which Kleron did not send.
+   */
+  hasOpenTurn(): boolean {
+    return this.turnOpen
+  }
+
   /** Extract plain text from an Anthropic `tool_result` content field — a
    *  bare string, or an array of content blocks (text blocks joined in
    *  order, other block types dropped). Shared by the top-level `tool_result`
@@ -1832,6 +1841,7 @@ interface StreamParserAdapter {
   finalize(exitCode?: number): void
   completeStaleTurn?(): void
   hasPendingBackgroundTasks?(): boolean
+  hasOpenTurn?(): boolean
 }
 
 export class StreamParserService {
@@ -1933,6 +1943,11 @@ export class StreamParserService {
   /** True if the terminal's agent has in-flight background tasks (Claude only). */
   hasPendingBackgroundTasks(tabId: string): boolean {
     return this.parsers.get(tabId)?.hasPendingBackgroundTasks?.() ?? false
+  }
+
+  /** True if the terminal's agent has an open turn (Claude only). */
+  hasOpenTurn(tabId: string): boolean {
+    return this.parsers.get(tabId)?.hasOpenTurn?.() ?? false
   }
 }
 

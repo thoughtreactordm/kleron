@@ -58,6 +58,14 @@ vi.mock('../../preview/previewTarget', () => ({
 const { ClaudeStreamSessionService } = await import('../ClaudeStreamSession')
 
 const CONV = 'conv'
+const INIT = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', session_id: 's' }
+const RESULT = {
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  total_cost_usd: 0,
+  duration_ms: 1
+}
 let service: InstanceType<typeof ClaudeStreamSessionService>
 
 beforeEach(async () => {
@@ -76,7 +84,7 @@ const proc = (): FakeProc => procs[0]
 const interruptWrites = (): string[] => proc().writes.filter((w) => w.includes('"interrupt"'))
 const emit = (msg: object): boolean =>
   proc().stdout.emit('data', Buffer.from(JSON.stringify(msg) + '\n'))
-const emitResult = (): boolean => emit({ type: 'result' })
+const emitResult = (): boolean => emit(RESULT)
 
 describe('ClaudeStreamSession interrupt fallback', () => {
   it('does not SIGINT a turn sent after an interrupt that had nothing to interrupt', () => {
@@ -108,7 +116,7 @@ describe('ClaudeStreamSession interrupt fallback', () => {
   })
 
   it('SIGINTs an interrupt during a turn the CLI started itself', () => {
-    emit({ type: 'system', subtype: 'init', session_id: 's' })
+    emit(INIT)
     service.interrupt(CONV)
     vi.advanceTimersByTime(4000)
 
@@ -127,26 +135,57 @@ describe('ClaudeStreamSession interrupt fallback', () => {
 
   it('does not SIGINT an interrupt after the turn already finished', () => {
     service.sendUser(CONV, 'hello')
-    emitResult()
+    emit(INIT)
+    emit(RESULT)
     service.interrupt(CONV)
     vi.advanceTimersByTime(4000)
 
     expect(proc().kill).not.toHaveBeenCalled()
   })
 
-  it('decides in-flight by the last of init/result within one chunk', () => {
-    const init = JSON.stringify({ type: 'system', subtype: 'init' })
-    const result = JSON.stringify({ type: 'result' })
-
-    proc().stdout.emit('data', Buffer.from(`${result}\n${init}\n`))
+  it('SIGINTs when the init line arrives split across two chunks', () => {
+    const line = JSON.stringify(INIT) + '\n'
+    const cut = line.indexOf('init') + 2
+    proc().stdout.emit('data', Buffer.from(line.slice(0, cut)))
+    proc().stdout.emit('data', Buffer.from(line.slice(cut)))
     service.interrupt(CONV)
     vi.advanceTimersByTime(4000)
-    expect(proc().kill).toHaveBeenCalledTimes(1)
 
-    proc().stdout.emit('data', Buffer.from(`${init}\n${result}\n`))
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+
+  it('is not fooled by a nested {"type":"result"} inside a tool_use input', () => {
+    emit(INIT)
+    emit({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', id: 'tu1', name: 'Write', input: { payload: { type: 'result' } } }
+        ]
+      }
+    })
     service.interrupt(CONV)
     vi.advanceTimersByTime(4000)
-    expect(proc().kill).toHaveBeenCalledTimes(1)
+
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+
+  it('SIGINTs a session parked on a background task', () => {
+    emit(INIT)
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 't1',
+      task_type: 'local_bash',
+      description: 'x',
+      tool_use_id: 'tu1'
+    })
+    emit(RESULT)
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
   })
 
   it('keeps the fallback armed when a pushed message is sent before the result', () => {
