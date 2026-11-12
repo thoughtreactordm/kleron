@@ -22,6 +22,28 @@ const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
 /** Events that end a stream-session turn. */
 const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
+/**
+ * Events of an interrupted turn that must not reach the chat (see
+ * `markTurnInterrupted`): its lifecycle, content and end-of-turn report. Session
+ * facts pass: `agent:started` (carries the CLI session id), usage and cost, task
+ * events (a background task outlives its turn) and permission requests (the CLI
+ * waits on an answer).
+ */
+const INTERRUPTED_TURN_EVENTS = new Set<string>([
+  'turn:start',
+  'turn:end',
+  'turn:waiting',
+  'agent:error',
+  'agent:warning',
+  'agent:handoff',
+  'agent:reasoning',
+  'agent:thinking',
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd',
+  'agent:tool-result',
+  'agent:raw'
+])
 // Safety cap on a single stream event. Real events get big: one Read of a
 // ~250 KB PNG is a ~1 MB `user` line, because the CLI carries the base64 twice
 // (the tool_result block and `tool_use_result.file`). The old 512 KB cap reset
@@ -193,6 +215,8 @@ export class AgentParser {
   private lineBuffer = ''
   /** A stream-session turn started and hasn't ended, for `completeStaleTurn`. */
   private turnOpen = false
+  /** Set by `markTurnInterrupted`; cleared by the turn's `result` or at exit. */
+  private turnInterrupted = false
   /** An over-cap line is being dropped up to its terminating newline. */
   private discardingLine = false
   private ringBuffer: StreamEvent[] = []
@@ -332,6 +356,18 @@ export class AgentParser {
     return this.turnOpen
   }
 
+  /**
+   * The current turn was interrupted, and the chat has already closed it. Drop
+   * its remaining events (`INTERRUPTED_TURN_EVENTS`) up to and including its
+   * `result`: the CLI can start a turn stopped before it began, and a late
+   * `turn:start` would open a phantom bubble, or a late `turn:end` close the
+   * next turn's. The parser's own state still follows every event.
+   * Only call this when a `result` is coming, or the next real turn is lost.
+   */
+  markTurnInterrupted(): void {
+    this.turnInterrupted = true
+  }
+
   /** Extract plain text from an Anthropic `tool_result` content field — a
    *  bare string, or an array of content blocks (text blocks joined in
    *  order, other block types dropped). Shared by the top-level `tool_result`
@@ -442,6 +478,8 @@ export class AgentParser {
       // A final event the CLI wrote without its trailing newline.
       if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
       this.lineBuffer = ''
+      // The session end is not part of an interrupted turn: always report it.
+      this.turnInterrupted = false
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
@@ -665,12 +703,15 @@ export class AgentParser {
       console.warn(`[StreamParser] failed to process ${eventType ?? 'unknown'} event:`, err)
       this.emitStreamWarning(json.length)
     }
+    // A `result` ends the interrupted turn; whatever follows is the next turn.
+    if (eventType === 'result') this.turnInterrupted = false
   }
 
   private emitEvents(events: StreamEvent[]): void {
     for (const event of events) {
       if (event.type === 'turn:start') this.turnOpen = true
       else if (TURN_CLOSERS.has(event.type)) this.turnOpen = false
+      if (this.turnInterrupted && INTERRUPTED_TURN_EVENTS.has(event.type)) continue
       this.ringBuffer.push(event)
       if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
       this.emitFn(event)
@@ -1842,6 +1883,7 @@ interface StreamParserAdapter {
   completeStaleTurn?(): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
+  markTurnInterrupted?(): void
 }
 
 export class StreamParserService {
@@ -1948,6 +1990,11 @@ export class StreamParserService {
   /** True if the terminal's agent has an open turn (Claude only). */
   hasOpenTurn(tabId: string): boolean {
     return this.parsers.get(tabId)?.hasOpenTurn?.() ?? false
+  }
+
+  /** Drop the rest of the terminal's interrupted turn (Claude only; see `AgentParser`). */
+  markTurnInterrupted(tabId: string): void {
+    this.parsers.get(tabId)?.markTurnInterrupted?.()
   }
 }
 

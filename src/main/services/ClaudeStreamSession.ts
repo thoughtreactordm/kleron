@@ -708,6 +708,11 @@ export class ClaudeStreamSessionService {
    * `sendUser` deliberately does NOT disarm it: a pushed message is sent right
    * after the interrupt, before the interrupted turn's `result`, and a CLI that
    * ignored the interrupt must still be SIGINTed.
+   *
+   * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
+   * remaining events through its `result` (`markTurnInterrupted`). The chat has
+   * already closed the turn, and the CLI may start it only now: a late
+   * `turn:start` would open a phantom bubble, a late `turn:end` close the next.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -720,11 +725,16 @@ export class ClaudeStreamSessionService {
       request: { subtype: 'interrupt' }
     })
     const turnInFlight = this.hasWorkInFlight(entry)
-    slog(
-      'interrupt',
-      conversationId,
-      turnInFlight ? { requestId } : { requestId, fallback: 'skipped-no-turn' }
-    )
+    // The chat closes the turn at Stop, so the turn's late events must not reach
+    // it. Only when a `result` will come to end the drop: never on a session
+    // that is idle or only parked on background tasks.
+    const dropTurn = this.hasTurnInFlight(entry)
+    slog('interrupt', conversationId, {
+      requestId,
+      ...(!turnInFlight && { fallback: 'skipped-no-turn' }),
+      ...(dropTurn && { dropTurn })
+    })
+    if (dropTurn) streamParserService.markTurnInterrupted(entry.terminalId)
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
 
     this.clearInterruptFallback(entry)
@@ -751,10 +761,13 @@ export class ClaudeStreamSessionService {
    */
   private hasWorkInFlight(entry: SessionEntry): boolean {
     return (
-      entry.lastSendAt != null ||
-      streamParserService.hasOpenTurn(entry.terminalId) ||
-      streamParserService.hasPendingBackgroundTasks(entry.terminalId)
+      this.hasTurnInFlight(entry) || streamParserService.hasPendingBackgroundTasks(entry.terminalId)
     )
+  }
+
+  /** A sent message awaits its `result`, or the parser has an open turn. */
+  private hasTurnInFlight(entry: SessionEntry): boolean {
+    return entry.lastSendAt != null || streamParserService.hasOpenTurn(entry.terminalId)
   }
 
   stop(conversationId: string): void {

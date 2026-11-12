@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StreamEvent } from '../../../shared/streamEvents'
 
 // `interrupt()` arms a SIGINT fallback for a CLI that ignores the in-band
 // control request. It must only be armed while a turn is in flight: with no
@@ -36,8 +37,9 @@ vi.mock('child_process', async (importOriginal) => ({
     return proc
   }
 }))
+const broadcasts = vi.hoisted(() => [] as Array<{ channel: string; args: unknown[] }>)
 vi.mock('../windowBroadcast', () => ({
-  broadcast: () => {},
+  broadcast: (channel: string, ...args: unknown[]) => broadcasts.push({ channel, args }),
   onBroadcast: () => () => {}
 }))
 vi.mock('../SettingsService', () => ({
@@ -56,8 +58,10 @@ vi.mock('../../preview/previewTarget', () => ({
 }))
 
 const { ClaudeStreamSessionService } = await import('../ClaudeStreamSession')
+const { streamParserService } = await import('../StreamParserService')
 
 const CONV = 'conv'
+const TERMINAL = `stream:${CONV}`
 const INIT = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', session_id: 's' }
 const RESULT = {
   type: 'result',
@@ -66,15 +70,26 @@ const RESULT = {
   total_cost_usd: 0,
   duration_ms: 1
 }
+/** What the CLI sends for a turn stopped by an `interrupt` control request. */
+const RESULT_INTERRUPTED = {
+  type: 'result',
+  subtype: 'error_during_execution',
+  is_error: true,
+  terminal_reason: 'aborted_streaming',
+  total_cost_usd: 0
+}
 let service: InstanceType<typeof ClaudeStreamSessionService>
 
 beforeEach(async () => {
+  broadcasts.length = 0
   service = new ClaudeStreamSessionService()
   await service.start({ conversationId: CONV, cwd: '/tmp' })
   vi.useFakeTimers()
 })
 
 afterEach(() => {
+  // Flush the parser's batched events so none leak into the next test.
+  vi.advanceTimersByTime(0)
   service.stopAll()
   vi.useRealTimers()
   procs.length = 0
@@ -85,6 +100,30 @@ const interruptWrites = (): string[] => proc().writes.filter((w) => w.includes('
 const emit = (msg: object): boolean =>
   proc().stdout.emit('data', Buffer.from(JSON.stringify(msg) + '\n'))
 const emitResult = (): boolean => emit(RESULT)
+const assistantText = (text: string): object => ({
+  type: 'assistant',
+  message: { role: 'assistant', content: [{ type: 'text', text }] }
+})
+/** Every StreamEvent the renderer would have received, after flushing the batch. */
+const parserEvents = (): StreamEvent[] => {
+  vi.advanceTimersByTime(0)
+  return broadcasts
+    .filter((b) => b.channel === 'parser:event')
+    .flatMap((b) => b.args[0] as StreamEvent[])
+}
+const TURN_TYPES = new Set([
+  'turn:start',
+  'turn:end',
+  'turn:waiting',
+  'agent:reasoning',
+  'agent:error',
+  'agent:warning',
+  'agent:handoff'
+])
+const turnEvents = (): string[] =>
+  parserEvents()
+    .filter((e) => TURN_TYPES.has(e.type))
+    .map((e) => (e.type === 'agent:reasoning' ? `text:${e.content}` : e.type))
 
 describe('ClaudeStreamSession interrupt fallback', () => {
   it('does not SIGINT a turn sent after an interrupt that had nothing to interrupt', () => {
@@ -197,5 +236,115 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     vi.advanceTimersByTime(4000)
 
     expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+})
+
+// The renderer closes the turn's bubble at Stop. The interrupted turn's late
+// events (the CLI may not even have started it yet) must not reach it: a late
+// turn:start opens a phantom bubble, and a late turn:end closes the next one.
+describe('ClaudeStreamSession interrupted turn', () => {
+  it('drops the turn of a message stopped before the CLI started it', () => {
+    service.sendUser(CONV, 'hello')
+    service.interrupt(CONV)
+    emit(INIT)
+    emit({ type: 'user', message: { role: 'user', content: 'hello' } })
+    emit(RESULT_INTERRUPTED)
+
+    expect(turnEvents()).toEqual([])
+    expect(streamParserService.hasOpenTurn(TERMINAL)).toBe(false)
+    // The CLI session id still reaches the renderer, on agent:started, which
+    // opens no bubble; the result's cost is still reported.
+    const events = parserEvents()
+    expect(events.find((e) => e.type === 'agent:started')?.sessionId).toBe('s')
+    expect(events.some((e) => e.type === 'agent:cost-update')).toBe(true)
+  })
+
+  it('lets only the resent turn through when it is sent before the stopped turn ends', () => {
+    service.sendUser(CONV, 'first')
+    service.interrupt(CONV)
+    service.sendUser(CONV, 'second')
+    emit(INIT)
+    emit(RESULT_INTERRUPTED)
+    emit(INIT)
+    emit(assistantText('second reply'))
+    emitResult()
+
+    expect(turnEvents()).toEqual(['turn:start', 'text:second reply', 'turn:end', 'agent:handoff'])
+  })
+
+  it('suppresses nothing after an interrupt on an idle session', () => {
+    service.interrupt(CONV)
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit(assistantText('reply'))
+    emitResult()
+
+    expect(turnEvents()).toEqual(['turn:start', 'text:reply', 'turn:end', 'agent:handoff'])
+  })
+
+  it('drops the rest of a turn interrupted mid-way, and the next turn is normal', () => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit(assistantText('before stop'))
+    service.interrupt(CONV)
+    emit(assistantText('after stop'))
+    emit(RESULT_INTERRUPTED)
+    expect(streamParserService.hasOpenTurn(TERMINAL)).toBe(false)
+
+    service.sendUser(CONV, 'next')
+    emit(INIT)
+    emit(assistantText('next reply'))
+    emitResult()
+
+    expect(turnEvents()).toEqual([
+      'turn:start',
+      'text:before stop',
+      'turn:start',
+      'text:next reply',
+      'turn:end',
+      'agent:handoff'
+    ])
+  })
+
+  it('does not mark a session parked on background tasks, so its self-started turn shows', () => {
+    emit(INIT)
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 't1',
+      task_type: 'local_bash',
+      description: 'x',
+      tool_use_id: 'tu1'
+    })
+    emitResult()
+    service.interrupt(CONV)
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'completed' })
+    emit(INIT)
+    emit(assistantText('task done'))
+    emitResult()
+
+    expect(turnEvents()).toEqual([
+      'turn:start',
+      'turn:waiting',
+      'agent:handoff',
+      'turn:start',
+      'text:task done',
+      'turn:end',
+      'agent:handoff'
+    ])
+  })
+
+  it('reports the session end, and drops an unterminated line, when the process exits while marked', () => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    service.interrupt(CONV)
+    // The CLI's last line, cut off by the exit (no trailing newline).
+    proc().stdout.emit('data', Buffer.from(JSON.stringify(assistantText('cut off'))))
+    proc().emit('exit', 0)
+    proc().emit('close')
+
+    const types = parserEvents().map((e) => e.type)
+    expect(types).toContain('agent:complete')
+    expect(turnEvents()).toEqual(['turn:start'])
   })
 })
