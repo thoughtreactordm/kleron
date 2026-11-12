@@ -304,6 +304,15 @@ export class AgentParser {
    */
   private endedTasks = new Map<string, BackgroundTask>()
   private static readonly MAX_ENDED_TASKS = 100
+  /**
+   * The `tool_use_id` of the call that first spawned each subagent task, kept
+   * after the task ends. A subagent resumed with `SendMessage` reuses its
+   * `task_id`, but the second `task_started` carries the SendMessage call's id
+   * while the resumed subagent's own messages stay tagged with the original
+   * spawning id — so the task keeps routing by the id it was spawned with.
+   * Insertion-ordered and capped like `endedTasks`.
+   */
+  private spawnToolUseIds = new Map<string, string>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -828,9 +837,21 @@ export class AgentParser {
           // `subagent_type` are checked too since the CLI hasn't documented the
           // full set of `task_type` values.
           const isSubagent = taskType === 'local_agent' || prompt != null || subagentType != null
+          let toolUseId = obj.tool_use_id as string | undefined
+          if (isSubagent && toolUseId) {
+            const spawnId = this.spawnToolUseIds.get(taskId)
+            if (spawnId) toolUseId = spawnId
+            else {
+              this.spawnToolUseIds.set(taskId, toolUseId)
+              if (this.spawnToolUseIds.size > AgentParser.MAX_ENDED_TASKS) {
+                const oldest = this.spawnToolUseIds.keys().next().value
+                if (oldest !== undefined) this.spawnToolUseIds.delete(oldest)
+              }
+            }
+          }
           const task: BackgroundTask = {
             id: taskId,
-            toolUseId: obj.tool_use_id as string | undefined,
+            toolUseId,
             taskType,
             label: (obj.description as string) || 'Background task',
             startedAt: Date.now(),

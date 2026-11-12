@@ -428,3 +428,65 @@ describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgr
     expect(parser.hasPendingBackgroundTasks()).toBe(false)
   })
 })
+
+// A subagent the main agent resumes with `SendMessage`: the CLI reuses the
+// task_id, but the second `task_started` carries the SendMessage call's
+// tool_use_id while the resumed subagent's own messages stay tagged with the
+// ORIGINAL Agent call's id (shape from a Claude Code 2.1.319 recording).
+const RESUME_TASK_STARTED = {
+  ...TASK_STARTED,
+  tool_use_id: 'toolu_sendmsg1',
+  prompt: 'reply with just the word BETA'
+}
+const RESUME_TASK_NOTIFICATION = { ...TASK_NOTIFICATION, tool_use_id: 'toolu_sendmsg1' }
+const RESUME_CHILD_TEXT = {
+  ...CHILD_TEXT,
+  message: { ...CHILD_TEXT.message, content: [{ type: 'text', text: 'BETA' }] }
+}
+
+describe('AgentParser — a subagent resumed with SendMessage', () => {
+  it('clears after start, finish, resume, finish and routes the resumed steps to the same task', () => {
+    const { events, parser } = run([
+      TASK_STARTED,
+      CHILD_TEXT,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      RESULT,
+      RESUME_TASK_STARTED,
+      RESULT,
+      RESUME_CHILD_TEXT,
+      TASK_UPDATED,
+      RESUME_TASK_NOTIFICATION
+    ])
+
+    // The resumed round's step belongs to the registered task, not to a
+    // one-off snapshot keyed by the Agent call id (which nothing would clear).
+    const beta = events.find((e) => e.subagentStep?.text === 'BETA')
+    expect(beta!.backgroundTask).toMatchObject({ id: 'task1', toolUseId: 'toolu_parent1' })
+    const running = events.filter(
+      (e) => e.type === 'agent:task-updated' && e.backgroundTask?.status === 'running'
+    )
+    expect(running.every((e) => e.backgroundTask?.id === 'task1')).toBe(true)
+
+    // The second finish clears the task.
+    expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(2)
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+
+  it('still parks the turn while the resumed subagent is running', () => {
+    const { events, parser } = run([
+      TASK_STARTED,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      RESUME_TASK_STARTED,
+      RESULT
+    ])
+    expect(parser.hasPendingBackgroundTasks()).toBe(true)
+    expect(events.some((e) => e.type === 'turn:waiting')).toBe(true)
+  })
+
+  it('clears a subagent that was never resumed', () => {
+    const { parser } = run([TASK_STARTED, CHILD_TEXT, TASK_UPDATED, TASK_NOTIFICATION])
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+})
