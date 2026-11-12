@@ -397,9 +397,9 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
       expect(foldStopMarkers(chat.messages).map((r) => r.mark)).toEqual([undefined, undefined])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
-      expect(del()).toHaveBeenCalledWith(agentId)
-      expect(del()).toHaveBeenCalledWith('u1')
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      expect(del()).toHaveBeenCalledWith(CONV, agentId)
+      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })
 
     it('a stopped first turn leaves no stray marker row', async () => {
@@ -408,7 +408,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.removeLastTurn(CONV)
 
       expect(chat.messages).toEqual([])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
     })
 
     it("deletes the marker only after the marker's own write has gone out", async () => {
@@ -429,13 +429,13 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       chat.removeLastTurn(CONV)
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(marker)
+      expect(del()).not.toHaveBeenCalledWith(CONV, marker)
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
       const add = h.api.chatAddMessage as ReturnType<typeof vi.fn>
       const addAt = add.mock.calls.findIndex((c) => (c[1] as ChatMessage).id === marker)
-      const delAt = del().mock.calls.findIndex((c) => c[0] === marker)
+      const delAt = del().mock.calls.findIndex((c) => c[1] === marker)
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(add.mock.invocationCallOrder[addAt]).toBeLessThan(
         del().mock.invocationCallOrder[delAt]
@@ -457,13 +457,13 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.removeLastTurn(CONV)
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
     })
 
     /** The row's insert went out before its delete. */
     function expectInsertBeforeDelete(id: string): void {
       const addAt = add().mock.calls.findIndex((c) => (c[1] as ChatMessage).id === id)
-      const delAt = del().mock.calls.findIndex((c) => c[0] === id)
+      const delAt = del().mock.calls.findIndex((c) => c[1] === id)
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(delAt).toBeGreaterThanOrEqual(0)
       expect(add().mock.invocationCallOrder[addAt]).toBeLessThan(
@@ -482,10 +482,10 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       chat.removeLastTurn(CONV)
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(agentId)
+      expect(del()).not.toHaveBeenCalledWith(CONV, agentId)
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(agentId))
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, agentId))
       expectInsertBeforeDelete(agentId)
     })
 
@@ -504,11 +504,11 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.removeLastTurn(CONV)
       await flushFrame()
       // The reply's write is done, so its delete goes; the prompt's waits.
-      expect(del()).toHaveBeenCalledWith(agentId)
-      expect(del()).not.toHaveBeenCalledWith('u1')
+      expect(del()).toHaveBeenCalledWith(CONV, agentId)
+      expect(del()).not.toHaveBeenCalledWith(CONV, 'u1')
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith('u1'))
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, 'u1'))
       expectInsertBeforeDelete('u1')
     })
 
@@ -523,8 +523,8 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.removeLastTurn(CONV)
 
       // Synchronously, as before: nothing to wait for.
-      expect(del()).toHaveBeenCalledWith(agentId)
-      expect(del()).toHaveBeenCalledWith('u1')
+      expect(del()).toHaveBeenCalledWith(CONV, agentId)
+      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })
   })
 

@@ -1287,8 +1287,8 @@ const api = {
       options: import('../shared/chatDb').ChatMessagesPageOptions
     ): Promise<import('../shared/chatDb').ChatMessagesPage>
   },
-  chatDeleteMessage: (messageId: string) =>
-    ipcRenderer.invoke('chat:deleteMessage', messageId) as Promise<void>,
+  chatDeleteMessage: (conversationId: string, messageId: string) =>
+    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void>,
   chatSearchMessages: (query: string) =>
     ipcRenderer.invoke('chat:searchMessages', query) as Promise<
       import('../shared/chatDb').ChatSearchResult[]

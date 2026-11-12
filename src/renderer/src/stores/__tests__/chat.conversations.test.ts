@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
+import type { ConversationSummary } from '@shared/chatDb'
 import type { StreamEvent } from '@shared/streamEvents'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 
@@ -297,25 +298,69 @@ describe('chat store — retry / replay', () => {
     ]
     chat.chatSession.claudeSessionId = 'sess-1'
 
-    const removed = chat.removeLastTurn()
+    const removed = chat.removeLastTurn(null)
 
     expect(removed.userMsg?.id).toBe('u2')
     expect(removed.agentMsg?.id).toBe('a2')
     expect(chat.messages.map((m) => m.id)).toEqual(['u1', 'a1'])
     // Clearing the session id forces the next turn to start fresh.
     expect(chat.chatSession.claudeSessionId).toBeUndefined()
+    // The welcome draft has no rows to delete.
+    expect(h.api.chatDeleteMessage).not.toHaveBeenCalled()
   })
 
-  it('removeLastTurn with a cleanup id also deletes both messages from SQLite', () => {
+  it('removeLastTurn on the focused saved conversation also deletes both messages from SQLite', () => {
+    chat.currentConversationId = 'conv-cleanup'
     chat.messages = [userMsg('u1', 'q'), agentMsg('a1', streamTerminal('c'))]
     chat.removeLastTurn('conv-cleanup')
-    expect(h.api.chatDeleteMessage).toHaveBeenCalledWith('a1')
-    expect(h.api.chatDeleteMessage).toHaveBeenCalledWith('u1')
+    expect(chat.messages).toEqual([])
+    expect(h.api.chatDeleteMessage).toHaveBeenCalledWith('conv-cleanup', 'a1')
+    expect(h.api.chatDeleteMessage).toHaveBeenCalledWith('conv-cleanup', 'u1')
+  })
+
+  it('removeLastTurn acts on the conversation it is given, not the focused one', () => {
+    const summary = (id: string, messageCount: number): ConversationSummary =>
+      ({ id, title: id, messageCount, lastMessagePreview: 'stale' }) as ConversationSummary
+    chat.currentConversationId = 'conv-a'
+    chat.messages = [
+      userMsg('ua1', 'first'),
+      { ...agentMsg('aa1', streamTerminal('conv-a')), content: 'a first reply' },
+      userMsg('ua2', 'second'),
+      agentMsg('aa2', streamTerminal('conv-a'))
+    ]
+    chat.chatSession.claudeSessionId = 'sess-a'
+    chat.currentConversationId = 'conv-b' // a panel bound to A, while B has focus
+    chat.messages = [userMsg('ub1', 'b'), agentMsg('ab1', streamTerminal('conv-b'))]
+    chat.chatSession.claudeSessionId = 'sess-b'
+    chat.conversations = [summary('conv-a', 4), summary('conv-b', 2)]
+
+    const removed = chat.removeLastTurn('conv-a')
+
+    expect([removed.userMsg?.id, removed.agentMsg?.id]).toEqual(['ua2', 'aa2'])
+    expect(chat.getMessagesFor('conv-a').map((m) => m.id)).toEqual(['ua1', 'aa1'])
+    expect(chat.messages.map((m) => m.id)).toEqual(['ub1', 'ab1'])
+    expect(chat.getChatSessionFor('conv-a').claudeSessionId).toBeUndefined()
+    expect(chat.getChatSessionFor('conv-b').claudeSessionId).toBe('sess-b')
+    expect((h.api.chatDeleteMessage as ReturnType<typeof vi.fn>).mock.calls).toEqual([
+      ['conv-a', 'aa2'],
+      ['conv-a', 'ua2']
+    ])
+    const [a, b] = chat.conversations
+    expect([a.messageCount, a.lastMessagePreview]).toEqual([2, 'a first reply'])
+    expect([b.messageCount, b.lastMessagePreview]).toEqual([2, 'stale'])
+  })
+
+  it('removeLastTurn on a conversation with no live state removes nothing', () => {
+    chat.messages = [userMsg('u1', 'q'), agentMsg('a1', streamTerminal('c'))] // the draft
+    const removed = chat.removeLastTurn('never-loaded')
+    expect(removed).toEqual({ userMsg: null, agentMsg: null })
+    expect(chat.messages).toHaveLength(2)
+    expect(h.api.chatDeleteMessage).not.toHaveBeenCalled()
   })
 
   it('returns nulls when there is no agent turn to remove', () => {
     chat.messages = [userMsg('u1', 'only a question')]
-    const removed = chat.removeLastTurn()
+    const removed = chat.removeLastTurn(null)
     expect(removed).toEqual({ userMsg: null, agentMsg: null })
     expect(chat.messages).toHaveLength(1)
   })

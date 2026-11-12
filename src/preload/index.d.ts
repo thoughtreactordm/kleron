@@ -727,7 +727,7 @@ declare global {
           options: import('../shared/chatDb').ChatMessagesPageOptions
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
-      chatDeleteMessage: (messageId: string) => Promise<void>
+      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
       /** Move live welcome-chat conversations into the open project; returns the ids moved. */

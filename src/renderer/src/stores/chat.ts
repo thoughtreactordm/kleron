@@ -2440,16 +2440,18 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Remove the last agent message and the user message that preceded it from the
-   * focused conversation. Clears the CLI session ID so the next turn starts fresh
+   * Remove the last agent message and the user message that preceded it from
+   * `convId`'s conversation, the one the Retry was clicked in (not necessarily
+   * the focused one). Clears its CLI session ID so the next turn starts fresh
    * rather than resuming the session that included the now-removed response.
    *
-   * @param cleanupConversationId — when provided, also deletes the removed
-   *   messages from SQLite (Retry passes it on every path to keep the DB in
-   *   sync; omit it only when the turn was never persisted).
+   * @param convId — the conversation to act on; `null` is the welcome draft.
+   *   A saved conversation also has the removed rows deleted from SQLite; the
+   *   draft has none. A conversation with no live state has nothing to remove.
    */
-  function removeLastTurn(cleanupConversationId?: string): RemovedTurn {
-    const state = readState(_currentConvId.value)
+  function removeLastTurn(convId: string | null): RemovedTurn {
+    const state = convId === null ? readState(null) : convStates.get(convId)
+    if (!state) return { userMsg: null, agentMsg: null }
     const msgs = state.messages
 
     let agentIdx = -1
@@ -2484,13 +2486,13 @@ export const useChatStore = defineStore('chat', () => {
       msgs.splice(i, 1)
     }
 
-    if (cleanupConversationId) {
+    if (convId !== null) {
       // A row's own write may still be in flight (the prompt's send-time
       // persist, the reply's completion chain, a marker queued behind either).
       // The delete waits for it, or the row would land afterwards and survive.
       const deleteAfterWrite = (id: string, what: string): void => {
         const pending = inflightPersist.get(id)
-        const remove = (): Promise<void> => window.api.chatDeleteMessage(id)
+        const remove = (): Promise<void> => window.api.chatDeleteMessage(convId, id)
         ;(pending ? pending.catch(() => undefined).then(remove) : remove()).catch(
           reportPersistFailure(`retry cleanup (${what})`)
         )
@@ -2501,7 +2503,7 @@ export const useChatStore = defineStore('chat', () => {
       // WS20-4: persistMessage no longer reloads every summary, so mirror the
       // DB-side maintenance here — drop the deleted turn from the sidebar
       // entry's count and re-derive its preview from the remaining tail.
-      const summary = conversations.value.find((c) => c.id === cleanupConversationId)
+      const summary = conversations.value.find((c) => c.id === convId)
       if (summary) {
         summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
         summary.lastMessagePreview = msgs.findLast((m) => !stopMarkerKind(m))?.content ?? null

@@ -1362,10 +1362,10 @@ async function retryLastMessage(): Promise<void> {
     return
   }
 
-  // Non-stream retry path. The turn was persisted like any other, so delete
-  // it from SQLite too, or it reappears after a restart. No id: the welcome
-  // draft, which has no rows.
-  const { userMsg } = chatStore.removeLastTurn(convId ?? undefined)
+  // Non-stream retry path. Acts on this panel's conversation, which need not be
+  // the focused one (a toast's Retry is clicked outside the panel). A saved
+  // turn is deleted from SQLite too; a null id is the welcome draft, no rows.
+  const { userMsg } = chatStore.removeLastTurn(convId)
   if (!userMsg) return
   input.value = userMsg.displayContent ?? userMsg.content
   if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {
@@ -1495,7 +1495,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     displayContent: retryDisplay,
     timestamp: new Date().toISOString()
   }
-  chatStore.addMessage(newUserMsg)
+  chatStore.addMessageTo(convId, newUserMsg)
   chatStore
     .persistMessage(convId, newUserMsg)
     .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))

@@ -152,9 +152,17 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     }
   )
 
-  ipcMain.handle('chat:deleteMessage', (_event, messageId: string) => {
-    deleteMessage(requireProject(), messageId)
-  })
+  // Routed like `chat:addMessage`, by the conversation's own db: the open
+  // project's would miss a row its insert put elsewhere, and the row survives.
+  ipcMain.handle(
+    'chat:deleteMessage',
+    (_event, { conversationId, messageId }: { conversationId: string; messageId: string }) => {
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('deleteMessage', conversationId)
+      deleteMessage(projectKey, messageId)
+      return undefined
+    }
+  )
 
   ipcMain.handle('chat:searchMessages', (_event, query: string) => {
     return searchMessages(requireProject(), query)
