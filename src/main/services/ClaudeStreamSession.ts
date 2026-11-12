@@ -117,8 +117,10 @@ interface SessionEntry {
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
   /**
-   * Armed by `interrupt()`: SIGINTs the process if the in-band control request
-   * didn't end the turn in time. Cleared when the turn's `result` arrives.
+   * Armed by `interrupt()` only while a turn is in flight (`lastSendAt` set):
+   * SIGINTs the process if the in-band control request didn't end the turn in
+   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`.
+   * Never armed for an idle session, since no `result` would ever disarm it.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
   /**
@@ -697,6 +699,13 @@ export class ClaudeStreamSessionService {
    * SIGINT is kept only as a fallback for a CLI that ignores the request: it
    * kills the process, and the renderer recovers by replaying history into a
    * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
+   *
+   * The fallback is armed only while a turn is in flight (`lastSendAt` set).
+   * With no turn there is nothing to interrupt and no `result` will come to
+   * disarm it, so the control request is still written but no timer is armed.
+   * `sendUser` deliberately does NOT disarm it: a pushed message is sent right
+   * after the interrupt, before the interrupted turn's `result`, and a CLI that
+   * ignored the interrupt must still be SIGINTed.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -708,10 +717,19 @@ export class ClaudeStreamSessionService {
       request_id: requestId,
       request: { subtype: 'interrupt' }
     })
-    slog('interrupt', conversationId, { requestId })
+    const turnInFlight = entry.lastSendAt != null
+    slog(
+      'interrupt',
+      conversationId,
+      turnInFlight ? { requestId } : { requestId, fallback: 'skipped-no-turn' }
+    )
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
 
     this.clearInterruptFallback(entry)
+    // No turn in flight: the CLI has nothing to interrupt and will never emit a
+    // `result`, so an armed timer would outlive the interrupt and SIGINT the
+    // NEXT turn the user sends.
+    if (!turnInFlight) return
     entry.interruptFallback = setTimeout(() => {
       entry.interruptFallback = null
       if (entry.dead) return
