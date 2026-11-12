@@ -110,6 +110,21 @@
         @click="onMarkdownClick"
         v-html="userHtml"
       />
+
+      <!-- The user stopped the turn before the agent replied. -->
+      <div
+        v-if="cancelled"
+        class="flex justify-end"
+        :class="{ 'mt-2': userTextToRender || imageParts.length || pinParts.length }"
+      >
+        <UBadge
+          label="Cancelled"
+          icon="i-lucide-ban"
+          color="neutral"
+          variant="subtle"
+          size="sm"
+        />
+      </div>
     </template>
   </UChatMessage>
 </template>
@@ -124,6 +139,8 @@ import type { ChatMessage, ChatMessagePart } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
+  /** The user stopped the turn before the agent produced anything. */
+  cancelled?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()

@@ -59,7 +59,9 @@ import {
 import type { ChatEffortCeiling } from '@shared/settings'
 import {
   NO_OUTPUT_PLACEHOLDER,
-  TOOL_CALLS_ONLY_PLACEHOLDER
+  STOP_MARKER_CONTENT,
+  TOOL_CALLS_ONLY_PLACEHOLDER,
+  type StopMarkKind
 } from '@renderer/utils/conversationHistory'
 
 export interface SlashCommand {
@@ -864,11 +866,17 @@ export const useChatStore = defineStore('chat', () => {
    * per component. Reads the messages array, so it re-runs only when a message
    * is added/removed/hydrated, never on streamed token deltas (which mutate
    * `parts`, not the array).
+   *
+   * A user message after the last reply (a cancelled prompt whose empty bubble
+   * was removed) means that reply is no longer the tail of the thread, so it
+   * offers no Retry: Retry removes the last agent message and the user message
+   * before it, which would delete the earlier turn instead of the cancelled one.
    */
   function lastAgentMessageIdFor(convId: string | null): string | null {
     const msgs = readState(convId).messages
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].role === 'agent') return msgs[i].id
+      if (msgs[i].role === 'user') return null
     }
     return null
   }
@@ -2496,10 +2504,19 @@ export const useChatStore = defineStore('chat', () => {
    * `endCommands` (default true) lets the agent end background commands the
    * turn started (WS21-37). The push path passes false, so promoting a queued
    * message never kills a build the turn just launched.
+   *
+   * `reason` says who is stopping. Left unset the bubble is simply closed (the
+   * legacy behaviour). A bubble that never produced anything but thinking is
+   * removed instead of being closed with a "completed" message, for either
+   * reason. `'user'` is the Stop button, Escape and the palette: the cancelled
+   * prompt gets a persisted "Cancelled" marker (and goes back to an empty
+   * composer), and a reply cut off after real output gets a "Stopped by you"
+   * marker. `'push'` is a queued message taking over, which is not a cancel:
+   * no marker and no prompt restore.
    */
   function stopCurrentTurn(
     convId?: string,
-    opts?: { pauseQueue?: boolean; endCommands?: boolean }
+    opts?: { pauseQueue?: boolean; endCommands?: boolean; reason?: 'user' | 'push' }
   ): string {
     const key = convId !== undefined ? keyFor(convId) : keyFor(_currentConvId.value)
     const state = convStates.get(key)
@@ -2512,6 +2529,32 @@ export const useChatStore = defineStore('chat', () => {
     // it afterwards would always return '' (the latent quirk B1 locked, fixed
     // here in B6 so the "reinstate the prompt into the input box" path works).
     const prompt = state.lastSubmittedPrompt
+
+    const reason = opts?.reason
+    const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
+    let mark: { kind: StopMarkKind; at: number; owner: ConversationState; convKey: string } | null =
+      null
+    if (stopTerminal && reason) {
+      // Drain parts still buffered for this frame BEFORE the soft stop below,
+      // which makes them be discarded: a part that arrived with the Stop still
+      // counts as output.
+      applyBufferedParts(stopTerminal)
+      const found = findStreamingMessage(stopTerminal)
+      if (found) {
+        const { state: owner, msg, convKey } = found
+        const at = owner.messages.findIndex((m) => m.id === msg.id)
+        if (at !== -1 && !msg.parts?.some((p) => p.type !== 'thinking')) {
+          // Nothing but thinking: the reply never began, so drop the bubble
+          // (it was never persisted) rather than finalize it as an empty turn.
+          owner.messages.splice(at, 1)
+          if (reason === 'user' && owner.messages[at - 1]?.role === 'user') {
+            mark = { kind: 'cancelled', at, owner, convKey }
+          }
+        } else if (at !== -1 && reason === 'user') {
+          mark = { kind: 'stopped', at: at + 1, owner, convKey }
+        }
+      }
+    }
 
     if (state.streamingTurnTerminalId) {
       // Interrupt the agent (SIGINT) so it actually stops working.
@@ -2534,6 +2577,25 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     state.lastSubmittedPrompt = ''
+
+    if (mark) {
+      // One persisted `system` row right after the message it marks; the
+      // transcript folds it into a badge (foldStopMarkers), history skips it.
+      const marker: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: 'system',
+        content: STOP_MARKER_CONTENT[mark.kind],
+        timestamp: new Date().toISOString()
+      }
+      mark.owner.messages.splice(mark.at, 0, marker)
+      notifyScroll()
+      // The draft bucket has no SQLite id yet; the marker stays in memory.
+      if (mark.convKey !== DRAFT_KEY) {
+        persistMessage(mark.convKey, marker).catch(reportPersistFailure('stop marker'))
+      }
+    }
+    // Hand the prompt back to an empty composer; typed text is never overwritten.
+    if (reason === 'user' && prompt && !state.draft.trim()) state.draft = prompt
     return prompt
   }
 

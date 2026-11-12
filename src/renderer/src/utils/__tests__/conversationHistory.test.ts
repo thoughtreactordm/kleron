@@ -1,12 +1,45 @@
 import { describe, it, expect } from 'vitest'
 import {
   agentContentForHistory,
+  foldStopMarkers,
   historyBeforeCurrentTurn,
   NO_OUTPUT_PLACEHOLDER,
+  STOP_MARKER_CONTENT,
+  stopMarkerKind,
   TOOL_CALLS_ONLY_PLACEHOLDER
 } from '../conversationHistory'
 
 type M = { role: string; content: string }
+
+describe('foldStopMarkers', () => {
+  const cancelled: M = { role: 'system', content: STOP_MARKER_CONTENT.cancelled }
+  const stopped: M = { role: 'system', content: STOP_MARKER_CONTENT.stopped }
+
+  it('folds a marker onto the message it follows and drops its own row', () => {
+    const msgs: M[] = [
+      { role: 'user', content: 'u1' },
+      cancelled,
+      { role: 'user', content: 'u2' },
+      { role: 'agent', content: 'partial' },
+      stopped
+    ]
+    expect(foldStopMarkers(msgs)).toEqual([
+      { msg: msgs[0], mark: 'cancelled' },
+      { msg: msgs[2] },
+      { msg: msgs[3], mark: 'stopped' }
+    ])
+  })
+
+  it('keeps a marker that has nothing to attach to as a row of its own', () => {
+    const msgs: M[] = [{ role: 'agent', content: 'a' }, cancelled]
+    expect(foldStopMarkers(msgs)).toHaveLength(2)
+  })
+
+  it('leaves ordinary system messages alone', () => {
+    expect(stopMarkerKind({ role: 'system', content: 'Compacted' })).toBeNull()
+    expect(stopMarkerKind({ role: 'user', content: STOP_MARKER_CONTENT.cancelled })).toBeNull()
+  })
+})
 
 describe('historyBeforeCurrentTurn', () => {
   it('a fresh conversation (only the current user turn) has NO prior history', () => {

@@ -34,6 +34,48 @@ export function agentContentForHistory(content: string): string {
   return content
 }
 
+/** What a user Stop left behind: the prompt was cancelled, or a partial reply was cut short. */
+export type StopMarkKind = 'cancelled' | 'stopped'
+
+/**
+ * Content of the persisted `system` row that records a user Stop. It is a
+ * separate row (SQLite has no update-message path), but the transcript never
+ * shows it as a line of its own: `foldStopMarkers` turns it into a badge on the
+ * message it follows. As a `system` row it is skipped by every history builder,
+ * so no agent ever sees it.
+ */
+export const STOP_MARKER_CONTENT: Record<StopMarkKind, string> = {
+  cancelled: 'Cancelled',
+  stopped: 'Stopped by you'
+}
+
+/** The marker kind a message records, or null for any other message. */
+export function stopMarkerKind(msg: { role: string; content: string }): StopMarkKind | null {
+  if (msg.role !== 'system') return null
+  if (msg.content === STOP_MARKER_CONTENT.cancelled) return 'cancelled'
+  if (msg.content === STOP_MARKER_CONTENT.stopped) return 'stopped'
+  return null
+}
+
+/**
+ * Transcript rows with each stop marker folded onto the message it follows:
+ * `cancelled` onto the user prompt, `stopped` onto the agent reply. A marker
+ * with no matching message before it stays a row of its own.
+ */
+export function foldStopMarkers<T extends { role: string; content: string }>(
+  messages: readonly T[]
+): { msg: T; mark?: StopMarkKind }[] {
+  const rows: { msg: T; mark?: StopMarkKind }[] = []
+  for (const msg of messages) {
+    const kind = stopMarkerKind(msg)
+    const prev = rows[rows.length - 1]
+    const target = kind === 'cancelled' ? 'user' : 'agent'
+    if (kind && prev && !prev.mark && prev.msg.role === target) prev.mark = kind
+    else rows.push({ msg })
+  }
+  return rows
+}
+
 export function historyBeforeCurrentTurn<T extends { role: string }>(messages: readonly T[]): T[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') return messages.slice(0, i)

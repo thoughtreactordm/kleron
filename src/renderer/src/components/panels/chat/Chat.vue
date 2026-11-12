@@ -1559,13 +1559,9 @@ async function onNewChat(): Promise<void> {
 }
 
 function onStopTurn(): void {
-  const reinstated = chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined)
-  // Only reinstate into an empty composer. Now that the composer stays live
-  // during a turn, the user may already be typing the follow-up — stopping
-  // shouldn't overwrite it with the prompt they just cancelled.
-  if (reinstated && !input.value.trim()) {
-    input.value = reinstated
-  }
+  // The store hands the prompt back to an empty composer (never over text the
+  // user is already typing) and marks the cancelled or stopped turn.
+  chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
 }
 
 /**
@@ -1875,7 +1871,8 @@ async function pushQueued(id: string): Promise<void> {
     if (convIsStreaming.value) {
       chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
         pauseQueue: false,
-        endCommands: false
+        endCommands: false,
+        reason: 'push'
       })
       // Let the interrupt settle so the kickoff below sees a turn-free session
       // rather than racing the streaming flags it is about to clear.

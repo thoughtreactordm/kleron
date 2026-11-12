@@ -55,6 +55,17 @@
               v-html="fallbackContentHtml"
             />
 
+            <!-- The user cut this reply short. -->
+            <UBadge
+              v-if="stopped"
+              label="Stopped by you"
+              icon="i-lucide-square"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              class="w-fit"
+            />
+
             <!-- Streaming indicator — playful animated phrase -->
             <Transition name="chat-fade">
               <GeneratingIndicator
@@ -137,6 +148,8 @@ import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
+  /** The user stopped this reply part-way. */
+  stopped?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
