@@ -229,6 +229,36 @@ export const delegateStatus = defineTool({
   }
 })
 
+export const delegateCancel = defineTool({
+  name: 'kleron_delegate_cancel',
+  description:
+    'Stop delegate jobs (from kleron_delegate) you no longer need: pass a jobId to cancel one ' +
+    "job, or omit it to cancel all of this conversation's running and queued jobs. A running " +
+    'job is aborted and a queued one never starts; awaiting a cancelled job returns ' +
+    '{ success:false, error } at once. Returns { cancelled, alreadyFinished } jobIds.',
+  inputSchema: {
+    jobId: z.string().optional().describe('A specific jobId, or omit to cancel all jobs')
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    if (!args.jobId) {
+      return textResult(JSON.stringify(delegateJobService.cancelAll(ctx.conversationId)))
+    }
+    const job = delegateJobService.status(ctx.conversationId, args.jobId)
+    if (!job || Array.isArray(job)) {
+      return textResult(`No delegate job "${args.jobId}" for this conversation.`, true)
+    }
+    const finished = job.status === 'done' || job.status === 'failed'
+    if (!finished) delegateJobService.cancel(ctx.conversationId, args.jobId)
+    return textResult(
+      JSON.stringify({
+        cancelled: finished ? [] : [args.jobId],
+        alreadyFinished: finished ? [args.jobId] : []
+      })
+    )
+  }
+})
+
 // Diagnostic only — gated off by default (agents.delegator.router.exposePreviewTool).
 export const delegateRoute = defineTool({
   name: 'kleron_delegate_route',

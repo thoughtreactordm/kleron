@@ -17,7 +17,7 @@
       <UFormField
         v-show="vis('agents.delegator.enabled')"
         :label="label('agents.delegator.enabled')"
-        description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
+        description="Expose the delegate tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.delegator.enabled" />

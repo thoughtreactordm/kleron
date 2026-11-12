@@ -50,7 +50,7 @@ import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from 
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
-import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
+import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 import {
   familiarBrief,
   familiarChainControl,
@@ -154,6 +154,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegate,
   delegateAwait,
   delegateStatus,
+  delegateCancel,
   delegateRoute,
   // Familiar runs only (the familiar tool profile).
   familiarRequest,
