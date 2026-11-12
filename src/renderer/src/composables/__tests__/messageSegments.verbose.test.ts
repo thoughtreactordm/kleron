@@ -193,8 +193,8 @@ describe('useMessageSegments — thinking is shown only in Verbose', () => {
 // A turn that only thought keeps `content === ''` (the store builds no flat
 // text from thinking, and the history builders drop empty turns). Outside
 // Verbose the thought is hidden, so the bubble falls back to the no-output
-// note; AgentMessage renders `fallbackContentHtml` only when there are no
-// segments, so Verbose shows the thought and never the note.
+// note; AgentMessage renders `fallbackContentHtml` only when `showParts` is
+// false, so Verbose shows the thought and never the note.
 describe('useMessageSegments — a finished turn that only thought', () => {
   const NOTE_HTML = `<p>${NO_OUTPUT_PLACEHOLDER}</p>`
   const thoughtOnly = (): ChatMessagePart[] => [p({ type: 'thinking', text: 'hm' })]
@@ -255,4 +255,75 @@ describe('useMessageSegments — a finished turn that only thought', () => {
     expect(segments.value.map((s) => s.kind)).toEqual(['round'])
     expect(fallbackContentHtml.value).toBe(`<p>${TOOL_CALLS_ONLY_PLACEHOLDER}</p>`)
   })
+})
+
+// Quiet hides rounds, so a turn that only called tools has nothing visible in
+// its parts. AgentMessage shows the parts when `showParts`, else the fallback,
+// which for a finished tool-only turn is its stored tool-calls note.
+describe('useMessageSegments — a Quiet turn with only tool calls', () => {
+  const NOTE_HTML = `<p>${TOOL_CALLS_ONLY_PLACEHOLDER}</p>`
+  const tools = (): ChatMessagePart[] => [
+    p({ type: 'tool-use', toolName: 'Read', callId: 'a', summary: 'Read a' }),
+    p({ type: 'tool-result', callId: 'a', content: 'ok' })
+  ]
+  const thinkThenTools = (): ChatMessagePart[] => [p({ type: 'thinking', text: 'hm' }), ...tools()]
+
+  function turn(parts: ChatMessagePart[], content: string, streaming: boolean): Ref<ChatMessage> {
+    const msg = msgRef(parts)
+    msg.value.content = content
+    msg.value.streaming = streaming
+    return msg
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('shows the tool-calls note for a finished turn of tool calls only', () => {
+    setDensity('quiet')
+    const { showParts, fallbackContentHtml } = useMessageSegments(
+      turn(tools(), TOOL_CALLS_ONLY_PLACEHOLDER, false)
+    )
+    expect(showParts.value).toBe(false)
+    expect(fallbackContentHtml.value).toBe(NOTE_HTML)
+  })
+
+  it('shows the tool-calls note for a finished turn of thinking plus tool calls', () => {
+    setDensity('quiet')
+    const { showParts, fallbackContentHtml } = useMessageSegments(
+      turn(thinkThenTools(), TOOL_CALLS_ONLY_PLACEHOLDER, false)
+    )
+    expect(showParts.value).toBe(false)
+    expect(fallbackContentHtml.value).toBe(NOTE_HTML)
+  })
+
+  it('shows no note while the turn is still streaming', () => {
+    setDensity('quiet')
+    const { showParts, fallbackContentHtml } = useMessageSegments(turn(tools(), '', true))
+    expect(showParts.value).toBe(false)
+    expect(fallbackContentHtml.value).toBe('')
+  })
+
+  it.each([false, true])(
+    'shows only the text of a text plus tool calls turn (streaming %s)',
+    (streaming) => {
+      setDensity('quiet')
+      const parts = [...thinkThenTools(), p({ type: 'text', text: 'answer' })]
+      const { segments, showParts } = useMessageSegments(turn(parts, 'answer', streaming))
+      expect(showParts.value).toBe(true)
+      expect(segments.value.map((s) => s.kind)).toEqual(['round', 'text'])
+    }
+  )
+
+  it.each<ChatDensityMode>(['default', 'spacious', 'compact', 'verbose'])(
+    'keeps the round, not the note, in %s',
+    (mode) => {
+      setDensity(mode)
+      const { segments, showParts } = useMessageSegments(
+        turn(tools(), TOOL_CALLS_ONLY_PLACEHOLDER, false)
+      )
+      expect(segments.value.map((s) => s.kind)).toEqual(['round'])
+      expect(showParts.value).toBe(true)
+    }
+  )
 })

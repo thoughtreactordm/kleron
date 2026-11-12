@@ -56,6 +56,8 @@ export type Segment =
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
   renderedTextHtml: ComputedRef<Map<TextPart, string>>
+  /** Whether any segment is visible in the current density (else the fallback shows). */
+  showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
   rotationTick: ComputedRef<number>
@@ -449,15 +451,21 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return map
   })
 
+  /** Whether any segment renders in this density: Quiet hides rounds. */
+  const showParts = computed(() => {
+    const quiet = settingsStore.get('chat.densityMode') === 'quiet'
+    return segments.value.some((s) => !(quiet && s.kind === 'round'))
+  })
+
   /**
-   * A finished turn with nothing visible here (it only thought, and thoughts
-   * show only in Verbose) has empty content, so it falls back to the no-output
-   * note. The note is display-only: written into `content` it would be replayed
-   * to the agent as a lost reply.
+   * Shown when no part is visible: the stored content (a tool-only turn keeps
+   * its tool-calls note there), else, once finished, the no-output note for a
+   * turn that only thought. That note is display-only: written into `content`
+   * it would be replayed to the agent as a lost reply.
    */
   const fallbackContentHtml = computed(() => {
     if (msg.value.content) return renderMarkdown(msg.value.content)
-    if (!msg.value.streaming && segments.value.length === 0) {
+    if (!msg.value.streaming && !showParts.value) {
       return renderMarkdown(NO_OUTPUT_PLACEHOLDER)
     }
     return ''
@@ -548,6 +556,7 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   return {
     segments,
     renderedTextHtml,
+    showParts,
     fallbackContentHtml,
     isRoundCollapsed,
     rotationTick,

@@ -32,7 +32,7 @@
 
             <!-- Structured parts grouped into segments (text | choice | round) -->
             <MessageParts
-              v-if="segments.length > 0"
+              v-if="showParts"
               :segments="segments"
               :rendered-text-html="renderedTextHtml"
               :is-round-collapsed="isRoundCollapsed"
@@ -170,6 +170,7 @@ const contentSpacingClass = computed(() => {
 const {
   segments,
   renderedTextHtml,
+  showParts,
   fallbackContentHtml,
   isRoundCollapsed,
   rotationTick,
