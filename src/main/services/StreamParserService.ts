@@ -1081,7 +1081,7 @@ export class AgentParser {
         }
 
         // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
-        if (msg.model && msg.model !== '<synthetic>') {
+        if (msg.model && msg.model !== SYNTHETIC_MODEL) {
           this.model = msg.model
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)

@@ -84,6 +84,49 @@ describe('chat bubble labels follow the model that replied', () => {
     expect(bubble.agentLabel).toBe('Fable 5.2')
   })
 
+  // The conversation's model keys its Agents-panel run, so a filler that names no
+  // model must not replace it.
+  it.each(['unknown', '<synthetic>', 'inherit', 'MODEL_PLACEHOLDER_M318'])(
+    'keeps the known model when a self-started turn reports %s',
+    (model) => {
+      const convId = `conv-self-started-${model}`
+      const term = streamTerminal(convId)
+      chat.currentConversationId = convId
+      chat.startAgentMessage(term, 'Fable 5.2', 'simple-icons:claude', 'claude-fable-5-2', 'claude')
+      h.emitParserEvent(streamEvent('turn:end', term))
+
+      h.emitParserEvent(streamEvent('turn:start', term, { agentLabel: 'claude', model }))
+
+      expect(chat.agentActivity.get(convId)?.model).toBe('claude-fable-5-2')
+      const bubble = chat.messages.filter((m) => m.role === 'agent').at(-1)!
+      expect(bubble.streaming).toBe(true)
+      expect(bubble.agentLabel).toBe('Fable 5.2')
+    }
+  )
+
+  // A fallback reply renames the bubble only. The conversation's model stays the
+  // one that was sent: it keys the Agents-panel run and its cost.
+  it('keeps the sent model as the conversation model when a fallback model replies', () => {
+    const convId = 'conv-fallback-activity'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Sonnet 5.5', 'simple-icons:claude', 'claude-sonnet-5-5', 'claude')
+
+    h.emitParserEvent(streamEvent('turn:start', term, { model: 'claude-opus-5-5' }))
+
+    expect(chat.agentActivity.get(convId)).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      agentLabel: 'Sonnet 5.5'
+    })
+
+    // The bubble that continues after a permission decision keeps the replying model's name.
+    chat.recordPermissionDecision(convId, 'Approved')
+    const bubble = chat.messages.filter((m) => m.role === 'agent').at(-1)!
+    expect(bubble.streaming).toBe(true)
+    expect(bubble.agentLabel).toBe('Opus 5.5')
+    expect(chat.agentActivity.get(convId)?.model).toBe('claude-sonnet-5-5')
+  })
+
   it('keeps a user-sent bubble label when the stream reports the same model', () => {
     const convId = 'conv-same-model'
     const term = streamTerminal(convId)

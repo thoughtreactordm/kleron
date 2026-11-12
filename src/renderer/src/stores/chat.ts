@@ -1842,7 +1842,9 @@ export const useChatStore = defineStore('chat', () => {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
-    const model = hint?.model || activity?.model || ''
+    // A placeholder names no model, so it must not replace the conversation's.
+    const reported = displayableModel(hint?.model)
+    const model = reported ?? activity?.model ?? ''
     // The event's own label counts only when it names more than a bare brand
     // (Claude's is the literal 'claude').
     const eventLabel = isBareBrandName(hint?.agentLabel) ? undefined : hint?.agentLabel
@@ -1851,7 +1853,6 @@ export const useChatStore = defineStore('chat', () => {
     // names the previous turn's model): use the event's own label (a non-Claude
     // session sends its agent's label), else the reported id. With no reported
     // model (empty or a placeholder) that last label is the best name there is.
-    const reported = displayableModel(hint?.model)
     const label = reported
       ? (modelLabel(reported, activity?.brand) ??
         eventLabel ??
