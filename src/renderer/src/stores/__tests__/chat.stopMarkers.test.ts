@@ -6,7 +6,8 @@ import { STOP_MARKER_LABEL, STOP_MARKER_TOKEN } from '@shared/chatStopMarker'
 import {
   displayTextOf,
   foldStopMarkers,
-  NO_OUTPUT_PLACEHOLDER
+  NO_OUTPUT_PLACEHOLDER,
+  stopMarkerKind
 } from '../../utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 
@@ -357,6 +358,105 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       expect(chat.draftFor(CONV)).toBe('typing here')
       expect(chat.lastSubmittedPrompt).toBe('focused prompt')
       expect(chat.isStreamingFor(CONV)).toBe(true)
+    })
+  })
+
+  describe('Retry after a Stop', () => {
+    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessage as ReturnType<typeof vi.fn>
+    const markerIds = (): string[] =>
+      chat.messages.filter((m) => stopMarkerKind(m)).map((m) => m.id)
+
+    function earlierTurn(): void {
+      chat.currentConversationId = CONV
+      chat.addMessageTo(CONV, user('u0', 'earlier'))
+      chat.addMessageTo(CONV, {
+        id: 'a0',
+        role: 'agent',
+        content: 'earlier answer',
+        timestamp: '2026-11-12T00:00:00Z'
+      })
+    }
+
+    async function stopAfterOutput(): Promise<string> {
+      startTurn()
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'Half an answ' }))
+      await flushFrame()
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+      const [marker] = markerIds()
+      expect(marker).toBeDefined()
+      return marker
+    }
+
+    it("removes the stopped reply's marker, so the earlier reply is not badged", async () => {
+      earlierTurn()
+      const marker = await stopAfterOutput()
+      const agentId = chat.retryTargetIdFor(CONV)
+
+      chat.removeLastTurn(CONV)
+
+      expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
+      expect(foldStopMarkers(chat.messages).map((r) => r.mark)).toEqual([undefined, undefined])
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+      expect(del()).toHaveBeenCalledWith(agentId)
+      expect(del()).toHaveBeenCalledWith('u1')
+    })
+
+    it('a stopped first turn leaves no stray marker row', async () => {
+      const marker = await stopAfterOutput()
+
+      chat.removeLastTurn(CONV)
+
+      expect(chat.messages).toEqual([])
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+    })
+
+    it("deletes the marker only after the marker's own write has gone out", async () => {
+      earlierTurn()
+      startTurn()
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'partial' }))
+      await flushFrame()
+      // Hold the reply's write: the marker's write is chained behind it.
+      let release: () => void = () => undefined
+      ;(h.api.chatAddMessage as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve
+          })
+      )
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+      const [marker] = markerIds()
+
+      chat.removeLastTurn(CONV)
+      await flushFrame()
+      expect(del()).not.toHaveBeenCalledWith(marker)
+
+      release()
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
+      const add = h.api.chatAddMessage as ReturnType<typeof vi.fn>
+      const addAt = add.mock.calls.findIndex((c) => (c[1] as ChatMessage).id === marker)
+      const delAt = del().mock.calls.findIndex((c) => c[0] === marker)
+      expect(addAt).toBeGreaterThanOrEqual(0)
+      expect(add.mock.invocationCallOrder[addAt]).toBeLessThan(
+        del().mock.invocationCallOrder[delAt]
+      )
+    })
+
+    it('removes a cancelled marker on the prompt when a reply began after it without a send', async () => {
+      earlierTurn()
+      startTurn()
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+      const [marker] = markerIds()
+      // A turn the CLI starts on its own (auto-resume) lands after the marker.
+      chat.startAgentMessage(TERM, 'Claude')
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'resumed' }))
+      h.emitParserEvent(streamEvent('turn:end', TERM))
+      await flushFrame()
+      expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent', 'user', 'system', 'agent'])
+
+      chat.removeLastTurn(CONV)
+
+      expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
+      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(marker))
     })
   })
 

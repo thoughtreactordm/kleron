@@ -2470,8 +2470,18 @@ export const useChatStore = defineStore('chat', () => {
 
     const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
-    msgs.splice(agentIdx, 1)
-    if (userIdx >= 0) msgs.splice(userIdx, 1)
+    // A Stop's marker goes with the turn it marks: "stopped" right after the
+    // reply, "cancelled" right after the prompt (a reply the CLI began on its
+    // own, such as an auto-resume, can follow it). Left behind, it would badge
+    // an earlier message or show as a stray row.
+    const markerAt = (i: number, kind: StopMarkKind): number =>
+      i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
+    const stoppedIdx = markerAt(agentIdx + 1, 'stopped')
+    const cancelledIdx = userIdx >= 0 ? markerAt(userIdx + 1, 'cancelled') : -1
+    const markers = [stoppedIdx, cancelledIdx].filter((i) => i !== -1).map((i) => msgs[i])
+    for (const i of [stoppedIdx, agentIdx, cancelledIdx, userIdx].filter((i) => i !== -1)) {
+      msgs.splice(i, 1)
+    }
 
     if (cleanupConversationId) {
       window.api
@@ -2481,6 +2491,15 @@ export const useChatStore = defineStore('chat', () => {
         window.api
           .chatDeleteMessage(userMsg.id)
           .catch(reportPersistFailure('retry cleanup (user message)'))
+      }
+      // A marker's write may still be queued behind the message it marks; the
+      // delete waits for it, or the row would land afterwards and survive.
+      for (const marker of markers) {
+        const pending = inflightPersist.get(marker.id)
+        const remove = (): Promise<void> => window.api.chatDeleteMessage(marker.id)
+        ;(pending ? pending.catch(() => undefined).then(remove) : remove()).catch(
+          reportPersistFailure('retry cleanup (stop marker)')
+        )
       }
       // WS20-4: persistMessage no longer reloads every summary, so mirror the
       // DB-side maintenance here — drop the deleted turn from the sidebar
@@ -2615,12 +2634,17 @@ export const useChatStore = defineStore('chat', () => {
         // sits right after the message it marks, so it sorts after it whatever
         // order the writes land in. The write itself also waits for the marked
         // message's own persist (the prompt's, or the reply's whole completion
-        // chain), so the marker is never written first.
+        // chain), so the marker is never written first. The whole wait is
+        // tracked under the marker's id, so a Retry that deletes the marker
+        // waits for it too.
         const convKey = mark.convKey
         const marked = inflightPersist.get(mark.after)
-        const write = marked
-          ? marked.catch(() => undefined).then(() => persistMessage(convKey, marker))
-          : persistMessage(convKey, marker)
+        const write = trackPersist(
+          marker.id,
+          marked
+            ? marked.catch(() => undefined).then(() => persistMessage(convKey, marker))
+            : persistMessage(convKey, marker)
+        )
         write.catch(reportPersistFailure('stop marker'))
       }
     }

@@ -631,9 +631,9 @@ function getMessagesPage(
 
 export function deleteMessage(projectPath: string, messageId: string): void {
   const db = getChatDatabase(projectPath)
-  const owner = db.prepare('SELECT conversationId FROM messages WHERE id = ?').get(messageId) as
-    | { conversationId: string }
-    | undefined
+  const owner = db
+    .prepare('SELECT conversationId, content FROM messages WHERE id = ?')
+    .get(messageId) as { conversationId: string; content: string } | undefined
   if (!owner) return
 
   // Delete + summary-column maintenance (012) in one transaction. The preview
@@ -643,14 +643,19 @@ export function deleteMessage(projectPath: string, messageId: string): void {
     db.prepare('DELETE FROM messages WHERE id = ?').run(messageId)
     db.prepare(
       `UPDATE conversations SET
-         messageCount = MAX(messageCount - 1, 0),
+         messageCount = MAX(messageCount - @counted, 0),
          lastMessagePreview = (
            SELECT content FROM messages WHERE conversationId = @id
              AND content NOT LIKE @marker
            ORDER BY sortOrder DESC LIMIT 1
          )
        WHERE id = @id`
-    ).run({ id: owner.conversationId, marker: STOP_MARKER_LIKE })
+    ).run({
+      id: owner.conversationId,
+      // A stop marker was never counted (createMessage), so it takes nothing off.
+      counted: owner.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
+      marker: STOP_MARKER_LIKE
+    })
   })()
 }
 
