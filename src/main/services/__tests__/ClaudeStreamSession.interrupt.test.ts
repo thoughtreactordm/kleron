@@ -334,6 +334,34 @@ describe('ClaudeStreamSession interrupted turn', () => {
     ])
   })
 
+  it('clears the mark on a result that parks the stopped turn on a background task', () => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 't1',
+      task_type: 'local_bash',
+      description: 'x',
+      tool_use_id: 'tu1'
+    })
+    service.interrupt(CONV)
+    emit(RESULT_INTERRUPTED)
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'completed' })
+    expect(streamParserService.hasPendingBackgroundTasks(TERMINAL)).toBe(false)
+    emit(INIT)
+    emit(assistantText('task done'))
+    emitResult()
+
+    expect(turnEvents()).toEqual([
+      'turn:start',
+      'turn:start',
+      'text:task done',
+      'turn:end',
+      'agent:handoff'
+    ])
+  })
+
   it('reports the session end, and drops an unterminated line, when the process exits while marked', () => {
     service.sendUser(CONV, 'hello')
     emit(INIT)
