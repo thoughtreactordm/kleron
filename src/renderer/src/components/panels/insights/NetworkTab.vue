@@ -1,273 +1,247 @@
 <template>
   <div class="h-full flex flex-col overflow-hidden">
-    <!-- Status filter pills -->
-    <div class="flex items-center gap-1 px-3 py-1.5 border-b border-default shrink-0 bg-elevated">
-      <button
-        v-for="f in STATUS_FILTERS"
-        :key="f.key"
-        class="px-2 py-0.5 rounded-full type-micro transition-colors"
-        :class="
-          statusFilter === f.key
-            ? 'bg-primary-500/20 text-primary-400 ring-1 ring-primary-500/40'
-            : 'text-muted hover:text-default hover:bg-accented'
-        "
-        @click="statusFilter = f.key"
-      >
-        {{ f.label }}
-      </button>
-    </div>
-
-    <!-- Table -->
-    <div
-      class="flex-1 flex flex-col overflow-hidden"
-      :class="selectedEvent ? 'max-h-[50%]' : ''"
-    >
-      <!-- Table header -->
-      <div
-        class="grid shrink-0 bg-elevated border-b border-default px-3"
-        :style="gridCols"
-      >
-        <span
-          v-for="col in COLUMNS"
-          :key="col.key"
-          class="py-1.5 type-section-label text-muted truncate"
-        >
-          {{ col.label }}
-        </span>
+    <!-- Status filter, search and clear: one header, sized like Settings'. -->
+    <PanelHeader>
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <USelect
+          v-model="statusFilter"
+          :items="STATUS_FILTERS"
+          size="sm"
+          class="w-24 shrink-0"
+          aria-label="Filter by status"
+        />
+        <InsightsSearch
+          v-model="search"
+          placeholder="Filter requests…"
+        />
       </div>
-
-      <!-- Table body -->
-      <div class="flex-1 overflow-y-auto">
-        <!-- Empty state -->
-        <div
-          v-if="visibleEvents.length === 0"
-          class="flex flex-col items-center justify-center gap-2 h-full text-muted"
-        >
-          <UIcon
-            name="i-lucide-globe"
-            class="size-6 opacity-40"
+      <template #actions>
+        <UTooltip text="Clear all">
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Clear all"
+            :disabled="feedStore.events.length === 0"
+            @click="feedStore.clearAll()"
           />
-          <span class="text-xs">No network activity</span>
-        </div>
+        </UTooltip>
+      </template>
+    </PanelHeader>
 
-        <div
-          v-for="event in visibleEvents"
-          v-else
-          :key="event.id"
-          class="grid items-center px-3 border-b border-muted hover:bg-elevated cursor-pointer transition-colors"
-          :class="rowClass(event)"
-          :style="gridCols"
-          @click="feedStore.select(event.id)"
-        >
-          <!-- Status -->
-          <div class="py-1.5 flex items-center">
-            <template v-if="(event.detail as NetworkDetail).failed">
-              <UBadge
-                label="ERR"
-                size="xs"
-                color="error"
-                variant="soft"
-              />
-            </template>
-            <template v-else-if="(event.detail as NetworkDetail).status !== undefined">
-              <UBadge
-                :label="String((event.detail as NetworkDetail).status)"
-                size="xs"
-                :color="httpStatusColor((event.detail as NetworkDetail).status!)"
-                variant="soft"
-              />
-            </template>
-            <template v-else>
-              <UIcon
-                name="i-lucide-loader"
-                class="size-3 text-muted animate-spin"
-              />
-            </template>
-          </div>
-
-          <!-- Method -->
-          <div class="py-1.5">
-            <span class="text-xs text-toned font-mono">
-              {{ (event.detail as NetworkDetail).method }}
-            </span>
-          </div>
-
-          <!-- Name -->
-          <div class="py-1.5 min-w-0">
-            <UTooltip :text="(event.detail as NetworkDetail).url">
-              <span class="text-xs text-default truncate block">
-                {{ shortUrl((event.detail as NetworkDetail).url) }}
-              </span>
-            </UTooltip>
-          </div>
-
-          <!-- Type -->
-          <div class="py-1.5">
-            <span class="text-xs text-muted truncate block">
-              {{ shortMime((event.detail as NetworkDetail).mimeType) }}
-            </span>
-          </div>
-
-          <!-- Size -->
-          <div class="py-1.5">
-            <span class="text-xs text-muted tabular-nums">
-              {{ formatBytes((event.detail as NetworkDetail).sizeBytes) }}
-            </span>
-          </div>
-
-          <!-- Time -->
-          <div class="py-1.5">
-            <span class="text-xs text-muted tabular-nums">
-              {{
-                (event.detail as NetworkDetail).durationMs !== undefined
-                  ? `${(event.detail as NetworkDetail).durationMs!.toFixed(0)}ms`
-                  : ''
-              }}
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Detail pane -->
-    <div
-      v-if="selectedEvent"
-      class="flex flex-col border-t border-default overflow-hidden"
-      style="max-height: 50%"
+    <!-- Outside the table, not its #empty slot: a table cell never fills the
+         panel, so PanelEmpty couldn't centre itself in one. -->
+    <PanelEmpty
+      v-if="visibleEvents.length === 0"
+      icon="i-lucide-globe"
+      :title="feedStore.networkEventCount ? 'No matching requests' : 'No network activity'"
+      :description="
+        feedStore.networkEventCount
+          ? 'Try another search or status.'
+          : 'Requests the preview makes appear here.'
+      "
+    />
+    <UTable
+      v-else
+      :data="visibleEvents"
+      :columns="columns"
+      :get-row-id="(event: InsightEvent) => event.id"
+      sticky
+      :virtualize="{ estimateSize: INSIGHTS_ROW_HEIGHT, overscan: 20 }"
+      :meta="{ class: { tr: rowClass } }"
+      class="min-h-0 flex-1"
+      :ui="INSIGHTS_TABLE_UI"
+      @select="(_e: Event, row: TableRow<InsightEvent>) => feedStore.select(row.original.id)"
     >
-      <!-- Detail header -->
-      <div class="flex items-center gap-2 px-3 py-2 border-b border-muted shrink-0 bg-elevated">
+      <template #status-cell="{ row }">
         <UBadge
-          :label="(selectedEvent.detail as NetworkDetail).method"
+          v-if="net(row.original).failed"
+          label="ERR"
+          size="xs"
+          color="error"
+          variant="soft"
+        />
+        <UBadge
+          v-else-if="net(row.original).status !== undefined"
+          :label="String(net(row.original).status)"
+          size="xs"
+          :color="httpStatusColor(net(row.original).status!)"
+          variant="soft"
+        />
+        <UIcon
+          v-else
+          name="i-lucide-loader"
+          class="size-3 animate-spin text-muted"
+        />
+      </template>
+      <template #method-cell="{ row }">
+        <span class="font-mono text-toned">{{ net(row.original).method }}</span>
+      </template>
+      <template #name-cell="{ row }">
+        <UTooltip :text="net(row.original).url">
+          <span class="block truncate text-default">{{ shortPath(net(row.original).url, 1) }}</span>
+        </UTooltip>
+      </template>
+      <template #type-cell="{ row }">
+        <span class="block truncate text-muted">{{ shortMime(net(row.original).mimeType) }}</span>
+      </template>
+      <template #size-cell="{ row }">
+        <span class="tabular-nums text-muted">{{ formatBytes(net(row.original).sizeBytes) }}</span>
+      </template>
+      <template #time-cell="{ row }">
+        <span class="tabular-nums text-muted">{{ formatMs(net(row.original).durationMs) }}</span>
+      </template>
+    </UTable>
+
+    <!-- Detail -->
+    <InsightsDetailPane
+      v-if="selected"
+      @close="feedStore.select(null)"
+    >
+      <template #title>
+        <UBadge
+          :label="net(selected).method"
           size="xs"
           color="neutral"
           variant="outline"
         />
         <UBadge
-          v-if="(selectedEvent.detail as NetworkDetail).status !== undefined"
-          :label="String((selectedEvent.detail as NetworkDetail).status)"
-          size="xs"
-          :color="httpStatusColor((selectedEvent.detail as NetworkDetail).status!)"
-          variant="soft"
-        />
-        <UBadge
-          v-if="(selectedEvent.detail as NetworkDetail).failed"
+          v-if="net(selected).failed"
           label="failed"
           size="xs"
           color="error"
-          variant="solid"
+          variant="soft"
         />
-        <div class="flex-1" />
-        <UButton
-          icon="i-lucide-pin"
-          size="2xs"
-          variant="ghost"
-          color="neutral"
-          @click="pinToChat(selectedEvent)"
+        <UBadge
+          v-else-if="net(selected).status !== undefined"
+          :label="String(net(selected).status)"
+          size="xs"
+          :color="httpStatusColor(net(selected).status!)"
+          variant="soft"
         />
-        <UButton
-          icon="i-lucide-x"
-          size="2xs"
-          variant="ghost"
-          color="neutral"
-          @click="feedStore.select(null)"
-        />
-      </div>
+        <span class="type-item-title min-w-0 flex-1 truncate text-toned">
+          {{ shortPath(net(selected).url, 1) }}
+        </span>
+      </template>
+      <template #actions>
+        <UTooltip text="Pin to chat">
+          <UButton
+            icon="i-lucide-pin"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Pin to chat"
+            @click="contextCardsStore.add(insightToContextCard(selected))"
+          />
+        </UTooltip>
+      </template>
 
-      <!-- Detail body -->
-      <div class="flex-1 overflow-y-auto p-3 space-y-3">
-        <!-- URL -->
-        <p class="font-mono text-info break-all type-micro leading-relaxed">
-          {{ (selectedEvent.detail as NetworkDetail).url }}
-        </p>
-
-        <!-- Failure text -->
-        <div
-          v-if="(selectedEvent.detail as NetworkDetail).failureText"
-          class="bg-muted rounded p-2 font-mono text-error type-micro break-all"
+      <p class="type-micro break-all font-mono leading-relaxed text-info">
+        {{ net(selected).url }}
+      </p>
+      <pre
+        v-if="net(selected).failureText"
+        class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono text-error"
+        >{{ net(selected).failureText }}</pre
+      >
+      <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <template
+          v-for="stat in detailStats"
+          :key="stat.label"
         >
-          {{ (selectedEvent.detail as NetworkDetail).failureText }}
-        </div>
-
-        <!-- Stats row -->
-        <div class="flex gap-4 text-xs text-muted">
-          <span v-if="(selectedEvent.detail as NetworkDetail).durationMs !== undefined">
-            <span class="text-muted">Duration:</span>
-            {{ (selectedEvent.detail as NetworkDetail).durationMs!.toFixed(0) }}ms
-          </span>
-          <span v-if="(selectedEvent.detail as NetworkDetail).sizeBytes !== undefined">
-            <span class="text-muted">Size:</span>
-            {{ formatBytes((selectedEvent.detail as NetworkDetail).sizeBytes) }}
-          </span>
-          <span v-if="(selectedEvent.detail as NetworkDetail).mimeType">
-            <span class="text-muted">Type:</span>
-            {{ (selectedEvent.detail as NetworkDetail).mimeType }}
-          </span>
-        </div>
-      </div>
-    </div>
+          <dt class="text-muted">{{ stat.label }}</dt>
+          <dd class="tabular-nums text-default">{{ stat.value }}</dd>
+        </template>
+      </dl>
+    </InsightsDetailPane>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import type { TableColumn, TableRow } from '@nuxt/ui'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, NetworkDetail } from '@shared/preview/insights'
-import type { ContextCard } from '@shared/contextCards'
+import PanelHeader from '../_shared/PanelHeader.vue'
+import PanelEmpty from '../_shared/PanelEmpty.vue'
+import InsightsSearch from './InsightsSearch.vue'
+import InsightsDetailPane from './InsightsDetailPane.vue'
+import {
+  INSIGHTS_ROW_HEIGHT,
+  INSIGHTS_TABLE_UI,
+  formatBytes,
+  httpStatusColor,
+  insightToContextCard,
+  shortPath
+} from './insightFormat'
 
 type StatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
 
-const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: '2xx', label: '2xx' },
-  { key: '3xx', label: '3xx' },
-  { key: '4xx', label: '4xx' },
-  { key: '5xx', label: '5xx' },
-  { key: 'failed', label: 'Failed' }
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: '2xx', label: '2xx' },
+  { value: '3xx', label: '3xx' },
+  { value: '4xx', label: '4xx' },
+  { value: '5xx', label: '5xx' },
+  { value: 'failed', label: 'Failed' }
 ]
 
-const COLUMNS = [
-  { key: 'status', label: 'Status' },
-  { key: 'method', label: 'Method' },
-  { key: 'name', label: 'Name' },
-  { key: 'type', label: 'Type' },
-  { key: 'size', label: 'Size' },
-  { key: 'time', label: 'Time' }
-]
+// Fixed widths for everything but Name, which takes the rest (`table-fixed`).
+function fixed(width: string): TableColumn<InsightEvent>['meta'] {
+  return { class: { th: width, td: width } }
+}
 
-const gridCols = 'grid-template-columns: 52px 52px 1fr 72px 56px 56px'
+const columns: TableColumn<InsightEvent>[] = [
+  { id: 'status', header: 'Status', meta: fixed('w-20') },
+  { id: 'method', header: 'Method', meta: fixed('w-22') },
+  { id: 'name', header: 'Name' },
+  { id: 'type', header: 'Type', meta: fixed('w-28') },
+  { id: 'size', header: 'Size', meta: fixed('w-22') },
+  { id: 'time', header: 'Time', meta: fixed('w-20') }
+]
 
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
 const statusFilter = ref<StatusFilter>('all')
 
-const selectedEvent = computed(() => feedStore.selectedEvent)
+// The header search, shared with Console through the store.
+const search = computed({
+  get: () => feedStore.searchQuery,
+  set: (v: string) => feedStore.setSearchQuery(v)
+})
+
+/** Network rows only ever hold network details. */
+function net(event: InsightEvent): NetworkDetail {
+  return event.detail as NetworkDetail
+}
+
+const selected = computed(() =>
+  feedStore.selectedEvent?.category === 'network' ? feedStore.selectedEvent : null
+)
 
 const visibleEvents = computed(() => {
   const base = feedStore.filteredEvents
   if (statusFilter.value === 'all') return base
   return base.filter((e) => {
-    const d = e.detail as NetworkDetail
+    const d = net(e)
     if (statusFilter.value === 'failed') return !!d.failed
     const s = d.status
     if (s === undefined) return false
     if (statusFilter.value === '2xx') return s >= 200 && s < 300
     if (statusFilter.value === '3xx') return s >= 300 && s < 400
     if (statusFilter.value === '4xx') return s >= 400 && s < 500
-    if (statusFilter.value === '5xx') return s >= 500
-    return true
+    return s >= 500
   })
 })
 
-function rowClass(event: InsightEvent): string {
-  const d = event.detail as NetworkDetail
-  const isSelected = feedStore.selectedEventId === event.id
-  const isFailed = !!d.failed
-  if (isSelected) return 'bg-accented border-l-2 border-l-primary-500'
-  if (isFailed) return 'bg-error/10 border-l-2 border-l-transparent hover:bg-error/20'
-  return 'border-l-2 border-l-transparent'
+// Selection is a fill, not a coloured stripe (UTable owns the hover). Failures
+// keep a faint tint.
+function rowClass(row: TableRow<InsightEvent>): string {
+  if (feedStore.selectedEventId === row.original.id) return 'bg-elevated'
+  return net(row.original).failed ? 'bg-error/10' : ''
 }
 
 function shortMime(mime?: string): string {
@@ -276,59 +250,17 @@ function shortMime(mime?: string): string {
   return slash >= 0 ? mime.slice(slash + 1) : mime
 }
 
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return ''
-  if (bytes < 1024) return `${bytes}B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+function formatMs(ms?: number): string {
+  return ms === undefined ? '' : `${ms.toFixed(0)}ms`
 }
 
-function shortUrl(url: string): string {
-  try {
-    return new URL(url).pathname.split('/').pop() || url
-  } catch {
-    return url.split('/').pop() || url
-  }
-}
-
-function httpStatusColor(status: number): 'success' | 'warning' | 'error' | 'info' | 'neutral' {
-  if (status >= 500) return 'error'
-  if (status >= 400) return 'warning'
-  if (status >= 300) return 'info'
-  if (status >= 200) return 'success'
-  return 'neutral'
-}
-
-function insightToContextCard(event: InsightEvent): ContextCard {
-  const d = event.detail as NetworkDetail
-  const path = (() => {
-    try {
-      return new URL(d.url).pathname
-    } catch {
-      return d.url
-    }
-  })()
-  return {
-    id: `insight-${event.id}`,
-    type: 'insight',
-    title: `${d.method} ${d.status ?? '…'} ${path}`,
-    summary: event.summary,
-    content: event.detail,
-    preview: [
-      `${d.method} ${d.url}`,
-      `Status: ${d.status ?? '…'}`,
-      d.durationMs !== undefined ? `Duration: ${d.durationMs}ms` : '',
-      d.sizeBytes !== undefined ? `Size: ${d.sizeBytes}B` : ''
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    source: { panelId: 'insights', metadata: { eventId: event.id, category: event.category } },
-    pinned: true,
-    createdAt: Date.now()
-  }
-}
-
-function pinToChat(event: InsightEvent): void {
-  contextCardsStore.add(insightToContextCard(event))
-}
+const detailStats = computed(() => {
+  const d = selected.value ? net(selected.value) : null
+  if (!d) return []
+  return [
+    { label: 'Duration', value: formatMs(d.durationMs) },
+    { label: 'Size', value: formatBytes(d.sizeBytes) },
+    { label: 'Type', value: d.mimeType ?? '' }
+  ].filter((stat) => stat.value)
+})
 </script>

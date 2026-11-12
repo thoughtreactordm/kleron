@@ -24,12 +24,7 @@ export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   // -- Push-event subscriptions (always active while mounted) ----------------
   // Main coalesces events and updates into one ordered batch; apply in order so
   // each update lands after the event it patches.
-  const unsubBatch = api.onInsightBatch((items: InsightBatchItem[]) => {
-    for (const item of items) {
-      if (item.kind === 'event') store.ingest(item.event)
-      else store.update(item.update.id, item.update.patch)
-    }
-  })
+  const unsubBatch = api.onInsightBatch((items: InsightBatchItem[]) => store.applyBatch(items))
 
   // -- CDP domain enable/disable lifecycle -----------------------------------
   // Enable insights CDP domains when a session becomes active; disable when

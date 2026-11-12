@@ -1,95 +1,94 @@
 <template>
   <div class="h-full flex flex-col overflow-hidden">
-    <!-- Error banner -->
-    <div
+    <!-- Storage area, key filter and tools: one header, sized like Settings'. -->
+    <PanelHeader>
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <UTabs
+          v-model="storageType"
+          :items="STORAGE_ITEMS"
+          :content="false"
+          variant="pill"
+          size="xs"
+          class="shrink-0"
+        />
+        <InsightsSearch
+          v-model="search"
+          placeholder="Filter keys…"
+        />
+      </div>
+      <template #actions>
+        <UTooltip text="Refresh">
+          <UButton
+            icon="i-lucide-refresh-cw"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Refresh"
+            :loading="loading"
+            @click="loadEntries()"
+          />
+        </UTooltip>
+        <UTooltip text="Add entry">
+          <UButton
+            icon="i-lucide-plus"
+            size="xs"
+            :variant="showAddForm ? 'soft' : 'ghost'"
+            :color="showAddForm ? 'primary' : 'neutral'"
+            aria-label="Add entry"
+            @click="showAddForm = !showAddForm"
+          />
+        </UTooltip>
+        <!-- Two-step: the first click arms it for 3s, the second clears. -->
+        <UTooltip
+          :text="confirmClear ? `Click again to clear ${storageType}` : `Clear ${storageType}`"
+        >
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            :label="confirmClear ? 'Clear?' : undefined"
+            :variant="confirmClear ? 'soft' : 'ghost'"
+            :color="confirmClear ? 'error' : 'neutral'"
+            :aria-label="`Clear ${storageType}`"
+            :disabled="entries.length === 0"
+            @click="confirmClear ? clearAll() : startClearConfirm()"
+          />
+        </UTooltip>
+      </template>
+    </PanelHeader>
+
+    <UAlert
       v-if="error"
-      class="bg-error/10 border border-error/30 text-error text-xs p-2 rounded mx-2 mt-2 shrink-0"
-    >
-      Could not read storage — preview session may have ended
-    </div>
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      title="Could not read storage"
+      description="The preview session may have ended."
+      :actions="[{ label: 'Retry', color: 'error', variant: 'soft', onClick: () => loadEntries() }]"
+      class="m-2 w-auto shrink-0"
+    />
 
-    <!-- Sub-tabs: localStorage / sessionStorage -->
-    <div class="flex items-center gap-1 px-2 pt-2 pb-1 shrink-0">
-      <button
-        v-for="tab in storageTabs"
-        :key="tab"
-        class="px-2 py-0.5 rounded-full type-micro transition-colors"
-        :class="storageType === tab ? 'bg-accented text-default' : 'text-muted hover:text-toned'"
-        @click="storageType = tab"
-      >
-        {{ tab }}
-      </button>
-    </div>
-
-    <!-- Toolbar -->
-    <div class="flex items-center gap-1 px-2 py-1 shrink-0">
-      <UButton
-        icon="i-lucide-refresh-cw"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :loading="loading"
-        @click="loadEntries()"
-      />
-      <UButton
-        icon="i-lucide-plus"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        @click="showAddForm = !showAddForm"
-      />
-      <UButton
-        v-if="!confirmClear"
-        icon="i-lucide-trash-2"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :disabled="entries.length === 0"
-        @click="startClearConfirm"
-      />
-      <UButton
-        v-else
-        size="xs"
-        variant="soft"
-        color="error"
-        label="Are you sure?"
-        @click="clearAll"
-      />
-      <div class="flex-1" />
-      <UInput
-        v-model="search"
-        placeholder="Filter keys..."
-        size="xs"
-        class="w-36"
-        icon="i-lucide-search"
-      />
-    </div>
-
-    <!-- Add entry form -->
+    <!-- Add entry -->
     <div
       v-if="showAddForm"
-      class="border-b border-muted px-2 py-2 space-y-1.5 shrink-0"
+      class="shrink-0 space-y-2 border-b border-default p-4"
     >
       <UInput
         v-model="newKey"
         placeholder="Key"
-        size="xs"
-        class="font-mono"
+        size="sm"
+        class="w-full"
+        :ui="{ base: 'font-mono' }"
+        @keydown.enter="addEntry"
       />
       <UTextarea
         v-model="newValue"
         placeholder="Value"
         :rows="3"
-        class="font-mono text-xs"
+        size="sm"
+        class="w-full"
+        :ui="{ base: 'font-mono' }"
       />
-      <div class="flex items-center gap-1">
-        <UButton
-          size="xs"
-          label="Save"
-          color="primary"
-          :disabled="!newKey.trim()"
-          @click="addEntry"
-        />
+      <div class="flex justify-end gap-1">
         <UButton
           size="xs"
           label="Cancel"
@@ -97,108 +96,113 @@
           color="neutral"
           @click="cancelAdd"
         />
+        <UButton
+          size="xs"
+          label="Add"
+          :disabled="!newKey.trim()"
+          @click="addEntry"
+        />
       </div>
     </div>
 
-    <!-- Loading spinner -->
-    <div
-      v-if="loading && entries.length === 0"
-      class="flex-1 flex items-center justify-center"
+    <!-- Outside the table, not its #empty slot: a table cell never fills the
+         panel, so PanelEmpty couldn't centre itself in one. -->
+    <PanelEmpty
+      v-if="filteredEntries.length === 0 && !loading"
+      icon="i-lucide-database"
+      :title="entries.length ? 'No matching keys' : `No entries in ${storageType}`"
+      :description="entries.length ? 'Try another filter.' : undefined"
     >
-      <UIcon
-        name="i-lucide-loader-2"
-        class="size-5 text-muted animate-spin"
-      />
-    </div>
-
-    <!-- Empty state -->
-    <div
-      v-else-if="entries.length === 0 && !loading"
-      class="flex-1 flex flex-col items-center justify-center gap-2 text-muted"
+      <template
+        v-if="!entries.length && !error"
+        #action
+      >
+        <UButton
+          label="Add entry"
+          icon="i-lucide-plus"
+          size="sm"
+          variant="soft"
+          color="neutral"
+          @click="showAddForm = true"
+        />
+      </template>
+    </PanelEmpty>
+    <UTable
+      v-else
+      :data="filteredEntries"
+      :columns="columns"
+      :get-row-id="(entry: StorageEntry) => entry.key"
+      :loading="loading && entries.length === 0"
+      sticky
+      :meta="{ class: { tr: rowClass } }"
+      class="min-h-0 flex-1"
+      :ui="INSIGHTS_TABLE_UI"
+      @select="(_e: Event, row: TableRow<StorageEntry>) => selectEntry(row.original)"
     >
-      <UIcon
-        name="i-lucide-database"
-        class="size-6"
-      />
-      <p class="text-xs">No entries in {{ storageType }}</p>
-      <p class="type-micro text-dimmed">Click + to add one</p>
-    </div>
-
-    <!-- Table -->
-    <template v-else>
-      <div class="flex-1 overflow-y-auto min-h-0">
-        <!-- Header -->
-        <div
-          class="sticky top-0 z-10 grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1 bg-elevated border-b border-default"
-        >
-          <span class="type-section-label text-muted">Key</span>
-          <span class="type-section-label text-muted">Value</span>
-          <span class="type-section-label text-muted w-14 text-right">Size</span>
-        </div>
-
-        <!-- Rows -->
-        <div
-          v-for="entry in filteredEntries"
-          :key="entry.key"
-          class="grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1.5 items-center group cursor-pointer transition-colors"
-          :class="
-            selectedKey === entry.key
-              ? 'bg-accented border-l-2 border-l-primary-500'
-              : 'border-b border-muted hover:bg-elevated'
-          "
-          @click="selectEntry(entry)"
-        >
-          <span class="font-mono text-xs text-default truncate">{{ entry.key }}</span>
-          <span class="font-mono text-xs text-muted truncate">{{ truncate(entry.value, 80) }}</span>
-          <div class="flex items-center gap-1 w-14 justify-end">
-            <span class="type-micro text-muted tabular-nums">{{ formatBytes(entry.size) }}</span>
+      <template #key-cell="{ row }">
+        <span class="block truncate font-mono text-default">{{ row.original.key }}</span>
+      </template>
+      <template #value-cell="{ row }">
+        <span class="block truncate font-mono text-muted">{{ row.original.value }}</span>
+      </template>
+      <template #size-cell="{ row }">
+        <div class="flex items-center justify-end gap-1">
+          <span class="tabular-nums text-muted">{{ formatBytes(row.original.size) }}</span>
+          <UTooltip text="Delete entry">
             <UButton
               icon="i-lucide-x"
               size="2xs"
               variant="ghost"
               color="neutral"
-              class="opacity-0 group-hover:opacity-100 transition-opacity"
-              @click.stop="deleteEntry(entry.key)"
+              aria-label="Delete entry"
+              class="opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100"
+              @click.stop="deleteEntry(row.original.key)"
             />
-          </div>
+          </UTooltip>
         </div>
-      </div>
-    </template>
+      </template>
+    </UTable>
 
-    <!-- Inline editor -->
-    <div
-      v-if="selectedKey !== null && selectedEntry"
-      class="border-t border-default shrink-0 flex flex-col"
+    <!-- Edit the selected entry -->
+    <InsightsDetailPane
+      v-if="selectedEntry"
+      @close="selectedKey = null"
     >
-      <div class="flex items-center justify-between px-3 py-1.5 bg-elevated">
-        <span class="font-mono type-micro text-muted truncate">{{ selectedKey }}</span>
-        <div class="flex items-center gap-1">
-          <UButton
-            size="xs"
-            label="Save"
-            color="primary"
-            @click="saveEdit"
-          />
-          <UButton
-            size="xs"
-            label="Cancel"
-            variant="ghost"
-            color="neutral"
-            @click="selectedKey = null"
-          />
-        </div>
-      </div>
+      <template #title>
+        <span class="type-item-title min-w-0 flex-1 truncate font-mono text-toned">
+          {{ selectedEntry.key }}
+        </span>
+      </template>
+      <template #actions>
+        <UButton
+          size="xs"
+          label="Save"
+          icon="i-lucide-save"
+          variant="soft"
+          @click="saveEdit"
+        />
+      </template>
       <UTextarea
         v-model="editValue"
         :rows="6"
-        class="font-mono text-xs bg-muted"
+        size="sm"
+        autoresize
+        class="w-full"
+        :ui="{ base: 'font-mono' }"
       />
-    </div>
+    </InsightsDetailPane>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
+import type { TableColumn, TableRow } from '@nuxt/ui'
+import { notifyError } from '@renderer/utils/notifyError'
+import PanelHeader from '../_shared/PanelHeader.vue'
+import PanelEmpty from '../_shared/PanelEmpty.vue'
+import InsightsSearch from './InsightsSearch.vue'
+import InsightsDetailPane from './InsightsDetailPane.vue'
+import { INSIGHTS_TABLE_UI, formatBytes } from './insightFormat'
 
 interface StorageEntry {
   key: string
@@ -210,8 +214,18 @@ const props = defineProps<{
   activeSessionId: string | null
 }>()
 
-const storageTabs = ['localStorage', 'sessionStorage'] as const
-type StorageType = (typeof storageTabs)[number]
+type StorageType = 'localStorage' | 'sessionStorage'
+
+const STORAGE_ITEMS: { label: string; value: StorageType }[] = [
+  { label: 'Local', value: 'localStorage' },
+  { label: 'Session', value: 'sessionStorage' }
+]
+
+const columns: TableColumn<StorageEntry>[] = [
+  { id: 'key', header: 'Key', meta: { class: { th: 'w-1/3', td: 'w-1/3' } } },
+  { id: 'value', header: 'Value' },
+  { id: 'size', header: 'Size', meta: { class: { th: 'w-20 text-end', td: 'w-20' } } }
+]
 
 const storageType = ref<StorageType>('localStorage')
 const entries = ref<StorageEntry[]>([])
@@ -236,14 +250,19 @@ const filteredEntries = computed(() => {
 
 const selectedEntry = computed(() => entries.value.find((e) => e.key === selectedKey.value) ?? null)
 
-function truncate(s: string, max: number): string {
-  return s.length <= max ? s : s.slice(0, max - 1) + '…'
+// Selection is a fill, not a coloured stripe (UTable owns the hover). `group/row`
+// reveals the row's delete button on hover.
+function rowClass(row: TableRow<StorageEntry>): string {
+  return selectedKey.value === row.original.key ? 'group/row bg-elevated' : 'group/row'
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+/** Report a failed edit; the list itself stays as it was. */
+function reportFailure(title: string, err: unknown): void {
+  notifyError({
+    title,
+    error: err,
+    description: 'The preview session may have ended. Reload the preview and try again.'
+  })
 }
 
 function tryPrettyPrint(value: string): string {
@@ -306,8 +325,8 @@ async function saveEdit(): Promise<void> {
     })
     selectedKey.value = null
     await loadEntries()
-  } catch {
-    error.value = true
+  } catch (err) {
+    reportFailure(`Couldn't save ${key}`, err)
   }
 }
 
@@ -324,12 +343,13 @@ async function deleteEntry(key: string): Promise<void> {
     })
     if (selectedKey.value === key) selectedKey.value = null
     await loadEntries()
-  } catch {
-    error.value = true
+  } catch (err) {
+    reportFailure(`Couldn't delete ${key}`, err)
   }
 }
 
 function startClearConfirm(): void {
+  if (clearTimer) clearTimeout(clearTimer)
   confirmClear.value = true
   clearTimer = setTimeout(() => {
     confirmClear.value = false
@@ -355,8 +375,8 @@ async function clearAll(): Promise<void> {
     })
     selectedKey.value = null
     await loadEntries()
-  } catch {
-    error.value = true
+  } catch (err) {
+    reportFailure(`Couldn't clear ${storageType.value}`, err)
   }
 }
 
@@ -374,8 +394,8 @@ async function addEntry(): Promise<void> {
     })
     cancelAdd()
     await loadEntries()
-  } catch {
-    error.value = true
+  } catch (err) {
+    reportFailure(`Couldn't add ${key}`, err)
   }
 }
 
@@ -402,6 +422,10 @@ watch(
 
 onMounted(() => {
   loadEntries()
+})
+
+onScopeDispose(() => {
+  if (clearTimer) clearTimeout(clearTimer)
 })
 
 // Auto-refresh on navigation
