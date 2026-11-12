@@ -38,9 +38,7 @@ function runTurn(cwd: string, flags: readonly string[], appended: string): Promi
   let pending = ''
 
   return new Promise((resolve, reject) => {
-    // The appended rule has spaces, so quote it for the Windows shell.
-    const quoted = args.map((a) => (process.platform === 'win32' && /\s/.test(a) ? `"${a}"` : a))
-    const child = spawn('claude', quoted, { cwd, shell: process.platform === 'win32' })
+    const child = spawn('claude', args, { cwd })
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error(`probe timed out; stderr: ${stderr.slice(-2000)}`))
@@ -87,7 +85,10 @@ function runTurn(cwd: string, flags: readonly string[], appended: string): Promi
 }
 
 const lastWord = (text: string): string =>
-  (text.trim().split(/\s+/).pop() ?? '').replace(/[^A-Za-z]/g, '')
+  text
+    .replace(/[^A-Za-z]+$/, '')
+    .split(/[^A-Za-z]+/)
+    .pop() ?? ''
 
 describe('Claude resume steer (live)', () => {
   let cwd = ''
@@ -95,7 +96,12 @@ describe('Claude resume steer (live)', () => {
     cwd = mkdtempSync(join(tmpdir(), 'kleron-resume-steer-probe-'))
   })
   afterAll(() => {
-    rmSync(cwd, { recursive: true, force: true })
+    if (!cwd) return
+    try {
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    } catch {
+      // A locked scratch folder must not mask a test failure.
+    }
   })
 
   it('resumeFlags: the changed rule (BRAVO) wins over the first one (ALPHA)', async () => {
