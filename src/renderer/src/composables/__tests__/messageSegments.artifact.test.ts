@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { useMessageSegments } from '../useMessageSegments'
 import type { ChatMessage } from '../../types'
@@ -12,6 +13,10 @@ function message(parts: ChatMessage['parts']): ChatMessage {
     parts
   }
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('useMessageSegments — artifact parts (WS14-7)', () => {
   it('promotes an artifact part to its own top-level segment', () => {

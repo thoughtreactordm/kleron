@@ -32,7 +32,7 @@
 
             <!-- Structured parts grouped into segments (text | choice | round) -->
             <MessageParts
-              v-if="segments.length > 0"
+              v-if="showParts"
               :segments="segments"
               :rendered-text-html="renderedTextHtml"
               :is-round-collapsed="isRoundCollapsed"
@@ -49,7 +49,7 @@
             <!-- Fallback: plain content -->
             <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
             <div
-              v-else-if="msg.content"
+              v-else-if="fallbackContentHtml"
               class="chat-markdown text-base leading-relaxed"
               @click="onMarkdownClick"
               v-html="fallbackContentHtml"
@@ -184,6 +184,7 @@ const contentSpacingClass = computed(() => {
 const {
   segments,
   renderedTextHtml,
+  showParts,
   fallbackContentHtml,
   isRoundCollapsed,
   rotationTick,

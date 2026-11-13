@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { useMessageSegments } from '../useMessageSegments'
 import type { ChatMessage, ChatMessagePart } from '../../types'
@@ -40,6 +41,10 @@ const result = (
   content = 'File created successfully',
   isError = false
 ): ChatMessagePart => ({ type: 'tool-result', callId, content, isError })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('useMessageSegments — results of promoted edit slices', () => {
   it('drops the success result of a Write promoted to a diff slice', () => {

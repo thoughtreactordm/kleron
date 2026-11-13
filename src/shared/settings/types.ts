@@ -60,12 +60,14 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
 
 /**
  * Global chat transcript density.
- * - `default` — Cozy: current spacing, rounds stay expanded
+ * - `default` — Cozy: roomy spacing, tool rounds stay expanded (no thinking)
  * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
  * - `compact` — tight spacing, rounds auto-collapse when done
- * - `quiet` — tight spacing; thinking/tool activity suppressed (messages + rich UI only)
+ * - `quiet` — tight spacing; tool activity suppressed (messages + rich UI only)
+ * - `verbose` — default layout, plus the agent's thinking (the only mode that shows it)
  */
-export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
+export const CHAT_DENSITY_MODES = ['default', 'spacious', 'compact', 'quiet', 'verbose'] as const
+export type ChatDensityMode = (typeof CHAT_DENSITY_MODES)[number]
 
 /**
  * Auto-expansion mode for individual tool call cards in the chat transcript.

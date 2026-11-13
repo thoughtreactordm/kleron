@@ -166,7 +166,7 @@
 
     <!-- Round: reasoning + tool activity between text chunks.
          Quiet suppresses rounds. Compact auto-collapses finished rounds.
-         default/spacious stay expanded with tool cards. -->
+         default/spacious/verbose stay expanded with tool cards. -->
     <template v-else-if="seg.kind === 'round' && densityMode !== 'quiet'">
       <Transition
         name="chat-round"
@@ -282,11 +282,15 @@ const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.v
 const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
 
 /**
- * Card-style tool calls for default + spacious. Compact keeps the laid-back
- * chip row; quiet suppresses rounds entirely upstream.
+ * Card-style tool calls for default + spacious + verbose. Compact keeps the
+ * laid-back chip row; quiet suppresses rounds entirely. Thinking never reaches
+ * here outside verbose: useMessageSegments filters it out of the rounds.
  */
 const useToolCards = computed(
-  () => densityMode.value === 'default' || densityMode.value === 'spacious'
+  () =>
+    densityMode.value === 'default' ||
+    densityMode.value === 'spacious' ||
+    densityMode.value === 'verbose'
 )
 
 /** Spacious keeps tool-card bodies open so airy layout isn't empty shells. */

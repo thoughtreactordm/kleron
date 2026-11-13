@@ -8,6 +8,8 @@ import {
   isDelegateToolName,
   subagentSpecsFromToolUse
 } from './useSubagentSpecs'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { NO_OUTPUT_PLACEHOLDER } from '@renderer/utils/conversationHistory'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -54,6 +56,8 @@ export type Segment =
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
   renderedTextHtml: ComputedRef<Map<TextPart, string>>
+  /** Whether any segment is visible in the current density (else the fallback shows). */
+  showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
   rotationTick: ComputedRef<number>
@@ -274,8 +278,13 @@ function collectDelegateAwaits(parts: ChatMessagePart[]): {
  *
  * The round segment is what lets the template hide the full reasoning/tool
  * activity behind a single disclosure once the message stops streaming.
+ *
+ * `thinking` parts only enter a round when `showThinking` (Verbose density).
+ * Otherwise they are skipped here — the stored parts are untouched — so a round
+ * of nothing but thinking never forms, and downstream summaries and tool cards
+ * never see the hidden thoughts.
  */
-function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
+function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boolean): Segment[] {
   if (!parts || parts.length === 0) return []
   const { awaitResults, droppedIndices } = collectDelegateAwaits(parts)
   const sharedAwaitResults: ReadonlyMap<string, DelegateAwaitResult> | undefined =
@@ -367,6 +376,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
     ) {
       continue
     }
+    if (part.type === 'thinking' && !showThinking) continue
     if (!currentRound) currentRound = []
     if (part.type === 'tool-use') {
       const prev = currentRound[currentRound.length - 1]
@@ -401,8 +411,13 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
  * classification are unchanged.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
+  // Thoughts render only in Verbose. Reading the setting here makes a density
+  // switch recompute every message's segments, so already-rendered turns follow.
+  const settingsStore = useSettingsStore()
+  const showThinking = computed(() => settingsStore.get('chat.densityMode') === 'verbose')
+
   const segments = computed<Segment[]>((previous) =>
-    shareSegments(previous ?? [], buildSegments(msg.value.parts))
+    shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
   )
 
   /**
@@ -436,9 +451,25 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return map
   })
 
-  const fallbackContentHtml = computed(() =>
-    msg.value.content ? renderMarkdown(msg.value.content) : ''
-  )
+  /** Whether any segment renders in this density: Quiet hides rounds. */
+  const showParts = computed(() => {
+    const quiet = settingsStore.get('chat.densityMode') === 'quiet'
+    return segments.value.some((s) => !(quiet && s.kind === 'round'))
+  })
+
+  /**
+   * Shown when no part is visible: the stored content (a tool-only turn keeps
+   * its tool-calls note there), else, once finished, the no-output note for a
+   * turn that only thought. That note is display-only: written into `content`
+   * it would be replayed to the agent as a lost reply.
+   */
+  const fallbackContentHtml = computed(() => {
+    if (msg.value.content) return renderMarkdown(msg.value.content)
+    if (!msg.value.streaming && !showParts.value) {
+      return renderMarkdown(NO_OUTPUT_PLACEHOLDER)
+    }
+    return ''
+  })
 
   /**
    * Rounds collapse once the message finishes streaming AND the message has at
@@ -525,6 +556,7 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   return {
     segments,
     renderedTextHtml,
+    showParts,
     fallbackContentHtml,
     isRoundCollapsed,
     rotationTick,
