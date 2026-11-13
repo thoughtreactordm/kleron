@@ -110,12 +110,28 @@
         @click="onMarkdownClick"
         v-html="userHtml"
       />
+
+      <!-- The user stopped the turn before the agent replied. -->
+      <div
+        v-if="cancelled"
+        class="flex justify-end"
+        :class="{ 'mt-2': userTextToRender || imageParts.length || pinParts.length }"
+      >
+        <UBadge
+          :label="STOP_MARKER_LABEL.cancelled"
+          icon="i-lucide-ban"
+          color="error"
+          variant="subtle"
+          size="md"
+        />
+      </div>
     </template>
   </UChatMessage>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import UserContextCardPart from './UserContextCardPart.vue'
@@ -124,6 +140,8 @@ import type { ChatMessage, ChatMessagePart } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
+  /** The user stopped the turn before the agent produced anything. */
+  cancelled?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()

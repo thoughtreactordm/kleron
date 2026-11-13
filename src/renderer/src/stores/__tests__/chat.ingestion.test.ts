@@ -223,6 +223,26 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.content).toBe('Agent completed with no text output.')
   })
 
+  // The bubble shows the no-output note for this turn (useMessageSegments), but
+  // the stored content stays empty: written as NO_OUTPUT_PLACEHOLDER it would be
+  // replayed to the agent as "output lost by client", which is untrue here.
+  it('completion with only thinking keeps empty content and sets no placeholder', async () => {
+    const convId = 'conv-T'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'pondering' }))
+    await flushFrame()
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.streaming).toBe(true)
+    expect(msg.content).toBe('')
+
+    h.emitParserEvent(streamEvent('agent:complete', term))
+    expect(msg.streaming).toBe(false)
+    expect(msg.parts?.map((p) => p.type)).toEqual(['thinking'])
+    expect(msg.content).toBe('')
+  })
+
   it('a stream turn in a non-focused conversation streams live and finalizes by terminal', () => {
     // A stream terminal is owned by the conversation encoded in `stream:{convId}`,
     // independent of UI focus. So a turn in a background conversation both streams

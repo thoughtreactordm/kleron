@@ -46,9 +46,19 @@ vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
   onBroadcast: () => () => {}
 }))
+const settingOverrides: Record<string, unknown> = {}
+const settingsThrow = { value: false }
+
 vi.mock('../SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'chat.claudeSessionIdleTimeoutMinutes' ? 30 : false)
+    get: (key: string) => {
+      if (settingsThrow.value) throw new Error('settings unreadable')
+      return key in settingOverrides
+        ? settingOverrides[key]
+        : key === 'chat.claudeSessionIdleTimeoutMinutes'
+          ? 30
+          : false
+    }
   }
 }))
 vi.mock('../KleronMcpService', () => ({
@@ -62,6 +72,7 @@ vi.mock('../../preview/previewTarget', () => ({
 }))
 
 const { ClaudeStreamSessionService } = await import('../ClaudeStreamSession')
+const { streamParserService } = await import('../StreamParserService')
 
 const services: InstanceType<typeof ClaudeStreamSessionService>[] = []
 
@@ -69,6 +80,7 @@ afterEach(async () => {
   for (const service of services) service.stopAll()
   services.length = 0
   spawned.length = 0
+  for (const key of Object.keys(settingOverrides)) delete settingOverrides[key]
   await new Promise((r) => setImmediate(r))
 })
 
@@ -91,6 +103,22 @@ describe('ClaudeStreamSession forkSession', () => {
     const args = spawned[0]
     const resumeAt = args.indexOf('--resume')
     expect(args.slice(resumeAt, resumeAt + 3)).toEqual(['--resume', 'sess-1', '--fork-session'])
+    const snapAt = args.indexOf('--system-prompt-snapshot')
+    expect(args[snapAt + 1]).toBe('off')
+  })
+
+  it('turns the system prompt snapshot off on a resume so current steers apply', async () => {
+    await start({ conversationId: 'snap', cwd: '/tmp', resumeSessionId: 'sess-3' })
+    const args = spawned[0]
+    const snapAt = args.indexOf('--system-prompt-snapshot')
+    expect(snapAt).toBeGreaterThanOrEqual(0)
+    expect(args[snapAt + 1]).toBe('off')
+  })
+
+  it('leaves the snapshot default alone on a fresh session', async () => {
+    await start({ conversationId: 'fresh', cwd: '/tmp' })
+    expect(spawned[0]).not.toContain('--resume')
+    expect(spawned[0]).not.toContain('--system-prompt-snapshot')
   })
 
   it('resumes without --fork-session when fork was not asked', async () => {
@@ -103,5 +131,42 @@ describe('ClaudeStreamSession forkSession', () => {
     await start({ conversationId: 'flag-only', cwd: '/tmp', forkSession: true })
     expect(spawned[0]).not.toContain('--resume')
     expect(spawned[0]).not.toContain('--fork-session')
+  })
+})
+
+describe('ClaudeStreamSession reply streaming', () => {
+  // The parser asks per content block, so the switch reaches live sessions.
+  async function streamRepliesFn(): Promise<() => boolean> {
+    const attach = vi.spyOn(streamParserService, 'attach')
+    await start({ conversationId: 'stream-fn', cwd: '/tmp' })
+    const fn = attach.mock.calls[0][6]
+    attach.mockRestore()
+    expect(fn).toBeTypeOf('function')
+    return fn as () => boolean
+  }
+
+  it.each([true, false, undefined])(
+    'always passes --include-partial-messages (chat.claudeStreamReplies = %s)',
+    async (value) => {
+      if (value !== undefined) settingOverrides['chat.claudeStreamReplies'] = value
+      await start({ conversationId: 'stream-flag', cwd: '/tmp' })
+      expect(spawned[0]).toContain('--include-partial-messages')
+    }
+  )
+
+  it('hands the parser a function that follows the setting live', async () => {
+    settingOverrides['chat.claudeStreamReplies'] = false
+    const fn = await streamRepliesFn()
+    expect(fn()).toBe(false)
+    settingOverrides['chat.claudeStreamReplies'] = true
+    expect(fn()).toBe(true)
+  })
+
+  it('streams when the setting is unreadable', async () => {
+    settingOverrides['chat.claudeStreamReplies'] = true
+    const fn = await streamRepliesFn()
+    settingsThrow.value = true
+    expect(fn()).toBe(true)
+    settingsThrow.value = false
   })
 })

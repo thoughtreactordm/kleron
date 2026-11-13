@@ -1,4 +1,4 @@
-import { displayableModel } from '@renderer/composables/useSubagentStatus'
+import { displayableModel, type ModelLabelFn } from '@renderer/composables/useSubagentStatus'
 import type { BackgroundTask } from '@shared/streamEvents'
 
 export const MAX_SUBAGENT_TABS = 5
@@ -66,14 +66,14 @@ export function splitSubagentTabs(
 }
 
 /** Secondary text for a tab tooltip / menu row: role, model and short id. */
-export function subagentTabDetail(task: BackgroundTask): string {
+export function subagentTabDetail(task: BackgroundTask, modelLabel?: ModelLabelFn): string {
   const parts: string[] = []
   if (task.subagent?.role) {
     parts.push(task.subagent.role)
   }
   const model = displayableModel(task.subagent?.model)
   if (model) {
-    parts.push(model)
+    parts.push(modelLabel?.(model) ?? model)
   }
   const shortId = task.id ? task.id.slice(0, 8) : ''
   if (shortId) {

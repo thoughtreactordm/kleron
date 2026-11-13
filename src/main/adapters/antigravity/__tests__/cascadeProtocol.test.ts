@@ -233,6 +233,48 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
     ])
   })
 
+  // Wire shape read from a live 2.31.0 trajectory. With no `generic` on the
+  // step the result came out as "{}", drawn in the chat as "[object Object]".
+  it("returns a search_web step's summary as its result", () => {
+    const step = {
+      type: 'CORTEX_STEP_TYPE_SEARCH_WEB',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_s', name: 'search_web' } },
+      searchWeb: {
+        query: 'double-double price irvine',
+        summary: 'About $5.50 to $5.90 [1][2].',
+        thirdPartyConfig: { provider: 'THIRD_PARTY_WEB_SEARCH_PROVIDER_GEMINI' },
+        searchType: 'SEARCH_WEB_TYPE_WEB'
+      }
+    } as CascadeStep
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_s',
+        name: 'search_web',
+        result: 'About $5.50 to $5.90 [1][2].'
+      }
+    ])
+  })
+
+  it('returns the typed payload of a step it has no case for, not an empty object', () => {
+    const readUrlContent = { url: 'https://example.com', webDocument: { title: 'Example' } }
+    const step = {
+      type: 'CORTEX_STEP_TYPE_READ_URL_CONTENT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_u', name: 'read_url_content' } },
+      readUrlContent
+    } as CascadeStep
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_u',
+        name: 'read_url_content',
+        result: JSON.stringify(readUrlContent)
+      }
+    ])
+  })
+
   it('maps an ERROR-status result step to tool_error using Step.error, not generic.result', () => {
     const step: CascadeStep = {
       type: 'CORTEX_STEP_TYPE_LIST_DIRECTORY',
@@ -338,6 +380,153 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
       }
     }
     expect(mapCascadeStepToEvents(step)).toEqual([])
+  })
+})
+
+// Wire shapes from a Gemini chat on a 2.31.0 build (2026-11-13): the model
+// reaches Kleron's MCP tools through Cascade's `call_mcp_tool` gateway, and the
+// result arrives as a CORTEX_STEP_TYPE_MCP_TOOL step wrapping the server's
+// reply. Left wrapped, eight parallel kleron_delegate calls drew as one
+// "call_mcp_tool x8" chip plus seven bare "Result" rows, and no delegate card,
+// since the card needs the real tool name and a top-level jobId.
+describe('mapCascadeStepToEvents -- MCP tools called through call_mcp_tool', () => {
+  const delegateArgs = {
+    files: ['src/main/services/CapabilityService.ts'],
+    prompt: 'Summarize src/main/services/CapabilityService.ts in a single concise line.',
+    taskClass: 'read-digest'
+  }
+  const delegateAck = '{"jobId":"dlg-18","model":"claude:claude-sonnet-5","status":"started"}'
+
+  it('announces the MCP tool by its own name and arguments', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: {
+        toolCalls: [
+          {
+            id: 'call_1102683354471690240',
+            name: 'call_mcp_tool',
+            argumentsJson: JSON.stringify({
+              Arguments: delegateArgs,
+              ServerName: 'kleron-35c4cb4d',
+              ToolName: 'kleron_delegate'
+            })
+          }
+        ]
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_call',
+        id: 'call_1102683354471690240',
+        name: 'kleron_delegate',
+        args: delegateArgs
+      }
+    ])
+  })
+
+  it('accepts the inner arguments as a JSON string too', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: {
+        toolCalls: [
+          {
+            id: 'call_s',
+            name: 'call_mcp_tool',
+            argumentsJson: JSON.stringify({
+              ServerName: 'kleron-35c4cb4d',
+              ToolName: 'kleron_wiki_read',
+              Arguments: JSON.stringify({ name: 'spec' })
+            })
+          }
+        ]
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'tool_call', id: 'call_s', name: 'kleron_wiki_read', args: { name: 'spec' } }
+    ])
+  })
+
+  it('leaves a call_mcp_tool call with no ToolName as it is', () => {
+    const args = { ServerName: 'kleron-35c4cb4d' }
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: {
+        toolCalls: [{ id: 'call_n', name: 'call_mcp_tool', argumentsJson: JSON.stringify(args) }]
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'tool_call', id: 'call_n', name: 'call_mcp_tool', args }
+    ])
+  })
+
+  it("returns the MCP server's reply as the result, so a delegate's jobId is top-level", () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_MCP_TOOL',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_1102683354471690240', name: 'call_mcp_tool' } },
+      mcpTool: {
+        serverName: 'kleron-35c4cb4d',
+        toolCall: {
+          id: 'call_1102683354471690240',
+          name: 'kleron_delegate',
+          argumentsJson: JSON.stringify(delegateArgs)
+        },
+        resultString: delegateAck
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_1102683354471690240',
+        name: 'kleron_delegate',
+        result: delegateAck
+      }
+    ])
+    // The renderer's delegateJobIdFromToolResult reads exactly this.
+    const result = (events[0] as Extract<CascadeProtocolEvent, { type: 'tool_result' }>).result
+    expect(JSON.parse(result).jobId).toBe('dlg-18')
+  })
+
+  it('keeps the whole MCP payload when the step carries no resultString', () => {
+    const mcpTool = {
+      serverName: 'kleron-35c4cb4d',
+      toolCall: { id: 'call_u', name: 'kleron_wiki_read', argumentsJson: '{}' },
+      resultUri: 'file:///tmp/output.txt'
+    }
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_MCP_TOOL',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_u', name: 'call_mcp_tool' } },
+      mcpTool
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      {
+        type: 'tool_result',
+        id: 'call_u',
+        name: 'kleron_wiki_read',
+        result: JSON.stringify(mcpTool)
+      }
+    ])
+  })
+
+  it('names a failed MCP step after the tool it ran', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_MCP_TOOL',
+      status: 'CORTEX_STEP_STATUS_ERROR',
+      metadata: { toolCall: { id: 'call_e', name: 'call_mcp_tool' } },
+      error: { userErrorMessage: 'MCP server unreachable' },
+      mcpTool: {
+        serverName: 'kleron-35c4cb4d',
+        toolCall: { id: 'call_e', name: 'kleron_delegate', argumentsJson: '{}' }
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'tool_error', id: 'call_e', name: 'kleron_delegate', error: 'MCP server unreachable' }
+    ])
   })
 })
 

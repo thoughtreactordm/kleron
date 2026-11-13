@@ -65,6 +65,12 @@ function buildContextEnrichedPrompt(
   )
 }
 
+/**
+ * Conversations whose fresh session is still owed the thread's history: the
+ * turn that would have carried it was stopped before it was sent.
+ */
+const owedHistory = new Set<string>()
+
 export interface SendMessageOptions {
   /**
    * Runs once the message's conversation exists, before the agent starts —
@@ -181,8 +187,11 @@ export function useChatSend() {
     // only for brands the user is actually chatting with.
     if (agent.brand) useUsageStore().recordActivity(agent.brand)
 
+    const stopsBefore = chatStore.stopCountFor(convId)
+
     try {
       const isAlive = await window.api.claudeStreamIsAlive(convId)
+      let needsContextInjection = owedHistory.has(convId)
 
       if (!isAlive) {
         const effort = chatStore.effectiveEffortFor(convId)
@@ -217,10 +226,20 @@ export function useChatSend() {
         // emits init only after the first user message, so that wait always timed
         // out and replayed the whole history into a session that already had it.
         const confirmsResume = (agent.brand ?? 'claude') === 'claude'
+        // Kiro's start() loads the session and reports the id it landed on, so
+        // that event says whether the resume held. Every other brand resumes
+        // inside its first turn and emits nothing until a message is sent:
+        // waiting here always ran out the 30 s, held the conversation's dispatch
+        // claim throughout, and then replayed the history into a session that
+        // was about to resume with it.
+        const reportsSessionOnStart = agent.brand === 'kiro'
         const initPromise =
-          resumeSessionId && hasHistory && !confirmsResume
+          resumeSessionId && hasHistory && reportsSessionOnStart
             ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
             : null
+        // Awaited below, but not if start() throws first: without a handler
+        // its 30 s timeout would then reject with nobody listening.
+        initPromise?.catch(() => {})
 
         // Codex wants the normalized reasoning-effort token (`-c
         // model_reasoning_effort`); Claude takes the raw `--effort` level.
@@ -252,6 +271,11 @@ export function useChatSend() {
             forkSession: undefined
           })
         }
+        // A lazily resuming brand is taken at its word unless start() already
+        // found the session gone (Cursor checks its store).
+        if (resumeSessionId && !confirmsResume && !reportsSessionOnStart) {
+          resumed = !(await window.api.claudeStreamLostResume(convId))
+        }
 
         // Capture which brand/agent actually started this stream — unconditionally,
         // not only when bindChatWorktree fires (worktree-creation paths only) — so
@@ -268,8 +292,6 @@ export function useChatSend() {
         // below, so the CLI is in the right mode when the turn is processed.
         chatStore.syncPermissionMode(convId)
 
-        let needsContextInjection = false
-
         if (initPromise) {
           try {
             const initEvent = await initPromise
@@ -281,20 +303,33 @@ export function useChatSend() {
           needsContextInjection = hasHistory && !resumed
         }
 
-        if (needsContextInjection) {
-          // WS20-9: `messages` is only the loaded tail window. Re-injecting
-          // context into a fresh CLI session needs the FULL thread, so read it
-          // straight from the DB (legacy full-history shape) instead of the
-          // window; fall back to the window if that read fails.
-          const fullHistory = await window.api
-            .chatGetMessages(convId)
-            .catch(() => messages as Pick<ChatMessage, 'role' | 'content'>[])
-          // Strip the current turn's user message so only genuine prior turns are
-          // re-injected — otherwise a fresh/cleared thread gets its own first
-          // message framed as a "previous interrupted session".
-          const priorHistory = historyBeforeCurrentTurn(fullHistory)
-          effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
+        // Stop landed during the setup above (worktree, spawn, resume wait). It
+        // closed this turn's bubble and found nothing to interrupt, so sending
+        // now would run a turn the user already stopped. A bubble closed by
+        // anything else (a late event from the session that died) is not a
+        // Stop, and that turn is still sent.
+        if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
+          if (needsContextInjection) owedHistory.add(convId)
+          return
         }
+      }
+
+      if (needsContextInjection) {
+        // WS20-9: the store holds only the loaded tail window. Re-injecting
+        // context into a fresh CLI session needs the FULL thread, so read it
+        // straight from the DB (legacy full-history shape) instead of the
+        // window; fall back to the window if that read fails.
+        const fullHistory = await window.api
+          .chatGetMessages(convId)
+          .catch(() => chatStore.getMessagesFor(convId) as Pick<ChatMessage, 'role' | 'content'>[])
+        // Strip the current turn's user message so only genuine prior turns are
+        // re-injected — otherwise a fresh/cleared thread gets its own first
+        // message framed as a "previous interrupted session".
+        const priorHistory = historyBeforeCurrentTurn(fullHistory)
+        effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
+        // Still owed until the send below is accepted: a rejected or failed
+        // send leaves a live session that the retry would not re-examine.
+        owedHistory.add(convId)
       }
 
       // Emulated plan mode (Codex): prepend the read-only planning discipline so
@@ -314,6 +349,7 @@ export function useChatSend() {
       }
 
       const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
+      if (sent) owedHistory.delete(convId)
       if (!sent) {
         chatStore.completeAgentMessage(terminalId, false, 'error')
         toast.add({

@@ -28,6 +28,8 @@ interface BrandState {
   snapshot: ProviderUsageSnapshot | null
   inflight: Promise<ProviderUsageSnapshot> | null
   timer: ReturnType<typeof setInterval> | null
+  /** Trailing fetch for activity that landed inside the coalescing gap. */
+  trailing: ReturnType<typeof setTimeout> | null
   lastActivityAt: number
   lastFetchAt: number
 }
@@ -159,9 +161,12 @@ export class ProviderUsageService {
   }
 
   /**
-   * The user just used this brand: wake its poller. Fetches immediately unless a
-   * fetch ran within the last minute (or the fetcher's own gap), so a burst of
-   * turns costs one request.
+   * The user just used this brand (a turn started or ended): wake its poller.
+   * Fetches immediately unless a fetch ran within the last minute (or the
+   * fetcher's own gap), so a burst of turns costs one request. Activity inside
+   * that gap, after the last fetch began, schedules one trailing fetch for when
+   * the gap ends: a turn that finishes 20s after it started still gets figures
+   * that include it, instead of waiting for the next turn or the 30-minute poll.
    */
   recordActivity(brand: AgentBrand): void {
     const fetcher = this.fetchers.get(brand)
@@ -171,7 +176,36 @@ export class ProviderUsageService {
     state.lastActivityAt = now
     this.wake(brand, state)
     const minGap = fetcher.activityMinGapMs ?? ACTIVITY_REFRESH_MIN_GAP_MS
-    if (now - state.lastFetchAt >= minGap) void this.refresh(brand)
+    const sinceFetch = now - state.lastFetchAt
+    if (sinceFetch >= minGap) {
+      void this.refresh(brand)
+    } else if (sinceFetch > 0 && !state.trailing) {
+      this.scheduleTrailing(brand, state, minGap, minGap - sinceFetch)
+    }
+  }
+
+  /** Arm the trailing fetch against the latest fetch, due `delay` ms from now. */
+  private scheduleTrailing(
+    brand: AgentBrand,
+    state: BrandState,
+    minGap: number,
+    delay: number
+  ): void {
+    const fetchedAt = state.lastFetchAt
+    state.trailing = setTimeout(() => {
+      state.trailing = null
+      if (state.lastFetchAt !== fetchedAt) {
+        // A fetch since then (the poll, a manual refresh) already has figures
+        // that include the earlier activity, and another now would break the
+        // gap. Activity after that fetch still needs one, a gap after it.
+        if (state.lastActivityAt > state.lastFetchAt) {
+          this.scheduleTrailing(brand, state, minGap, minGap - (this.now() - state.lastFetchAt))
+        }
+        return
+      }
+      void this.refresh(brand)
+    }, delay)
+    state.trailing.unref?.()
   }
 
   /**
@@ -193,7 +227,9 @@ export class ProviderUsageService {
   dispose(): void {
     for (const [, state] of this.states) {
       if (state.timer) clearInterval(state.timer)
+      if (state.trailing) clearTimeout(state.trailing)
       state.timer = null
+      state.trailing = null
     }
   }
 
@@ -233,7 +269,14 @@ export class ProviderUsageService {
   private state(brand: AgentBrand): BrandState {
     let state = this.states.get(brand)
     if (!state) {
-      state = { snapshot: null, inflight: null, timer: null, lastActivityAt: 0, lastFetchAt: 0 }
+      state = {
+        snapshot: null,
+        inflight: null,
+        timer: null,
+        trailing: null,
+        lastActivityAt: 0,
+        lastFetchAt: 0
+      }
       this.states.set(brand, state)
     }
     return state

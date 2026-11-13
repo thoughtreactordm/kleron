@@ -1,0 +1,198 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  git: {
+    status: vi.fn(),
+    raw: vi.fn(),
+    reset: vi.fn(),
+    checkout: vi.fn(),
+    push: vi.fn()
+  }
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
+  }
+}))
+vi.mock('../../git/gitService', () => ({
+  getGit: () => h.git,
+  createGit: () => h.git,
+  stageOwnedFile: vi.fn()
+}))
+vi.mock('../../services/projectState', () => ({
+  getActiveRepoPath: () => '/repo'
+}))
+vi.mock('../../git/repoHealth', () => ({
+  noteGitFailure: vi.fn(),
+  noteRepoHealth: vi.fn()
+}))
+
+import { registerGitHandlers } from '../gitHandlers'
+
+const invoke = <T = unknown>(channel: string, payload?: unknown): Promise<T> =>
+  h.handlers.get(channel)!({}, payload) as Promise<T>
+
+describe('registerGitHandlers review fixes', () => {
+  beforeEach(() => {
+    h.handlers.clear()
+    vi.clearAllMocks()
+    registerGitHandlers()
+  })
+
+  describe('git:fileStatuses', () => {
+    // Paths arrive unquoted and NUL-terminated, so spaces, quotes and
+    // non-ASCII names need no decoding and a CRLF console adds nothing.
+    it('asks for -z output and reads paths as they are', async () => {
+      h.git.raw.mockResolvedValue(
+        ' M src/my file.ts\0?? caf\u00e9.txt\0 M a"b.ts\0!! node_modules/\0R  new name.ts\0old name.ts\0A  added.ts\0'
+      )
+
+      const statuses = await invoke('git:fileStatuses')
+
+      expect(h.git.raw).toHaveBeenCalledWith([
+        'status',
+        '--porcelain=v1',
+        '-z',
+        '--ignored=traditional'
+      ])
+      // The rename is skipped, and so is the original path that follows it.
+      expect(statuses).toEqual([
+        { filepath: 'src/my file.ts', status: 'modified' },
+        { filepath: 'caf\u00e9.txt', status: 'untracked' },
+        { filepath: 'a"b.ts', status: 'modified' },
+        { filepath: 'node_modules/', status: 'ignored' },
+        { filepath: 'added.ts', status: 'new' }
+      ])
+    })
+  })
+
+  describe('git:discardFile', () => {
+    it('restores a newly staged file that was edited again from the index, never deleting it', async () => {
+      h.git.status.mockResolvedValue({
+        files: [{ path: 'src/new.ts', index: 'A', working_dir: 'M' }]
+      })
+
+      await invoke('git:discardFile', { filepath: 'src/new.ts' })
+
+      expect(h.git.checkout).toHaveBeenCalledWith(['--', 'src/new.ts'])
+      expect(h.git.raw).not.toHaveBeenCalled()
+      expect(h.git.reset).not.toHaveBeenCalled()
+    })
+
+    it('unstages a newly added file (index === A) without checking out HEAD', async () => {
+      h.git.status.mockResolvedValue({
+        files: [{ path: 'src/new.ts', index: 'A', working_dir: ' ' }]
+      })
+
+      await invoke('git:discardFile', { filepath: 'src/new.ts' })
+
+      expect(h.git.reset).toHaveBeenCalledWith(['HEAD', '--', 'src/new.ts'])
+      expect(h.git.checkout).not.toHaveBeenCalled()
+    })
+
+    it('restores a tracked modified file from HEAD', async () => {
+      h.git.status.mockResolvedValue({
+        files: [{ path: 'src/existing.ts', index: ' ', working_dir: 'M' }]
+      })
+
+      await invoke('git:discardFile', { filepath: 'src/existing.ts' })
+
+      expect(h.git.checkout).toHaveBeenCalledWith(['HEAD', '--', 'src/existing.ts'])
+      expect(h.git.reset).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('git:panelStatus unpushed count', () => {
+    it('uses status.ahead when the branch has an upstream', async () => {
+      h.git.status.mockResolvedValue({
+        files: [],
+        tracking: 'origin/feat',
+        current: 'feat',
+        detached: false,
+        ahead: 3,
+        behind: 1
+      })
+
+      const res = await invoke<{ unpushed: number; hasUpstream: boolean }>('git:panelStatus')
+
+      expect(res.unpushed).toBe(3)
+      expect(res.hasUpstream).toBe(true)
+      expect(h.git.raw).not.toHaveBeenCalled()
+    })
+
+    it('counts commits ahead of origin/<branch> when no upstream is configured', async () => {
+      h.git.status.mockResolvedValue({
+        files: [],
+        tracking: null,
+        current: 'feat',
+        detached: false,
+        ahead: 0,
+        behind: 0
+      })
+      h.git.raw.mockResolvedValue('2\n')
+
+      const res = await invoke<{ unpushed: number; hasUpstream: boolean }>('git:panelStatus')
+
+      expect(h.git.raw).toHaveBeenCalledWith(['rev-list', '--count', 'origin/feat..feat'])
+      expect(res.unpushed).toBe(2)
+      expect(res.hasUpstream).toBe(false)
+    })
+
+    it('reports 0 unpushed when origin/<branch> does not exist or HEAD is detached', async () => {
+      h.git.status.mockResolvedValueOnce({
+        files: [],
+        tracking: null,
+        current: 'local-only',
+        detached: false,
+        ahead: 0,
+        behind: 0
+      })
+      h.git.raw.mockRejectedValueOnce(new Error('unknown revision'))
+
+      const noOrigin = await invoke<{ unpushed: number }>('git:panelStatus')
+      expect(noOrigin.unpushed).toBe(0)
+
+      h.git.raw.mockClear()
+      h.git.status.mockResolvedValueOnce({
+        files: [],
+        tracking: null,
+        current: 'HEAD',
+        detached: true,
+        ahead: 0,
+        behind: 0
+      })
+
+      const detached = await invoke<{ unpushed: number }>('git:panelStatus')
+      expect(detached.unpushed).toBe(0)
+      expect(h.git.raw).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('git:push', () => {
+    it('throws when HEAD is detached instead of pushing HEAD as a branch name', async () => {
+      h.git.status.mockResolvedValue({
+        current: 'HEAD',
+        detached: true,
+        tracking: null
+      })
+
+      await expect(invoke('git:push')).rejects.toThrow(/HEAD is detached/i)
+      expect(h.git.push).not.toHaveBeenCalled()
+    })
+
+    it('sets upstream on origin when pushing an untracked branch', async () => {
+      h.git.status.mockResolvedValue({
+        current: 'feat/new',
+        detached: false,
+        tracking: null
+      })
+
+      await invoke('git:push')
+
+      expect(h.git.push).toHaveBeenCalledWith(['--set-upstream', 'origin', 'feat/new'])
+    })
+  })
+})

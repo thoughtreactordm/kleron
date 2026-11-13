@@ -810,3 +810,31 @@ describe('backgroundTasks store — detached owners (panel jobs with no chat)', 
     expect(store.detachedSubagents()).toHaveLength(0)
   })
 })
+
+describe('backgroundTasks store — unregistered subagent row', () => {
+  it('drops a running row the parser never registered when its task-done arrives', () => {
+    const mock = setupHarness()
+    const store = useBackgroundTasksStore()
+    store.init()
+    const term = streamTerminal('conv-a')
+    // Shape routeSubagentStep emits for a child message with an unknown parent.
+    const row = delegateTask({
+      id: 'toolu_orphan',
+      toolUseId: 'toolu_orphan',
+      taskType: 'local_agent',
+      subagent: { source: 'claude-native', role: 'general-purpose' }
+    })
+
+    mock.emitParserEvent(streamEvent('agent:task-updated', term, { backgroundTask: row }))
+    expect(store.countFor('conv-a')).toBe(1)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', term, {
+        backgroundTask: { ...row, status: 'done', finishedAt: 2_000 }
+      })
+    )
+    expect(store.countFor('conv-a')).toBe(0)
+    expect(store.tasksFor('conv-a')).toHaveLength(0)
+    expect(store.subagentTask('conv-a', 'toolu_orphan')?.status).toBe('done')
+  })
+})

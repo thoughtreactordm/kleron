@@ -162,14 +162,14 @@ const tabItems = computed(() =>
   tabSplit.value.tabs.map((t) => ({
     value: t.id,
     label: subagentTitle(t),
-    detail: subagentTabDetail(t),
+    detail: subagentTabDetail(t, chatStore.modelLabel),
     icon: SUBAGENT_STATUS_ICONS[t.status]
   }))
 )
 const historyItems = computed(() => [
   tabSplit.value.history.map((t) => ({
     label: subagentTitle(t),
-    description: subagentTabDetail(t),
+    description: subagentTabDetail(t, chatStore.modelLabel),
     icon: SUBAGENT_STATUS_ICONS[t.status],
     onSelect: () => emitSelect(t.id)
   }))
@@ -182,6 +182,7 @@ const { title, role, model, statusLabel, statusColor, isRunning, durationLabel }
     // The 1s duration clock must stop while the drawer is folded away, exactly
     // as it does for the modal when closed.
     () => props.open,
-    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model
+    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
+    chatStore.modelLabel
   )
 </script>

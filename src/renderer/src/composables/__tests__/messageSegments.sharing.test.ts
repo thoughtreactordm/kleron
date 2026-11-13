@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { markRaw, nextTick, ref, toRaw, type Ref } from 'vue'
 import {
   groupRoundParts,
@@ -34,6 +35,10 @@ const edit = (callId: string): ChatMessagePart =>
     filePath: 'src/a.ts',
     toolInput: { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }
   })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('useMessageSegments — structural sharing across recomputes', () => {
   it('keeps settled segments identical when a part is appended', async () => {

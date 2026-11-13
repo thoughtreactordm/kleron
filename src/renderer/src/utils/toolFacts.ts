@@ -3,6 +3,7 @@
  * from the tool input and (truncated) result content — no model calls.
  */
 import type { ChatMessagePart } from '../types'
+import type { ModelLabelFn } from '../composables/useSubagentStatus'
 import { toolCategory, kleronOp } from './toolPartUi'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
@@ -20,7 +21,12 @@ export interface ToolFact {
 
 const EXIT_CODE_LINE = /^Exit code (\d+)\s*$/m
 
-export function toolFacts(toolUse: ToolUsePart, result?: ToolResultPart): ToolFact[] {
+/** `modelLabel` (`chatStore.modelLabel`) names a model; omitted → the raw id. */
+export function toolFacts(
+  toolUse: ToolUsePart,
+  result?: ToolResultPart,
+  modelLabel?: ModelLabelFn
+): ToolFact[] {
   switch (toolCategory(toolUse.toolName)) {
     case 'write':
       return result?.isError ? [] : editFacts(toolUse.toolInput)
@@ -31,7 +37,7 @@ export function toolFacts(toolUse: ToolUsePart, result?: ToolResultPart): ToolFa
     case 'other': {
       if (!result) return []
       if (kleronOp(toolUse.toolName) === 'delegate_await') {
-        const facts = delegateAwaitFacts(result.content)
+        const facts = delegateAwaitFacts(result.content, modelLabel)
         if (facts) return facts
       }
       return !result.isError ? jsonResultFacts(toolUse, result.content) : []
@@ -123,7 +129,7 @@ function lastOutputLine(content: string): string | null {
 
 // ─── MCP / JSON results ──────────────────────────────────────────────────────
 
-function delegateAwaitFacts(content: string): ToolFact[] | null {
+function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFact[] | null {
   const value = parseJson(content)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const obj = value as Record<string, unknown>
@@ -137,7 +143,7 @@ function delegateAwaitFacts(content: string): ToolFact[] | null {
     }
   ]
   if (typeof obj.model === 'string' && obj.model) {
-    facts.push({ kind: 'badge', label: obj.model })
+    facts.push({ kind: 'badge', label: modelLabel?.(obj.model) ?? obj.model })
   }
   if (typeof obj.durationMs === 'number') {
     const d = obj.durationMs

@@ -127,6 +127,8 @@ const KLERON_READ = new Set([
   'kleron_delegate_status',
   'kleron_delegate_await',
   'kleron_delegate_route',
+  // Stops the session's own delegates, locally; it only ever ends work.
+  'kleron_delegate_cancel',
   'kleron_ask_user',
   'kleron_propose_plan',
   // The approval request tool (§5.6): asking is never itself gated.

@@ -510,6 +510,28 @@ export class AntigravityServerManager {
   }
 
   /**
+   * Give up on an endpoint that has stopped answering, so the next
+   * `ensureRunning()` finds or starts another. Stops our own server rather
+   * than forgetting it: discovery matches any `--subclient_type hub` process,
+   * so our own child would come back as `owned: false`.
+   *
+   * Only acts while `ep` is still the current endpoint. Two calls that fail
+   * together both arrive here, and the second must not stop the server the
+   * first one's recovery has just started.
+   */
+  private retireEndpoint(ep: AntigravityEndpoint): void {
+    if (this.endpoint !== ep) return
+    if (ep.owned) {
+      this.stop()
+      return
+    }
+    this.endpoint = null
+    this.closeOpenStreams('endpoint unhealthy')
+    // Enums are per endpoint; a replaced hub may number them differently.
+    this.enumCache.clear()
+  }
+
+  /**
    * Install (or remove, with null) the observer every Cascade RPC and stream
    * frame is reported to. One tap at a time; the live harness uses it to
    * record fixtures (WS21-31).
@@ -583,15 +605,7 @@ export class AntigravityServerManager {
       // replaced. Stop rather than forget: discovery matches any
       // `--subclient_type hub` process, so our own child would come back as
       // `owned: false`.
-      if (isConnRefused || !(await this.isHealthy(ep))) {
-        if (ep.owned) this.stop()
-        else {
-          this.endpoint = null
-          this.closeOpenStreams('endpoint unhealthy')
-          // Enums are per endpoint; a replaced hub may number them differently.
-          this.enumCache.clear()
-        }
-      }
+      if (isConnRefused || !(await this.isHealthy(ep))) this.retireEndpoint(ep)
 
       const retryEp = await this.ensureRunning()
       return this.tappedRpc<T>(method, body, retryEp, timeoutMs, abortSignal)
@@ -904,7 +918,9 @@ export class AntigravityServerManager {
         const text = res.response ?? ''
         if (typeof text === 'string' && text.includes('no longer supported')) {
           this.noteVersionGateRejection()
-          this.stop()
+          // Like retireEndpoint: a second call rejected on the same endpoint
+          // must not stop the server the first one's recovery just started.
+          if (this.endpoint === ep) this.stop()
           throw new AntigravityVersionGateError(
             `Antigravity backend rejected the build (version gate). Server must run with ` +
               `--override_ide_version ${this.effectiveIdeVersionSync()}. Got: ${text}`
@@ -928,13 +944,7 @@ export class AntigravityServerManager {
         // that has actually died is worth a second attempt.
         const healthy = await this.isHealthy(ep)
         if (healthy) throw err
-        // Stop rather than forget: discovery matches any `--subclient_type hub`
-        // process, so our own child would come back as `owned: false`.
-        if (ep.owned) this.stop()
-        else {
-          this.endpoint = null
-          this.enumCache.clear()
-        }
+        this.retireEndpoint(ep)
       }
     }
     // Unreachable: the loop either returns or throws on every path.
@@ -1088,33 +1098,40 @@ export class AntigravityServerManager {
       return this.discoverPosixHub()
     }
     if (process.platform !== 'win32') return null
+    // One line per Antigravity hub, `<csrf>|<ports>|<pid>`. Every hub is
+    // listed, not just the first: several run at once (the IDE's, one a
+    // Kleron instance spawned), and the first is not always one that can be
+    // attached to ([LIVE 2026-11-11] the 2.31.0 IDE's hub answers no TLS).
+    // `--app_data_dir antigravity` keeps out other products built on the same
+    // server, as the POSIX path already does. A fixed `--https_server_port` is
+    // added to the listeners, which do not always report it for the process.
     const ps =
-      `$p = Get-CimInstance Win32_Process -Filter 'Name="language_server.exe"' | ` +
-      `Where-Object { $_.CommandLine -match '--subclient_type hub' } | Select-Object -First 1; ` +
-      `if (-not $p) { Write-Output 'NONE'; exit } ` +
-      `$csrf = if ($p.CommandLine -match '--csrf_token (\\S+)') { $matches[1] } else { '' }; ` +
-      `$ports = Get-NetTCPConnection -State Listen -OwningProcess $p.ProcessId -ErrorAction SilentlyContinue | ` +
-      `Select-Object -ExpandProperty LocalPort | Sort-Object; ` +
-      `Write-Output ($csrf + '|' + ($ports -join ',') + '|' + $p.ProcessId)`
+      `Get-CimInstance Win32_Process -Filter 'Name="language_server.exe"' | ` +
+      `Where-Object { $_.CommandLine -match '--subclient_type[= ]hub' -and ` +
+      `$_.CommandLine -match '--app_data_dir[= ]antigravity(\\s|$)' } | ForEach-Object { ` +
+      `$csrf = if ($_.CommandLine -match '--csrf_token[= ](\\S+)') { $matches[1] } else { '' }; ` +
+      `$fixed = if ($_.CommandLine -match '--https_server_port[= ](\\d+)') { $matches[1] } else { '0' }; ` +
+      `$ports = @(Get-NetTCPConnection -State Listen -OwningProcess $_.ProcessId -ErrorAction SilentlyContinue | ` +
+      `Select-Object -ExpandProperty LocalPort | Sort-Object); ` +
+      `if ($fixed -ne '0' -and $ports -notcontains [int]$fixed) { $ports += [int]$fixed }; ` +
+      `Write-Output ($csrf + '|' + ($ports -join ',') + '|' + $_.ProcessId) }`
     const out = await this.runPowerShell(ps).catch(() => '')
-    const line = out.trim()
-    if (!line || line === 'NONE') return null
-    const [csrf, ports, pidText] = line.split('|')
-    const pid = Number(pidText) || undefined
-    const portList = (ports || '')
-      .split(',')
-      .map((x) => parseInt(x, 10))
-      .filter(Boolean)
-    if (!csrf || portList.length === 0) return null
-    // Probe each listener rather than assuming the lower port is the TLS one.
-    // That ordering is incidental to the IDE build and was observed inverted
-    // on 2026-09-15 (1792 spoke plain HTTP, 51717 spoke TLS); since `rpc` uses
-    // https.request, picking the HTTP port fails the handshake, discovery
-    // reports no hub, and Kleron spawns a second language_server instead of
-    // attaching to the user's running editor. The macOS path already does this.
-    for (const httpsPort of portList) {
-      const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false, ...(pid ? { pid } : {}) }
-      if (await this.isHealthy(ep)) return ep
+    for (const hub of parseWindowsHubProcesses(out)) {
+      // Probe each listener rather than assuming the lower port is the TLS one.
+      // That ordering is incidental to the IDE build and was observed inverted
+      // on 2026-09-15 (1792 spoke plain HTTP, 51717 spoke TLS); since `rpc` uses
+      // https.request, picking the HTTP port fails the handshake, discovery
+      // reports no hub, and Kleron spawns a second language_server instead of
+      // attaching to the user's running editor. The macOS path already does this.
+      for (const httpsPort of hub.ports) {
+        const ep: AntigravityEndpoint = {
+          httpsPort,
+          csrf: hub.csrf,
+          owned: false,
+          ...(hub.pid ? { pid: hub.pid } : {})
+        }
+        if (await this.isHealthy(ep)) return ep
+      }
     }
     return null
   }
@@ -1232,6 +1249,14 @@ export class AntigravityServerManager {
         }
       })
 
+      // A launch that fails after spawn() returns (EACCES, ENOEXEC, the binary
+      // removed since the existence check) arrives as an 'error' event. With
+      // no listener that is an uncaught exception in the main process.
+      const launch: { error: Error | null } = { error: null }
+      child.on('error', (err) => {
+        launch.error = err
+      })
+
       this.child = child
       child.on('exit', () => {
         if (this.child === child) {
@@ -1249,22 +1274,37 @@ export class AntigravityServerManager {
         ...(child.pid ? { pid: child.pid } : {})
       }
       const deadline = Date.now() + 60_000
-      let bindFailed = false
+      let gone = false
       while (Date.now() < deadline) {
-        if (child.exitCode !== null) {
-          const reason = stderrBuf.trim() || `exit code ${child.exitCode}`
+        // A child ended by a signal keeps `exitCode` null and sets `signalCode`,
+        // so both are read: otherwise a dead server is polled for the full 60s.
+        if (child.exitCode !== null || child.signalCode !== null || launch.error) {
+          gone = true
+          const reason =
+            launch.error?.message ||
+            stderrBuf.trim() ||
+            (child.signalCode ? `ended by ${child.signalCode}` : `exit code ${child.exitCode}`)
           bindErrors.push({ port, reason: reason.slice(0, 500) })
-          bindFailed = /bind|access permissions|address already in use|EADDRINUSE/i.test(stderrBuf)
           break
         }
         if (await this.isHealthy(ep)) return ep
         await delay(500)
       }
 
-      if (!bindFailed && child.exitCode === null) {
+      if (!gone) {
         this.stop()
         throw new Error(
           `Antigravity language server did not become healthy on port ${port} within 60s`
+        )
+      }
+      // A server that exited by itself may not have been able to bind this
+      // port, so the next one is tried. One that could not be launched, or was
+      // ended by a signal (`stop()` during the wait, or a crash), would fail
+      // the same way on each remaining port.
+      if (launch.error || child.signalCode !== null) {
+        this.stop()
+        throw new Error(
+          `Antigravity language server could not start: ${bindErrors.at(-1)?.reason ?? 'unknown'}`
         )
       }
     }
@@ -1293,7 +1333,7 @@ export class AntigravityServerManager {
       if (sibling) return sibling
       // Sibling stalled past the wait window: steal the lock and spawn
       // ourselves rather than deadlock this session.
-      await releaseSpawnLock(lockPath)
+      await releaseSpawnLock(lockPath, { force: true })
       holding = await acquireSpawnLock(lockPath)
       if (!holding) {
         const late = await this.waitForHub(AntigravityServerManager.SPAWN_WAIT_MS)
@@ -1346,6 +1386,28 @@ export class AntigravityServerManager {
       )
     })
   }
+}
+
+interface WindowsHubProcess {
+  csrf: string
+  ports: number[]
+  pid?: number
+}
+
+/** `<csrf>|<port>,<port>|<pid>` per line; hubs with no token or no listener are dropped. */
+function parseWindowsHubProcesses(output: string): WindowsHubProcess[] {
+  const hubs: WindowsHubProcess[] = []
+  for (const line of output.split(/\r?\n/)) {
+    const [csrf, ports, pidText] = line.trim().split('|')
+    const portList = (ports || '')
+      .split(',')
+      .map((x) => parseInt(x, 10))
+      .filter(Boolean)
+    if (!csrf || portList.length === 0) continue
+    const pid = Number(pidText) || undefined
+    hubs.push({ csrf, ports: portList, ...(pid ? { pid } : {}) })
+  }
+  return hubs
 }
 
 interface PosixHubProcess {

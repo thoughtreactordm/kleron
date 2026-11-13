@@ -32,7 +32,7 @@
                 size="xs"
                 variant="subtle"
               />
-              <span class="truncate font-mono text-highlighted">{{ route.model }}</span>
+              <span class="truncate font-mono text-highlighted">{{ modelName(route.model) }}</span>
             </p>
           </div>
 
@@ -101,7 +101,7 @@
                     :class="hop.error ? 'text-error' : 'text-success'"
                   />
                   <span class="text-muted">{{ hop.tier }}</span>
-                  <span class="truncate font-mono text-default">{{ hop.model }}</span>
+                  <span class="truncate font-mono text-default">{{ modelName(hop.model) }}</span>
                 </span>
                 <span
                   v-if="hop.error"
@@ -120,8 +120,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DelegateRouteInfo, Tier } from '@shared/delegate/route'
+import { useChatStore } from '@renderer/stores/chat'
 
 const props = defineProps<{ route: DelegateRouteInfo }>()
+
+const chatStore = useChatStore()
+/** A model's display name when the catalogue knows it, else the id as routed. */
+const modelName = (model: string): string => chatStore.modelLabel(model) ?? model
 
 const TIER_COLORS: Record<Tier, 'neutral' | 'success' | 'info' | 'warning'> = {
   local: 'neutral',

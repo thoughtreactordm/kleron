@@ -234,9 +234,16 @@ export const useUsageStore = defineStore('usage', () => {
     return brands
   }
 
-  /** The user just sent a turn on this brand — wake its poller in main. */
+  /**
+   * A turn started or finished on this brand — wake its poller in main. A
+   * background nudge, so a failed IPC call only warns: the next turn or the
+   * poll retries it.
+   */
   function recordActivity(brand: AgentBrand): void {
-    void window.api.usageActivity(brand)
+    // Promise.resolve: a ping that returns nothing (test mocks) must not abort the caller.
+    Promise.resolve(window.api.usageActivity(brand)).catch((err: unknown) => {
+      console.warn('[usage] activity ping failed', err)
+    })
   }
 
   // Register project lifecycle cleanup

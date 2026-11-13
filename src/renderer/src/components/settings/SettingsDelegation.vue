@@ -9,7 +9,8 @@
           'agents.delegator.allowBash',
           'agents.delegator.commandAllowlist',
           'agents.delegator.timeoutMinutes',
-          'agents.delegator.idleTimeoutSeconds'
+          'agents.delegator.idleTimeoutSeconds',
+          'agents.delegator.onStop'
         )
       "
       class="space-y-6"
@@ -17,7 +18,7 @@
       <UFormField
         v-show="vis('agents.delegator.enabled')"
         :label="label('agents.delegator.enabled')"
-        description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
+        description="Expose the delegate tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.delegator.enabled" />
@@ -117,6 +118,19 @@
           :disabled="!delegatorEnabled"
           class="w-32"
           @update:model-value="setDelegatorIdleTimeoutSeconds($event)"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.onStop')"
+        :label="label('agents.delegator.onStop')"
+        description="What pressing Stop does to the delegate jobs that chat started. Cancel all aborts running jobs and drops queued ones. Cancel queued lets running jobs finish but starts no more. Keep leaves every job running. Pushing a queued message never cancels delegates."
+      >
+        <USelect
+          v-model="delegatorOnStop"
+          :items="onStopItems"
+          value-key="value"
+          :disabled="!delegatorEnabled"
+          class="w-64"
         />
       </UFormField>
     </div>
@@ -270,7 +284,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
-import type { DelegatorAssertiveness } from '@shared/settings/types'
+import type { DelegateStopPolicy, DelegatorAssertiveness } from '@shared/settings/types'
 import type { SecretSettingKey } from '@shared/settings/secrets'
 import {
   DECISION_TRANSPORT_IDS,
@@ -363,6 +377,16 @@ const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Encourage — soft "prefer delegating"', value: 'encourage' },
   { label: 'Insist — imperative "you MUST delegate"', value: 'insist' },
   { label: 'Force — imperative + disable native subagents', value: 'force' }
+]
+
+const delegatorOnStop = computed({
+  get: () => settingsStore.get('agents.delegator.onStop') as DelegateStopPolicy,
+  set: (v: DelegateStopPolicy) => settingsStore.set('agents.delegator.onStop', v)
+})
+const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
+  { label: 'Cancel all — running and queued', value: 'cancel-all' },
+  { label: 'Cancel queued — let running jobs finish', value: 'cancel-queued' },
+  { label: 'Keep — leave delegates running', value: 'keep' }
 ]
 
 // Delegate-model options: Ollama (installed) + Claude tiers from the agent

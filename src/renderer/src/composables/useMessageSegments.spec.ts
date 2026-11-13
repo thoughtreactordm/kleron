@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { ref, type Ref } from 'vue'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useMessageSegments, roundSummary, type RoundInnerPart } from './useMessageSegments'
 import type { ChatMessage, ChatMessagePart } from '../types'
 
@@ -13,6 +15,10 @@ function msgRef(parts: ChatMessagePart[], extra: Partial<ChatMessage> = {}): Ref
     ...extra
   } as ChatMessage)
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('useMessageSegments — segment grouping', () => {
   it('returns [] when there are no parts', () => {
@@ -29,7 +35,9 @@ describe('useMessageSegments — segment grouping', () => {
     expect(segments.value.map((s) => s.kind)).toEqual(['text', 'choice'])
   })
 
-  it('collapses consecutive thinking/tool parts into a single round', () => {
+  it('collapses consecutive thinking/tool parts into a single round (Verbose)', () => {
+    ;(window as unknown as { api: Record<string, unknown> }).api.settingsSet = async () => {}
+    void useSettingsStore().set('chat.densityMode', 'verbose')
     const parts = [
       { type: 'thinking', text: 'hmm' },
       { type: 'tool-use', toolName: 'Read', callId: '1' },

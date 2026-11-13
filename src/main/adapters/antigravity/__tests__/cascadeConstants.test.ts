@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { isTerminalStepStatus, TERMINAL_STATUSES } from '../AntigravityCascadeProtocol'
+import {
+  isCascadeTurnTerminal,
+  isTerminalStepStatus,
+  TERMINAL_STATUSES
+} from '../AntigravityCascadeProtocol'
+import type { CascadeStep } from '../AntigravityCascadeClient'
 import {
   CASCADE_FILE_EDIT_TOOLS,
   CASCADE_PATH_ARG_KEYS,
@@ -125,5 +130,28 @@ describe('cascadePathArgs and CASCADE_FILE_EDIT_TOOLS', () => {
     for (const tool of ['delete_file', 'move_file', 'rename_file', 'view_file']) {
       expect(CASCADE_FILE_EDIT_TOOLS.has(tool)).toBe(false)
     }
+  })
+})
+
+describe('isCascadeTurnTerminal on a failed planner step', () => {
+  const planner = (status: string, plannerResponse: Record<string, unknown>): CascadeStep =>
+    ({ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status, plannerResponse }) as CascadeStep
+
+  it('ends the turn when the step failed, even with tool calls or a token cap on it', () => {
+    const toolCalls = [{ id: 'c1', name: 'run_command' }]
+    expect(isCascadeTurnTerminal(planner('CORTEX_STEP_STATUS_ERROR', { toolCalls }))).toBe(true)
+    expect(
+      isCascadeTurnTerminal(
+        planner('CORTEX_STEP_STATUS_ERROR', { stopReason: 'STOP_REASON_MAX_TOKENS' })
+      )
+    ).toBe(true)
+  })
+
+  it('does not end the turn on a step that is still generating or that announced tool calls', () => {
+    const toolCalls = [{ id: 'c1', name: 'run_command' }]
+    expect(isCascadeTurnTerminal(planner('CORTEX_STEP_STATUS_GENERATING', { toolCalls }))).toBe(
+      false
+    )
+    expect(isCascadeTurnTerminal(planner('CORTEX_STEP_STATUS_DONE', { toolCalls }))).toBe(false)
   })
 })

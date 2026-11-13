@@ -728,7 +728,7 @@ declare global {
           options: import('../shared/chatDb').ChatMessagesPageOptions
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
-      chatDeleteMessage: (messageId: string) => Promise<void>
+      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
       /** Move live welcome-chat conversations into the open project; returns the ids moved. */
@@ -787,6 +787,8 @@ declare global {
       ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      /** True when the session was started to resume one its agent no longer has. */
+      claudeStreamLostResume: (conversationId: string) => Promise<boolean>
       claudeStreamGetActiveTurn: (
         conversationId: string
       ) => Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null>

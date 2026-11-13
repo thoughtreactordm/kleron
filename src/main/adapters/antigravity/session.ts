@@ -54,6 +54,7 @@ import {
   accumulateCascadeUsage,
   beginCascadeUsageTurn,
   newCascadeUsageTotals,
+  setCascadeContextWindow,
   type CascadeStepUsage,
   type CascadeUsageTotals
 } from './cascadeUsage'
@@ -151,6 +152,12 @@ interface AntigravitySessionEntry {
    * Cleared by that same handler once observed -- see `startTurn()`.
    */
   pendingClose: boolean
+  /**
+   * The send waiting behind an unwinding turn (see `chainRestart()`), until it
+   * starts. `interrupt()` cancels it: a Stop must also stop a turn that has
+   * not begun yet.
+   */
+  queuedRestart: { cancelled: boolean } | null
   /**
    * Every native `invoke_subagent` child ever spawned this session, keyed by
    * `conversationId`, retained even after the task is cleared from
@@ -477,6 +484,7 @@ export class AntigravitySession {
       turnPromise: null,
       stopping: null,
       pendingClose: false,
+      queuedRestart: null,
       knownChildren: new Map(),
       taskCommands: new Map(),
       trajectoryCursor: null,
@@ -691,8 +699,17 @@ export class AntigravitySession {
     priorTurn: Promise<void> | null,
     text: string
   ): void {
+    const ticket = { cancelled: false }
+    entry.queuedRestart = ticket
     const settled = priorTurn ? priorTurn.catch(() => {}) : Promise.resolve()
-    void settled.then(() => this.startTurn(entry, text))
+    void settled.then(() => {
+      if (entry.queuedRestart === ticket) entry.queuedRestart = null
+      if (ticket.cancelled) {
+        slog('restart-cancelled', entry.conversationId)
+        return
+      }
+      this.startTurn(entry, text)
+    })
   }
 
   /**
@@ -794,6 +811,9 @@ export class AntigravitySession {
     const token = entry.mcpSessionToken
     if (entry.mcpWarmed || !token || params.mcpEndpoints.length === 0) return
     entry.mcpWarmed = true
+    // Until the warm-up message is sent the server has not seen the MCP config,
+    // so a failure or a Stop before that leaves the next turn to try again.
+    let sent = false
     const startedAt = Date.now()
     slog('warmup-start', entry.conversationId, { cascadeId: params.cascadeId })
     try {
@@ -825,6 +845,7 @@ export class AntigravitySession {
         undefined,
         signal
       )
+      sent = true
       const handshake = await connected
       await this.cascadeClient.cancelInvocation(params.cascadeId, false, undefined, signal)
       // The server rejects the next send with "executor has not processed the
@@ -848,6 +869,7 @@ export class AntigravitySession {
       )
       slog('warmup-done', entry.conversationId, { ms: Date.now() - startedAt, handshake, settled })
     } catch (err) {
+      if (!sent) entry.mcpWarmed = false
       if (signal.aborted) return
       slog('warmup-failed', entry.conversationId, {
         ms: Date.now() - startedAt,
@@ -1273,8 +1295,11 @@ export class AntigravitySession {
       // invoke_subagent's own announced args (Subagents[].Role/Prompt/Model)
       // are still needed by the subagents_spawned event that follows this
       // one in the same stream -- see onSubagentsSpawned, which deletes this
-      // entry once it has consumed them.
-      if (ev.name !== 'invoke_subagent') pendingCalls.delete(ev.id)
+      // entry once it has consumed them. A run_command's CommandLine is kept
+      // the same way for background_task_started, which also follows its
+      // tool_result: deleting it here left Stop matching on the server's
+      // description of the command instead of the command itself.
+      if (ev.name !== 'invoke_subagent' && ev.name !== 'run_command') pendingCalls.delete(ev.id)
     } else if (ev.type === 'tool_error') {
       this.emit(entry, {
         type: 'agent:tool-result',
@@ -1285,16 +1310,26 @@ export class AntigravitySession {
       })
       pendingCalls.delete(ev.id)
     } else if (ev.type === 'text') {
-      this.emit(entry, {
-        type: 'agent:reasoning',
-        message: '',
-        content: ev.content.trim().length === 0 ? '(model returned no text)' : ev.content
-      })
+      // Passed through as it arrives. Text streams in pieces now, and a piece
+      // can be only the space or line break between two words or table cells.
+      // The "(model returned no text)" stand-in that used to replace a blank
+      // event dates from whole-step text, and landed mid-sentence in the reply.
+      if (ev.content.length > 0) {
+        this.emit(entry, { type: 'agent:reasoning', message: '', content: ev.content })
+      }
     } else if (ev.type === 'thinking') {
       // Streamed reasoning (WS21-30), rendered the way Kiro's thought chunks are.
       this.emit(entry, { type: 'agent:thinking', message: '', content: ev.content })
     } else if (ev.type === 'usage') {
       this.onUsage(entry, ev.usage)
+    } else if (ev.type === 'context_window') {
+      this.emit(entry, {
+        type: 'agent:usage',
+        message: '',
+        usageSource: 'antigravity',
+        model: entry.model,
+        ...setCascadeContextWindow(entry.usage, ev.contextWindow)
+      })
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {
@@ -1369,6 +1404,7 @@ export class AntigravitySession {
       announced.args.CommandLine.length > 0
         ? announced.args.CommandLine
         : ev.commandLine
+    pendingCalls.delete(ev.toolCallId)
     if (commandLine) {
       entry.taskCommands.set(task.id, {
         commandLine,
@@ -1497,6 +1533,17 @@ export class AntigravitySession {
     // interrupts, and must not kill a build the turn just started.
     const commands = opts?.endCommands ? this.takeTaskCommands(entry) : null
     const stoppedTurn = entry.turnPromise
+    // A send queued behind the turn being replaced has not started, and Stop
+    // means it never does. That turn is closing for itself again, so its
+    // settlement emits the `turn:end` the queued one would have owned. Only
+    // the user's own Stop does this (it is the one that ends commands): a
+    // pushed message interrupts too, and cancelling here would drop the send
+    // already queued without a word. That push is refused by sendUser instead.
+    if (entry.queuedRestart && opts?.endCommands) {
+      entry.queuedRestart.cancelled = true
+      entry.queuedRestart = null
+      entry.pendingClose = false
+    }
     this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) entry.stopping = this.stopCascade(entry, entry.cascadeId)
@@ -1714,6 +1761,18 @@ export class AntigravitySession {
           timeoutMinutes,
           reason: 'parked-on-background-tasks'
         })
+        this.resetIdleTimer(conversationId)
+        return
+      }
+      // A turn still running is not idle either. The timer is only re-armed
+      // when a turn starts or settles, so one that outlasts the timeout (a long
+      // foreground command, a long tool loop) used to be stopped mid-flight.
+      // The turn's own stall watchdog and timeouts are what bound it.
+      // A stopped turn counts too until it settles: its controller is only
+      // cleared in `startTurn()`'s `.finally()`, which re-arms this timer.
+      // Stopping it mid-unwind swallowed the turn's `turn:end('interrupted')`.
+      if (entry.abort !== null) {
+        slog('idle-timeout-deferred', conversationId, { timeoutMinutes, reason: 'turn-in-flight' })
         this.resetIdleTimer(conversationId)
         return
       }
