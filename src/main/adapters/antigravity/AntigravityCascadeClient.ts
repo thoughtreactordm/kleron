@@ -270,6 +270,19 @@ export interface CascadeStep {
     subagents?: Array<{ typeName?: string; role?: string; initialPrompt?: string; model?: string }>
     results?: Array<{ conversationId?: string; logAbsoluteUri?: string }>
   }
+  /**
+   * `Step.mcpTool` -- step type `CORTEX_STEP_TYPE_MCP_TOOL`, the result of a
+   * `call_mcp_tool` gateway call. `CortexStepMcpTool {serverName, toolCall,
+   * oneof result {resultString, resultUri}, ...}` per the 2.31.0 descriptors;
+   * `serverName`, `toolCall` (the inner tool's own name and arguments) and
+   * `resultString` seen live 2026-11-13. `resultUri` is descriptor-only.
+   */
+  mcpTool?: {
+    serverName?: string
+    toolCall?: CascadeToolCallRef
+    resultString?: string
+    resultUri?: string
+  }
   [key: string]: unknown
 }
 
