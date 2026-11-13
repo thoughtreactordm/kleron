@@ -8,7 +8,7 @@ import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
-import { CHAT_DENSITY_MODES, type SettingMetadata } from './types'
+import { CHAT_DENSITY_MODES, DELEGATE_STOP_POLICIES, type SettingMetadata } from './types'
 
 // WS24 keys land here ahead of the cards that enforce them, `hidden` until
 // then: each card unhides its keys when it wires the behaviour and the control.
@@ -1460,6 +1460,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'What pressing Stop does to the delegate jobs that chat started. Cancel all = abort running jobs and drop queued ones; Cancel queued = let running jobs finish but start no more; Keep = leave every job running. Pushing a queued message never cancels delegates, and an agent can always cancel its own with kleron_delegate_cancel.',
     group: 'delegation',
+    enum: [...DELEGATE_STOP_POLICIES],
     tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
   {
