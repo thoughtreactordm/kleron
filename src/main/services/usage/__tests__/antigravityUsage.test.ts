@@ -5,7 +5,7 @@ import {
   parseAntigravityQuotaSummary,
   parseAntigravityUserStatus
 } from '../antigravityUsage'
-import type { ProviderUsageSnapshot } from '@shared/providerUsage'
+import { windowsForModel, type ProviderUsageSnapshot } from '@shared/providerUsage'
 
 type UsageFetchContext = Parameters<ReturnType<typeof createAntigravityUsageFetcher>['fetch']>[0]
 
@@ -303,12 +303,18 @@ describe('parseAntigravityQuotaSummary', () => {
     expect(gemini5h?.label).toBe('Session')
     expect(gemini5h?.windowMinutes).toBe(300)
     expect(gemini5h?.pool).toBe('Gemini Models')
-    expect(gemini5h?.appliesTo).toEqual(['gemini-flash', 'gemini-pro'])
+    expect(gemini5h?.appliesTo).toEqual(['gemini-flash', 'gemini-pro', 'gemini'])
     expect(gemini5h?.percentUsed).toBeCloseTo(7.8, 1)
 
     const claudeWeekly = windows.find((w) => w.id === '3p-weekly')
     expect(claudeWeekly).toBeDefined()
-    expect(claudeWeekly?.appliesTo).toEqual(['claude-opus', 'claude-sonnet', 'gpt-oss'])
+    expect(claudeWeekly?.appliesTo).toEqual([
+      'claude-opus',
+      'claude-sonnet',
+      'gpt-oss',
+      'claude',
+      'gpt'
+    ])
     expect(claudeWeekly?.windowMinutes).toBe(10080)
     expect(claudeWeekly?.pool).toBe('Claude and GPT models')
     expect(claudeWeekly?.label).toBe('Weekly')
@@ -334,6 +340,59 @@ describe('parseAntigravityQuotaSummary', () => {
     })
     expect(windows.find((w) => w.id === 'argon-weekly')?.appliesTo).toEqual(['gemini-4-argon'])
     expect(windows.find((w) => w.id === '3p-5h')?.appliesTo).toEqual(['claude', 'gpt'])
+  })
+
+  // RetrieveUserQuotaSummary as served on 2026-11-12 (2.31.0), account fields removed.
+  // GetUserStatus tied every gemini-4-hydrogen-* model to the gemini-5h bucket
+  // (same remainingFraction and resetTime), yet the description lists only
+  // Flash and Pro.
+  const liveQuotaSummary = {
+    response: {
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          description: 'Models within this group: Gemini Flash, Gemini Pro',
+          buckets: [
+            { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.88 },
+            { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.97 }
+          ]
+        },
+        {
+          displayName: 'Claude and GPT models',
+          description: 'Models within this group: Claude Opus, Claude Sonnet, GPT-OSS',
+          buckets: [
+            { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.18 },
+            { bucketId: '3p-5h', window: '5h', remainingFraction: 1 }
+          ]
+        },
+        {
+          displayName: 'Gemini 4 Argon',
+          description:
+            'For paid Pro plans, Argon quota is separate. Higher Argon quota (included as part of the larger Gemini quota bucket) is available on Ultra plans.',
+          buckets: [
+            { bucketId: 'gemini-argon-wtu-weekly', window: 'weekly', remainingFraction: 0.13 }
+          ]
+        }
+      ]
+    }
+  }
+
+  it('narrows the live payload to the pool each model draws on', () => {
+    const windows = parseAntigravityQuotaSummary(liveQuotaSummary)
+    const ids = (model?: string): string[] => windowsForModel(windows, model).map((w) => w.id)
+    const gemini = ['gemini-weekly', 'gemini-5h']
+    const thirdParty = ['3p-weekly', '3p-5h']
+
+    for (const hydrogen of ['gemini-4-hydrogen-high', 'antigravity:gemini-4-hydrogen-xhigh']) {
+      expect(ids(hydrogen)).toEqual(gemini)
+    }
+    expect(ids('gemini-3.8-flash-high')).toEqual(gemini)
+    expect(ids('Gemini 3.1 Pro (High)')).toEqual(gemini)
+    expect(ids('gemini-4-argon-medium')).toEqual(['gemini-argon-wtu-weekly'])
+    expect(ids('claude-opus-5-5-high')).toEqual(thirdParty)
+    expect(ids('claude-sonnet-5-5-low')).toEqual(thirdParty)
+    expect(ids('gpt-oss-120b-medium')).toEqual(thirdParty)
+    expect(ids('mystery-model')).toHaveLength(5)
   })
 
   it('accepts unwrapped { groups } shape, and returns [] for null, {}, and a group with no buckets', () => {

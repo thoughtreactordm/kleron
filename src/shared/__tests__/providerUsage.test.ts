@@ -77,11 +77,12 @@ describe('sessionWindowFor', () => {
 
 // Antigravity's RetrieveUserQuotaSummary: pools with a 5-hour and/or weekly bucket.
 // Two pools are Gemini, so the pool is picked by the most specific model name.
-const gemini = { pool: 'Gemini Models', appliesTo: ['gemini-flash', 'gemini-pro'] }
+// The last entries come from each pool's displayName, as a low-scoring fallback.
+const gemini = { pool: 'Gemini Models', appliesTo: ['gemini-flash', 'gemini-pro', 'gemini'] }
 const argon = { pool: 'Gemini 4 Argon', appliesTo: ['gemini-4-argon'] }
 const thirdParty = {
   pool: 'Claude and GPT models',
-  appliesTo: ['claude-opus', 'claude-sonnet', 'gpt-oss']
+  appliesTo: ['claude-opus', 'claude-sonnet', 'gpt-oss', 'claude', 'gpt']
 }
 const pools = [
   win('gemini-weekly', 61, WEEK, gemini),
@@ -114,6 +115,21 @@ describe('windowsForModel', () => {
     expect(windowsForModel(poolsWithArgon, 'Gemini 3.1 Pro (High)').map((w) => w.id)).toEqual([
       'gemini-weekly',
       'gemini-5h'
+    ])
+  })
+
+  it("falls back to a pool's family name for a model its list omits", () => {
+    expect(windowsForModel(poolsWithArgon, 'gemini-4-hydrogen-high').map((w) => w.id)).toEqual([
+      'gemini-weekly',
+      'gemini-5h'
+    ])
+    // The bare `gemini` fallback scores 1, below Argon's full name.
+    expect(windowsForModel(poolsWithArgon, 'gemini-4-argon-low').map((w) => w.id)).toEqual([
+      'argon-weekly'
+    ])
+    expect(windowsForModel(poolsWithArgon, 'claude-opus-5-5-high').map((w) => w.id)).toEqual([
+      '3p-weekly',
+      '3p-5h'
     ])
   })
 

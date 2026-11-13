@@ -216,21 +216,27 @@ function poolEntries(list: string): string[] {
 }
 
 /**
- * The model names a pool covers, from its description's list or else its displayName.
+ * The model names a pool covers: its description's list, then its displayName.
  * Full names are kept, not just the family: the server has more than one Gemini
- * pool, so `gemini` alone cannot tell them apart.
+ * pool, and `windowsForModel` picks the pool whose entry names the model with
+ * the most tokens. So a listed name (`gemini-flash`, 2) or a named pool
+ * (`gemini-4-argon`, 3) still beats the bare family from a displayName
+ * (`gemini`, 1). That fallback catches models the list leaves out: the server
+ * draws Gemini 4 Hydrogen from "Gemini Models" but lists only Flash and Pro.
  *
- * e.g. "Models within this group: Gemini Flash, Gemini Pro" -> ['gemini-flash', 'gemini-pro']
- * e.g. "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS"
- *        -> ['claude-opus', 'claude-sonnet', 'gpt-oss']
+ * e.g. "Gemini Models" / "Models within this group: Gemini Flash, Gemini Pro"
+ *        -> ['gemini-flash', 'gemini-pro', 'gemini']
+ * e.g. "Claude and GPT models" / "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS"
+ *        -> ['claude-opus', 'claude-sonnet', 'gpt-oss', 'claude', 'gpt']
  * e.g. displayName "Gemini 4 Argon" (no list) -> ['gemini-4-argon']
  */
 function parseAppliesTo(description: unknown, displayName: unknown): string[] {
-  if (typeof description === 'string' && description.includes(':')) {
-    const listed = poolEntries(description.slice(description.indexOf(':') + 1))
-    if (listed.length > 0) return listed
-  }
-  return typeof displayName === 'string' ? poolEntries(displayName) : []
+  const listed =
+    typeof description === 'string' && description.includes(':')
+      ? poolEntries(description.slice(description.indexOf(':') + 1))
+      : []
+  const named = typeof displayName === 'string' ? poolEntries(displayName) : []
+  return [...new Set([...listed, ...named])]
 }
 
 /**
