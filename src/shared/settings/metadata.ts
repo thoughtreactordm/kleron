@@ -1453,6 +1453,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'delegation'
   },
   {
+    key: 'agents.delegator.onStop',
+    label: 'When a Chat Is Stopped',
+    valueType: 'string',
+    default: 'cancel-all',
+    description:
+      'What pressing Stop does to the delegate jobs that chat started. Cancel all = abort running jobs and drop queued ones; Cancel queued = let running jobs finish but start no more; Keep = leave every job running. Pushing a queued message never cancels delegates, and an agent can always cancel its own with kleron_delegate_cancel.',
+    group: 'delegation',
+    tier: 'ungated' // sub-setting of agents.delegator.enabled
+  },
+  {
     key: 'agents.delegator.router.enabled',
     label: 'Smart Routing',
     valueType: 'boolean',

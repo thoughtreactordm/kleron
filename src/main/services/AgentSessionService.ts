@@ -31,6 +31,8 @@ import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
 import { delegateJobService } from './delegate'
+import { settingsService } from './SettingsService'
+import { DELEGATE_STOP_POLICIES, type DelegateStopPolicy } from '@shared/settings/types'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import {
   STREAM_TERMINAL_PREFIX,
@@ -48,9 +50,9 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
 /**
  * `endCommands`: the user pressed Stop, so a brand that can end the background
  * commands its turn started should (Antigravity, WS21-37), and every brand's
- * `kleron_delegate` jobs for the conversation are cancelled. Pushing a queued
- * message interrupts without it: the next message goes to the same session,
- * which may still await those jobs.
+ * `kleron_delegate` jobs for the conversation are cancelled as
+ * `agents.delegator.onStop` says. Pushing a queued message interrupts without
+ * it: the next message goes to the same session, which may still await those jobs.
  */
 export interface InterruptOptions {
   endCommands?: boolean
@@ -154,7 +156,21 @@ export class AgentSessionService {
     }
     // The user's Stop also stops the delegates the conversation started, or
     // they run (and queued ones start) with nobody left to read the result.
-    if (opts?.endCommands) delegateJobService.cancelAll(conversationId)
+    // How far that goes is the user's choice (`agents.delegator.onStop`).
+    if (!opts?.endCommands) return
+    const policy = this.delegateStopPolicy()
+    if (policy === 'keep') return
+    delegateJobService.cancelAll(conversationId, policy === 'cancel-queued' ? 'queued' : 'all')
+  }
+
+  /** The stored Stop policy; an unreadable or unknown value falls back to cancelling all. */
+  private delegateStopPolicy(): DelegateStopPolicy {
+    try {
+      const v = settingsService.get('agents.delegator.onStop')
+      return DELEGATE_STOP_POLICIES.includes(v) ? v : 'cancel-all'
+    } catch {
+      return 'cancel-all'
+    }
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {

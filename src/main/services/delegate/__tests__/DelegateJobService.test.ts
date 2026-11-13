@@ -276,6 +276,36 @@ describe('DelegateJobService', () => {
     expect(await svc.await('c2', c2)).toMatchObject({ success: true, text: 'c2 done' })
   })
 
+  it("cancelAll with scope 'queued' drops queued jobs and lets running ones finish", async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const signals: AbortSignal[] = []
+    const svc = new DelegateJobService((o) => {
+      if (o.signal) signals.push(o.signal)
+      return runner(o)
+    })
+    const jobs = Array.from({ length: 6 }, (_, i) => svc.start(params('c1', `c1-${i}`)))
+    expect(calls()).toBe(4)
+
+    expect(svc.cancelAll('c1', 'queued')).toEqual({
+      cancelled: jobs.slice(4),
+      alreadyFinished: []
+    })
+    expect(signals.some((s) => s.aborted)).toBe(false)
+    for (const id of jobs.slice(4)) {
+      expect(await svc.await('c1', id)).toMatchObject({
+        success: false,
+        error: expect.stringMatching(/cancelled/i)
+      })
+    }
+
+    // The running jobs finish normally, and no queued job takes a freed slot.
+    for (let i = 0; i < 4; i++) settle(i, ok(`done ${i}`))
+    for (const id of jobs.slice(0, 4)) {
+      expect(await svc.await('c1', id)).toMatchObject({ success: true })
+    }
+    expect(calls()).toBe(4)
+  })
+
   it('cancelAll reports finished jobs without touching them', async () => {
     const { runner, settle } = deferredRunner()
     const svc = new DelegateJobService(runner)

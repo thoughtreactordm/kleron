@@ -298,15 +298,16 @@ export class DelegateJobService {
    * `kleron_delegate_cancel` with no jobId) via `cancel`. Unlike
    * `clearConversation` the jobs stay registered, so an `await` still returns
    * their cancelled result. Queued jobs leave the queue here, synchronously, so
-   * none starts when a running one frees its slot.
+   * none starts when a running one frees its slot. `scope: 'queued'` leaves
+   * running jobs to finish and cancels only the ones still waiting for a slot.
    */
-  cancelAll(conversationId: string): DelegateCancelOutcome {
+  cancelAll(conversationId: string, scope: 'all' | 'queued' = 'all'): DelegateCancelOutcome {
     const outcome: DelegateCancelOutcome = { cancelled: [], alreadyFinished: [] }
     for (const job of Array.from(this.jobs.values())) {
       if (job.conversationId !== conversationId) continue
       if (job.result) {
         outcome.alreadyFinished.push(job.jobId)
-      } else {
+      } else if (scope === 'all' || job.status === 'queued') {
         this.cancel(conversationId, job.jobId)
         outcome.cancelled.push(job.jobId)
       }

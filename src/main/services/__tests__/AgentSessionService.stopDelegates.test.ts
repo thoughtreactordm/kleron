@@ -19,9 +19,12 @@ const h = vi.hoisted(() => {
     http: impl(),
     antigravity: impl(),
     kiro: impl(),
-    cancelAll: vi.fn()
+    cancelAll: vi.fn(),
+    getSetting: vi.fn((): unknown => 'cancel-all')
   }
 })
+
+vi.mock('../SettingsService', () => ({ settingsService: { get: h.getSetting } }))
 
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude }))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
@@ -37,6 +40,7 @@ import { AgentSessionService } from '../AgentSessionService'
 describe('AgentSessionService.interrupt — delegates', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    h.getSetting.mockImplementation(() => 'cancel-all')
   })
 
   it.each(['claude', 'antigravity', 'openai', 'ollama'] as const)(
@@ -45,10 +49,44 @@ describe('AgentSessionService.interrupt — delegates', () => {
       const svc = new AgentSessionService()
       await svc.start({ conversationId: 'c1', brand } as never)
       svc.interrupt('c1', { endCommands: true })
+      expect(h.getSetting).toHaveBeenCalledWith('agents.delegator.onStop')
       expect(h.cancelAll).toHaveBeenCalledTimes(1)
-      expect(h.cancelAll).toHaveBeenCalledWith('c1')
+      expect(h.cancelAll).toHaveBeenCalledWith('c1', 'all')
     }
   )
+
+  it("'cancel-queued' cancels only the jobs still waiting for a slot", async () => {
+    h.getSetting.mockImplementation(() => 'cancel-queued')
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', brand: 'claude' } as never)
+    svc.interrupt('c1', { endCommands: true })
+    expect(h.cancelAll).toHaveBeenCalledTimes(1)
+    expect(h.cancelAll).toHaveBeenCalledWith('c1', 'queued')
+  })
+
+  it("'keep' interrupts the turn and leaves every delegate alone", async () => {
+    h.getSetting.mockImplementation(() => 'keep')
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', brand: 'claude' } as never)
+    svc.interrupt('c1', { endCommands: true })
+    expect(h.claude.interrupt).toHaveBeenCalledTimes(1)
+    expect(h.cancelAll).not.toHaveBeenCalled()
+  })
+
+  it('an unknown or unreadable policy falls back to cancelling all', async () => {
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', brand: 'claude' } as never)
+    h.getSetting.mockImplementation(() => 'sometimes')
+    svc.interrupt('c1', { endCommands: true })
+    h.getSetting.mockImplementation(() => {
+      throw new Error('settings not loaded')
+    })
+    svc.interrupt('c1', { endCommands: true })
+    expect(h.cancelAll.mock.calls).toEqual([
+      ['c1', 'all'],
+      ['c1', 'all']
+    ])
+  })
 
   it('pushing a queued message (no endCommands) leaves delegates running', async () => {
     const svc = new AgentSessionService()

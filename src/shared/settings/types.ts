@@ -59,6 +59,15 @@ export type ColorModePreference = 'system' | 'light' | 'dark'
 export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force'
 
 /**
+ * What the user's Stop does to the `kleron_delegate` jobs the conversation started.
+ * - `cancel-all` — abort running jobs and drop queued ones
+ * - `cancel-queued` — let running jobs finish, drop queued ones so none starts
+ * - `keep` — leave every job alone
+ */
+export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as const
+export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
+
+/**
  * Global chat transcript density.
  * - `default` — Cozy: roomy spacing, tool rounds stay expanded (no thinking)
  * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
@@ -471,6 +480,8 @@ export interface SettingsSchema {
   'agents.delegator.defaultDelegate': string
   /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
   'agents.delegator.assertiveness': DelegatorAssertiveness
+  /** What the user's Stop does to the conversation's running and queued delegate jobs */
+  'agents.delegator.onStop': DelegateStopPolicy
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
   /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
