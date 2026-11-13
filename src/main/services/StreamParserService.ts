@@ -210,6 +210,8 @@ export class AgentParser {
   >()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
+  /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
+  private apiErrorShown = false
   /** Most recent model name (from system/init or assistant messages). */
   private model: string | undefined
   /**
@@ -692,6 +694,7 @@ export class AgentParser {
             typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
           this.model = model
           this.turn = emptyTurn()
+          this.apiErrorShown = false
           this.messageUsage.clear()
           this.cacheMissReason = undefined
           if (this.contextLimit == null)
@@ -911,7 +914,8 @@ export class AgentParser {
           return events
         }
 
-        if (msg.model) {
+        // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
+        if (msg.model && msg.model !== '<synthetic>') {
           this.model = msg.model
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)
@@ -988,7 +992,13 @@ export class AgentParser {
             )
           } else if (b.type === 'text' && b.text?.trim()) {
             const full = b.text.trim()
-            results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
+            if (typeof obj.error === 'string') {
+              // API failure: the text is the CLI's error message, not Claude's reply.
+              this.apiErrorShown = true
+              results.push(this.makeEvent('agent:warning', full))
+            } else {
+              results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
+            }
           } else if (b.type === 'tool_use' && b.name) {
             const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
               ? 'agent:file-edit'
@@ -1111,6 +1121,28 @@ export class AgentParser {
           this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
         )
         this.emitCostFn(this.buildCostData())
+
+        // Claude Code marks a failed turn with `is_error` (subtype stays `success`,
+        // `error_max_turns` or `error_during_execution`). Warn rather than error:
+        // `agent:error` would end a session whose process is still healthy. A user
+        // interrupt (`aborted_streaming`) is not a failure.
+        // A preceding API-error line already showed this failure, and the existing
+        // `subtype === 'error'` branch below reports its own `agent:error`.
+        const alreadyShown = this.apiErrorShown
+        this.apiErrorShown = false
+        if (
+          obj.is_error === true &&
+          obj.terminal_reason !== 'aborted_streaming' &&
+          obj.subtype !== 'error' &&
+          !alreadyShown
+        ) {
+          const errors = Array.isArray(obj.errors) ? obj.errors : []
+          const failureText =
+            (typeof errors[0] === 'string' && errors[0].trim()) ||
+            (typeof obj.result === 'string' && obj.result.trim()) ||
+            'The agent could not complete this turn.'
+          events.push(this.makeEvent('agent:warning', failureText))
+        }
 
         if (obj.subtype === 'error') {
           const errMsg = (obj.error as string) ?? 'Agent error'
