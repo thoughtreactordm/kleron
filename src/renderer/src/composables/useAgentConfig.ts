@@ -16,6 +16,7 @@ import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
 import { KIRO_AGENT_PREFIX, useKiroModels } from '@renderer/composables/useKiroModels'
 import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
+import { displayableModel } from '@renderer/composables/useSubagentStatus'
 import { KIRO_ADAPTER } from '@shared/adapters/kiro'
 import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCatalog'
 
@@ -530,6 +531,66 @@ export function forkSessionFor(
   return !!agent.brand && session.sessionIds?.[forkMarkerKey(agent.brand)] === '1'
 }
 
+/** Delegate-id prefixes (`<prefix>:<model>`) and the catalogue brand each one names. */
+const MODEL_ID_PREFIXES: Record<string, AgentBrand> = {
+  claude: 'claude',
+  codex: 'openai',
+  cursor: 'cursor',
+  ollama: 'ollama',
+  openrouter: 'openrouter',
+  'vercel-gateway': 'vercel-gateway',
+  kimi: 'kimi',
+  antigravity: 'antigravity',
+  kiro: 'kiro'
+}
+const MODEL_ID_PREFIX_RE = /^([a-z-]+):(.+)$/
+const CLAUDE_ALIAS_RE = /^(opus|sonnet|haiku|fable)$/
+const CLAUDE_FULL_ID_RE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?$/
+/** The older shape, version before family: `claude-3-5-sonnet`, `claude-3-opus`. */
+const CLAUDE_LEGACY_ID_RE = /^claude-(\d+)(?:-(\d{1,2}))?-(opus|sonnet|haiku|fable)$/
+
+function capitalize(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+/**
+ * Display name of a model id or alias, or undefined when nothing is known (callers
+ * then show the raw id, never a brand name). Pure: pass `useAgentConfig().agents`.
+ *
+ * Order: exact catalogue match on `agent.model` (the same brand wins a tie), then the
+ * id without a `[1m]` suffix and without a trailing `-YYYYMMDD`, then a bare Claude
+ * alias (`sonnet` -> "Sonnet"), then a `claude-<family>-<n>-<m>` id the catalogue
+ * lags behind (`claude-haiku-5-5` -> "Haiku 5.5", and the older
+ * `claude-3-5-sonnet` -> "Sonnet 3.5"). A leading `<brand>:` (delegate ids) is
+ * dropped and decides the brand, overriding the `brand` argument.
+ */
+export function agentModelLabel(
+  model: string | null | undefined,
+  agents: readonly AgentConfig[],
+  brand?: string
+): string | undefined {
+  let id = displayableModel(model?.trim())
+  if (!id) return undefined
+  const prefixed = MODEL_ID_PREFIX_RE.exec(id)
+  if (prefixed && prefixed[1] in MODEL_ID_PREFIXES) {
+    brand = MODEL_ID_PREFIXES[prefixed[1]]
+    id = prefixed[2]
+  }
+  const base = id.replace(/\[1m\]$/i, '')
+  const bare = base.replace(/-\d{8}$/, '')
+  for (const candidate of new Set([id, base, bare])) {
+    const matches = agents.filter((a) => a.model === candidate)
+    const hit = matches.find((a) => a.brand === brand) ?? matches[0]
+    if (hit) return hit.label
+  }
+  if (CLAUDE_ALIAS_RE.test(bare)) return capitalize(bare)
+  const full = CLAUDE_FULL_ID_RE.exec(bare)
+  if (full) return `${capitalize(full[1])} ${full[2]}${full[3] ? `.${full[3]}` : ''}`
+  const legacy = CLAUDE_LEGACY_ID_RE.exec(bare)
+  if (legacy) return `${capitalize(legacy[3])} ${legacy[1]}${legacy[2] ? `.${legacy[2]}` : ''}`
+  return undefined
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
@@ -610,5 +671,18 @@ export function useAgentConfig() {
     return kiroAgents[0]
   }
 
-  return { agents, availableAgents, defaultAgent, isAgentAvailable, getAgentById, kiroFallbackFor }
+  /** `agentModelLabel` over this instance's catalogue. */
+  function modelLabel(model: string | null | undefined, brand?: string): string | undefined {
+    return agentModelLabel(model, agents.value, brand)
+  }
+
+  return {
+    agents,
+    availableAgents,
+    defaultAgent,
+    isAgentAvailable,
+    getAgentById,
+    kiroFallbackFor,
+    modelLabel
+  }
 }

@@ -74,6 +74,9 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // `claude-opus-4-6[1m]` variant is selected.
 const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|haiku-5|fable/
 
+/** `message.model` the CLI stamps on lines it wrote itself (not a model that replied). */
+const SYNTHETIC_MODEL = '<synthetic>'
+
 // Bare Claude CLI aliases (`--model haiku`). The CLI resolves them, and from
 // 2.1.294 all three point at 1M-window models (Opus 5.5 / Sonnet 5.5 / Haiku
 // 5.5). An older CLI still on a 200k model is corrected by the `result` event.
@@ -455,15 +458,25 @@ export class AgentParser {
     parentToolUseId: string,
     step: SubagentStep,
     taskDescription?: string,
-    subagentType?: string
+    subagentType?: string,
+    model?: string
   ): StreamEvent[] {
     const task = this.findTaskByToolUseId(parentToolUseId)
     if (task) {
       // `subagent` (the full prompt) already went out on task-started; the
-      // renderer merges by id, so re-sending it per step is wasted IPC.
+      // renderer merges by id, so re-sending it per step is wasted IPC. The one
+      // exception is the model the subagent actually replied with (the spawn
+      // only carried the alias, or nothing): sent when first seen or changed.
+      // Kept on the registry record so the task's later events carry it too.
+      const actual = model && model !== SYNTHETIC_MODEL ? model : undefined
+      let subagent: BackgroundTask['subagent']
+      if (actual && task.subagent?.model !== actual) {
+        task.subagent = { source: 'claude-native', ...task.subagent, model: actual }
+        subagent = { source: 'claude-native', model: actual }
+      }
       return [
         this.makeEvent('agent:task-updated', task.label, {
-          backgroundTask: { ...task, subagent: undefined },
+          backgroundTask: { ...task, subagent },
           subagentStep: step
         })
       ]
@@ -480,7 +493,11 @@ export class AgentParser {
       label: taskDescription || 'Subagent',
       startedAt: Date.now(),
       status: 'running',
-      subagent: { source: 'claude-native', ...(subagentType != null && { role: subagentType }) }
+      subagent: {
+        source: 'claude-native',
+        ...(subagentType != null && { role: subagentType }),
+        ...(model && model !== SYNTHETIC_MODEL && { model })
+      }
     }
     if (!this.unregisteredRows.has(parentToolUseId)) {
       this.unregisteredRows.set(parentToolUseId, ephemeral)
@@ -1036,7 +1053,8 @@ export class AgentParser {
                   parentToolUseId,
                   { kind: 'text', timestamp: Date.now(), text: b.text.trim() },
                   taskDescription,
-                  subagentType
+                  subagentType,
+                  msg.model
                 )
               )
             } else if (b.type === 'tool_use' && b.name) {
@@ -1051,7 +1069,8 @@ export class AgentParser {
                     callId: b.id
                   },
                   taskDescription,
-                  subagentType
+                  subagentType,
+                  msg.model
                 )
               )
             }
@@ -1062,7 +1081,7 @@ export class AgentParser {
         }
 
         // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
-        if (msg.model && msg.model !== '<synthetic>') {
+        if (msg.model && msg.model !== SYNTHETIC_MODEL) {
           this.model = msg.model
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)

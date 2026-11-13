@@ -197,6 +197,7 @@ import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useChatStore } from '@renderer/stores/chat'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
@@ -227,6 +228,7 @@ const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
 const layoutStore = useLayoutStore()
 const settingsStore = useSettingsStore()
+const chatStore = useChatStore()
 
 const autoExpandMode = computed(
   () => (settingsStore.get('chat.tools.autoExpandMode') as ChatToolAutoExpandMode) ?? 'active-only'
@@ -240,7 +242,7 @@ const hue = computed(() =>
 )
 /** Text facts lead and badges trail, so the status icon lands rightmost. */
 const facts = computed(() => {
-  const all = toolFacts(props.toolUse, props.result)
+  const all = toolFacts(props.toolUse, props.result, chatStore.modelLabel)
   return [...all.filter((f) => f.kind === 'text'), ...all.filter((f) => f.kind === 'badge')]
 })
 

@@ -38,6 +38,7 @@ import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executo
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
@@ -48,7 +49,7 @@ import {
 import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { chatNotifyRequest, type ChatNotificationEvent } from '@renderer/utils/chatNotification'
-import { agentBrandLabel } from '@shared/agentBrands'
+import { AGENT_BRAND_LABELS, agentBrandLabel } from '@shared/agentBrands'
 import { errorMessage, reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
@@ -136,9 +137,24 @@ function parseEffort(raw: string | null | undefined): EffortLevel | null {
   return EFFORT_LEVELS.has(raw as EffortLevel) ? (raw as EffortLevel) : null
 }
 
+/** A label that is only a brand's key or name ('claude', 'Codex'), not a model. */
+function isBareBrandName(label: string | undefined): boolean {
+  const lower = label?.trim().toLowerCase()
+  if (!lower) return false
+  return Object.entries(AGENT_BRAND_LABELS).some(
+    ([key, name]) => key === lower || name.toLowerCase() === lower
+  )
+}
+
 export const useChatStore = defineStore('chat', () => {
-  const { availableAgents, defaultAgent, isAgentAvailable, getAgentById, kiroFallbackFor } =
-    useAgentConfig()
+  const {
+    availableAgents,
+    defaultAgent,
+    isAgentAvailable,
+    getAgentById,
+    kiroFallbackFor,
+    modelLabel
+  } = useAgentConfig()
 
   /** Load the lazy catalog (Antigravity, Kiro) a restored or sticky selection needs. */
   function ensureModelsForAgent(agentId: string | null | undefined): void {
@@ -445,6 +461,7 @@ export const useChatStore = defineStore('chat', () => {
   interface AgentActivity {
     agentLabel: string
     agentIcon?: string
+    brand?: AgentBrand
     model: string
   }
   const agentActivity = reactive(new Map<string, AgentActivity>())
@@ -1754,7 +1771,7 @@ export const useChatStore = defineStore('chat', () => {
     // Record the conversation's current agent + model so the Agents panel can
     // surface a run for every brand and segment runs by model (see agentRuns).
     if (convKey !== DRAFT_KEY) {
-      agentActivity.set(convKey, { agentLabel, agentIcon, model })
+      agentActivity.set(convKey, { agentLabel, agentIcon, brand, model })
     }
     const state = ensureConvState(convKey)
     // A streamed turn is authoritative in memory; keep a later hydrate from
@@ -1825,12 +1842,36 @@ export const useChatStore = defineStore('chat', () => {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
-    startAgentMessage(
-      terminalId,
-      hint?.agentLabel ?? activity?.agentLabel ?? 'Agent',
-      activity?.agentIcon,
-      hint?.model ?? activity?.model ?? ''
-    )
+    // A placeholder names no model, so it must not replace the conversation's.
+    const reported = displayableModel(hint?.model)
+    const model = reported ?? activity?.model ?? ''
+    // The event's own label counts only when it names more than a bare brand
+    // (Claude's is the literal 'claude').
+    const eventLabel = isBareBrandName(hint?.agentLabel) ? undefined : hint?.agentLabel
+    // The label names the model that replied. When one was reported but the
+    // catalogue does not know it, never inherit the conversation's last label (it
+    // names the previous turn's model): use the event's own label (a non-Claude
+    // session sends its agent's label), else the reported id. With no reported
+    // model (empty or a placeholder) that last label is the best name there is.
+    const label = reported
+      ? (modelLabel(reported, activity?.brand) ??
+        eventLabel ??
+        shortModelLabel(reported) ??
+        'Agent')
+      : (activity?.agentLabel ?? eventLabel ?? 'Agent')
+    startAgentMessage(terminalId, label, activity?.agentIcon, model, activity?.brand)
+  }
+
+  /**
+   * A turn's own `turn:start` reports the model that actually replied. Relabel
+   * the open bubble only when that names a different model than the label shows
+   * (a fallback model), so a normal turn never flips.
+   */
+  function relabelStreamingMessage(terminalId: string, model: string | undefined): void {
+    const found = findStreamingMessage(terminalId)
+    if (!found) return
+    const label = modelLabel(model, found.msg.brand)
+    if (label && label !== found.msg.agentLabel) found.msg.agentLabel = label
   }
 
   /**
@@ -1861,6 +1902,7 @@ export const useChatStore = defineStore('chat', () => {
         // already opened one.
         if (event.type === 'turn:start') {
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
+          relabelStreamingMessage(terminalId, event.model)
         }
         break
       case 'agent:reasoning':
@@ -2276,7 +2318,7 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     // 3. Open a fresh agent bubble so the continuation renders below the echo.
-    if (termId) startAgentMessage(termId, agentLabel, agentIcon, model)
+    if (termId) startAgentMessage(termId, agentLabel, agentIcon, model, streamingMsg?.brand)
   }
 
   const MULTI_AGENT_ICON = 'i-lucide-layers'
@@ -3423,6 +3465,7 @@ export const useChatStore = defineStore('chat', () => {
     fafoAllowed,
     freshMode,
     agentConfigFor,
+    modelLabel,
     agentForBrand,
     effortFor,
     fafoFor,
