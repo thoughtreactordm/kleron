@@ -428,3 +428,137 @@ describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgr
     expect(parser.hasPendingBackgroundTasks()).toBe(false)
   })
 })
+
+// A subagent the main agent resumes with `SendMessage`: the CLI reuses the
+// task_id, but the second `task_started` carries the SendMessage call's
+// tool_use_id while the resumed subagent's own messages stay tagged with the
+// ORIGINAL Agent call's id (shape from a Claude Code 2.1.319 recording).
+const RESUME_TASK_STARTED = {
+  ...TASK_STARTED,
+  tool_use_id: 'toolu_sendmsg1',
+  prompt: 'reply with just the word BETA'
+}
+const RESUME_TASK_NOTIFICATION = { ...TASK_NOTIFICATION, tool_use_id: 'toolu_sendmsg1' }
+const RESUME_CHILD_TEXT = {
+  ...CHILD_TEXT,
+  message: { ...CHILD_TEXT.message, content: [{ type: 'text', text: 'BETA' }] }
+}
+
+describe('AgentParser — a subagent resumed with SendMessage', () => {
+  it('clears after start, finish, resume, finish and routes the resumed steps to the same task', () => {
+    const { events, parser } = run([
+      TASK_STARTED,
+      CHILD_TEXT,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      RESULT,
+      RESUME_TASK_STARTED,
+      RESULT,
+      RESUME_CHILD_TEXT,
+      TASK_UPDATED,
+      RESUME_TASK_NOTIFICATION
+    ])
+
+    // The resumed round's step belongs to the registered task, not to a
+    // one-off snapshot keyed by the Agent call id (which nothing would clear).
+    const beta = events.find((e) => e.subagentStep?.text === 'BETA')
+    expect(beta!.backgroundTask).toMatchObject({ id: 'task1', toolUseId: 'toolu_parent1' })
+    const running = events.filter(
+      (e) => e.type === 'agent:task-updated' && e.backgroundTask?.status === 'running'
+    )
+    expect(running.every((e) => e.backgroundTask?.id === 'task1')).toBe(true)
+
+    // The second finish clears the task.
+    expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(2)
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+
+  it('still parks the turn while the resumed subagent is running', () => {
+    const { events, parser } = run([
+      TASK_STARTED,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      RESUME_TASK_STARTED,
+      RESULT
+    ])
+    expect(parser.hasPendingBackgroundTasks()).toBe(true)
+    expect(events.some((e) => e.type === 'turn:waiting')).toBe(true)
+  })
+
+  it('clears a subagent that was never resumed', () => {
+    const { parser } = run([TASK_STARTED, CHILD_TEXT, TASK_UPDATED, TASK_NOTIFICATION])
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+})
+
+// After an app restart the new parser never saw the subagent's first
+// `task_started`, so the resumed subagent's messages (tagged with the original
+// Agent call id) match no registered task and surface as an unregistered row.
+// The CLI's `background_tasks_changed` snapshot is what ends that row.
+describe('AgentParser — unregistered subagent rows and background_tasks_changed', () => {
+  const snapshot = (...ids: string[]): object => ({
+    type: 'system',
+    subtype: 'background_tasks_changed',
+    tasks: ids.map((task_id) => ({ task_id, task_type: 'local_agent' }))
+  })
+
+  it('closes an unregistered row once the CLI snapshot no longer lists it', () => {
+    const { events, parser } = run([
+      snapshot('task1'),
+      RESUME_TASK_STARTED,
+      RESUME_CHILD_TEXT,
+      TASK_UPDATED,
+      RESUME_TASK_NOTIFICATION
+    ])
+    const rowEvents = (): StreamEvent[] =>
+      events.filter((e) => e.backgroundTask?.id === 'toolu_parent1')
+    // Running after the child line, and nothing closes it yet.
+    expect(rowEvents().map((e) => [e.type, e.backgroundTask?.status])).toEqual([
+      ['agent:task-updated', 'running']
+    ])
+
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    const closing = rowEvents().at(-1)!
+    expect(closing.type).toBe('agent:task-done')
+    expect(closing.backgroundTask).toMatchObject({ status: 'done' })
+    expect(closing.backgroundTask?.finishedAt).toBeTypeOf('number')
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+
+    // Closed once only: a later empty snapshot adds nothing.
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    expect(rowEvents()).toHaveLength(2)
+  })
+
+  it('a non-empty snapshot closes nothing; the following empty snapshot closes the row', () => {
+    const { events, parser } = run([RESUME_CHILD_TEXT, snapshot('task1')])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(1)
+  })
+
+  it('keeps two unregistered rows running through a sibling finishing, then closes both when nothing runs', () => {
+    const child = (id: string): object => ({ ...CHILD_TEXT, parent_tool_use_id: id })
+    const { events, parser } = run([child('toolu_x'), child('toolu_y'), snapshot('taskY')])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+
+    parser.feed(JSON.stringify(snapshot()) + '\n')
+    const done = events.filter((e) => e.type === 'agent:task-done')
+    expect(done.map((e) => e.backgroundTask?.id).sort()).toEqual(['toolu_x', 'toolu_y'])
+  })
+
+  it('closes tracked rows when the session ends', () => {
+    const { events, parser } = run([RESUME_CHILD_TEXT])
+    parser.finalize(0)
+    const types = events.map((e) => e.type)
+    const done = types.indexOf('agent:task-done')
+    expect(done).toBeGreaterThan(-1)
+    expect(done).toBeLessThan(types.indexOf('agent:complete'))
+    expect(events[done].backgroundTask).toMatchObject({ id: 'toolu_parent1', status: 'done' })
+  })
+
+  it('does not touch registered tasks', () => {
+    const { events, parser } = run([TASK_STARTED, snapshot()])
+    expect(events.some((e) => e.type === 'agent:task-done')).toBe(false)
+    expect(parser.hasPendingBackgroundTasks()).toBe(true)
+  })
+})

@@ -304,6 +304,23 @@ export class AgentParser {
    */
   private endedTasks = new Map<string, BackgroundTask>()
   private static readonly MAX_ENDED_TASKS = 100
+  /**
+   * The `tool_use_id` of the call that first spawned each subagent task, kept
+   * after the task ends. A subagent resumed with `SendMessage` reuses its
+   * `task_id`, but the second `task_started` carries the SendMessage call's id
+   * while the resumed subagent's own messages stay tagged with the original
+   * spawning id — so the task keeps routing by the id it was spawned with.
+   * Insertion-ordered and capped like `endedTasks`.
+   */
+  private spawnToolUseIds = new Map<string, string>()
+  /**
+   * Rows `routeSubagentStep` emitted for a child message whose spawning call is
+   * not in `backgroundTasks` (keyed by that call's `tool_use_id`). They are not
+   * registered, so no `task_updated` / `task_notification` ever finishes them;
+   * `system/background_tasks_changed` clears them once the CLI stops listing
+   * them. Insertion-ordered and capped like `endedTasks`.
+   */
+  private unregisteredRows = new Map<string, BackgroundTask>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -465,12 +482,45 @@ export class AgentParser {
       status: 'running',
       subagent: { source: 'claude-native', ...(subagentType != null && { role: subagentType }) }
     }
+    if (!this.unregisteredRows.has(parentToolUseId)) {
+      this.unregisteredRows.set(parentToolUseId, ephemeral)
+      if (this.unregisteredRows.size > AgentParser.MAX_ENDED_TASKS) {
+        const oldest = this.unregisteredRows.keys().next().value
+        if (oldest !== undefined) this.unregisteredRows.delete(oldest)
+      }
+    }
     return [
       this.makeEvent('agent:task-updated', ephemeral.label, {
         backgroundTask: ephemeral,
         subagentStep: step
       })
     ]
+  }
+
+  /**
+   * Close every unregistered row with the terminal event a real finish
+   * produces, and stop tracking them. Called when `system/background_tasks_changed`
+   * reports an EMPTY list (the CLI has nothing running, so any row still shown
+   * as running is stale) and when the session ends.
+   *
+   * Only an empty snapshot is a safe signal: rows are keyed by a tool_use_id
+   * while snapshots list task_ids, so a non-empty snapshot cannot say whether a
+   * given row's subagent is among the running tasks. Trade-off: a stale row can
+   * outlive its subagent until all background work has finished. Registered
+   * tasks are not touched; they keep their lifecycle from `task_updated` /
+   * `task_notification`, whereas unregistered rows have no terminal event.
+   */
+  private closeUnregisteredRows(): StreamEvent[] {
+    const events: StreamEvent[] = []
+    for (const [id, row] of this.unregisteredRows) {
+      this.unregisteredRows.delete(id)
+      events.push(
+        this.makeEvent('agent:task-done', row.label, {
+          backgroundTask: { ...row, status: 'done', finishedAt: Date.now() }
+        })
+      )
+    }
+    return events
   }
 
   private extractMeaningfulError(): string {
@@ -498,6 +548,10 @@ export class AgentParser {
       this.lineBuffer = ''
       // The session end is not part of an interrupted turn: always report it.
       this.interruptedTurn = null
+      // The session is over and no snapshot will arrive. The renderer's
+      // backgroundTasks store only reacts to agent:task-* events (nothing there
+      // drops a terminal's running rows on agent:complete), so close them here.
+      this.emitEvents(this.closeUnregisteredRows())
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
@@ -817,6 +871,12 @@ export class AgentParser {
         // `Task`/sub-agent). Maintains the in-flight registry that decides
         // parked-vs-done at `result` time (→ `turn:waiting`) and mirrors each
         // transition as an `agent:task-*` event for the live task list.
+        if (obj.subtype === 'background_tasks_changed') {
+          if (Array.isArray(obj.tasks) && obj.tasks.length === 0) {
+            return this.closeUnregisteredRows()
+          }
+          return []
+        }
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined
           if (!taskId) return []
@@ -828,9 +888,21 @@ export class AgentParser {
           // `subagent_type` are checked too since the CLI hasn't documented the
           // full set of `task_type` values.
           const isSubagent = taskType === 'local_agent' || prompt != null || subagentType != null
+          let toolUseId = obj.tool_use_id as string | undefined
+          if (isSubagent && toolUseId) {
+            const spawnId = this.spawnToolUseIds.get(taskId)
+            if (spawnId) toolUseId = spawnId
+            else {
+              this.spawnToolUseIds.set(taskId, toolUseId)
+              if (this.spawnToolUseIds.size > AgentParser.MAX_ENDED_TASKS) {
+                const oldest = this.spawnToolUseIds.keys().next().value
+                if (oldest !== undefined) this.spawnToolUseIds.delete(oldest)
+              }
+            }
+          }
           const task: BackgroundTask = {
             id: taskId,
-            toolUseId: obj.tool_use_id as string | undefined,
+            toolUseId,
             taskType,
             label: (obj.description as string) || 'Background task',
             startedAt: Date.now(),
