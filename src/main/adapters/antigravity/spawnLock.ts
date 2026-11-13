@@ -83,7 +83,24 @@ export async function acquireSpawnLock(
   return false
 }
 
-/** Release the lock. Idempotent and safe if the file is already gone. */
-export async function releaseSpawnLock(lockPath: string): Promise<void> {
+/**
+ * Release the lock. Idempotent and safe if the file is already gone.
+ *
+ * Only a lock this process still holds is removed. A spawner that overran the
+ * wait has its lock stolen by a sibling, and its own release, arriving later,
+ * must not delete the sibling's: that would let a third process spawn a
+ * competing server. `force` is for the steal itself.
+ */
+export async function releaseSpawnLock(
+  lockPath: string,
+  opts: { force?: boolean } = {}
+): Promise<void> {
+  if (!opts.force) {
+    const holderPid = await fs.promises
+      .readFile(lockPath, 'utf8')
+      .then((t) => parseInt(t.trim(), 10))
+      .catch(() => NaN)
+    if (Number.isFinite(holderPid) && holderPid !== process.pid) return
+  }
   await fs.promises.unlink(lockPath).catch(() => {})
 }

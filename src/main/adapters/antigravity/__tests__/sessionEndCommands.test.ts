@@ -163,6 +163,8 @@ describe('AntigravitySession -- end background commands on close/stop', () => {
         name: 'run_command',
         args: { CommandLine: 'ping -n 40 127.0.0.1' }
       }
+      // The protocol's real order: the launch is reported after the result.
+      yield { type: 'tool_result', id: 'call_1', name: 'run_command', result: 'running' }
       yield {
         type: 'background_task_started',
         taskId: 'task-1',
@@ -214,5 +216,67 @@ describe('AntigravitySession -- end background commands on close/stop', () => {
     })
 
     expect(vi.mocked(endBackgroundCommand).mock.calls[0][1]).toBe('ping -n 40 127.0.0.1')
+  })
+
+  it('does not idle out a session whose turn is still running', async () => {
+    SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 0.001 // 60 ms
+    try {
+      const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+      await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+      nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+        // Several idle timeouts long, as a foreground command would be.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        yield { type: 'text', content: 'done' }
+        yield { type: 'complete', cursor: 1 }
+      })
+
+      session.sendUser('c1', 'go')
+      await waitForEventCount('turn:end', 1)
+
+      const channels = vi.mocked(broadcast).mock.calls.map(([channel]) => channel)
+      expect(channels).not.toContain('stream:idle-end')
+      expect(session.isAlive('c1')).toBe(true)
+      session.stop('c1')
+    } finally {
+      SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 60
+    }
+  })
+
+  it('does not idle out a session whose stopped turn is still unwinding', async () => {
+    SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 0.001 // 60 ms
+    try {
+      const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+      await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+      nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+        yield { type: 'text', content: 'working' }
+        // Stopped here: the turn takes several idle timeouts to unwind.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        yield { type: 'complete', cursor: 1 }
+      })
+
+      session.sendUser('c1', 'go')
+      await waitForEventCount('agent:reasoning', 1)
+      session.interrupt('c1')
+      // Idling out mid-unwind ended the session, and with it the turn's own
+      // `turn:end('interrupted')`, so none ever arrived.
+      await waitForEventCount('turn:end', 1)
+
+      expect(parserEvents().find((e) => e.type === 'turn:end')?.message).toBe('interrupted')
+      // Once settled, the turn re-arms the timer and the session may idle out
+      // after that; it must not have done so before the turn ended.
+      const calls = vi.mocked(broadcast).mock.calls
+      const turnEndAt = calls.findIndex(
+        ([channel, events]) =>
+          channel === 'parser:event' &&
+          (events as Array<{ type: string }>).some((e) => e.type === 'turn:end')
+      )
+      const idleEndAt = calls.findIndex(([channel]) => channel === 'stream:idle-end')
+      expect(idleEndAt === -1 || idleEndAt > turnEndAt).toBe(true)
+      session.stop('c1')
+    } finally {
+      SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 60
+    }
   })
 })

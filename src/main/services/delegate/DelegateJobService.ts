@@ -132,6 +132,12 @@ export interface DelegateJobSnapshot {
   error?: string
 }
 
+/** What `cancelAll` did: jobs it cancelled, and jobs that had already finished. */
+export interface DelegateCancelOutcome {
+  cancelled: string[]
+  alreadyFinished: string[]
+}
+
 const CONCURRENCY_PER_CONVERSATION = 4
 const COMPLETED_RETENTION_PER_CONVERSATION = 20
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
@@ -283,8 +289,48 @@ export class DelegateJobService {
       job.result = result
       job.settle(result)
       this.finished(job)
+      // A queued job never sent `agent:task-started`, so the chat has no task
+      // for its card. This one event carries the whole card: what was asked,
+      // of which model, and that it was cancelled.
+      job.emit({
+        type: 'agent:task-done',
+        message: `Delegate: ${job.promptHead}`,
+        backgroundTask: {
+          ...this.task(job),
+          finishedAt: job.finishedAt,
+          status: 'failed',
+          subagent: {
+            source: 'kleron-delegate',
+            prompt: job.params.prompt,
+            model: job.model,
+            result: result.error
+          }
+        }
+      })
     }
     return true
+  }
+
+  /**
+   * Cancel every unfinished job of a conversation (the user's Stop, or
+   * `kleron_delegate_cancel` with no jobId) via `cancel`. Unlike
+   * `clearConversation` the jobs stay registered, so an `await` still returns
+   * their cancelled result. Queued jobs leave the queue here, synchronously, so
+   * none starts when a running one frees its slot. `scope: 'queued'` leaves
+   * running jobs to finish and cancels only the ones still waiting for a slot.
+   */
+  cancelAll(conversationId: string, scope: 'all' | 'queued' = 'all'): DelegateCancelOutcome {
+    const outcome: DelegateCancelOutcome = { cancelled: [], alreadyFinished: [] }
+    for (const job of Array.from(this.jobs.values())) {
+      if (job.conversationId !== conversationId) continue
+      if (job.result) {
+        outcome.alreadyFinished.push(job.jobId)
+      } else if (scope === 'all' || job.status === 'queued') {
+        this.cancel(conversationId, job.jobId)
+        outcome.cancelled.push(job.jobId)
+      }
+    }
+    return outcome
   }
 
   /** Drop a conversation's jobs (session end) — aborts anything in flight. */

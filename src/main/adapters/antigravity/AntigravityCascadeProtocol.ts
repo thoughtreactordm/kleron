@@ -87,7 +87,11 @@ import {
   DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS
 } from './AntigravityCascadeClient'
 import type { McpEndpointInput } from './cascadeMcpConfig'
-import { readCascadeStepUsage, type CascadeStepUsage } from './cascadeUsage'
+import {
+  readCascadeStepUsage,
+  type CascadeContextWindow,
+  type CascadeStepUsage
+} from './cascadeUsage'
 import {
   STATUS_WAITING,
   checkWaitingStep,
@@ -166,6 +170,8 @@ export const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
 // types the probe never triggered (e.g. run_command).
 const STEP_TYPE_PLANNER_RESPONSE = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
 const STEP_TYPE_GENERIC = 'CORTEX_STEP_TYPE_GENERIC'
+const STEP_TYPE_SEARCH_WEB = 'CORTEX_STEP_TYPE_SEARCH_WEB'
+const STEP_TYPE_MCP_TOOL = 'CORTEX_STEP_TYPE_MCP_TOOL'
 const STEP_TYPE_RUN_COMMAND = 'CORTEX_STEP_TYPE_RUN_COMMAND'
 const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
 const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
@@ -357,6 +363,10 @@ export type CascadeProtocolEvent =
   // `metadata.modelUsage` (WS9-23). Emitted once per step the cursor passes,
   // so steps a resumed leg starts beyond are never reported again.
   | { type: 'usage'; usage: CascadeStepUsage }
+  // The server's reading of how full the window is, whenever the push stream
+  // reports a new one. Never emitted on the polling feed, which has no source
+  // for it; the host then keeps deriving the figure from `usage`.
+  | { type: 'context_window'; contextWindow: CascadeContextWindow }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
   // up exactly where this leg left off. `trajectoryId` is this leg's harvest,
@@ -427,26 +437,37 @@ const CANCEL_INVOCATION_TIMEOUT_MS = 5_000
 
 /** Distinct from any `CascadeUserInteractionDecision`, so narrowing is exact. */
 const HANDLER_TIMEOUT = Symbol('cascade-interaction-handler-timeout')
+const HANDLER_ABORTED = Symbol('cascade-interaction-handler-aborted')
 
 /**
- * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`. A
- * rejection arriving after the timeout already won is absorbed by the race's
- * own handler, so it never surfaces as an unhandled rejection.
+ * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`, or
+ * `HANDLER_ABORTED` as soon as `signal` aborts. A rejection arriving after the
+ * timeout or abort already won is absorbed by the race's own handler, so it
+ * never surfaces as an unhandled rejection.
  */
 async function withTimeout<T>(
   promise: Promise<T>,
-  ms: number
-): Promise<T | typeof HANDLER_TIMEOUT> {
+  ms: number,
+  signal?: AbortSignal
+): Promise<T | typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED> {
+  if (signal?.aborted) {
+    promise.catch(() => {})
+    return HANDLER_ABORTED
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<typeof HANDLER_TIMEOUT>((resolve) => {
+      new Promise<typeof HANDLER_TIMEOUT | typeof HANDLER_ABORTED>((resolve) => {
+        onAbort = (): void => resolve(HANDLER_ABORTED)
+        signal?.addEventListener('abort', onAbort, { once: true })
         timer = setTimeout(() => resolve(HANDLER_TIMEOUT), ms)
       })
     ])
   } finally {
     clearTimeout(timer)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -548,11 +569,90 @@ function extractResultPayload(step: CascadeStep): string {
       return JSON.stringify(step.invokeSubagent ?? {})
     case STEP_TYPE_GENERIC:
     default: {
+      // An MCP tool's result is the server's own reply. The rest of the
+      // envelope repeats the call the planner step already announced, and
+      // left in place it buried a delegate's jobId one level down. With no
+      // `resultString` (e.g. a `resultUri`) the whole payload is kept below.
+      if (step.type === STEP_TYPE_MCP_TOOL && typeof step.mcpTool?.resultString === 'string') {
+        return step.mcpTool.resultString
+      }
       const generic = step.generic
       if (typeof generic?.result?.result === 'string') return generic.result.result
-      return JSON.stringify(step.generic ?? {})
+      if (generic) return JSON.stringify(generic)
+      // A typed step with no case above (search_web, read_url_content,
+      // grep_search, an MCP tool) has no `generic` at all. Its result used to
+      // come out as "{}", which the chat drew as "[object Object]".
+      const payload = typedStepPayload(step)
+      // Seen live on 2.31.0: `searchWeb{query, summary, thirdPartyConfig,
+      // searchType}`. The summary is the result the model reads.
+      if (step.type === STEP_TYPE_SEARCH_WEB && typeof payload?.summary === 'string') {
+        return payload.summary
+      }
+      return JSON.stringify(payload ?? {})
     }
   }
+}
+
+/**
+ * The payload of a typed step, read from the field named after its type:
+ * `CORTEX_STEP_TYPE_SEARCH_WEB` carries `searchWeb`. That naming holds for
+ * every typed step mapped above, so it is used for the ones that are not.
+ */
+function typedStepPayload(step: CascadeStep): Record<string, unknown> | undefined {
+  const name = step.type?.replace(/^CORTEX_STEP_TYPE_/, '')
+  if (!name) return undefined
+  const field = name.toLowerCase().replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())
+  const payload = (step as unknown as Record<string, unknown>)[field]
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : undefined
+}
+
+/**
+ * Tool-call arguments as a plain object: a JSON string is parsed, an object is
+ * taken as is. The cast this replaces was a lie for every non-object JSON
+ * value: `JSON.parse('null')` is null, and a bare array/string/number parses
+ * fine too. All of them reached `describeToolCall()` (which reads `args.path`)
+ * as a `Record` and threw "Cannot read properties of null", killing the turn.
+ * Only a plain object is usable; every other shape, malformed JSON included,
+ * degrades to no-args.
+ */
+function argsObject(raw: unknown): Record<string, unknown> {
+  let value = raw
+  if (typeof raw === 'string') {
+    if (!raw) return {}
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      return {}
+    }
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+/**
+ * Cascade's gateway for every MCP tool, Kleron's own included. Seen live
+ * (2.31.0, 2026-11-13) with args `{ServerName, ToolName, Arguments}` and
+ * `Arguments` already an object.
+ */
+const MCP_GATEWAY_TOOL = 'call_mcp_tool'
+
+/**
+ * A `call_mcp_tool` call as the tool it invokes: `ToolName` with `Arguments`,
+ * so a `kleron_delegate` call reads as that tool everywhere downstream (its
+ * delegate card, the permission card, tool-chip grouping). Every other call,
+ * and a gateway call with no `ToolName`, comes back unchanged.
+ */
+function unwrapMcpGatewayCall(
+  name: string,
+  args: Record<string, unknown>
+): { name: string; args: Record<string, unknown> } {
+  if (name !== MCP_GATEWAY_TOOL) return { name, args }
+  const toolName = args.ToolName ?? args.toolName
+  if (typeof toolName !== 'string' || !toolName) return { name, args }
+  return { name: toolName, args: argsObject(args.Arguments ?? args.arguments) }
 }
 
 // Observed on-disk (trajectory transcript log, not the RPC wire shape): a
@@ -768,25 +868,8 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
         events.push({ type: 'tool_error', id: tc.id, name: tc.name, error: tc.invalidJsonErr })
         continue
       }
-      let args: Record<string, unknown> = {}
-      if (tc.argumentsJson) {
-        try {
-          const parsed: unknown = JSON.parse(tc.argumentsJson)
-          // The cast this replaces was a lie for every non-object JSON value:
-          // `JSON.parse('null')` is null, and a bare array/string/number
-          // parses fine too. All of them reached `describeToolCall()` (which
-          // reads `args.path`) as a `Record` and threw "Cannot read properties
-          // of null", killing the turn. Only a plain object is usable; every
-          // other shape degrades to no-args, exactly like the malformed-JSON
-          // catch below already did.
-          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            args = parsed as Record<string, unknown>
-          }
-        } catch {
-          args = {}
-        }
-      }
-      events.push({ type: 'tool_call', id: tc.id, name: tc.name, args })
+      const args = argsObject(tc.argumentsJson)
+      events.push({ type: 'tool_call', id: tc.id, ...unwrapMcpGatewayCall(tc.name, args) })
     }
     return events
   }
@@ -818,10 +901,14 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // step's `metadata.toolSummary`, a sibling of `metadata.toolCall`, not
     // from anything inside the tool call's own arguments.
     const description = step.metadata?.toolSummary ?? step.metadata?.toolAction
+    // An MCP step is named after the tool it ran, matching its unwrapped
+    // announcement (`unwrapMcpGatewayCall`). The checks below keep reading
+    // the Cascade tool name.
+    const name = step.mcpTool?.toolCall?.name || toolCall.name
     if (status === STATUS_DONE || isBackgroundLaunchStep(step)) {
       const result = extractResultPayload(step)
       const events: CascadeProtocolEvent[] = [
-        { type: 'tool_result', id: toolCall.id, name: toolCall.name, result, description }
+        { type: 'tool_result', id: toolCall.id, name, result, description }
       ]
       // Both checks below are independent of whether the step arrived typed
       // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
@@ -863,7 +950,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
               : 'Cascade tool step failed.'
     const msg =
       step.error?.userErrorMessage ?? step.error?.shortError ?? step.error?.fullError ?? fallbackMsg
-    return [{ type: 'tool_error', id: toolCall.id, name: toolCall.name, error: msg, description }]
+    return [{ type: 'tool_error', id: toolCall.id, name, error: msg, description }]
   }
   return []
 }
@@ -881,6 +968,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
 export function isCascadeTurnTerminal(step: CascadeStep): boolean {
   if (step.type === STEP_TYPE_FINISH) return true
   if (step.type !== STEP_TYPE_PLANNER_RESPONSE) return false
+  if (isTerminalStepStatus(step.status) && step.status !== STATUS_DONE) return true
   const pr = step.plannerResponse ?? {}
   if (pr.stopReason === STOP_REASON_CLIENT_STREAM_ERROR) return true
   // Truncated drafts carry no tool calls, so without this they read as a
@@ -1142,9 +1230,17 @@ export class AntigravityCascadeProtocol {
         continue
       }
       sawText = true
+      const trimmedEndState = state.text.trimEnd()
+      const trimmedState = state.text.trim()
       if (ev.content.startsWith(state.text)) {
         const rest = ev.content.slice(state.text.length)
         if (rest.length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedEndState.length > 0 && ev.content.trimEnd().startsWith(trimmedEndState)) {
+        const rest = ev.content.slice(trimmedEndState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
+      } else if (trimmedState.length > 0 && ev.content.trim().startsWith(trimmedState)) {
+        const rest = ev.content.trim().slice(trimmedState.length)
+        if (rest.trim().length > 0) out.push({ type: 'text', content: rest })
       } else {
         out.push({ type: 'text', content: REVISED_ANSWER_NOTICE + ev.content })
       }
@@ -1211,8 +1307,12 @@ export class AntigravityCascadeProtocol {
           step,
           abortSignal
         }),
-        interactionTimeoutMs
+        interactionTimeoutMs,
+        abortSignal
       )
+      if (answered === HANDLER_ABORTED || abortSignal?.aborted) {
+        return { outcome: 'aborted' }
+      }
       if (answered === HANDLER_TIMEOUT) {
         return {
           outcome: 'failed',
@@ -1223,6 +1323,7 @@ export class AntigravityCascadeProtocol {
       }
       decision = answered
     } catch (err) {
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
       return {
         outcome: 'failed',
         error: `The interaction handler failed (${describeError(err)}); cancelled the turn.`
@@ -1422,6 +1523,7 @@ export class AntigravityCascadeProtocol {
     let progressed = 0
     let lastSyncAt = this.now()
     let framesAtLastIteration = feed.sub?.cache.framesSeen ?? 0
+    let reportedContextWindow: CascadeContextWindow | undefined
 
     // Which feed each leg ran on, for diagnostics (the WS21-30 card asks for it).
     slog('transport', {
@@ -1442,7 +1544,7 @@ export class AntigravityCascadeProtocol {
           feed.mode = 'poll'
           slog('transport', { cascadeId, mode: 'poll', reason: feed.reason ?? 'stream dropped' })
         } else {
-          lastSyncAt = 0
+          lastSyncAt = Number.NEGATIVE_INFINITY
         }
       }
 
@@ -1607,6 +1709,12 @@ export class AntigravityCascadeProtocol {
       cursor += advanced
       progressed += advanced
 
+      const contextWindow = feed.mode === 'stream' ? feed.sub?.cache.contextWindow : undefined
+      if (contextWindow && contextWindow !== reportedContextWindow) {
+        reportedContextWindow = contextWindow
+        yield { type: 'context_window', contextWindow }
+      }
+
       // WS21-29: the server's own idle signal ends a leg whose step shapes
       // did not. Only after RUNNING was seen, this leg consumed something and
       // the cache holds nothing more, so the idle snapshot that opens every
@@ -1670,6 +1778,7 @@ export class AntigravityCascadeProtocol {
             abortSignal
           )
         } catch (err) {
+          if (abortSignal?.aborted) return
           yield* this.giveUp(cascadeId, nudgeRejectedMessage(plan.idleMs, describeError(err)))
           return
         }
@@ -1773,6 +1882,7 @@ export class AntigravityCascadeProtocol {
       )
       cursor = cursorHint + (before.steps?.length ?? 0)
     } catch (err) {
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
@@ -1824,10 +1934,13 @@ export class AntigravityCascadeProtocol {
       return
     }
 
+    preopened?.cache.resetRunState()
+
     try {
       await this.sendWithExecutorRetry(sendParams, timeoutMs, abortSignal)
     } catch (err) {
       preopened?.close()
+      if (abortSignal?.aborted) return
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }

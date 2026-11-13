@@ -72,6 +72,17 @@ server name is ever needed.
 
 Antigravity's MCP client is Streamable-HTTP only — no SSE, no stdio.
 
+**Tool calls go through a gateway** `[LIVE]` (2.31.0, 2026-11-13): the
+planner announces every MCP call as `call_mcp_tool` with args
+`{ServerName, ToolName, Arguments}` (`Arguments` an object), and the result
+arrives as a `CORTEX_STEP_TYPE_MCP_TOOL` step carrying
+`mcpTool {serverName, toolCall {id, name, argumentsJson}, resultString}`,
+where `toolCall.name` is the real tool and `resultString` the server's reply.
+`mapCascadeStepToEvents` unwraps both halves, so the rest of Kleron sees e.g.
+`kleron_delegate` with its own arguments and its `{jobId, ...}` reply.
+`mcpTool.resultUri` (the other arm of the result oneof) is descriptor-only;
+a step carrying it keeps the whole payload as its result.
+
 ## Cancellation semantics
 
 A cancelled generation transitions to `status: DONE` with
@@ -908,6 +919,115 @@ any policy short of skipping all permissions, and writes are unconfined
 even in the sandbox, where the RPC path has `writeGuard.ts`. The public
 interface, per-result usage and per-run home are the things to come back for
 if agy ever gains a permission callback.
+
+## Probed on Antigravity 2.31.0 — `[LIVE 2026-11-11]`
+
+Baseline: the last live battery ran on 2.19.1 and the last descriptor review
+on 2.21.1. `check:cascade-schema` passes on 2.31.0. Against 2.21.1 the binary
+has 184 more RPCs (1020), none removed and no signature changed.
+`AgentStateUpdate` lost `queuedStepsUpdate`, `stepScopedSubtrajectoryUpdates`,
+`backgroundCommandsUpdate` and `hasActiveChildren` (Kleron reads none of
+them) and gained `openElsewhere`, `turnsUpdate` and `contextWindowUsage`.
+Scripts, dumps and results are in `docs/plans/cascade-probe-2.31.0/`
+(gitignored). The WS21-14 battery was not rerun. The manifest is re-pinned
+on 2.31.0: 18 RPCs, 171 fields, 7 enums.
+
+**Check which build a hub is running.** An Antigravity update replaces
+`language_server.exe` under a hub Kleron already spawned, which keeps running
+the old image until Kleron restarts; the first round of probes here hit a
+2.29.0 process that way. Everything below is from a hub started on the 2.31.0
+binary with Kleron's spawn flags; `CASCADE_PROBE_ENDPOINT="<port>|<csrf>"`
+aims the live battery at such a hub. The IDE's own hub (`--https_server_port 0`,
+new `--host_bridge_url`) answered plain HTTP `401 unauthorized` to the CSRF
+header and could not be attached to.
+
+**Per-conversation permission preset.** `UpdateConversationAnnotations
+{cascadeId, annotations: {permissionPreset}, mergeAnnotations: true}` is
+accepted on 2.31.0 (2.29.0: `conversation-scoped permissions are not
+enabled`). With a turn in the `'ask'` shape asking for `node -v`:
+`AGENT_PERMISSION_PRESET_REQUEST_REVIEW` raised one permission prompt and ran
+the command once; `TURBO` ran it once with no prompt; `AUTO` ran it with no
+prompt after two failed sandbox attempts; `NONE` is rejected. `DEFAULT` and
+`VETTED` were not tried.
+
+**Commands are tried in a sandbox first.** With no preset, `run_command` runs
+sandboxed (`runCommand.ranInSandbox: true`, tool argument `BypassSandbox`)
+and raises no prompt. On the probe machine every sandboxed attempt failed with
+`exebox: creating sandbox: CreateProcessSecurityEnvironment: The process
+cannot access the file because it is being used by another process`; the
+model repeated it, then retried with `BypassSandbox: true`, which is the
+attempt that prompts (`permission check failed for unsandboxed "<cmd>"` when
+unanswered). `toolConfig.runCommand.enableTerminalSandbox: false` did not
+change this. So the per-turn `'ask'` fields do not gate a sandboxed command,
+and a `TURBO` annotation overrides them entirely.
+
+**The client now sets the preset** (`ensurePermissionPreset`, called from
+`sendUserCascadeMessage`): `REQUEST_REVIEW` for `'ask'` and `'deny-all'`,
+`TURBO` for `'auto-allow'`, one RPC when the mode changes. A server that
+refuses presets is asked once per incarnation and the turn runs as before.
+`__live__/permissionPreset.live.ts` (P1) runs one edit and one `node -v`
+per mode through the protocol stack on `gemini-3.8-flash-high`:
+
+| Mode | Before: attempts, time | After: attempts, time |
+| --- | --- | --- |
+| `'ask'` | 3 (2 sandbox failures), 36.4 s | 1, 13 to 17 s, one prompt |
+| `'auto-allow'` | 3 (2 sandbox failures), 35.2 s | 1, 7 to 13 s |
+| `'deny-all'` | not measured | 1, refused, handler never asked |
+
+The edit raised no prompt under `REQUEST_REVIEW` in any run.
+
+**A step in flight is typed `CORTEX_STEP_TYPE_GENERIC`** through PENDING,
+RUNNING and WAITING, and becomes `RUN_COMMAND` when done. WAITING is still on
+both the unary read and the stream, and `HandleCascadeUserInteraction`
+answers it as before. The prompt's `permission` gained
+`persistSuggestionType`, `suggestedPersistPattern`, `actionDescription`,
+`triggerSource` and `shellName`.
+
+**`SendAgentMessage {content, recipient: <cascadeId>, senderId,
+displayTitle}`** returns `{}`. Sent to a running cascade it lands as a
+`SYSTEM_MESSAGE` step at the next step boundary (`agentMessage.priority:
+MESSAGE_PRIORITY_HIGH`) and the turn obeys it. Sent to an idle cascade it
+starts a turn with no `USER_INPUT` step. Through the protocol
+(`__live__/steering.live.ts`, S2) the message arrives as a `system_message`
+event with the sender given, and the reply that closes the leg follows it. A
+turn that has backgrounded a command ends its leg first, so there the reply
+to the message comes on the resumed leg. Nothing in the app sends one yet.
+
+**Stream.** Frames carry `contextWindowUsage {estimatedTokensUsed,
+maxContextTokens, lastStepIndex, tokenGroups[{name, type, source,
+numTokens}]}` and `turnsUpdate {turns[{startTime}], totalLength}`.
+`maxContextTokens` was 256,000 for `gemini-3.8-flash-high`, where the model
+catalog's `maxTokens` is 1,048,576: the server compacts against the smaller
+figure. The stream cache keeps the latest reading, the protocol emits it as
+`context_window`, and the session reports it on `agent:usage` in place of the
+catalog limit and the per-call estimate. On the polling feed there is no
+reading and the old figures stand.
+`backgroundTasksUpdate.backgroundTasks[]` is `{taskSnapshot, step}`.
+
+**Background tasks.** `ListBackgroundTasks {}` lists every running task on
+the server as `{conversationId, task {taskId, toolName, toolSummary,
+description, startTime, stepIndex, logUri}}`; `logUri` is a file under
+`~/.gemini/antigravity/brain/<cascadeId>/.system_generated/tasks/`. The
+cascade is `IDLE` while the task runs and takes a turn by itself on the
+`task_notification`. `backgroundTaskCount` was absent from the trajectory
+summary while a task was listed.
+
+**Diffs.** `GetTrajectoryFileDiffs {conversationId}` returns a correct file
+image per touched file (`modifiedContent`, `originalContentHash`,
+`firstTouchedStepIndex`, `lastTouchedStepIndex`, `hasModelEdited`), where
+`GetTurnDiff` still returns `hello\n\n` for `hello\n`. `GetTurnDiff
+{statsOnly: true}` returns counts without contents.
+
+**Also seen.** `clientMessageId` on `SendUserCascadeMessage` is echoed on the
+`USER_INPUT` step; `trajectorySummaries[id].latestExecutorTerminationReason`;
+`GetServerConfiguration.config.sandboxAvailable`; `GetPermissionSettings {}`
+returns `globalPreset` and `globalArtifactReviewMode`; `GetTrajectoryTurns`
+needs `stepIndices` and returns `{firstStep, responsePreview}`;
+`WarmUpAgentProcess` and `WarmUpEnvironment` return `{}` with no measured
+effect; `GetChapterTitles` returned nothing for a 12-step conversation.
+`ListTriggers`, `ListTriggerOptions`, `ListEnvironments`,
+`ListResourceProviders` and `ListRemotePlugins` answer 501 `unimplemented:
+local`.
 
 ## Not ported here
 

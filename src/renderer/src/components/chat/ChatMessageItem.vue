@@ -5,7 +5,7 @@
     :data-message-id="msg.id"
     class="chat-msg-root flex justify-center py-2"
   >
-    <p class="text-sm text-muted">{{ msg.content }}</p>
+    <p class="text-sm text-muted">{{ displayTextOf(msg) }}</p>
   </div>
 
   <!-- User message -->
@@ -13,6 +13,7 @@
     v-else-if="msg.role === 'user'"
     :data-message-id="msg.id"
     :msg="msg"
+    :cancelled="stopMark === 'cancelled'"
     :on-markdown-click="onMarkdownClick"
   />
 
@@ -23,6 +24,7 @@
     v-else
     :data-message-id="msg.id"
     :msg="msg"
+    :stopped="stopMark === 'stopped'"
     :on-markdown-click="onMarkdownClick"
     @select-choice="(part, key) => emit('selectChoice', part, key)"
     @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
@@ -57,12 +59,17 @@ import type {
   BinaryChoicePart,
   PlanPart
 } from '@renderer/composables/useMessageSegments'
+import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 import UserMessage from './UserMessage.vue'
 import AgentMessage from './AgentMessage.vue'
 import ChatFileReference from './ChatFileReference.vue'
 
-defineProps<{ msg: ChatMessage }>()
+defineProps<{
+  msg: ChatMessage
+  /** A user Stop marker folded onto this message (see `foldStopMarkers`). */
+  stopMark?: StopMarkKind
+}>()
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void

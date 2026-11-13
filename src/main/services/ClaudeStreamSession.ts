@@ -4,6 +4,7 @@
 
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
+import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
 import { getSecretsService } from './secretsHost'
@@ -116,8 +117,12 @@ interface SessionEntry {
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
   /**
-   * Armed by `interrupt()`: SIGINTs the process if the in-band control request
-   * didn't end the turn in time. Cleared when the turn's `result` arrives.
+   * Armed by `interrupt()` only while work is in flight (see `hasWorkInFlight`):
+   * SIGINTs the process if the in-band control request didn't end the turn in
+   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`,
+   * and by `sendUser` when no turn is in flight (a Stop on a session parked on
+   * background tasks, which no `result` disarms). Never armed for an idle
+   * session, since no `result` would ever disarm it.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
   /**
@@ -155,25 +160,6 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const STREAM_INPUT_FLAGS = [
-  '--verbose',
-  '--input-format',
-  'stream-json',
-  '--output-format',
-  'stream-json',
-  // Route permission decisions over the stream-json control protocol instead of
-  // bypassing them. The CLI emits a `can_use_tool` control_request per gated
-  // tool (and for AskUserQuestion / ExitPlanMode), which we forward to the
-  // renderer and answer with a `control_response`. Verified on claude 2.1.156:
-  // this is the only flag needed — no `--permission-mode` (acceptEdits /
-  // bypassPermissions never emit system/init over this transport), and
-  // permissions need no initialize handshake (resume uses one; see
-  // confirmResume). The session starts in `default` mode; the renderer
-  // drives auto-approve (Auto), prompt (Default), or `set_permission_mode plan`.
-  '--permission-prompt-tool',
-  'stdio'
-]
 
 // Claude weights a system-prompt instruction far more than a lone MCP tool
 // description, and left to its own priors it reads large content itself or
@@ -247,10 +233,7 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) {
-      args.push('--resume', resumeSessionId)
-      if (opts.forkSession) args.push('--fork-session')
-    }
+    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
 
     // Attached before anything else is issued, so a gate that can't be set up
     // fails the start with nothing to clean up.
@@ -356,7 +339,8 @@ export class ClaudeStreamSessionService {
       'claude',
       'stream-session',
       model,
-      permissionGate && ((request) => this.gatePermission(entry, request))
+      permissionGate && ((request) => this.gatePermission(entry, request)),
+      () => this.streamRepliesEnabled()
     )
 
     const proc = spawn('claude', args, {
@@ -582,7 +566,15 @@ export class ClaudeStreamSessionService {
     }
 
     slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
+    // A fallback armed while no turn is in flight (a Stop on a session parked
+    // on background tasks) has no `result` coming to disarm it, so it would
+    // SIGINT this new turn. Checked before this send counts as a turn.
+    if (!this.hasTurnInFlight(entry)) this.clearInterruptFallback(entry)
     entry.lastSendAt = Date.now()
+    // Sent before an interrupted turn's `result` (a resend or a pushed message):
+    // the chat has opened this message's bubble, which that turn's closing
+    // events would otherwise close.
+    streamParserService.supersedeInterruptedTurn(entry.terminalId)
 
     // Vision-capable models take the image(s) as inline content blocks alongside
     // the text; without images the content stays a bare string (unchanged wire
@@ -715,6 +707,24 @@ export class ClaudeStreamSessionService {
    * SIGINT is kept only as a fallback for a CLI that ignores the request: it
    * kills the process, and the renderer recovers by replaying history into a
    * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
+   *
+   * The fallback is armed only while work is in flight (`hasWorkInFlight`: a
+   * sent message awaiting its `result`, an open parser turn, or a session parked
+   * on background tasks). With none of those there is nothing to interrupt and
+   * no `result` will come to disarm it, so the control request is still written
+   * but no timer is armed.
+   * `sendUser` disarms it only when no turn is in flight (`hasTurnInFlight`):
+   * a Stop on a session parked on background tasks gets no `result`, so the
+   * timer would otherwise SIGINT the next message. While a turn is in flight it
+   * stays armed: a pushed message is sent right after the interrupt, before the
+   * interrupted turn's `result`, and a CLI that ignored the interrupt must still
+   * be SIGINTed.
+   *
+   * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
+   * remaining start and content through its `result` (`markTurnInterrupted`).
+   * The chat has already closed the turn, and the CLI may start it only now: a
+   * late `turn:start` would open a phantom bubble. Its closing events pass
+   * unless `sendUser` sends a newer message first, whose bubble they would close.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -726,16 +736,50 @@ export class ClaudeStreamSessionService {
       request_id: requestId,
       request: { subtype: 'interrupt' }
     })
-    slog('interrupt', conversationId, { requestId })
+    const turnInFlight = this.hasWorkInFlight(entry)
+    // The chat closes the turn at Stop, so the turn's late start and content
+    // must not reach it. Only when a `result` will come to end the drop: never
+    // on a session that is idle or only parked on background tasks.
+    const dropTurn = this.hasTurnInFlight(entry)
+    slog('interrupt', conversationId, {
+      requestId,
+      ...(!turnInFlight && { fallback: 'skipped-no-turn' }),
+      ...(dropTurn && { dropTurn })
+    })
+    if (dropTurn) streamParserService.markTurnInterrupted(entry.terminalId)
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
 
     this.clearInterruptFallback(entry)
+    // No turn in flight: the CLI has nothing to interrupt and will never emit a
+    // `result`, so an armed timer would outlive the interrupt and SIGINT the
+    // NEXT turn the user sends.
+    if (!turnInFlight) return
     entry.interruptFallback = setTimeout(() => {
       entry.interruptFallback = null
       if (entry.dead) return
       slog('interrupt-fallback-sigint', conversationId, { requestId })
       entry.proc.kill('SIGINT')
     }, INTERRUPT_FALLBACK_MS)
+  }
+
+  /**
+   * Is there anything an `interrupt` could act on? True when any of:
+   * - a message was sent and its `result` has not been seen (`lastSendAt`; covers
+   *   the window between `sendUser` and the CLI's `system/init`);
+   * - the parser has an open turn (covers turns the CLI starts by itself after a
+   *   background task finishes);
+   * - the session is parked on background tasks (Stop there ends the process via
+   *   the fallback; `resetIdleTimer` uses the same check).
+   */
+  private hasWorkInFlight(entry: SessionEntry): boolean {
+    return (
+      this.hasTurnInFlight(entry) || streamParserService.hasPendingBackgroundTasks(entry.terminalId)
+    )
+  }
+
+  /** A sent message awaits its `result`, or the parser has an open turn. */
+  private hasTurnInFlight(entry: SessionEntry): boolean {
+    return entry.lastSendAt != null || streamParserService.hasOpenTurn(entry.terminalId)
   }
 
   stop(conversationId: string): void {
@@ -831,6 +875,15 @@ export class ClaudeStreamSessionService {
       return 'insist'
     } catch {
       return 'insist'
+    }
+  }
+
+  /** Whether the parser shows reply deltas (`chat.claudeStreamReplies`, default on). */
+  private streamRepliesEnabled(): boolean {
+    try {
+      return settingsService.get('chat.claudeStreamReplies') !== false
+    } catch {
+      return true
     }
   }
 

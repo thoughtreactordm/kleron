@@ -27,6 +27,7 @@
       v-show="
         anyVis(
           'chat.claudeStreamInput',
+          'chat.claudeStreamReplies',
           'chat.claudeSessionIdleTimeoutMinutes',
           'agents.mcp.strictClaudeConfig'
         )
@@ -41,6 +42,17 @@
           description="Send prompts to Claude Code over a persistent --input-format stream-json session instead of one run per message. Experimental."
         >
           <USwitch v-model="chatClaudeStreamInput" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.claudeStreamReplies')"
+          :label="label('chat.claudeStreamReplies')"
+          description="Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away."
+        >
+          <!-- Only persistent stream sessions can stream replies. -->
+          <USwitch
+            v-model="chatClaudeStreamReplies"
+            :disabled="!chatClaudeStreamInput"
+          />
         </UFormField>
         <UFormField
           v-show="vis('chat.claudeSessionIdleTimeoutMinutes')"
@@ -306,6 +318,11 @@ const agentsShowBackgroundTasks = computed({
 const chatClaudeStreamInput = computed({
   get: () => settingsStore.get('chat.claudeStreamInput') as boolean,
   set: (v: boolean) => settingsStore.set('chat.claudeStreamInput', v)
+})
+
+const chatClaudeStreamReplies = computed({
+  get: () => settingsStore.get('chat.claudeStreamReplies') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.claudeStreamReplies', v)
 })
 
 const chatClaudeSessionIdleTimeoutMinutes = computed({

@@ -1287,8 +1287,8 @@ const api = {
       options: import('../shared/chatDb').ChatMessagesPageOptions
     ): Promise<import('../shared/chatDb').ChatMessagesPage>
   },
-  chatDeleteMessage: (messageId: string) =>
-    ipcRenderer.invoke('chat:deleteMessage', messageId) as Promise<void>,
+  chatDeleteMessage: (conversationId: string, messageId: string) =>
+    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void>,
   chatSearchMessages: (query: string) =>
     ipcRenderer.invoke('chat:searchMessages', query) as Promise<
       import('../shared/chatDb').ChatSearchResult[]
@@ -1346,6 +1346,8 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamLostResume: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:lostResume', conversationId) as Promise<boolean>,
   claudeStreamGetActiveTurn: (
     conversationId: string
   ): Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null> =>

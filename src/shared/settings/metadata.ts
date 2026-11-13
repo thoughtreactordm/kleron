@@ -8,7 +8,7 @@ import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
-import type { SettingMetadata } from './types'
+import { CHAT_DENSITY_MODES, DELEGATE_STOP_POLICIES, type SettingMetadata } from './types'
 
 // WS24 keys land here ahead of the cards that enforce them, `hidden` until
 // then: each card unhides its keys when it wires the behaviour and the control.
@@ -1000,6 +1000,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'chat.claudeStreamReplies',
+    label: 'Stream Replies',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away.",
+    group: 'agents',
+    tier: 'ungated' // sub-setting of chat.claudeStreamInput
+  },
+  {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
     label: 'Session Idle Timeout (minutes)',
     valueType: 'number',
@@ -1035,9 +1045,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'default',
     description:
-      'Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), or Quiet (tight; tools and thinking hidden)',
+      "Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), Quiet (tight; tool activity hidden), or Verbose (Default layout plus the agent's thinking, which every other mode hides)",
     group: 'chat',
-    enum: ['default', 'spacious', 'compact', 'quiet']
+    enum: [...CHAT_DENSITY_MODES]
   },
   {
     key: 'chat.queue.autoSend',
@@ -1378,7 +1388,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
+      'Expose the Delegator tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
     group: 'delegation',
     tier: { min: 'advanced' }
   },
@@ -1441,6 +1451,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs; the CLI delegates (Claude, Codex, Cursor, Antigravity) cannot, so raise this if they run long shell commands. 0 turns the idle check off, leaving only the job time limit.',
     group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.onStop',
+    label: 'When a Chat Is Stopped',
+    valueType: 'string',
+    default: 'cancel-all',
+    description:
+      'What pressing Stop does to the delegate jobs that chat started. Cancel all = abort running jobs and drop queued ones; Cancel queued = let running jobs finish but start no more; Keep = leave every job running. Pushing a queued message never cancels delegates, and an agent can always cancel its own with kleron_delegate_cancel.',
+    group: 'delegation',
+    enum: [...DELEGATE_STOP_POLICIES],
+    tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
   {
     key: 'agents.delegator.router.enabled',

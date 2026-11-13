@@ -465,14 +465,16 @@ const densityModeItems: Array<{ label: string; value: ChatDensityMode }> = [
   { label: 'Default / Cozy', value: 'default' },
   { label: 'Spacious', value: 'spacious' },
   { label: 'Compact', value: 'compact' },
-  { label: 'Quiet', value: 'quiet' }
+  { label: 'Quiet', value: 'quiet' },
+  { label: 'Verbose', value: 'verbose' }
 ]
 
 const DENSITY_DESCRIPTIONS: Record<ChatDensityMode, string> = {
-  default: 'Current spacing with thinking and tool activity fully expanded.',
+  default: 'Roomy spacing with tool activity fully expanded.',
   spacious: 'Airy spacing with tool-call cards kept open inside a subtle group box.',
-  compact: 'Tighter spacing; thinking and tool rounds auto-collapse when done.',
-  quiet: 'Tight spacing; hide thinking and tool results — messages and rich UI only.'
+  compact: 'Tighter spacing; tool rounds auto-collapse when done.',
+  quiet: 'Tight spacing; hide tool results — messages and rich UI only.',
+  verbose: "Default spacing, plus the agent's thoughts as they arrive. Every other mode hides them."
 }
 
 const chatDensityMode = computed({

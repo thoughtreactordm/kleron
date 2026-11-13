@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.27.4",
+  "version": "0.27.5",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -21,7 +21,8 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest",
     "test:run": "vitest run",
-    "probe:cascade": "vitest run --config vitest.live.config.ts",
+    "probe:cascade": "vitest run --config vitest.live.config.ts src/main/adapters/antigravity/__live__",
+    "probe:claude": "vitest run --config vitest.live.config.ts src/main/services/__live__",
     "check:cascade-schema": "node scripts/check-cascade-schema.mjs",
     "check:asar": "electron scripts/check-asar-lock.cjs",
     "start": "electron-vite preview",

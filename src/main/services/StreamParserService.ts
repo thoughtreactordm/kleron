@@ -22,6 +22,33 @@ const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
 /** Events that end a stream-session turn. */
 const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
+/**
+ * Events of an interrupted turn that never reach the chat (see
+ * `markTurnInterrupted`): its start and content. `agent:error` is here too: the
+ * chat ends the whole session on it. Session facts pass: `agent:started`
+ * (carries the CLI session id), usage and cost, task events (a background task
+ * outlives its turn) and permission requests (the CLI waits on an answer).
+ */
+const INTERRUPTED_TURN_EVENTS = new Set<string>([
+  'turn:start',
+  'agent:error',
+  'agent:warning',
+  'agent:reasoning',
+  'agent:thinking',
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd',
+  'agent:tool-result',
+  'agent:raw'
+])
+/**
+ * An interrupted turn's closing events. They pass while nothing newer was sent:
+ * the chat has no bubble for them to close, and the Agents panel and the
+ * background-wait chip still need them. Once a newer message is sent they are
+ * dropped too, because the chat has opened that message's bubble and they would
+ * close it (see `supersedeInterruptedTurn`).
+ */
+const INTERRUPTED_TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:handoff'])
 // Safety cap on a single stream event. Real events get big: one Read of a
 // ~250 KB PNG is a ~1 MB `user` line, because the CLI carries the base64 twice
 // (the tool_result block and `tool_use_result.file`). The old 512 KB cap reset
@@ -46,6 +73,9 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // turn 1. Opus 4.6 is deliberately absent: it is 200k unless the explicit
 // `claude-opus-4-6[1m]` variant is selected.
 const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|haiku-5|fable/
+
+/** `message.model` the CLI stamps on lines it wrote itself (not a model that replied). */
+const SYNTHETIC_MODEL = '<synthetic>'
 
 // Bare Claude CLI aliases (`--model haiku`). The CLI resolves them, and from
 // 2.1.294 all three point at 1M-window models (Opus 5.5 / Sonnet 5.5 / Haiku
@@ -184,6 +214,47 @@ function emptyTurn(): TurnAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
 }
 
+type StreamedKind = 'text' | 'thinking'
+
+/** One content block being streamed as deltas (`--include-partial-messages`). */
+interface StreamedBlock {
+  kind: StreamedKind
+  /**
+   * Decided once, when the block is first seen, from the `streamReplies` setting.
+   * A block that is not live emits no deltas and renders from its whole-block line.
+   */
+  live: boolean
+  /** Set when the block's first delta is emitted; its whole-block line is then skipped. */
+  emitted: boolean
+  /** Text emitted so far (text blocks: trimmed at the start, and at the end until more follows). */
+  sent: string
+  /** Trailing whitespace of a text block, held back until more text follows. */
+  heldSpace: string
+  /** The block's single ring-buffer event, updated in place as deltas arrive. */
+  ringEvent?: StreamEvent
+}
+
+/** Streaming bookkeeping for one API message, keyed by its id. */
+interface StreamedMessage {
+  /** Lookup by content-block index. */
+  blocks: Map<number, StreamedBlock>
+  /** Blocks per kind, in the order the whole-block lines will carry them. */
+  byKind: Record<StreamedKind, StreamedBlock[]>
+  /** Blocks the whole-block `assistant` lines have carried so far, per kind. */
+  wholeSeen: Record<StreamedKind, number>
+}
+
+/** Characters of a block the chat-facing `message` previews. */
+const PREVIEW_CHARS: Record<StreamedKind, number> = { text: 300, thinking: 150 }
+
+/** The `message` of a whole text or thinking block's event. */
+function blockPreview(kind: StreamedKind, text: string): string {
+  const preview = text.slice(0, PREVIEW_CHARS[kind])
+  return kind === 'text'
+    ? preview
+    : `Thinking: ${preview}${text.length > PREVIEW_CHARS[kind] ? '…' : ''}`
+}
+
 export class AgentParser {
   private jsonBuffer = ''
   private braceDepth = 0
@@ -193,6 +264,11 @@ export class AgentParser {
   private lineBuffer = ''
   /** A stream-session turn started and hasn't ended, for `completeStaleTurn`. */
   private turnOpen = false
+  /**
+   * `stopped` by `markTurnInterrupted`, `superseded` by `supersedeInterruptedTurn`;
+   * back to `null` at the turn's `result` or at exit.
+   */
+  private interruptedTurn: 'stopped' | 'superseded' | null = null
   /** An over-cap line is being dropped up to its terminating newline. */
   private discardingLine = false
   private ringBuffer: StreamEvent[] = []
@@ -210,6 +286,14 @@ export class AgentParser {
   >()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
+  /**
+   * Messages whose text or thinking was streamed as deltas, by API message id.
+   * The whole-block `assistant` line still follows every block, so this lets the
+   * `assistant` case skip what was already emitted. Cleared per turn on init.
+   */
+  private streamedMessages = new Map<string, StreamedMessage>()
+  /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
+  private apiErrorShown = false
   /** Most recent model name (from system/init or assistant messages). */
   private model: string | undefined
   /**
@@ -270,6 +354,23 @@ export class AgentParser {
    */
   private endedTasks = new Map<string, BackgroundTask>()
   private static readonly MAX_ENDED_TASKS = 100
+  /**
+   * The `tool_use_id` of the call that first spawned each subagent task, kept
+   * after the task ends. A subagent resumed with `SendMessage` reuses its
+   * `task_id`, but the second `task_started` carries the SendMessage call's id
+   * while the resumed subagent's own messages stay tagged with the original
+   * spawning id — so the task keeps routing by the id it was spawned with.
+   * Insertion-ordered and capped like `endedTasks`.
+   */
+  private spawnToolUseIds = new Map<string, string>()
+  /**
+   * Rows `routeSubagentStep` emitted for a child message whose spawning call is
+   * not in `backgroundTasks` (keyed by that call's `tool_use_id`). They are not
+   * registered, so no `task_updated` / `task_notification` ever finishes them;
+   * `system/background_tasks_changed` clears them once the CLI stops listing
+   * them. Insertion-ordered and capped like `endedTasks`.
+   */
+  private unregisteredRows = new Map<string, BackgroundTask>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -282,7 +383,9 @@ export class AgentParser {
     private emitHandoffFn: (handoff: HandoffData) => void,
     transportMode: TransportMode = 'one-shot',
     configuredModel?: string,
-    usageSource: UsageSource = 'claude'
+    usageSource: UsageSource = 'claude',
+    /** Asked once per content block; false shows that block whole. Omitted: stream. */
+    private streamReplies?: () => boolean
   ) {
     this.transportMode = transportMode
     this.usageSource = usageSource
@@ -319,6 +422,37 @@ export class AgentParser {
    */
   hasPendingBackgroundTasks(): boolean {
     return this.backgroundTasks.size > 0
+  }
+
+  /**
+   * True between `turn:start` and the turn's closing event. The CLI also starts
+   * turns by itself (a finished background task), so this is the only signal
+   * that a turn is running which Kleron did not send.
+   */
+  hasOpenTurn(): boolean {
+    return this.turnOpen
+  }
+
+  /**
+   * The current turn was interrupted, and the chat has already closed it. Drop
+   * its remaining start and content (`INTERRUPTED_TURN_EVENTS`) up to and
+   * including its `result`: the CLI can start a turn stopped before it began,
+   * and a late `turn:start` would open a phantom bubble. Its closing events
+   * still pass, unless `supersedeInterruptedTurn` follows. The parser's own
+   * state still follows every event.
+   * Only call this when a `result` is coming, or the next real turn is lost.
+   */
+  markTurnInterrupted(): void {
+    this.interruptedTurn = 'stopped'
+  }
+
+  /**
+   * A newer message was sent before the interrupted turn's `result`. The chat
+   * has opened that message's bubble, so drop the interrupted turn's closing
+   * events (`INTERRUPTED_TURN_CLOSERS`) too. No-op unless a turn is marked.
+   */
+  supersedeInterruptedTurn(): void {
+    if (this.interruptedTurn) this.interruptedTurn = 'superseded'
   }
 
   /** Extract plain text from an Anthropic `tool_result` content field — a
@@ -373,15 +507,25 @@ export class AgentParser {
     parentToolUseId: string,
     step: SubagentStep,
     taskDescription?: string,
-    subagentType?: string
+    subagentType?: string,
+    model?: string
   ): StreamEvent[] {
     const task = this.findTaskByToolUseId(parentToolUseId)
     if (task) {
       // `subagent` (the full prompt) already went out on task-started; the
-      // renderer merges by id, so re-sending it per step is wasted IPC.
+      // renderer merges by id, so re-sending it per step is wasted IPC. The one
+      // exception is the model the subagent actually replied with (the spawn
+      // only carried the alias, or nothing): sent when first seen or changed.
+      // Kept on the registry record so the task's later events carry it too.
+      const actual = model && model !== SYNTHETIC_MODEL ? model : undefined
+      let subagent: BackgroundTask['subagent']
+      if (actual && task.subagent?.model !== actual) {
+        task.subagent = { source: 'claude-native', ...task.subagent, model: actual }
+        subagent = { source: 'claude-native', model: actual }
+      }
       return [
         this.makeEvent('agent:task-updated', task.label, {
-          backgroundTask: { ...task, subagent: undefined },
+          backgroundTask: { ...task, subagent },
           subagentStep: step
         })
       ]
@@ -398,7 +542,18 @@ export class AgentParser {
       label: taskDescription || 'Subagent',
       startedAt: Date.now(),
       status: 'running',
-      subagent: { source: 'claude-native', ...(subagentType != null && { role: subagentType }) }
+      subagent: {
+        source: 'claude-native',
+        ...(subagentType != null && { role: subagentType }),
+        ...(model && model !== SYNTHETIC_MODEL && { model })
+      }
+    }
+    if (!this.unregisteredRows.has(parentToolUseId)) {
+      this.unregisteredRows.set(parentToolUseId, ephemeral)
+      if (this.unregisteredRows.size > AgentParser.MAX_ENDED_TASKS) {
+        const oldest = this.unregisteredRows.keys().next().value
+        if (oldest !== undefined) this.unregisteredRows.delete(oldest)
+      }
     }
     return [
       this.makeEvent('agent:task-updated', ephemeral.label, {
@@ -406,6 +561,32 @@ export class AgentParser {
         subagentStep: step
       })
     ]
+  }
+
+  /**
+   * Close every unregistered row with the terminal event a real finish
+   * produces, and stop tracking them. Called when `system/background_tasks_changed`
+   * reports an EMPTY list (the CLI has nothing running, so any row still shown
+   * as running is stale) and when the session ends.
+   *
+   * Only an empty snapshot is a safe signal: rows are keyed by a tool_use_id
+   * while snapshots list task_ids, so a non-empty snapshot cannot say whether a
+   * given row's subagent is among the running tasks. Trade-off: a stale row can
+   * outlive its subagent until all background work has finished. Registered
+   * tasks are not touched; they keep their lifecycle from `task_updated` /
+   * `task_notification`, whereas unregistered rows have no terminal event.
+   */
+  private closeUnregisteredRows(): StreamEvent[] {
+    const events: StreamEvent[] = []
+    for (const [id, row] of this.unregisteredRows) {
+      this.unregisteredRows.delete(id)
+      events.push(
+        this.makeEvent('agent:task-done', row.label, {
+          backgroundTask: { ...row, status: 'done', finishedAt: Date.now() }
+        })
+      )
+    }
+    return events
   }
 
   private extractMeaningfulError(): string {
@@ -431,6 +612,12 @@ export class AgentParser {
       // A final event the CLI wrote without its trailing newline.
       if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
       this.lineBuffer = ''
+      // The session end is not part of an interrupted turn: always report it.
+      this.interruptedTurn = null
+      // The session is over and no snapshot will arrive. The renderer's
+      // backgroundTasks store only reacts to agent:task-* events (nothing there
+      // drops a terminal's running rows on agent:complete), so close them here.
+      this.emitEvents(this.closeUnregisteredRows())
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
@@ -654,16 +841,121 @@ export class AgentParser {
       console.warn(`[StreamParser] failed to process ${eventType ?? 'unknown'} event:`, err)
       this.emitStreamWarning(json.length)
     }
+    // A `result` ends the interrupted turn; whatever follows is the next turn.
+    if (eventType === 'result') this.interruptedTurn = null
+  }
+
+  /** Whether an event of the interrupted turn is kept from the chat (see `markTurnInterrupted`). */
+  private dropsInterrupted(type: string): boolean {
+    if (!this.interruptedTurn) return false
+    if (INTERRUPTED_TURN_EVENTS.has(type)) return true
+    return this.interruptedTurn === 'superseded' && INTERRUPTED_TURN_CLOSERS.has(type)
   }
 
   private emitEvents(events: StreamEvent[]): void {
     for (const event of events) {
       if (event.type === 'turn:start') this.turnOpen = true
       else if (TURN_CLOSERS.has(event.type)) this.turnOpen = false
-      this.ringBuffer.push(event)
-      if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+      if (this.dropsInterrupted(event.type)) continue
+      this.remember(event)
       this.emitFn(event)
     }
+  }
+
+  private remember(event: StreamEvent): void {
+    this.ringBuffer.push(event)
+    if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+  }
+
+  /**
+   * Streamed text and thinking: the `stream_event` lines `--include-partial-messages`
+   * adds. Deltas go out one by one as plain `agent:reasoning` / `agent:thinking`
+   * events (house pattern, as the other brands); the ring buffer keeps ONE event
+   * per block, shaped like the whole-block event, so handoff extraction is unchanged.
+   */
+  private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
+    if (!messageId) return
+    // Deltas bypass `emitEvents`, so an interrupted turn's are dropped here; its
+    // whole-block lines then go through `emitEvents` and are dropped there.
+    if (this.interruptedTurn) return
+    const index = inner.index
+    if (typeof index !== 'number') return
+    if (inner.type === 'content_block_start') {
+      const type = (inner.content_block as { type?: string } | undefined)?.type
+      if (type === 'text' || type === 'thinking') this.streamedBlock(messageId, index, type)
+      return
+    }
+    if (inner.type !== 'content_block_delta') return
+    // input_json_delta / signature_delta are ignored: tool calls come from the whole line.
+    const delta = inner.delta as { type?: string; text?: string; thinking?: string } | undefined
+    const kind: StreamedKind | null =
+      delta?.type === 'text_delta' ? 'text' : delta?.type === 'thinking_delta' ? 'thinking' : null
+    const chunk = kind === 'text' ? delta?.text : delta?.thinking
+    if (!kind || typeof chunk !== 'string' || !chunk) return
+    const block = this.streamedBlock(messageId, index, kind)
+    if (block.live) this.emitDelta(block, chunk)
+  }
+
+  private streamedBlock(messageId: string, index: number, kind: StreamedKind): StreamedBlock {
+    let message = this.streamedMessages.get(messageId)
+    if (!message) {
+      message = {
+        blocks: new Map(),
+        byKind: { text: [], thinking: [] },
+        wholeSeen: { text: 0, thinking: 0 }
+      }
+      this.streamedMessages.set(messageId, message)
+    }
+    let block = message.blocks.get(index)
+    if (!block) {
+      block = {
+        kind,
+        live: this.streamReplies?.() ?? true,
+        emitted: false,
+        sent: '',
+        heldSpace: ''
+      }
+      message.blocks.set(index, block)
+      message.byKind[kind].push(block)
+    }
+    return block
+  }
+
+  private emitDelta(block: StreamedBlock, chunk: string): void {
+    let body = chunk
+    if (block.kind === 'text') {
+      // Whole-block text is trimmed: drop leading whitespace, hold trailing whitespace
+      // until more text follows, and emit nothing for a block that is only whitespace.
+      let text = block.heldSpace + chunk
+      if (!block.sent) text = text.trimStart()
+      body = text.trimEnd()
+      block.heldSpace = text.slice(body.length)
+    }
+    if (!body) return
+    const type: StreamEventType = block.kind === 'text' ? 'agent:reasoning' : 'agent:thinking'
+    block.emitted = true
+    const before = block.sent.length
+    block.sent += body
+    if (block.ringEvent) {
+      block.ringEvent.content = block.sent
+      // Slicing flattens the accumulated string, so only do it while the preview can still change.
+      if (before <= PREVIEW_CHARS[block.kind]) {
+        block.ringEvent.message = blockPreview(block.kind, block.sent)
+      }
+    } else {
+      block.ringEvent = this.makeEvent(type, blockPreview(block.kind, block.sent), {
+        content: block.sent
+      })
+      this.remember(block.ringEvent)
+    }
+    this.emitFn(this.makeEvent(type, '', { content: body }))
+  }
+
+  /** True when the next whole-block text/thinking line of `messageId` was already streamed. */
+  private wasStreamed(messageId: string | undefined, kind: StreamedKind): boolean {
+    const message = messageId ? this.streamedMessages.get(messageId) : undefined
+    if (!message) return false
+    return message.byKind[kind][message.wholeSeen[kind]++]?.emitted === true
   }
 
   private parseLine(line: string): StreamEvent[] {
@@ -678,7 +970,9 @@ export class AgentParser {
     if (eventType === 'stream_event') {
       const inner = obj.event as Record<string, unknown> | undefined
       if (!inner) return []
-      return this.processStreamObject(inner)
+      // A subagent's stream (non-null parent) is routed from its whole lines, not streamed.
+      if (!obj.parent_tool_use_id) this.handleStreamEvent(inner, obj.api_message_id as string)
+      return []
     }
 
     switch (eventType) {
@@ -692,7 +986,9 @@ export class AgentParser {
             typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
           this.model = model
           this.turn = emptyTurn()
+          this.apiErrorShown = false
           this.messageUsage.clear()
+          this.streamedMessages.clear()
           this.cacheMissReason = undefined
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
@@ -739,6 +1035,12 @@ export class AgentParser {
         // `Task`/sub-agent). Maintains the in-flight registry that decides
         // parked-vs-done at `result` time (→ `turn:waiting`) and mirrors each
         // transition as an `agent:task-*` event for the live task list.
+        if (obj.subtype === 'background_tasks_changed') {
+          if (Array.isArray(obj.tasks) && obj.tasks.length === 0) {
+            return this.closeUnregisteredRows()
+          }
+          return []
+        }
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined
           if (!taskId) return []
@@ -750,9 +1052,21 @@ export class AgentParser {
           // `subagent_type` are checked too since the CLI hasn't documented the
           // full set of `task_type` values.
           const isSubagent = taskType === 'local_agent' || prompt != null || subagentType != null
+          let toolUseId = obj.tool_use_id as string | undefined
+          if (isSubagent && toolUseId) {
+            const spawnId = this.spawnToolUseIds.get(taskId)
+            if (spawnId) toolUseId = spawnId
+            else {
+              this.spawnToolUseIds.set(taskId, toolUseId)
+              if (this.spawnToolUseIds.size > AgentParser.MAX_ENDED_TASKS) {
+                const oldest = this.spawnToolUseIds.keys().next().value
+                if (oldest !== undefined) this.spawnToolUseIds.delete(oldest)
+              }
+            }
+          }
           const task: BackgroundTask = {
             id: taskId,
-            toolUseId: obj.tool_use_id as string | undefined,
+            toolUseId,
             taskType,
             label: (obj.description as string) || 'Background task',
             startedAt: Date.now(),
@@ -886,7 +1200,8 @@ export class AgentParser {
                   parentToolUseId,
                   { kind: 'text', timestamp: Date.now(), text: b.text.trim() },
                   taskDescription,
-                  subagentType
+                  subagentType,
+                  msg.model
                 )
               )
             } else if (b.type === 'tool_use' && b.name) {
@@ -901,7 +1216,8 @@ export class AgentParser {
                     callId: b.id
                   },
                   taskDescription,
-                  subagentType
+                  subagentType,
+                  msg.model
                 )
               )
             }
@@ -911,7 +1227,8 @@ export class AgentParser {
           return events
         }
 
-        if (msg.model) {
+        // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
+        if (msg.model && msg.model !== SYNTHETIC_MODEL) {
           this.model = msg.model
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)
@@ -977,18 +1294,32 @@ export class AgentParser {
             id?: string
           }
 
+          // Text and thinking already streamed as deltas are not emitted again.
+          if (
+            typeof obj.error !== 'string' &&
+            (b.type === 'text' || b.type === 'thinking') &&
+            this.wasStreamed(msg.id, b.type)
+          ) {
+            continue
+          }
+
           if (b.type === 'thinking' && b.thinking) {
-            const preview = b.thinking.slice(0, 150)
             results.push(
-              this.makeEvent(
-                'agent:thinking',
-                `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`,
-                { content: b.thinking }
-              )
+              this.makeEvent('agent:thinking', blockPreview('thinking', b.thinking), {
+                content: b.thinking
+              })
             )
           } else if (b.type === 'text' && b.text?.trim()) {
             const full = b.text.trim()
-            results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
+            if (typeof obj.error === 'string') {
+              // API failure: the text is the CLI's error message, not Claude's reply.
+              this.apiErrorShown = true
+              results.push(this.makeEvent('agent:warning', full))
+            } else {
+              results.push(
+                this.makeEvent('agent:reasoning', blockPreview('text', full), { content: full })
+              )
+            }
           } else if (b.type === 'tool_use' && b.name) {
             const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
               ? 'agent:file-edit'
@@ -1045,6 +1376,8 @@ export class AgentParser {
       }
 
       case 'result': {
+        // Nothing is held while the session idles between turns.
+        this.streamedMessages.clear()
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
         const usage = this.extractUsage(obj)
@@ -1111,6 +1444,28 @@ export class AgentParser {
           this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
         )
         this.emitCostFn(this.buildCostData())
+
+        // Claude Code marks a failed turn with `is_error` (subtype stays `success`,
+        // `error_max_turns` or `error_during_execution`). Warn rather than error:
+        // `agent:error` would end a session whose process is still healthy. A user
+        // interrupt (`aborted_streaming`) is not a failure.
+        // A preceding API-error line already showed this failure, and the existing
+        // `subtype === 'error'` branch below reports its own `agent:error`.
+        const alreadyShown = this.apiErrorShown
+        this.apiErrorShown = false
+        if (
+          obj.is_error === true &&
+          obj.terminal_reason !== 'aborted_streaming' &&
+          obj.subtype !== 'error' &&
+          !alreadyShown
+        ) {
+          const errors = Array.isArray(obj.errors) ? obj.errors : []
+          const failureText =
+            (typeof errors[0] === 'string' && errors[0].trim()) ||
+            (typeof obj.result === 'string' && obj.result.trim()) ||
+            'The agent could not complete this turn.'
+          events.push(this.makeEvent('agent:warning', failureText))
+        }
 
         if (obj.subtype === 'error') {
           const errMsg = (obj.error as string) ?? 'Agent error'
@@ -1619,6 +1974,8 @@ export class AgentParser {
         return 'Delegate await'
       case 'delegate_status':
         return 'Delegate status'
+      case 'delegate_cancel':
+        return 'Delegate cancel'
       default:
         return op.replace(/_/g, ' ')
     }
@@ -1800,6 +2157,9 @@ interface StreamParserAdapter {
   finalize(exitCode?: number): void
   completeStaleTurn?(): void
   hasPendingBackgroundTasks?(): boolean
+  hasOpenTurn?(): boolean
+  markTurnInterrupted?(): void
+  supersedeInterruptedTurn?(): void
 }
 
 export class StreamParserService {
@@ -1837,7 +2197,9 @@ export class StreamParserService {
      * Takes the tab's permission requests main-side: they reach this instead
      * of the `parser:event` broadcast, so no card and no renderer reply.
      */
-    onPermissionRequest?: (permission: PermissionRequest) => void
+    onPermissionRequest?: (permission: PermissionRequest) => void,
+    /** Whether to show Claude's reply as deltas (asked per content block). Omitted: yes. */
+    streamReplies?: () => boolean
   ): void {
     const emitFn = (event: StreamEvent): void => {
       if (onPermissionRequest && event.type === 'agent:permission-request' && event.permission) {
@@ -1873,7 +2235,8 @@ export class StreamParserService {
         emitHandoffFn,
         transportMode,
         configuredModel,
-        agentBrand === 'cursor' ? 'cursor' : 'claude'
+        agentBrand === 'cursor' ? 'cursor' : 'claude',
+        streamReplies
       )
     )
   }
@@ -1901,6 +2264,21 @@ export class StreamParserService {
   /** True if the terminal's agent has in-flight background tasks (Claude only). */
   hasPendingBackgroundTasks(tabId: string): boolean {
     return this.parsers.get(tabId)?.hasPendingBackgroundTasks?.() ?? false
+  }
+
+  /** True if the terminal's agent has an open turn (Claude only). */
+  hasOpenTurn(tabId: string): boolean {
+    return this.parsers.get(tabId)?.hasOpenTurn?.() ?? false
+  }
+
+  /** Drop the rest of the terminal's interrupted turn (Claude only; see `AgentParser`). */
+  markTurnInterrupted(tabId: string): void {
+    this.parsers.get(tabId)?.markTurnInterrupted?.()
+  }
+
+  /** A newer message went out before the interrupted turn ended (see `AgentParser`). */
+  supersedeInterruptedTurn(tabId: string): void {
+    this.parsers.get(tabId)?.supersedeInterruptedTurn?.()
   }
 }
 

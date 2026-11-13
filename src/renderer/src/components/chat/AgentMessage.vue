@@ -32,7 +32,7 @@
 
             <!-- Structured parts grouped into segments (text | choice | round) -->
             <MessageParts
-              v-if="segments.length > 0"
+              v-if="showParts"
               :segments="segments"
               :rendered-text-html="renderedTextHtml"
               :is-round-collapsed="isRoundCollapsed"
@@ -49,10 +49,21 @@
             <!-- Fallback: plain content -->
             <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
             <div
-              v-else-if="msg.content"
+              v-else-if="fallbackContentHtml"
               class="chat-markdown text-base leading-relaxed"
               @click="onMarkdownClick"
               v-html="fallbackContentHtml"
+            />
+
+            <!-- The user cut this reply short. -->
+            <UBadge
+              v-if="stopped"
+              :label="STOP_MARKER_LABEL.stopped"
+              icon="i-lucide-square"
+              color="error"
+              variant="subtle"
+              size="md"
+              class="w-fit"
             />
 
             <!-- Streaming indicator — playful animated phrase -->
@@ -117,6 +128,7 @@
 import { computed, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { ContextCard } from '@shared/contextCards'
+import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
@@ -137,6 +149,8 @@ import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
+  /** The user stopped this reply part-way. */
+  stopped?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
@@ -170,6 +184,7 @@ const contentSpacingClass = computed(() => {
 const {
   segments,
   renderedTextHtml,
+  showParts,
   fallbackContentHtml,
   isRoundCollapsed,
   rotationTick,
@@ -247,7 +262,7 @@ function onMenuOpen(open: boolean): void {
 
 const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
-  return chatStore.lastAgentMessageIdFor(conversationId.value) === props.msg.id
+  return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
 
 // ── Speak / Stop ──────────────────────────────────────────────────────────────

@@ -38,6 +38,7 @@ import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executo
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
@@ -48,7 +49,7 @@ import {
 import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { chatNotifyRequest, type ChatNotificationEvent } from '@renderer/utils/chatNotification'
-import { agentBrandLabel } from '@shared/agentBrands'
+import { AGENT_BRAND_LABELS, agentBrandLabel } from '@shared/agentBrands'
 import { errorMessage, reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
@@ -59,8 +60,10 @@ import {
 import type { ChatEffortCeiling } from '@shared/settings'
 import {
   NO_OUTPUT_PLACEHOLDER,
+  stopMarkerKind,
   TOOL_CALLS_ONLY_PLACEHOLDER
 } from '@renderer/utils/conversationHistory'
+import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 
 export interface SlashCommand {
   name: string
@@ -136,9 +139,24 @@ function parseEffort(raw: string | null | undefined): EffortLevel | null {
   return EFFORT_LEVELS.has(raw as EffortLevel) ? (raw as EffortLevel) : null
 }
 
+/** A label that is only a brand's key or name ('claude', 'Codex'), not a model. */
+function isBareBrandName(label: string | undefined): boolean {
+  const lower = label?.trim().toLowerCase()
+  if (!lower) return false
+  return Object.entries(AGENT_BRAND_LABELS).some(
+    ([key, name]) => key === lower || name.toLowerCase() === lower
+  )
+}
+
 export const useChatStore = defineStore('chat', () => {
-  const { availableAgents, defaultAgent, isAgentAvailable, getAgentById, kiroFallbackFor } =
-    useAgentConfig()
+  const {
+    availableAgents,
+    defaultAgent,
+    isAgentAvailable,
+    getAgentById,
+    kiroFallbackFor,
+    modelLabel
+  } = useAgentConfig()
 
   /** Load the lazy catalog (Antigravity, Kiro) a restored or sticky selection needs. */
   function ensureModelsForAgent(agentId: string | null | undefined): void {
@@ -250,6 +268,12 @@ export const useChatStore = defineStore('chat', () => {
     streamingTurnTerminalId: string | null
     /** Terminal ID whose output should be discarded after a soft stop in this conversation. */
     softStopTerminal: string | null
+    /**
+     * How many times the user has stopped a stream turn here. A send compares
+     * it across its session setup to tell a Stop from a bubble that closed for
+     * another reason (see `useChatSend`).
+     */
+    stopCount: number
     /** The last user-submitted prompt text — cleared on natural completion. */
     lastSubmittedPrompt: string
     /**
@@ -400,6 +424,7 @@ export const useChatStore = defineStore('chat', () => {
       activeTerminalId: null,
       streamingTurnTerminalId: null,
       softStopTerminal: null,
+      stopCount: 0,
       lastSubmittedPrompt: '',
       backgroundWaitTasks: [],
       messageQueue: [],
@@ -438,6 +463,7 @@ export const useChatStore = defineStore('chat', () => {
   interface AgentActivity {
     agentLabel: string
     agentIcon?: string
+    brand?: AgentBrand
     model: string
   }
   const agentActivity = reactive(new Map<string, AgentActivity>())
@@ -867,6 +893,21 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * The agent message Retry applies to: the last reply, but only while it is
+   * the tail turn. A user message after it (a cancelled prompt whose empty
+   * bubble was removed) means Retry would remove that earlier reply and its
+   * prompt instead of the cancelled turn, so no reply offers it.
+   */
+  function retryTargetIdFor(convId: string | null): string | null {
+    const msgs = readState(convId).messages
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'agent') return msgs[i].id
+      if (msgs[i].role === 'user') return null
+    }
+    return null
+  }
+
+  /**
    * A plan card can be approved or rejected only while it is the live request:
    * it sits in the conversation's very last message and that message is the
    * agent's. Once anything follows it, the card is a read-only record.
@@ -875,6 +916,10 @@ export const useChatStore = defineStore('chat', () => {
     const msgs = readState(convId).messages
     const last = msgs[msgs.length - 1]
     return !!last && last.role === 'agent' && !!last.parts?.includes(part)
+  }
+
+  function stopCountFor(convId: string | null): number {
+    return readState(convId).stopCount
   }
 
   function isStreamingFor(convId: string | null): boolean {
@@ -1743,7 +1788,7 @@ export const useChatStore = defineStore('chat', () => {
     // Record the conversation's current agent + model so the Agents panel can
     // surface a run for every brand and segment runs by model (see agentRuns).
     if (convKey !== DRAFT_KEY) {
-      agentActivity.set(convKey, { agentLabel, agentIcon, model })
+      agentActivity.set(convKey, { agentLabel, agentIcon, brand, model })
     }
     const state = ensureConvState(convKey)
     // A streamed turn is authoritative in memory; keep a later hydrate from
@@ -1814,12 +1859,36 @@ export const useChatStore = defineStore('chat', () => {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
-    startAgentMessage(
-      terminalId,
-      hint?.agentLabel ?? activity?.agentLabel ?? 'Agent',
-      activity?.agentIcon,
-      hint?.model ?? activity?.model ?? ''
-    )
+    // A placeholder names no model, so it must not replace the conversation's.
+    const reported = displayableModel(hint?.model)
+    const model = reported ?? activity?.model ?? ''
+    // The event's own label counts only when it names more than a bare brand
+    // (Claude's is the literal 'claude').
+    const eventLabel = isBareBrandName(hint?.agentLabel) ? undefined : hint?.agentLabel
+    // The label names the model that replied. When one was reported but the
+    // catalogue does not know it, never inherit the conversation's last label (it
+    // names the previous turn's model): use the event's own label (a non-Claude
+    // session sends its agent's label), else the reported id. With no reported
+    // model (empty or a placeholder) that last label is the best name there is.
+    const label = reported
+      ? (modelLabel(reported, activity?.brand) ??
+        eventLabel ??
+        shortModelLabel(reported) ??
+        'Agent')
+      : (activity?.agentLabel ?? eventLabel ?? 'Agent')
+    startAgentMessage(terminalId, label, activity?.agentIcon, model, activity?.brand)
+  }
+
+  /**
+   * A turn's own `turn:start` reports the model that actually replied. Relabel
+   * the open bubble only when that names a different model than the label shows
+   * (a fallback model), so a normal turn never flips.
+   */
+  function relabelStreamingMessage(terminalId: string, model: string | undefined): void {
+    const found = findStreamingMessage(terminalId)
+    if (!found) return
+    const label = modelLabel(model, found.msg.brand)
+    if (label && label !== found.msg.agentLabel) found.msg.agentLabel = label
   }
 
   /**
@@ -1850,6 +1919,7 @@ export const useChatStore = defineStore('chat', () => {
         // already opened one.
         if (event.type === 'turn:start') {
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
+          relabelStreamingMessage(terminalId, event.model)
         }
         break
       case 'agent:reasoning':
@@ -2138,7 +2208,7 @@ export const useChatStore = defineStore('chat', () => {
         // project root, for the diff card.
         const streamCwd =
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
-        enhancePlanContent(msg)
+        const persistChain = enhancePlanContent(msg)
           // A bubble that never streamed anything (a send that failed before
           // the agent saw it) must not pick up a "Net changes" card for work
           // the previous turn did — it read as a reply to a message that was
@@ -2157,6 +2227,8 @@ export const useChatStore = defineStore('chat', () => {
             return syncConversationIcon(realConvId)
           })
           .catch(reportPersistFailure('agent message'))
+        // Tracked so a stop marker for this reply is written after it.
+        trackPersist(msg.id, persistChain)
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
         // Draft bucket: no async persist chain runs, so freeze inline (the
@@ -2170,6 +2242,9 @@ export const useChatStore = defineStore('chat', () => {
       // composer. Only the scroll nudge is genuinely focus-scoped.
       state.lastSubmittedPrompt = ''
       if (isForeground) notifyScroll()
+      // The turn just spent plan quota: tell the usage poller, so the HUD picks
+      // up figures that include it (the send-time fetch ran before it).
+      if (msg.brand) useUsageStore().recordActivity(msg.brand)
     }
 
     // Terminal/turn cleanup — always on the OWNING conversation's state.
@@ -2262,7 +2337,7 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     // 3. Open a fresh agent bubble so the continuation renders below the echo.
-    if (termId) startAgentMessage(termId, agentLabel, agentIcon, model)
+    if (termId) startAgentMessage(termId, agentLabel, agentIcon, model, streamingMsg?.brand)
   }
 
   const MULTI_AGENT_ICON = 'i-lucide-layers'
@@ -2407,15 +2482,18 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Remove the last agent message and the user message that preceded it from the
-   * focused conversation. Clears the CLI session ID so the next turn starts fresh
+   * Remove the last agent message and the user message that preceded it from
+   * `convId`'s conversation, the one the Retry was clicked in (not necessarily
+   * the focused one). Clears its CLI session ID so the next turn starts fresh
    * rather than resuming the session that included the now-removed response.
    *
-   * @param cleanupConversationId — when provided, also deletes the removed
-   *   messages from SQLite (used by stream-session retry to keep DB in sync).
+   * @param convId — the conversation to act on; `null` is the welcome draft.
+   *   A saved conversation also has the removed rows deleted from SQLite; the
+   *   draft has none. A conversation with no live state has nothing to remove.
    */
-  function removeLastTurn(cleanupConversationId?: string): RemovedTurn {
-    const state = readState(_currentConvId.value)
+  function removeLastTurn(convId: string | null): RemovedTurn {
+    const state = convId === null ? readState(null) : convStates.get(convId)
+    if (!state) return { userMsg: null, agentMsg: null }
     const msgs = state.messages
 
     let agentIdx = -1
@@ -2437,25 +2515,40 @@ export const useChatStore = defineStore('chat', () => {
 
     const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
-    msgs.splice(agentIdx, 1)
-    if (userIdx >= 0) msgs.splice(userIdx, 1)
+    // A Stop's marker goes with the turn it marks: "stopped" right after the
+    // reply, "cancelled" right after the prompt (a reply the CLI began on its
+    // own, such as an auto-resume, can follow it). Left behind, it would badge
+    // an earlier message or show as a stray row.
+    const markerAt = (i: number, kind: StopMarkKind): number =>
+      i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
+    const stoppedIdx = markerAt(agentIdx + 1, 'stopped')
+    const cancelledIdx = userIdx >= 0 ? markerAt(userIdx + 1, 'cancelled') : -1
+    const markers = [stoppedIdx, cancelledIdx].filter((i) => i !== -1).map((i) => msgs[i])
+    for (const i of [stoppedIdx, agentIdx, cancelledIdx, userIdx].filter((i) => i !== -1)) {
+      msgs.splice(i, 1)
+    }
 
-    if (cleanupConversationId) {
-      window.api
-        .chatDeleteMessage(agentMsg.id)
-        .catch(reportPersistFailure('retry cleanup (agent message)'))
-      if (userMsg) {
-        window.api
-          .chatDeleteMessage(userMsg.id)
-          .catch(reportPersistFailure('retry cleanup (user message)'))
+    if (convId !== null) {
+      // A row's own write may still be in flight (the prompt's send-time
+      // persist, the reply's completion chain, a marker queued behind either).
+      // The delete waits for it, or the row would land afterwards and survive.
+      const deleteAfterWrite = (id: string, what: string): void => {
+        const pending = inflightPersist.get(id)
+        const remove = (): Promise<void> => window.api.chatDeleteMessage(convId, id)
+        ;(pending ? pending.catch(() => undefined).then(remove) : remove()).catch(
+          reportPersistFailure(`retry cleanup (${what})`)
+        )
       }
+      deleteAfterWrite(agentMsg.id, 'agent message')
+      if (userMsg) deleteAfterWrite(userMsg.id, 'user message')
+      for (const marker of markers) deleteAfterWrite(marker.id, 'stop marker')
       // WS20-4: persistMessage no longer reloads every summary, so mirror the
       // DB-side maintenance here — drop the deleted turn from the sidebar
       // entry's count and re-derive its preview from the remaining tail.
-      const summary = conversations.value.find((c) => c.id === cleanupConversationId)
+      const summary = conversations.value.find((c) => c.id === convId)
       if (summary) {
         summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
-        summary.lastMessagePreview = msgs.length > 0 ? msgs[msgs.length - 1].content : null
+        summary.lastMessagePreview = msgs.findLast((m) => !stopMarkerKind(m))?.content ?? null
       }
     }
 
@@ -2482,10 +2575,19 @@ export const useChatStore = defineStore('chat', () => {
    * `endCommands` (default true) lets the agent end background commands the
    * turn started (WS21-37). The push path passes false, so promoting a queued
    * message never kills a build the turn just launched.
+   *
+   * `reason` says who is stopping. Left unset the bubble is simply closed (the
+   * legacy behaviour). A bubble that never produced anything but thinking is
+   * removed instead of being closed with a "completed" message, for either
+   * reason. `'user'` is the Stop button, Escape and the palette: the cancelled
+   * prompt gets a persisted "Cancelled" marker (and goes back to an empty
+   * composer), and a reply cut off after real output gets a "Stopped by you"
+   * marker. `'push'` is a queued message taking over, which is not a cancel:
+   * no marker and no prompt restore.
    */
   function stopCurrentTurn(
     convId?: string,
-    opts?: { pauseQueue?: boolean; endCommands?: boolean }
+    opts?: { pauseQueue?: boolean; endCommands?: boolean; reason?: 'user' | 'push' }
   ): string {
     const key = convId !== undefined ? keyFor(convId) : keyFor(_currentConvId.value)
     const state = convStates.get(key)
@@ -2493,11 +2595,44 @@ export const useChatStore = defineStore('chat', () => {
 
     if (opts?.pauseQueue !== false && state.messageQueue.length > 0) state.queuePaused = true
 
+    const reason = opts?.reason
+    // Only a turn that is actually running can be stopped: a second Stop, or a
+    // Stop on an idle conversation, finds no terminal and touches nothing.
+    const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
+    if (!stopTerminal) return ''
+
+    // The prompt, the bubble, the marker and the draft all belong to the
+    // conversation that OWNS the stopped terminal, which is the caller's
+    // `state` unless the terminal was registered to another thread.
+    // Drain parts still buffered for this frame BEFORE the soft stop below,
+    // which makes them be discarded: a part that arrived with the Stop still
+    // counts as output.
+    applyBufferedParts(stopTerminal)
+    const found = findStreamingMessage(stopTerminal)
+    const owner = found?.state ?? state
+
     // Capture the prompt BEFORE any completeAgentMessage call: for the focused
     // conversation, completeAgentMessage clears lastSubmittedPrompt, so reading
     // it afterwards would always return '' (the latent quirk B1 locked, fixed
     // here in B6 so the "reinstate the prompt into the input box" path works).
-    const prompt = state.lastSubmittedPrompt
+    const prompt = owner.lastSubmittedPrompt
+
+    let mark: { kind: StopMarkKind; at: number; after: string; convKey: string } | null = null
+    if (found && reason) {
+      const { msg, convKey } = found
+      const at = owner.messages.findIndex((m) => m.id === msg.id)
+      if (at !== -1 && !msg.parts?.some((p) => p.type !== 'thinking')) {
+        // Nothing but thinking: the reply never began, so drop the bubble
+        // (it was never persisted) rather than finalize it as an empty turn.
+        const prompted = owner.messages[at - 1]
+        owner.messages.splice(at, 1)
+        if (reason === 'user' && prompted?.role === 'user') {
+          mark = { kind: 'cancelled', at, after: prompted.id, convKey }
+        }
+      } else if (at !== -1 && reason === 'user') {
+        mark = { kind: 'stopped', at: at + 1, after: msg.id, convKey }
+      }
+    }
 
     if (state.streamingTurnTerminalId) {
       // Interrupt the agent (SIGINT) so it actually stops working.
@@ -2507,6 +2642,7 @@ export const useChatStore = defineStore('chat', () => {
       // streamSessionKickoff detects !isAlive and injects full
       // conversation history into the first prompt.
       state.softStopTerminal = state.streamingTurnTerminalId
+      state.stopCount++
       const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
       window.api.claudeStreamInterrupt(streamConvId, { endCommands: opts?.endCommands !== false })
       completeAgentMessage(state.streamingTurnTerminalId, false)
@@ -2515,10 +2651,46 @@ export const useChatStore = defineStore('chat', () => {
       window.api.terminalInterrupt({ id: termId })
       completeAgentMessage(termId)
     } else {
-      return ''
+      window.api.terminalInterrupt({ id: stopTerminal })
+      completeAgentMessage(stopTerminal)
     }
 
-    state.lastSubmittedPrompt = ''
+    owner.lastSubmittedPrompt = ''
+
+    if (mark) {
+      // One persisted `system` row right after the message it marks; the
+      // transcript folds it into a badge (foldStopMarkers), history skips it.
+      // Its content is a machine token, never the label.
+      const marker: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: 'system',
+        content: STOP_MARKER_TOKEN[mark.kind],
+        timestamp: new Date().toISOString()
+      }
+      owner.messages.splice(mark.at, 0, marker)
+      notifyScroll()
+      // The draft bucket has no SQLite id yet; the marker stays in memory.
+      if (mark.convKey !== DRAFT_KEY) {
+        // Load order is `sortOrder` = the row's array position, and the marker
+        // sits right after the message it marks, so it sorts after it whatever
+        // order the writes land in. The write itself also waits for the marked
+        // message's own persist (the prompt's, or the reply's whole completion
+        // chain), so the marker is never written first. The whole wait is
+        // tracked under the marker's id, so a Retry that deletes the marker
+        // waits for it too.
+        const convKey = mark.convKey
+        const marked = inflightPersist.get(mark.after)
+        const write = trackPersist(
+          marker.id,
+          marked
+            ? marked.catch(() => undefined).then(() => persistMessage(convKey, marker))
+            : persistMessage(convKey, marker)
+        )
+        write.catch(reportPersistFailure('stop marker'))
+      }
+    }
+    // Hand the prompt back to an empty composer; typed text is never overwritten.
+    if (reason === 'user' && prompt && !owner.draft.trim()) owner.draft = prompt
     return prompt
   }
 
@@ -2751,7 +2923,27 @@ export const useChatStore = defineStore('chat', () => {
     return Date.now()
   }
 
-  async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+  /**
+   * Writes still in flight, by message id: a user prompt's send-time persist, or
+   * an agent reply's whole completion chain. A stop marker waits on its marked
+   * message's entry so the marker row is never written first, and Retry's
+   * deletes wait on each row's entry so a delete never precedes its insert.
+   */
+  const inflightPersist = new Map<string, Promise<unknown>>()
+  function trackPersist<T>(id: string, p: Promise<T>): Promise<T> {
+    inflightPersist.set(id, p)
+    const clear = (): void => {
+      if (inflightPersist.get(id) === p) inflightPersist.delete(id)
+    }
+    p.then(clear, clear)
+    return p
+  }
+
+  function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+    return trackPersist(msg.id, writeMessage(conversationId, msg))
+  }
+
+  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<void> {
     // Synthetic executor session keys are not conversations rows — skip SQLite.
     if (isExecutorSessionId(conversationId)) return
     const rawMsg = toRaw(msg)
@@ -2777,8 +2969,11 @@ export const useChatStore = defineStore('chat', () => {
     // freshly promoted draft racing the initial list fetch).
     const summary = conversations.value.find((c) => c.id === conversationId)
     if (summary) {
-      summary.messageCount += 1
-      summary.lastMessagePreview = rawMsg.content
+      // A stop marker neither counts nor previews (main skips it the same way).
+      if (!stopMarkerKind(rawMsg)) {
+        summary.messageCount += 1
+        summary.lastMessagePreview = rawMsg.content
+      }
       summary.updatedAt = Date.now()
     } else {
       await loadConversations()
@@ -3408,6 +3603,7 @@ export const useChatStore = defineStore('chat', () => {
     fafoAllowed,
     freshMode,
     agentConfigFor,
+    modelLabel,
     agentForBrand,
     effortFor,
     fafoFor,
@@ -3482,8 +3678,10 @@ export const useChatStore = defineStore('chat', () => {
     focusedTasks,
     getMessagesFor,
     lastAgentMessageIdFor,
+    retryTargetIdFor,
     isPlanPartLive,
     isStreamingFor,
+    stopCountFor,
     isHydratingFor,
     loadOlderMessages,
     hasMoreOlderFor,

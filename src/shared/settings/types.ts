@@ -59,13 +59,24 @@ export type ColorModePreference = 'system' | 'light' | 'dark'
 export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force'
 
 /**
+ * What the user's Stop does to the `kleron_delegate` jobs the conversation started.
+ * - `cancel-all` — abort running jobs and drop queued ones
+ * - `cancel-queued` — let running jobs finish, drop queued ones so none starts
+ * - `keep` — leave every job alone
+ */
+export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as const
+export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
+
+/**
  * Global chat transcript density.
- * - `default` — Cozy: current spacing, rounds stay expanded
+ * - `default` — Cozy: roomy spacing, tool rounds stay expanded (no thinking)
  * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
  * - `compact` — tight spacing, rounds auto-collapse when done
- * - `quiet` — tight spacing; thinking/tool activity suppressed (messages + rich UI only)
+ * - `quiet` — tight spacing; tool activity suppressed (messages + rich UI only)
+ * - `verbose` — default layout, plus the agent's thinking (the only mode that shows it)
  */
-export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
+export const CHAT_DENSITY_MODES = ['default', 'spacious', 'compact', 'quiet', 'verbose'] as const
+export type ChatDensityMode = (typeof CHAT_DENSITY_MODES)[number]
 
 /**
  * Auto-expansion mode for individual tool call cards in the chat transcript.
@@ -368,6 +379,8 @@ export interface SettingsSchema {
   'chat.warnOnAgentSwitch': boolean
   /** Pass input to Claude Code via --input-format stream-json (experimental — requires billing P0 confirmation before enabling) */
   'chat.claudeStreamInput': boolean
+  /** Show Claude replies in the chat as they are written; the parser decides per content block, so it applies to live sessions */
+  'chat.claudeStreamReplies': boolean
   /** Minutes of inactivity before a Claude session is considered idle and a new session ID is issued */
   'chat.claudeSessionIdleTimeoutMinutes': number
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
@@ -467,6 +480,8 @@ export interface SettingsSchema {
   'agents.delegator.defaultDelegate': string
   /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
   'agents.delegator.assertiveness': DelegatorAssertiveness
+  /** What the user's Stop does to the conversation's running and queued delegate jobs */
+  'agents.delegator.onStop': DelegateStopPolicy
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
   /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
