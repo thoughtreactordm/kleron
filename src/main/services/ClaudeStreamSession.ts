@@ -119,8 +119,10 @@ interface SessionEntry {
   /**
    * Armed by `interrupt()` only while work is in flight (see `hasWorkInFlight`):
    * SIGINTs the process if the in-band control request didn't end the turn in
-   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`.
-   * Never armed for an idle session, since no `result` would ever disarm it.
+   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`,
+   * and by `sendUser` when no turn is in flight (a Stop on a session parked on
+   * background tasks, which no `result` disarms). Never armed for an idle
+   * session, since no `result` would ever disarm it.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
   /**
@@ -564,6 +566,10 @@ export class ClaudeStreamSessionService {
     }
 
     slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
+    // A fallback armed while no turn is in flight (a Stop on a session parked
+    // on background tasks) has no `result` coming to disarm it, so it would
+    // SIGINT this new turn. Checked before this send counts as a turn.
+    if (!this.hasTurnInFlight(entry)) this.clearInterruptFallback(entry)
     entry.lastSendAt = Date.now()
     // Sent before an interrupted turn's `result` (a resend or a pushed message):
     // the chat has opened this message's bubble, which that turn's closing
@@ -707,9 +713,12 @@ export class ClaudeStreamSessionService {
    * on background tasks). With none of those there is nothing to interrupt and
    * no `result` will come to disarm it, so the control request is still written
    * but no timer is armed.
-   * `sendUser` deliberately does NOT disarm it: a pushed message is sent right
-   * after the interrupt, before the interrupted turn's `result`, and a CLI that
-   * ignored the interrupt must still be SIGINTed.
+   * `sendUser` disarms it only when no turn is in flight (`hasTurnInFlight`):
+   * a Stop on a session parked on background tasks gets no `result`, so the
+   * timer would otherwise SIGINT the next message. While a turn is in flight it
+   * stays armed: a pushed message is sent right after the interrupt, before the
+   * interrupted turn's `result`, and a CLI that ignored the interrupt must still
+   * be SIGINTed.
    *
    * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
    * remaining start and content through its `result` (`markTurnInterrupted`).

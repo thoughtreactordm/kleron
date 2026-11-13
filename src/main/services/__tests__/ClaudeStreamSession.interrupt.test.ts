@@ -227,6 +227,27 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     expect(proc().kill).toHaveBeenCalledWith('SIGINT')
   })
 
+  it('does not SIGINT a message sent after stopping a session parked on a background task', () => {
+    // Parked with no turn in flight: no `result` will come to disarm the
+    // fallback, so the next message must not be killed by it mid-turn.
+    emit(INIT)
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 't1',
+      task_type: 'local_bash',
+      description: 'x',
+      tool_use_id: 'tu1'
+    })
+    emit(RESULT)
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(1000)
+    service.sendUser(CONV, 'next message')
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).not.toHaveBeenCalled()
+  })
+
   it('keeps the fallback armed when a pushed message is sent before the result', () => {
     // The renderer's "push a queued message" flow: interrupt, then sendUser
     // straight away. An ignored interrupt must still be SIGINTed.
