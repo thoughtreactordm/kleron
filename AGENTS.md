@@ -61,7 +61,7 @@ src/
 ## Architecture Conventions
 
 - **No Nuxt meta-framework runtime** — no Nuxt-specific APIs, SSR, or auto-imports that depend on the Nuxt server engine. `@nuxt/ui` is used purely as a Vue 3 component library.
-- **Renderer is a standard Vue 3 SPA** — Vue Router handles navigation. All features are panels; only `/welcome` survives as a route.
+- **Renderer is a standard Vue 3 SPA** — all features are panels. The Hub (WS35, `views/Hub.vue`) is the home surface and replaces the Welcome page; `App.vue` renders it directly, so the `/welcome` route and `Welcome.vue` remain only until the WS35 P1 card removes them.
 - **Strict process isolation** — main (`src/main/`) and renderer (`src/renderer/`) communicate only via contextBridge/preload (`src/preload/`). Never import main modules in renderer or vice versa. Shared types live in `src/shared/`.
 - **Programmatic panel opens stay off the rails** — every programmatic open (file click, a Settings button, a palette command, an agent opening a doc) goes through the layout store's `resolvePosition` ladder, which only ever targets main-grid groups. Edge rails hold what the active preset seeds there (Agentic and Designer seed Explorer, Agents and Git; Minimal and Writing seed Explorer alone) plus whatever the user places there via a rail's `+` or a drag; direct `api.addPanel` outside the store, `PanelHost`, and the picker is lint-banned. Closing a preset-seeded rail panel and reopening it by command returns it to that rail (recreating the rail if it was dropped); every other panel reopens in the main grid.
 - Keep components focused and composable. Prefer small, single-responsibility components.
@@ -89,7 +89,8 @@ src/
 
 ## App Layout
 
-- **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
+- **Top Header**: Logo (toggles the Spaces strip; in the Hub, folds the Spaces column) | Spaces menu, then File/View/Go menus | Layout preset selector | `+`
+- **Hub ↔ space**: the Spaces column and strip share one left slot, and the column folds into the strip in place. Everything to its right switches between the Hub and the space's panel grid. The space stays mounted behind the Hub (see `spec-hub`, H1–H19).
 - **Panel layout**: dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
 - **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), ProsePanel (right), EditorPanel (right — tabbed CodeMirror with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
 
@@ -141,15 +142,15 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 
 - Agree on the target version first. One **integration branch** carries that release and its version bump.
 - Feature and fix PRs target the integration branch, **not `main`**. Keep the integration branch fresh by merging `main` into it.
-- Pre-releases carry a `-betaN` suffix on the integration branch until the release is ready.
+- Pre-releases on the integration branch carry an `-alphaN` suffix while the release's first-phase cards are landing, then `-betaN` until the release is ready.
 - The integration branch's PR into `main` is the release. Tags on `main` are meant to trigger release builds; that CI/CD is not built yet (WS16).
 - A PR that targets an integration branch does not bump the version itself unless it is the release's own patch bump. Check the version on `main` first, so a bump never collides with one already shipped.
 - Branch names follow `<type>/<short-slug>` (`feat/`, `fix/`, `docs/`, `chore/`), matching Conventional Commit types.
 
 **Current release line** (update as releases ship):
 
-- **0.23.x**: patches. General model updates and additions, delegate and routing work, WS21 Cascade follow-ups.
-- **0.24.x**: multiplatform work (WS22) and user-experience modes (WS24).
+- **0.27.x**: shipped (0.27.5 is on `main`). Further patches branch from `main` and are merged forward into the 0.28.0 integration branch.
+- **0.28.x**: the Hub and Spaces (WS35) on the UI 2.0 base (spaced panels, the `surface.canvas` token). Integration branch `0-28-0/integration`; stays `-alphaN` until the WS35 P1 cards land.
 - **Toward 1.0**: menu and keyboard-shortcut polish. (Ouro, the loop builder, was removed in 0.26.x.)
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
 
