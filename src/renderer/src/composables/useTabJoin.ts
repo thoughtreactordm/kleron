@@ -1,14 +1,21 @@
 import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 
-export type TabJoinSide = 'top' | 'bottom'
+/** The side of the trigger the sheet opens on (Floating UI's `data-side`). */
+export type TabJoinSide = 'top' | 'bottom' | 'left' | 'right'
 
 /** Where an open trigger meets its sheet, measured along the sheet's edge. */
 export interface TabJoin {
   side: TabJoinSide
-  /** The trigger's offset from the sheet's start edge, in px. */
-  left: number
-  width: number
+  /**
+   * The trigger's offset from the sheet's start along the joined edge, in px:
+   * from the left edge for top/bottom sheets, from the top for left/right ones.
+   */
+  offset: number
+  /** The trigger's extent along that edge (its width, or its height). */
+  length: number
 }
+
+const isHorizontal = (side: TabJoinSide): boolean => side === 'left' || side === 'right'
 
 /**
  * Joins an open menu trigger to its sheet so the two read as one tab-and-sheet
@@ -24,11 +31,15 @@ export interface TabJoin {
  *   popover and dropdown triggers while open, which names the sheet.
  * - `defaultSide` is the side the sheet is asked to open on, used to shape
  *   the trigger before the first measurement lands.
+ * - `sheet` returns the sheet's content element directly, for triggers that
+ *   don't name it: Reka's hover-card trigger (`UPopover mode="hover"`) sets no
+ *   `aria-controls`.
  */
 export function useTabJoin(
   active: () => unknown,
   trigger: () => HTMLElement | null | undefined,
-  defaultSide: () => TabJoinSide = () => 'bottom'
+  defaultSide: () => TabJoinSide = () => 'bottom',
+  sheet?: () => HTMLElement | null | undefined
 ): {
   join: Ref<TabJoin | null>
   sheetCornerClass: ComputedRef<string>
@@ -40,18 +51,18 @@ export function useTabJoin(
   function measure(): void {
     const button = trigger()
     const id = button?.getAttribute('aria-controls')
-    const content = id ? document.getElementById(id) : null
+    const content = (id ? document.getElementById(id) : null) ?? sheet?.() ?? null
     // The wrapper is only translated; the content scales in, so its rect lies
     // mid-animation.
     const wrapper = content?.parentElement
     if (!isOpen.value || !button || !content || !wrapper) return
     const b = button.getBoundingClientRect()
     const w = wrapper.getBoundingClientRect()
-    join.value = {
-      side: content.dataset.side === 'top' ? 'top' : 'bottom',
-      left: b.left - w.left,
-      width: b.width
-    }
+    const raw = content.dataset.side
+    const side: TabJoinSide = raw === 'top' || raw === 'left' || raw === 'right' ? raw : 'bottom'
+    join.value = isHorizontal(side)
+      ? { side, offset: b.top - w.top, length: b.height }
+      : { side, offset: b.left - w.left, length: b.width }
   }
 
   watch(active, async (value) => {
@@ -65,8 +76,13 @@ export function useTabJoin(
 
   /** The trigger's square corner only meets flush when it sits at the sheet's start. */
   const sheetCornerClass = computed(() => {
-    if (!join.value || Math.abs(join.value.left) >= 1) return ''
-    return join.value.side === 'top' ? 'rounded-bl-none' : 'rounded-tl-none'
+    if (!join.value || Math.abs(join.value.offset) >= 1) return ''
+    return {
+      top: 'rounded-bl-none',
+      bottom: 'rounded-tl-none',
+      right: 'rounded-tl-none',
+      left: 'rounded-tr-none'
+    }[join.value.side]
   })
 
   /** For the open trigger only; a menu bar applies it to the one whose sheet is open. */
@@ -75,7 +91,12 @@ export function useTabJoin(
     const side = join.value?.side ?? defaultSide()
     return [
       'bg-default! text-highlighted ring ring-default',
-      side === 'top' ? 'rounded-t-none' : 'rounded-b-none'
+      {
+        top: 'rounded-t-none',
+        bottom: 'rounded-b-none',
+        right: 'rounded-r-none',
+        left: 'rounded-l-none'
+      }[side]
     ]
   })
 
