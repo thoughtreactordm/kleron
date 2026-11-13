@@ -3,7 +3,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
-import { STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
+import { STREAM_INPUT_FLAGS, resumeFlags } from '../claudeStreamFlags'
 import { AgentParser } from '../StreamParserService'
 
 function parse(lines: object[]): StreamEvent[] {
@@ -46,5 +46,21 @@ describe('Claude thinking display', () => {
   it('drops an omitted (empty, signature-only) thinking block', () => {
     const events = parse([assistant({ type: 'thinking', thinking: '', signature: 'sig' })])
     expect(events.some((e) => e.type === 'agent:thinking')).toBe(false)
+  })
+})
+
+describe('resumeFlags', () => {
+  it('resumes with the snapshot off so current steers apply', () => {
+    expect(resumeFlags('sess-1')).toEqual(['--resume', 'sess-1', '--system-prompt-snapshot', 'off'])
+  })
+
+  it('adds --fork-session right after the resume pair when forking', () => {
+    expect(resumeFlags('sess-1', true)).toEqual([
+      '--resume',
+      'sess-1',
+      '--fork-session',
+      '--system-prompt-snapshot',
+      'off'
+    ])
   })
 })

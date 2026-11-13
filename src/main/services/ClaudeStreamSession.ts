@@ -4,7 +4,7 @@
 
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
-import { STREAM_INPUT_FLAGS } from './claudeStreamFlags'
+import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
 import { getSecretsService } from './secretsHost'
@@ -231,10 +231,7 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) {
-      args.push('--resume', resumeSessionId)
-      if (opts.forkSession) args.push('--fork-session')
-    }
+    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
 
     // Attached before anything else is issued, so a gate that can't be set up
     // fails the start with nothing to clean up.
