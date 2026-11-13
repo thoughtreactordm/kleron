@@ -191,7 +191,8 @@ export function useAgentCommands(): void {
       toast.add({ title: 'No turn in progress', icon: 'i-lucide-info' })
       return
     }
-    chatStore.stopCurrentTurn()
+    // Same as the Stop button: restores the prompt and marks the turn.
+    chatStore.stopCurrentTurn(undefined, { reason: 'user' })
     toast.add({ title: 'Turn stopped', icon: 'i-lucide-square' })
   })
 

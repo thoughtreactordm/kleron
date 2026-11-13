@@ -37,7 +37,7 @@ vi.mock('../../services/ChatDatabase', () => {
     pruneConversations: () => 0,
     createMessage: record('addMessage'),
     getMessagesByConversation: () => [],
-    deleteMessage: () => {},
+    deleteMessage: record('deleteMessage'),
     searchMessages: () => [],
     upsertAgentRun: (project: string, input: { conversationId: string }) =>
       h.writes.push({ op: 'upsertAgentRun', project, id: input.conversationId }),
@@ -93,6 +93,32 @@ describe('chat db routing', () => {
       { op: 'updateConversation', project: A, id: 'c1' },
       { op: 'upsertAgentRun', project: A, id: 'c1' }
     ])
+  })
+
+  it("a message delete goes to its conversation's db, the same one its insert went to", () => {
+    open(A, [A, B])
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B, [A, B])
+
+    addMessage('c1')
+    invoke('chat:deleteMessage', { conversationId: 'c1', messageId: 'm1' })
+
+    expect(h.writes.filter((w) => w.op !== 'createConversation')).toEqual([
+      { op: 'addMessage', project: A, id: 'c1' },
+      { op: 'deleteMessage', project: A, id: 'm1' }
+    ])
+  })
+
+  it('drops a late message delete whose project is no longer open', () => {
+    open(A)
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    invoke('chat:deleteMessage', { conversationId: 'c1', messageId: 'm1' })
+    expect(h.writes.filter((w) => w.op === 'deleteMessage')).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('deleteMessage dropped'))
+    warn.mockRestore()
   })
 
   it('drops a late write whose project is no longer open instead of writing into the new one', () => {

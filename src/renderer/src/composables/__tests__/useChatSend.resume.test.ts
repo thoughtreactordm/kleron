@@ -143,6 +143,29 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(sentPrompt(h)).toContain('<conversation_history>')
   })
 
+  it('never replays a stop marker, or a placeholder for the cancelled reply, to the agent', async () => {
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+    // A cancelled turn: the prompt stays, the empty bubble goes, a marker is left.
+    chat.addMessageTo(CONV, prior('u9', 'user', 'abandoned question'))
+    chat.lastSubmittedPrompt = 'abandoned question'
+    chat.startAgentMessage(`stream:${CONV}`, 'Gemini')
+    chat.stopCurrentTurn(CONV, { reason: 'user' })
+    expect(chat.getMessagesFor(CONV).map((m) => m.role)).toEqual([
+      'user',
+      'agent',
+      'user',
+      'system'
+    ])
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+
+    const prompt = sentPrompt(h)
+    expect(prompt).toContain('abandoned question')
+    expect(prompt).not.toContain('stop-marker')
+    expect(prompt).not.toContain('Cancelled')
+    expect(prompt).not.toContain('output lost by client')
+  })
+
   it('still gives a fresh session its history after the turn carrying it was stopped', async () => {
     h.api.claudeStreamLostResume = vi.fn(async () => true)
     const releaseStart = holdSessionStart(h)

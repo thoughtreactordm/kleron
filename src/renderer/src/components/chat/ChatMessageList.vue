@@ -1,8 +1,9 @@
 <template>
   <ChatMessageItem
-    v-for="msg in messages"
-    :key="msg.id"
-    :msg="msg"
+    v-for="row in rows"
+    :key="row.msg.id"
+    :msg="row.msg"
+    :stop-mark="row.mark"
     @select-choice="(part, key) => emit('selectChoice', part, key)"
     @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
     @approve-plan="(part) => emit('approvePlan', part)"
@@ -18,15 +19,21 @@
 // (which re-renders the parent Chat.vue) leaves this child's props referentially
 // unchanged, so Vue skips it entirely — avoiding O(messages) vnode work per
 // keystroke. The thread still re-renders when messages mutate (e.g. streaming).
+import { computed } from 'vue'
 import type {
   ChoicePart,
   BinaryChoicePart,
   PlanPart
 } from '@renderer/composables/useMessageSegments'
+import { foldStopMarkers } from '@renderer/utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 import ChatMessageItem from './ChatMessageItem.vue'
 
-defineProps<{ messages: ChatMessage[] }>()
+const props = defineProps<{ messages: ChatMessage[] }>()
+
+// Stop markers are persisted rows of their own but render as a badge on the
+// message they follow, so they get no row here.
+const rows = computed(() => foldStopMarkers(props.messages))
 
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void

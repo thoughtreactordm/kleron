@@ -1362,8 +1362,10 @@ async function retryLastMessage(): Promise<void> {
     return
   }
 
-  // Non-stream retry path (unchanged)
-  const { userMsg } = chatStore.removeLastTurn()
+  // Non-stream retry path. Acts on this panel's conversation, which need not be
+  // the focused one (a toast's Retry is clicked outside the panel). A saved
+  // turn is deleted from SQLite too; a null id is the welcome draft, no rows.
+  const { userMsg } = chatStore.removeLastTurn(convId)
   if (!userMsg) return
   input.value = userMsg.displayContent ?? userMsg.content
   if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {
@@ -1493,7 +1495,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     displayContent: retryDisplay,
     timestamp: new Date().toISOString()
   }
-  chatStore.addMessage(newUserMsg)
+  chatStore.addMessageTo(convId, newUserMsg)
   chatStore
     .persistMessage(convId, newUserMsg)
     .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
@@ -1559,13 +1561,9 @@ async function onNewChat(): Promise<void> {
 }
 
 function onStopTurn(): void {
-  const reinstated = chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined)
-  // Only reinstate into an empty composer. Now that the composer stays live
-  // during a turn, the user may already be typing the follow-up — stopping
-  // shouldn't overwrite it with the prompt they just cancelled.
-  if (reinstated && !input.value.trim()) {
-    input.value = reinstated
-  }
+  // The store hands the prompt back to an empty composer (never over text the
+  // user is already typing) and marks the cancelled or stopped turn.
+  chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
 }
 
 /**
@@ -1875,7 +1873,8 @@ async function pushQueued(id: string): Promise<void> {
     if (convIsStreaming.value) {
       chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
         pauseQueue: false,
-        endCommands: false
+        endCommands: false,
+        reason: 'push'
       })
       // Let the interrupt settle so the kickoff below sees a turn-free session
       // rather than racing the streaming flags it is about to clear.
