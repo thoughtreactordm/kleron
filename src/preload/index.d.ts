@@ -226,6 +226,7 @@ declare global {
       storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       getStartupProject: () => Promise<string | null>
       projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
+      projectSpaceIcon: (dir: string) => Promise<string | null>
       getClaimedByOthers: () => Promise<string[]>
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>

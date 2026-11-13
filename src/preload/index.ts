@@ -351,6 +351,9 @@ const api = {
       ok: boolean
       reason?: 'claimed'
     }>,
+  /** A space folder's own app icon as a data URL, or null (WS35). */
+  projectSpaceIcon: (dir: string) =>
+    ipcRenderer.invoke('project:spaceIcon', dir) as Promise<string | null>,
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>

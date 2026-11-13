@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { app, ipcMain, dialog } from 'electron'
+import { findSpaceIcon } from '../services/spaceIcon'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -71,6 +72,10 @@ function dialogDefaultPath(): string {
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
+
+  // A space's own app icon for its Spaces strip tile (WS35). Reads only the
+  // fixed candidate names in spaceIcon.ts, never an arbitrary path.
+  ipcMain.handle('project:spaceIcon', (_event, dir: string) => findSpaceIcon(dir))
 
   // Which projects are open in OTHER live instances — the welcome screen badges
   // and disables these so a user never clicks into an already-open project.
