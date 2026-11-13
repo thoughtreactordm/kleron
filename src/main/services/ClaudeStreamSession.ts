@@ -340,7 +340,8 @@ export class ClaudeStreamSessionService {
       'claude',
       'stream-session',
       model,
-      permissionGate && ((request) => this.gatePermission(entry, request))
+      permissionGate && ((request) => this.gatePermission(entry, request)),
+      () => this.streamRepliesEnabled()
     )
 
     const proc = spawn('claude', args, {
@@ -868,6 +869,15 @@ export class ClaudeStreamSessionService {
       return 'insist'
     } catch {
       return 'insist'
+    }
+  }
+
+  /** Whether the parser shows reply deltas (`chat.claudeStreamReplies`, default on). */
+  private streamRepliesEnabled(): boolean {
+    try {
+      return settingsService.get('chat.claudeStreamReplies') !== false
+    } catch {
+      return true
     }
   }
 

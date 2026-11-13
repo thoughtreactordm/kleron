@@ -41,6 +41,32 @@ describe('TurnJournal', () => {
     expect(journal.activeTurn('stream:conv-1')).toBeNull()
   })
 
+  it('coalesces streamed text deltas so a long reply keeps its head', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1')
+    const delta = (content: string): StreamEvent =>
+      makeEvent('agent:reasoning', 'stream:conv-1', { message: '', content })
+    const tool = makeEvent('agent:tool-use', 'stream:conv-1', { message: 'Read a.ts' })
+    const whole = makeEvent('agent:reasoning', 'stream:conv-1', {
+      message: 'Done',
+      content: 'Done'
+    })
+    journal.record([start, ...Array.from({ length: 1500 }, (_, i) => delta(`${i % 10}`))])
+    journal.record([tool, delta('a'), delta('b'), whole])
+
+    const active = journal.activeTurn('stream:conv-1')!
+    expect(active.map((e) => e.type)).toEqual([
+      'turn:start',
+      'agent:reasoning',
+      'agent:tool-use',
+      'agent:reasoning',
+      'agent:reasoning'
+    ])
+    expect(active[1].content).toHaveLength(1500)
+    expect(active[1].content!.startsWith('0123456789')).toBe(true)
+    expect(active[3].content).toBe('ab')
+    expect(active[4]).toBe(whole)
+  })
+
   it('appends content events to the active turn', () => {
     const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
     const thinking = makeEvent('agent:thinking', 'stream:conv-1', { content: 'hmm' })

@@ -177,6 +177,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
   'chat.claudeStreamInput': true,
+  'chat.claudeStreamReplies': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
   'chat.permissionMode': 'default',
   'chat.lastComposerSelection': { agentId: '', effort: '' },

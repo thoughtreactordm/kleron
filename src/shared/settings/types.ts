@@ -368,6 +368,8 @@ export interface SettingsSchema {
   'chat.warnOnAgentSwitch': boolean
   /** Pass input to Claude Code via --input-format stream-json (experimental — requires billing P0 confirmation before enabling) */
   'chat.claudeStreamInput': boolean
+  /** Show Claude replies in the chat as they are written; the parser decides per content block, so it applies to live sessions */
+  'chat.claudeStreamReplies': boolean
   /** Minutes of inactivity before a Claude session is considered idle and a new session ID is issued */
   'chat.claudeSessionIdleTimeoutMinutes': number
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */

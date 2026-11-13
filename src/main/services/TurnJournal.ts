@@ -13,6 +13,15 @@ export const TURN_JOURNAL_SKIP: ReadonlySet<string> = new Set([
 ])
 const MAX_EVENTS = 1000 // matches StreamParserService MAX_RING_BUFFER
 
+/** A reply or thinking chunk streamed as a delta: no message, only `content`. */
+function isTextDelta(event: StreamEvent): boolean {
+  return (
+    (event.type === 'agent:reasoning' || event.type === 'agent:thinking') &&
+    event.message === '' &&
+    typeof event.content === 'string'
+  )
+}
+
 interface JournalEntry {
   active: boolean
   events: StreamEvent[]
@@ -36,6 +45,13 @@ export class TurnJournal {
       }
       const entry = this.entries.get(event.agentId)
       if (!entry) continue // events before the first turn:start are not a turn
+      // Streamed text arrives as many tiny deltas (`message: ''`); keep one event per run
+      // of them so a long reply cannot push its own head out of the cap.
+      const last = entry.events[entry.events.length - 1]
+      if (isTextDelta(event) && last && last.type === event.type && isTextDelta(last)) {
+        entry.events[entry.events.length - 1] = { ...last, content: last.content! + event.content }
+        continue
+      }
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
         // Retain index 0 (turn:start) so replay always has the bubble-creating event.
