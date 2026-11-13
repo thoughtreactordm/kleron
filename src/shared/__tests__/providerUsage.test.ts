@@ -140,6 +140,12 @@ describe('windowsForModel', () => {
     ])
   })
 
+  it('strips only the brand prefix from an id with a second colon', () => {
+    expect(
+      windowsForModel(pools, 'antigravity:gemini-3.8-flash-high:thinking').map((w) => w.id)
+    ).toEqual(['gemini-weekly', 'gemini-5h'])
+  })
+
   it('returns every window with no model, or a model no pool claims', () => {
     expect(windowsForModel(pools)).toHaveLength(4)
     expect(windowsForModel(pools, 'mystery-model')).toHaveLength(4)

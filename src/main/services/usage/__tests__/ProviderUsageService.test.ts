@@ -276,6 +276,31 @@ describe('ProviderUsageService', () => {
     service.dispose()
   })
 
+  // Activity after that intervening fetch found the old timer still set and
+  // scheduled nothing, so it waited for the next poll. It gets a trailing fetch
+  // a full gap after the intervening fetch, never sooner.
+  it('follows activity after an intervening fetch with a trailing fetch a gap later', async () => {
+    const { service, fetch } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+    await vi.advanceTimersByTimeAsync(1_000)
+    service.recordActivity('claude') // t=1s: immediate fetch
+    await vi.advanceTimersByTimeAsync(9_000)
+    service.recordActivity('claude') // t=10s: trailing fetch due at t=61s
+    await vi.advanceTimersByTimeAsync(20_000)
+    await service.refresh('claude') // t=30s: a manual refresh
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    service.recordActivity('claude') // t=40s: after the manual refresh
+    await vi.advanceTimersByTimeAsync(25_000) // t=65s: past the old timer
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(24_000) // t=89s: still inside the gap
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_000) // t=90s: a gap after the manual refresh
+    expect(fetch).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    service.dispose()
+  })
+
   it('passes a per-call context stamped with the fetch time', async () => {
     let seen: UsageFetchContext | null = null
     const { service } = build(async (ctx) => {

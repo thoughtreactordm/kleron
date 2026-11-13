@@ -1768,7 +1768,10 @@ export class AntigravitySession {
       // when a turn starts or settles, so one that outlasts the timeout (a long
       // foreground command, a long tool loop) used to be stopped mid-flight.
       // The turn's own stall watchdog and timeouts are what bound it.
-      if (entry.abort !== null && !entry.abort.signal.aborted) {
+      // A stopped turn counts too until it settles: its controller is only
+      // cleared in `startTurn()`'s `.finally()`, which re-arms this timer.
+      // Stopping it mid-unwind swallowed the turn's `turn:end('interrupted')`.
+      if (entry.abort !== null) {
         slog('idle-timeout-deferred', conversationId, { timeoutMinutes, reason: 'turn-in-flight' })
         this.resetIdleTimer(conversationId)
         return

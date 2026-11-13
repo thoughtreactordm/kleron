@@ -70,16 +70,16 @@ describe('registerGitHandlers review fixes', () => {
   })
 
   describe('git:discardFile', () => {
-    it('removes a newly staged file that was edited again, index and working tree', async () => {
+    it('restores a newly staged file that was edited again from the index, never deleting it', async () => {
       h.git.status.mockResolvedValue({
         files: [{ path: 'src/new.ts', index: 'A', working_dir: 'M' }]
       })
 
       await invoke('git:discardFile', { filepath: 'src/new.ts' })
 
-      expect(h.git.raw).toHaveBeenCalledWith(['rm', '-f', '--', 'src/new.ts'])
+      expect(h.git.checkout).toHaveBeenCalledWith(['--', 'src/new.ts'])
+      expect(h.git.raw).not.toHaveBeenCalled()
       expect(h.git.reset).not.toHaveBeenCalled()
-      expect(h.git.checkout).not.toHaveBeenCalled()
     })
 
     it('unstages a newly added file (index === A) without checking out HEAD', async () => {

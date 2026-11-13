@@ -180,16 +180,32 @@ export class ProviderUsageService {
     if (sinceFetch >= minGap) {
       void this.refresh(brand)
     } else if (sinceFetch > 0 && !state.trailing) {
-      const fetchedAt = state.lastFetchAt
-      state.trailing = setTimeout(() => {
-        state.trailing = null
-        // A fetch since then (the poll, a manual refresh) already has figures
-        // that include the activity, and another now would break the gap.
-        if (state.lastFetchAt !== fetchedAt) return
-        void this.refresh(brand)
-      }, minGap - sinceFetch)
-      state.trailing.unref?.()
+      this.scheduleTrailing(brand, state, minGap, minGap - sinceFetch)
     }
+  }
+
+  /** Arm the trailing fetch against the latest fetch, due `delay` ms from now. */
+  private scheduleTrailing(
+    brand: AgentBrand,
+    state: BrandState,
+    minGap: number,
+    delay: number
+  ): void {
+    const fetchedAt = state.lastFetchAt
+    state.trailing = setTimeout(() => {
+      state.trailing = null
+      if (state.lastFetchAt !== fetchedAt) {
+        // A fetch since then (the poll, a manual refresh) already has figures
+        // that include the earlier activity, and another now would break the
+        // gap. Activity after that fetch still needs one, a gap after it.
+        if (state.lastActivityAt > state.lastFetchAt) {
+          this.scheduleTrailing(brand, state, minGap, minGap - (this.now() - state.lastFetchAt))
+        }
+        return
+      }
+      void this.refresh(brand)
+    }, delay)
+    state.trailing.unref?.()
   }
 
   /**

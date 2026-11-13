@@ -404,8 +404,9 @@ export function windowsForModel(
   model?: string | null
 ): ProviderUsageWindow[] {
   if (!model || !windows.some((w) => w.appliesTo?.length)) return [...windows]
-  // Drop any `brand:` prefix (`antigravity:gemini-3.8-flash-low`).
-  const tokens = nameTokens(model.slice(model.lastIndexOf(':') + 1))
+  // Drop any `brand:` prefix (`antigravity:gemini-3.8-flash-low`). Only the
+  // first colon separates it, as in `parseDelegateId`: the model may hold more.
+  const tokens = nameTokens(model.slice(model.indexOf(':') + 1))
   const score = (w: ProviderUsageWindow): number =>
     Math.max(0, ...(w.appliesTo ?? []).map((entry) => poolEntryScore(entry, tokens)))
   const best = Math.max(0, ...windows.map(score))

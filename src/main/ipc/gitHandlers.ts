@@ -470,10 +470,11 @@ export function registerGitHandlers(): void {
     const status = await git.status()
     const file = status.files.find((f) => f.path === filepath)
     if (file?.index === 'A' && file.working_dir === 'M') {
-      // Staged as new, then edited again. HEAD has no copy to restore, and
-      // unstaging alone left the file and every edit on disk, so Discard
-      // discarded nothing. Remove it from the index and the working tree.
-      await git.raw(['rm', '-f', '--', filepath])
+      // Staged as new, then edited again. HEAD has no copy, so deleting the
+      // file would lose it for good. Discard only the later edits by
+      // restoring the staged version from the index; the file stays staged
+      // as new, and a second Discard unstages it via the branch below.
+      await git.checkout(['--', filepath])
     } else if (file?.index === 'A') {
       // Newly staged file (not in HEAD): just unstage it without touching the working tree
       await git.reset(['HEAD', '--', filepath])
