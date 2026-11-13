@@ -117,8 +117,10 @@ interface SessionEntry {
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
   /**
-   * Armed by `interrupt()`: SIGINTs the process if the in-band control request
-   * didn't end the turn in time. Cleared when the turn's `result` arrives.
+   * Armed by `interrupt()` only while work is in flight (see `hasWorkInFlight`):
+   * SIGINTs the process if the in-band control request didn't end the turn in
+   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`.
+   * Never armed for an idle session, since no `result` would ever disarm it.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
   /**
@@ -565,6 +567,10 @@ export class ClaudeStreamSessionService {
 
     slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
     entry.lastSendAt = Date.now()
+    // Sent before an interrupted turn's `result` (a resend or a pushed message):
+    // the chat has opened this message's bubble, which that turn's closing
+    // events would otherwise close.
+    streamParserService.supersedeInterruptedTurn(entry.terminalId)
 
     // Vision-capable models take the image(s) as inline content blocks alongside
     // the text; without images the content stays a bare string (unchanged wire
@@ -697,6 +703,21 @@ export class ClaudeStreamSessionService {
    * SIGINT is kept only as a fallback for a CLI that ignores the request: it
    * kills the process, and the renderer recovers by replaying history into a
    * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
+   *
+   * The fallback is armed only while work is in flight (`hasWorkInFlight`: a
+   * sent message awaiting its `result`, an open parser turn, or a session parked
+   * on background tasks). With none of those there is nothing to interrupt and
+   * no `result` will come to disarm it, so the control request is still written
+   * but no timer is armed.
+   * `sendUser` deliberately does NOT disarm it: a pushed message is sent right
+   * after the interrupt, before the interrupted turn's `result`, and a CLI that
+   * ignored the interrupt must still be SIGINTed.
+   *
+   * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
+   * remaining start and content through its `result` (`markTurnInterrupted`).
+   * The chat has already closed the turn, and the CLI may start it only now: a
+   * late `turn:start` would open a phantom bubble. Its closing events pass
+   * unless `sendUser` sends a newer message first, whose bubble they would close.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -708,16 +729,50 @@ export class ClaudeStreamSessionService {
       request_id: requestId,
       request: { subtype: 'interrupt' }
     })
-    slog('interrupt', conversationId, { requestId })
+    const turnInFlight = this.hasWorkInFlight(entry)
+    // The chat closes the turn at Stop, so the turn's late start and content
+    // must not reach it. Only when a `result` will come to end the drop: never
+    // on a session that is idle or only parked on background tasks.
+    const dropTurn = this.hasTurnInFlight(entry)
+    slog('interrupt', conversationId, {
+      requestId,
+      ...(!turnInFlight && { fallback: 'skipped-no-turn' }),
+      ...(dropTurn && { dropTurn })
+    })
+    if (dropTurn) streamParserService.markTurnInterrupted(entry.terminalId)
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
 
     this.clearInterruptFallback(entry)
+    // No turn in flight: the CLI has nothing to interrupt and will never emit a
+    // `result`, so an armed timer would outlive the interrupt and SIGINT the
+    // NEXT turn the user sends.
+    if (!turnInFlight) return
     entry.interruptFallback = setTimeout(() => {
       entry.interruptFallback = null
       if (entry.dead) return
       slog('interrupt-fallback-sigint', conversationId, { requestId })
       entry.proc.kill('SIGINT')
     }, INTERRUPT_FALLBACK_MS)
+  }
+
+  /**
+   * Is there anything an `interrupt` could act on? True when any of:
+   * - a message was sent and its `result` has not been seen (`lastSendAt`; covers
+   *   the window between `sendUser` and the CLI's `system/init`);
+   * - the parser has an open turn (covers turns the CLI starts by itself after a
+   *   background task finishes);
+   * - the session is parked on background tasks (Stop there ends the process via
+   *   the fallback; `resetIdleTimer` uses the same check).
+   */
+  private hasWorkInFlight(entry: SessionEntry): boolean {
+    return (
+      this.hasTurnInFlight(entry) || streamParserService.hasPendingBackgroundTasks(entry.terminalId)
+    )
+  }
+
+  /** A sent message awaits its `result`, or the parser has an open turn. */
+  private hasTurnInFlight(entry: SessionEntry): boolean {
+    return entry.lastSendAt != null || streamParserService.hasOpenTurn(entry.terminalId)
   }
 
   stop(conversationId: string): void {

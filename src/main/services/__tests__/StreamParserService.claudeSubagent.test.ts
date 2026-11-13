@@ -374,6 +374,16 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
   })
 })
 
+describe('AgentParser — hasOpenTurn', () => {
+  const INIT = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', session_id: 's' }
+
+  it('is open after system/init and closed after result', () => {
+    expect(run([]).parser.hasOpenTurn()).toBe(false)
+    expect(run([INIT]).parser.hasOpenTurn()).toBe(true)
+    expect(run([INIT, RESULT]).parser.hasOpenTurn()).toBe(false)
+  })
+})
+
 describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgrounded subagent', () => {
   it('parks the turn (turn:waiting) while the subagent is still running, then resolves on notification', () => {
     // Result fires while the subagent has not yet completed (task_started
