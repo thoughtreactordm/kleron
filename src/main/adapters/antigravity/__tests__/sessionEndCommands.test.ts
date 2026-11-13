@@ -242,4 +242,41 @@ describe('AntigravitySession -- end background commands on close/stop', () => {
       SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 60
     }
   })
+
+  it('does not idle out a session whose stopped turn is still unwinding', async () => {
+    SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 0.001 // 60 ms
+    try {
+      const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+      await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+      nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+        yield { type: 'text', content: 'working' }
+        // Stopped here: the turn takes several idle timeouts to unwind.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        yield { type: 'complete', cursor: 1 }
+      })
+
+      session.sendUser('c1', 'go')
+      await waitForEventCount('agent:reasoning', 1)
+      session.interrupt('c1')
+      // Idling out mid-unwind ended the session, and with it the turn's own
+      // `turn:end('interrupted')`, so none ever arrived.
+      await waitForEventCount('turn:end', 1)
+
+      expect(parserEvents().find((e) => e.type === 'turn:end')?.message).toBe('interrupted')
+      // Once settled, the turn re-arms the timer and the session may idle out
+      // after that; it must not have done so before the turn ended.
+      const calls = vi.mocked(broadcast).mock.calls
+      const turnEndAt = calls.findIndex(
+        ([channel, events]) =>
+          channel === 'parser:event' &&
+          (events as Array<{ type: string }>).some((e) => e.type === 'turn:end')
+      )
+      const idleEndAt = calls.findIndex(([channel]) => channel === 'stream:idle-end')
+      expect(idleEndAt === -1 || idleEndAt > turnEndAt).toBe(true)
+      session.stop('c1')
+    } finally {
+      SETTINGS['chat.claudeSessionIdleTimeoutMinutes'] = 60
+    }
+  })
 })
