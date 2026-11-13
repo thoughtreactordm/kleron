@@ -289,6 +289,24 @@ export class DelegateJobService {
       job.result = result
       job.settle(result)
       this.finished(job)
+      // A queued job never sent `agent:task-started`, so the chat has no task
+      // for its card. This one event carries the whole card: what was asked,
+      // of which model, and that it was cancelled.
+      job.emit({
+        type: 'agent:task-done',
+        message: `Delegate: ${job.promptHead}`,
+        backgroundTask: {
+          ...this.task(job),
+          finishedAt: job.finishedAt,
+          status: 'failed',
+          subagent: {
+            source: 'kleron-delegate',
+            prompt: job.params.prompt,
+            model: job.model,
+            result: result.error
+          }
+        }
+      })
     }
     return true
   }

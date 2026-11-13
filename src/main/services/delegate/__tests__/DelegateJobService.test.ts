@@ -331,6 +331,28 @@ describe('DelegateJobService', () => {
     expect(done?.backgroundTask).toMatchObject({ id: jobId, status: 'failed' })
     expect(done?.backgroundTask?.subagent?.result).toMatch(/cancelled/i)
   })
+
+  it('a cancelled queued job emits one task-done that carries its whole card', async () => {
+    const events: StreamEvent[] = []
+    const { runner } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    for (let i = 0; i < 4; i++) svc.start(params('c1', `running-${i}`))
+    const queued = svc.start(params('c1', 'waiting', (e) => events.push(e as StreamEvent)))
+    expect(svc.status('c1', queued)).toMatchObject({ status: 'queued' })
+
+    svc.cancelAll('c1', 'queued')
+
+    // It never started, so there is no task-started for the chat to build on.
+    expect(events.map((e) => e.type)).toEqual(['agent:task-done'])
+    expect(events[0].backgroundTask).toMatchObject({
+      id: queued,
+      taskType: 'delegate',
+      status: 'failed',
+      subagent: { source: 'kleron-delegate', prompt: 'waiting' }
+    })
+    expect(events[0].backgroundTask?.subagent?.model).toBeTruthy()
+    expect(events[0].backgroundTask?.subagent?.result).toMatch(/cancelled/i)
+  })
 })
 
 // ---------------------------------------------------------------------------
