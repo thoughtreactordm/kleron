@@ -120,9 +120,9 @@
         <UBadge
           :label="STOP_MARKER_LABEL.cancelled"
           icon="i-lucide-ban"
-          color="neutral"
+          color="error"
           variant="subtle"
-          size="sm"
+          size="md"
         />
       </div>
     </template>

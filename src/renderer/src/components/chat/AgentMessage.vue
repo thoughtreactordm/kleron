@@ -60,9 +60,9 @@
               v-if="stopped"
               :label="STOP_MARKER_LABEL.stopped"
               icon="i-lucide-square"
-              color="neutral"
+              color="error"
               variant="subtle"
-              size="sm"
+              size="md"
               class="w-fit"
             />
 
