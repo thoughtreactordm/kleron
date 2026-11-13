@@ -36,7 +36,6 @@
         v-for="space in pinned"
         :key="space.id"
         :space="space"
-        :label="monogram(space.name)"
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
@@ -59,7 +58,6 @@
         v-for="space in others"
         :key="space.id"
         :space="space"
-        :label="monogram(space.name)"
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
@@ -78,7 +76,7 @@
 import { computed, ref, watch } from 'vue'
 import HubGlyph from './HubGlyph.vue'
 import SpaceTile from './SpaceTile.vue'
-import { monogram, orderStrip, type StripSpace } from '@renderer/composables/useSpacesStrip'
+import { orderStrip, type StripSpace } from '@renderer/composables/useSpacesStrip'
 
 const props = defineProps<{
   spaces: StripSpace[]

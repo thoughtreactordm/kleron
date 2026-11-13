@@ -20,7 +20,7 @@
       variant="link"
       aria-label="Spaces"
       aria-controls="spaces-strip"
-      :aria-expanded="strip.open.value"
+      :aria-expanded="strip.atHub.value ? strip.hubColumnExpanded.value : strip.open.value"
       class="size-9 justify-center rounded-lg p-0 text-primary hover:text-primary active:text-primary"
       :class="lit && 'motion-reduce:[--logo-core:var(--ui-text-highlighted)]'"
       @click="strip.toggle()"
@@ -74,5 +74,8 @@ import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 const BURST_DELAYS = [0, 200]
 
 const strip = useSpacesStrip()
-const lit = computed(() => !strip.open.value && strip.attentionElsewhere.value)
+// The Hub shows its own Needs you inbox, so the logo only calls from a space.
+const lit = computed(
+  () => !strip.atHub.value && !strip.open.value && strip.attentionElsewhere.value
+)
 </script>

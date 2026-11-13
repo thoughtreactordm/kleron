@@ -799,15 +799,27 @@ const spacesMenu = computed<MenuBarItem>(() => {
                 : 'i-lucide-circle',
       color: status === 'needs-you' && s.id !== current ? 'warning' : undefined,
       suffix: s.location === 'Local' ? undefined : s.location,
-      onSelect: () => spacesStrip.switchTo(s.id)
+      onSelect: () => spacesStrip.enterSpace(s.id)
     }
   }
 
   const sections: DropdownMenuItem[][] = [
     [
-      { label: 'Go to Hub', icon: markRaw(HubGlyph), onSelect: () => spacesStrip.goHub() },
+      spacesStrip.atHub.value && current
+        ? {
+            label: `Back to ${spacesStrip.spaces.value.find((s) => s.id === current)?.name ?? 'last space'}`,
+            icon: 'i-lucide-undo-2',
+            onSelect: () => spacesStrip.enterSpace(current)
+          }
+        : { label: 'Go to Hub', icon: markRaw(HubGlyph), onSelect: () => spacesStrip.goHub() },
       {
-        label: spacesStrip.open.value ? 'Hide Spaces Strip' : 'Show Spaces Strip',
+        label: spacesStrip.atHub.value
+          ? spacesStrip.hubColumnExpanded.value
+            ? 'Fold Spaces Column'
+            : 'Unfold Spaces Column'
+          : spacesStrip.open.value
+            ? 'Hide Spaces Strip'
+            : 'Show Spaces Strip',
         icon: 'i-lucide-panel-left',
         onSelect: () => spacesStrip.toggle()
       }

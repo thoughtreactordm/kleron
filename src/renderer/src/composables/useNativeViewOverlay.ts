@@ -2,6 +2,7 @@ import { watch, onBeforeUnmount, computed, ref, shallowReactive, type Ref } from
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
 import { currentTheme } from './useThemeSync'
+import { spaceVeiled } from './useSpacesStrip'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -213,7 +214,9 @@ export function useNativeViewOverlay(options: {
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
-    const wanted = laidOut && !isSwapped.value
+    // Behind the Hub the view hides even without a still frame: the swap's
+    // frame-first rule would otherwise leave it painting over the Hub.
+    const wanted = laidOut && !isSwapped.value && !spaceVeiled.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
     // paint straight over it. A view already showing keeps the swap's own rule.
@@ -276,7 +279,8 @@ export function useNativeViewOverlay(options: {
       wantsSwap,
       toastRects,
       () => session.value?.status,
-      spacedBottomInset
+      spacedBottomInset,
+      spaceVeiled
     ],
     () => scheduleSync()
   )

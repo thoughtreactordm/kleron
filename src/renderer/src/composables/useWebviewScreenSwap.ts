@@ -1,6 +1,7 @@
 import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
 import { useOverlayObserver } from './useOverlayObserver'
 import { isPanelDragging } from '@renderer/stores/layout'
+import { spaceVeiled } from './useSpacesStrip'
 
 /**
  * Swaps a live WebContentsView for a static screenshot when DOM overlays
@@ -42,8 +43,14 @@ export function useWebviewScreenSwap(
   const screenshotUri = ref<string | null>(null)
   const { overlayActive } = useOverlayObserver()
 
+  // spaceVeiled: the grid is fading to or from the Hub, so the still frame
+  // moves with it; behind the Hub, nothing shows.
   const shouldSwap = computed(
-    () => overlayActive.value || isPanelDragging.value || (options.extraSwap?.value ?? false)
+    () =>
+      overlayActive.value ||
+      isPanelDragging.value ||
+      spaceVeiled.value ||
+      (options.extraSwap?.value ?? false)
   )
   const isSwapped = computed(() => screenshotUri.value !== null)
 

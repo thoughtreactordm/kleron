@@ -4,56 +4,98 @@
       <template v-if="appReady">
         <TopMenu />
 
-        <!-- WS35 strip proof: a shell column outside Dockview that pushes the
-             grid rather than overlaying it, so native views stay clear. Only
-             the strip fades; the grid's left edge slides (150ms CSS transition,
-             Dockview follows through its own resize observer; terminals already
-             throttle refits to 100ms and native views re-measure per frame). -->
-        <!-- The slot itself, always painted beneath the grid (no z-index,
-             earlier in the DOM), so neither the strip's fade nor the grid's
-             slide ever exposes the body's colour. Hidden by the grid when the
-             strip is closed. -->
-        <div
-          class="fixed left-0 w-13 spaced:bg-canvas"
-          :style="{ top: contentStyle.top, bottom: contentStyle.bottom }"
-          aria-hidden="true"
+        <!-- WS35 Hub proof. Back to front: the ground (canvas + watermarks),
+             the space's grid, the Hub, and the left slot that holds the Spaces
+             column or the strip. Hub ↔ space is one step of a camera: entering
+             a space moves in (the Hub grows past and fades, the grid rises from
+             0.97), coming home pulls back. The left slot never fades out on a
+             switch: the column folds into the strip or unfolds from it (H15:
+             the strip stays put, only the area to its right changes). -->
+        <HubBackdrop
+          :present="spacesStrip.atHub.value"
+          class="fixed inset-x-0 bottom-0"
+          :style="{ top: 'var(--ui-header-height)' }"
         />
-        <!-- A short fade with a few px of drift. Opening runs alongside the
-             grid's slide; closing fades out first (100ms) and the grid slides
-             back only after, so the fading strip never sits over the grid. -->
-        <Transition
-          enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
-          enter-from-class="-translate-x-1.5 opacity-0"
-          leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
-          leave-to-class="-translate-x-1.5 opacity-0"
-          @after-leave="stripReserved = false"
-        >
-          <SpacesStripShell
-            v-if="spacesStrip.open.value"
-            class="fixed left-0 z-10"
-            :style="{ top: contentStyle.top, bottom: contentStyle.bottom }"
-          />
-        </Transition>
 
-        <!-- Panel-based layout when a project is open -->
+        <!-- The space. Kept mounted behind the Hub (H2: leaving doesn't stop
+             it). The outer box follows the strip (150ms, Dockview resizes with
+             it); the inner one runs the switch, so neither waits on the other.
+             The grid's size never changes on a switch, so Dockview doesn't
+             relayout mid-animation. -->
         <div
           v-if="store.currentProject"
-          class="fixed inset-x-0 overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
-          :style="contentStyle"
+          class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
+          :style="spaceStyle"
         >
-          <PanelHost />
+          <div
+            class="h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
+            :class="
+              spacesStrip.atHub.value
+                ? 'invisible scale-[0.97] opacity-0 duration-200 ease-in'
+                : 'visible scale-100 opacity-100 delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+            "
+            :inert="spacesStrip.atHub.value"
+          >
+            <PanelHost />
+          </div>
         </div>
 
-        <!-- Route-based views (welcome, settings) -->
+        <!-- The Hub. Mounted only while home, so its chat never runs beside
+             the space's own. -->
         <div
-          v-else
-          class="fixed inset-x-0 overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
-          :style="contentStyle"
+          class="fixed right-0 bottom-0 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :class="!spacesStrip.atHub.value && 'pointer-events-none'"
+          :style="hubStyle"
         >
-          <RouterView />
+          <Transition
+            enter-active-class="transition-[opacity,scale] delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity"
+            enter-from-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
+            leave-active-class="transition-[opacity,scale] duration-200 ease-in motion-reduce:transition-opacity"
+            leave-to-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
+          >
+            <Hub
+              v-if="spacesStrip.atHub.value"
+              class="origin-center"
+            />
+          </Transition>
         </div>
 
-        <BottomBar v-if="store.currentProject" />
+        <!-- The left slot: in the Hub, the Spaces column or (folded) the strip;
+             in a space, the strip or nothing. Its width animates while the old
+             contents fade out under the clip and the new fade in. Closing the
+             strip in a space fades it first (100ms) and gives the width back
+             only after, so the fading strip never sits over the grid. -->
+        <div
+          class="fixed left-0 z-10 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :style="columnStyle"
+        >
+          <Transition
+            enter-active-class="transition delay-75 duration-150 ease-out motion-reduce:transition-none"
+            enter-from-class="-translate-x-1.5 opacity-0"
+            leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+            leave-to-class="-translate-x-1.5 opacity-0"
+            @after-leave="onColumnLeft"
+          >
+            <HubSpacesColumn
+              v-if="columnContent === 'list'"
+              key="list"
+              class="absolute inset-y-0 left-0"
+              :last-space-id="store.currentProject ? spacesStrip.currentId.value : null"
+              @enter="spacesStrip.enterSpace"
+            />
+            <SpacesStripShell
+              v-else-if="columnContent === 'strip'"
+              key="strip"
+              class="absolute inset-y-0 left-0"
+            />
+          </Transition>
+        </div>
+
+        <BottomBar
+          v-if="store.currentProject"
+          class="transition-opacity duration-200 motion-reduce:transition-none"
+          :class="spacesStrip.atHub.value && 'pointer-events-none opacity-0'"
+        />
 
         <CommandPalette
           v-model="commandPalette.isOpen"
@@ -182,6 +224,9 @@ import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
+import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
+import HubBackdrop from './components/hub/HubBackdrop.vue'
+import Hub from './views/Hub.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
@@ -246,6 +291,14 @@ const { agents } = useAgentConfig()
 
 const spacesStrip = useSpacesStrip()
 
+// The Hub follows the real project: none means home, one opened from outside
+// the Hub (startup, File > Open) means its space.
+watch(
+  () => !!store.currentProject,
+  (hasProject) => spacesStrip.syncToProject(hasProject),
+  { immediate: true }
+)
+
 // Whether the grid leaves room for the strip: taken as the strip opens (both
 // animate together), given back only after the strip's fade-out ends.
 const stripReserved = ref(spacesStrip.open.value)
@@ -255,12 +308,42 @@ watch(
     if (open) stripReserved.value = true
   }
 )
+function onColumnLeft(): void {
+  if (!spacesStrip.open.value) stripReserved.value = false
+}
 
-const contentStyle = computed(() => ({
+// 3.25rem = the strip's w-13, which centres its tiles under the header logo;
+// 18.75rem = the Hub's Spaces column (w-75).
+const STRIP_W = '3.25rem'
+const COLUMN_W = '18.75rem'
+
+const columnContent = computed<'list' | 'strip' | null>(() => {
+  if (spacesStrip.atHub.value) return spacesStrip.hubColumnExpanded.value ? 'list' : 'strip'
+  return spacesStrip.open.value ? 'strip' : null
+})
+
+const columnStyle = computed(() => ({
   top: 'var(--ui-header-height)',
-  bottom: store.currentProject ? '1.5rem' : '0px',
-  // 3.25rem = the strip's w-13, which centres its tiles under the header logo
-  left: stripReserved.value ? '3.25rem' : '0px'
+  bottom: store.currentProject && !spacesStrip.atHub.value ? '1.5rem' : '0px',
+  width: spacesStrip.atHub.value
+    ? spacesStrip.hubColumnExpanded.value
+      ? COLUMN_W
+      : STRIP_W
+    : stripReserved.value
+      ? STRIP_W
+      : '0px'
+}))
+
+const spaceStyle = computed(() => ({
+  top: 'var(--ui-header-height)',
+  bottom: '1.5rem',
+  left: stripReserved.value ? STRIP_W : '0px',
+  right: '0px'
+}))
+
+const hubStyle = computed(() => ({
+  top: 'var(--ui-header-height)',
+  left: spacesStrip.hubColumnExpanded.value ? COLUMN_W : STRIP_W
 }))
 
 // Native views paint over toasts, so the toaster takes the first corner none of

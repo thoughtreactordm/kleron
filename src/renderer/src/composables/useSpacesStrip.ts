@@ -2,10 +2,11 @@
  * WS35 strip proof: shared state for the Spaces strip and the logo toggle.
  *
  * PROOF ONLY. The spaces here are mock data mixed with the real current
- * project, so the strip's look and behaviour can be judged before the space
- * registry (WS35 P1) and live spaces (P2) exist. Switching, opening and
- * suspending are simulated: they move the "current" marker and flip `live`,
- * they never touch the real project. See spec-hub, Navigation.
+ * project, so the Hub's and the strip's look and behaviour can be judged
+ * before the space registry (WS35 P1) and live spaces (P2) exist. Switching,
+ * opening and suspending mock spaces are simulated: they move the "current"
+ * marker and flip `live`, and show the real project's grid. Hub ↔ space is
+ * real. See spec-hub, Navigation.
  */
 import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { dirname, join } from 'path-browserify'
@@ -250,6 +251,41 @@ function ensureIcon(path: string): void {
 }
 
 const open = ref(false)
+/**
+ * The Hub is on screen. App.vue keeps it in step with the real project: no
+ * project means the Hub, and a project opened from outside the Hub (startup,
+ * File > Open) means the space.
+ */
+const atHub = ref(true)
+/** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
+const hubColumnExpanded = ref(true)
+/** A Hub ↔ space change is animating. */
+const switching = ref(false)
+
+/** How long a Hub ↔ space change runs, delay included (App.vue's stage classes). */
+export const SWITCH_MS = 380
+
+/**
+ * Native views (Preview, artifacts) paint above the DOM, so they can't fade
+ * with the grid. While the space is behind the Hub, or on its way in or out,
+ * they show their still frame (which does move with the grid) or nothing.
+ */
+export const spaceVeiled = computed(() => atHub.value || switching.value)
+
+let switchTimer: number | undefined
+function beginSwitch(): void {
+  switching.value = true
+  window.clearTimeout(switchTimer)
+  switchTimer = window.setTimeout(() => (switching.value = false), SWITCH_MS)
+}
+
+/** Sets the Hub flag, animating only when it actually changes. */
+function setAtHub(value: boolean): void {
+  if (atHub.value === value) return
+  beginSwitch()
+  atHub.value = value
+}
+
 const mock = ref<StripSpace[]>(seed())
 /** null = the real project is current (or none, on the Hub) */
 const simulatedCurrent = ref<string | null>(null)
@@ -279,14 +315,24 @@ export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others
 
 export interface SpacesStripApi {
   open: Ref<boolean>
+  atHub: Ref<boolean>
+  hubColumnExpanded: Ref<boolean>
   spaces: ComputedRef<StripSpace[]>
   currentId: ComputedRef<string | null>
   attentionElsewhere: ComputedRef<boolean>
   /** unresolved items in other live spaces; a rise restarts the logo's cycle */
   attentionCount: ComputedRef<number>
+  /** H15: in a space it opens and closes the strip; in the Hub it folds the Spaces column */
   toggle: () => void
-  /** proof: the Hub view isn't built, so inside a project this only explains that */
   goHub: () => void
+  /**
+   * Leave the Hub for a space. The Spaces column folds into the strip, which
+   * stays open in the space (H15: the strip stays put, only the area to its
+   * right changes). Mock spaces stand in on the real project's grid.
+   */
+  enterSpace: (id: string) => void
+  /** Hub ↔ space follows the real project; see `atHub`. */
+  syncToProject: (hasProject: boolean) => void
   switchTo: (id: string) => void
   suspend: (id: string) => void
   raiseAttention: () => void
@@ -351,18 +397,33 @@ export function useSpacesStrip(): SpacesStripApi {
   )
 
   function toggle(): void {
-    open.value = !open.value
+    if (atHub.value) hubColumnExpanded.value = !hubColumnExpanded.value
+    else open.value = !open.value
   }
 
   function goHub(): void {
-    if (!appStore.currentProject) return
-    toast.add({
-      title: 'Hub view not built yet',
-      description:
-        'This proof covers the strip and the Spaces menu. The Hub view is a WS35 P1 card.',
-      icon: markRaw(HubGlyph),
-      color: 'neutral'
-    })
+    setAtHub(true)
+  }
+
+  function enterSpace(id: string): void {
+    if (!appStore.currentProject) {
+      // Nothing real to show: the mock spaces borrow the real project's grid.
+      toast.add({
+        title: 'Mock space',
+        description: 'Open a real project from Inactive to see the switch into a space.',
+        icon: markRaw(HubGlyph),
+        color: 'neutral'
+      })
+      return
+    }
+    switchTo(id)
+    open.value = true
+    setAtHub(false)
+  }
+
+  function syncToProject(hasProject: boolean): void {
+    if (!hasProject) setAtHub(true)
+    else if (atHub.value) setAtHub(false)
   }
 
   function switchTo(id: string): void {
@@ -434,12 +495,16 @@ export function useSpacesStrip(): SpacesStripApi {
 
   return {
     open,
+    atHub,
+    hubColumnExpanded,
     spaces,
     currentId,
     attentionElsewhere,
     attentionCount,
     toggle,
     goHub,
+    enterSpace,
+    syncToProject,
     switchTo,
     suspend,
     raiseAttention,

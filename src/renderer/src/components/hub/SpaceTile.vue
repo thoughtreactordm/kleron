@@ -21,43 +21,15 @@
     >
       <UButton
         ref="trigger"
-        :label="space.icon ? undefined : label"
         :aria-label="`${space.name}${current ? ' (current)' : ''}`"
         :aria-current="current ? 'page' : undefined"
         color="neutral"
         variant="ghost"
-        class="size-10 justify-center rounded-lg p-0 text-sm font-semibold tracking-wide"
+        class="size-10 justify-center rounded-lg p-0 text-sm"
         :class="[tileClass, tabClass]"
         @click="emit('select')"
       >
-        <!-- The project's own app icon when it has one; the monogram (label)
-             otherwise. The slot itself is conditional: an empty default slot
-             would still replace the label. An SVG icon is drawn as a mask in
-             the tile's text colour, so it follows the theme; a raster icon
-             keeps its own colours. -->
-        <template
-          v-if="space.icon"
-          #default
-        >
-          <span
-            v-if="mask"
-            class="size-6 bg-current"
-            :style="{
-              maskImage: mask,
-              maskSize: 'contain',
-              maskRepeat: 'no-repeat',
-              maskPosition: 'center'
-            }"
-            aria-hidden="true"
-          />
-          <img
-            v-else
-            :src="space.icon"
-            alt=""
-            class="size-6 object-contain"
-            :class="!space.live && 'opacity-50 grayscale'"
-          />
-        </template>
+        <SpaceMark :space="space" />
       </UButton>
     </UChip>
 
@@ -78,11 +50,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import SpacePeek from './SpacePeek.vue'
+import SpaceMark from './SpaceMark.vue'
 import TabJoinSeam from '../layout/TabJoinSeam.vue'
 import { useTabJoin } from '@renderer/composables/useTabJoin'
-import { spaceStatus, svgMask, type StripSpace } from '@renderer/composables/useSpacesStrip'
+import { spaceStatus, type StripSpace } from '@renderer/composables/useSpacesStrip'
 
-const props = defineProps<{ space: StripSpace; label: string; current: boolean }>()
+const props = defineProps<{ space: StripSpace; current: boolean }>()
 const emit = defineEmits<{
   peek: [open: boolean]
   select: []
@@ -94,7 +67,6 @@ const open = ref(false)
 watch(open, (value) => emit('peek', value))
 
 const status = computed(() => spaceStatus(props.space))
-const mask = computed(() => svgMask(props.space.icon))
 
 // Open spaces are small cards, the same surface and ring as the panels, so
 // they read in light and dark modes alike. The current one carries the

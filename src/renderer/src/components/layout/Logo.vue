@@ -33,7 +33,7 @@
          from where they're defined), clipped to the mark's outer shape so it
          never draws outside it, swept by the `animate-logo-sheen` keyframes
          in main.css -->
-    <template v-if="sheen">
+    <template v-if="sheen || sheenOnce">
       <defs>
         <clipPath :id="`${uid}-clip`">
           <use :href="`#${uid}-outer`" />
@@ -68,6 +68,10 @@
           height="590"
           :fill="`url(#${uid}-band)`"
           class="animate-logo-sheen [transform-box:fill-box] motion-reduce:hidden"
+          :class="
+            sheenOnce &&
+            '[animation-delay:var(--logo-sheen-delay,0ms)] [animation-fill-mode:both] [animation-iteration-count:1]'
+          "
         />
       </g>
     </template>
@@ -77,7 +81,11 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 
-defineProps<{ sheen?: boolean }>()
+defineProps<{
+  sheen?: boolean
+  /** One sweep on mount, then rest: a greeting rather than a signal. */
+  sheenOnce?: boolean
+}>()
 
 const uid = `logo-${useId()}`
 </script>
