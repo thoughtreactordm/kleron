@@ -171,6 +171,7 @@ export const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
 const STEP_TYPE_PLANNER_RESPONSE = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
 const STEP_TYPE_GENERIC = 'CORTEX_STEP_TYPE_GENERIC'
 const STEP_TYPE_SEARCH_WEB = 'CORTEX_STEP_TYPE_SEARCH_WEB'
+const STEP_TYPE_MCP_TOOL = 'CORTEX_STEP_TYPE_MCP_TOOL'
 const STEP_TYPE_RUN_COMMAND = 'CORTEX_STEP_TYPE_RUN_COMMAND'
 const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
 const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
@@ -568,6 +569,13 @@ function extractResultPayload(step: CascadeStep): string {
       return JSON.stringify(step.invokeSubagent ?? {})
     case STEP_TYPE_GENERIC:
     default: {
+      // An MCP tool's result is the server's own reply. The rest of the
+      // envelope repeats the call the planner step already announced, and
+      // left in place it buried a delegate's jobId one level down. With no
+      // `resultString` (e.g. a `resultUri`) the whole payload is kept below.
+      if (step.type === STEP_TYPE_MCP_TOOL && typeof step.mcpTool?.resultString === 'string') {
+        return step.mcpTool.resultString
+      }
       const generic = step.generic
       if (typeof generic?.result?.result === 'string') return generic.result.result
       if (generic) return JSON.stringify(generic)
@@ -598,6 +606,53 @@ function typedStepPayload(step: CascadeStep): Record<string, unknown> | undefine
   return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
     ? (payload as Record<string, unknown>)
     : undefined
+}
+
+/**
+ * Tool-call arguments as a plain object: a JSON string is parsed, an object is
+ * taken as is. The cast this replaces was a lie for every non-object JSON
+ * value: `JSON.parse('null')` is null, and a bare array/string/number parses
+ * fine too. All of them reached `describeToolCall()` (which reads `args.path`)
+ * as a `Record` and threw "Cannot read properties of null", killing the turn.
+ * Only a plain object is usable; every other shape, malformed JSON included,
+ * degrades to no-args.
+ */
+function argsObject(raw: unknown): Record<string, unknown> {
+  let value = raw
+  if (typeof raw === 'string') {
+    if (!raw) return {}
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      return {}
+    }
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+/**
+ * Cascade's gateway for every MCP tool, Kleron's own included. Seen live
+ * (2.31.0, 2026-11-13) with args `{ServerName, ToolName, Arguments}` and
+ * `Arguments` already an object.
+ */
+const MCP_GATEWAY_TOOL = 'call_mcp_tool'
+
+/**
+ * A `call_mcp_tool` call as the tool it invokes: `ToolName` with `Arguments`,
+ * so a `kleron_delegate` call reads as that tool everywhere downstream (its
+ * delegate card, the permission card, tool-chip grouping). Every other call,
+ * and a gateway call with no `ToolName`, comes back unchanged.
+ */
+function unwrapMcpGatewayCall(
+  name: string,
+  args: Record<string, unknown>
+): { name: string; args: Record<string, unknown> } {
+  if (name !== MCP_GATEWAY_TOOL) return { name, args }
+  const toolName = args.ToolName ?? args.toolName
+  if (typeof toolName !== 'string' || !toolName) return { name, args }
+  return { name: toolName, args: argsObject(args.Arguments ?? args.arguments) }
 }
 
 // Observed on-disk (trajectory transcript log, not the RPC wire shape): a
@@ -813,25 +868,8 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
         events.push({ type: 'tool_error', id: tc.id, name: tc.name, error: tc.invalidJsonErr })
         continue
       }
-      let args: Record<string, unknown> = {}
-      if (tc.argumentsJson) {
-        try {
-          const parsed: unknown = JSON.parse(tc.argumentsJson)
-          // The cast this replaces was a lie for every non-object JSON value:
-          // `JSON.parse('null')` is null, and a bare array/string/number
-          // parses fine too. All of them reached `describeToolCall()` (which
-          // reads `args.path`) as a `Record` and threw "Cannot read properties
-          // of null", killing the turn. Only a plain object is usable; every
-          // other shape degrades to no-args, exactly like the malformed-JSON
-          // catch below already did.
-          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            args = parsed as Record<string, unknown>
-          }
-        } catch {
-          args = {}
-        }
-      }
-      events.push({ type: 'tool_call', id: tc.id, name: tc.name, args })
+      const args = argsObject(tc.argumentsJson)
+      events.push({ type: 'tool_call', id: tc.id, ...unwrapMcpGatewayCall(tc.name, args) })
     }
     return events
   }
@@ -863,10 +901,14 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // step's `metadata.toolSummary`, a sibling of `metadata.toolCall`, not
     // from anything inside the tool call's own arguments.
     const description = step.metadata?.toolSummary ?? step.metadata?.toolAction
+    // An MCP step is named after the tool it ran, matching its unwrapped
+    // announcement (`unwrapMcpGatewayCall`). The checks below keep reading
+    // the Cascade tool name.
+    const name = step.mcpTool?.toolCall?.name || toolCall.name
     if (status === STATUS_DONE || isBackgroundLaunchStep(step)) {
       const result = extractResultPayload(step)
       const events: CascadeProtocolEvent[] = [
-        { type: 'tool_result', id: toolCall.id, name: toolCall.name, result, description }
+        { type: 'tool_result', id: toolCall.id, name, result, description }
       ]
       // Both checks below are independent of whether the step arrived typed
       // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
@@ -908,7 +950,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
               : 'Cascade tool step failed.'
     const msg =
       step.error?.userErrorMessage ?? step.error?.shortError ?? step.error?.fullError ?? fallbackMsg
-    return [{ type: 'tool_error', id: toolCall.id, name: toolCall.name, error: msg, description }]
+    return [{ type: 'tool_error', id: toolCall.id, name, error: msg, description }]
   }
   return []
 }

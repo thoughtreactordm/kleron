@@ -72,6 +72,17 @@ server name is ever needed.
 
 Antigravity's MCP client is Streamable-HTTP only — no SSE, no stdio.
 
+**Tool calls go through a gateway** `[LIVE]` (2.31.0, 2026-11-13): the
+planner announces every MCP call as `call_mcp_tool` with args
+`{ServerName, ToolName, Arguments}` (`Arguments` an object), and the result
+arrives as a `CORTEX_STEP_TYPE_MCP_TOOL` step carrying
+`mcpTool {serverName, toolCall {id, name, argumentsJson}, resultString}`,
+where `toolCall.name` is the real tool and `resultString` the server's reply.
+`mapCascadeStepToEvents` unwraps both halves, so the rest of Kleron sees e.g.
+`kleron_delegate` with its own arguments and its `{jobId, ...}` reply.
+`mcpTool.resultUri` (the other arm of the result oneof) is descriptor-only;
+a step carrying it keeps the whole payload as its result.
+
 ## Cancellation semantics
 
 A cancelled generation transitions to `status: DONE` with
