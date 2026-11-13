@@ -13,6 +13,10 @@
         class="flex items-center gap-2"
         @pointerdown.capture="captureMenuTarget"
       >
+        <!-- First in the row, ahead of the collapsed menu, so its centre (px-2 +
+             half of 36px = 26px) never moves; the Spaces strip is sized to that
+             centre rather than the header reserving a cell for the strip -->
+        <HubLogoButton />
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
         <UDropdownMenu
@@ -41,12 +45,6 @@
             />
           </template>
         </UDropdownMenu>
-        <span class="font-mono text-lg font-medium text-primary">
-          <Logo
-            width="24"
-            height="24"
-          />
-        </span>
         <div
           class="items-center"
           :class="minimalTopMenu ? 'hidden' : 'hidden lg:flex'"
@@ -73,7 +71,21 @@
                 size="sm"
                 :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
-              />
+              >
+                <!-- Inverted neutral reads under any theme or token set -->
+                <template
+                  v-if="menu.count"
+                  #trailing
+                >
+                  <UBadge
+                    :label="String(menu.count)"
+                    color="neutral"
+                    variant="solid"
+                    size="sm"
+                    class="min-w-4 justify-center rounded-full px-1 py-0 text-[10px] leading-4"
+                  />
+                </template>
+              </UButton>
               <template #content-top="{ sub }">
                 <TabJoinSeam
                   v-if="!sub"
@@ -96,12 +108,9 @@
            the traffic lights (titlebar-inset pads past them) -->
       <span
         v-else
-        class="flex items-center text-primary"
+        class="flex items-center"
       >
-        <Logo
-          width="24"
-          height="24"
-        />
+        <HubLogoButton />
       </span>
     </template>
 
@@ -307,12 +316,20 @@
 
 <script setup lang="ts">
 import Logo from './layout/Logo.vue'
+import HubLogoButton from './hub/HubLogoButton.vue'
+import HubGlyph from './hub/HubGlyph.vue'
+import {
+  orderStrip,
+  spaceStatus,
+  useSpacesStrip,
+  type StripSpace
+} from '@renderer/composables/useSpacesStrip'
 import ProjectPicker from './ProjectPicker.vue'
 import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
+import { computed, markRaw, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -749,22 +766,80 @@ function isLeafOffered(leaf: MenuSchemaLeaf): boolean {
 interface MenuBarItem {
   label: string
   items?: DropdownMenuItem[][]
+  /** Number badge on the trigger (Spaces: other spaces that need you). */
+  count?: number
 }
 
-const menuBar = computed<MenuBarItem[]>(() =>
-  menuSchema.map((group) => ({
+// WS35 strip proof: a renderer-only Spaces menu built from the strip's state.
+// Not in menuSchema yet, because its items are dynamic and the macOS native
+// menu would need its own handling.
+const spacesStrip = useSpacesStrip()
+
+const spacesMenu = computed<MenuBarItem>(() => {
+  const current = spacesStrip.currentId.value
+  const { pinned, others } = orderStrip(spacesStrip.spaces.value)
+  const live = [...pinned.filter((s) => s.live), ...others]
+  const needsYou = live.filter((s) => s.id !== current && s.attention.length > 0)
+  const quiet = live.filter((s) => !needsYou.includes(s))
+  const closedPins = pinned.filter((s) => !s.live)
+
+  const spaceItem = (s: StripSpace): DropdownMenuItem => {
+    const status = spaceStatus(s)
+    return {
+      label: s.name,
+      icon:
+        s.id === current
+          ? 'i-lucide-check'
+          : !s.live
+            ? 'i-lucide-pin'
+            : status === 'needs-you'
+              ? 'i-lucide-circle-alert'
+              : status === 'running'
+                ? 'i-lucide-circle-play'
+                : 'i-lucide-circle',
+      color: status === 'needs-you' && s.id !== current ? 'warning' : undefined,
+      suffix: s.location === 'Local' ? undefined : s.location,
+      onSelect: () => spacesStrip.switchTo(s.id)
+    }
+  }
+
+  const sections: DropdownMenuItem[][] = [
+    [
+      { label: 'Go to Hub', icon: markRaw(HubGlyph), onSelect: () => spacesStrip.goHub() },
+      {
+        label: spacesStrip.open.value ? 'Hide Spaces Strip' : 'Show Spaces Strip',
+        icon: 'i-lucide-panel-left',
+        onSelect: () => spacesStrip.toggle()
+      }
+    ]
+  ]
+  if (needsYou.length)
+    sections.push([{ label: 'Needs you', type: 'label' }, ...needsYou.map(spaceItem)])
+  if (quiet.length) sections.push([{ label: 'Open', type: 'label' }, ...quiet.map(spaceItem)])
+  if (closedPins.length) {
+    sections.push([{ label: 'Pinned', type: 'label' }, ...closedPins.map(spaceItem)])
+  }
+  return { label: 'Spaces', items: sections, count: needsYou.length || undefined }
+})
+
+const menuBar = computed<MenuBarItem[]>(() => {
+  const groups: MenuBarItem[] = menuSchema.map((group) => ({
     label: group.label,
     items: group.sections
       .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
       .filter((section) => section.length > 0)
   }))
-)
+  // Spaces leads, beside the logo, in the slot macOS gives the app menu: it's
+  // app-level (across projects), where File and the rest act on the open one
+  groups.unshift(spacesMenu.value)
+  return groups
+})
 
 // Narrow widths collapse the menu bar into one dropdown: each top-level group
 // (File, Edit, View…) becomes a parent item whose children are that group's items.
 const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   menuBar.value.map((menu) => ({
-    label: menu.label,
+    label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
     children: menu.items
   }))
 ])

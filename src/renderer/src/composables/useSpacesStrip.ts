@@ -1,0 +1,451 @@
+/**
+ * WS35 strip proof: shared state for the Spaces strip and the logo toggle.
+ *
+ * PROOF ONLY. The spaces here are mock data mixed with the real current
+ * project, so the strip's look and behaviour can be judged before the space
+ * registry (WS35 P1) and live spaces (P2) exist. Switching, opening and
+ * suspending are simulated: they move the "current" marker and flip `live`,
+ * they never touch the real project. See spec-hub, Navigation.
+ */
+import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { dirname, join } from 'path-browserify'
+import { useAppStore } from '@renderer/stores/app'
+import { useGitStore } from '@renderer/stores/git'
+import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
+
+export type SpaceStatus = 'running' | 'idle' | 'needs-you'
+
+export interface SpaceAttention {
+  kind: 'permission' | 'ask_user' | 'approval' | 'unreachable'
+  label: string
+  /** epoch ms the item was raised; the oldest unresolved one drives the sort */
+  at: number
+}
+
+export interface StripSpace {
+  id: string
+  name: string
+  /** display location: `Local`, `SSH homelab.local`, `Devcontainer` */
+  location: string
+  branch: string | null
+  pinned: boolean
+  pinOrder?: number
+  live: boolean
+  /** epoch ms the space became live; tie-break for spaces with nothing pending */
+  openedAt: number
+  /** epoch ms the space was last opened, for the inactive peek */
+  lastOpened: number
+  attention: SpaceAttention[]
+  agents: { name: string; step: string }[]
+  devServers: string[]
+  board: { todo: number; doing: number; review: number } | null
+  /** the space's folder, when it is on this machine; its icon is looked up there */
+  path?: string
+  /** the project's own app icon as a data URL, when one was found */
+  icon?: string
+}
+
+/**
+ * The tile's fallback mark: two uppercase letters, the initials of the first
+ * two words (`kleron-site` → KS, `mediaTools` → MT) or the first two letters of
+ * a one-word name (`oscine` → OS).
+ */
+export function monogram(name: string): string {
+  const words = name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  const mark = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)
+  return mark.toUpperCase()
+}
+
+const MIN = 60_000
+const REAL_ID = 'current-project'
+
+function seed(): StripSpace[] {
+  const now = Date.now()
+  return [
+    {
+      id: 'oscine',
+      name: 'oscine',
+      location: 'Local',
+      branch: 'feat/smart-playlists',
+      pinned: true,
+      pinOrder: 0,
+      live: true,
+      openedAt: now - 90 * MIN,
+      lastOpened: now - 90 * MIN,
+      attention: [],
+      agents: [{ name: 'Claude', step: 'Running tests' }],
+      devServers: [':5173'],
+      board: { todo: 6, doing: 2, review: 1 }
+    },
+    {
+      id: 'kleron-site',
+      name: 'kleron-site',
+      location: 'Local',
+      branch: 'main',
+      pinned: true,
+      pinOrder: 1,
+      live: false,
+      openedAt: 0,
+      lastOpened: now - 3 * 24 * 60 * MIN,
+      attention: [],
+      agents: [],
+      devServers: [],
+      board: null
+    },
+    {
+      id: 'dotfiles',
+      name: 'dotfiles',
+      location: 'Local',
+      branch: 'main',
+      pinned: true,
+      pinOrder: 2,
+      live: true,
+      openedAt: now - 40 * MIN,
+      lastOpened: now - 40 * MIN,
+      attention: [],
+      agents: [],
+      devServers: [],
+      board: null
+    },
+    {
+      id: 'media-tools',
+      name: 'media-tools',
+      location: 'Devcontainer',
+      branch: 'fix/ffmpeg-probe',
+      pinned: false,
+      live: true,
+      openedAt: now - 30 * MIN,
+      lastOpened: now - 30 * MIN,
+      attention: [
+        { kind: 'permission', label: 'Codex wants to run `npm install`', at: now - 6 * MIN }
+      ],
+      agents: [{ name: 'Codex', step: 'Waiting for permission' }],
+      devServers: [],
+      board: { todo: 3, doing: 1, review: 0 }
+    },
+    {
+      id: 'nas-backup',
+      name: 'nas-backup',
+      location: 'SSH homelab.local',
+      branch: 'main',
+      pinned: false,
+      live: true,
+      openedAt: now - 20 * MIN,
+      lastOpened: now - 20 * MIN,
+      attention: [
+        { kind: 'ask_user', label: 'Which snapshot should be pruned?', at: now - 2 * MIN }
+      ],
+      agents: [{ name: 'Claude', step: 'Asked a question' }],
+      devServers: [],
+      board: null
+    },
+    {
+      id: 'familiar-lab',
+      name: 'familiar-lab',
+      location: 'Local',
+      branch: 'ws31/p3-schedules',
+      pinned: false,
+      live: true,
+      openedAt: now - 10 * MIN,
+      lastOpened: now - 10 * MIN,
+      attention: [],
+      agents: [{ name: 'Vivi', step: 'Drafting the brief' }],
+      devServers: [],
+      board: { todo: 9, doing: 1, review: 2 }
+    }
+  ]
+}
+
+/** Mock spaces that exist beside the real project on disk, so their icon lookup is real. */
+const MOCK_SIBLING_FOLDERS = new Set(['oscine', 'kleron-site'])
+/** Icon lookups by folder: undefined = not asked yet, null = none found. */
+const icons = reactive(new Map<string, string | null>())
+
+function iconFor(path: string | undefined): string | undefined {
+  return path ? (icons.get(path) ?? undefined) : undefined
+}
+
+const masks = new Map<string, string | null>()
+
+/**
+ * An SVG icon as a CSS mask, so the tile can fill it with a theme colour
+ * (currentColor) instead of the project's own palette. A full-size background
+ * plate (the first shape painted, a rect or circle covering the viewBox, common
+ * in app icons and favicons) is dropped first, or the mask would be a solid tile.
+ * Null for raster icons, which keep their own colours. Memoised per icon.
+ */
+export function svgMask(icon: string | undefined): string | null {
+  if (!icon?.startsWith('data:image/svg+xml')) return null
+  const cached = masks.get(icon)
+  if (cached !== undefined) return cached
+  let mask: string | null = null
+  try {
+    const source = atob(icon.slice(icon.indexOf(',') + 1))
+    const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
+    const svg = doc.documentElement
+    if (svg.nodeName === 'svg') {
+      const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
+      const plate = firstShape(svg)
+      const shapes = svg.querySelectorAll(SHAPES).length
+      if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}")`
+    }
+  } catch {
+    mask = null // unreadable svg: show it as an image instead
+  }
+  masks.set(icon, mask)
+  return mask
+}
+
+const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,use,text,image'
+/** Elements that draw nothing; skipped when looking for the first shape. */
+const NON_DRAWING = new Set(['defs', 'metadata', 'title', 'desc', 'style', 'sodipodi:namedview'])
+
+/**
+ * The first shape painted, in document order: a plate sits behind everything
+ * else, often inside an editor's layer group (Inkscape) after its metadata.
+ */
+function firstShape(parent: Element): Element | null {
+  for (const child of Array.from(parent.children)) {
+    if (NON_DRAWING.has(child.nodeName)) continue
+    if (child.nodeName === 'g') {
+      const inner = firstShape(child)
+      if (inner) return inner
+      continue
+    }
+    return child
+  }
+  return null
+}
+
+function isPlate(el: Element, vbW: number, vbH: number): boolean {
+  const num = (name: string): number => Number(el.getAttribute(name) ?? 0)
+  const covers = (value: string | null, full: number): boolean =>
+    value === '100%' || (Number.isFinite(full) && Number(value) >= full * 0.95)
+  if (el.nodeName === 'rect') {
+    return (
+      num('x') <= 0 &&
+      num('y') <= 0 &&
+      covers(el.getAttribute('width'), vbW) &&
+      covers(el.getAttribute('height'), vbH)
+    )
+  }
+  if (el.nodeName === 'circle') {
+    return Number.isFinite(vbW) && num('r') >= (Math.min(vbW, vbH) / 2) * 0.95
+  }
+  return false
+}
+
+/** Ask main once per folder; called from a watcher, never from a computed. */
+function ensureIcon(path: string): void {
+  if (icons.has(path)) return
+  icons.set(path, null)
+  window.api
+    .projectSpaceIcon(path)
+    .then((url) => icons.set(path, url))
+    .catch(() => icons.set(path, null)) // no icon is fine: the monogram stands in
+}
+
+const open = ref(false)
+const mock = ref<StripSpace[]>(seed())
+/** null = the real project is current (or none, on the Hub) */
+const simulatedCurrent = ref<string | null>(null)
+const realOpenedAt = Date.now() - 5 * MIN
+
+export function spaceStatus(space: StripSpace): SpaceStatus {
+  if (space.attention.length > 0) return 'needs-you'
+  return space.agents.length > 0 || space.devServers.length > 0 ? 'running' : 'idle'
+}
+
+/**
+ * H19: pins in fixed `pinOrder` slots; the other live spaces with the
+ * longest-waiting unresolved attention item first, then the ones with nothing
+ * pending in the order they were opened.
+ */
+export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others: StripSpace[] } {
+  const pinned = spaces
+    .filter((s) => s.pinned)
+    .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0))
+  const oldest = (s: StripSpace): number =>
+    s.attention.length ? Math.min(...s.attention.map((a) => a.at)) : Infinity
+  const others = spaces
+    .filter((s) => !s.pinned && s.live)
+    .sort((a, b) => oldest(a) - oldest(b) || a.openedAt - b.openedAt)
+  return { pinned, others }
+}
+
+export interface SpacesStripApi {
+  open: Ref<boolean>
+  spaces: ComputedRef<StripSpace[]>
+  currentId: ComputedRef<string | null>
+  attentionElsewhere: ComputedRef<boolean>
+  /** unresolved items in other live spaces; a rise restarts the logo's cycle */
+  attentionCount: ComputedRef<number>
+  toggle: () => void
+  /** proof: the Hub view isn't built, so inside a project this only explains that */
+  goHub: () => void
+  switchTo: (id: string) => void
+  suspend: (id: string) => void
+  raiseAttention: () => void
+  resolveAll: () => void
+  addLiveSpace: () => void
+  togglePin: (id: string) => void
+  reset: () => void
+}
+
+export function useSpacesStrip(): SpacesStripApi {
+  const appStore = useAppStore()
+  const gitStore = useGitStore()
+  const toast = useToast()
+
+  const spaces = computed<StripSpace[]>(() => {
+    const project = appStore.currentProject
+    if (!project) return mock.value
+    const parent = dirname(project.path)
+    const withIcons = mock.value.map((s) => {
+      if (!MOCK_SIBLING_FOLDERS.has(s.id)) return s
+      const path = join(parent, s.id)
+      return { ...s, path, icon: iconFor(path) }
+    })
+    const real: StripSpace = {
+      id: REAL_ID,
+      name: project.name,
+      location: 'Local',
+      branch: gitStore.branch,
+      pinned: false,
+      live: true,
+      openedAt: realOpenedAt,
+      lastOpened: realOpenedAt,
+      attention: [],
+      agents: [],
+      devServers: [],
+      board: null,
+      path: project.path,
+      icon: iconFor(project.path)
+    }
+    return [...withIcons.filter((s) => s.name !== project.name), real]
+  })
+
+  watch(
+    () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
+    (paths) => paths.forEach(ensureIcon),
+    { immediate: true }
+  )
+
+  const currentId = computed(
+    () => simulatedCurrent.value ?? (appStore.currentProject ? REAL_ID : null)
+  )
+
+  /** The logo dot: another live space needs you (the visible one's prompts are on screen). */
+  const attentionElsewhere = computed(() =>
+    spaces.value.some((s) => s.live && s.id !== currentId.value && s.attention.length > 0)
+  )
+
+  const attentionCount = computed(() =>
+    spaces.value
+      .filter((s) => s.live && s.id !== currentId.value)
+      .reduce((n, s) => n + s.attention.length, 0)
+  )
+
+  function toggle(): void {
+    open.value = !open.value
+  }
+
+  function goHub(): void {
+    if (!appStore.currentProject) return
+    toast.add({
+      title: 'Hub view not built yet',
+      description:
+        'This proof covers the strip and the Spaces menu. The Hub view is a WS35 P1 card.',
+      icon: markRaw(HubGlyph),
+      color: 'neutral'
+    })
+  }
+
+  function switchTo(id: string): void {
+    const space = mock.value.find((s) => s.id === id)
+    if (space && !space.live) {
+      space.live = true
+      space.openedAt = Date.now()
+    }
+    if (space) space.lastOpened = Date.now()
+    simulatedCurrent.value = id === REAL_ID ? null : id
+    // Visiting a space doesn't resolve its attention items (spec-hub, H19).
+  }
+
+  function suspend(id: string): void {
+    const space = mock.value.find((s) => s.id === id)
+    if (!space) return
+    space.live = false
+    space.attention = []
+    space.agents = []
+    space.devServers = []
+    if (simulatedCurrent.value === id) simulatedCurrent.value = null
+  }
+
+  // --- proof controls -------------------------------------------------------
+
+  function raiseAttention(): void {
+    const candidates = mock.value.filter((s) => s.live && s.id !== currentId.value)
+    const pick = candidates[Math.floor(Math.random() * candidates.length)]
+    if (!pick) return
+    pick.attention.push({ kind: 'approval', label: 'Vivi wants to open a PR', at: Date.now() })
+  }
+
+  function resolveAll(): void {
+    for (const s of mock.value) s.attention = []
+  }
+
+  function addLiveSpace(): void {
+    const n = mock.value.filter((s) => s.id.startsWith('scratch-')).length + 1
+    const now = Date.now()
+    mock.value.push({
+      id: `scratch-${n}`,
+      name: `scratch-${n}`,
+      location: 'Local',
+      branch: 'main',
+      pinned: false,
+      live: true,
+      openedAt: now,
+      lastOpened: now,
+      attention: [],
+      agents: [{ name: 'Claude', step: 'Thinking' }],
+      devServers: [],
+      board: null
+    })
+  }
+
+  function togglePin(id: string): void {
+    const space = mock.value.find((s) => s.id === id)
+    if (!space) return
+    space.pinned = !space.pinned
+    space.pinOrder = space.pinned
+      ? Math.max(-1, ...mock.value.filter((s) => s.pinned).map((s) => s.pinOrder ?? 0)) + 1
+      : undefined
+  }
+
+  function reset(): void {
+    mock.value = seed()
+    simulatedCurrent.value = null
+  }
+
+  return {
+    open,
+    spaces,
+    currentId,
+    attentionElsewhere,
+    attentionCount,
+    toggle,
+    goHub,
+    switchTo,
+    suspend,
+    raiseAttention,
+    resolveAll,
+    addLiveSpace,
+    togglePin,
+    reset
+  }
+}

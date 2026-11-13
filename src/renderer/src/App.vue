@@ -4,10 +4,41 @@
       <template v-if="appReady">
         <TopMenu />
 
+        <!-- WS35 strip proof: a shell column outside Dockview that pushes the
+             grid rather than overlaying it, so native views stay clear. Only
+             the strip fades; the grid's left edge slides (150ms CSS transition,
+             Dockview follows through its own resize observer; terminals already
+             throttle refits to 100ms and native views re-measure per frame). -->
+        <!-- The slot itself, always painted beneath the grid (no z-index,
+             earlier in the DOM), so neither the strip's fade nor the grid's
+             slide ever exposes the body's colour. Hidden by the grid when the
+             strip is closed. -->
+        <div
+          class="fixed left-0 w-13 spaced:bg-canvas"
+          :style="{ top: contentStyle.top, bottom: contentStyle.bottom }"
+          aria-hidden="true"
+        />
+        <!-- A short fade with a few px of drift. Opening runs alongside the
+             grid's slide; closing fades out first (100ms) and the grid slides
+             back only after, so the fading strip never sits over the grid. -->
+        <Transition
+          enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
+          enter-from-class="-translate-x-1.5 opacity-0"
+          leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+          leave-to-class="-translate-x-1.5 opacity-0"
+          @after-leave="stripReserved = false"
+        >
+          <SpacesStripShell
+            v-if="spacesStrip.open.value"
+            class="fixed left-0 z-10"
+            :style="{ top: contentStyle.top, bottom: contentStyle.bottom }"
+          />
+        </Transition>
+
         <!-- Panel-based layout when a project is open -->
         <div
           v-if="store.currentProject"
-          class="fixed inset-x-0 overflow-hidden"
+          class="fixed inset-x-0 overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="contentStyle"
         >
           <PanelHost />
@@ -16,7 +47,7 @@
         <!-- Route-based views (welcome, settings) -->
         <div
           v-else
-          class="fixed inset-x-0 overflow-hidden"
+          class="fixed inset-x-0 overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="contentStyle"
         >
           <RouterView />
@@ -150,6 +181,8 @@ import LeaveChatModal from './components/chat/LeaveChatModal.vue'
 import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
+import SpacesStripShell from './components/hub/SpacesStripShell.vue'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
@@ -211,9 +244,23 @@ const { openFile } = useFileOpen()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
 
+const spacesStrip = useSpacesStrip()
+
+// Whether the grid leaves room for the strip: taken as the strip opens (both
+// animate together), given back only after the strip's fade-out ends.
+const stripReserved = ref(spacesStrip.open.value)
+watch(
+  () => spacesStrip.open.value,
+  (open) => {
+    if (open) stripReserved.value = true
+  }
+)
+
 const contentStyle = computed(() => ({
   top: 'var(--ui-header-height)',
-  bottom: store.currentProject ? '1.5rem' : '0px'
+  bottom: store.currentProject ? '1.5rem' : '0px',
+  // 3.25rem = the strip's w-13, which centres its tiles under the header logo
+  left: stripReserved.value ? '3.25rem' : '0px'
 }))
 
 // Native views paint over toasts, so the toaster takes the first corner none of
