@@ -71,9 +71,10 @@ describe('subagentSpecsFromToolUse', () => {
     ])
   })
 
-  it('does not treat kleron_delegate_await / _status as a spawn', () => {
+  it('does not treat kleron_delegate_await / _status / _cancel as a spawn', () => {
     expect(subagentSpecsFromToolUse('kleron_delegate_await', { jobId: 'dlg-1' })).toEqual([])
     expect(subagentSpecsFromToolUse('mcp__kleron__kleron_delegate_status', {})).toEqual([])
+    expect(subagentSpecsFromToolUse('mcp__kleron__kleron_delegate_cancel', {})).toEqual([])
   })
 
   it('parses Antigravity invoke_subagent with Subagents as a JSON string', () => {
@@ -142,9 +143,10 @@ describe('isDelegateToolName', () => {
     expect(isDelegateToolName('mcp__kleron__kleron_delegate')).toBe(true)
   })
 
-  it('rejects the await/status siblings and unrelated tools', () => {
+  it('rejects the await/status/cancel siblings and unrelated tools', () => {
     expect(isDelegateToolName('kleron_delegate_await')).toBe(false)
     expect(isDelegateToolName('kleron_delegate_status')).toBe(false)
+    expect(isDelegateToolName('kleron_delegate_cancel')).toBe(false)
     expect(isDelegateToolName('Read')).toBe(false)
     expect(isDelegateToolName(undefined)).toBe(false)
   })

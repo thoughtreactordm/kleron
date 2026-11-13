@@ -1388,7 +1388,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
+      'Expose the Delegator tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
     group: 'delegation',
     tier: { min: 'advanced' }
   },
@@ -1451,6 +1451,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs; the CLI delegates (Claude, Codex, Cursor, Antigravity) cannot, so raise this if they run long shell commands. 0 turns the idle check off, leaving only the job time limit.',
     group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.onStop',
+    label: 'When a Chat Is Stopped',
+    valueType: 'string',
+    default: 'cancel-all',
+    description:
+      'What pressing Stop does to the delegate jobs that chat started. Cancel all = abort running jobs and drop queued ones; Cancel queued = let running jobs finish but start no more; Keep = leave every job running. Pushing a queued message never cancels delegates, and an agent can always cancel its own with kleron_delegate_cancel.',
+    group: 'delegation',
+    tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
   {
     key: 'agents.delegator.router.enabled',

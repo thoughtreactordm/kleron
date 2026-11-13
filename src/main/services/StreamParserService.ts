@@ -1974,6 +1974,8 @@ export class AgentParser {
         return 'Delegate await'
       case 'delegate_status':
         return 'Delegate status'
+      case 'delegate_cancel':
+        return 'Delegate cancel'
       default:
         return op.replace(/_/g, ' ')
     }

@@ -234,6 +234,125 @@ describe('DelegateJobService', () => {
     expect(running?.error).toMatch(/cancelled/i)
     expect(svc.cancel('c1', 'dlg-missing')).toBe(false)
   })
+
+  it('cancelAll aborts running jobs, drops queued ones and leaves other conversations alone', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const signals: AbortSignal[] = []
+    const svc = new DelegateJobService((o) => {
+      if (o.signal) signals.push(o.signal)
+      return runner(o)
+    })
+    const c1 = Array.from({ length: 6 }, (_, i) => svc.start(params('c1', `c1-${i}`)))
+    const c2 = svc.start(params('c2', 'c2-job'))
+    expect(calls()).toBe(5) // c1's four slots + c2's one
+
+    const outcome = svc.cancelAll('c1')
+    expect(outcome).toEqual({ cancelled: c1, alreadyFinished: [] })
+    // c1's runners see the abort; c2's does not.
+    expect(signals.slice(0, 4).every((s) => s.aborted)).toBe(true)
+    expect(signals[4].aborted).toBe(false)
+
+    // Queued jobs settle at once as cancelled.
+    for (const id of c1.slice(4)) {
+      expect(await svc.await('c1', id)).toMatchObject({
+        success: false,
+        error: expect.stringMatching(/cancelled/i)
+      })
+    }
+
+    // The running runners return on their abort; no queued job starts in the freed slots.
+    for (let i = 0; i < 4; i++) settle(i, fail('Delegate was cancelled.'))
+    for (const id of c1.slice(0, 4)) {
+      expect(await svc.await('c1', id, 1)).toMatchObject({ success: false })
+    }
+    expect(calls()).toBe(5)
+    expect((svc.status('c1') as { status: string }[]).every((j) => j.status === 'failed')).toBe(
+      true
+    )
+
+    // c2 is untouched and still finishes normally.
+    expect(svc.status('c2', c2)).toMatchObject({ status: 'running' })
+    settle(4, ok('c2 done'))
+    expect(await svc.await('c2', c2)).toMatchObject({ success: true, text: 'c2 done' })
+  })
+
+  it("cancelAll with scope 'queued' drops queued jobs and lets running ones finish", async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const signals: AbortSignal[] = []
+    const svc = new DelegateJobService((o) => {
+      if (o.signal) signals.push(o.signal)
+      return runner(o)
+    })
+    const jobs = Array.from({ length: 6 }, (_, i) => svc.start(params('c1', `c1-${i}`)))
+    expect(calls()).toBe(4)
+
+    expect(svc.cancelAll('c1', 'queued')).toEqual({
+      cancelled: jobs.slice(4),
+      alreadyFinished: []
+    })
+    expect(signals.some((s) => s.aborted)).toBe(false)
+    for (const id of jobs.slice(4)) {
+      expect(await svc.await('c1', id)).toMatchObject({
+        success: false,
+        error: expect.stringMatching(/cancelled/i)
+      })
+    }
+
+    // The running jobs finish normally, and no queued job takes a freed slot.
+    for (let i = 0; i < 4; i++) settle(i, ok(`done ${i}`))
+    for (const id of jobs.slice(0, 4)) {
+      expect(await svc.await('c1', id)).toMatchObject({ success: true })
+    }
+    expect(calls()).toBe(4)
+  })
+
+  it('cancelAll reports finished jobs without touching them', async () => {
+    const { runner, settle } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const done = svc.start(params('c1', 'quick'))
+    const live = svc.start(params('c1', 'slow'))
+    settle(0, ok('finished'))
+    await svc.await('c1', done)
+
+    expect(svc.cancelAll('c1')).toEqual({ cancelled: [live], alreadyFinished: [done] })
+    expect(svc.status('c1', done)).toMatchObject({ status: 'done', success: true })
+    expect(svc.cancelAll('c-none')).toEqual({ cancelled: [], alreadyFinished: [] })
+  })
+
+  it('a cancelled running job emits task-done as failed, so its card ends', async () => {
+    const events: StreamEvent[] = []
+    const { runner, settle } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const jobId = svc.start(params('c1', 'x', (e) => events.push(e as StreamEvent)))
+    svc.cancelAll('c1')
+    settle(0, fail('Delegate was cancelled.'))
+    await svc.await('c1', jobId)
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: jobId, status: 'failed' })
+    expect(done?.backgroundTask?.subagent?.result).toMatch(/cancelled/i)
+  })
+
+  it('a cancelled queued job emits one task-done that carries its whole card', async () => {
+    const events: StreamEvent[] = []
+    const { runner } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    for (let i = 0; i < 4; i++) svc.start(params('c1', `running-${i}`))
+    const queued = svc.start(params('c1', 'waiting', (e) => events.push(e as StreamEvent)))
+    expect(svc.status('c1', queued)).toMatchObject({ status: 'queued' })
+
+    svc.cancelAll('c1', 'queued')
+
+    // It never started, so there is no task-started for the chat to build on.
+    expect(events.map((e) => e.type)).toEqual(['agent:task-done'])
+    expect(events[0].backgroundTask).toMatchObject({
+      id: queued,
+      taskType: 'delegate',
+      status: 'failed',
+      subagent: { source: 'kleron-delegate', prompt: 'waiting' }
+    })
+    expect(events[0].backgroundTask?.subagent?.model).toBeTruthy()
+    expect(events[0].backgroundTask?.subagent?.result).toMatch(/cancelled/i)
+  })
 })
 
 // ---------------------------------------------------------------------------
