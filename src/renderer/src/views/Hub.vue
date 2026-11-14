@@ -74,7 +74,7 @@
          clip while the width animates, so nothing in them reflows. -->
     <aside
       class="relative h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-      :class="columnOpen ? 'w-[clamp(22rem,32cqw,32rem)]' : 'w-10'"
+      :class="columnOpen ? 'w-[clamp(22rem,32cqw,32rem)]' : 'w-12'"
     >
       <Transition
         enter-active-class="transition delay-75 duration-150 ease-out motion-reduce:transition-none"

@@ -5,32 +5,31 @@
     :text="drop.isOver.value ? `Hand to ${familiar.name}` : tooltip"
     :content="{ side }"
   >
-    <UChip
-      :show="unread > 0 && !drop.isOver.value"
-      :text="unread > 9 ? '9+' : unread"
-      color="primary"
-      size="lg"
-      position="top-right"
-      inset
+    <UButton
+      :aria-label="`${tooltip}${unread ? `, ${unread} unread` : ''}`"
+      color="neutral"
+      variant="ghost"
+      class="relative size-10 justify-center rounded-lg p-0 transition-[box-shadow,background-color]"
+      :class="drop.isOver.value && 'bg-primary/10 ring-2 ring-primary/50'"
+      @click="emit('click')"
+      @dragenter="drop.onDragenter"
+      @dragover="drop.onDragover"
+      @dragleave="drop.onDragleave"
+      @drop="drop.onDrop"
     >
-      <UButton
-        :aria-label="`${tooltip}${unread ? `, ${unread} unread` : ''}`"
-        color="neutral"
-        variant="ghost"
-        class="size-10 justify-center rounded-lg p-0 transition-[box-shadow,background-color]"
-        :class="drop.isOver.value && 'bg-primary/10 ring-2 ring-primary/50'"
-        @click="emit('click')"
-        @dragenter="drop.onDragenter"
-        @dragover="drop.onDragover"
-        @dragleave="drop.onDragleave"
-        @drop="drop.onDrop"
-      >
-        <FamiliarAvatar
-          :expression="expression"
-          :size="24"
-        />
-      </UButton>
-    </UChip>
+      <FamiliarAvatar
+        :expression="expression"
+        :size="24"
+      />
+      <!-- A count, so a badge rather than UChip (its sizes are status dots). -->
+      <UBadge
+        v-if="unread > 0 && !drop.isOver.value"
+        :label="unread > 9 ? '9+' : String(unread)"
+        color="primary"
+        size="sm"
+        class="pointer-events-none absolute -top-1 -right-1 min-w-4.5 justify-center rounded-full px-1 tabular-nums"
+      />
+    </UButton>
   </UTooltip>
 </template>
 

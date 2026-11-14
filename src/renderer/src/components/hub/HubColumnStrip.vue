@@ -4,7 +4,7 @@
        waits. Transparent with no border of its own, like the Spaces strip (H18). -->
   <nav
     :aria-label="`${familiar.name} and Needs you`"
-    class="flex w-10 flex-col items-center gap-1.5 bg-transparent"
+    class="flex w-12 flex-col items-center gap-1.5 bg-transparent pt-1"
   >
     <FamiliarGlyphButton
       :tooltip="`Show ${familiar.name}`"
@@ -17,22 +17,21 @@
       :text="`${needsYou} need${needsYou === 1 ? 's' : ''} you`"
       :content="{ side: 'left' }"
     >
-      <UChip
-        :text="needsYou > 9 ? '9+' : needsYou"
+      <UButton
+        icon="i-lucide-circle-alert"
+        :aria-label="`Needs you: ${needsYou}`"
         color="warning"
-        size="lg"
-        position="top-right"
-        inset
+        variant="ghost"
+        class="relative size-10 justify-center rounded-lg p-0"
+        @click="emit('expand')"
       >
-        <UButton
-          icon="i-lucide-circle-alert"
-          :aria-label="`Needs you: ${needsYou}`"
+        <UBadge
+          :label="needsYou > 9 ? '9+' : String(needsYou)"
           color="warning"
-          variant="ghost"
-          class="size-10 justify-center rounded-lg p-0"
-          @click="emit('expand')"
+          size="sm"
+          class="pointer-events-none absolute -top-1 -right-1 min-w-4.5 justify-center rounded-full px-1 tabular-nums"
         />
-      </UChip>
+      </UButton>
     </UTooltip>
   </nav>
 </template>
