@@ -31,6 +31,7 @@ vi.mock('../../services/TaskWorktreeService', () => ({
 }))
 vi.mock('../../services/projectState', () => ({
   getCurrentProjectPath: () => null,
+  getPmRoot: () => null,
   getWorkspaceRoots: () => h.roots,
   assertWithinWorkspace: h.assertWithinWorkspace
 }))

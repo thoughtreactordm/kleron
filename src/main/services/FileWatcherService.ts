@@ -3,6 +3,8 @@ import path from 'path'
 import chokidar from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { createProjectIgnore } from '../util/projectIgnore'
+import { spacesOwningRoot } from './projectState'
+import type { SpaceId } from '../../shared/spaces'
 
 // `.git/index` is deliberately NOT matched. The renderer's gitStore.refresh runs
 // `git status` on every git:changed, and `git status` rewrites the index stat-
@@ -101,6 +103,8 @@ export interface GitChangedPayload {
   status: boolean
   /** The workspace root the change belongs to (WS19-10 multi-root). */
   root: string
+  /** The live spaces that own `root` (WS35-10). */
+  spaceIds: SpaceId[]
 }
 
 /**
@@ -136,9 +140,10 @@ export class FileWatcherService {
   private gitPollTimer: ReturnType<typeof setInterval> | null = null
 
   /**
-   * Reconcile the watched set to exactly `roots`. New roots start watching;
-   * dropped roots stop; unchanged roots keep their existing watchers untouched,
-   * so a folder add/remove never restarts the others.
+   * Reconcile the watched set to exactly `roots`, which is every live space's
+   * roots (`getLiveRoots()`, WS35-10), never the visible space's alone. New
+   * roots start watching, dropped roots stop, and unchanged roots keep their
+   * watchers, so opening a space or adding a folder never restarts the others.
    */
   start(roots: string[]): void {
     const desired = new Set(roots)
@@ -216,8 +221,9 @@ export class FileWatcherService {
         entry.fsPendingDirs.add(path.dirname(filePath))
         if (entry.fsDebounceTimer) clearTimeout(entry.fsDebounceTimer)
         entry.fsDebounceTimer = setTimeout(() => {
+          const { spaceIds } = spacesOwningRoot(entry.root)
           for (const dir of entry.fsPendingDirs) {
-            broadcast('fs:changed', { dir, root: entry.root })
+            broadcast('fs:changed', { dir, root: entry.root, spaceIds })
           }
           entry.fsPendingDirs.clear()
           entry.fsDebounceTimer = null
@@ -276,7 +282,8 @@ export class FileWatcherService {
       const payload: GitChangedPayload = {
         refs: entry.pendingRefs,
         status: entry.pendingStatus,
-        root: entry.root
+        root: entry.root,
+        spaceIds: spacesOwningRoot(entry.root).spaceIds
       }
       entry.pendingRefs = false
       entry.pendingStatus = false

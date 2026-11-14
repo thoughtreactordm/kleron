@@ -4,9 +4,7 @@ import { WIKI_DIR } from '../../shared/wiki'
 import type { WikiService } from './WikiService'
 
 vi.mock('./windowBroadcast', () => ({ broadcast: vi.fn() }))
-vi.mock('./KanbanWatcher', () => ({
-  kanbanWatcher: { onChanged: vi.fn(() => () => {}) }
-}))
+vi.mock('./projectState', () => ({ spacesWithPmRoot: () => ({ spaceIds: [] }) }))
 
 import { WikiWatcher } from './WikiWatcher'
 

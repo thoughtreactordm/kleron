@@ -26,6 +26,10 @@ import {
   listLiveSpaces,
   pmRootOfLiveRoot,
   spaceIdForPmRoot,
+  spacesOwningRoot,
+  spacesWithPmRoot,
+  getLivePmRoots,
+  workspaceForPmRoot,
   type ClaimFn,
   type BuiltWorkspace
 } from './projectState'
@@ -452,5 +456,40 @@ describe('claim lifecycle (H28) — claim on open, release on close, never on hi
     expect(released).toEqual([A])
     expect(closeSpace('b', (r) => released.push(r))).toEqual([B])
     expect(released).toEqual([A, B])
+  })
+})
+
+describe('space tags and PM roots for background work (WS35-10)', () => {
+  const P = path.resolve('/work/p')
+  const Q = path.resolve('/work/q')
+
+  it('tags a shared folder with every live space that owns it', () => {
+    openSpace('a', 'project', buildSingleFolderWorkspace(P)!)
+    showSpace('a')
+    addFolder(Q)
+    openSpace('b', 'project', buildSingleFolderWorkspace(Q)!)
+
+    expect(spacesOwningRoot(P)).toEqual({ spaceIds: ['a'] })
+    expect(spacesOwningRoot(Q)).toEqual({ spaceIds: ['a', 'b'] })
+    expect(spacesWithPmRoot(Q)).toEqual({ spaceIds: ['b'] })
+    expect(spacesWithPmRoot('/nowhere')).toEqual({ spaceIds: [] })
+  })
+
+  it('lists every live PM root this window owns, hidden ones included', () => {
+    openSpace('a', 'project', buildSingleFolderWorkspace(P)!)
+    openSpace('b', 'project', buildSingleFolderWorkspace(Q)!)
+    showSpace('a')
+    hideSpace()
+    expect(getLivePmRoots().sort()).toEqual([P, Q].sort())
+    expect(workspaceForPmRoot(Q)?.folders[0].path).toBe(Q)
+    expect(workspaceForPmRoot('/nowhere')).toBeNull()
+  })
+
+  it('leaves out a PM root claimed by another window', () => {
+    const claimedPm = path.resolve('/work/claimed')
+    const ws = buildSingleFolderWorkspace(claimedPm)!
+    ws.folders[0].available = false
+    openSpace('c', 'workspace', ws)
+    expect(getLivePmRoots()).toEqual([])
   })
 })

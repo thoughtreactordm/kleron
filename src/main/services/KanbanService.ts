@@ -6,9 +6,10 @@
 //   <project>/.kleron/board/<id>-<slug>.md one frontmatter-markdown card each
 //
 // Design notes:
-//  - Paths resolve against the OPEN PROJECT ROOT, never an agent cwd. Worktree
+//  - Paths resolve per call against a PM root, never an agent cwd. Worktree
 //    agents must not write boards into their worktrees, so the resolver is
-//    injected (defaults to projectState.getCurrentProjectPath).
+//    injected. The `kanbanService` singleton resolves the visible space's
+//    (getPmRoot); work bound to another space uses `kanbanServiceFor(root)`.
 //  - Writes are atomic (write tmp in the same dir, then rename) so a crash mid-
 //    write never leaves a half-written card or board.
 //  - Unknown frontmatter keys are preserved verbatim (`card.extra`) — Obsidian
@@ -22,7 +23,7 @@ import fs from 'fs'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from './projectState'
+import { getPmRoot } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import { archiveFile } from './archiveFile'
 import {
@@ -94,7 +95,7 @@ function normalizeEffort(effort?: string): ReasoningEffort | undefined {
 
 export class KanbanService {
   constructor(
-    private readonly resolveRoot: () => string | null = getCurrentProjectPath,
+    private readonly resolveRoot: () => string | null = getPmRoot,
     /** Allocates workstream static ids on assign/reassign. */
     private readonly workstreams: WorkstreamAllocator = workstreamService
   ) {}
@@ -593,7 +594,7 @@ function insertColumnIfMissing(
   columns.push(column)
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const kanbanService = new KanbanService()
 
 /**

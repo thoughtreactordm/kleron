@@ -22,7 +22,7 @@ import type { AgentBrand } from '../../shared/adapters/types'
 import type { PermissionDecision } from '../services/ClaudeStreamSession'
 import type { ToolResult } from './toolResult'
 import type { KleronToolGateInput } from './gate'
-import { getCurrentProjectPath } from '../services/projectState'
+import { getPmRoot } from '../services/projectState'
 import { kanbanServiceFor, type KanbanService } from '../services/KanbanService'
 import { WikiService, wikiService } from '../services/WikiService'
 import { WorkstreamService, workstreamService } from '../services/WorkstreamService'
@@ -92,17 +92,18 @@ type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot'>
 export function boundRoot(ctx: BindingCtx): string | undefined {
   if (ctx.projectRoot) return ctx.projectRoot
   const space = ctx.spaceRoot
-  return space && space !== getCurrentProjectPath() ? space : undefined
+  return space && space !== getPmRoot() ? space : undefined
 }
 
 /** The PM root a tool call resolves against: the bound root, else the visible space's. */
 export function toolRoot(ctx: BindingCtx): string | null {
-  return boundRoot(ctx) ?? getCurrentProjectPath()
+  return boundRoot(ctx) ?? getPmRoot()
 }
 
-// Bound sessions get a fresh instance per call, never a re-pointed singleton:
-// WikiService's link-index cache isn't keyed by root, and only the open
-// project's watcher invalidates it.
+// Bound sessions get a fresh instance per call, never a re-pointed singleton.
+// A fresh WikiService on a live space's PM root still reads that root's shared
+// link cache, which the space's own watcher keeps fresh (WS35-10); any other
+// root builds its index per instance.
 
 export function workstreamsFor(ctx: BindingCtx): WorkstreamService {
   const root = boundRoot(ctx)

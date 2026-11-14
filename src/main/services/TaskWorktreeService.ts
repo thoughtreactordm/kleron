@@ -15,7 +15,7 @@
 // =============================================================================
 
 import { broadcast } from './windowBroadcast'
-import { getCurrentProjectPath, getWorkspace } from './projectState'
+import { getCurrentProjectPath, workspaceForPmRoot } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
@@ -311,12 +311,18 @@ async function readGit<T>(repo: string, read: Promise<T[]>): Promise<T[] | null>
   }
 }
 
+/**
+ * Drop `projectPath`'s bindings whose worktree is gone. Runs as its space
+ * opens, before that space is shown, so it reads the space it belongs to
+ * (WS35-10), never the visible one. Stops when that space ends meanwhile.
+ */
 export async function pruneStaleBindings(projectPath: string): Promise<void> {
-  if (projectPath !== getCurrentProjectPath()) return
+  const workspace = workspaceForPmRoot(projectPath)
+  if (!workspace) return
   try {
     // Every folder, even one claimed by another window: `worktree list` is a
     // read, and skipping a folder would prune the bindings of its worktrees.
-    const roots = getWorkspace()?.folders.map((f) => f.path) ?? []
+    const roots = workspace.folders.map((f) => f.path)
     const listings = await Promise.all(
       (roots.length > 0 ? roots : [projectPath]).map((root) => readGit(root, listWorktrees(root)))
     )
@@ -325,7 +331,7 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     // nothing rather than drop the bindings of worktrees it can't see.
     if (listings.includes(null) || familiar === null) return
     const live = listings.flatMap((l) => l ?? [])
-    if (projectPath !== getCurrentProjectPath()) return
+    if (!workspaceForPmRoot(projectPath)) return
     const removed = pruneBindings(storeFor(projectPath), [...live.map((w) => w.id), ...familiar])
     if (removed.length > 0) emitChanged(projectPath)
   } catch (err) {

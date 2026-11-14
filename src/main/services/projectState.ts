@@ -11,9 +11,12 @@
 // The accessors below resolve against the VISIBLE space, chosen by concern:
 //   getPmRoot()          — .kleron/ consumers (kanban, wiki, artifacts, …)
 //   getActiveRepoPath()  — git operations
-//   getWorkspaceRoots()  — file watching
+//   getWorkspaceRoots()  — the visible space's folders
 // Nothing may assume the visible space is the only one. What every live space
-// owns together — the write boundary, chat-db routing — reads `getLiveRoots()`.
+// owns together (the write boundary, chat-db routing, the file and PM watchers,
+// WS35-10) reads `getLiveRoots()` / `getLivePmRoots()`. Events from that
+// background work are tagged with their spaces (`spacesOwningRoot`,
+// `spacesWithPmRoot`).
 //
 // Lifecycle (driven by the space:* IPC in ipc/projectHandlers.ts):
 //   openSpace   — add a context. Its folders were claimed when it was built.
@@ -37,7 +40,7 @@ import {
   type WorkspaceFile,
   type WorkspaceFolder
 } from '../../shared/workspace'
-import type { LiveSpace, SpaceId, SpaceKind } from '../../shared/spaces'
+import type { LiveSpace, SpaceId, SpaceKind, SpaceTag } from '../../shared/spaces'
 
 interface SpaceContext {
   id: SpaceId
@@ -189,6 +192,46 @@ export function getSpaceWorkspace(id: SpaceId): Workspace | null {
 export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {
   for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.id
   return null
+}
+
+/**
+ * The PM roots the PM watchers serve (WS35-10): each live space's, when this
+ * window owns that folder. Without duplicates.
+ */
+export function getLivePmRoots(): string[] {
+  const roots = new Set<string>()
+  for (const { workspace } of spaces.values()) {
+    const pm = workspace.folders.find((f) => f.id === workspace.pmRootId)
+    if (pm?.available) roots.add(pm.path)
+  }
+  return [...roots]
+}
+
+/**
+ * The workspace of the live space whose PM root is `pmRoot`, the visible
+ * space's first when two share it. Background work bound to a PM root reads
+ * its folders through this, never through `getWorkspace()`.
+ */
+export function workspaceForPmRoot(pmRoot: string): Workspace | null {
+  const visible = getWorkspace()
+  if (visible && pmRootOf(visible) === pmRoot) return visible
+  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.workspace
+  return null
+}
+
+/** The live spaces that own `root`, one of their folders or their worktree: an fs or git event's tag. */
+export function spacesOwningRoot(root: string): SpaceTag {
+  const spaceIds: SpaceId[] = []
+  for (const ctx of spaces.values())
+    if (ownedRoots(ctx.workspace).includes(root)) spaceIds.push(ctx.id)
+  return { spaceIds }
+}
+
+/** The live spaces whose PM root is `pmRoot`: a kanban, workstream, wiki or prose event's tag. */
+export function spacesWithPmRoot(pmRoot: string): SpaceTag {
+  const spaceIds: SpaceId[] = []
+  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) spaceIds.push(ctx.id)
+  return { spaceIds }
 }
 
 export function listLiveSpaces(): LiveSpace[] {
