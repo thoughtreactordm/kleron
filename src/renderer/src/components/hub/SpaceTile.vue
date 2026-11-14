@@ -1,15 +1,16 @@
 <template>
-  <!-- Every live tile carries a dot: hollow while idle, filled for running and
-       needs-you. Hidden while the tile is a tab: it sits on the seam, and the
-       sheet shows the status. Outside the popover, so the button itself is the
-       trigger and keyboard focus opens the peek. -->
+  <!-- A live tile's dot shows only when there is something to say: running or
+       needs-you. Idle has none (a hollow ring at this size read as a glitch).
+       Hidden while the tile is a tab: it sits on the seam, and the sheet shows
+       the status. Outside the popover, so the button itself is the trigger and
+       keyboard focus opens the peek. -->
   <UChip
-    :show="space.live && !open"
+    :show="space.live && !open && status !== 'idle'"
     :color="status === 'needs-you' ? 'warning' : 'success'"
     size="sm"
     position="top-right"
     inset
-    :ui="{ base: status === 'idle' ? 'bg-transparent ring-1 ring-accented ring-inset' : 'ring-0' }"
+    :ui="{ base: 'ring-0' }"
   >
     <!-- Rendered like the top menus and the panel "+": on hover or focus the
          tile becomes a tab and the peek sheet hangs flush off its right edge
