@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXAN927VVV8SG9KT85Z6SD
 title: Multi-grid warm set
-status: todo
+status: in-review
 priority: high
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-12
 dependsOn:
   - 01M7DXACSVNAFSAXHPC31YGZ52
-order: 65
+order: 15
 created: '2026-11-14T20:52:33.696Z'
-updated: '2026-11-14T20:52:33.696Z'
+updated: '2026-11-14T23:51:03.608Z'
 ---
 Spec: [[spec-hub]] (H21; P2 findings, card P2-d).
 
