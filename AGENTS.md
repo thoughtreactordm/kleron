@@ -149,7 +149,7 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 **Current release line** (update as releases ship):
 
 - **0.27.x**: shipped (0.27.5 is on `main`). Further patches branch from `main` and are merged forward into the 0.28.0 integration branch.
-- **0.28.x**: the Hub and Spaces (WS35) on the UI 2.0 base (spaced panels, the `surface.canvas` token). Integration branch `0-28-0/integration`; stays `-alphaN` until the WS35 P1 cards land.
+- **0.28.x**: the Hub and Spaces (WS35) on the UI 2.0 base (spaced panels, the `surface.canvas` token). Integration branch `0-28-0/integration`. 0.28.0 ships with WS35 P2 (live spaces), not just P1, so it stays `-alphaN` at least until the P2 cards land, then moves to `-betaN`.
 - **Toward 1.0**: menu and keyboard-shortcut polish. (Ouro, the loop builder, was removed in 0.26.x.)
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
 
