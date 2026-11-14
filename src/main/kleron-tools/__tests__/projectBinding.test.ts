@@ -247,7 +247,7 @@ describe('bound nudge', () => {
   })
 })
 
-describe('bound delegate', () => {
+describe('delegate roots', () => {
   it("starts the job confined to the session's cwd and logged against its project", async () => {
     const worktree = join(B, '.worktrees', 'run-1')
     await call(
@@ -261,12 +261,24 @@ describe('bound delegate', () => {
     )
   })
 
-  it('leaves an unbound job on the open project', async () => {
-    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, ctx({ cwd: '/elsewhere' }))
+  it("freezes a visible-space chat's job on its space, so a later switch can't move it", async () => {
+    // The chat's own space is on screen, so nothing binds it (WS35-9)...
+    const c = ctx({ spaceRoot: A })
+    expect(boundRoot(c)).toBeUndefined()
+    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, c)
+    // ...but the job carries A anyway. A queued job or a retry runs later, and
+    // its files, wiki reads and cost log must not follow the user to B.
+    showOnlyFolder(B)
+    expect(delegateStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: A, projectRoot: A }))
+  })
 
-    const params = delegateStart.mock.calls[0][0]
-    expect(params.cwd).toBeUndefined()
-    expect(params.projectRoot).toBeUndefined()
+  it("keeps an unbound session's worktree as the job's cwd", async () => {
+    const worktree = join(A, '.worktrees', 'chat-1')
+    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, ctx({ cwd: worktree }))
+
+    expect(delegateStart).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: worktree, projectRoot: A })
+    )
   })
 })
 
