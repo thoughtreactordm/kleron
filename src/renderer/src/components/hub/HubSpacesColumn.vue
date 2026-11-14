@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { basename } from 'path-browserify'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import SpaceMark from './SpaceMark.vue'
@@ -159,12 +159,12 @@ import {
 import {
   orderStrip,
   spaceStatus,
+  toStripSpace,
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import type { RecentProject } from '@renderer/types'
 
 defineProps<{
   /** The space the Hub was entered from, marked so the way back is obvious. */
@@ -192,46 +192,29 @@ interface InactiveEntry {
   path?: string
 }
 
-const recents = ref<RecentProject[]>([])
 const filter = ref('')
 
-onMounted(async () => {
-  try {
-    const raw = await window.api.storeGet('recentProjects')
-    recents.value = (Array.isArray(raw) ? raw : []).filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-  } catch {
-    recents.value = [] // the list is a convenience; an empty one is fine
-  }
-})
-
+// Real inactive spaces come from the space registry (WS35-1). Mock rows still
+// stand in for the other live spaces until the strip swaps them over.
 const inactive = computed<InactiveEntry[]>(() => {
   const liveNames = new Set(active.value.map((s) => s.name))
   const mocks = strip.spaces.value
     .filter((s) => !s.live)
     .map((s) => ({ key: s.id, space: s, when: timeAgo(s.lastOpened) }))
-  const real = recents.value
-    .filter((r) => !liveNames.has(r.name) && !mocks.some((m) => m.space.name === r.name))
-    .map((r) => ({
-      key: r.path,
-      path: r.path,
-      when: timeAgo(r.lastOpened),
-      space: {
-        id: r.path,
-        name: r.name,
-        location: 'Local',
-        branch: null,
-        pinned: false,
-        live: false,
-        openedAt: 0,
-        lastOpened: new Date(r.lastOpened).getTime(),
-        attention: [],
-        agents: [],
-        devServers: [],
-        board: null
-      } satisfies StripSpace
-    }))
+  const { entries, liveId } = strip.registry
+  const real = entries.value
+    .filter(
+      (e) =>
+        e.kind === 'project' &&
+        e.location.type === 'local' &&
+        e.id !== liveId.value &&
+        !liveNames.has(e.name) &&
+        !mocks.some((m) => m.space.name === e.name)
+    )
+    .map((e) => {
+      const space = toStripSpace(e, false)
+      return { key: e.id, path: space.path, when: timeAgo(space.lastOpened), space }
+    })
   return [...mocks, ...real]
 })
 

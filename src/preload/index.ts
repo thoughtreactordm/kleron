@@ -354,6 +354,29 @@ const api = {
   /** A space folder's own app icon as a data URL, or null (WS35). */
   projectSpaceIcon: (dir: string) =>
     ipcRenderer.invoke('project:spaceIcon', dir) as Promise<string | null>,
+  // Space registry (WS35-1): typed, never raw storeGet/storeSet.
+  spacesList: () =>
+    ipcRenderer.invoke('spaces:list') as Promise<import('../shared/spaces').SpaceEntry[]>,
+  spacesUpsert: (input: import('../shared/spaces').SpaceUpsert) =>
+    ipcRenderer.invoke('spaces:upsert', input) as Promise<import('../shared/spaces').SpaceEntry>,
+  spacesSetPinned: (id: string, pinned: boolean) =>
+    ipcRenderer.invoke('spaces:setPinned', id, pinned) as Promise<
+      import('../shared/spaces').SpaceEntry
+    >,
+  spacesReorderPins: (ids: string[]) =>
+    ipcRenderer.invoke('spaces:reorderPins', ids) as Promise<
+      import('../shared/spaces').SpaceEntry[]
+    >,
+  spacesRename: (id: string, name: string) =>
+    ipcRenderer.invoke('spaces:rename', id, name) as Promise<import('../shared/spaces').SpaceEntry>,
+  spacesRemove: (id: string) => ipcRenderer.invoke('spaces:remove', id) as Promise<void>,
+  onSpacesChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('spaces:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('spaces:changed', handler)
+    }
+  },
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>

@@ -1,6 +1,7 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
+import type { SpaceEntry, SpaceUpsert } from '../shared/spaces'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
@@ -228,6 +229,16 @@ declare global {
       projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       projectSpaceIcon: (dir: string) => Promise<string | null>
       getClaimedByOthers: () => Promise<string[]>
+      /** The space registry (WS35-1), most recently opened first. */
+      spacesList: () => Promise<SpaceEntry[]>
+      /** Record an open: bumps the matching entry's lastOpened or adds one. */
+      spacesUpsert: (input: SpaceUpsert) => Promise<SpaceEntry>
+      spacesSetPinned: (id: string, pinned: boolean) => Promise<SpaceEntry>
+      /** Pins in this order; unlisted pins follow. */
+      spacesReorderPins: (ids: string[]) => Promise<SpaceEntry[]>
+      spacesRename: (id: string, name: string) => Promise<SpaceEntry>
+      spacesRemove: (id: string) => Promise<void>
+      onSpacesChanged: (callback: () => void) => () => void
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
