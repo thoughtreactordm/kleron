@@ -5,7 +5,7 @@ updated: '2026-11-12T20:24:52.929Z'
 ---
 # Spec: The Hub
 
-**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports.
+**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof).
 **Source:** design walkthrough with Mikku (decisions below are his answers unless marked *proposed*).
 
 ## Summary
@@ -31,7 +31,7 @@ A **Space** is anything you can open:
 - **Per-root tool binding**: `toolRoot(ctx)`, `kanbanFor`, `wikiFor`, `workstreamsFor`, `artifactsFor` in `src/main/kleron-tools/core.ts`, built for Familiar. This is the seam cross-space tools reuse.
 - **Standalone chat**: the Welcome chat uses a scratch `chat.db` keyed `<welcome-scratch>`; its conversations are adopted into a project when one opens.
 - **Cross-space tools**: `kleron_open_project`, `kleron_create_project`, `kleron_workspace_info`, `kleron_familiar_handoff`, `kleron_familiar_result`.
-- **Header logo**: `Logo.vue` in `TopMenu.vue` is decorative today (a plain `<span>`): beside the collapsed menu on Windows/Linux, beside the traffic lights on macOS.
+- **Header logo**: `Logo.vue` in `TopMenu.vue` was decorative (a plain `<span>`): beside the collapsed menu on Windows/Linux, beside the traffic lights on macOS. The strip proof made it `HubLogoButton`.
 - **Remote execution**: none in code. [[spec-agent-sandboxing]] (draft) proposes a `resolveSpawnTarget` seam for containers and SSH. [[spec-kleron-remote]] (draft) is the phone client and is unrelated.
 
 ## Decisions
@@ -57,10 +57,11 @@ A **Space** is anything you can open:
 | H17 | **Hovering a tile previews the space; clicking it switches.** The logo click is the look-before-you-jump step, so a tile click goes straight to the space. |
 | H18 | **The strip lives on the left edge only**, on a transparent canvas background, so it reads as sitting outside whatever panel or closed edge group is next to it. |
 | H19 | **Strip order: pins are fixed, the rest sort by how long they have waited.** Pinned spaces keep fixed slots at the top. The other live spaces sort by their oldest unresolved notification, longest-waiting first. Spaces with no pending notification fall to the bottom. |
+| H20 | **On macOS the logo leads and the traffic lights follow.** `trafficLightPosition` moves the lights to the right of the logo, so the logo keeps the corner at 26px and the strip hangs straight under it, the same as on Windows and Linux, windowed or full screen. macOS also gets a native **Spaces** menu after Go. (Concept B of the `docs/plans/hub-mac/` mockups; chosen 2026-11-13.) |
 
 ## Navigation: the logo and the Spaces strip
 
-**Logo.** It becomes a button: tooltip "Spaces", a hover state, `aria-expanded` bound to the strip. Clicking it toggles the strip; Esc closes the strip while focus is inside it. It keeps its current position on every platform.
+**Logo.** It becomes a button: tooltip "Spaces", a hover state, `aria-expanded` bound to the strip. Clicking it toggles the strip; Esc closes the strip while focus is inside it. It is the first thing in the header on every platform, centred at 26px over the strip. On macOS that means the traffic lights move to its right (H20).
 
 **Strip contents**, top to bottom, about 56px wide:
 
@@ -91,7 +92,7 @@ Nothing else. No New button, no list of unpinned inactive spaces, no cards (H16)
 
 **Attention on the logo.** With the strip closed, when another live space needs you, the logo signals it with motion rather than hue, so it reads under any theme, Noctalia palette or custom token set: every 8 seconds the mark nudges (a quick scale bump to 1.18x, the main beat); at the nudge's apex it glows briefly in its own colour and sends out two faint hexagon-outline bursts (about 30% opacity, 200ms apart) that grow to 1.8x and fade; and a sheen in the highest-contrast text colour sweeps across it, clipped to the mark. The bursts are the one part drawn outside the mark; they are transient and pass over whatever sits below the header for under a second. Between sweeps the mark is untouched (a cut-out core was tried and read as a broken logo). Under reduced motion there is no sweep, and the inner hexagon takes the highest-contrast text colour instead. A new item restarts the cycle. A persistent dot was tried and dropped (it clipped over the edge group beside the logo); the logo is otherwise one colour at rest, on hover and on click. With the strip open, the tile dots carry it. The source is the same event as the WS34 `attention` notification. The visible space's own prompts do not light the logo, because they are already on screen.
 
-**Spaces menu.** A top-level **Spaces** menu leads the menu bar on Windows and Linux, before File and beside the logo: the slot macOS gives the app menu, and Spaces is app-level (across projects) where File and the rest act on the open project. On the macOS native bar it goes after Go instead, since custom menus there sit between View and Window. Its trigger carries a number badge (inverted neutral, so it reads under any theme) counting the other live spaces that need you. Items: Go to Hub, Show/Hide Spaces Strip; then **Needs you** (longest-waiting first), **Open** (the other live spaces, current one checked) and **Pinned** (pinned spaces that are not open). Picking a space switches to it, or opens it. In the collapsed menu (narrow widths) the count goes in the label, `Spaces (2)`. *Open:* the macOS native menu needs a dynamic Spaces menu of its own (built in main from the registry and attention feed), since the renderer menu bar isn't shown there.
+**Spaces menu.** A top-level **Spaces** menu leads the menu bar on Windows and Linux, before File and beside the logo: the slot macOS gives the app menu, and Spaces is app-level (across projects) where File and the rest act on the open project. On the macOS native bar it goes after Go instead, since custom menus there sit between View and Window. Its trigger carries a number badge (inverted neutral, so it reads under any theme) counting the other live spaces that need you. Items: Go to Hub, Show/Hide Spaces Strip; then **Needs you** (longest-waiting first), **Open** (the other live spaces, current one checked) and **Pinned** (pinned spaces that are not open). Picking a space switches to it, or opens it. In the collapsed menu (narrow widths) the count goes in the label, `Spaces (2)`. On macOS it is a native menu built in main from the registry and the attention feed and rebuilt when either changes; a native menu can't carry a badge, so the count goes in the title, `Spaces (2)` (H20).
 
 **State.** Whether the strip is open is remembered across space switches and restarts. *Proposed:* closed by default, stored as a settings key (`hub.stripOpen`), `tier: 'ungated'` since the Hub ships in every mode (H14).
 
@@ -103,8 +104,21 @@ Chosen from five mockups (artifacts `hub-layout-a-three-columns` through `hub-la
 
 - **Spaces rail** (about 300px): a New split-button (New project, Open folder, Open workspace, Add Detached Space), Active cards, then Inactive with a filter. Collapsed, it is the Spaces strip.
 - **Card**, three lines at most: name with status dot; location and branch (`Local`, `SSH homelab.local`, `Devcontainer`); what is running, with a "needs you" marker. The card that needs you gets a faint amber border tint. No left stripes.
-- **Hub chat**: standalone chats live in a dropdown in the chat header.
-- **Right column**: Needs you, then Vivi, with "Tell Vivi…" pinned at the bottom.
+- **Hub chat**: standalone chats live in the chat's own sidebar (`<Chat show-sidebar />`), as on the Welcome page. A header dropdown was the first plan; the sidebar stays for now. The Hub chat always uses the Hub's own chat DB, even while a space is open behind it.
+- **Right column**: Needs you, then Vivi, with "Tell Vivi…" pinned at the bottom. Vivi's inbox runs in a compact layout (small face, slim gutter); its other tabs open in a slideover. When Familiar is off or couldn't start, the column keeps its place and shows an empty state with Open Settings, rather than hiding.
+
+## Hub proof
+
+Built on mock spaces in `767faf29` (strip) and `7b23060a` (Hub page) to settle the UI before P1. P1 cards were rescoped on 2026-11-13 to finish this proof rather than build from scratch. What it settled:
+
+- **One left slot.** `App.vue` holds the Spaces column (in the Hub) or the strip (in either surface) in a single left slot. The column folds into the strip in place; only the area to its right switches between the Hub and the grid.
+- **The space stays mounted.** The grid (`PanelHost`) is kept mounted behind the Hub, invisible and `inert`. Going home never calls `project:setPath`, and the grid's size never changes on a switch, so Dockview doesn't relayout. The Hub view mounts only while home, so its chat never runs beside the space's. This is the P1 answer to open question 1 for the current space; the spike covers several spaces.
+- **Camera transition.** Entering a space, the Hub grows past (1.03) and fades while the grid rises from 0.97; coming home reverses it. Under reduced motion it is opacity only.
+- **Native views** take a still frame during a switch and stay hidden while the Hub is up (`spaceVeiled`).
+- **Brand ground.** The Welcome and wizard watermarks are the ground under everything (`HubBackdrop`), present in the Hub and receding in a space. The Hub's masthead has the logo, wordmark, greeting and live / needs-you badges; its logo sweeps its sheen once per arrival (`Logo` `sheenOnce`).
+- **Menus in the Hub** offer only what works there: project-only items, panel toggles, tab cycling and editor commands drop out, and Settings opens as the slideover.
+- **Peek** is a hover `UPopover` joined to its tile as a tab (`useTabJoin`), not a free-floating popover.
+- **Strip order** is one function (`orderStrip`) that already implements H19. With one live space in P1 it behaves like opened order.
 
 Build it from Nuxt UI primitives and existing chat and Familiar components. The embedded `<Chat>` and the Familiar feed components are reused, not forked. The strip's tiles use `UButton` and `UChip` for the dot, and the peek uses `UPopover` in hover mode (`mode="hover"` with open and close delays).
 
@@ -131,11 +145,11 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 ## Phases
 
-**P1: Surface and registry.** The Hub view replaces `/welcome`. Registry, migration, cards and list, collapse behaviour, Vivi in the right column. The logo becomes the toggle and the Spaces strip ships with its Hub button, the current space's tile and pinned tiles in their fixed slots (click opens; the hover preview shows location and last opened). Runs on today's one-space runtime, so only the current space can be live. Shippable alone.
+**P1: Surface and registry.** The Hub view replaces `/welcome`. Registry, migration, cards and list, collapse behaviour, Vivi in the right column. The logo becomes the toggle and the Spaces strip ships with its Hub button, the current space's tile and pinned tiles in their fixed slots (click opens; the hover preview shows location and last opened). Runs on today's one-space runtime, so only the current space can be live. The current space stays mounted behind the Hub. The Spaces menu, palette commands and settings keys ship here too, as does Back to <space> from the Hub (one live space). The logo's attention animation and the H19 sort are built but stay dormant until P3's feed. Shippable alone.
 
 **P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The peek ships here, in both the Hub's right column and the strip's hover popover, along with multiple live tiles and Back to last space.
 
-**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention signal, the `needs-you` tile dot and the H19 sort ship here, on the same feed. Until then unpinned live tiles keep the order they were opened in.
+**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention signal, the `needs-you` tile dot and the H19 sort come alive here, on the same feed (the code already exists from the proof). Until then unpinned live tiles fall back to the order they were opened in.
 
 **P4: Detached Spaces.** SSH first, then devcontainer. Builds on [[spec-agent-sandboxing]]'s `resolveSpawnTarget` for agents and terminals, and adds a file/git/watch/search provider that runs through the same channel. MCP reachability via `ssh -R`; dev-server preview via a forwarded port.
 
@@ -155,7 +169,7 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 ## Open questions
 
-1. **Renderer state for a backgrounded space.** Keep its Dockview and stores mounted (instant return, more memory) or tear down and rehydrate from main (simpler, slower return)? *Proposed:* rehydrate, since main already owns sessions and terminals.
+1. **Renderer state for a backgrounded space.** Keep its Dockview and stores mounted (instant return, more memory) or tear down and rehydrate from main (simpler, slower return)? The proof keeps the current space mounted behind the Hub (see Hub proof), so P1 ships that; the WS35 spike decides the case with several spaces.
 2. **Hub chat storage.** The scratch DB becomes the Hub's own chat DB. *Proposed:* stop auto-adopting conversations into a space on open, and offer an explicit "Move to space" instead.
 3. **Dispatch approval.** Does a Hub-chat dispatch into a space need user approval each time, per space, or never?
 4. **Familiar and Detached Spaces.** Blocked by S6 until the gate works on a target, or allowed for SSH hosts earlier?
@@ -164,3 +178,4 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 7. **Cross-instance claims.** A second Kleron instance currently locks one project; with many live spaces the first instance holds many claims. Is that the wanted behaviour?
 8. **Idle but open.** A space that is open with nothing running is a card under H5 ("open"). Confirm it should not fall to Inactive until closed.
 9. **Release target and workstream number.**
+10. ~~**macOS navigation.**~~ Resolved 2026-11-13 as H20. The traffic lights pushed the logo about 72px past the strip it opens. Three corner concepts were mocked up (artifacts `macos-spaces-strip-00-the-problem` and A to C; sources and generator in `docs/plans/hub-mac/`); B was chosen. Still to verify on a Mac: where the lights reappear during the full-screen reveal (pointer at the top edge), and whether `env(titlebar-area-x)` follows a moved `trafficLightPosition`.
