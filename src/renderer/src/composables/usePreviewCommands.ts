@@ -45,12 +45,13 @@ export function usePreviewCommands(): void {
   window.api.onKleronOpenPreview(() => useLayoutStore().revealPanel('preview'))
 
   // Settings → Preview → Auto-Start on Project Open.
-  useProjectLifecycle().onProjectOpen(async (project) => {
+  // A space's first open, not a switch back to it: its preview kept running.
+  useProjectLifecycle().onSpaceOpen(async (project) => {
     if (!useSettingsStore().get('preview.autoStartOnProjectOpen')) return
     const root = resolvePreviewRoot() ?? project.path
     if (usePreviewSessionsStore().sessionForProject(root)) return
-    // The config store hydrates from its own open hook, but open hooks run in
-    // registration order — make sure the incoming folder's configs are loaded.
+    // The config store hydrates from its own show hook; make sure the incoming
+    // folder's configs are loaded.
     await usePreviewConfigStore().hydrate()
     await startPreview()
   })

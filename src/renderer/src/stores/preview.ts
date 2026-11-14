@@ -398,9 +398,10 @@ export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): voi
   jumpToSourceHandler = handler ?? (() => {})
 }
 
-// Register project lifecycle cleanup
+// The picker and its selection belong to the shown space's preview document:
+// leaving the space drops them.
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
+lifecycle.onSpaceLeave(() => {
   const store = usePreviewStore()
   store.clearSelection()
   store.pickerActive = false

@@ -8,6 +8,7 @@ import type {
   SpaceLifecycleResult,
   SpaceOpenInput,
   SpaceOpenResult,
+  SpaceTag,
   SpaceUpsert
 } from '../shared/spaces'
 import type { SpacesMenuModel } from '../shared/spacesMenu'
@@ -22,8 +23,7 @@ import type {
   Workspace,
   ActiveRepo,
   AddFolderResult,
-  RemoveFolderResult,
-  OpenWorkspaceResult
+  RemoveFolderResult
 } from '../shared/workspace'
 import type {
   LspDiagnosticsPayload,
@@ -116,14 +116,18 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
-      onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      onFsChanged: (
+        callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+      ) => () => void
       // Workspace search (WS29-4)
       searchStart: (opts: SearchStartOptions) => Promise<string>
       searchCancel: (searchId: string) => Promise<void>
       onSearchResults: (callback: (event: SearchResultsEvent) => void) => () => void
       onSearchDone: (callback: (event: SearchDoneEvent) => void) => () => void
       onGitChanged: (
-        callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+        callback: (
+          payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+        ) => void
       ) => () => void
       gitStatus: () => Promise<GitStatusResult>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
@@ -235,7 +239,6 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<void>
       storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       getStartupProject: () => Promise<string | null>
-      projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       projectSpaceIcon: (dir: string) => Promise<string | null>
       getClaimedByOthers: () => Promise<string[]>
       /** The space registry (WS35-1), most recently opened first. */
@@ -277,7 +280,6 @@ declare global {
       workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
       workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
       workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>
-      workspaceOpen: (filePath: string) => Promise<OpenWorkspaceResult>
       workspaceSaveAsDialog: () => Promise<string | null>
       workspaceOpenDialog: () => Promise<string | null>
       onWorkspaceChanged: (callback: () => void) => () => void
@@ -893,7 +895,7 @@ declare global {
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
-      onKanbanChanged: (callback: () => void) => () => void
+      onKanbanChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)
       workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
       workstreamList: () => Promise<import('../shared/kanban').Workstream[]>
@@ -910,7 +912,7 @@ declare global {
       workstreamSetProjectConfig: (
         config: import('../shared/kanban').WorkstreamConfig | null
       ) => Promise<void>
-      onWorkstreamsChanged: (callback: () => void) => () => void
+      onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)
       taskBindWorktree: (
         input: import('../shared/kanban').TaskWorktreeBindInput
@@ -935,7 +937,7 @@ declare global {
       wikiResolveLink: (target: string) => Promise<import('../shared/wiki').WikiResolveResult>
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
-      onWikiChanged: (callback: () => void) => () => void
+      onWikiChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
       proseGetConfig: () => Promise<import('../shared/prose').ProseState>
       prosePin: (
@@ -1001,7 +1003,7 @@ declare global {
       proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
       proseAiCancel: (jobId: string) => Promise<boolean>
       onProseConfigChanged: (
-        callback: (state: import('../shared/prose').ProseState) => void
+        callback: (state: import('../shared/prose').ProseState, tag?: SpaceTag) => void
       ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>

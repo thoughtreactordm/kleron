@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { EditorView } from '@codemirror/view'
 import { runEditorCommandOn } from '../codemirror/commandRegistry'
 import { normalizePath } from '../codemirror/docRegistry'
@@ -7,6 +7,7 @@ import type { MergeHandle } from '../codemirror/merge'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId, spaceSlots, type SlotKey } from '../composables/spaceScope'
 import { useAppStore } from './app'
 import { useSettingsStore } from './settings'
 import { languageFromExt } from '../utils/languageFromExt'
@@ -58,8 +59,19 @@ function getTitle(filepath: string): string {
 }
 
 export const useCodeStore = defineStore('code', () => {
-  const instances = ref<EditorInstance[]>([])
-  const activeInstanceId = ref<string>(PRIMARY_EDITOR_INSTANCE_ID)
+  // Each live space keeps its own editor instances, tabs and recents (WS35-11).
+  // Every space has an instance with the fixed PRIMARY_EDITOR_INSTANCE_ID, so
+  // instance ids are only unique within a space; tab ids are unique across
+  // them, which is what the editor/save registries above are keyed by. The
+  // refs below are the shown space's. A hidden space's tabs keep their
+  // `content`, so they come back as they were left, unsaved edits included.
+  const slots = spaceSlots(() => ({
+    instances: [] as EditorInstance[],
+    activeInstanceId: PRIMARY_EDITOR_INSTANCE_ID as string,
+    recents: [] as string[]
+  }))
+  const instances = slots.field('instances')
+  const activeInstanceId = slots.field('activeInstanceId')
 
   // ── Recently-opened files (per project, persisted) ────────────────────
   //
@@ -67,7 +79,7 @@ export const useCodeStore = defineStore('code', () => {
   // only thing that reads it — a closed tab leaves no other trace, and "what was
   // I last in" is the question that watermark answers.
 
-  const recents = ref<string[]>([])
+  const recents = slots.field('recents')
 
   function recentsKey(): string | null {
     const path = useAppStore().currentProject?.path
@@ -659,17 +671,28 @@ export const useCodeStore = defineStore('code', () => {
     if (fn) await fn()
   }
 
-  async function saveAllDirty(): Promise<void> {
-    const dirtyIds: string[] = []
-    for (const inst of instances.value) {
-      for (const tab of inst.tabs) {
-        if (tab.isDirty) dirtyIds.push(tab.id)
-      }
-    }
+  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
+  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+    const inScope =
+      scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
+    return inScope.flatMap((slot) =>
+      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    )
+  }
+
+  /**
+   * Save the dirty tabs of the shown space, of another one, or of all of them.
+   * A mounted tab saves through its editor; a hidden space's tab has no editor
+   * mounted, so its kept `content` is written as is.
+   */
+  async function saveAllDirty(scope: SlotKey | 'all' = shownSpaceId.value): Promise<void> {
     await Promise.all(
-      dirtyIds.map((id) => {
-        const fn = saveFnRefs.get(id)
-        return fn ? fn() : Promise.resolve()
+      dirtyTabsIn(scope).map(async (tab) => {
+        const fn = saveFnRefs.get(tab.id)
+        if (fn) return fn()
+        await window.api.fsWriteFile(tab.filepath, tab.content)
+        tab.savedContent = tab.content
+        tab.isDirty = false
       })
     )
   }
@@ -933,15 +956,19 @@ export const useCodeStore = defineStore('code', () => {
 
   // ── Lifecycle ───────────────────────────────────────────────────────
 
-  function clearAll(): void {
-    instances.value = []
-    activeInstanceId.value = PRIMARY_EDITOR_INSTANCE_ID
-    editorRefs.clear()
-    diffEditorRefs.clear()
-    saveFnRefs.clear()
-    // In-memory only — the persisted list is what the next open of this project
-    // reads back.
-    recents.value = []
+  /**
+   * Drop a closed space's editors. Its recents are in-memory only here — the
+   * persisted list is what the next open of the project reads back.
+   */
+  function clearSpace(spaceId: SlotKey): void {
+    for (const inst of slots.peek(spaceId)?.instances ?? []) {
+      for (const tab of inst.tabs) {
+        editorRefs.delete(tab.id)
+        saveFnRefs.delete(tab.id)
+      }
+      for (const tab of inst.diffTabs) diffEditorRefs.delete(tab.id)
+    }
+    slots.drop(spaceId)
   }
 
   /** Re-read the recents list for whichever project is now open. */
@@ -1016,16 +1043,17 @@ export const useCodeStore = defineStore('code', () => {
     forgetRecent,
     reloadRecents,
 
-    clearAll
+    dirtyTabsIn,
+    clearSpace
   }
 })
 
-// Register project lifecycle cleanup
+// A switch keeps every space's editors (H21); a space's close drops its own.
+// A space opens shown, so its recents load from the shown project's key.
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  const store = useCodeStore()
-  store.clearAll()
+lifecycle.onSpaceClose((spaceId) => {
+  useCodeStore().clearSpace(spaceId)
 })
-lifecycle.onProjectOpen(() => {
+lifecycle.onSpaceOpen(() => {
   useCodeStore().reloadRecents()
 })

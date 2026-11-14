@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, reactive, computed, watch, toRaw, markRaw } from 'vue'
+import { ref, reactive, computed, watch, toRaw, toRef, markRaw } from 'vue'
 
 import {
   useAgentConfig,
@@ -16,6 +16,8 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { atHub } from '../composables/hubState'
+import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
+import type { SpaceId } from '@shared/spaces'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
@@ -552,11 +554,25 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   // ── UI focus (decoupled from stream/session state) ──────────────────────
-  // The Hub chat and the space's chats each keep their own focus (spec-hub).
-  // Only one of them is on screen, and going Hub ↔ space must find each one
-  // where it was left, so focus reads and writes follow `atHub`.
+  // The Hub chat and each live space's chats keep their own focus (spec-hub,
+  // WS35-11). Only one of them is on screen, and going Hub ↔ space or space ↔
+  // space must find each one where it was left, so focus reads and writes
+  // follow `atHub` and the shown space. Each space also keeps its own list of
+  // conversation summaries (its chat.db's).
   const _hubConvId = ref<string | null>(null)
-  const _spaceConvId = ref<string | null>(null)
+  const spaceSlotsByChat = spaceSlots(() => ({
+    focus: null as string | null,
+    conversations: [] as ConversationSummary[]
+  }))
+  /** The shown space's focus. */
+  const _spaceConvId = spaceSlotsByChat.field('focus')
+  /**
+   * The space each space chat belongs to, recorded when its space's list
+   * loads. A space's close drops exactly these threads. Kept after the close
+   * (it is tiny), so every store's close handler can still ask, whatever order
+   * they run in. Hub chats never appear here.
+   */
+  const convSpace = new Map<string, SpaceId>()
   const _currentConvId = computed<string | null>({
     get: () => (atHub.value ? _hubConvId.value : _spaceConvId.value),
     set: (id) => {
@@ -581,7 +597,17 @@ export const useChatStore = defineStore('chat', () => {
   /** Drop a conversation from whichever focus holds it (it was deleted or cleared). */
   function unfocus(convId: string): void {
     if (_hubConvId.value === convId) _hubConvId.value = null
-    if (_spaceConvId.value === convId) _spaceConvId.value = null
+    for (const [, slot] of spaceSlotsByChat.each()) if (slot.focus === convId) slot.focus = null
+  }
+
+  /** A live space's focused conversation, shown or not. */
+  function spaceConversationIdFor(spaceId: SpaceId | null): string | null {
+    return spaceSlotsByChat.peek(spaceId)?.focus ?? null
+  }
+
+  /** The live space a space chat belongs to, or null (a Hub chat, or not loaded). */
+  function spaceOfConversation(convId: string): SpaceId | null {
+    return convSpace.get(convId) ?? null
   }
 
   /** Currently focused conversation. Assigning ensures a live state exists. */
@@ -2834,12 +2860,15 @@ export const useChatStore = defineStore('chat', () => {
 
   function evictStaleConversations(): void {
     const bound = boundChatConversationIds()
+    const spaceFocuses = new Set<string>()
+    for (const [, slot] of spaceSlotsByChat.each()) if (slot.focus) spaceFocuses.add(slot.focus)
     const recent = new Set(focusOrder.slice(-MAX_BACKGROUND_CONVERSATIONS))
     const backgroundTasks = useBackgroundTasksStore()
     for (const [key, state] of convStates) {
       if (key === DRAFT_KEY) continue
-      // Both focuses: the one off screen (Hub or space) is still what comes back.
-      if (key === _hubConvId.value || key === _spaceConvId.value) continue
+      // Every focus: the ones off screen (the Hub, hidden spaces) are still
+      // what comes back.
+      if (key === _hubConvId.value || spaceFocuses.has(key)) continue
       if (bound.has(key)) continue
       if (recent.has(key)) continue
       // Never evict a conversation with a live or parked turn — its streaming
@@ -2880,7 +2909,9 @@ export const useChatStore = defineStore('chat', () => {
     const agentIcon = resolveAgent(draft.agentId)?.icon ?? ''
     // Taken now: the create below is async, and Hub ↔ space can flip meanwhile.
     const scope: ChatScope = atHub.value ? 'hub' : 'space'
-    const focus = scope === 'hub' ? _hubConvId : _spaceConvId
+    // The space's own focus, so a switch during the create can't misfile it.
+    const focus =
+      scope === 'hub' ? _hubConvId : toRef(spaceSlotsByChat.for(shownSpaceId.value), 'focus')
 
     // Pin the working directory at creation: a composer override on the draft
     // wins, else the live default (active repo per chat.defaultCwd; none in the
@@ -3104,8 +3135,8 @@ export const useChatStore = defineStore('chat', () => {
 
   // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
   const sidebarOpen = ref(false)
-  /** The space's chats: the open project's db (none open → empty). */
-  const conversations = ref<ConversationSummary[]>([])
+  /** The shown space's chats: its project's db (none shown → empty). */
+  const conversations = spaceSlotsByChat.field('conversations')
   /** The Hub chat's own list (spec-hub), kept whether or not a space is open. */
   const hubConversations = ref<ConversationSummary[]>([])
   const conversationsLoading = ref(false)
@@ -3120,12 +3151,19 @@ export const useChatStore = defineStore('chat', () => {
   const sortedConversations = computed(() => pinnedFirst(conversations.value))
   const sortedHubConversations = computed(() => pinnedFirst(hubConversations.value))
 
-  /** A conversation's summary, from the space's list or the Hub's. */
+  /**
+   * A conversation's summary, from the shown space's list, the Hub's, or the
+   * list of the hidden space whose chat it is (its turns keep streaming).
+   */
   function summaryOf(conversationId: string | null): ConversationSummary | undefined {
     if (!conversationId) return undefined
+    const find = (list: ConversationSummary[] | undefined): ConversationSummary | undefined =>
+      list?.find((c) => c.id === conversationId)
+    const home = convSpace.get(conversationId)
     return (
-      conversations.value.find((c) => c.id === conversationId) ??
-      hubConversations.value.find((c) => c.id === conversationId)
+      find(conversations.value) ??
+      find(hubConversations.value) ??
+      (home ? find(spaceSlotsByChat.peek(home)?.conversations) : undefined)
     )
   }
 
@@ -3143,13 +3181,16 @@ export const useChatStore = defineStore('chat', () => {
    */
   const carriedOverIds = new Set<string>()
 
-  function withCarriedOver(fetched: ConversationSummary[]): ConversationSummary[] {
+  function withCarriedOver(
+    fetched: ConversationSummary[],
+    current: ConversationSummary[]
+  ): ConversationSummary[] {
     if (carriedOverIds.size === 0) return fetched
     const fetchedIds = new Set(fetched.map((c) => c.id))
     for (const id of carriedOverIds) {
       if (fetchedIds.has(id) || !convStates.has(id)) carriedOverIds.delete(id)
     }
-    return [...fetched, ...conversations.value.filter((c) => carriedOverIds.has(c.id))]
+    return [...fetched, ...current.filter((c) => carriedOverIds.has(c.id))]
   }
 
   /** Fetch one db's summaries, pruning it to `chat.maxConversations` first. */
@@ -3164,24 +3205,28 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Reload both lists: the space's (only while a project is open, since with
-   * none main's default db is the Hub's) and the Hub's.
+   * Reload both lists: the shown space's (only while a project is open, since
+   * with none main's default db is the Hub's) and the Hub's. Main answers for
+   * the visible space, so the list lands in the space shown when it was asked.
    */
   async function loadConversations(): Promise<void> {
-    const isInitialLoad = conversations.value.length === 0 && hubConversations.value.length === 0
+    const spaceId = shownSpaceId.value
+    const slot = spaceSlotsByChat.for(spaceId)
+    const isInitialLoad = slot.conversations.length === 0 && hubConversations.value.length === 0
     if (isInitialLoad) conversationsLoading.value = true
     try {
       const [space, hub] = await Promise.all([
         useAppStore().currentProject ? fetchSummaries('space') : [],
         fetchSummaries('hub')
       ])
-      conversations.value = withCarriedOver(space)
+      slot.conversations = withCarriedOver(space, slot.conversations)
+      if (spaceId) for (const c of space) convSpace.set(c.id, spaceId)
       hubConversations.value = hub
       for (const c of hub) hubConvIds.add(c.id)
     } catch (err) {
       console.error('[chat-sidebar] failed to load conversations:', err)
       if (isInitialLoad) {
-        conversations.value = []
+        slot.conversations = []
         hubConversations.value = []
       }
     } finally {
@@ -3640,31 +3685,31 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  // Register project lifecycle cleanup
+  // Register space lifecycle handling (WS35-11). A switch keeps every space's
+  // threads: a hidden space's turns keep streaming into their own states.
   const lifecycle = useProjectLifecycle()
-  // Repopulate summaries on every project open so derived views (Agents panel
-  // titles) are correct without depending on the chat sidebar mounting.
-  lifecycle.onProjectOpen(() => {
-    // Hub chats stay in the Hub's db when a space opens (spec-hub, open
-    // question 2); moving one into a space will be an explicit action.
-    loadConversations()
+  // Repopulate summaries on every open and show so derived views (Agents panel
+  // titles) are correct without depending on the chat sidebar mounting. Hub
+  // chats stay in the Hub's db when a space opens (spec-hub, open question 2);
+  // moving one into a space will be an explicit action.
+  lifecycle.onSpaceOpen(() => loadConversations())
+  lifecycle.onSpaceShow((next) => {
+    if (next) void loadConversations()
   })
-  lifecycle.onProjectClose(() => {
-    // The Hub chat outlives the space (spec-hub): drop only the space's threads.
-    // The draft is the Hub's too, since every space chat panel has a real id.
-    const kept = (key: string): boolean => key === DRAFT_KEY || hubConvIds.has(key)
-    for (const key of [...convStates.keys()]) if (!kept(key)) convStates.delete(key)
-    for (const [term, key] of [...terminalOwner]) if (!kept(key)) terminalOwner.delete(term)
+  lifecycle.onSpaceClose((spaceId) => {
+    // The Hub chat and the other spaces outlive it: drop only its threads.
+    const owned = (key: string): boolean => convSpace.get(key) === spaceId
+    for (const key of [...convStates.keys()]) if (owned(key)) convStates.delete(key)
+    for (const [term, key] of [...terminalOwner]) if (owned(key)) terminalOwner.delete(term)
     for (const key of [...persistentStreamConvIds]) {
-      if (!kept(key)) persistentStreamConvIds.delete(key)
+      if (owned(key)) persistentStreamConvIds.delete(key)
     }
     for (const map of [sessionEndStates, agentActivity, conversationTasks]) {
-      for (const key of [...map.keys()]) if (!kept(key)) map.delete(key)
+      for (const key of [...map.keys()]) if (owned(key)) map.delete(key)
     }
     if (!convStates.has(DRAFT_KEY)) convStates.set(DRAFT_KEY, newConversationState())
-    carriedOverIds.clear()
-    _spaceConvId.value = null
-    conversations.value = []
+    if (shownSpaceId.value === null) carriedOverIds.clear()
+    spaceSlotsByChat.drop(spaceId)
   })
 
   return {
@@ -3726,6 +3771,8 @@ export const useChatStore = defineStore('chat', () => {
     currentConversationId,
     hubConversationId,
     spaceConversationId,
+    spaceConversationIdFor,
+    spaceOfConversation,
     setCurrentConversation,
     ensureConversation,
     createConversation,

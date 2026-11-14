@@ -3,6 +3,8 @@ import type { WikiIndexEntry, WikiNodeKind } from '@shared/wiki'
 import { WIKI_DIR, normalizeWikiKey, wikiBaseName, isUlidPrefixMatch } from '@shared/wiki'
 import { KLERON_DIR, KANBAN_CARDS_DIR } from '@shared/kanban'
 import { useAppStore } from '@renderer/stores/app'
+import { onlyShown } from '@renderer/composables/spaceScope'
+import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 
 // ---------------------------------------------------------------------------
 // Renderer-side wiki index mirror (shared B2 ⇆ B3 infra)
@@ -79,8 +81,13 @@ function ensureInit(): void {
   entries = ref<WikiIndexEntry[]>([])
   ready = ref(false)
   void refresh()
-  window.api.onWikiChanged(() => void refresh())
-  window.api.onKanbanChanged(() => void refresh())
+  // The shown space's index: a hidden space's changes are dropped, and showing
+  // a space re-reads its own (WS35-11).
+  window.api.onWikiChanged(onlyShown(() => void refresh()))
+  window.api.onKanbanChanged(onlyShown(() => void refresh()))
+  useProjectLifecycle().onSpaceShow((next) => {
+    if (next) void refresh()
+  })
 }
 
 export interface WikiIndexMirror {

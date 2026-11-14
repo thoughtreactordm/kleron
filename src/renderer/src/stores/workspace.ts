@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import type {
   ActiveRepo,
   AddFolderResult,
@@ -7,7 +7,10 @@ import type {
   Workspace,
   WorkspaceFolder
 } from '../../../shared/workspace'
+import type { SpaceId } from '@shared/spaces'
 import { recordSpace } from '../utils/recordSpace'
+import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /**
  * Renderer mirror of the main-process workspace registry (WS19-8). The Explorer
@@ -15,11 +18,21 @@ import { recordSpace } from '../utils/recordSpace'
  * from here rather than the single `currentProject` string.
  *
  * Kept in sync two ways: `workspace:changed` fires whenever a multi-folder
- * mutation lands in main, and callers refresh explicitly after opening/closing a
- * project (project:setPath does NOT broadcast — see refresh() call sites).
+ * mutation lands in main, and the app store refreshes explicitly after it
+ * shows a space (space:show does NOT broadcast — see refresh() call sites).
+ *
+ * Each live space keeps its own mirror (WS35-11). `workspace` and everything
+ * derived from it are the shown space's; `workspaceFor(id)` reads any space's.
  */
 export const useWorkspaceStore = defineStore('workspace', () => {
-  const workspace = ref<Workspace | null>(null)
+  const slots = spaceSlots(() => ({ workspace: null as Workspace | null }))
+  const workspace = slots.field('workspace')
+  useProjectLifecycle().onSpaceClose((id) => slots.drop(id))
+
+  /** A live space's workspace, shown or not. Null before the space was first shown. */
+  function workspaceFor(id: SpaceId | null): Workspace | null {
+    return slots.peek(id)?.workspace ?? null
+  }
 
   const folders = computed<WorkspaceFolder[]>(() => workspace.value?.folders ?? [])
   /** ≥2 folders → the Explorer renders collapsible root sections (WS19-11). */
@@ -84,8 +97,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return best
   }
 
-  async function refresh(): Promise<void> {
-    workspace.value = await window.api.workspaceGet()
+  /**
+   * Re-read the visible space's workspace from main into the shown space's
+   * mirror, or into `spaceId`'s when the caller has just made it visible in
+   * main. An answer for the shown space that lands after a switch is dropped:
+   * it may be either space's.
+   */
+  async function refresh(spaceId?: SpaceId): Promise<void> {
+    const id = spaceId ?? shownSpaceId.value
+    const next = await window.api.workspaceGet()
+    if (spaceId !== undefined || shownSpaceId.value === id) slots.for(id).workspace = next
   }
 
   /** Re-point the active repo (a folder or one of its worktrees) and re-sync. */
@@ -181,6 +202,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     workspace,
+    workspaceFor,
     folders,
     onPmRootChange,
     isMultiRoot,

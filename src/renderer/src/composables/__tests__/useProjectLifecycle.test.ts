@@ -4,14 +4,14 @@ import type { Project } from '../../types'
 
 const PROJECT: Project = { path: '/tmp/project-b', name: 'project-b' }
 
-describe('useProjectLifecycle — teardown isolation', () => {
+describe('useProjectLifecycle — callback isolation', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   it('runs every close callback even when one throws, and logs the failure', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { onProjectClose, emitClose } = useProjectLifecycle()
+    const { onSpaceClose, emitClose } = useProjectLifecycle()
 
     const before = vi.fn()
     const failing = vi.fn(() => {
@@ -19,37 +19,47 @@ describe('useProjectLifecycle — teardown isolation', () => {
     })
     const after = vi.fn()
 
-    onProjectClose(before)
-    onProjectClose(failing)
-    onProjectClose(after)
+    onSpaceClose(before)
+    onSpaceClose(failing)
+    onSpaceClose(after)
 
-    await emitClose()
+    await emitClose('space-a')
 
     // The throw must not strand the callbacks registered after it.
-    expect(before).toHaveBeenCalledTimes(1)
+    expect(before).toHaveBeenCalledWith('space-a')
     expect(failing).toHaveBeenCalledTimes(1)
-    expect(after).toHaveBeenCalledTimes(1)
+    expect(after).toHaveBeenCalledWith('space-a')
     // The offending callback is surfaced so the store is identifiable.
     expect(err).toHaveBeenCalled()
   })
 
   it('runs every open callback even when one rejects, and logs the failure', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { onProjectOpen, emitOpen } = useProjectLifecycle()
+    const { onSpaceOpen, emitOpen } = useProjectLifecycle()
 
     const before = vi.fn()
     const rejecting = vi.fn(() => Promise.reject(new Error('boom')))
     const after = vi.fn()
 
-    onProjectOpen(before)
-    onProjectOpen(rejecting)
-    onProjectOpen(after)
+    onSpaceOpen(before)
+    onSpaceOpen(rejecting)
+    onSpaceOpen(after)
 
-    await emitOpen(PROJECT)
+    await emitOpen(PROJECT, 'space-b')
 
-    expect(before).toHaveBeenCalledWith(PROJECT)
+    expect(before).toHaveBeenCalledWith(PROJECT, 'space-b')
     expect(rejecting).toHaveBeenCalledTimes(1)
-    expect(after).toHaveBeenCalledWith(PROJECT)
+    expect(after).toHaveBeenCalledWith(PROJECT, 'space-b')
     expect(err).toHaveBeenCalled()
+  })
+
+  it('hands show callbacks the space shown and the one left', async () => {
+    const { onSpaceShow, emitShow } = useProjectLifecycle()
+    const show = vi.fn()
+    onSpaceShow(show)
+
+    await emitShow('space-b', 'space-a')
+
+    expect(show).toHaveBeenCalledWith('space-b', 'space-a')
   })
 })

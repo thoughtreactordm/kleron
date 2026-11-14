@@ -1,12 +1,18 @@
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { ReviewTab } from '@renderer/types/review'
 import { useEditorPanel } from '../composables/useEditorPanel'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { spaceSlots } from '../composables/spaceScope'
 
 export const useReviewStore = defineStore('review', () => {
-  const tabs = ref<ReviewTab[]>([])
-  const activeTabId = ref<string | null>(null)
+  // Each live space keeps its own review queue and progress (WS35-11).
+  const slots = spaceSlots(() => ({
+    tabs: [] as ReviewTab[],
+    activeTabId: null as string | null
+  }))
+  const tabs = slots.field('tabs')
+  const activeTabId = slots.field('activeTabId')
 
   const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? null)
 
@@ -131,11 +137,8 @@ export const useReviewStore = defineStore('review', () => {
     activeTabId.value = null
   }
 
-  // Register project lifecycle cleanup
-  const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    clearAll()
-  })
+  // A switch keeps every space's queue; a space's close drops its own.
+  useProjectLifecycle().onSpaceClose((spaceId) => slots.drop(spaceId))
 
   return {
     tabs,

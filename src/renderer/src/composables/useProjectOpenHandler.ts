@@ -5,7 +5,7 @@
 // (`kleron:open-project` { path, name }, fired by the kleron_open_project /
 // kleron_create_project tools) into the renderer's canonical project-open flow
 // so the agent-driven open behaves exactly like a user picking the folder:
-// projectSetPath, recent-projects bookkeeping, and the project lifecycle hooks
+// space:open, recent-projects bookkeeping, and the space lifecycle hooks
 // all run through useAppStore.openProject.
 //
 // The preload bridge method `onKleronOpenProject` mirrors the

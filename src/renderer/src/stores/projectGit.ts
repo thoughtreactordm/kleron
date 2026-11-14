@@ -106,14 +106,17 @@ export const useProjectGitStore = defineStore('projectGit', () => {
     if (!declined.includes(project.path)) await setDeclined([...declined, project.path])
   }
 
-  /** Check the current project and re-check on every open. Idempotent. */
+  /** Check the shown project and re-check whenever another is shown. Idempotent. */
   function init(): void {
     if (appStore.currentProject) void check(appStore.currentProject)
     if (lifecycleBound) return
     lifecycleBound = true
     const lifecycle = useProjectLifecycle()
-    lifecycle.onProjectOpen((project) => check(project))
-    lifecycle.onProjectClose(() => {
+    // Derived from the shown space's folder: re-checked whenever one is shown.
+    lifecycle.onSpaceShow(() => {
+      if (appStore.currentProject) void check(appStore.currentProject)
+    })
+    lifecycle.onSpaceLeave(() => {
       isRepo.value = null
       promptOpen.value = false
     })

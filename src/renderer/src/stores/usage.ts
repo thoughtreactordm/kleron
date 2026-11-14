@@ -4,6 +4,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 import type { StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useChatStore } from './chat'
 
 export interface AgentUsageSnapshot {
   usageSource?: UsageSource
@@ -247,10 +248,19 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   // Register project lifecycle cleanup
+  // Keyed by terminal and conversation, so a switch keeps every space's
+  // snapshots (WS35-11); a space's close drops its own conversations'.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    byTerminalId.value = {}
-    replayCosts.value = {}
+  lifecycle.onSpaceClose((spaceId) => {
+    const chat = useChatStore()
+    const ownedBy = (convId: string | null): boolean =>
+      !!convId && chat.spaceOfConversation(convId) === spaceId
+    byTerminalId.value = Object.fromEntries(
+      Object.entries(byTerminalId.value).filter(([term]) => !ownedBy(convIdFromTerminal(term)))
+    )
+    replayCosts.value = Object.fromEntries(
+      Object.entries(replayCosts.value).filter(([convId]) => !ownedBy(convId))
+    )
   })
 
   return {

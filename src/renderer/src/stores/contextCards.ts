@@ -310,11 +310,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks.join('\n\n')}`
   }
 
-  // A closing project takes every tray with it, so the next one never shows
-  // the outgoing project's pins.
+  // Trays are keyed by conversation, so a switch keeps every space's pins
+  // (WS35-11). A closing space takes its own conversations' trays with it.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    trays.clear()
+  lifecycle.onSpaceClose((spaceId) => {
+    const chat = useChatStore()
+    for (const key of [...trays.keys()]) {
+      if (chat.spaceOfConversation(key) === spaceId) trays.delete(key)
+    }
   })
 
   return {

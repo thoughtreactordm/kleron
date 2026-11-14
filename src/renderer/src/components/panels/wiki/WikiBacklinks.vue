@@ -59,6 +59,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { WikiBacklink } from '@shared/wiki'
+import { onlyShown } from '@renderer/composables/spaceScope'
 
 const props = defineProps<{
   /** Resolution target for the current doc (filename base / title / ULID). */
@@ -99,8 +100,8 @@ watch(
 )
 
 // Backlinks shift as docs/cards are edited or created.
-const offWiki = window.api.onWikiChanged(() => void load())
-const offKanban = window.api.onKanbanChanged(() => void load())
+const offWiki = window.api.onWikiChanged(onlyShown(() => void load()))
+const offKanban = window.api.onKanbanChanged(onlyShown(() => void load()))
 
 onBeforeUnmount(() => {
   offWiki()

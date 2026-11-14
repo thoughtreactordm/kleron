@@ -89,8 +89,12 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
 
     if (!lifecycleBound) {
       const lifecycle = useProjectLifecycle()
-      lifecycle.onProjectOpen(() => load())
-      lifecycle.onProjectClose(() => {
+      // A cache of the shown space's bindings (main only broadcasts the
+      // visible space's), so a switch drops it and reloads (WS35-11).
+      lifecycle.onSpaceShow((next) => {
+        if (next) void load()
+      })
+      lifecycle.onSpaceLeave(() => {
         bindings.value = []
       })
       lifecycleBound = true

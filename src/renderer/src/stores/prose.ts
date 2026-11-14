@@ -14,6 +14,7 @@ import type { MarkdownDoc, ProseMode, ProseTab } from '../types'
 import { checkFidelity, normalizeMarkdown } from '../utils/proseFidelity'
 import { splitFrontmatter, writeFrontmatter, type FrontmatterEntry } from '../utils/frontmatter'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { isShown, spaceSlots } from '../composables/spaceScope'
 import { notifyError } from '../utils/notifyError'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
@@ -52,8 +53,14 @@ function toProseTab(doc: MarkdownDoc): ProseTab {
 }
 
 export const useProseStore = defineStore('prose', () => {
-  const tabs = ref<ProseTab[]>([])
-  const activeTabId = ref<string | null>(null)
+  // Each live space keeps its own open docs, unsaved edits included (WS35-11).
+  // `tabs` / `activeTabId` are the shown space's.
+  const slots = spaceSlots(() => ({
+    tabs: [] as ProseTab[],
+    activeTabId: null as string | null
+  }))
+  const tabs = slots.field('tabs')
+  const activeTabId = slots.field('activeTabId')
 
   const activeTab = computed<ProseTab | null>(() => {
     if (!activeTabId.value) return null
@@ -325,7 +332,11 @@ export const useProseStore = defineStore('prose', () => {
   let unsubscribeConfig: (() => void) | null = null
 
   async function hydrateConfig(): Promise<void> {
-    unsubscribeConfig ??= window.api.onProseConfigChanged(applyState)
+    // The config is the shown space's: a hidden space's change is dropped, and
+    // showing that space re-reads it.
+    unsubscribeConfig ??= window.api.onProseConfigChanged((state, tag) => {
+      if (isShown(tag)) applyState(state)
+    })
     try {
       applyState(await window.api.proseGetConfig())
     } catch (err) {
@@ -472,14 +483,16 @@ export const useProseStore = defineStore('prose', () => {
     configLoaded.value = false
   }
 
+  // A switch keeps every space's tabs and re-reads the shown space's config;
+  // a space's close drops its own tabs.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectOpen(() => hydrateConfig())
+  lifecycle.onSpaceShow((next) => {
+    if (next) void hydrateConfig()
+  })
   // The store is created lazily, often after the project opened.
   if (useAppStore().currentProject) void hydrateConfig()
-  lifecycle.onProjectClose(() => {
-    clearAll()
-    clearConfig()
-  })
+  lifecycle.onSpaceLeave(() => clearConfig())
+  lifecycle.onSpaceClose((spaceId) => slots.drop(spaceId))
 
   return {
     tabs,
