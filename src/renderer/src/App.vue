@@ -108,6 +108,7 @@
         <GitInitModal />
 
         <LeaveChatModal />
+        <UnsavedEditorsModal />
 
         <FeatureTour />
 
@@ -219,6 +220,8 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
 import GitInitModal from './components/GitInitModal.vue'
 import LeaveChatModal from './components/chat/LeaveChatModal.vue'
 import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
+import UnsavedEditorsModal from './components/code/UnsavedEditorsModal.vue'
+import { confirmLeaveDirtyEditors } from '@renderer/composables/useUnsavedEditorsGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
@@ -443,9 +446,9 @@ let unsubscribeFamiliarNotice: (() => void) | null = null
 let unsubscribeNotificationActivate: (() => void) | null = null
 let unsubscribeNotificationToast: (() => void) | null = null
 
-// Quit / window close (WS24-13): chats with unapplied worktree changes get the
-// leave-chat prompt first. Any failure lets the close go ahead, so a bug here
-// can never trap the window. The ack goes out only when a prompt will wait on
+// Quit / window close (WS24-13): unsaved editor tabs, then chats with unapplied
+// worktree changes, get their prompts first. Any failure lets the close go
+// ahead, so a bug here can never trap the window. The ack goes out only when a prompt will wait on
 // the user: until then main's no-answer timeout stands, so a check that stalls
 // lets the close go ahead instead of swallowing it.
 async function handleRequestClose(): Promise<void> {
@@ -453,9 +456,11 @@ async function handleRequestClose(): Promise<void> {
   try {
     // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
     await flushProseAutosave()
-    proceed = await confirmLeaveAllChats({ onPrompt: () => window.api.ackClose() })
+    const onPrompt = (): void => window.api.ackClose()
+    proceed =
+      (await confirmLeaveDirtyEditors({ onPrompt })) && (await confirmLeaveAllChats({ onPrompt }))
   } catch (err) {
-    console.error('[App] leave-chat check before close failed:', err)
+    console.error('[App] unsaved-work check before close failed:', err)
   }
   window.api.respondClose(proceed)
 }

@@ -332,8 +332,9 @@ async function openFolder(): Promise<void> {
       })
       return
     }
-    // Not live yet when onboarding stopped the open to ask for a mode first.
-    if (liveId.value) emit('enter', liveId.value)
+    // Not the open project when onboarding stopped the open to ask for a mode
+    // first, or the user cancelled at the unsaved-editors prompt.
+    if (liveId.value && appStore.currentProject?.path === project.path) emit('enter', liveId.value)
   } catch (err) {
     notifyError({ title: `Couldn't open ${project.name}`, error: err })
   }
