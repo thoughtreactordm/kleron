@@ -20,6 +20,7 @@ import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes
 
 export type CommandCategory =
   | 'General'
+  | 'Spaces'
   | 'Layout'
   | 'Panels'
   | 'Context'
@@ -37,6 +38,7 @@ export type CommandCategory =
 /** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
+  'Spaces',
   'Layout',
   'Panels',
   'Context',
@@ -1394,6 +1396,10 @@ export const COMMAND_SEED: CommandSeed[] = [
 // ---------------------------------------------------------------------------
 
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
+  // Spaces (registered at runtime from the Spaces menu, useSpacesCommands)
+  'spaces:hub': 'spaces.goToHub',
+  'spaces:back': 'spaces.goToHub',
+  'spaces:toggle-strip': 'spaces.toggleStrip',
   // Terminal
   'terminal:new-panel': 'terminal.newPanel',
   // File / Go menus

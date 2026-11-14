@@ -72,6 +72,25 @@
           />
         </UFormField>
       </div>
+
+      <div
+        v-show="anyVis(...HUB_FLAG_KEYS)"
+        class="space-y-4"
+      >
+        <p class="type-section-label text-muted">Hub</p>
+        <UFormField
+          v-for="flag in HUB_FLAGS"
+          v-show="vis(flag.key)"
+          :key="flag.key"
+          :label="flag.label"
+          :description="flag.description"
+        >
+          <USwitch
+            :model-value="settingsStore.get(flag.key)"
+            @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
+          />
+        </UFormField>
+      </div>
     </div>
   </SettingsSection>
 </template>
@@ -102,11 +121,25 @@ const PANEL_FLAG_KEYS = [
   'panels.enabled.wellbeing',
   'panels.enabled.widget'
 ] as const satisfies readonly (keyof SettingsSchema)[]
-const PANEL_FLAGS = PANEL_FLAG_KEYS.map((key) => ({
-  key,
-  label: label(key),
-  description: SETTINGS_METADATA.find((m) => m.key === key)?.description
-}))
+// The Hub's remembered layout (WS35-8), also toggled in place.
+const HUB_FLAG_KEYS = [
+  'hub.columnExpanded',
+  'hub.rightColumnExpanded',
+  'hub.stripOpen'
+] as const satisfies readonly (keyof SettingsSchema)[]
+
+/** One switch per boolean key, labelled and described from its metadata. */
+function flagFields<K extends keyof SettingsSchema>(
+  keys: readonly K[]
+): { key: K; label: string; description?: string }[] {
+  return keys.map((key) => ({
+    key,
+    label: label(key),
+    description: SETTINGS_METADATA.find((m) => m.key === key)?.description
+  }))
+}
+const PANEL_FLAGS = flagFields(PANEL_FLAG_KEYS)
+const HUB_FLAGS = flagFields(HUB_FLAG_KEYS)
 
 const settingsStore = useSettingsStore()
 

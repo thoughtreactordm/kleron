@@ -363,7 +363,7 @@ import {
   type EditTarget
 } from '@renderer/utils/editTarget'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import {
   saveWorkspaceAs,
@@ -791,6 +791,7 @@ const spacesMenu = computed<MenuBarItem>(() => {
           icon: SPACES_ITEM_ICONS[item.kind],
           color: item.kind === 'needs-you' ? 'warning' : undefined,
           suffix: item.suffix,
+          kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
           onSelect: () => spacesStrip.runMenuAction(item.action)
         })
       )

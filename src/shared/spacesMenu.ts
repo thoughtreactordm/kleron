@@ -46,6 +46,8 @@ export interface SpacesMenuItem {
   kind: SpacesMenuItemKind
   /** a space's location when it isn't local: `SSH homelab.local` */
   suffix?: string
+  /** the resolved binding (`ctrl_alt_j`) for the Hub and strip items, when bound */
+  shortcut?: string
 }
 
 export interface SpacesMenuSection {
@@ -63,4 +65,35 @@ export interface SpacesMenuModel {
 /** Where the menu can't carry a badge (the collapsed menu, macOS): `Spaces (2)`. */
 export function spacesMenuTitle(count: number): string {
   return count ? `Spaces (${count})` : 'Spaces'
+}
+
+/**
+ * The palette's Spaces commands, read off the same model so they match the
+ * menu: Go to Hub (or Back to <space>), the strip toggle with the menu's label,
+ * and Switch to Space: <name> for every live or pinned space but the current
+ * one (Back covers it from the Hub). Ids are the menu actions, except Back,
+ * which keeps one id so its shortcut shows whichever space it returns to.
+ */
+export interface SpacesPaletteCommand {
+  id: string
+  label: string
+  action: SpacesMenuAction
+  kind: SpacesMenuItemKind
+}
+
+export const SPACES_BACK_COMMAND_ID = 'spaces:back'
+
+export function spacesPaletteCommands(model: SpacesMenuModel): SpacesPaletteCommand[] {
+  return model.sections.flatMap((section) =>
+    section.items.flatMap((item): SpacesPaletteCommand[] => {
+      if (item.kind === 'current') return []
+      const base = { action: item.action, kind: item.kind }
+      if (item.kind === 'back') return [{ ...base, id: SPACES_BACK_COMMAND_ID, label: item.label }]
+      if (item.kind === 'hub' || item.kind === 'strip') {
+        return [{ ...base, id: item.action, label: item.label }]
+      }
+      const name = item.suffix ? `${item.label} (${item.suffix})` : item.label
+      return [{ ...base, id: item.action, label: `Switch to Space: ${name}` }]
+    })
+  )
 }

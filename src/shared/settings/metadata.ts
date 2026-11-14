@@ -827,26 +827,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
 
   // ── Hub ──────────────────────────────────────────────────────────────────────
+  // Also toggled in place (the logo, the column's own button, the Spaces menu and
+  // its shortcuts); Settings → Layout lists them so search finds them.
   {
     key: 'hub.columnExpanded',
-    label: 'Hub Spaces Column Expanded',
+    label: 'Spaces Column Expanded',
     valueType: 'boolean',
     default: true,
     description:
-      'Show the Hub’s Spaces column at full width, or folded to the strip — managed from the logo, not edited here',
+      'In the Hub, show the Spaces column at full width. Off folds it to the strip. The logo and the Toggle Spaces Strip shortcut fold and unfold it too.',
     group: 'layout',
-    hidden: true,
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
   {
     key: 'hub.rightColumnExpanded',
-    label: 'Hub Right Column Expanded',
+    label: 'Right Column Expanded',
     valueType: 'boolean',
     default: true,
     description:
-      'Show the Hub’s right column (Needs you and Familiar), or collapse it to Familiar’s glyph — managed from the column, not edited here',
+      'In the Hub, show the right column (Needs you and Familiar). Off collapses it to Familiar’s glyph.',
     group: 'layout',
-    hidden: true,
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
   {
@@ -855,9 +855,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Keep the Spaces strip open beside a space’s panels — managed from the logo, not edited here',
+      'Keep the Spaces strip open beside a space’s panels. The logo and the Toggle Spaces Strip shortcut open and close it too.',
     group: 'layout',
-    hidden: true,
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
 

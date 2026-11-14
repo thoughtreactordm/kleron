@@ -166,6 +166,10 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
           (item): MenuItemConstructorOptions => ({
             label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
             ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
+            // A chord has no native accelerator; the renderer still handles it.
+            ...(item.shortcut && !item.shortcut.includes(' ')
+              ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
+              : {}),
             click: () => mainWindow?.webContents.send('menu:execute', item.action)
           })
         )
