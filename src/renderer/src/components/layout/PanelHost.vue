@@ -1,5 +1,8 @@
 <template>
-  <div class="panel-host dockview-theme-kleron">
+  <div
+    ref="hostEl"
+    class="panel-host dockview-theme-kleron"
+  >
     <DockviewVue
       class="panel-host__dock"
       :theme="kleronTheme"
@@ -70,7 +73,7 @@ export default {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, useTemplateRef } from 'vue'
 import { DockviewVue } from 'dockview-vue'
 import type { DockviewReadyEvent, DockviewTheme, EdgeGroupPosition } from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
@@ -114,6 +117,15 @@ const kleronTheme = computed<DockviewTheme>(() => ({
   gap: panelGap.value,
   dndPanelOverlay: 'content'
 }))
+
+const hostEl = useTemplateRef<HTMLElement>('hostEl')
+
+/**
+ * Ends the listeners `onReady` adds outside Dockview's own disposables. Their
+ * closures hold the ready event, so one left on `document` kept the unmounted
+ * grid's whole Dockview API, panels and DOM alive (WS35-5: ~30 MB per remount).
+ */
+let readyListeners: AbortController | null = null
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -207,6 +219,9 @@ function beginDrag(panelId: string | null): void {
 
 function onReady(event: DockviewReadyEvent): void {
   dockviewApi.value = event.api
+  readyListeners?.abort()
+  readyListeners = new AbortController()
+  const { signal } = readyListeners
   void layout.restoreLiveLayout()
 
   event.api.onWillDragPanel((e) => {
@@ -510,6 +525,7 @@ function onReady(event: DockviewReadyEvent): void {
       collapseTimer = null
     }, 600)
   }
+  signal.addEventListener('abort', cancelCollapse)
 
   document.addEventListener(
     'mousedown',
@@ -519,7 +535,7 @@ function onReady(event: DockviewReadyEvent): void {
         cancelCollapse()
       }
     },
-    true
+    { capture: true, signal }
   )
 
   document.addEventListener(
@@ -532,22 +548,53 @@ function onReady(event: DockviewReadyEvent): void {
         }
       }
     },
-    true
+    { capture: true, signal }
   )
 
-  const dockEl = document.querySelector('.panel-host')
+  // This host's own element: a document query would find whichever grid
+  // mounted first once several are kept (spec-hub H21).
+  const dockEl = hostEl.value
   if (dockEl) {
-    dockEl.addEventListener('mouseover', (ev: Event) => {
-      const target = ev.target as HTMLElement
-      const pos = edgePositionFromEl(target)
-      const isOnSash = !!target.closest('.dv-sash')
+    dockEl.addEventListener(
+      'mouseover',
+      (ev: Event) => {
+        const target = ev.target as HTMLElement
+        const pos = edgePositionFromEl(target)
+        const isOnSash = !!target.closest('.dv-sash')
 
-      if (isOnSash && hoveredEdge) {
+        if (isOnSash && hoveredEdge) {
+          cancelCollapse()
+          return
+        }
+
+        if (!pos || !autoHideEdges.value.has(pos)) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const leaving = hoveredEdge
+            hoveredEdge = null
+            scheduleCollapse(leaving)
+          } else {
+            hoveredEdge = null
+          }
+          return
+        }
+
         cancelCollapse()
-        return
-      }
+        if (pos !== hoveredEdge) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const prevApi = event.api.getEdgeGroup(hoveredEdge)
+            if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
+          }
+          hoveredEdge = pos
+          const edgeApi = event.api.getEdgeGroup(pos)
+          if (edgeApi?.isCollapsed()) edgeApi.expand()
+        }
+      },
+      { signal }
+    )
 
-      if (!pos || !autoHideEdges.value.has(pos)) {
+    dockEl.addEventListener(
+      'mouseleave',
+      () => {
         if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const leaving = hoveredEdge
           hoveredEdge = null
@@ -555,30 +602,9 @@ function onReady(event: DockviewReadyEvent): void {
         } else {
           hoveredEdge = null
         }
-        return
-      }
-
-      cancelCollapse()
-      if (pos !== hoveredEdge) {
-        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-          const prevApi = event.api.getEdgeGroup(hoveredEdge)
-          if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
-        }
-        hoveredEdge = pos
-        const edgeApi = event.api.getEdgeGroup(pos)
-        if (edgeApi?.isCollapsed()) edgeApi.expand()
-      }
-    })
-
-    dockEl.addEventListener('mouseleave', () => {
-      if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-        const leaving = hoveredEdge
-        hoveredEdge = null
-        scheduleCollapse(leaving)
-      } else {
-        hoveredEdge = null
-      }
-    })
+      },
+      { signal }
+    )
   }
 }
 
@@ -592,6 +618,8 @@ onBeforeUnmount(() => {
   releaseDragListeners?.()
   releaseDragListeners = null
   isPanelDragging.value = false
+  readyListeners?.abort()
+  readyListeners = null
   dockviewApi.value = null
 })
 </script>
