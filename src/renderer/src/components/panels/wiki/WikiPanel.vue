@@ -105,6 +105,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useWikiStore, PRIMARY_WIKI_INSTANCE_ID } from '@renderer/stores/wiki'
+import { isSpaceSwapping } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
@@ -176,7 +177,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposeActiveWatch?.dispose()
-  if (instanceId.value !== PRIMARY_WIKI_INSTANCE_ID) {
+  // A space swap unmounts the panel of a space that stays live: keep its tabs.
+  if (instanceId.value !== PRIMARY_WIKI_INSTANCE_ID && !isSpaceSwapping()) {
     wikiStore.removeInstance(instanceId.value)
   }
 })

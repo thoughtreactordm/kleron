@@ -1,7 +1,7 @@
 // =============================================================================
 // Project IPC — the space lifecycle (space:open / show / hide / suspend / close,
-// WS35-9), the project:setPath and workspace:open switches built on it, the
-// workspace:* folder mutations and the folder/workspace dialogs.
+// WS35-9; the renderer drives it per space since WS35-11), the workspace:*
+// folder mutations and the folder/workspace dialogs.
 // Owns the side-effects (claims, the file and PM watchers, chat-db close,
 // dev-server teardown) of opening and ending live spaces. Their bookkeeping
 // lives in services/projectState.
@@ -265,7 +265,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   })
 
   // ── Space lifecycle IPC (WS35-9) ─────────────────────────────────────────
-  // The calls the per-space renderer (WS35-11), Suspend and Close build on.
+  // The renderer opens and shows spaces through these, and a switch between
+  // live spaces is a show (WS35-11). Suspend and Close build on them.
   ipcMain.handle('space:list', () => listLiveSpaces())
   ipcMain.handle('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
   ipcMain.handle('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
@@ -275,29 +276,10 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('space:suspend', (_event, id: SpaceId) => closeSpaceInMain(id))
   ipcMain.handle('space:close', (_event, id: SpaceId) => closeSpaceInMain(id))
 
-  // The renderer's switch, until WS35-11 keeps per-space store state: open the
-  // target, then close the outgoing space and show the target, so a refused
-  // claim leaves the current space intact. A null path closes the visible
-  // space. Reopening the visible space is a no-op.
-  ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
-    const outgoing = getVisibleSpaceId()
-    if (!pathOrNull) {
-      if (outgoing) await closeSpaceInMain(outgoing)
-      return { ok: true as const }
-    }
-    if (outgoing && getCurrentProjectPath() === pathOrNull) return { ok: true as const }
-    const opened = openSpaceInMain({ kind: 'project', path: pathOrNull })
-    if (!opened.ok) return { ok: false as const, reason: 'claimed' as const }
-    if (outgoing && outgoing !== opened.spaceId) await closeSpaceInMain(outgoing)
-    showSpaceInMain(opened.spaceId)
-    return { ok: true as const }
-  })
-
   // ── Workspace registry (WS19-8) ──────────────────────────────────────────
   // The renderer reads the active workspace and drives multi-folder changes
-  // through these. Single-folder open still flows through project:setPath above,
-  // which builds an implicit one-folder workspace — so these are dormant until
-  // the multi-folder UI (WS19-16) starts calling them.
+  // through these. A single-folder open goes through space:open above, which
+  // builds an implicit one-folder workspace.
 
   function broadcastWorkspaceChanged(): void {
     getMainWindow()?.webContents.send('workspace:changed')
@@ -388,21 +370,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return { ok }
   })
 
-  // A workspace file's switch, like project:setPath: open, then close the
-  // outgoing space and show this one. Claims the outgoing space shares with
-  // the file's folders stay held (closeSpace releases only what no live space
-  // holds).
-  ipcMain.handle('workspace:open', async (_event, filePath: string) => {
-    if (!workspacesEnabled()) return { ok: false, unavailable: [] }
-    const outgoing = getVisibleSpaceId()
-    const opened = openSpaceInMain({ kind: 'workspace', path: filePath })
-    if (!opened.ok) return { ok: false, unavailable: opened.unavailable }
-    if (outgoing && outgoing !== opened.spaceId) await closeSpaceInMain(outgoing)
-    showSpaceInMain(opened.spaceId)
-    broadcastWorkspaceChanged()
-    return { ok: true, unavailable: opened.unavailable }
-  })
-
   ipcMain.handle('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
@@ -412,14 +379,14 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (result.canceled || result.filePaths.length === 0) return null
     lastPickedFolder = result.filePaths[0]
     // Return the picked path only. The actual open — claim, watchers, git,
-    // chat-db scope — is committed through `project:setPath` when the renderer
+    // chat-db scope — is committed through `space:open` when the renderer
     // calls `openProject`, so the claim gate can refuse an already-open project
     // before any side-effects run.
     return result.filePaths[0]
   })
 
   // Workspace-file save/open dialogs (WS19-16). The dialog just returns a path;
-  // the actual serialize/load runs through workspace:saveAs / workspace:open, so
+  // the actual serialize/load runs through workspace:saveAs / space:open, so
   // the renderer can record the recent workspace and surface the outcome.
   ipcMain.handle('dialog:saveWorkspace', async () => {
     const pmRoot = getPmRoot()

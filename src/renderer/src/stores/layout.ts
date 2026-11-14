@@ -83,6 +83,17 @@ export function isDockRebuilding(): boolean {
   return dockRebuildDepth > 0
 }
 
+// Depth of in-flight space swaps (WS35-11): the one grid rebuilding from the
+// outgoing space's layout to the incoming one's. The outgoing space stays live,
+// so a panel leaving the dock then is not being closed: its terminal PTYs and
+// split editor tabs are kept for when the space comes back.
+let spaceSwapDepth = 0
+
+/** True while the dock is swapping one space's layout for another's. */
+export function isSpaceSwapping(): boolean {
+  return spaceSwapDepth > 0
+}
+
 /** Run a dock teardown/rebuild with panel-removal side effects suppressed. */
 export function runDockRebuild<T>(fn: () => T): T {
   dockRebuildDepth++
@@ -2201,22 +2212,33 @@ export const useLayoutStore = defineStore('layout', () => {
     return panelCapabilitiesFor(api, panelId)
   }
 
-  // ── project lifecycle ───────────────────────────────────────────────────────
-  // On close: snapshot the *outgoing* project's layout under its key
-  // (`currentProject` is still the old project during emitClose) and close its
-  // popouts. On open: load the *incoming* project's layout and re-apply it to the
-  // live dockview — but only for genuine mid-session switches; the initial launch
-  // is driven by hydrate() + PanelHost's onReady, guarded by `hydrated`.
+  // ── space lifecycle ─────────────────────────────────────────────────────────
+  // One grid shows the shown space (a grid per warm space is WS35-12). On leave:
+  // snapshot the *outgoing* space's layout under its key (`currentProject` is
+  // still the outgoing one during emitLeave), remember its mode and close its
+  // popouts. On show: re-apply the *incoming* space's mode and layout to the
+  // live dockview — but only for genuine mid-session switches; the initial
+  // launch is driven by hydrate() + PanelHost's onReady, guarded by `hydrated`.
+  const modeBySpace = new Map<string, WorkspaceMode>()
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(async () => {
+  lifecycle.onSpaceLeave(async (spaceId) => {
     persistLayout()
+    modeBySpace.set(spaceId, workspaceMode.value)
     await closeAllPopouts()
   })
-  lifecycle.onProjectOpen((project) => {
-    if (!hydrated) return
-    loadSavedStateForProject(project.path)
-    void restoreLiveLayout()
+  lifecycle.onSpaceShow(async (next) => {
+    if (!hydrated || !next) return
+    const mode = modeBySpace.get(next)
+    if (mode && (mode === 'chat' || editorModeAllowed.value)) workspaceMode.value = mode
+    loadSavedStateForProject(currentProjectPath())
+    spaceSwapDepth++
+    try {
+      await restoreLiveLayout()
+    } finally {
+      spaceSwapDepth--
+    }
   })
+  lifecycle.onSpaceClose((spaceId) => void modeBySpace.delete(spaceId))
 
   return {
     activePreset,

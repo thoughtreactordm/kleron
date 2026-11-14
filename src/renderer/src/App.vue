@@ -162,6 +162,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
+import { isShown } from '@renderer/composables/spaceScope'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -550,7 +551,10 @@ onMounted(async () => {
   })
   // No fs:changed subscription here: the main-process watcher already follows
   // every working-tree change with a root-tagged git:changed.
-  unsubscribeGitChanged = window.api.onGitChanged((change) => gitStore.refresh(change))
+  // A hidden space's git changes are dropped: showing it reloads (WS35-11).
+  unsubscribeGitChanged = window.api.onGitChanged((change) => {
+    if (isShown(change)) void gitStore.refresh(change)
+  })
   unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
     terminalStore.setRemoteControlUrl(id, url)
     rcModalUrl.value = url

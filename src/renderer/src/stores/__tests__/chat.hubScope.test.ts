@@ -3,6 +3,7 @@ import { openSpace, setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { atHub } from '@renderer/composables/hubState'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import type { ConversationSummary } from '@shared/chatDb'
 
 // The Hub chat keeps its own db, list and focus (spec-hub), whether or not a
@@ -85,13 +86,19 @@ describe('chat store — the Hub chat keeps its own scope', () => {
     chat.currentConversationId = 'hub-1'
     chat.addMessageTo('hub-1', { id: 'm1', role: 'user', content: 'hi', timestamp: 1 } as never)
 
-    await lifecycle.emitClose()
+    const spaceA = shownSpaceId.value!
+    shownSpaceId.value = null
+    await lifecycle.emitShow(null, spaceA)
+    await lifecycle.emitClose(spaceA)
     expect(chat.currentConversationId).toBe('hub-1')
     expect(chat.getMessagesFor('hub-1').map((m) => m.id)).toEqual(['m1'])
     expect(chat.spaceConversationId).toBeNull()
     expect(chat.conversations).toEqual([])
 
-    await lifecycle.emitOpen({ path: '/projects/b', name: 'b' })
+    // B opens behind the Hub.
+    openSpace('/projects/b')
+    atHub.value = true
+    await lifecycle.emitOpen({ path: '/projects/b', name: 'b' }, shownSpaceId.value!)
     expect(chat.currentConversationId).toBe('hub-1')
     expect(chat.inHub('hub-1')).toBe(true)
   })

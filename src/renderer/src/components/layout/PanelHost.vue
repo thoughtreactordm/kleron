@@ -83,6 +83,7 @@ import {
   isPanelDragging,
   layoutFlipInProgress,
   isDockRebuilding,
+  isSpaceSwapping,
   resolvePosition,
   cleanupEmptyEdgeGroups,
   autoHideEdges,
@@ -421,7 +422,9 @@ function onReady(event: DockviewReadyEvent): void {
     if (removed.id !== baseId) {
       switch (baseId) {
         case 'terminal':
-          useTerminalStore().removeGroup(removed.id)
+          // A space swap takes the panel off a space that stays live: its
+          // terminals keep running for when the space comes back (WS35-11).
+          if (!isSpaceSwapping()) useTerminalStore().removeGroup(removed.id)
           break
         case 'media':
           disposeMediaInstance(removed.id)

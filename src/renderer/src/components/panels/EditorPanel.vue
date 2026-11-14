@@ -96,6 +96,7 @@
 import type { TabsItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'
+import { isSpaceSwapping } from '@renderer/stores/layout'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
@@ -144,7 +145,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposeActiveWatch?.dispose()
-  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID) {
+  // A space swap unmounts the panel of a space that stays live: keep its tabs.
+  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID && !isSpaceSwapping()) {
     codeStore.removeInstance(instanceId.value)
   }
 })

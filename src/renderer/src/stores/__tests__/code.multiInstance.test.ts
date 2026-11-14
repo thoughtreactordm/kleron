@@ -14,7 +14,7 @@ import { PANEL_METADATA } from '@shared/panels'
 //   • Backward-compatible sugar delegates to active instance
 //   • Tab movement between instances
 //   • Active-instance tracking through setActive / setActiveDiff
-//   • clearAll resets all instances
+//   • clearSpace resets all instances
 //
 // What is NOT tested here (requires DOM + Dockview + CodeMirror):
 //   • EditorPanel component receiving instanceId from Dockview params
@@ -249,7 +249,7 @@ describe('editor multi-instance — active instance tracking', () => {
   })
 })
 
-describe('editor multi-instance — clearAll', () => {
+describe('editor multi-instance — clearSpace', () => {
   let code: ReturnType<typeof useCodeStore>
 
   beforeEach(() => {
@@ -257,14 +257,14 @@ describe('editor multi-instance — clearAll', () => {
     code = useCodeStore()
   })
 
-  it('clearAll removes all instances and resets activeInstanceId', () => {
+  it('clearSpace removes all instances and resets activeInstanceId', () => {
     code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
     code.ensureInstance('editor-2')
     code.openFile('/a.ts', 'a', 'typescript', { instanceId: PRIMARY_EDITOR_INSTANCE_ID })
     code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
     code.setActiveInstance('editor-2')
 
-    code.clearAll()
+    code.clearSpace(null)
 
     expect(code.instances).toHaveLength(0)
     expect(code.activeInstanceId).toBe(PRIMARY_EDITOR_INSTANCE_ID)

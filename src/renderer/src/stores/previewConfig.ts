@@ -144,11 +144,12 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectOpen(async () => {
-  const store = usePreviewConfigStore()
-  await store.hydrate()
+// The shown space's configs, read from main (persisted per folder): a switch
+// drops them and the space shown reads its own.
+lifecycle.onSpaceShow((next) => {
+  if (next) void usePreviewConfigStore().hydrate()
 })
-lifecycle.onProjectClose(() => {
+lifecycle.onSpaceLeave(() => {
   const store = usePreviewConfigStore()
   store.clear()
 })

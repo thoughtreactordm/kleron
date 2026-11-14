@@ -1,15 +1,32 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref, shallowReactive } from 'vue'
 import type { Project } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
+import type { SpaceId, SpaceKind } from '@shared/spaces'
 import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
 import { useWorkspaceStore } from './workspace'
 import { useOnboardingStore } from './onboarding'
 import { confirmLeaveDirtyEditors } from '../composables/useUnsavedEditorsGate'
+import { notifyError } from '../utils/notifyError'
+
+/** A live space as this window opened it: what `space:open` took. */
+interface OpenSpace {
+  kind: SpaceKind
+  /** The project folder or workspace file it was opened from. */
+  path: string
+}
 
 export const useAppStore = defineStore('app', () => {
-  const currentProject = ref<Project | null>(null)
+  // Each live space's project: its PM root (WS35-11). `currentProject` is the
+  // shown space's.
+  const slots = spaceSlots(() => ({ project: null as Project | null }))
+  const currentProject = slots.field('project')
+  /** The spaces this window has open, by id, in the order they opened. */
+  const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
+  const liveSpaceIds = computed(() => [...openSpaces.keys()])
+
   const isFileExplorerOpen = ref(false)
   const isTerminalPanelOpen = ref(false)
   const isAgentsPanelOpen = ref(false)
@@ -32,112 +49,172 @@ export const useAppStore = defineStore('app', () => {
     }
   })
 
+  /** A live space's project (its PM root), shown or not. */
+  function projectFor(id: SpaceId | null): Project | null {
+    return slots.peek(id)?.project ?? null
+  }
+
+  function findOpen(kind: SpaceKind, path: string): SpaceId | null {
+    for (const [id, open] of openSpaces) if (open.kind === kind && open.path === path) return id
+    return null
+  }
+
   /**
-   * Open (or switch to) a project. Returns `false` without touching the current
-   * project when it's already open in another Kleron instance — no two instances
+   * Make `id` the shown space: show it in main, leave the one shown, re-sync
+   * `id`'s workspace mirror (main's `workspace:get` answers for the visible
+   * space), then flip the stores and tell them. `project` resolves once the
+   * mirror is current. The flip comes right before the show callbacks, whose
+   * first job is swapping the grid, so the outgoing grid never renders the
+   * incoming space's state.
+   */
+  async function present(
+    id: SpaceId,
+    project: () => Project | null
+  ): Promise<{ prev: SpaceId | null; project: Project | null } | null> {
+    const prev = shownSpaceId.value
+    const lifecycle = useProjectLifecycle()
+    if (!(await window.api.spaceShow(id)).ok) return null
+    if (prev) await lifecycle.emitLeave(prev)
+    await useWorkspaceStore().refresh(id)
+    const shown = project()
+    slots.for(id).project = shown
+    shownSpaceId.value = id
+    isFileExplorerOpen.value = true
+    await lifecycle.emitShow(id, prev)
+    await window.api.storeSet('activeProject', shown?.path ?? null)
+    return { prev, project: shown }
+  }
+
+  /** Record the shown space in the registry, which orders the Hub's lists. */
+  async function recordShown(open: OpenSpace, project: Project | null): Promise<void> {
+    if (open.kind === 'workspace') await useWorkspaceStore().recordWorkspaceSpace()
+    else if (project) {
+      await recordSpace({
+        kind: 'project',
+        name: project.name,
+        location: { type: 'local', path: open.path }
+      })
+    }
+  }
+
+  /**
+   * Show a space this window already has open. The space left keeps running
+   * (H2): its terminals, chats and editor tabs are there when it comes back.
+   */
+  async function showSpace(id: SpaceId): Promise<void> {
+    const open = openSpaces.get(id)
+    if (!open || id === shownSpaceId.value) return
+    const shown = await present(id, () => projectFor(id))
+    if (shown) return recordShown(open, shown.project)
+    // Main no longer has it live: forget it here too.
+    openSpaces.delete(id)
+    await useProjectLifecycle().emitClose(id)
+    slots.drop(id)
+    notifyError({
+      title: "Couldn't switch to the space",
+      description: 'It is no longer open. Open it again from the Hub.'
+    })
+  }
+
+  /** Open a space main hasn't given this window yet, and show it. */
+  async function adopt(id: SpaceId, open: OpenSpace, project: () => Project | null): Promise<void> {
+    openSpaces.set(id, open)
+    const shown = await present(id, project)
+    // Only a space closed in main between its open and its show lands here.
+    if (!shown) {
+      openSpaces.delete(id)
+      throw new Error('The space closed while it was opening.')
+    }
+    await recordShown(open, shown.project)
+    if (shown.project) await useProjectLifecycle().emitOpen(shown.project, id)
+  }
+
+  /**
+   * Open (or switch to) a project. A project already live in this window is
+   * shown; the space left keeps running. Returns `false` without touching the
+   * shown space when it's open in another Kleron instance — no two instances
    * may share a project's watchers/SQLite/board writes.
    *
    * Until an experience mode is picked (WS24-5) it opens the onboarding wizard
    * instead and returns `true`: the request was handled, and callers must not
-   * report it as "already open". The same goes for a switch the user cancels at
-   * the unsaved-editors prompt: nothing changes, and it returns `true`.
+   * report it as "already open".
    */
   async function openProject(project: Project): Promise<boolean> {
     if (!useOnboardingStore().requireMode()) return true
-    const lifecycle = useProjectLifecycle()
-    const workspaceStore = useWorkspaceStore()
-
-    // Pre-check so a refused open never tears down the project already open. The
-    // atomic claim in `project:setPath` is still the real guard against races.
-    if (project.path !== currentProject.value?.path) {
-      if (await window.api.isProjectClaimed(project.path)) return false
+    const live = findOpen('project', project.path)
+    if (live) {
+      await showSpace(live)
+      return true
     }
-
-    // If switching projects, close the old one first
-    if (currentProject.value) {
-      if (!(await confirmLeaveDirtyEditors())) return true
-      await lifecycle.emitClose()
-      await window.api.projectSetPath(null)
-    }
-
-    const result = await window.api.projectSetPath(project.path)
-    // project:setPath doesn't broadcast workspace:changed. Re-sync the mirror here,
-    // before emitOpen, so stores initialising for the new project see its folders.
-    await workspaceStore.refresh()
-    if (!result?.ok) {
-      // Lost a race: another instance claimed it since the pre-check. The old
-      // project has already been released above; land on a fresh state.
-      currentProject.value = null
-      return false
-    }
-    await window.api.storeSet('activeProject', project.path)
-    await recordSpace({
+    // Pre-check so a refused open never runs anything. The atomic claim in
+    // `space:open` is still the real guard against races.
+    if (await window.api.isProjectClaimed(project.path)) return false
+    const result = await window.api.spaceOpen({
       kind: 'project',
-      name: project.name,
-      location: { type: 'local', path: project.path }
+      path: project.path,
+      name: project.name
     })
-    currentProject.value = project
-    isFileExplorerOpen.value = true
-
-    await lifecycle.emitOpen(project)
+    if (!result.ok) return false
+    await adopt(result.spaceId, { kind: 'project', path: project.path }, () => project)
     return true
   }
 
   /**
-   * Open a `.kleron-workspace.json` (WS19-16). The multi-folder registry is
-   * authoritative in main via `workspace:open`; here we tear down the outgoing
-   * project's renderer state, swap `currentProject` to the loaded PM root, and
-   * re-run the project lifecycle so git/chat/etc. re-scope. Deliberately does
-   * NOT call `project:setPath` — that rebuilds an implicit single-folder
-   * workspace and would collapse the multi-folder one main just loaded.
+   * Open a `.kleron-workspace.json` (WS19-16) as a space, or show it when it is
+   * live already. Main loads the multi-folder workspace; its PM root becomes
+   * the space's project.
    */
   async function openWorkspaceFile(filePath: string): Promise<OpenWorkspaceResult> {
     // Same experience-mode gate as openProject.
     if (!useOnboardingStore().requireMode()) return { ok: true, unavailable: [] }
-    const lifecycle = useProjectLifecycle()
-    const workspaceStore = useWorkspaceStore()
-
-    // Tear down the old project first so no store keeps stale handles when main
-    // re-points watchers under it. A cancel at the unsaved-editors prompt is
-    // handled, like the mode gate above.
-    if (currentProject.value) {
-      if (!(await confirmLeaveDirtyEditors())) return { ok: true, unavailable: [] }
-      await lifecycle.emitClose()
+    const live = findOpen('workspace', filePath)
+    if (live) {
+      await showSpace(live)
+      return { ok: true, unavailable: [] }
     }
-
-    const result = await window.api.workspaceOpen(filePath)
-    if (!result.ok) {
-      // Load failed — main kept the previous workspace intact. Re-adopt it so the
-      // renderer isn't left half torn down.
-      if (currentProject.value) await lifecycle.emitOpen(currentProject.value)
-      return result
-    }
-
-    await workspaceStore.refresh()
-    const ws = workspaceStore.workspace
-    const pm = ws?.folders.find((f) => f.id === ws.pmRootId) ?? null
-    const project: Project | null = pm ? { path: pm.path, name: ws!.name } : null
-
-    await window.api.storeSet('activeProject', project?.path ?? null)
-    currentProject.value = project
-    isFileExplorerOpen.value = true
-    if (project) await lifecycle.emitOpen(project)
-    await workspaceStore.recordWorkspaceSpace()
-    return result
+    const result = await window.api.spaceOpen({ kind: 'workspace', path: filePath })
+    if (!result.ok) return { ok: false, unavailable: result.unavailable }
+    await adopt(result.spaceId, { kind: 'workspace', path: filePath }, () => {
+      const ws = useWorkspaceStore().workspaceFor(result.spaceId)
+      const pm = ws?.folders.find((f) => f.id === ws.pmRootId) ?? null
+      return pm ? { path: pm.path, name: ws!.name } : null
+    })
+    return { ok: true, unavailable: result.unavailable }
   }
 
-  async function closeProject(): Promise<void> {
-    if (!(await confirmLeaveDirtyEditors())) return
+  /**
+   * End a live space (the shown one by default): stop what main runs for it
+   * and drop its state. Its unsaved editor tabs get a prompt first, and a
+   * cancel keeps it open. Closing the shown space lands in the Hub.
+   */
+  async function closeSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
+    if (!id || !openSpaces.has(id)) return
+    if (!(await confirmLeaveDirtyEditors({ spaceId: id }))) return
     const lifecycle = useProjectLifecycle()
-    await lifecycle.emitClose()
+    const wasShown = id === shownSpaceId.value
+    if (wasShown) await lifecycle.emitLeave(id)
+    try {
+      await window.api.spaceClose(id)
+    } catch (err) {
+      notifyError({ title: "Couldn't close the space", error: err })
+    }
+    openSpaces.delete(id)
+    if (wasShown) {
+      shownSpaceId.value = null
+      await useWorkspaceStore().refresh()
+      await window.api.storeSet('activeProject', null)
+      isFileExplorerOpen.value = false
+      isTerminalPanelOpen.value = false
+      terminalFullscreen.value = false
+      await lifecycle.emitShow(null, id)
+    }
+    await lifecycle.emitClose(id)
+    slots.drop(id)
+  }
 
-    await window.api.projectSetPath(null)
-    await useWorkspaceStore().refresh()
-    await window.api.storeSet('activeProject', null)
-    currentProject.value = null
-    isFileExplorerOpen.value = false
-    isTerminalPanelOpen.value = false
-    terminalFullscreen.value = false
+  /** File > Close: end the shown space. */
+  function closeProject(): Promise<void> {
+    return closeSpace()
   }
 
   function toggleFileExplorer(): void {
@@ -173,6 +250,10 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     currentProject,
+    liveSpaceIds,
+    projectFor,
+    showSpace,
+    closeSpace,
     isFileExplorerOpen,
     isTerminalPanelOpen,
     isAgentsPanelOpen,

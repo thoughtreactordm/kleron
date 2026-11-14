@@ -1,9 +1,10 @@
 // =============================================================================
 // Unsaved-editors gate (WS35-5)
 // =============================================================================
-// Closing or switching a project tears down the editor (code store `clearAll`),
-// and quitting ends it. Unsaved buffers used to go with it, silently. Now the
-// user picks first: Save all, Discard, or Cancel.
+// Closing a space drops its editors (code store `clearSpace`), and quitting ends
+// every space's. Unsaved buffers used to go with them, silently. Now the user
+// picks first: Save all, Discard, or Cancel. A switch between live spaces keeps
+// every editor (WS35-11), so it never asks.
 //
 // One prompt at a time, the same shape as the leave-chat gate: the modal
 // (UnsavedEditorsModal.vue, mounted once in App.vue) renders `unsavedGate`, and
@@ -14,6 +15,7 @@ import { reactive } from 'vue'
 import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
 import { notifyError } from '@renderer/utils/notifyError'
+import type { SpaceId } from '@shared/spaces'
 
 export type UnsavedChoice = 'save' | 'discard' | 'cancel'
 
@@ -51,30 +53,35 @@ function shown(filepath: string, root: string | null): string {
   return filepath.startsWith(prefix) && /^[\\/]/.test(rest) ? rest.slice(1) : filepath
 }
 
-function dirtyFilepaths(): string[] {
-  const paths = new Set<string>()
-  for (const inst of useCodeStore().instances) {
-    for (const tab of inst.tabs) if (tab.isDirty) paths.add(tab.filepath)
-  }
-  return [...paths]
+/** The dirty files of one space, or of every live space when `spaceId` is undefined. */
+function dirtyFilepaths(spaceId?: SpaceId): string[] {
+  return [
+    ...new Set(
+      useCodeStore()
+        .dirtyTabsIn(spaceId ?? 'all')
+        .map((tab) => tab.filepath)
+    )
+  ]
 }
 
 /**
- * Resolve to whether the editor may be torn down. True right away when no tab
- * is dirty. Otherwise `onPrompt` fires and the user picks:
+ * Resolve to whether a space's editors (`spaceId`), or every space's when it
+ * is left out, may be torn down. True right away when no tab is dirty. Otherwise `onPrompt` fires and the user picks:
  * - Save all: write every dirty tab. If any write fails, report it and stay.
  * - Discard: drop the changes.
  * - Cancel: stay.
  */
 export async function confirmLeaveDirtyEditors(
-  options: { onPrompt?: () => void } = {}
+  options: { onPrompt?: () => void; spaceId?: SpaceId } = {}
 ): Promise<boolean> {
-  const dirty = dirtyFilepaths()
+  const { spaceId } = options
+  const dirty = dirtyFilepaths(spaceId)
   if (dirty.length === 0) return true
   // A prompt is already up (a second leave raced it): the second waits it out.
   if (unsavedGate.open) return false
 
-  const root = useAppStore().currentProject?.path ?? null
+  const app = useAppStore()
+  const root = (spaceId ? app.projectFor(spaceId) : app.currentProject)?.path ?? null
   options.onPrompt?.()
   const choice = await new Promise<UnsavedChoice>((resolve) => {
     Object.assign(unsavedGate, {
@@ -95,7 +102,7 @@ export async function confirmLeaveDirtyEditors(
 
   unsavedGate.busy = true
   try {
-    await useCodeStore().saveAllDirty()
+    await useCodeStore().saveAllDirty(spaceId ?? 'all')
   } catch (err) {
     close()
     notifyError({ title: "Couldn't save your changes", error: err })
@@ -103,7 +110,7 @@ export async function confirmLeaveDirtyEditors(
   }
   close()
   // A failed write leaves its tab dirty (CodeTab only logs it), so check.
-  const unsaved = dirtyFilepaths()
+  const unsaved = dirtyFilepaths(spaceId)
   if (unsaved.length > 0) {
     notifyError({
       title: `Couldn't save ${unsaved.length === 1 ? 'a file' : `${unsaved.length} files`}`,

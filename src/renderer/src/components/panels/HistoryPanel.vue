@@ -112,6 +112,7 @@ import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
 import HistoryGraph from '../git/HistoryGraph.vue'
 import HistoryRow from '../git/HistoryRow.vue'
+import { isShown } from '@renderer/composables/spaceScope'
 
 const ROW_HEIGHT = 26
 const LANE_WIDTH = 16
@@ -296,7 +297,7 @@ onMounted(() => {
   void loadGithubBase()
   // Status-only churn (edits, staging) cannot change the graph.
   unsubGitChanged = window.api.onGitChanged((payload) => {
-    if (payload.refs) void load()
+    if (payload.refs && isShown(payload)) void load()
   })
 })
 

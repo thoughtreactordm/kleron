@@ -2,6 +2,7 @@ import { vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
 import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useAppStore } from '@renderer/stores/app'
 
 // ---------------------------------------------------------------------------
@@ -127,8 +128,22 @@ export function createApiMock(): ApiMock {
       createdAt: '2026-06-01T00:00:00Z'
     })),
 
+    // ── spaces (WS35-11): every open succeeds, ids follow the path ──
+    isProjectClaimed: vi.fn(async () => false),
+    spaceOpen: vi.fn(async (input: { path: string }) => ({
+      ok: true,
+      spaceId: `space:${input.path}`,
+      unavailable: [] as string[]
+    })),
+    spaceShow: vi.fn(async () => ({ ok: true })),
+    spaceClose: vi.fn(async () => ({ ok: true })),
+    workspaceGet: vi.fn(async () => null as unknown),
+    spacesUpsert: vi.fn(async () => {}),
+
     // ── terminals ──
     terminalKill: vi.fn(),
+    terminalSpawn: vi.fn(async () => {}),
+    onTerminalExit: vi.fn(() => () => {}),
     terminalInterrupt: vi.fn(),
     terminalListShells: vi.fn(async () => [] as unknown[]),
 
@@ -179,16 +194,20 @@ export function installApi(mock: ApiMock): void {
 export function setupHarness(): ApiMock {
   setActivePinia(createPinia())
   atHub.value = true // as on launch with no project
+  shownSpaceId.value = null
   const mock = createApiMock()
   installApi(mock)
   return mock
 }
 
 /**
- * Open a project and leave the Hub, as when a space's chat panel has focus. The
- * Hub chat keeps its own focus and list, so space-side tests need this.
+ * Show a project's space (its stores' state only, no lifecycle) and leave the
+ * Hub, as when a space's chat panel has focus. The Hub chat keeps its own
+ * focus and list, so space-side tests need this. The space id follows the
+ * path, as the `spaceOpen` mock's does.
  */
 export function openSpace(path = '/projects/a'): void {
+  shownSpaceId.value = `space:${path}`
   useAppStore().currentProject = { path, name: path.split('/').pop() ?? path }
   atHub.value = false
 }

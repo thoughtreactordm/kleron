@@ -15,6 +15,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { InsightBatchItem, InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { spaceSlots } from '../composables/spaceScope'
 
 /** Fields searched per category (beyond the universal `summary`). */
 function getSearchableDetailText(event: InsightEvent): string {
@@ -34,11 +35,18 @@ function getSearchableDetailText(event: InsightEvent): string {
 export type InsightsTab = 'console' | 'network' | 'storage'
 
 export const useInsightsFeedStore = defineStore('insightsFeed', () => {
-  const events = ref<InsightEvent[]>([])
+  // Each live space keeps its own feed (WS35-11); `events` and the selection
+  // are the shown space's, and events land in it. The tab, search and cap are
+  // panel preferences, shared.
+  const slots = spaceSlots(() => ({
+    events: [] as InsightEvent[],
+    selectedEventId: null as string | null
+  }))
+  const events = slots.field('events')
   const activeTab = ref<InsightsTab>('console')
   const searchQuery = ref('')
   const retentionCap = ref(1000)
-  const selectedEventId = ref<string | null>(null)
+  const selectedEventId = slots.field('selectedEventId')
 
   const consoleEvents = computed<InsightEvent[]>(() =>
     events.value.filter((e) => e.category === 'console' || e.category === 'error')
@@ -165,6 +173,11 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     selectedEventId.value = null
   }
 
+  /** Forget a closed space's feed. */
+  function dropSpace(spaceId: string): void {
+    slots.drop(spaceId)
+  }
+
   return {
     events,
     activeTab,
@@ -185,13 +198,12 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     setSearchQuery,
     select,
     setRetentionCap,
-    clearAll
+    clearAll,
+    dropSpace
   }
 })
 
-// Register project lifecycle cleanup
-const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  const store = useInsightsFeedStore()
-  store.clearAll()
+// A switch keeps every space's feed; a space's close drops its own.
+useProjectLifecycle().onSpaceClose((spaceId) => {
+  useInsightsFeedStore().dropSpace(spaceId)
 })

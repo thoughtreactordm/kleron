@@ -2,7 +2,7 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
-import { isForSpace, shownSpaceAfter, type LiveSpace, type SpaceTag } from '../shared/spaces'
+import type { SpaceTag } from '../shared/spaces'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
@@ -46,24 +46,9 @@ const windowsBuild: number = ipcRenderer.sendSync('platform:windowsBuild')
 // needs it before it decides whether to run its dock health probes.
 const diagnosticsEnabled: boolean = ipcRenderer.sendSync('diagnostics:enabled')
 
-// The space this window's stores show (WS35-10): the visible one, or, while
-// the Hub shows, the last visible one for as long as it stays live. Main sends
-// change events (fs, git, kanban, workstreams, wiki, prose) for every live
-// space, each tagged with its spaces. Until WS35-11 keeps per-space stores,
-// the on*Changed bridges below drop the ones for any other space, so a hidden
-// space's edits never reload what's on screen. An untagged event passes.
-let shownSpaceId: string | null = null
-function trackShownSpace(spaces: LiveSpace[]): void {
-  shownSpaceId = shownSpaceAfter(shownSpaceId, spaces)
-}
-ipcRenderer.on('space:live-changed', (_e, spaces: LiveSpace[]) => trackShownSpace(spaces))
-ipcRenderer
-  .invoke('space:list')
-  .then(trackShownSpace)
-  .catch(() => {})
-function forShownSpace(tag: Partial<SpaceTag> | undefined): boolean {
-  return isForSpace(tag, shownSpaceId)
-}
+// Main sends change events (fs, git, kanban, workstreams, wiki, prose) for
+// every live space, each tagged with its spaces (WS35-10). The bridges below
+// hand the tag to the renderer, whose per-space stores route it (WS35-11).
 
 // Custom APIs for renderer
 //
@@ -200,13 +185,13 @@ const api = {
 
   // File watcher (fs:changed push). `root` is the owning workspace root the
   // changed dir belongs to (WS19-10 multi-root).
-  onFsChanged: (callback: (payload: { dir: string; root?: string }) => void): (() => void) => {
+  onFsChanged: (
+    callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+  ): (() => void) => {
     const handler = (
       _: unknown,
       payload: { dir: string; root?: string } & Partial<SpaceTag>
-    ): void => {
-      if (forShownSpace(payload)) callback(payload)
-    }
+    ): void => callback(payload)
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
@@ -237,14 +222,14 @@ const api = {
   // graph / ref pointers) and/or `status` (working tree / index). `root` is the
   // owning workspace root the change belongs to (WS19-10 multi-root).
   onGitChanged: (
-    callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+    callback: (
+      payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+    ) => void
   ): (() => void) => {
     const handler = (
       _: unknown,
       payload?: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
-    ): void => {
-      if (forShownSpace(payload)) callback(payload ?? { refs: true, status: true })
-    }
+    ): void => callback(payload ?? { refs: true, status: true })
     ipcRenderer.on('git:changed', handler)
     return () => {
       ipcRenderer.removeListener('git:changed', handler)
@@ -374,11 +359,6 @@ const api = {
     ipcRenderer.sendSync('store:setSync', { key, value }) as { ok: boolean; error?: string },
   getStartupProject: () =>
     ipcRenderer.invoke('project:getStartupProject') as Promise<string | null>,
-  projectSetPath: (pathOrNull: string | null) =>
-    ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<{
-      ok: boolean
-      reason?: 'claimed'
-    }>,
   /** A space folder's own app icon as a data URL, or null (WS35). */
   projectSpaceIcon: (dir: string) =>
     ipcRenderer.invoke('project:spaceIcon', dir) as Promise<string | null>,
@@ -482,10 +462,6 @@ const api = {
     ipcRenderer.invoke('workspace:setPmRoot', folderId) as Promise<{ ok: boolean }>,
   workspaceSaveAs: (filePath: string) =>
     ipcRenderer.invoke('workspace:saveAs', filePath) as Promise<{ ok: boolean }>,
-  workspaceOpen: (filePath: string) =>
-    ipcRenderer.invoke('workspace:open', filePath) as Promise<
-      import('../shared/workspace').OpenWorkspaceResult
-    >,
   // Native save/open dialogs for the workspace file; return the chosen path (or
   // null when cancelled). The renderer then drives workspace:saveAs / :open.
   workspaceSaveAsDialog: () => ipcRenderer.invoke('dialog:saveWorkspace') as Promise<string | null>,
@@ -1523,10 +1499,8 @@ const api = {
     ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
   kanbanGetCardPath: (taskId: string) =>
     ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
-  onKanbanChanged: (callback: () => void): (() => void) => {
-    const handler = (_: unknown, tag?: SpaceTag): void => {
-      if (forShownSpace(tag)) callback()
-    }
+  onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('kanban:changed', handler)
     return () => {
       ipcRenderer.removeListener('kanban:changed', handler)
@@ -1560,10 +1534,8 @@ const api = {
     ipcRenderer.invoke('workstream:delete', tag) as Promise<boolean>,
   workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
     ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
-  onWorkstreamsChanged: (callback: () => void): (() => void) => {
-    const handler = (_: unknown, tag?: SpaceTag): void => {
-      if (forShownSpace(tag)) callback()
-    }
+  onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('workstreams:changed', handler)
     return () => {
       ipcRenderer.removeListener('workstreams:changed', handler)
@@ -1617,10 +1589,8 @@ const api = {
     >,
   wikiGetIndex: () =>
     ipcRenderer.invoke('wiki:getIndex') as Promise<import('../shared/wiki').WikiIndexEntry[]>,
-  onWikiChanged: (callback: () => void): (() => void) => {
-    const handler = (_: unknown, tag?: SpaceTag): void => {
-      if (forShownSpace(tag)) callback()
-    }
+  onWikiChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('wiki:changed', handler)
     return () => {
       ipcRenderer.removeListener('wiki:changed', handler)
@@ -1696,15 +1666,13 @@ const api = {
   proseAiCancel: (jobId: string) =>
     ipcRenderer.invoke('prose:ai-cancel', jobId) as Promise<boolean>,
   onProseConfigChanged: (
-    callback: (state: import('../shared/prose').ProseState) => void
+    callback: (state: import('../shared/prose').ProseState, tag?: SpaceTag) => void
   ): (() => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
       state: import('../shared/prose').ProseState,
       tag?: SpaceTag
-    ): void => {
-      if (forShownSpace(tag)) callback(state)
-    }
+    ): void => callback(state, tag)
     ipcRenderer.on('prose:config-changed', handler)
     return () => {
       ipcRenderer.removeListener('prose:config-changed', handler)

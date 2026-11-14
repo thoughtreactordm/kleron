@@ -6,7 +6,7 @@
 // path and the user's added folders vanish. Here we snapshot the current
 // workspace to the app store (keyed by the PM-root absolute path) on each
 // mutation, and read it back when that PM root is opened — see the restore call
-// in project:setPath and at boot in index.ts.
+// in space:open (openSpaceInMain) and at boot in index.ts.
 //
 // Kept out of projectState so that module stays electron-free and unit-testable
 // (main-process tests can't transitively import electron-bound modules).

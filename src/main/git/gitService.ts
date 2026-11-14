@@ -21,7 +21,7 @@ export function createGit(projectPath: string): SimpleGit {
 // is cached by resolved path so the panel's frequent status/diff traffic reuses
 // one task queue; it's rebuilt only when the active repo changes. There is no
 // separate init/clear step — projectState is the single source of truth, and
-// `workspace:setActiveRepo` / `project:setPath` mutating it is all the re-point
+// `workspace:setActiveRepo` / `space:show` mutating it is all the re-point
 // requires.
 let cached: { path: string; git: SimpleGit } | null = null
 

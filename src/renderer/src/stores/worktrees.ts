@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
 import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import type { SpaceId } from '@shared/spaces'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 import { useChatStore } from './chat'
@@ -19,6 +20,17 @@ import { useTaskBindingsStore } from './taskBindings'
 const WT_STORE_KEY = 'worktrees.records'
 
 type PersistedRecords = Record<string, WorktreeInfo[]>
+
+/**
+ * The worktrees of live spaces that aren't shown (WS35-11). State holds the
+ * shown space's; a leave stashes them here and a show takes them back, so
+ * nothing is re-read from git on a switch. A hidden space's agent can still
+ * finish, so `updateStatus` reaches in here too.
+ */
+const hiddenSpaces = new Map<
+  SpaceId,
+  { worktrees: WorktreeInfo[]; changes: Record<string, WorktreeFileChange[]> }
+>()
 
 export const useWorktreesStore = defineStore('worktrees', {
   state: () => ({
@@ -102,7 +114,36 @@ export const useWorktreesStore = defineStore('worktrees', {
       if (wt) {
         wt.status = status
         this.persist()
+        return
       }
+      for (const [spaceId, hidden] of hiddenSpaces) {
+        const hiddenWt = hidden.worktrees.find((w) => w.id === id)
+        if (!hiddenWt) continue
+        hiddenWt.status = status
+        const folders = useWorkspaceStore().workspaceFor(spaceId)?.folders ?? []
+        this.persist(
+          hidden.worktrees,
+          folders.map((f) => f.path)
+        )
+        return
+      }
+    },
+
+    /** Stash the shown space's worktrees as it's left (see `hiddenSpaces`). */
+    stashFor(spaceId: SpaceId): void {
+      this.persist()
+      hiddenSpaces.set(spaceId, { worktrees: this.worktrees, changes: this.changes })
+      this.clearAll()
+    },
+
+    /** Take a shown space's stashed worktrees back. False when it has none (it just opened). */
+    restoreFor(spaceId: SpaceId): boolean {
+      const hidden = hiddenSpaces.get(spaceId)
+      if (!hidden) return false
+      hiddenSpaces.delete(spaceId)
+      this.worktrees = hidden.worktrees
+      this.changes = hidden.changes
+      return true
     },
 
     /** Remove a worktree from the store (after merge or discard cleanup). */
@@ -254,16 +295,20 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
     },
 
-    /** Persist worktrees grouped by owning folder (fire-and-forget). */
-    persist(): void {
-      const folderPaths = folderPathList()
+    /**
+     * Persist worktrees grouped by owning folder (fire-and-forget): the shown
+     * space's by default, or a hidden space's list with its own folders.
+     */
+    persist(list?: WorktreeInfo[], folders?: string[]): void {
+      const items = list ?? this.worktrees
+      const folderPaths = folders ?? folderPathList()
       if (folderPaths.length === 0) return
 
       // Bucket the in-memory worktrees by the folder that owns each. A worktree
       // lives under its folder (`<folder>/.claude/worktrees/...`), so the longest
       // matching folder path prefix is its owner.
       const byFolder = new Map<string, WorktreeInfo[]>()
-      for (const w of this.worktrees) {
+      for (const w of items) {
         const owner = ownerFolder(w.path, folderPaths)
         if (!owner) continue
         const list = byFolder.get(owner) ?? []
@@ -318,13 +363,12 @@ function ownerFolder(wtPath: string, folderPaths: string[]): string | undefined 
   return best
 }
 
-// Register project lifecycle hooks: rehydrate on open, clear in-memory on close.
+// Space lifecycle: hydrate on open, stash on leave, take back on show, and
+// forget on close (WS35-11).
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectOpen(() => {
-  const store = useWorktreesStore()
-  return store.hydrate()
+lifecycle.onSpaceOpen(() => useWorktreesStore().hydrate())
+lifecycle.onSpaceLeave((spaceId) => useWorktreesStore().stashFor(spaceId))
+lifecycle.onSpaceShow((next) => {
+  if (next) useWorktreesStore().restoreFor(next)
 })
-lifecycle.onProjectClose(() => {
-  const store = useWorktreesStore()
-  store.clearAll()
-})
+lifecycle.onSpaceClose((spaceId) => void hiddenSpaces.delete(spaceId))

@@ -106,6 +106,7 @@ import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
+import { adoptVisibleSpace, isShown } from '@renderer/composables/spaceScope'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
@@ -155,6 +156,9 @@ onMounted(async () => {
   // (CodeMirror, xterm) can swallow it — matches the main window's listener.
   document.addEventListener('keydown', handlePaletteKeydown, { capture: true })
 
+  // A popout opens no spaces itself: its stores show the space main shows.
+  await adoptVisibleSpace()
+
   // Hydrate app store with current project so panels can access the working directory
   const appStore = useAppStore()
   const projectPath = await window.api.getStartupProject()
@@ -187,7 +191,9 @@ onMounted(async () => {
 
   // Subscribe to git change broadcasts. Working-tree edits arrive here too: the
   // main-process watcher follows each one with a root-tagged git:changed.
-  unsubGitChanged = window.api.onGitChanged((change) => useGitStore().refresh(change))
+  unsubGitChanged = window.api.onGitChanged((change) => {
+    if (isShown(change)) void useGitStore().refresh(change)
+  })
 
   // Fetch panel params stored by the parent window during pop-out
   popoutParams.value = await window.api.popoutGetParams(props.panelId)
