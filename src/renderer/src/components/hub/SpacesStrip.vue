@@ -63,6 +63,10 @@
         @toggle-pin="emit('toggle-pin', space.id)"
       />
     </div>
+
+    <div class="flex-1" />
+
+    <slot name="bottom" />
   </nav>
 </template>
 
