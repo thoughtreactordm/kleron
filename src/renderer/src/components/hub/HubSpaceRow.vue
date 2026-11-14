@@ -11,7 +11,6 @@
     class="w-full gap-2 pe-8 font-normal text-toned"
     @click="!renaming && emit('open')"
   >
-    <slot name="lead" />
     <SpaceMark
       :space="row.space"
       size="sm"
