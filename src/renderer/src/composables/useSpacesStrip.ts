@@ -15,11 +15,12 @@
 import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
-import { liveSpaceId, type SpaceEntry } from '@shared/spaces'
+import { liveSpaceId, localPath, type SpaceEntry } from '@shared/spaces'
 import { dirname, join } from 'path-browserify'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { atHub } from '@renderer/composables/hubState'
+import { openWorkspaceAt } from '@renderer/composables/useWorkspaceCommands'
 import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
 
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
@@ -384,6 +385,13 @@ export interface SpaceRegistryApi {
   rename: (id: string, name: string) => Promise<void>
   /** Forget a space; its folder is untouched. */
   remove: (id: string) => Promise<void>
+  /** Show its folder (or workspace file) in the OS file manager. */
+  reveal: (id: string) => Promise<void>
+  /**
+   * Open a space this window doesn't have open: in P1, a normal project (or
+   * workspace) switch. Resolves true once it is the live space.
+   */
+  open: (entry: SpaceEntry) => Promise<boolean>
 }
 
 /** Run a registry change; the broadcast refreshes the mirror. Failures are reported. */
@@ -417,7 +425,30 @@ export function useSpaceRegistry(): SpaceRegistryApi {
       change("Couldn't reorder pinned spaces", () => window.api.spacesReorderPins(ids)),
     rename: (id, name) =>
       change("Couldn't rename the space", () => window.api.spacesRename(id, name)),
-    remove: (id) => change("Couldn't remove the space", () => window.api.spacesRemove(id))
+    remove: (id) => change("Couldn't remove the space", () => window.api.spacesRemove(id)),
+    reveal: (id) => change("Couldn't reveal the space's folder", () => window.api.spacesReveal(id)),
+    open: async (entry) => {
+      if (entry.id === liveId.value) return true
+      const path = localPath(entry)
+      if (!path) return false
+      try {
+        if (entry.kind === 'workspace') {
+          // openWorkspaceAt reports its own failures.
+          if (!(await openWorkspaceAt(path))) return false
+        } else if (!(await appStore.openProject({ path, name: entry.name }))) {
+          notifyError({
+            title: `${entry.name} is already open`,
+            description: 'It is open in another Kleron window. Switch to that window.'
+          })
+          return false
+        }
+      } catch (err) {
+        notifyError({ title: `Couldn't open ${entry.name}`, error: err })
+        return false
+      }
+      // Still not live: onboarding stopped the open to ask for a mode first.
+      return liveId.value === entry.id
+    }
   }
 }
 
@@ -544,7 +575,8 @@ export function useSpacesStrip(): SpacesStripApi {
       space.openedAt = Date.now()
     }
     if (space) space.lastOpened = Date.now()
-    simulatedCurrent.value = id === REAL_ID ? null : id
+    // The real space goes by its registry id in the Hub's Spaces column.
+    simulatedCurrent.value = id === REAL_ID || id === registry.liveId.value ? null : id
     // Visiting a space doesn't resolve its attention items (spec-hub, H19).
   }
 

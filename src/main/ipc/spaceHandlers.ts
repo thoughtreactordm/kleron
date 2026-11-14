@@ -1,11 +1,12 @@
 // Space registry IPC (WS35-1): spaces:list / upsert / setPinned / reorderPins /
-// rename / remove. Every change broadcasts `spaces:changed` so each window's
-// mirror (useSpacesStrip) re-reads the list.
-import { ipcMain } from 'electron'
+// rename / remove / reveal. Every change broadcasts `spaces:changed` so each
+// window's mirror (useSpacesStrip) re-reads the list.
+import { existsSync } from 'fs'
+import { ipcMain, shell } from 'electron'
 import { store } from '../store'
 import { createSpaceRegistry } from '../services/spaceRegistry'
 import { broadcast } from '../services/windowBroadcast'
-import type { SpaceUpsert } from '../../shared/spaces'
+import { localPath, type SpaceUpsert } from '../../shared/spaces'
 
 const registry = createSpaceRegistry(store)
 
@@ -34,4 +35,14 @@ export function registerSpaceHandlers(): void {
     changed(registry.rename(id, name))
   )
   ipcMain.handle('spaces:remove', (_event, id: string) => changed(registry.remove(id)))
+  // By id, not path: only a registered space's own folder can be revealed, and
+  // it needn't be inside the open workspace (fs:reveal's limit).
+  ipcMain.handle('spaces:reveal', (_event, id: string) => {
+    const entry = registry.list().find((e) => e.id === id)
+    if (!entry) throw new Error(`No space with id "${id}".`)
+    const path = localPath(entry)
+    if (!path) throw new Error(`${entry.name} isn't on this machine.`)
+    if (!existsSync(path)) throw new Error(`${path} no longer exists.`)
+    shell.showItemInFolder(path)
+  })
 }

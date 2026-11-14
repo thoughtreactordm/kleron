@@ -82,3 +82,37 @@ export function liveSpaceId(
     null
   )
 }
+
+/** Ids of the pinned spaces, in their strip slot order (H19). */
+export function pinnedIds(entries: readonly SpaceEntry[]): string[] {
+  return entries
+    .filter((e) => e.pinned)
+    .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0))
+    .map((e) => e.id)
+}
+
+/**
+ * The whole pin order after moving `id` to just before `beforeId` (null = last),
+ * ready for `spaces:reorderPins`. Unknown or unpinned ids leave it unchanged.
+ */
+export function movePin(
+  entries: readonly SpaceEntry[],
+  id: string,
+  beforeId: string | null
+): string[] {
+  const order = pinnedIds(entries)
+  if (!order.includes(id) || id === beforeId) return order
+  const rest = order.filter((x) => x !== id)
+  const at = beforeId === null ? -1 : rest.indexOf(beforeId)
+  rest.splice(at < 0 ? rest.length : at, 0, id)
+  return rest
+}
+
+/** Dropping `id` on `targetId`: it takes the target's slot, moving past it either way. */
+export function dropPin(entries: readonly SpaceEntry[], id: string, targetId: string): string[] {
+  const order = pinnedIds(entries)
+  const from = order.indexOf(id)
+  const to = order.indexOf(targetId)
+  if (from < 0 || to < 0 || from === to) return order
+  return movePin(entries, id, from < to ? (order[to + 1] ?? null) : targetId)
+}

@@ -370,6 +370,7 @@ const api = {
   spacesRename: (id: string, name: string) =>
     ipcRenderer.invoke('spaces:rename', id, name) as Promise<import('../shared/spaces').SpaceEntry>,
   spacesRemove: (id: string) => ipcRenderer.invoke('spaces:remove', id) as Promise<void>,
+  spacesReveal: (id: string) => ipcRenderer.invoke('spaces:reveal', id) as Promise<void>,
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)
