@@ -8,9 +8,9 @@ labels:
   - spike
 workstream: WS35
 workstreamId: WS35-5
-order: 66
+order: 0
 created: '2026-11-12T20:47:39.529Z'
-updated: '2026-11-14T02:52:12.293Z'
+updated: '2026-11-14T07:02:42.951Z'
 ---
 Spec: [[spec-hub]] (H2, P2, open questions 1, 6 and 7).
 

@@ -20,6 +20,14 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { liveSpaceId, localPath, type SpaceEntry } from '@shared/spaces'
+import {
+  enterSpaceAction,
+  spaceIdOf,
+  type SpacesMenuAction,
+  type SpacesMenuItem,
+  type SpacesMenuModel,
+  type SpacesMenuSection
+} from '@shared/spacesMenu'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { atHub } from '@renderer/composables/hubState'
@@ -170,7 +178,13 @@ function ensureIcon(path: string): void {
     .catch(() => icons.set(path, null)) // no icon is fine: the monogram stands in
 }
 
-const open = ref(false)
+/**
+ * The grid leaves room for the strip: taken as the strip opens (both animate
+ * together), given back only after its fade-out ends (App.vue). Native views
+ * re-measure when it flips, since the grid moves without necessarily resizing.
+ */
+export const stripReserved = ref(false)
+
 /** A Hub ↔ space change is animating. */
 const switching = ref(false)
 
@@ -356,14 +370,18 @@ export function useSpaceRegistry(): SpaceRegistryApi {
   }
 }
 
-type HubLayoutKey = 'hub.columnExpanded' | 'hub.rightColumnExpanded'
+type HubLayoutKey = 'hub.columnExpanded' | 'hub.rightColumnExpanded' | 'hub.stripOpen'
 
-/** A Hub column's open state, kept across restarts. A failed save is reported and rolled back. */
+/**
+ * A Hub column's (or the strip's) open state, kept across switches and
+ * restarts. A failed save is reported and rolled back.
+ */
 export function useHubLayoutSetting(key: HubLayoutKey): WritableComputedRef<boolean> {
   const settings = useSettingsStore()
   return computed({
     get: () => settings.get(key),
     set: (value) => {
+      if (settings.get(key) === value) return
       settings
         .set(key, value)
         .catch((err) => notifyError({ title: "Couldn't save the Hub's layout", error: err }))
@@ -374,7 +392,8 @@ export function useHubLayoutSetting(key: HubLayoutKey): WritableComputedRef<bool
 export interface SpacesStripApi {
   /** The persistent registry the strip's tiles are built from (`toStripSpace`). */
   registry: SpaceRegistryApi
-  open: Ref<boolean>
+  /** The strip is open in a space; kept across switches and restarts (`hub.stripOpen`). */
+  open: WritableComputedRef<boolean>
   atHub: Ref<boolean>
   /** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
   hubColumnExpanded: WritableComputedRef<boolean>
@@ -397,6 +416,10 @@ export interface SpacesStripApi {
   /** Hub ↔ space follows the real project; see `atHub`. */
   syncToProject: (hasProject: boolean) => void
   togglePin: (id: string) => void
+  /** The Spaces menu, for the menu bar and the macOS native menu. */
+  menu: ComputedRef<SpacesMenuModel>
+  /** Run a Spaces menu pick, from either menu. */
+  runMenuAction: (action: SpacesMenuAction) => void
 }
 
 export function useSpacesStrip(): SpacesStripApi {
@@ -404,6 +427,7 @@ export function useSpacesStrip(): SpacesStripApi {
   const registry = useSpaceRegistry()
   const needsYou = useNeedsYou(registry.liveId)
   const hubColumnExpanded = useHubLayoutSetting('hub.columnExpanded')
+  const open = useHubLayoutSetting('hub.stripOpen')
 
   const spaces = computed<StripSpace[]>(() =>
     registry.entries.value
@@ -480,6 +504,64 @@ export function useSpacesStrip(): SpacesStripApi {
     if (entry) void registry.setPinned(id, !entry.pinned) // reports its own failures
   }
 
+  /**
+   * Go to Hub (or Back to <space>), Show/Hide Spaces Strip (Fold/Unfold Spaces
+   * Column in the Hub); then Needs you (longest-waiting first), Open (the other
+   * live spaces, current one checked) and Pinned (pins that aren't open).
+   */
+  const menu = computed<SpacesMenuModel>(() => {
+    const current = currentId.value
+    const { pinned, others } = orderStrip(spaces.value)
+    const live = [...pinned.filter((s) => s.live), ...others]
+    const needsYouHere = live.filter((s) => s.id !== current && s.attention.length > 0)
+    const quiet = live.filter((s) => !needsYouHere.includes(s))
+    const closedPins = pinned.filter((s) => !s.live)
+
+    const item = (s: StripSpace): SpacesMenuItem => ({
+      label: s.name,
+      action: enterSpaceAction(s.id),
+      kind: s.id === current ? 'current' : !s.live ? 'pinned' : spaceStatus(s),
+      suffix: s.location === 'Local' ? undefined : s.location
+    })
+
+    const currentName = spaces.value.find((s) => s.id === current)?.name
+    const sections: SpacesMenuSection[] = [
+      {
+        items: [
+          atHub.value && current
+            ? {
+                label: `Back to ${currentName ?? 'last space'}`,
+                action: enterSpaceAction(current),
+                kind: 'back'
+              }
+            : { label: 'Go to Hub', action: 'spaces:hub', kind: 'hub' },
+          {
+            label: atHub.value
+              ? hubColumnExpanded.value
+                ? 'Fold Spaces Column'
+                : 'Unfold Spaces Column'
+              : open.value
+                ? 'Hide Spaces Strip'
+                : 'Show Spaces Strip',
+            action: 'spaces:toggle-strip',
+            kind: 'strip'
+          }
+        ]
+      }
+    ]
+    if (needsYouHere.length) sections.push({ label: 'Needs you', items: needsYouHere.map(item) })
+    if (quiet.length) sections.push({ label: 'Open', items: quiet.map(item) })
+    if (closedPins.length) sections.push({ label: 'Pinned', items: closedPins.map(item) })
+    return { count: needsYouHere.length, sections }
+  })
+
+  function runMenuAction(action: SpacesMenuAction): void {
+    if (action === 'spaces:hub') return goHub()
+    if (action === 'spaces:toggle-strip') return toggle()
+    const id = spaceIdOf(action)
+    if (id) void enterSpace(id) // reports its own failures
+  }
+
   return {
     registry,
     open,
@@ -493,6 +575,8 @@ export function useSpacesStrip(): SpacesStripApi {
     goHub,
     enterSpace,
     syncToProject,
-    togglePin
+    togglePin,
+    menu,
+    runMenuAction
   }
 }

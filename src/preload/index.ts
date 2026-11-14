@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
+import type { SpacesMenuModel } from '@shared/spacesMenu'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
@@ -468,6 +469,7 @@ const api = {
       ipcRenderer.removeListener('menu:execute', handler)
     }
   },
+  setSpacesMenu: (model: SpacesMenuModel): void => ipcRenderer.send('menu:set-spaces', model),
 
   // Settings IPC (WS-A-2)
   settingsGet: (key: string) => ipcRenderer.invoke('settings:get', key) as Promise<unknown>,

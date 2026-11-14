@@ -4,7 +4,7 @@
       <template v-if="appReady">
         <TopMenu />
 
-        <!-- WS35 Hub proof. Back to front: the ground (canvas + watermarks),
+        <!-- The Hub and the space (spec-hub). Back to front: the ground (canvas + watermarks),
              the space's grid, the Hub, and the left slot that holds the Spaces
              column or the strip. Hub ↔ space is one step of a camera: entering
              a space moves in (the Hub grows past and fades, the grid rises from
@@ -225,7 +225,7 @@ import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
 import HubBackdrop from './components/hub/HubBackdrop.vue'
 import Hub from './views/Hub.vue'
-import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
@@ -297,13 +297,14 @@ watch(
 )
 
 // Whether the grid leaves room for the strip: taken as the strip opens (both
-// animate together), given back only after the strip's fade-out ends.
-const stripReserved = ref(spacesStrip.open.value)
+// animate together; at startup too, since `hub.stripOpen` is remembered),
+// given back only after the strip's fade-out ends.
 watch(
   () => spacesStrip.open.value,
   (open) => {
     if (open) stripReserved.value = true
-  }
+  },
+  { immediate: true }
 )
 function onColumnLeft(): void {
   if (!spacesStrip.open.value) stripReserved.value = false

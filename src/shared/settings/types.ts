@@ -327,6 +327,8 @@ export interface SettingsSchema {
   'hub.columnExpanded': boolean
   /** The Hub's right column (Needs you, Familiar) is open (off → Familiar's glyph; managed from the column, not edited here) */
   'hub.rightColumnExpanded': boolean
+  /** The Spaces strip is open in a space, across switches and restarts (managed from the logo, not edited here) */
+  'hub.stripOpen': boolean
 
   // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */

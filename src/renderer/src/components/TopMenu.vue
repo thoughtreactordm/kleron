@@ -2,7 +2,7 @@
   <UHeader
     title=""
     :ui="{
-      root: 'titlebar-drag titlebar-inset spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0',
+      root: headerRootClass,
       container: 'mx-0 !px-2 !max-w-none'
     }"
     :toggle="false"
@@ -104,13 +104,20 @@
           </template>
         </div>
       </div>
-      <!-- macOS uses the native menu bar, so only the logo sits here, beside
-           the traffic lights (titlebar-inset pads past them) -->
+      <!-- macOS uses the native menu bar, so only the logo sits here, first at
+           26px like Windows and Linux, with the traffic lights to its right
+           (trafficLightPosition, WindowManager.ts). The pad clears the lights:
+           a fixed 4.75rem past the logo's 2.75rem, or the overlay's own inset
+           if Chromium reports one further right. -->
       <span
         v-else
         class="flex items-center"
       >
         <HubLogoButton />
+        <span
+          aria-hidden="true"
+          class="w-[max(4.75rem,calc(env(titlebar-area-x,0px)_-_2.75rem))] shrink-0"
+        />
       </span>
     </template>
 
@@ -318,20 +325,15 @@
 import Logo from './layout/Logo.vue'
 import HubLogoButton from './hub/HubLogoButton.vue'
 import HubGlyph from './hub/HubGlyph.vue'
-import {
-  orderStrip,
-  spaceStatus,
-  useSpaceRegistry,
-  useSpacesStrip,
-  type StripSpace
-} from '@renderer/composables/useSpacesStrip'
+import { useSpaceRegistry, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { localSpaces } from '@shared/spaces'
+import { isSpacesMenuAction, type SpacesMenuItemKind } from '@shared/spacesMenu'
 import ProjectPicker from './ProjectPicker.vue'
 import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, markRaw, ref, shallowRef, onMounted, onUnmounted } from 'vue'
+import { computed, markRaw, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
@@ -418,6 +420,12 @@ const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 const isMac = computed(() => window.api.platform === 'darwin')
+// macOS keeps the corner for the logo (H20): the lights sit after it, so the
+// header isn't inset past them; its left slot pads after them instead.
+const headerRootClass = computed(
+  () =>
+    `titlebar-drag ${isMac.value ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
+)
 
 const openSourcePackages = [
   {
@@ -463,7 +471,8 @@ async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
 
 onMounted(() => {
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
-    runMenuAction(action as MenuActionId)
+    if (isSpacesMenuAction(action)) spacesStrip.runMenuAction(action)
+    else runMenuAction(action as MenuActionId)
   })
 })
 
@@ -753,69 +762,53 @@ interface MenuBarItem {
   count?: number
 }
 
-// WS35 strip proof: a renderer-only Spaces menu built from the strip's state.
-// Not in menuSchema yet, because its items are dynamic and the macOS native
-// menu would need its own handling.
+// The Spaces menu (spec-hub, Spaces menu). Not in menuSchema: its items are
+// the registry's spaces, so the strip builds one model for both this menu and
+// the macOS native one (sent to main below).
 const spacesStrip = useSpacesStrip()
 
+const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = {
+  hub: markRaw(HubGlyph),
+  back: 'i-lucide-undo-2',
+  strip: 'i-lucide-panel-left',
+  current: 'i-lucide-check',
+  'needs-you': 'i-lucide-circle-alert',
+  running: 'i-lucide-circle-play',
+  idle: 'i-lucide-circle',
+  pinned: 'i-lucide-pin'
+}
+
 const spacesMenu = computed<MenuBarItem>(() => {
-  const current = spacesStrip.currentId.value
-  const { pinned, others } = orderStrip(spacesStrip.spaces.value)
-  const live = [...pinned.filter((s) => s.live), ...others]
-  const needsYou = live.filter((s) => s.id !== current && s.attention.length > 0)
-  const quiet = live.filter((s) => !needsYou.includes(s))
-  const closedPins = pinned.filter((s) => !s.live)
-
-  const spaceItem = (s: StripSpace): DropdownMenuItem => {
-    const status = spaceStatus(s)
-    return {
-      label: s.name,
-      icon:
-        s.id === current
-          ? 'i-lucide-check'
-          : !s.live
-            ? 'i-lucide-pin'
-            : status === 'needs-you'
-              ? 'i-lucide-circle-alert'
-              : status === 'running'
-                ? 'i-lucide-circle-play'
-                : 'i-lucide-circle',
-      color: status === 'needs-you' && s.id !== current ? 'warning' : undefined,
-      suffix: s.location === 'Local' ? undefined : s.location,
-      onSelect: () => spacesStrip.enterSpace(s.id)
-    }
+  const { count, sections } = spacesStrip.menu.value
+  return {
+    label: 'Spaces',
+    count: count || undefined,
+    items: sections.map((section) => [
+      ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
+      ...section.items.map(
+        (item): DropdownMenuItem => ({
+          label: item.label,
+          icon: SPACES_ITEM_ICONS[item.kind],
+          color: item.kind === 'needs-you' ? 'warning' : undefined,
+          suffix: item.suffix,
+          onSelect: () => spacesStrip.runMenuAction(item.action)
+        })
+      )
+    ])
   }
-
-  const sections: DropdownMenuItem[][] = [
-    [
-      spacesStrip.atHub.value && current
-        ? {
-            label: `Back to ${spacesStrip.spaces.value.find((s) => s.id === current)?.name ?? 'last space'}`,
-            icon: 'i-lucide-undo-2',
-            onSelect: () => spacesStrip.enterSpace(current)
-          }
-        : { label: 'Go to Hub', icon: markRaw(HubGlyph), onSelect: () => spacesStrip.goHub() },
-      {
-        label: spacesStrip.atHub.value
-          ? spacesStrip.hubColumnExpanded.value
-            ? 'Fold Spaces Column'
-            : 'Unfold Spaces Column'
-          : spacesStrip.open.value
-            ? 'Hide Spaces Strip'
-            : 'Show Spaces Strip',
-        icon: 'i-lucide-panel-left',
-        onSelect: () => spacesStrip.toggle()
-      }
-    ]
-  ]
-  if (needsYou.length)
-    sections.push([{ label: 'Needs you', type: 'label' }, ...needsYou.map(spaceItem)])
-  if (quiet.length) sections.push([{ label: 'Open', type: 'label' }, ...quiet.map(spaceItem)])
-  if (closedPins.length) {
-    sections.push([{ label: 'Pinned', type: 'label' }, ...closedPins.map(spaceItem)])
-  }
-  return { label: 'Spaces', items: sections, count: needsYou.length || undefined }
 })
+
+// macOS: main builds the native Spaces menu (after Go) from the same model,
+// rebuilt whenever it changes; picks come back over `menu:execute`.
+if (isMac.value) {
+  // Compared as JSON: the model is rebuilt on any strip change (a branch, an
+  // icon), most of which leave the menu as it was.
+  watch(
+    () => JSON.stringify(spacesStrip.menu.value),
+    (model) => window.api.setSpacesMenu(JSON.parse(model)),
+    { immediate: true }
+  )
+}
 
 const menuBar = computed<MenuBarItem[]>(() => {
   const groups: MenuBarItem[] = menuSchema

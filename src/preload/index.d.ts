@@ -2,6 +2,7 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { SpaceEntry, SpaceUpsert } from '../shared/spaces'
+import type { SpacesMenuModel } from '../shared/spacesMenu'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
@@ -268,6 +269,8 @@ declare global {
       respondClose: (proceed: boolean) => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
+      /** macOS: rebuild the native Spaces menu from this model (picks return via onMenuAction). */
+      setSpacesMenu: (model: SpacesMenuModel) => void
       // Settings IPC (WS-A-2)
       settingsGet: (key: string) => Promise<unknown>
       settingsGetAll: () => Promise<Record<string, unknown>>

@@ -849,6 +849,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
+  {
+    key: 'hub.stripOpen',
+    label: 'Spaces Strip Open',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Keep the Spaces strip open beside a space’s panels — managed from the logo, not edited here',
+    group: 'layout',
+    hidden: true,
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
 
   // ── Layout ───────────────────────────────────────────────────────────────────
   {

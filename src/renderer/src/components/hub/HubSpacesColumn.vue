@@ -163,7 +163,10 @@
             <div
               role="listitem"
               class="group relative rounded-md"
-              :class="dropTargetId === row.entry.id && 'ring-1 ring-primary'"
+              :class="[
+                dropTargetId === row.entry.id && 'ring-1 ring-primary',
+                renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
+              ]"
               :draggable="renamingId !== row.entry.id"
               @dragstart="onDragStart($event, row.entry.id)"
               @dragover="onDragOver($event, row.entry.id)"
@@ -180,15 +183,7 @@
                 @open="open(row)"
                 @commit="commitRename"
                 @cancel="cancelRename"
-              >
-                <template #lead>
-                  <UIcon
-                    name="i-lucide-grip-vertical"
-                    class="size-3.5 shrink-0 cursor-grab text-dimmed opacity-0 group-hover:opacity-100"
-                    aria-hidden="true"
-                  />
-                </template>
-              </SpaceRow>
+              />
             </div>
           </UContextMenu>
         </div>
