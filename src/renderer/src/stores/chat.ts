@@ -1582,7 +1582,7 @@ export const useChatStore = defineStore('chat', () => {
       })
       return
     }
-    pendingPermissions.set(convKey, [...list, req])
+    pendingPermissions.set(convKey, [...list, { ...req, receivedAt: Date.now() }])
     notifyChatEvent(convKey, { type: 'attention', toolName: req.toolName })
   }
 

@@ -54,7 +54,7 @@
       >
         <li
           v-for="item in space.attention"
-          :key="item.at"
+          :key="item.createdAt"
           class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
         >
           <UIcon
@@ -62,7 +62,7 @@
             class="mt-0.5 size-3.5 shrink-0 text-warning"
           />
           <span class="type-supporting min-w-0 flex-1">{{ item.label }}</span>
-          <span class="type-micro shrink-0 text-dimmed">{{ ago(item.at) }}</span>
+          <span class="type-micro shrink-0 text-dimmed">{{ ago(item.createdAt) }}</span>
         </li>
       </ul>
 
@@ -166,7 +166,7 @@ import { computed } from 'vue'
 import {
   spaceStatus,
   svgMask,
-  type SpaceAttention,
+  attentionIcon,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 
@@ -191,15 +191,6 @@ const locationIcon = computed(() => {
   if (props.space.location === 'Devcontainer') return 'i-lucide-container'
   return 'i-lucide-folder'
 })
-
-function attentionIcon(kind: SpaceAttention['kind']): string {
-  return {
-    permission: 'i-lucide-shield-question',
-    ask_user: 'i-lucide-message-circle-question',
-    approval: 'i-lucide-stamp',
-    unreachable: 'i-lucide-unplug'
-  }[kind]
-}
 
 function ago(at: number): string {
   const mins = Math.round((Date.now() - at) / 60_000)

@@ -70,42 +70,7 @@
     <!-- Grows with the window: the chat keeps its reading width, and the
          column takes the room that would otherwise sit empty beside it. -->
     <aside class="hidden h-full min-h-0 w-[clamp(22rem,32%,32rem)] shrink-0 flex-col gap-3 lg:flex">
-      <section
-        v-if="needsYou.length"
-        class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
-      >
-        <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
-          <UIcon
-            name="i-lucide-circle-alert"
-            class="size-4 text-warning"
-          />
-          <h2 class="flex-1 text-sm font-semibold text-highlighted">Needs you</h2>
-          <span class="type-micro text-dimmed">{{ needsYou.length }}</span>
-        </div>
-        <div class="flex flex-col overflow-y-auto px-1.5 pb-1.5">
-          <UButton
-            v-for="item in needsYou"
-            :key="item.key"
-            color="neutral"
-            variant="ghost"
-            class="items-start gap-2.5 px-1.5 py-1.5 text-start font-normal"
-            @click="strip.enterSpace(item.space.id)"
-          >
-            <span
-              class="flex size-6 shrink-0 items-center justify-center rounded-md bg-elevated text-[10px] text-toned"
-            >
-              <SpaceMark
-                :space="item.space"
-                size="sm"
-              />
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="line-clamp-2 text-sm text-default">{{ item.label }}</span>
-              <span class="text-xs text-muted">{{ item.space.name }} · {{ item.when }}</span>
-            </span>
-          </UButton>
-        </div>
-      </section>
+      <HubNeedsYou :items="needsYou" />
 
       <HubFamiliar />
     </aside>
@@ -118,12 +83,12 @@ import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import HubFamiliar from '@renderer/components/hub/HubFamiliar.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
-import SpaceMark from '@renderer/components/hub/SpaceMark.vue'
+import HubNeedsYou from '@renderer/components/hub/HubNeedsYou.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
+import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { timeAgo } from '@renderer/utils/timeAgo'
 
 // The Hub chat runs in the streamlined, project-less chrome the Welcome chat used.
 provideChatEmbed({ embedded: true })
@@ -134,22 +99,8 @@ const settingsStore = useSettingsStore()
 
 const liveCount = computed(() => strip.spaces.value.filter((s) => s.live).length)
 
-// Every unresolved item across live spaces, oldest first (the inbox is P3;
-// the proof shows it from the mock feed).
-const needsYou = computed(() =>
-  strip.spaces.value
-    .filter((s) => s.live)
-    .flatMap((space) =>
-      space.attention.map((a, i) => ({
-        key: `${space.id}:${i}`,
-        space,
-        label: a.label,
-        at: a.at,
-        when: timeAgo(a.at)
-      }))
-    )
-    .sort((a, b) => a.at - b.at)
-)
+// What waits on you in the open space; the badge and the column read one list.
+const needsYou = useNeedsYou()
 
 // Read once per arrival: the view mounts each time you come home.
 const greeting = (() => {
