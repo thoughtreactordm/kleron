@@ -29,6 +29,10 @@ import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
 import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
+import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
+import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import {
   hasV3Snapshot,
@@ -46,7 +50,9 @@ import {
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
-// PanelHost sets this on dockview ready; consumers read it for direct API calls.
+// The shown space's grid's API (each warm space has its own grid, WS35-12):
+// the store points it there on show, and every programmatic open and the
+// `resolvePosition` ladder go through it. Null while no grid is shown.
 export const dockviewApi = shallowRef<DockviewApi | null>(null)
 let restoreGeneration = 0
 
@@ -83,15 +89,38 @@ export function isDockRebuilding(): boolean {
   return dockRebuildDepth > 0
 }
 
-// Depth of in-flight space swaps (WS35-11): the one grid rebuilding from the
-// outgoing space's layout to the incoming one's. The outgoing space stays live,
-// so a panel leaving the dock then is not being closed: its terminal PTYs and
-// split editor tabs are kept for when the space comes back.
-let spaceSwapDepth = 0
+// ── Grids (WS35-12, spec-hub H21) ─────────────────────────────────────────
+// Every warm space has its own mounted grid (`PanelHost`) and Dockview API.
+// `dockviewApi` is the shown space's; the rest are frozen and invisible.
+interface GridSlot {
+  grid: SpaceGrid
+  api: DockviewApi
+  /** The host element, for the header parts `api.panels` doesn't reach. */
+  host: HTMLElement | null
+  /** Its layout has been restored (a grid shown mid-restore and left re-restores). */
+  restored: boolean
+  /** Resumes its panels' effects; set while it is frozen. */
+  thaw: (() => void) | null
+}
+const gridSlots = new Map<SpaceId, GridSlot>()
 
-/** True while the dock is swapping one space's layout for another's. */
-export function isSpaceSwapping(): boolean {
-  return spaceSwapDepth > 0
+/** Every Vue root Dockview mounted for the grid: panel contents, tabs, header actions. */
+function gridRoots(slot: GridSlot): Set<Element> {
+  const roots = new Set<Element>()
+  for (const panel of slot.api.panels) {
+    roots.add(panel.view.content.element)
+    roots.add(panel.view.tab.element)
+  }
+  slot.host?.querySelectorAll('.dv-vue-part').forEach((el) => roots.add(el))
+  return roots
+}
+
+/** Hide a grid that stops being shown: native views first, then its panels freeze. */
+function freezeGrid(slot: GridSlot): void {
+  // The overlays watch the veil synchronously, so their views are down before
+  // the freeze stops them reacting.
+  slot.grid.shown.value = false
+  if (!slot.thaw) slot.thaw = freezeVueRoots(gridRoots(slot))
 }
 
 /** Run a dock teardown/rebuild with panel-removal side effects suppressed. */
@@ -1081,6 +1110,7 @@ export const useLayoutStore = defineStore('layout', () => {
     writeStoredMode(workspaceMode.value)
 
     loadSavedStateForProject(projectPath)
+    layoutSpaceId = shownSpaceId.value
     hydrated = true
   }
 
@@ -2212,33 +2242,93 @@ export const useLayoutStore = defineStore('layout', () => {
     return panelCapabilitiesFor(api, panelId)
   }
 
-  // ── space lifecycle ─────────────────────────────────────────────────────────
-  // One grid shows the shown space (a grid per warm space is WS35-12). On leave:
-  // snapshot the *outgoing* space's layout under its key (`currentProject` is
-  // still the outgoing one during emitLeave), remember its mode and close its
-  // popouts. On show: re-apply the *incoming* space's mode and layout to the
-  // live dockview — but only for genuine mid-session switches; the initial
-  // launch is driven by hydrate() + PanelHost's onReady, guarded by `hydrated`.
-  const modeBySpace = new Map<string, WorkspaceMode>()
+  // ── grids + space lifecycle ─────────────────────────────────────────────────
+  // Each warm space has its own grid (WS35-12). The store's mode, saved state,
+  // auto-hide edges and MRU are the shown grid's; a grid's are stashed when its
+  // space is left and put back when it is shown.
+  //
+  // On leave: snapshot the *outgoing* space's layout under its key
+  // (`currentProject` is still the outgoing one during emitLeave), stash its
+  // state, close its popouts, then hide and freeze its grid. On show: load the
+  // *incoming* space's mode and saved state, then show its warm grid, or wait
+  // for its new `PanelHost` to attach and restore from the saved state. The
+  // initial launch is driven by hydrate() + the grid's attach, guarded by
+  // `hydrated`.
+  const modeBySpace = new Map<SpaceId, WorkspaceMode>()
+  const autoHideBySpace = new Map<SpaceId, Set<EdgeGroupPosition>>()
+  const mruBySpace = new Map<SpaceId, string[]>()
+  /** The space whose mode and saved state the store holds: the one its grid restores into. */
+  let layoutSpaceId: SpaceId | null = null
+
+  /** Point the store at a grid's API and bring the grid up. */
+  function activateGrid(slot: GridSlot): void {
+    dockviewApi.value = slot.api
+    const thaw = slot.thaw
+    slot.thaw = null
+    thaw?.()
+    slot.grid.shown.value = true
+    lastStandardGroupId = null
+    noteActiveGroup(slot.api.activeGroup)
+    if (!slot.restored) {
+      slot.restored = true
+      void restoreLiveLayout().then(() => {
+        // Left before it settled: restore again when it is shown next.
+        if (dockviewApi.value !== slot.api) slot.restored = false
+      })
+    } else {
+      syncChatZoneConvId(slot.api, 'show')
+      const autoHide = autoHideBySpace.get(slot.grid.spaceId)
+      if (autoHide) autoHideEdges.value = autoHide
+      else restoreAutoHideEdges(slot.api)
+    }
+    setActivePanel(slot.api.activePanel?.id ?? null)
+  }
+
+  /**
+   * PanelHost's Dockview is ready. The shown space's grid comes up now; one
+   * that mounted ahead of the store's show (the lifecycle runs its callbacks
+   * in turn) comes up from the show.
+   */
+  function attachGrid(grid: SpaceGrid, api: DockviewApi, host: HTMLElement | null): void {
+    const slot: GridSlot = { grid, api, host, restored: false, thaw: null }
+    gridSlots.set(grid.spaceId, slot)
+    if (hydrated && grid.spaceId === layoutSpaceId) activateGrid(slot)
+  }
+
+  /** PanelHost is unmounting: its space was evicted from the warm set, or closed. */
+  function detachGrid(spaceId: SpaceId, api: DockviewApi): void {
+    if (gridSlots.get(spaceId)?.api === api) gridSlots.delete(spaceId)
+    if (dockviewApi.value === api) dockviewApi.value = null
+  }
+
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceLeave(async (spaceId) => {
     persistLayout()
     modeBySpace.set(spaceId, workspaceMode.value)
+    autoHideBySpace.set(spaceId, autoHideEdges.value)
+    mruBySpace.set(spaceId, panelMru.value)
     await closeAllPopouts()
+    const slot = gridSlots.get(spaceId)
+    if (slot) freezeGrid(slot)
   })
   lifecycle.onSpaceShow(async (next) => {
-    if (!hydrated || !next) return
+    if (!hydrated) return
+    dockviewApi.value = null
+    layoutSpaceId = next
+    if (!next) return
     const mode = modeBySpace.get(next)
     if (mode && (mode === 'chat' || editorModeAllowed.value)) workspaceMode.value = mode
     loadSavedStateForProject(currentProjectPath())
-    spaceSwapDepth++
-    try {
-      await restoreLiveLayout()
-    } finally {
-      spaceSwapDepth--
-    }
+    panelMru.value = mruBySpace.get(next) ?? []
+    const slot = gridSlots.get(next)
+    if (slot) activateGrid(slot)
   })
-  lifecycle.onSpaceClose((spaceId) => void modeBySpace.delete(spaceId))
+  lifecycle.onSpaceClose((spaceId) => {
+    modeBySpace.delete(spaceId)
+    autoHideBySpace.delete(spaceId)
+    mruBySpace.delete(spaceId)
+    forgetShown(spaceId)
+  })
 
   return {
     activePreset,
@@ -2254,6 +2344,8 @@ export const useLayoutStore = defineStore('layout', () => {
     customPresetNames,
     poppedOutPanels,
     hydrate,
+    attachGrid,
+    detachGrid,
     restoreLiveLayout,
     buildDefaultLayout,
     applyPreset,

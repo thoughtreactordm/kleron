@@ -21,14 +21,20 @@
              it). The outer box follows the strip (150ms, Dockview resizes with
              it); the inner one runs the switch, so neither waits on the other.
              The grid's size never changes on a switch, so Dockview doesn't
-             relayout mid-animation. -->
+             relayout mid-animation. Each warm space keeps its own grid here
+             (H21); only the shown one is visible, the rest are frozen.
+             Hidden grids use content-visibility, not `invisible`: Dockview
+             puts a `visible` class on every view, which Tailwind's `visible`
+             utility turns back into visibility: visible under a hidden
+             ancestor. content-visibility can't be overridden from inside,
+             and it keeps the grid's layout cached for a fast show. -->
         <div
-          v-if="store.currentProject"
+          v-if="warmGrids.length > 0"
           class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="spaceStyle"
         >
           <div
-            class="h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
+            class="relative h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
             :class="
               spacesStrip.atHub.value
                 ? 'invisible scale-[0.97] opacity-0 duration-200 ease-in'
@@ -36,12 +42,24 @@
             "
             :inert="spacesStrip.atHub.value"
           >
-            <PanelHost />
+            <PanelHost
+              v-for="id in warmGrids"
+              :key="id"
+              :space-id="id"
+              class="absolute inset-0"
+              :class="id !== shownSpaceId && 'invisible [content-visibility:hidden]'"
+              :inert="id !== shownSpaceId"
+            />
           </div>
         </div>
 
         <!-- The Hub. Mounted only while home, so its chat never runs beside
-             the space's own. -->
+             the space's own. Its leave end state sits in the active class,
+             not leave-to: Vue adds leave-to a frame later, and a busy frame
+             after entering a space (a grid settling) left the Hub fully
+             opaque over the panels while the rest of the camera moved. The
+             leave starts from the Hub's resting state, so nothing needs the
+             extra frame. -->
         <div
           class="fixed right-0 bottom-0 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
           :class="!spacesStrip.atHub.value && 'pointer-events-none'"
@@ -50,8 +68,7 @@
           <Transition
             enter-active-class="transition-[opacity,scale] delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity"
             enter-from-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
-            leave-active-class="transition-[opacity,scale] duration-200 ease-in motion-reduce:transition-opacity"
-            leave-to-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
+            leave-active-class="scale-[1.03] opacity-0 transition-[opacity,scale] duration-200 ease-in motion-reduce:scale-100 motion-reduce:transition-opacity"
           >
             <Hub
               v-if="spacesStrip.atHub.value"
@@ -162,7 +179,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
-import { isShown } from '@renderer/composables/spaceScope'
+import { isShown, shownSpaceId } from '@renderer/composables/spaceScope'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -231,6 +248,7 @@ import HubBackdrop from './components/hub/HubBackdrop.vue'
 import Hub from './views/Hub.vue'
 import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
+import { recentlyShown, warmSpaceIds } from '@renderer/composables/spaceGrids'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
@@ -336,6 +354,13 @@ const columnStyle = computed(() => ({
       ? STRIP_W
       : '0px'
 }))
+
+// The grids kept mounted: the shown space's and the most recently shown live
+// ones (`hub.warmSpaces`). One dropping out of the set unmounts, and is
+// rebuilt from its stores when its space is shown again.
+const warmGrids = computed(() =>
+  warmSpaceIds(recentlyShown.value, store.liveSpaceIds, settingsStore.get('hub.warmSpaces'))
+)
 
 const spaceStyle = computed(() => ({
   top: 'var(--ui-header-height)',

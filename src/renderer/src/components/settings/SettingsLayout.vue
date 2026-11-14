@@ -74,10 +74,25 @@
       </div>
 
       <div
-        v-show="anyVis(...HUB_FLAG_KEYS)"
+        v-show="anyVis(...HUB_FLAG_KEYS, 'hub.warmSpaces')"
         class="space-y-4"
       >
         <p class="type-section-label text-muted">Hub</p>
+        <UFormField
+          v-show="vis('hub.warmSpaces')"
+          :label="label('hub.warmSpaces')"
+          description="How many spaces keep their panels ready: the one on screen and the ones you were in last. Going back to one of them is instant; an older space's panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="hub.warmSpaces" />
+          </template>
+          <UInputNumber
+            v-model="hubWarmSpaces"
+            :min="1"
+            :max="8"
+            class="w-36"
+          />
+        </UFormField>
         <UFormField
           v-for="flag in HUB_FLAGS"
           v-show="vis(flag.key)"
@@ -169,6 +184,11 @@ const layoutAllowEditorMode = computed({
 const layoutEdgeAutoHide = computed({
   get: () => settingsStore.get('layout.edgeAutoHide') as boolean,
   set: (v: boolean) => settingsStore.set('layout.edgeAutoHide', v)
+})
+
+const hubWarmSpaces = computed({
+  get: () => settingsStore.get('hub.warmSpaces'),
+  set: (v: number) => settingsStore.set('hub.warmSpaces', v)
 })
 
 const layoutDefaultMode = computed({
