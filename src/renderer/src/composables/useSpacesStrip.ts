@@ -12,6 +12,7 @@ import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } f
 import { dirname, join } from 'path-browserify'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
+import { atHub } from '@renderer/composables/hubState'
 import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
 
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
@@ -251,12 +252,6 @@ function ensureIcon(path: string): void {
 }
 
 const open = ref(false)
-/**
- * The Hub is on screen. App.vue keeps it in step with the real project: no
- * project means the Hub, and a project opened from outside the Hub (startup,
- * File > Open) means the space.
- */
-const atHub = ref(true)
 /** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
 const hubColumnExpanded = ref(true)
 /** A Hub ↔ space change is animating. */

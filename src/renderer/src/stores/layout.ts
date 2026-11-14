@@ -28,6 +28,7 @@ import { widgetHasPanelSurface } from '@shared/widgets'
 import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
+import { atHub } from '@renderer/composables/hubState'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import {
   hasV3Snapshot,
@@ -921,9 +922,9 @@ export const useLayoutStore = defineStore('layout', () => {
           {
             label: 'Open Settings',
             onClick: () => {
-              // No project → the Settings panel can't mount; use the slideover.
+              // No grid showing (no project, or the Hub) → use the slideover.
               const nav = useSettingsNavigationStore()
-              if (useAppStore().currentProject) {
+              if (useAppStore().currentProject && !atHub.value) {
                 nav.requestSection('layout')
                 ensurePanel('settings')
               } else {

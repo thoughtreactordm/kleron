@@ -115,7 +115,7 @@
     </template>
 
     <template
-      v-if="hasProject"
+      v-if="inSpace"
       #default
     >
       <ProjectPicker />
@@ -124,7 +124,7 @@
     <template #right>
       <section class="flex items-center gap-2 justify-end w-full">
         <UTooltip
-          v-if="hasProject && layoutStore.editorModeAllowed"
+          v-if="inSpace && layoutStore.editorModeAllowed"
           :text="workspaceMode === 'editor' ? 'Switch to Chat Mode' : 'Switch to Editor Mode'"
         >
           <UButton
@@ -140,7 +140,7 @@
           />
         </UTooltip>
         <UDropdownMenu
-          v-if="hasProject"
+          v-if="inSpace"
           :items="presetItems"
           size="sm"
           :modal="false"
@@ -534,11 +534,11 @@ function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
 }
 
-// Settings opens differently per app state: with a project, it's a Dockview panel
-// in the workspace; on the welcome screen (no project) the panel can't mount, so
-// fall back to the right-side slideover.
+// Settings opens differently per app state: in a space, it's a Dockview panel in
+// the grid; in the Hub the grid is hidden (or there is none), so it's the
+// right-side slideover.
 function toggleSettings(): void {
-  if (hasProject.value) {
+  if (inSpace.value) {
     if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
     toggleDockviewPanel('settings')
   } else {
@@ -547,7 +547,7 @@ function toggleSettings(): void {
 }
 
 function isSettingsOpen(): boolean {
-  return hasProject.value ? isPanelOpen('settings') : settingsNavigation.isOpen
+  return inSpace.value ? isPanelOpen('settings') : settingsNavigation.isOpen
 }
 
 /** Focus + selection from just before a top menu opened; Edit actions run against it. */
@@ -696,6 +696,22 @@ function runMenuAction(action: MenuActionId): void {
   actionHandlers[action]?.()
 }
 
+/** View toggles backed by a Dockview panel, for their checked icon. */
+const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
+  'view:explorer': 'explorer',
+  'view:agents': 'agents',
+  'view:terminal': 'terminal',
+  'view:chat': 'chat',
+  'view:prose': 'prose',
+  'view:git': 'git',
+  'view:history': 'history',
+  'view:editor': 'editor',
+  'view:preview': 'preview',
+  'view:insights': 'insights',
+  'view:wellbeing': 'wellbeing',
+  'view:settings': 'settings'
+}
+
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // Dynamic item: expand into a submenu of recent workspaces + projects. When
   // any workspace exists both groups get a label header; the projects-only case
@@ -728,22 +744,8 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
-  const panelToggleActions: Record<string, string> = {
-    'view:explorer': 'explorer',
-    'view:agents': 'agents',
-    'view:terminal': 'terminal',
-    'view:chat': 'chat',
-    'view:prose': 'prose',
-    'view:git': 'git',
-    'view:history': 'history',
-    'view:editor': 'editor',
-    'view:preview': 'preview',
-    'view:insights': 'insights',
-    'view:wellbeing': 'wellbeing',
-    'view:settings': 'settings'
-  }
   let icon: string | undefined
-  const panelId = panelToggleActions[item.action]
+  const panelId = PANEL_TOGGLE_ACTIONS[item.action]
   if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
   return {
@@ -758,9 +760,22 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 }
 
-/** Hide View toggles for panels that are turned off (WS24-2). */
+/** Hide View toggles for panels that are turned off (WS24-2), and in the Hub what acts on a space. */
 function isLeafOffered(leaf: MenuSchemaLeaf): boolean {
-  return layoutStore.isCommandOffered(leaf.action)
+  return layoutStore.isCommandOffered(leaf.action) && (inSpace.value || isHubLeaf(leaf))
+}
+
+/**
+ * In the Hub, the menus offer only what works there: nothing that needs the
+ * project (`noProject` items), panel toggles and tab/group cycling (the grid
+ * is hidden behind it) or editor commands. Settings opens as the slideover.
+ */
+function isHubLeaf(leaf: MenuSchemaLeaf): boolean {
+  const action: string = leaf.action
+  if (leaf.disabledWhen === 'noProject') return false
+  if (action in EDITOR_NAV_COMMANDS || action in EDITOR_EDIT_COMMANDS) return false
+  if (action.startsWith('panel:')) return false
+  return action === 'view:settings' || !(action in PANEL_TOGGLE_ACTIONS)
 }
 
 interface MenuBarItem {
@@ -835,12 +850,15 @@ const spacesMenu = computed<MenuBarItem>(() => {
 })
 
 const menuBar = computed<MenuBarItem[]>(() => {
-  const groups: MenuBarItem[] = menuSchema.map((group) => ({
-    label: group.label,
-    items: group.sections
-      .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
-      .filter((section) => section.length > 0)
-  }))
+  const groups: MenuBarItem[] = menuSchema
+    .map((group) => ({
+      label: group.label,
+      items: group.sections
+        .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
+        .filter((section) => section.length > 0)
+    }))
+    // A menu left empty (Go, in the Hub) drops out of the bar
+    .filter((group) => group.items.length > 0)
   // Spaces leads, beside the logo, in the slot macOS gives the app menu: it's
   // app-level (across projects), where File and the rest act on the open one
   groups.unshift(spacesMenu.value)
@@ -856,7 +874,8 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
-const hasProject = computed(() => !!appStore.currentProject)
+/** A space's grid is on screen: a project is open and the Hub isn't over it. */
+const inSpace = computed(() => !!appStore.currentProject && !spacesStrip.atHub.value)
 
 const presetIcons: Record<LayoutPresetName, string> = {
   Orchestration: 'i-lucide-network',
