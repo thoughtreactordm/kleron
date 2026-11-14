@@ -37,6 +37,7 @@
 import { computed } from 'vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
+import { unreadFeedCount } from '@renderer/components/panels/familiar/familiarFeed'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { useFamiliarExpression } from '@renderer/components/panels/familiar/avatar/expression'
 
@@ -47,8 +48,6 @@ const familiar = useFamiliarStore()
 const expression = useFamiliarExpression()
 const drop = useHandToFamiliar().dropTarget()
 
-/** Feed cards you haven't read yet; none while Familiar is off. */
-const unread = computed(() =>
-  familiar.running ? familiar.cards.filter((c) => c.readAt == null).length : 0
-)
+/** Messages the feed shows as unread, so opening it can clear them; none while Familiar is off. */
+const unread = computed(() => (familiar.running ? unreadFeedCount(familiar.cards) : 0))
 </script>
