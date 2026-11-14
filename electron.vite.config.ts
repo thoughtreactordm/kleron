@@ -77,6 +77,9 @@ export default defineConfig(({ mode }) => {
         jsonSchemaMarkdownShim(),
         vue(),
         ui({
+          // No vue-router: the renderer is one view (the Hub over the space's
+          // grid), so ULink renders plain anchors.
+          router: false,
           // Register the full chromatic Tailwind palette as theme colors so every
           // color-aware component (UBadge variants, etc.) accepts them via `color`.
           theme: {

@@ -97,7 +97,7 @@ Principles:
 ### 4.5 Onboarding gate (WS24-5)
 - `OnboardingWizard.vue` gets a new first step, `mode` (`steps/ExperienceModeStep.vue`). It is not skippable, and the mode is written when the step is advanced.
 - Dismissing the wizard without a mode **no longer finishes onboarding**.
-- While unset: `appStore.openProject` and Settings route to the wizard, and `Welcome.vue` shows a persistent "Choose your mode" CTA.
+- While unset: `appStore.openProject` and Settings route to the wizard, and the Hub shows a persistent "Choose your mode" CTA (it was `Welcome.vue` before WS35).
 
 ### 4.6 Switching modes and settings UI (WS24-6)
 - An "Experience mode" section in `SettingsGeneral.vue`, a palette command "Switch experience mode…", a `UModal` switch summary (effective delta, "your N customizations are kept"), and *Customized* badges with reset-to-mode-default.
