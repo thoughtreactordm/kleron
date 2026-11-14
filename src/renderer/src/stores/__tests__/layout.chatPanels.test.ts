@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
-import { setupHarness } from './_harness'
+import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
 import {
@@ -312,6 +312,7 @@ describe('layout — chat panel restore repair', () => {
 
   beforeEach(() => {
     h = setupHarness()
+    openSpace()
     chat = useChatStore()
     workspaceMode.value = 'chat'
   })

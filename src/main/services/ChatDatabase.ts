@@ -168,7 +168,11 @@ export function moveConversationRows(
   }
 }
 
-/** Move conversations from one project's chat.db into another's (welcome chat → project). */
+/**
+ * Move conversations from one project's chat.db into another's. Nothing calls
+ * it since the Hub stopped adopting its chats into the space opened next
+ * (spec-hub, open question 2); kept for the explicit "Move to space".
+ */
 export function adoptConversations(
   fromProject: string,
   toProject: string,

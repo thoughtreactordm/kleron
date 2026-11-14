@@ -332,7 +332,6 @@ import { useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, markRaw, ref, shallowRef, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
@@ -405,7 +404,6 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
     }))
   ]
 })
-const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
 // File > Open Recent: the space registry's newest ten of each kind (WS35-1).
@@ -487,22 +485,16 @@ async function handleOpenFolder(): Promise<void> {
   if (!project) return
   if (!(await appStore.openProject(project))) {
     notifyAlreadyOpen()
-    return
   }
-  router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
-  if (!(await appStore.openProject({ path, name }))) {
-    notifyAlreadyOpen()
-    return
-  }
-  router.push('/welcome')
+  if (!(await appStore.openProject({ path, name }))) notifyAlreadyOpen()
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
-  if (await openWorkspaceAt(path)) router.push('/welcome')
+  await openWorkspaceAt(path)
 }
 
 function toggleDockviewPanel(panelId: string): void {
@@ -614,10 +606,7 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   },
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
   'file:openWorkspace': () => void openWorkspaceFromDialog(),
-  'file:close': async () => {
-    await appStore.closeProject()
-    router.push('/welcome')
-  },
+  'file:close': () => appStore.closeProject(),
   'edit:undo': () => runEditCommand('undo'),
   'edit:redo': () => runEditCommand('redo'),
   'edit:cut': () => runEditCommand('cut'),

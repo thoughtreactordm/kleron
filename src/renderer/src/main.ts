@@ -42,7 +42,7 @@ installExternalLinkHandler()
 const popoutPanelId = new URLSearchParams(window.location.search).get('popout')
 
 if (popoutPanelId) {
-  // Popout window — mount only the panel shell, no Dockview/router/full app. The
+  // Popout window — mount only the panel shell, no Dockview/full app. The
   // boot splash in index.html is for the main window's startup; a popout has no
   // such sequence (and never flips `appReady`), so drop it right away.
   document.getElementById('splash')?.remove()
@@ -55,22 +55,19 @@ if (popoutPanelId) {
   })
 } else {
   // Normal full app mount
-  Promise.all([import('./App.vue'), import('./router')]).then(
-    ([{ default: App }, { default: router }]) => {
-      // Resolves the settings.json path so an editor tab on it gets schema
-      // completion, hover and lint the moment it opens.
-      void initSettingsJsonSchema()
+  import('./App.vue').then(({ default: App }) => {
+    // Resolves the settings.json path so an editor tab on it gets schema
+    // completion, hover and lint the moment it opens.
+    void initSettingsJsonSchema()
 
-      const app = createApp(App)
-      installRendererDiagnostics(app, { kind: 'app' })
+    const app = createApp(App)
+    installRendererDiagnostics(app, { kind: 'app' })
 
-      app.use(createPinia())
-      app.use(ui)
-      app.use(router)
+    app.use(createPinia())
+    app.use(ui)
 
-      initFormatterCoordinator()
+    initFormatterCoordinator()
 
-      app.mount('#app')
-    }
-  )
+    app.mount('#app')
+  })
 }

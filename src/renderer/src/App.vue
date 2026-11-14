@@ -137,7 +137,6 @@ import {
   getCurrentInstance,
   getCurrentScope
 } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
@@ -282,7 +281,6 @@ const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const codeStore = useCodeStore()
 const toast = useToast()
-const router = useRouter()
 const { openFolder } = useDialog()
 const { commands: registryCommands } = useCommandRegistry()
 const { openFile } = useFileOpen()
@@ -380,7 +378,6 @@ async function handleOpenFolder(): Promise<void> {
     })
     return
   }
-  router.push('/welcome')
 }
 
 function getProjectFolderName(path: string): string {
@@ -543,7 +540,7 @@ onMounted(async () => {
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     if (store.currentProject?.path === path) return
     const name = getProjectFolderName(path)
-    store.openProject({ path, name }).then(() => router.push('/welcome'))
+    void store.openProject({ path, name })
   })
   // No fs:changed subscription here: the main-process watcher already follows
   // every working-tree change with a root-tagged git:changed.

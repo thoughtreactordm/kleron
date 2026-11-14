@@ -718,11 +718,17 @@ declare global {
       }) => Promise<{ ok: true; data?: unknown } | { ok: false; error: string }>
       // Chat persistence IPC (M3 — P1)
       chatCreateConversation: (
-        input: import('../shared/chatDb').CreateConversationInput
+        input: import('../shared/chatDb').CreateConversationInput,
+        /** Omitted: the open project's db (scratch when none is open). */
+        scope?: import('../shared/chatDb').ChatScope
       ) => Promise<import('../shared/chatDb').Conversation>
       chatGetConversation: (id: string) => Promise<import('../shared/chatDb').Conversation | null>
-      chatListConversations: () => Promise<import('../shared/chatDb').Conversation[]>
-      chatListConversationSummaries: () => Promise<import('../shared/chatDb').ConversationSummary[]>
+      chatListConversations: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').Conversation[]>
+      chatListConversationSummaries: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ConversationSummary[]>
       chatUpdateConversation: (
         id: string,
         input: import('../shared/chatDb').UpdateConversationInput
@@ -740,10 +746,14 @@ declare global {
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
       chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
-      chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
-      chatPruneConversations: (maxCount: number) => Promise<number>
-      /** Move live welcome-chat conversations into the open project; returns the ids moved. */
-      chatAdoptScratchConversations: (ids: string[]) => Promise<string[]>
+      chatSearchMessages: (
+        query: string,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ChatSearchResult[]>
+      chatPruneConversations: (
+        maxCount: number,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<number>
       chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>

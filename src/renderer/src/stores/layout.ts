@@ -545,10 +545,13 @@ export function presetsForMode(mode: WorkspaceMode): LayoutPresetName[] {
   )
 }
 
-/** Last-focused or most-recent conversation id, or null when none exist yet. */
+/**
+ * The space's last-focused or most-recent conversation id, or null when none
+ * exist yet. Never the Hub chat's, even when this runs while the Hub is up.
+ */
 function peekChatZoneConvId(): string | null {
   const chat = useChatStore()
-  return chat.currentConversationId ?? chat.sortedConversations[0]?.id ?? null
+  return chat.spaceConversationId ?? chat.sortedConversations[0]?.id ?? null
 }
 
 /** Resolve a topology seed to a concrete panel id (chat seed → chat:<convId>). */
@@ -1986,7 +1989,7 @@ export const useLayoutStore = defineStore('layout', () => {
   async function launchConversation(): Promise<void> {
     const chat = useChatStore()
     const convId =
-      chat.currentConversationId ??
+      chat.spaceConversationId ??
       chat.sortedConversations[0]?.id ??
       (await chat.createConversation())
     await openConversationPanel(convId)

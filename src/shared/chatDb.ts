@@ -21,6 +21,13 @@ export interface Conversation {
   cwd: string | null
 }
 
+/**
+ * Which chat db a list or create call means. `space` is the open project's (the
+ * scratch db when none is open); `hub` is always the Hub's own (spec-hub), so
+ * the Hub chat keeps its threads apart from the space open behind it.
+ */
+export type ChatScope = 'space' | 'hub'
+
 export interface CreateConversationInput {
   id: string
   title: string
