@@ -30,7 +30,7 @@ src/
   shared/     # Types and settings schema shared across processes
 ```
 
-## Golden Rules (from project creator Mikku)
+## Golden Rules (from the project creator)
 
 ### 1. Lean on existing patterns — DRY, no codebase bloat
 

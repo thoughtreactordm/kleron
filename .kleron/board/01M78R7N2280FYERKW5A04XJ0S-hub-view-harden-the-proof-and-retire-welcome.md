@@ -21,7 +21,7 @@ The Hub proof (`7b23060a` plus the uncommitted follow-up) already renders `views
 - **Hub chat stays on the Hub's DB.** Today the embedded `<Chat>` follows the open project: `requireProject()` in `src/main/ipc/chatDbHandlers.ts` falls back to the scratch key only when there is no project, so with a space open the Hub chat reads and writes that project's chats. Pin the Hub chat to the scratch DB (which becomes the Hub's own) whether or not a space is open.
   - The space's ChatPanel stays mounted behind the Hub, so check the focused-projection trap: use the `*For(convId)` accessors, and switching Hub ↔ space must not move either chat's current conversation.
   - Standalone chats stay in the chat sidebar (`<Chat show-sidebar />`), not a header dropdown.
-- **Open question 2** (adopting conversations into a project on open): confirm with Mikku before you change it. If it isn't confirmed, keep today's adoption.
+- **Open question 2** (adopting conversations into a project on open): confirm with the project owner before you change it. If it isn't confirmed, keep today's adoption.
 - **The space stays mounted.** The proof keeps the grid mounted behind the Hub (invisible, `inert`, scaled to 0.97) and never calls `project:setPath` going home. Keep that. Opening a *different* space from the Hub is still a normal project switch in P1.
 - **Transition and native views.** Keep the camera transition and `spaceVeiled` (native views take a still frame or hide while at the Hub or switching). Check reduced motion end to end: no scale, opacity only.
 - Keep the WS24 unset-mode gate and onboarding working. Until a mode is picked, only this chat works.
