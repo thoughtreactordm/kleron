@@ -165,7 +165,12 @@ export function feedRows(entries: readonly FeedEntry[]): FeedRow[] {
   return rows
 }
 
-/** Messages the thread shows as unread: the glyph's badge. */
+/** Messages the thread shows as unread, oldest first: what reading the feed clears. */
+export function unreadFeedCards(cards: readonly FeedCard[]): FeedCard[] {
+  return feedRows(feedEntries(cards)).flatMap((r) => (showsUnread(r.card) ? [r.card] : []))
+}
+
+/** How many messages the thread shows as unread: the glyph's badge. */
 export function unreadFeedCount(cards: readonly FeedCard[]): number {
-  return feedRows(feedEntries(cards)).filter((r) => showsUnread(r.card)).length
+  return unreadFeedCards(cards).length
 }

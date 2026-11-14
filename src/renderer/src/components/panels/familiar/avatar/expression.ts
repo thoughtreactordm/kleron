@@ -8,6 +8,7 @@ import { computed, onBeforeUnmount, ref, watch, type ComputedRef } from 'vue'
 import type { FamiliarAvatar, FamiliarFeedCard, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { needsYou } from '../familiarVoice'
+import { unreadFeedCards } from '../familiarFeed'
 import type { FamiliarExpression } from './kit'
 
 /** The look an avatar wears (the shared `FamiliarAvatar`, named clear of the component). */
@@ -76,7 +77,8 @@ export function useFamiliarExpression(): ComputedRef<FamiliarExpression> {
   const derived = computed((): FamiliarExpression => {
     if (!familiar.running) return 'asleep'
     if (familiar.cards.some(needsYou)) return 'needs'
-    if (familiar.cards.some((c) => c.readAt == null && c.run?.state === 'failed')) return 'failed'
+    // Only a failure the feed shows as unread: a folded run is never seen, so never read.
+    if (unreadFeedCards(familiar.cards).some((c) => c.run?.state === 'failed')) return 'failed'
     if (familiar.runs.some((r) => r.state === 'running')) return 'working'
     return 'idle'
   })

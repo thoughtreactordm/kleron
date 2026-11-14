@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { FamiliarFeedCard, Run } from '@shared/familiar/types'
-import { feedEntries, feedRows, unreadFeedCount } from '../familiarFeed'
+import { feedEntries, feedRows, unreadFeedCards, unreadFeedCount } from '../familiarFeed'
 
 function run(over: Partial<Run> = {}): Run {
   return {
@@ -62,6 +62,13 @@ describe('unreadFeedCount', () => {
     const digest = card({ id: 'digest:1', kind: 'digest', runId: null, run: null })
     const pinned = card({ ...request, id: 'req:brief', pinned: true })
     expect(unreadFeedCount([digest, pinned])).toBe(0)
+  })
+
+  it("skips a request's failed run once it settles into the request", () => {
+    const failed = card({
+      run: run({ state: 'failed', requestId: 'req:1', recovery: { resolution: 'discarded' } })
+    })
+    expect(unreadFeedCards([{ ...request, readAt: 5 }, failed])).toEqual([])
   })
 
   it('skips cards already read', () => {
