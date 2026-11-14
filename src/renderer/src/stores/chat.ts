@@ -15,12 +15,18 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { atHub } from '../composables/hubState'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { perfSpan } from '../utils/perfMarks'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
-import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
+import type {
+  ChatScope,
+  ConversationSummary,
+  CreateMessageInput,
+  PersistedChatMessage
+} from '@shared/chatDb'
 import { CHAT_MESSAGES_PAGE_SIZE } from '@shared/chatDb'
 import type { ContextCard } from '@shared/contextCards'
 import {
@@ -50,7 +56,7 @@ import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composabl
 import { notifyError } from '@renderer/utils/notifyError'
 import { chatNotifyRequest, type ChatNotificationEvent } from '@renderer/utils/chatNotification'
 import { AGENT_BRAND_LABELS, agentBrandLabel } from '@shared/agentBrands'
-import { errorMessage, reportCritical } from '@shared/errorStrategy'
+import { reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
   resolveEffectiveEffort,
@@ -376,9 +382,21 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * Conversations in the Hub's own chat db (spec-hub). The Hub chat never takes
+   * a space's folder or worktree: it runs as it would with no project open,
+   * even while one is open behind the Hub.
+   */
+  const hubConvIds = reactive(new Set<string>())
+
+  /** Whether a conversation belongs to the Hub. A draft does while the Hub is up. */
+  function inHub(convId: string | null): boolean {
+    return convId === null ? atHub.value : hubConvIds.has(convId)
+  }
+
+  /**
    * The default working directory a new conversation pins to, resolved live from
    * the current active repo / PM root per the `chat.defaultCwd` setting (WS19-14).
-   * Returns null only when no project is open (welcome chat).
+   * Returns null only when no project is open.
    */
   function resolveDefaultCwd(): string | null {
     const pmRoot = useAppStore().currentProject?.path ?? null
@@ -393,7 +411,7 @@ export const useChatStore = defineStore('chat', () => {
    */
   function cwdFor(convId: string | null): string | null {
     const state = convId ? convStates.get(convId) : convStates.get(DRAFT_KEY)
-    return state?.cwd ?? resolveDefaultCwd()
+    return state?.cwd ?? (inHub(convId) ? null : resolveDefaultCwd())
   }
 
   /**
@@ -534,7 +552,38 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   // ── UI focus (decoupled from stream/session state) ──────────────────────
-  const _currentConvId = ref<string | null>(null)
+  // The Hub chat and the space's chats each keep their own focus (spec-hub).
+  // Only one of them is on screen, and going Hub ↔ space must find each one
+  // where it was left, so focus reads and writes follow `atHub`.
+  const _hubConvId = ref<string | null>(null)
+  const _spaceConvId = ref<string | null>(null)
+  const _currentConvId = computed<string | null>({
+    get: () => (atHub.value ? _hubConvId.value : _spaceConvId.value),
+    set: (id) => {
+      if (atHub.value) _hubConvId.value = id
+      else _spaceConvId.value = id
+    }
+  })
+  /** The Hub chat's conversation, whether or not the Hub is up (null = its draft). */
+  const hubConversationId = computed(() => _hubConvId.value)
+  /** The space's focused conversation, even while the Hub is up. */
+  const spaceConversationId = computed(() => _spaceConvId.value)
+
+  /**
+   * Persist the space's focus so a restore seeds the chat zone from it. The Hub
+   * chat starts blank on every launch, so its focus is never persisted.
+   */
+  function rememberFocus(convId: string | null): void {
+    if (atHub.value) return
+    window.api.storeSet('chat.lastConversationId', convId).catch(() => {})
+  }
+
+  /** Drop a conversation from whichever focus holds it (it was deleted or cleared). */
+  function unfocus(convId: string): void {
+    if (_hubConvId.value === convId) _hubConvId.value = null
+    if (_spaceConvId.value === convId) _spaceConvId.value = null
+  }
+
   /** Currently focused conversation. Assigning ensures a live state exists. */
   const currentConversationId = computed<string | null>({
     get: () => _currentConvId.value,
@@ -548,12 +597,13 @@ export const useChatStore = defineStore('chat', () => {
    * Focus-authority setter used by the active-panel watcher. Persists
    * `chat.lastConversationId` so a subsequent restore seeds the chat zone
    * from the last-focused conversation. Does not hydrate — the bound panel
-   * already owns that conversation's view.
+   * already owns that conversation's view. Panels live in the space, so this
+   * sets the space's focus even while the Hub is up.
    */
   function setCurrentConversation(convId: string): void {
-    if (convId === _currentConvId.value) return
+    if (convId === _spaceConvId.value) return
     ensureConvState(convId)
-    _currentConvId.value = convId
+    _spaceConvId.value = convId
     window.api.storeSet('chat.lastConversationId', convId).catch(() => {})
   }
 
@@ -1548,7 +1598,7 @@ export const useChatStore = defineStore('chat', () => {
     window.api.notify(
       chatNotifyRequest(event, {
         conversationId: convKey,
-        chatTitle: conversations.value.find((c) => c.id === convKey)?.title || 'Untitled chat',
+        chatTitle: summaryOf(convKey)?.title || 'Untitled chat',
         agentName: agent?.label ?? brandLabel,
         brandLabel,
         projectName: useAppStore().currentProject?.name ?? null
@@ -2362,7 +2412,7 @@ export const useChatStore = defineStore('chat', () => {
         agentIcons.add(msg.agentIcon)
       }
     }
-    const conv = conversations.value.find((c) => c.id === conversationId)
+    const conv = summaryOf(conversationId)
     if (!conv || !agentIcons.size || conv.agentIcon === MULTI_AGENT_ICON) return
     const icon = agentIcons.size > 1 ? MULTI_AGENT_ICON : [...agentIcons][0]
     if (conv.agentIcon === icon) return
@@ -2545,7 +2595,7 @@ export const useChatStore = defineStore('chat', () => {
       // WS20-4: persistMessage no longer reloads every summary, so mirror the
       // DB-side maintenance here — drop the deleted turn from the sidebar
       // entry's count and re-derive its preview from the remaining tail.
-      const summary = conversations.value.find((c) => c.id === convId)
+      const summary = summaryOf(convId)
       if (summary) {
         summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
         summary.lastMessagePreview = msgs.findLast((m) => !stopMarkerKind(m))?.content ?? null
@@ -2785,11 +2835,11 @@ export const useChatStore = defineStore('chat', () => {
   function evictStaleConversations(): void {
     const bound = boundChatConversationIds()
     const recent = new Set(focusOrder.slice(-MAX_BACKGROUND_CONVERSATIONS))
-    const focused = _currentConvId.value
     const backgroundTasks = useBackgroundTasksStore()
     for (const [key, state] of convStates) {
       if (key === DRAFT_KEY) continue
-      if (key === focused) continue
+      // Both focuses: the one off screen (Hub or space) is still what comes back.
+      if (key === _hubConvId.value || key === _spaceConvId.value) continue
       if (bound.has(key)) continue
       if (recent.has(key)) continue
       // Never evict a conversation with a live or parked turn — its streaming
@@ -2828,20 +2878,28 @@ export const useChatStore = defineStore('chat', () => {
     const title = firstMessageText.slice(0, 80) || 'New conversation'
     const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
     const agentIcon = resolveAgent(draft.agentId)?.icon ?? ''
+    // Taken now: the create below is async, and Hub ↔ space can flip meanwhile.
+    const scope: ChatScope = atHub.value ? 'hub' : 'space'
+    const focus = scope === 'hub' ? _hubConvId : _spaceConvId
 
     // Pin the working directory at creation: a composer override on the draft
-    // wins, else the live default (active repo per chat.defaultCwd). Persisted so
-    // a later Picker switch never redirects this conversation (WS19-14).
-    const pinnedCwd = draft.cwd ?? resolveDefaultCwd()
+    // wins, else the live default (active repo per chat.defaultCwd; none in the
+    // Hub). Persisted so a later Picker switch never redirects this
+    // conversation (WS19-14).
+    const pinnedCwd = draft.cwd ?? (scope === 'hub' ? null : resolveDefaultCwd())
     draft.cwd = pinnedCwd
 
-    await window.api.chatCreateConversation({
-      id,
-      title,
-      agentIcon,
-      composerSelection: { agentId: draft.agentId, effort: draft.effort },
-      cwd: pinnedCwd
-    })
+    await window.api.chatCreateConversation(
+      {
+        id,
+        title,
+        agentIcon,
+        composerSelection: { agentId: draft.agentId, effort: draft.effort },
+        cwd: pinnedCwd
+      },
+      scope
+    )
+    if (scope === 'hub') hubConvIds.add(id)
 
     // Adopt the draft thread (any messages already sent) as this conversation's
     // state by re-keying it, then start a fresh draft for the next new chat.
@@ -2860,9 +2918,9 @@ export const useChatStore = defineStore('chat', () => {
     const draftMode = permissionModes.get(DRAFT_KEY)
     if (draftMode && draftMode !== 'default') permissionModes.set(id, draftMode)
     permissionModes.delete(DRAFT_KEY)
-    _currentConvId.value = id
+    focus.value = id
 
-    window.api.storeSet('chat.lastConversationId', id).catch(() => {})
+    if (scope === 'space') window.api.storeSet('chat.lastConversationId', id).catch(() => {})
     await loadConversations()
     return id
   }
@@ -2967,7 +3025,7 @@ export const useChatStore = defineStore('chat', () => {
     // becomes the newest message's flat content, updatedAt is touched. Falls
     // back to a full reload only when the summary isn't loaded yet (e.g. a
     // freshly promoted draft racing the initial list fetch).
-    const summary = conversations.value.find((c) => c.id === conversationId)
+    const summary = summaryOf(conversationId)
     if (summary) {
       // A stop marker neither counts nor previews (main skips it the same way).
       if (!stopMarkerKind(rawMsg)) {
@@ -2987,7 +3045,7 @@ export const useChatStore = defineStore('chat', () => {
     if (titledConversations.has(conversationId)) return
     titledConversations.add(conversationId)
 
-    const conv = conversations.value.find((c) => c.id === conversationId)
+    const conv = summaryOf(conversationId)
     if (conv?.titleManuallySet) return
 
     const state = convStates.get(conversationId)
@@ -3016,7 +3074,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!title) return
 
       await window.api.chatUpdateConversation(conversationId, { title })
-      const entry = conversations.value.find((c) => c.id === conversationId)
+      const entry = summaryOf(conversationId)
       if (entry) entry.title = title
     } catch (err) {
       console.debug('[auto-title] Ollama unavailable, keeping fallback title:', err)
@@ -3031,7 +3089,7 @@ export const useChatStore = defineStore('chat', () => {
   async function applyAgentTitle(terminalId: string, rawTitle: string): Promise<void> {
     const conversationId = ownerKeyOf(terminalId)
     if (!conversationId || conversationId === DRAFT_KEY) return
-    const conv = conversations.value.find((c) => c.id === conversationId)
+    const conv = summaryOf(conversationId)
     if (!conv || conv.titleManuallySet) return
     titledConversations.add(conversationId)
     const title = rawTitle.trim().slice(0, 80)
@@ -3046,16 +3104,30 @@ export const useChatStore = defineStore('chat', () => {
 
   // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
   const sidebarOpen = ref(false)
+  /** The space's chats: the open project's db (none open → empty). */
   const conversations = ref<ConversationSummary[]>([])
+  /** The Hub chat's own list (spec-hub), kept whether or not a space is open. */
+  const hubConversations = ref<ConversationSummary[]>([])
   const conversationsLoading = ref(false)
 
-  const sortedConversations = computed(() => {
-    const pinned = conversations.value.filter((c) => c.pinned)
-    const unpinned = conversations.value.filter((c) => !c.pinned)
+  function pinnedFirst(list: ConversationSummary[]): ConversationSummary[] {
+    const pinned = list.filter((c) => c.pinned)
+    const unpinned = list.filter((c) => !c.pinned)
     pinned.sort((a, b) => b.updatedAt - a.updatedAt)
     unpinned.sort((a, b) => b.updatedAt - a.updatedAt)
     return [...pinned, ...unpinned]
-  })
+  }
+  const sortedConversations = computed(() => pinnedFirst(conversations.value))
+  const sortedHubConversations = computed(() => pinnedFirst(hubConversations.value))
+
+  /** A conversation's summary, from the space's list or the Hub's. */
+  function summaryOf(conversationId: string | null): ConversationSummary | undefined {
+    if (!conversationId) return undefined
+    return (
+      conversations.value.find((c) => c.id === conversationId) ??
+      hubConversations.value.find((c) => c.id === conversationId)
+    )
+  }
 
   function toggleSidebar(): void {
     sidebarOpen.value = !sidebarOpen.value
@@ -3080,29 +3152,45 @@ export const useChatStore = defineStore('chat', () => {
     return [...fetched, ...conversations.value.filter((c) => carriedOverIds.has(c.id))]
   }
 
+  /** Fetch one db's summaries, pruning it to `chat.maxConversations` first. */
+  async function fetchSummaries(scope: ChatScope): Promise<ConversationSummary[]> {
+    const fetched = await window.api.chatListConversationSummaries(scope)
+    const maxConversations = settingsStore.get('chat.maxConversations') as number
+    if (maxConversations > 0 && fetched.length > maxConversations) {
+      const pruned = await window.api.chatPruneConversations(maxConversations, scope)
+      if (pruned > 0) return window.api.chatListConversationSummaries(scope)
+    }
+    return fetched
+  }
+
+  /**
+   * Reload both lists: the space's (only while a project is open, since with
+   * none main's default db is the Hub's) and the Hub's.
+   */
   async function loadConversations(): Promise<void> {
-    const isInitialLoad = conversations.value.length === 0
+    const isInitialLoad = conversations.value.length === 0 && hubConversations.value.length === 0
     if (isInitialLoad) conversationsLoading.value = true
     try {
-      const fetched = await window.api.chatListConversationSummaries()
-      conversations.value = withCarriedOver(fetched)
-      const maxConversations = settingsStore.get('chat.maxConversations') as number
-      if (maxConversations > 0 && fetched.length > maxConversations) {
-        const pruned = await window.api.chatPruneConversations(maxConversations)
-        if (pruned > 0) {
-          conversations.value = withCarriedOver(await window.api.chatListConversationSummaries())
-        }
-      }
+      const [space, hub] = await Promise.all([
+        useAppStore().currentProject ? fetchSummaries('space') : [],
+        fetchSummaries('hub')
+      ])
+      conversations.value = withCarriedOver(space)
+      hubConversations.value = hub
+      for (const c of hub) hubConvIds.add(c.id)
     } catch (err) {
       console.error('[chat-sidebar] failed to load conversations:', err)
-      if (isInitialLoad) conversations.value = []
+      if (isInitialLoad) {
+        conversations.value = []
+        hubConversations.value = []
+      }
     } finally {
       if (isInitialLoad) conversationsLoading.value = false
     }
   }
 
   async function renameConversation(conversationId: string, title: string): Promise<void> {
-    const conv = conversations.value.find((c) => c.id === conversationId)
+    const conv = summaryOf(conversationId)
     if (!conv) return
     const oldTitle = conv.title
     const wasManuallSet = conv.titleManuallySet
@@ -3120,7 +3208,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function togglePin(conversationId: string): Promise<void> {
-    const conv = conversations.value.find((c) => c.id === conversationId)
+    const conv = summaryOf(conversationId)
     if (!conv) return
     const newPinned = !conv.pinned
     conv.pinned = newPinned
@@ -3172,11 +3260,12 @@ export const useChatStore = defineStore('chat', () => {
       }
     })
 
-    if (conversationId === _currentConvId.value) {
-      resetViewState(null)
-      _currentConvId.value = null
+    if (conversationId === _currentConvId.value) resetViewState(null)
+    if (conversationId === _spaceConvId.value) {
       window.api.storeSet('chat.lastConversationId', null).catch(() => {})
     }
+    unfocus(conversationId)
+    hubConvIds.delete(conversationId)
 
     await window.api.chatDeleteConversation(conversationId)
     await loadConversations()
@@ -3421,7 +3510,7 @@ export const useChatStore = defineStore('chat', () => {
 
     _currentConvId.value = conversationId
     notifyScroll()
-    window.api.storeSet('chat.lastConversationId', conversationId).catch(() => {})
+    rememberFocus(conversationId)
   }
 
   function startNewChat(): void {
@@ -3429,7 +3518,7 @@ export const useChatStore = defineStore('chat', () => {
     // any in-flight stream) in `convStates` — Fresh is pure focus change.
     resetViewState(null)
     _currentConvId.value = null
-    window.api.storeSet('chat.lastConversationId', null).catch(() => {})
+    rememberFocus(null)
   }
 
   // ── App-level initialization (called once from App.vue) ────────────────
@@ -3507,14 +3596,14 @@ export const useChatStore = defineStore('chat', () => {
     // their own root.
     useWorkspaceStore().onPmRootChange(() => {
       for (const convId of convStates.keys()) {
-        if (convId !== DRAFT_KEY && !isExecutorSessionId(convId)) carriedOverIds.add(convId)
+        if (convId === DRAFT_KEY || isExecutorSessionId(convId) || hubConvIds.has(convId)) continue
+        carriedOverIds.add(convId)
       }
       void loadConversations()
     })
 
-    // Only restore the last conversation when a project is open. The project-less
-    // welcome-screen chat is ephemeral — it always starts on a fresh blank slate,
-    // so a prior welcome thread never reappears on a cold start.
+    // Only the space's focus is restored, and only with a project open. The Hub
+    // chat always starts on a fresh blank slate; its threads are in its sidebar.
     if (appStore.currentProject) {
       const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
       if (lastId) {
@@ -3528,14 +3617,14 @@ export const useChatStore = defineStore('chat', () => {
             // conversation's size and stops the SQLite message read from
             // contending with boot IPC. (`chatGetConversation` above is a cheap
             // single-row read — kept so a deleted thread never paints a ghost.)
-            _currentConvId.value = lastId
+            _spaceConvId.value = lastId
             ensureConvState(lastId).hydrating = true
             notifyScroll()
             scheduleIdle(() => {
               // Focus may have moved before idle fired (fresh chat, another
               // thread opened) — only hydrate if this thread is still focused;
               // otherwise clear the skeleton flag and leave it for its own open.
-              if (_currentConvId.value !== lastId) {
+              if (_spaceConvId.value !== lastId) {
                 const s = convStates.get(lastId)
                 if (s && !s.hydrated) s.hydrating = false
                 return
@@ -3555,43 +3644,27 @@ export const useChatStore = defineStore('chat', () => {
   const lifecycle = useProjectLifecycle()
   // Repopulate summaries on every project open so derived views (Agents panel
   // titles) are correct without depending on the chat sidebar mounting.
-  lifecycle.onProjectOpen(async (project) => {
-    await adoptWelcomeConversations(project.name)
+  lifecycle.onProjectOpen(() => {
+    // Hub chats stay in the Hub's db when a space opens (spec-hub, open
+    // question 2); moving one into a space will be an explicit action.
     loadConversations()
   })
-
-  /**
-   * A welcome chat moves into the project opened next, so the thread carries on
-   * there. Every project close clears convStates, so any conversation still held
-   * at open time was started (or opened) on the welcome screen. Main moves its
-   * rows out of the scratch db and routes its later writes to the project's.
-   */
-  async function adoptWelcomeConversations(projectName: string): Promise<void> {
-    const ids = [...convStates.keys()].filter((id) => id !== DRAFT_KEY && !isExecutorSessionId(id))
-    if (ids.length === 0) return
-    try {
-      await window.api.chatAdoptScratchConversations(ids)
-    } catch (err) {
-      // Not lost: main keeps routing the thread's writes to the scratch db.
-      notifyError({
-        title: "Couldn't move the welcome chat into the project",
-        error: err,
-        description: `${errorMessage(err)}. The chat is still saved, but it won't appear in ${projectName}'s chat list.`
-      })
-    }
-  }
   lifecycle.onProjectClose(() => {
-    convStates.clear()
-    convStates.set(DRAFT_KEY, newConversationState())
-    terminalOwner.clear()
-    persistentStreamConvIds.clear()
-    sessionEndStates.clear()
-    agentActivity.clear()
-    conversationTasks.clear()
+    // The Hub chat outlives the space (spec-hub): drop only the space's threads.
+    // The draft is the Hub's too, since every space chat panel has a real id.
+    const kept = (key: string): boolean => key === DRAFT_KEY || hubConvIds.has(key)
+    for (const key of [...convStates.keys()]) if (!kept(key)) convStates.delete(key)
+    for (const [term, key] of [...terminalOwner]) if (!kept(key)) terminalOwner.delete(term)
+    for (const key of [...persistentStreamConvIds]) {
+      if (!kept(key)) persistentStreamConvIds.delete(key)
+    }
+    for (const map of [sessionEndStates, agentActivity, conversationTasks]) {
+      for (const key of [...map.keys()]) if (!kept(key)) map.delete(key)
+    }
+    if (!convStates.has(DRAFT_KEY)) convStates.set(DRAFT_KEY, newConversationState())
     carriedOverIds.clear()
-    _currentConvId.value = null
+    _spaceConvId.value = null
     conversations.value = []
-    sidebarOpen.value = false
   })
 
   return {
@@ -3651,12 +3724,18 @@ export const useChatStore = defineStore('chat', () => {
     stopCurrentTurn,
     loadSlashCommands,
     currentConversationId,
+    hubConversationId,
+    spaceConversationId,
     setCurrentConversation,
     ensureConversation,
     createConversation,
     persistMessage,
     sidebarOpen,
     conversations,
+    hubConversations,
+    sortedHubConversations,
+    summaryOf,
+    inHub,
     conversationsLoading,
     sortedConversations,
     toggleSidebar,

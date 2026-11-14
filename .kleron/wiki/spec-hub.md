@@ -170,7 +170,7 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 ## Open questions
 
 1. **Renderer state for a backgrounded space.** Keep its Dockview and stores mounted (instant return, more memory) or tear down and rehydrate from main (simpler, slower return)? The proof keeps the current space mounted behind the Hub (see Hub proof), so P1 ships that; the WS35 spike decides the case with several spaces.
-2. **Hub chat storage.** The scratch DB becomes the Hub's own chat DB. *Proposed:* stop auto-adopting conversations into a space on open, and offer an explicit "Move to space" instead.
+2. **Hub chat storage.** *Resolved (WS35-2):* the scratch DB is the Hub's own chat DB, whether or not a space is open. Conversations are no longer adopted into a space when it opens; an explicit "Move to space" comes later. Hub chats pin no project cwd and never cut a worktree.
 3. **Dispatch approval.** Does a Hub-chat dispatch into a space need user approval each time, per space, or never?
 4. **Familiar and Detached Spaces.** Blocked by S6 until the gate works on a target, or allowed for SSH hosts earlier?
 5. **Where a Detached Space's chat DB lives.** *Proposed:* local, under `userData`, keyed by space id. `.kleron/` stays in the remote folder so it remains git-tracked.

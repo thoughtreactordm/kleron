@@ -1277,20 +1277,23 @@ const api = {
     >,
 
   // Chat persistence IPC (M3 — P1)
-  chatCreateConversation: (input: import('../shared/chatDb').CreateConversationInput) =>
-    ipcRenderer.invoke('chat:createConversation', input) as Promise<
+  chatCreateConversation: (
+    input: import('../shared/chatDb').CreateConversationInput,
+    scope?: import('../shared/chatDb').ChatScope
+  ) =>
+    ipcRenderer.invoke('chat:createConversation', input, scope) as Promise<
       import('../shared/chatDb').Conversation
     >,
   chatGetConversation: (id: string) =>
     ipcRenderer.invoke('chat:getConversation', id) as Promise<
       import('../shared/chatDb').Conversation | null
     >,
-  chatListConversations: () =>
-    ipcRenderer.invoke('chat:listConversations') as Promise<
+  chatListConversations: (scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:listConversations', scope) as Promise<
       import('../shared/chatDb').Conversation[]
     >,
-  chatListConversationSummaries: () =>
-    ipcRenderer.invoke('chat:listConversationSummaries') as Promise<
+  chatListConversationSummaries: (scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:listConversationSummaries', scope) as Promise<
       import('../shared/chatDb').ConversationSummary[]
     >,
   chatUpdateConversation: (id: string, input: import('../shared/chatDb').UpdateConversationInput) =>
@@ -1315,14 +1318,12 @@ const api = {
   },
   chatDeleteMessage: (conversationId: string, messageId: string) =>
     ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void>,
-  chatSearchMessages: (query: string) =>
-    ipcRenderer.invoke('chat:searchMessages', query) as Promise<
+  chatSearchMessages: (query: string, scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:searchMessages', query, scope) as Promise<
       import('../shared/chatDb').ChatSearchResult[]
     >,
-  chatPruneConversations: (maxCount: number) =>
-    ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
-  chatAdoptScratchConversations: (ids: string[]) =>
-    ipcRenderer.invoke('chat:adoptScratchConversations', ids) as Promise<string[]>,
+  chatPruneConversations: (maxCount: number, scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:pruneConversations', maxCount, scope) as Promise<number>,
   chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
     ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
   chatListAgentRuns: () =>

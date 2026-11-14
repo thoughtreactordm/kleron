@@ -326,7 +326,7 @@ function onReady(event: DockviewReadyEvent): void {
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
       const convId = stillExists
         ? removedConv
-        : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
+        : (chat.spaceConversationId ?? chat.sortedConversations[0]?.id)
       // Positioned through the ladder: a bare add goes to Dockview's active
       // group, which can be an edge rail. The zone role still stops following
       // the center position once the re-add lands, so record where it went.

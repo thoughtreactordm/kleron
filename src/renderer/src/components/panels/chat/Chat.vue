@@ -585,7 +585,7 @@ const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
-// When embedded (project-less welcome chat), render a streamlined chrome.
+// When embedded (the Hub's chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
 
 /** Global chat density — drives message spacing and (via children) collapse/quiet. */
@@ -619,9 +619,14 @@ const densityMessagesRootClass = computed(() => {
 
 const showSidebar = computed(() => !!props.showSidebar)
 
-// A panel-hosted Chat binds to its own conversation. The welcome embed
-// (conversationId null) still uses the draft / currentConversationId path.
-const effectiveConvId = computed(() => props.conversationId ?? chatStore.currentConversationId)
+// A panel-hosted Chat binds to its own conversation. The Hub's embedded chat
+// (conversationId null) uses the draft / focus path, reading the Hub's focus
+// directly so it keeps its thread while it fades out on the way into a space.
+const effectiveConvId = computed(
+  () =>
+    props.conversationId ??
+    (embedded ? chatStore.hubConversationId : chatStore.currentConversationId)
+)
 
 /**
  * The key this panel's composer reads/writes. A real conversation once one
@@ -648,9 +653,7 @@ const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvI
 // Perceived speed: the summaries list is loaded at init, so the title + last
 // message preview can render instantly while the full thread hydrates.
 const hydratingSummary = computed(() =>
-  effectiveConvId.value
-    ? (chatStore.conversations.find((c) => c.id === effectiveConvId.value) ?? null)
-    : null
+  effectiveConvId.value ? (chatStore.summaryOf(effectiveConvId.value) ?? null) : null
 )
 /** Shimmer bubbles with alternating user (end) / agent (start) alignment. */
 const hydrationSkeletonRows = [

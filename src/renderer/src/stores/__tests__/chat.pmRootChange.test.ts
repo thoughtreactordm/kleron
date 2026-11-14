@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
-import { setupHarness, type ApiMock } from './_harness'
+import { openSpace, setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useWorkspaceStore } from '../workspace'
 import type { Workspace } from '@shared/workspace'
@@ -38,8 +38,11 @@ describe('chat store — PM-root change', () => {
 
   beforeEach(async () => {
     h = setupHarness()
+    openSpace('/a')
     rows = [summary('open-a'), summary('idle-a')]
-    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async () => rows)
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+      scope === 'hub' ? [] : rows
+    )
     chat = useChatStore()
     ws = useWorkspaceStore()
     ws.workspace = workspace('w1', 'f1')

@@ -46,8 +46,7 @@ vi.mock('../../services/ChatDatabase', () => {
     upsertSubagentRun: (project: string, input: { conversationId: string }) =>
       h.writes.push({ op: 'upsertSubagentRun', project, id: input.conversationId }),
     getSubagentRuns: () => [],
-    countSubagentRuns: () => ({}),
-    adoptConversations: (_from: string, _to: string, ids: string[]) => ids
+    countSubagentRuns: () => ({})
   }
 })
 
@@ -141,18 +140,32 @@ describe('chat db routing', () => {
     expect(h.writes).toEqual([{ op: 'addMessage', project: A, id: 'listed' }])
   })
 
-  it('a welcome chat writes to scratch, then to the project once adopted', () => {
-    invoke('chat:createConversation', { id: 'w1' })
+  it('a Hub chat writes to the Hub db with a space open, and stays there when one opens', () => {
+    invoke('chat:createConversation', { id: 'w1' }, 'hub')
     open(A)
-    addMessage('w1') // before adoption: still its own (scratch) db
-    expect(invoke('chat:adoptScratchConversations', ['w1'])).toEqual(['w1'])
+    invoke('chat:createConversation', { id: 'h1' }, 'hub')
     addMessage('w1')
+    addMessage('h1')
 
     expect(h.writes).toEqual([
       { op: 'createConversation', project: SCRATCH, id: 'w1' },
+      { op: 'createConversation', project: SCRATCH, id: 'h1' },
       { op: 'addMessage', project: SCRATCH, id: 'w1' },
-      { op: 'addMessage', project: A, id: 'w1' }
+      { op: 'addMessage', project: SCRATCH, id: 'h1' }
     ])
+  })
+
+  it('the Hub list reads the Hub db and pins what it lists there', () => {
+    open(A)
+    invoke('chat:listConversationSummaries', 'hub')
+    addMessage('listed')
+    expect(h.writes).toEqual([{ op: 'addMessage', project: SCRATCH, id: 'listed' }])
+  })
+
+  it('an unscoped create goes to the open project', () => {
+    open(A)
+    invoke('chat:createConversation', { id: 'c1' })
+    expect(h.writes).toEqual([{ op: 'createConversation', project: A, id: 'c1' }])
   })
 
   it('an unknown conversation uses the open project, as before', () => {

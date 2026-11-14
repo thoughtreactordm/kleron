@@ -427,7 +427,7 @@ const fromChat = computed(() => {
   const request = props.card.request
   if (request?.source !== 'chat' || !request.conversationId) return null
   const id = request.conversationId
-  return { id, title: chat.conversations.find((c) => c.id === id)?.title || 'a chat' }
+  return { id, title: chat.summaryOf(id)?.title || 'a chat' }
 })
 
 async function showChat(conversationId: string): Promise<void> {

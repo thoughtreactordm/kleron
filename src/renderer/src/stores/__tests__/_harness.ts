@@ -1,6 +1,8 @@
 import { vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
+import { atHub } from '@renderer/composables/hubState'
+import { useAppStore } from '@renderer/stores/app'
 
 // ---------------------------------------------------------------------------
 // Test harness for chat-store + stdoutParser characterization
@@ -80,7 +82,6 @@ export function createApiMock(): ApiMock {
     chatGetConversation: vi.fn(async () => null as unknown),
     chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
     chatPruneConversations: vi.fn(async () => 0),
-    chatAdoptScratchConversations: vi.fn(async () => [] as string[]),
     chatDeleteConversation: vi.fn(async () => {}),
     chatDeleteMessage: vi.fn(async () => {}),
     chatUpsertAgentRun: vi.fn(async () => {}),
@@ -177,9 +178,19 @@ export function installApi(mock: ApiMock): void {
 /** Fresh pinia + installed api mock for each test. Returns the harness. */
 export function setupHarness(): ApiMock {
   setActivePinia(createPinia())
+  atHub.value = true // as on launch with no project
   const mock = createApiMock()
   installApi(mock)
   return mock
+}
+
+/**
+ * Open a project and leave the Hub, as when a space's chat panel has focus. The
+ * Hub chat keeps its own focus and list, so space-side tests need this.
+ */
+export function openSpace(path = '/projects/a'): void {
+  useAppStore().currentProject = { path, name: path.split('/').pop() ?? path }
+  atHub.value = false
 }
 
 let _seq = 0
