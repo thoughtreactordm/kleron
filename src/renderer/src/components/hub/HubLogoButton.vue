@@ -74,7 +74,10 @@ import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 const BURST_DELAYS = [0, 200]
 
 const strip = useSpacesStrip()
-// The Hub shows its own Needs you inbox, so the logo only calls from a space.
+// The Hub shows its own Needs you inbox, so the logo only calls from a space,
+// and only for another live space: the visible one's prompts are on screen.
+// In P1 a window has one live space, so the logo stays at rest until P3's
+// cross-space feed fills `attentionElsewhere`.
 const lit = computed(
   () => !strip.atHub.value && !strip.open.value && strip.attentionElsewhere.value
 )

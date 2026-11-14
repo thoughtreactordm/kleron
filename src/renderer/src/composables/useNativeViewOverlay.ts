@@ -2,7 +2,7 @@ import { watch, onBeforeUnmount, computed, ref, shallowReactive, type Ref } from
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
 import { currentTheme } from './useThemeSync'
-import { spaceVeiled } from './useSpacesStrip'
+import { spaceVeiled, stripReserved } from './useSpacesStrip'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -272,6 +272,9 @@ export function useNativeViewOverlay(options: {
   // Toasts are re-measured on every pass, so the settle window follows them as
   // they slide in and restack; the heartbeat catches anything after that.
   // The inset follows the theme, so a live spacing or radius change re-syncs.
+  // The Spaces strip narrows the grid over 150ms (App.vue), and a panel can
+  // move in it without resizing, which the observer misses: the settle window
+  // follows it across.
   watch(
     [
       panelVisible,
@@ -280,7 +283,8 @@ export function useNativeViewOverlay(options: {
       toastRects,
       () => session.value?.status,
       spacedBottomInset,
-      spaceVeiled
+      spaceVeiled,
+      stripReserved
     ],
     () => scheduleSync()
   )

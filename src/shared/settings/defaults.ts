@@ -144,6 +144,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Layout
   'hub.columnExpanded': true,
   'hub.rightColumnExpanded': true,
+  'hub.stripOpen': false,
 
   'layout.activePreset': 'Orchestration',
   'layout.defaultMode': 'chat' as const,
