@@ -1,12 +1,12 @@
 ---
 title: 'Spec: The Hub'
 created: '2026-11-12T05:08:00.708Z'
-updated: '2026-11-12T20:24:52.929Z'
+updated: '2026-11-14T19:45:00.000Z'
 ---
 # Spec: The Hub
 
-**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof).
-**Source:** design walkthrough with Mikku (decisions below are his answers unless marked *proposed*).
+**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof). 2026-11-14: the WS35-5 spike reported (see P2 findings). The P2 questions were settled as H21 to H29. The P2 cards are cut as WS35-9 to WS35-19.
+**Source:** design walkthrough with the project owner (decisions below are the owner's answers unless marked *proposed*).
 
 ## Summary
 
@@ -58,6 +58,15 @@ A **Space** is anything you can open:
 | H18 | **The strip lives on the left edge only**, on a transparent canvas background, so it reads as sitting outside whatever panel or closed edge group is next to it. |
 | H19 | **Strip order: pins are fixed, the rest sort by how long they have waited.** Pinned spaces keep fixed slots at the top. The other live spaces sort by their oldest unresolved notification, longest-waiting first. Spaces with no pending notification fall to the bottom. |
 | H20 | **On macOS the logo leads and the traffic lights follow.** `trafficLightPosition` moves the lights to the right of the logo, so the logo keeps the corner at 26px and the strip hangs straight under it, the same as on Windows and Linux, windowed or full screen. macOS also gets a native **Spaces** menu after Go. (Concept B of the `docs/plans/hub-mac/` mockups; chosen 2026-11-13.) |
+| H21 | **Every live space keeps its renderer state, and a warm set keeps its grid.** Store state is kept per space for every live space. The visible space and the 2 most recently visible keep their grids mounted (`hub.warmSpaces`, default 3, Lite 2). An older grid is rebuilt from its stores when you go back to it. (Open question 1; decided 2026-11-14 from the WS35-5 findings.) |
+| H22 | **A cold return is veiled, not janky.** A veil styled like the boot splash covers the rebuild: a blurred backdrop of the view being left, with a CSS-only mark animation that keeps moving while the main thread is busy. The camera transition starts only once the grid has settled. Opening a tile's hover peek starts the rebuild early, so most clicks find the grid ready, even if that evicts another warm grid. |
+| H23 | **Language servers follow the visible space.** They serve only the documents in the visible space's open editors. A hidden space's servers are disposed after about 2 minutes hidden, so a quick Hub peek or space hop keeps them, and they reattach on return. Servers already start only when a file of their language is open. |
+| H24 | **Suspend parks a space; Close ends it.** Both stop agents, terminals, dev servers, watchers and language servers, and release the claim. A suspended space keeps its tile in the strip, dimmed, for a one-click resume. A closed one drops to the Inactive list. |
+| H25 | **Suspending or closing a busy space asks first.** One dialog lists what is running (agent turns, dev servers) and what is unsaved, with Save all. Confirming interrupts the turns and stops the processes. |
+| H26 | **Live spaces come back after a relaunch, lazily.** Every space that was live when Kleron quit is live again, with its watchers, chat DB and claim. Only the visible space mounts its grid and starts language servers. Terminals and agent processes don't survive a quit; agent sessions resume as after a restart today. When `startup.reopenLastProject` is off, nothing comes back live: Kleron boots to the Hub, and pinned spaces show dimmed in the strip. |
+| H27 | **No cap and no idle auto-suspend on live spaces.** They are the user's running work (H2). Kleron limits only its own cost, through the warm set (H21) and language servers (H23). Revisit after real use. (Open question 6.) |
+| H28 | **One claim per live space.** It is taken on open and released on Suspend or Close, never on hide. The refusal names the holder (the packaged build or a dev build, with its pid). (Open question 7.) |
+| H29 | **An idle space stays live until it is closed.** It shows as an idle card and tile. (Open question 8.) |
 
 ## Navigation: the logo and the Spaces strip
 
@@ -122,6 +131,104 @@ Built on mock spaces in `767faf29` (strip) and `7b23060a` (Hub page) to settle t
 
 Build it from Nuxt UI primitives and existing chat and Familiar components. The embedded `<Chat>` and the Familiar feed components are reused, not forked. The strip's tiles use `UButton` and `UChip` for the dot, and the peek uses `UPopover` in hover mode (`mode="hover"` with open and close delays).
 
+## P2 findings (WS35-5 spike, 2026-11-14)
+
+**Recommendation** (decided 2026-11-14 as H21 to H29; language servers changed to H23's visible-only rule). Keep the renderer state of every live space, and limit how many grids stay mounted.
+
+1. **Store state per space, for every live space.** Every project-scoped store keeps its state per space, keyed by space id. It is cheap (about 14 MB of heap for a busy space), and the existing caps already bound it: 512 KB of terminal output per tab and the WS20-10 chat LRU. It is also needed anyway. A background space keeps running (H2), so its terminal output, chat streams and permission prompts need somewhere to land, and the peek and Needs-you read them from there.
+2. **A warm set of grids.** The visible space and the most recently visible ones stay mounted behind, 3 grids by default. Past that, the least recently visible grid unmounts and is rebuilt from its stores when you go back. Returning to a warm space takes 28 ms. Returning to an evicted one takes about 400 ms. Each warm grid costs about 63 MB of renderer memory.
+3. **Language servers run only for warm spaces.** H2 doesn't list them as something that keeps running, and they are the largest per-space cost by far (see below).
+
+Rejected:
+
+- **Tear down and rehydrate from main.** It takes 830 ms to settle. As built, it also kills terminals and silently drops unsaved editor buffers. Making it lossless would need a scrollback buffer and an editor buffer store in main: more new machinery than per-space stores, and returns would still be slow.
+- **Keep every live space mounted.** Memory grows linearly with no ceiling (H4 sets no cap), for spaces you may not revisit for hours.
+- **One `PanelHost` that swaps layouts.** It avoids making Dockview multi-instance, but every switch between spaces then costs a remount: about 400 ms, with a 281 ms task that stalls the camera transition.
+
+**How it was measured.** The test build was the integration branch plus spike-only hooks in `App.vue` (a `:key` on `PanelHost`, and extra "ghost" `PanelHost`s). It was a production renderer bundle on Electron 45.2.1, run headless (`--ozone-platform=headless`) with an isolated profile on Linux, in a 1440×920 window, and driven over CDP. Memory figures are PSS read from `/proc` after a forced GC. The test space was a clone of this repo (2,480 files) in the Orchestration preset, plus two terminal tabs (199 KB and 116 KB of output), four editor files and a 200-message chat (50 rendered, windowed). Figures are medians of 4 or 5 runs.
+
+**Return to a space** (one space, as built in P1):
+
+| Path | First frame | Main-thread long tasks | Longest task | What survives |
+| --- | --- | --- | --- | --- |
+| Grid kept behind the Hub (P1) | 28 ms | 0 ms | none | everything |
+| Grid remounted, stores kept | 398 ms (602 ms on the first run) | 450 ms | 281 ms | store state; the grid is rebuilt |
+| Close and reopen (today's switch path) | 118 ms (skeleton); settles at 823 ms | 713 ms | 221 ms | chat (reloaded from the DB). Terminals are killed, editor tabs are dropped, language servers restart |
+
+The camera transition's 380 ms runs on top of all three by design. Only the first row is smooth through it.
+
+**Renderer memory with several grids mounted** (behind the Hub). Ghost `PanelHost`s restore the same layout, with real xterm replays, CodeMirror and the chat transcript. They share one set of stores.
+
+| Grids mounted | Renderer PSS | JS heap | DOM nodes |
+| --- | --- | --- | --- |
+| 0 (Hub, no space) | 174 MB | 40.8 MB | 1.4k |
+| 1 | 306 MB | 94.9 MB | 26k |
+| 2 | 371 MB | 133.5 MB | 50k |
+| 3 | 432 MB | 171.4 MB | 75k |
+| 4 | 501 MB | 210.0 MB | 99k |
+| 5 | 560 MB | 248.1 MB | 123k |
+
+Each extra grid adds about 63 MB of renderer memory, 38.5 MB of heap and 24.3k DOM nodes. The GPU process stays flat (about +2 MB per grid). Store state comes on top, about 14 MB of heap per busy space: the first space's 53 MB of heap minus its grid's 38.5 MB. The ghosts don't duplicate it. Five real spaces would therefore come to about 300 MB of heap. That total is derived from two measured parts, not measured directly.
+
+**Outside the renderer, per space:**
+
+- **Language servers: 836 MB** for the TS and Vue servers (two `tsserver`s, `typescript-language-server`, `vue-language-server`, `typingsInstaller`) after opening `.ts` and `.vue` files in this repo. Today there is one set per window, and `rebuildRegistry` disposes it on a switch. With N spaces kept live naively, that becomes N sets.
+- **Native views: 18 to 20 MB** per static artifact `WebContentsView`, and hiding one (`setVisible(false)`) frees nothing. A dev-server preview's cost depends on the page.
+
+**Found along the way:**
+
+- **The `PanelHost` unmount leaks.** Each keyed remount leaks about 30 MB of heap and 23.6k DOM nodes, linearly over 14 cycles even after a forced GC. The real close-and-reopen path grows about 7 MB and 2k nodes per cycle. Anything that unmounts a grid (eviction, Close) needs this fixed first.
+- **A project switch kills terminals from the renderer.** `terminal.ts` calls `killAll` on project close, although main would keep the PTYs. Main keeps no scrollback: the only copy is the renderer's 512 KB `outputBuffer` per tab.
+- **A project switch drops dirty editor buffers without asking.** `code.ts` calls `clearAll` on project close. P1's strip switches between spaces through this path until P2.
+- **Chat writes already route per conversation.** `chatDbHandlers.ts` keeps a conversation-to-project map (`homeOf`). It drops writes for a conversation whose project isn't the current one, and with live spaces those writes must land instead. This is the seam to reuse.
+- **Chat agents' Kleron tools follow the window's project.** Only Familiar runs bind an MCP session to a root (`issueSession({ projectRoot })`). A chat session's binding has none, so its tool calls go through `toolRoot` to `getCurrentProjectPath()`. With live spaces, an agent in a background space would read and write the visible space's board and wiki. The Antigravity session doesn't pass `projectRoot` at all. Every chat session must pin its space's root (P2-a).
+
+**What has to become per space.**
+
+- *Renderer:* the singletons are listed below, in order of how hard they are to change.
+  - `app.currentProject` and the workspace mirror.
+  - The layout store's module-level `dockviewApi`, `restoreGeneration` and mode flags. Per space, with the visible space's API driving `resolvePosition`.
+  - `chat._spaceConvId`, which becomes one focus per space. The LRU's bound-panel protection already covers several grids.
+  - The code store's `editorRefs`, keyed by the fixed `PRIMARY_EDITOR_INSTANCE_ID`.
+  - Terminal groups, git, kanban, wiki, prose, preview sessions and config, worktrees, task bindings, agent runs, background tasks, the insights feed, review and todo.
+  - `useProjectLifecycle`, whose open and close today mean "switch". They become a space's open and close.
+  - Layout snapshots are already keyed by project path in localStorage.
+- *Native views:* `spaceVeiled` generalises cleanly. Each `PanelHost` provides `veiled = space isn't the visible one || switching`, and `useNativeViewOverlay` injects that instead of reading the module-level flag. Previews of live spaces stay alive but hidden (H2: their dev servers keep running). Artifact views follow their grid: eviction disposes them, and a remount recreates them.
+- *Main* (`src/main/services/projectState.ts`):
+  - **Singletons for one project:** `workspace`, the LSP manager's `_projectRoot`, git's cached `SimpleGit`, `kanbanService`, `workstreamService` and `wikiService` (they resolve through `getCurrentProjectPath`, and the wiki link cache isn't keyed by root), the kanban, wiki and workstream watchers, `proseConfigService` and `artifactStoreService`.
+  - **Already keyed:**
+    - Chat DBs, a `Map` by path.
+    - `FileWatcherService` roots, a `Map`, but `start()` replaces the whole set.
+    - Preview sessions, each tagged with `projectRoot`.
+    - Claims, by path.
+  - **Already global:** `ptyRegistry`, the MCP server (bindings per token, with an optional root), `AgentSessionService` and `InsightsBridge`.
+  - **Seam for root resolution:** the `toolRoot` and `kanbanFor` family in `kleron-tools/core.ts`.
+
+### Fixed now, on ws35/integration (2026-11-14)
+
+P1's strip still switches spaces through the old close-and-reopen path, so these two bite before P2 ships:
+
+- **The `PanelHost` unmount leak** (ce849c16). A heap snapshot showed `document` mousedown/mouseup listeners added in `onReady` that were never removed. Their closures held the ready event, and through it the old Dockview API, panels, Vue renderers and DOM. They now share an `AbortController` that unmount aborts. Measured again headless: 6 remounts hold DOM nodes flat (25.5k), and heap grows about 0.6 MB per cycle (was about 30 MB). Close-and-reopen grows about 0.2 MB per cycle (was about 7 MB).
+- **Unsaved editor tabs get a prompt** (147baec6) before a project switch, close or quit drops them: Save all, Discard or Cancel (`useUnsavedEditorsGate`, in the shape of the leave-chat gate). Checked live on all three answers.
+
+### P2 cards (cut 2026-11-14 as WS35-9 to WS35-19)
+
+| # | Card | Depends on |
+| --- | --- | --- |
+| P2-a (WS35-9) | **Main: per-space contexts.** `projectState` holds a map of space contexts and a visible pointer. `project:setPath` becomes open, show, hide, suspend and close for a space. Claims follow H28. Chat DBs stay open per live space, and `homeOf` accepts any live space. Every chat session's MCP binding pins its space's root, for every brand (Antigravity included). | none |
+| P2-b (WS35-10) | **Main: watchers and PM services per space.** `FileWatcherService` roots become additive. The kanban, wiki, workstream and prose watchers run per root, and the wiki cache is keyed by root. Services resolve their root through the `toolRoot` seam. Events carry a space id. | P2-a |
+| P2-c (WS35-11) | **Renderer: per-space store state** (H21), keyed by space id. `useProjectLifecycle` becomes per space. Start with chat, terminal, code, layout and app/workspace (the stores with live work), then the rest. Terminals are no longer killed on a switch. | P2-a |
+| P2-d (WS35-12) | **Multi-grid warm set** (H21). One `PanelHost` per warm space, with a Dockview API per space. Native views get a per-grid veil (the generalised `spaceVeiled`). Eviction is least recently visible first. The `hub.warmSpaces` setting has tier values (default 3, Lite 2) and a Settings control. | P2-c (the leak fix is in) |
+| P2-e (WS35-13) | **Cold-return veil and hover prewarm** (H22). | P2-d |
+| P2-f (WS35-14) | **Language servers follow the visible space** (H23), with the roughly 2 minute grace after hide. Reattach on show (`rebuildRegistry` already reattaches open documents). | P2-a, P2-d |
+| P2-g (WS35-15) | **Suspend and Close** (H24), with H25's busy-space dialog. | P2-b, P2-c |
+| P2-h (WS35-16) | **Background attention in P2.** The tile's needs-you dot, the logo's attention cycle and the H19 strip sort run on per-space permission and `ask_user` state. P3 adds the full inbox and Familiar approvals. | P2-c |
+| P2-i (WS35-17) | **Peek and multiple live tiles.** The peek appears in the Hub's right column and in the strip's hover popover. Multiple live tiles, Back to last space, and the Spaces menu's Open list with several entries. | P2-c, P2-g |
+| P2-j (WS35-18) | **Relaunch restores live spaces, lazily** (H26), honouring `startup.reopenLastProject`. | P2-a, P2-c, P2-d |
+| P2-k (WS35-19) | **Claim refusal names the holder** (H28). | P2-a |
+
+P2-b and P2-c can run in parallel after P2-a. They touch different processes, but both need the space id shape in `src/shared/` frozen first, inside P2-a. Each card ships its own palette entries, shortcuts and settings keys (standing policy).
+
 ## Space registry
 
 Replaces `recentProjects` and `recentWorkspaces` (migrated in on first run).
@@ -147,7 +254,7 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 **P1: Surface and registry.** The Hub view replaces `/welcome`. Registry, migration, cards and list, collapse behaviour, Vivi in the right column. The logo becomes the toggle and the Spaces strip ships with its Hub button, the current space's tile and pinned tiles in their fixed slots (click opens; the hover preview shows location and last opened). Runs on today's one-space runtime, so only the current space can be live. The current space stays mounted behind the Hub. The Spaces menu, palette commands and settings keys ship here too, as does Back to <space> from the Hub (one live space). The logo's attention animation and the H19 sort are built but stay dormant until P3's feed. Shippable alone.
 
-**P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The peek ships here, in both the Hub's right column and the strip's hover popover, along with multiple live tiles and Back to last space.
+**P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The renderer keeps every live space's store state and a warm set of mounted grids (H21, H22). Language servers follow the visible space (H23). Suspend and Close follow H24 and H25, a relaunch follows H26, and background prompts light the tile, the logo and the strip order (P2-h). The cards are WS35-9 to WS35-19 (see P2 findings). 0.28.0 ships with P2. The peek ships here, in both the Hub's right column and the strip's hover popover, along with multiple live tiles and Back to last space.
 
 **P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention signal, the `needs-you` tile dot and the H19 sort come alive here, on the same feed (the code already exists from the proof). Until then unpinned live tiles fall back to the order they were opened in.
 
@@ -169,13 +276,13 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 ## Open questions
 
-1. **Renderer state for a backgrounded space.** Keep its Dockview and stores mounted (instant return, more memory) or tear down and rehydrate from main (simpler, slower return)? The proof keeps the current space mounted behind the Hub (see Hub proof), so P1 ships that; the WS35 spike decides the case with several spaces.
+1. **Renderer state for a backgrounded space.** *Resolved 2026-11-14 as H21 and H22,* from the WS35-5 findings: store state is kept for every live space, a warm set keeps its grids mounted, and a cold return is veiled and prewarmed on hover.
 2. **Hub chat storage.** *Resolved (WS35-2):* the scratch DB is the Hub's own chat DB, whether or not a space is open. Conversations are no longer adopted into a space when it opens; an explicit "Move to space" comes later. Hub chats pin no project cwd and never cut a worktree.
 3. **Dispatch approval.** Does a Hub-chat dispatch into a space need user approval each time, per space, or never?
 4. **Familiar and Detached Spaces.** Blocked by S6 until the gate works on a target, or allowed for SSH hosts earlier?
 5. **Where a Detached Space's chat DB lives.** *Proposed:* local, under `userData`, keyed by space id. `.kleron/` stays in the remote folder so it remains git-tracked.
-6. **Resource limits.** Is there a cap or an idle auto-suspend for live spaces, and does Lite get a lower one?
-7. **Cross-instance claims.** A second Kleron instance currently locks one project; with many live spaces the first instance holds many claims. Is that the wanted behaviour?
-8. **Idle but open.** A space that is open with nothing running is a card under H5 ("open"). Confirm it should not fall to Inactive until closed.
-9. **Release target and workstream number.**
+6. **Resource limits.** *Resolved as H27:* no cap and no idle auto-suspend. Kleron limits its own cost through the warm set (H21) and language servers (H23).
+7. **Cross-instance claims.** *Resolved as H28:* one claim per live space, released on Suspend or Close, never on hide. A second instance writing the same `.kleron/` files and branches would collide. Only one instance runs per userData, so in practice this is the dev build against the packaged one.
+8. **Idle but open.** *Resolved as H29:* an idle space stays live until it is closed.
+9. **Release target and workstream number.** *Resolved:* WS35, released as 0.28.0. 0.28.0 waits for P2, since P1 alone isn't feature complete.
 10. ~~**macOS navigation.**~~ Resolved 2026-11-13 as H20. The traffic lights pushed the logo about 72px past the strip it opens. Three corner concepts were mocked up (artifacts `macos-spaces-strip-00-the-problem` and A to C; sources and generator in `docs/plans/hub-mac/`); B was chosen. Still to verify on a Mac: where the lights reappear during the full-screen reveal (pointer at the top edge), and whether `env(titlebar-area-x)` follows a moved `trafficLightPosition`.

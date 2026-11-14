@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R8WE1HHC7Q1X4C5JYZZSV
 title: 'Hub palette commands, shortcuts and settings'
-status: todo
+status: in-review
 priority: medium
 labels:
   - p1
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-8
 dependsOn:
   - 01M78R8PB3RGHMQSHFSXFYZR54
-order: 69
+order: 1
 created: '2026-11-12T20:48:00.447Z'
-updated: '2026-11-14T02:52:35.136Z'
+updated: '2026-11-14T19:11:08.894Z'
 ---
 Spec: [[spec-hub]] (Navigation: Keyboard and palette, State). This is the standing policy: palette entries, shortcuts and settings keys ship with the feature.
 

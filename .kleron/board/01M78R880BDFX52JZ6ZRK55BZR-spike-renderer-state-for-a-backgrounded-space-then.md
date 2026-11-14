@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R880BDFX52JZ6ZRK55BZR
 title: 'Spike: renderer state for a backgrounded space, then plan P2'
-status: todo
+status: in-review
 priority: medium
 labels:
   - p1
@@ -10,7 +10,7 @@ workstream: WS35
 workstreamId: WS35-5
 order: 0
 created: '2026-11-12T20:47:39.529Z'
-updated: '2026-11-14T07:02:42.951Z'
+updated: '2026-11-14T20:53:31.568Z'
 ---
 Spec: [[spec-hub]] (H2, P2, open questions 1, 6 and 7).
 
@@ -28,4 +28,4 @@ Answer open question 1 with evidence before P2 cards are cut: when a space is no
 
 ## Output
 - A "P2 findings" section in [[spec-hub]] with the recommendation and the measurements, and open question 1 updated to match.
-- A proposed P2 card breakdown with dependencies, for Mikku to approve. Don't cut those cards.
+- A proposed P2 card breakdown with dependencies, for the project owner to approve. Don't cut those cards.
