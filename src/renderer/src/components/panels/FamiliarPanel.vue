@@ -88,7 +88,7 @@
  * Inbox's thread. It only shows main's state and sends decisions (§5.1); the
  * store follows `familiar:changed` for it.
  */
-import { computed } from 'vue'
+import { computed, provide } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -105,6 +105,10 @@ import FamiliarAccessForm from './familiar/FamiliarAccessForm.vue'
 import FamiliarDirectiveForm from './familiar/FamiliarDirectiveForm.vue'
 import FamiliarAvatar from './familiar/avatar/FamiliarAvatar.vue'
 import { useFamiliarExpression } from './familiar/avatar/expression'
+import { FAMILIAR_COMPACT } from './familiar/familiarFormat'
+
+// The full panel keeps the full gutter, even opened from the Hub's compact column.
+provide(FAMILIAR_COMPACT, false)
 
 const familiar = useFamiliarStore()
 const expression = useFamiliarExpression()

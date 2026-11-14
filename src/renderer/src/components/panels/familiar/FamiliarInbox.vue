@@ -78,7 +78,7 @@
             class="mt-4 flex items-center gap-2 text-xs text-muted"
             aria-live="polite"
           >
-            <span class="flex w-18 shrink-0 justify-center">
+            <span :class="['flex shrink-0 justify-center', compact ? 'w-8' : 'w-18']">
               <FamiliarAvatar
                 expression="working"
                 :size="22"
@@ -136,7 +136,7 @@
  * now. A card is read once half of it has been on screen; the digest only
  * when you read it.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   chainRunIds,
   isDigestCard,
@@ -156,6 +156,7 @@ import FamiliarProposalCard from './FamiliarProposalCard.vue'
 import FamiliarRequestCard from './FamiliarRequestCard.vue'
 import FamiliarTellBar from './FamiliarTellBar.vue'
 import { needsYou } from './familiarVoice'
+import { FAMILIAR_COMPACT } from './familiarFormat'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
@@ -196,6 +197,7 @@ const STICK_PX = 80
 const SEEN_HEIGHT_PX = 200
 
 const familiar = useFamiliarStore()
+const compact = inject(FAMILIAR_COMPACT, false)
 const { goalLabel } = useFamiliarLabels()
 const scroller = ref<HTMLElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)

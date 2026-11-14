@@ -67,7 +67,9 @@
       </div>
     </main>
 
-    <aside class="hidden h-full min-h-0 w-85 shrink-0 flex-col gap-3 lg:flex">
+    <!-- Grows with the window: the chat keeps its reading width, and the
+         column takes the room that would otherwise sit empty beside it. -->
+    <aside class="hidden h-full min-h-0 w-[clamp(22rem,32%,32rem)] shrink-0 flex-col gap-3 lg:flex">
       <section
         v-if="needsYou.length"
         class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
@@ -105,9 +107,7 @@
         </div>
       </section>
 
-      <div class="min-h-0 flex-1 overflow-hidden rounded-xl border border-default bg-default">
-        <FamiliarPanel />
-      </div>
+      <HubFamiliar />
     </aside>
   </div>
 </template>
@@ -116,7 +116,7 @@
 import { computed } from 'vue'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
-import FamiliarPanel from '@renderer/components/panels/FamiliarPanel.vue'
+import HubFamiliar from '@renderer/components/hub/HubFamiliar.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
 import SpaceMark from '@renderer/components/hub/SpaceMark.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
