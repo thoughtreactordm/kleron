@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXACSVNAFSAXHPC31YGZ52
 title: 'Renderer: per-space store state'
-status: todo
+status: in-review
 priority: high
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-11
 dependsOn:
   - 01M7DX9XGQD99CAX7GDXYD6V0M
-order: 64
+order: 14
 created: '2026-11-14T20:52:25.017Z'
-updated: '2026-11-14T20:52:25.017Z'
+updated: '2026-11-14T22:40:35.260Z'
 ---
 Spec: [[spec-hub]] (H2, H21; P2 findings "What has to become per space", card P2-c).
 
