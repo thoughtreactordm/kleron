@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
-import { WikiService } from './WikiService'
+import { WikiService, shareLinkCache, unshareLinkCache } from './WikiService'
 import { KanbanService } from './KanbanService'
 import { WIKI_DIR, createWikilinkRegex, parseWikilinks } from '../../shared/wiki'
 
@@ -401,5 +401,52 @@ describe('WikiService', () => {
       expect(index.some((e) => e.kind === 'wiki' && e.name === 'doc-one')).toBe(true)
       expect(index.some((e) => e.kind === 'card' && e.title === 'Card One')).toBe(true)
     })
+  })
+})
+
+describe('WikiService link caches keyed by root (WS35-10)', () => {
+  let a: string
+  let b: string
+
+  beforeEach(() => {
+    a = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wiki-a-'))
+    b = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wiki-b-'))
+  })
+
+  afterEach(() => {
+    unshareLinkCache(a)
+    fs.rmSync(a, { recursive: true, force: true })
+    fs.rmSync(b, { recursive: true, force: true })
+  })
+
+  const writeDoc = (root: string, name: string): string => {
+    const file = path.join(root, WIKI_DIR, `${name}.md`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `---\ntitle: ${name}\n---\nbody\n`)
+    return file
+  }
+  const names = (svc: WikiService): string[] => svc.getIndex().map((n) => n.name)
+
+  it('shares a watched root cache across instances bound to it', () => {
+    shareLinkCache(a)
+    writeDoc(a, 'one')
+    const singleton = new WikiService(() => a)
+    const bound = new WikiService(() => a)
+    expect(names(singleton)).toEqual(['one'])
+
+    // The watcher's incremental update on one instance reaches the other.
+    const two = writeDoc(a, 'two')
+    bound.indexFile(two)
+    expect(names(singleton).sort()).toEqual(['one', 'two'])
+  })
+
+  it('never serves one root index for another root', () => {
+    writeDoc(a, 'in-a')
+    writeDoc(b, 'in-b')
+    let root = a
+    const visible = new WikiService(() => root)
+    expect(names(visible)).toEqual(['in-a'])
+    root = b
+    expect(names(visible)).toEqual(['in-b'])
   })
 })

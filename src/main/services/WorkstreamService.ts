@@ -21,7 +21,7 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from './projectState'
+import { getPmRoot } from './projectState'
 import {
   DEFAULT_WORKSTREAM_CONFIG,
   KLERON_DIR,
@@ -55,7 +55,7 @@ export interface WorkstreamAllocator {
 
 export class WorkstreamService {
   constructor(
-    private readonly resolveRoot: () => string | null = getCurrentProjectPath,
+    private readonly resolveRoot: () => string | null = getPmRoot,
     private resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
       ...DEFAULT_WORKSTREAM_CONFIG
     })
@@ -378,5 +378,5 @@ function atomicWrite(filePath: string, content: string): void {
   fs.renameSync(tmp, filePath)
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const workstreamService = new WorkstreamService()

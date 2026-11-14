@@ -1,18 +1,18 @@
 import { ipcMain } from 'electron'
 import type { WikiDocCreate, WikiDocUpdate } from '../../shared/wiki'
-import { wikiService } from '../services/WikiService'
+import { WikiService, wikiService } from '../services/WikiService'
 import { settingsService } from '../services/SettingsService'
 
 /**
- * Create the vault when a project opens IF the user opted into it
+ * Create `root`'s vault when its space opens IF the user opted into it
  * (`wiki.enabled` + `wiki.autoCreateVault`) — the wiki counterpart of
- * maybeAutoInitKanban, called from the same project-open side-effects.
+ * maybeAutoInitKanban, called from the same place.
  * Best-effort: a failure here must never block opening the project.
  */
-export function maybeAutoInitWiki(): void {
+export function maybeAutoInitWiki(root: string): void {
   try {
     if (settingsService.get('wiki.enabled') && settingsService.get('wiki.autoCreateVault')) {
-      wikiService.init()
+      new WikiService(() => root).init()
     }
   } catch {
     // No project open, unreadable settings, or a write failure — ignore.

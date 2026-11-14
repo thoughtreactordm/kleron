@@ -50,11 +50,8 @@ import {
   registerArtifactProtocolHandler
 } from './services/artifacts/artifactProtocol'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
-import { kanbanWatcher } from './services/KanbanWatcher'
-import { workstreamWatcher } from './services/WorkstreamWatcher'
+import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
-import { wikiWatcher } from './services/WikiWatcher'
-import { proseConfigService } from './services/ProseConfigService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers, openSpaceInMain, showSpaceInMain } from './ipc/projectHandlers'
@@ -374,10 +371,7 @@ app.on('before-quit', () => {
   closeRouteLogDatabase()
   fileWatcherService.stop()
   searchService.disposeAll()
-  kanbanWatcher.stop()
-  workstreamWatcher.stop()
-  wikiWatcher.stop()
-  proseConfigService.stop()
+  stopPmWatchers()
   // Best-effort: trashItem is async and quit won't wait. Whatever is left is
   // swept into the OS trash at next launch.
   void fileOps.flushAll('own')

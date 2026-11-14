@@ -2,6 +2,7 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
+import { isForSpace, shownSpaceAfter, type LiveSpace, type SpaceTag } from '../shared/spaces'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
@@ -44,6 +45,25 @@ const windowsBuild: number = ipcRenderer.sendSync('platform:windowsBuild')
 // renderer diagnostics installer (src/renderer/src/diagnostics/install.ts)
 // needs it before it decides whether to run its dock health probes.
 const diagnosticsEnabled: boolean = ipcRenderer.sendSync('diagnostics:enabled')
+
+// The space this window's stores show (WS35-10): the visible one, or, while
+// the Hub shows, the last visible one for as long as it stays live. Main sends
+// change events (fs, git, kanban, workstreams, wiki, prose) for every live
+// space, each tagged with its spaces. Until WS35-11 keeps per-space stores,
+// the on*Changed bridges below drop the ones for any other space, so a hidden
+// space's edits never reload what's on screen. An untagged event passes.
+let shownSpaceId: string | null = null
+function trackShownSpace(spaces: LiveSpace[]): void {
+  shownSpaceId = shownSpaceAfter(shownSpaceId, spaces)
+}
+ipcRenderer.on('space:live-changed', (_e, spaces: LiveSpace[]) => trackShownSpace(spaces))
+ipcRenderer
+  .invoke('space:list')
+  .then(trackShownSpace)
+  .catch(() => {})
+function forShownSpace(tag: Partial<SpaceTag> | undefined): boolean {
+  return isForSpace(tag, shownSpaceId)
+}
 
 // Custom APIs for renderer
 //
@@ -181,7 +201,12 @@ const api = {
   // File watcher (fs:changed push). `root` is the owning workspace root the
   // changed dir belongs to (WS19-10 multi-root).
   onFsChanged: (callback: (payload: { dir: string; root?: string }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { dir: string; root?: string }): void => callback(payload)
+    const handler = (
+      _: unknown,
+      payload: { dir: string; root?: string } & Partial<SpaceTag>
+    ): void => {
+      if (forShownSpace(payload)) callback(payload)
+    }
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
@@ -216,8 +241,10 @@ const api = {
   ): (() => void) => {
     const handler = (
       _: unknown,
-      payload?: { refs: boolean; status: boolean; root?: string }
-    ): void => callback(payload ?? { refs: true, status: true })
+      payload?: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+    ): void => {
+      if (forShownSpace(payload)) callback(payload ?? { refs: true, status: true })
+    }
     ipcRenderer.on('git:changed', handler)
     return () => {
       ipcRenderer.removeListener('git:changed', handler)
@@ -1497,7 +1524,9 @@ const api = {
   kanbanGetCardPath: (taskId: string) =>
     ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
   onKanbanChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+    const handler = (_: unknown, tag?: SpaceTag): void => {
+      if (forShownSpace(tag)) callback()
+    }
     ipcRenderer.on('kanban:changed', handler)
     return () => {
       ipcRenderer.removeListener('kanban:changed', handler)
@@ -1532,7 +1561,9 @@ const api = {
   workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
     ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
   onWorkstreamsChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+    const handler = (_: unknown, tag?: SpaceTag): void => {
+      if (forShownSpace(tag)) callback()
+    }
     ipcRenderer.on('workstreams:changed', handler)
     return () => {
       ipcRenderer.removeListener('workstreams:changed', handler)
@@ -1587,7 +1618,9 @@ const api = {
   wikiGetIndex: () =>
     ipcRenderer.invoke('wiki:getIndex') as Promise<import('../shared/wiki').WikiIndexEntry[]>,
   onWikiChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+    const handler = (_: unknown, tag?: SpaceTag): void => {
+      if (forShownSpace(tag)) callback()
+    }
     ipcRenderer.on('wiki:changed', handler)
     return () => {
       ipcRenderer.removeListener('wiki:changed', handler)
@@ -1667,8 +1700,11 @@ const api = {
   ): (() => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      state: import('../shared/prose').ProseState
-    ): void => callback(state)
+      state: import('../shared/prose').ProseState,
+      tag?: SpaceTag
+    ): void => {
+      if (forShownSpace(tag)) callback(state)
+    }
     ipcRenderer.on('prose:config-changed', handler)
     return () => {
       ipcRenderer.removeListener('prose:config-changed', handler)

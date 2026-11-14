@@ -50,6 +50,32 @@ export interface LiveSpace {
   visible: boolean
 }
 
+/**
+ * The tag every change event main sends the renderer carries (WS35-10): file
+ * and git changes, and the kanban, workstream, wiki and prose events. It lists
+ * the live spaces the change belongs to. That is usually one, but more than one
+ * when two live spaces share the changed folder or PM root.
+ */
+export interface SpaceTag {
+  spaceIds: SpaceId[]
+}
+
+/**
+ * The space a window's stores show once the live set is `spaces`: the visible
+ * one, or, while the Hub shows, `prev` for as long as it stays live.
+ */
+export function shownSpaceAfter(prev: SpaceId | null, spaces: LiveSpace[]): SpaceId | null {
+  const visible = spaces.find((s) => s.visible)
+  if (visible) return visible.id
+  return spaces.some((s) => s.id === prev) ? prev : null
+}
+
+/** Whether a change event belongs to the `shown` space. An untagged event always does. */
+export function isForSpace(tag: Partial<SpaceTag> | undefined, shown: SpaceId | null): boolean {
+  const ids = tag?.spaceIds
+  return !ids || (shown !== null && ids.includes(shown))
+}
+
 /** What `space:open` takes: a local project folder or `.kleron-workspace.json`. */
 export interface SpaceOpenInput {
   kind: SpaceKind

@@ -7,9 +7,10 @@
 //   <project>/.kleron/board/<id>-<slug>.md  cards, linkable but owned by Kanban
 //
 // Design notes (mirrors KanbanService):
-//  - Paths resolve against the OPEN PROJECT ROOT via an injected resolver
-//    (defaults to projectState.getCurrentProjectPath) so worktree agents never
-//    write the vault into their worktrees.
+//  - Paths resolve per call against a PM root via an injected resolver. The
+//    `wikiService` singleton resolves the visible space's (getPmRoot); anything
+//    bound to another space takes `new WikiService(() => root)`. Worktree
+//    agents never write the vault into their worktrees.
 //  - Writes are atomic (tmp in the same dir, then rename).
 //  - A wiki doc's filename (`name`) is its stable link identity and is NEVER
 //    renamed on a title edit — unlike a card, whose file is owned by Kanban.
@@ -22,13 +23,16 @@
 // wiki doc and board card. It is built lazily, mutated incrementally per file
 // (`indexFile`/`removeFile` — the watcher's hooks), and invalidated on local
 // mutations. Resolution and backlinks are derived from the cache on demand.
+// Caches are keyed by root (WS35-10). A root a WikiWatcher keeps fresh shares
+// one cache across every instance bound to it; any other root's cache lives on
+// the instance and is dropped when that instance resolves another root.
 // =============================================================================
 
 import fs from 'fs'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from './projectState'
+import { getPmRoot } from './projectState'
 import { KanbanService } from './KanbanService'
 import { archiveFile } from './archiveFile'
 import { KLERON_DIR, KANBAN_CARDS_DIR } from '../../shared/kanban'
@@ -59,15 +63,48 @@ interface CacheEntry {
   body: string
 }
 
+/** A link index: node id → entry. */
+type LinkCache = Map<string, CacheEntry>
+
+/**
+ * The link caches of the roots a WikiWatcher keeps fresh, shared by every
+ * instance bound to that root: the visible-space singleton and a hidden space's
+ * bound tools read one index. A null value means "rebuild on the next read".
+ */
+const sharedCaches = new Map<string, LinkCache | null>()
+
+/** A WikiWatcher now keeps `root` fresh: share its link cache (pmWatchers.ts). */
+export function shareLinkCache(root: string): void {
+  if (!sharedCaches.has(root)) sharedCaches.set(root, null)
+}
+
+/** No watcher keeps `root` fresh any more: drop its shared link cache. */
+export function unshareLinkCache(root: string): void {
+  sharedCaches.delete(root)
+}
+
 export class WikiService {
   /** Cards are owned by Kanban; we reuse its parser to index them as link nodes. */
   private readonly kanban: KanbanService
 
-  /** Lazily-built link index cache, keyed by node id. Null = needs a rebuild. */
-  private cache: Map<string, CacheEntry> | null = null
+  /** The link cache of a root no watcher keeps fresh, held for that root alone. */
+  private own: { root: string; cache: LinkCache } | null = null
 
-  constructor(private readonly resolveRoot: () => string | null = getCurrentProjectPath) {
+  constructor(private readonly resolveRoot: () => string | null = getPmRoot) {
     this.kanban = new KanbanService(resolveRoot)
+  }
+
+  /** This call's root's built link cache, or null when it needs a (re)build. */
+  private cachedIndex(): LinkCache | null {
+    const root = this.root()
+    if (sharedCaches.has(root)) return sharedCaches.get(root) ?? null
+    return this.own?.root === root ? this.own.cache : null
+  }
+
+  private storeIndex(cache: LinkCache | null): void {
+    const root = this.root()
+    if (sharedCaches.has(root)) sharedCaches.set(root, cache)
+    else this.own = cache ? { root, cache } : null
   }
 
   // ── Path helpers ───────────────────────────────────────────────────────────
@@ -230,22 +267,23 @@ export class WikiService {
   // ── Link index ───────────────────────────────────────────────────────────────
 
   /** Build (or return) the node/body cache spanning wiki docs + board cards. */
-  private ensureCache(): Map<string, CacheEntry> {
-    if (this.cache) return this.cache
-    const cache = new Map<string, CacheEntry>()
+  private ensureCache(): LinkCache {
+    const cached = this.cachedIndex()
+    if (cached) return cached
+    const cache: LinkCache = new Map()
     for (const doc of this.list()) {
       cache.set(`wiki:${doc.name}`, { node: this.wikiNode(doc), body: doc.body })
     }
     for (const entry of this.cardEntries()) {
       cache.set(entry.node.id, entry)
     }
-    this.cache = cache
+    this.storeIndex(cache)
     return cache
   }
 
-  /** Drop the cache so the next index read rebuilds from disk. */
+  /** Drop this root's cache so the next index read rebuilds from disk. */
   invalidate(): void {
-    this.cache = null
+    this.storeIndex(null)
   }
 
   /**
@@ -268,9 +306,10 @@ export class WikiService {
 
   /** Drop a deleted file's node from the index. */
   removeFile(absPath: string): void {
-    if (!this.cache) return
+    const cache = this.cachedIndex()
+    if (!cache) return
     const id = this.idForPath(absPath)
-    if (id) this.cache.delete(id)
+    if (id) cache.delete(id)
   }
 
   /** Re-index every board card (the WikiWatcher hook for `kanban:changed`). */
@@ -623,5 +662,5 @@ function atomicWrite(filePath: string, content: string): void {
   fs.renameSync(tmp, filePath)
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const wikiService = new WikiService()

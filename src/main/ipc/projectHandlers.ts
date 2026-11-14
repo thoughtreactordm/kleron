@@ -2,7 +2,7 @@
 // Project IPC — the space lifecycle (space:open / show / hide / suspend / close,
 // WS35-9), the project:setPath and workspace:open switches built on it, the
 // workspace:* folder mutations and the folder/workspace dialogs.
-// Owns the side-effects (claims, file-watcher start/stop, chat-db close,
+// Owns the side-effects (claims, the file and PM watchers, chat-db close,
 // dev-server teardown) of opening and ending live spaces. Their bookkeeping
 // lives in services/projectState.
 // =============================================================================
@@ -17,8 +17,8 @@ import {
   getWorkspaceRoots,
   getLiveRoots,
   getPmRoot,
+  getLivePmRoots,
   getVisibleSpaceId,
-  isPmRootAvailable,
   isSpaceLive,
   listLiveSpaces,
   openSpace,
@@ -63,10 +63,7 @@ import { findSpaceId, recordSpaceOpen } from './spaceHandlers'
 import { broadcast } from '../services/windowBroadcast'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
-import { kanbanWatcher } from '../services/KanbanWatcher'
-import { workstreamWatcher } from '../services/WorkstreamWatcher'
-import { wikiWatcher } from '../services/WikiWatcher'
-import { proseConfigService } from '../services/ProseConfigService'
+import { syncPmWatchers } from '../services/pmWatchers'
 import { maybeAutoInitKanban } from './kanbanHandlers'
 import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
@@ -91,12 +88,11 @@ function dialogDefaultPath(): string {
 let fileWatcher: FileWatcherService | null = null
 
 /**
- * The live space the window-wide watchers (files, kanban, workstreams, wiki,
- * prose) and the project's user language servers serve. They follow the
- * visible space until WS35-10 runs them per space. Hiding leaves them on the
- * hidden space, since hide tears nothing down (H2).
+ * The live space the project's user language servers serve. They follow the
+ * visible space (H23). Hiding leaves them on the hidden space, since hide
+ * tears nothing down (H2).
  */
-let watchedSpaceId: SpaceId | null = null
+let lspSpaceId: SpaceId | null = null
 
 function broadcastLiveSpaces(): void {
   broadcast('space:live-changed', listLiveSpaces())
@@ -123,37 +119,24 @@ function validateProjectPath(p: string): void {
   }
 }
 
-/** Point the window-wide watchers at the visible space, or stop them when none is. */
-function pointWatchersAtVisible(): void {
+/**
+ * Watch every live space's folders and PM roots, visible or not (WS35-10, H2).
+ * The PM watchers run only on PM roots this window owns (WS19-10). A root that
+ * starts watching gets its board and vault auto-initialized.
+ */
+function syncWatchers(): void {
+  fileWatcher?.start(getLiveRoots())
+  for (const root of syncPmWatchers(getLivePmRoots())) {
+    maybeAutoInitKanban(root)
+    maybeAutoInitWiki(root)
+  }
+}
+
+/** Point the user language servers at the visible space, or stop them when none is. */
+function pointLspAtVisible(): void {
   const id = getVisibleSpaceId()
-  const pm = id ? getPmRoot() : null
-  syncUserServerProjectRoot(pm)
-  if (!id) {
-    fileWatcher?.stop()
-    kanbanWatcher.stop()
-    workstreamWatcher.stop()
-    wikiWatcher.stop()
-    proseConfigService.stop()
-    watchedSpaceId = null
-    return
-  }
-  // Every available root gets a file watcher; the PM watchers stay on the PM
-  // root alone (WS19-10), and only when this window owns it.
-  fileWatcher?.start(getWorkspaceRoots())
-  if (pm && isPmRootAvailable()) {
-    kanbanWatcher.start(pm)
-    workstreamWatcher.start(pm)
-    wikiWatcher.start(pm)
-    proseConfigService.start(pm)
-    maybeAutoInitKanban()
-    maybeAutoInitWiki()
-  } else {
-    kanbanWatcher.stop()
-    workstreamWatcher.stop()
-    wikiWatcher.stop()
-    proseConfigService.stop()
-  }
-  watchedSpaceId = id
+  syncUserServerProjectRoot(id ? getPmRoot() : null)
+  lspSpaceId = id
 }
 
 /** Release a claim unless another live space still holds that folder. */
@@ -207,6 +190,7 @@ export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
   if (restored || (input.kind === 'workspace' && pm?.available)) persistCurrentWorkspace(workspace)
   // Drop bindings whose worktree no longer exists in the opened project.
   if (input.kind === 'project') void pruneStaleBindings(input.path)
+  syncWatchers()
   broadcastLiveSpaces()
   return { ok: true, spaceId: entry.id, unavailable: built.unavailable }
 }
@@ -214,7 +198,7 @@ export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
 /** Make a live space the visible one. Nothing else of any space changes (H2). */
 export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
   if (!showSpace(id)) return { ok: false, reason: 'unknown' }
-  if (watchedSpaceId !== id) pointWatchersAtVisible()
+  if (lspSpaceId !== id) pointLspAtVisible()
   broadcastLiveSpaces()
   return { ok: true }
 }
@@ -240,7 +224,8 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   await getPreviewSessionManager()
     .stopDevServersOutside(getLiveRoots())
     .catch(() => {})
-  if (watchedSpaceId === id) pointWatchersAtVisible()
+  syncWatchers()
+  if (lspSpaceId === id) pointLspAtVisible()
   broadcastLiveSpaces()
   return { ok: true }
 }
@@ -328,9 +313,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const result = addFolder(folderPath)
     if (result.ok) {
       claimProject(folderPath)
-      // Reconcile watchers: start() adds just the one new root, leaving the
-      // existing folders' watchers untouched (WS19-10).
-      fileWatcherService.start(getWorkspaceRoots())
+      // Reconcile watchers: just the one new root starts, leaving the existing
+      // folders' watchers untouched (WS19-10).
+      syncWatchers()
       persistCurrentWorkspace()
       broadcastWorkspaceChanged()
     }
@@ -342,9 +327,10 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const result = removeFolder(folderId)
     if (result.ok && folder) {
       releaseUnlessLive(folder.path)
-      // Reconcile watchers: start() stops only the removed root's watcher (WS19-10).
-      fileWatcherService.start(getWorkspaceRoots())
-      void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
+      // Reconcile watchers: only the removed root's watcher stops (WS19-10),
+      // unless another live space still owns that folder.
+      syncWatchers()
+      void getPreviewSessionManager().stopDevServersOutside(getLiveRoots())
       persistCurrentWorkspace()
       broadcastWorkspaceChanged()
     }
@@ -384,13 +370,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (!setPmRoot(folderId)) return { ok: false as const }
     const newPm = getPmRoot()
     if (oldPm && oldPm !== newPm) closeChatDatabase(oldPm)
+    // The PM watchers move from the old PM root to the new one.
+    syncWatchers()
     if (newPm) {
-      kanbanWatcher.start(newPm)
-      workstreamWatcher.start(newPm)
-      wikiWatcher.start(newPm)
-      proseConfigService.start(newPm)
-      maybeAutoInitKanban()
-      maybeAutoInitWiki()
       // Move the persisted snapshot + boot pointer to the new PM root so the
       // next cold start opens and restores the workspace under the right anchor.
       repointPersistedWorkspace(oldPm, newPm)
