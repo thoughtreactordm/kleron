@@ -6,6 +6,7 @@ import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useWorkspaceStore } from './workspace'
 import { useOnboardingStore } from './onboarding'
+import { confirmLeaveDirtyEditors } from '../composables/useUnsavedEditorsGate'
 
 export const useAppStore = defineStore('app', () => {
   const currentProject = ref<Project | null>(null)
@@ -38,7 +39,8 @@ export const useAppStore = defineStore('app', () => {
    *
    * Until an experience mode is picked (WS24-5) it opens the onboarding wizard
    * instead and returns `true`: the request was handled, and callers must not
-   * report it as "already open".
+   * report it as "already open". The same goes for a switch the user cancels at
+   * the unsaved-editors prompt: nothing changes, and it returns `true`.
    */
   async function openProject(project: Project): Promise<boolean> {
     if (!useOnboardingStore().requireMode()) return true
@@ -53,6 +55,7 @@ export const useAppStore = defineStore('app', () => {
 
     // If switching projects, close the old one first
     if (currentProject.value) {
+      if (!(await confirmLeaveDirtyEditors())) return true
       await lifecycle.emitClose()
       await window.api.projectSetPath(null)
     }
@@ -95,8 +98,12 @@ export const useAppStore = defineStore('app', () => {
     const workspaceStore = useWorkspaceStore()
 
     // Tear down the old project first so no store keeps stale handles when main
-    // re-points watchers under it.
-    if (currentProject.value) await lifecycle.emitClose()
+    // re-points watchers under it. A cancel at the unsaved-editors prompt is
+    // handled, like the mode gate above.
+    if (currentProject.value) {
+      if (!(await confirmLeaveDirtyEditors())) return { ok: true, unavailable: [] }
+      await lifecycle.emitClose()
+    }
 
     const result = await window.api.workspaceOpen(filePath)
     if (!result.ok) {
@@ -120,6 +127,7 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function closeProject(): Promise<void> {
+    if (!(await confirmLeaveDirtyEditors())) return
     const lifecycle = useProjectLifecycle()
     await lifecycle.emitClose()
 
