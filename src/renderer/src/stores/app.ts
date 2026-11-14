@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { Project, RecentProject } from '../types'
+import type { Project } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
+import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useWorkspaceStore } from './workspace'
 import { useOnboardingStore } from './onboarding'
@@ -67,17 +68,11 @@ export const useAppStore = defineStore('app', () => {
       return false
     }
     await window.api.storeSet('activeProject', project.path)
-    const recent = (await window.api.storeGet('recentProjects')) as RecentProject[] | undefined
-    const recentList = Array.isArray(recent) ? recent : []
-    const updated: RecentProject[] = [
-      {
-        path: project.path,
-        name: project.name,
-        lastOpened: new Date().toISOString()
-      },
-      ...recentList.filter((r) => r.path !== project.path)
-    ].slice(0, 10)
-    await window.api.storeSet('recentProjects', updated)
+    await recordSpace({
+      kind: 'project',
+      name: project.name,
+      location: { type: 'local', path: project.path }
+    })
     currentProject.value = project
     isFileExplorerOpen.value = true
 
@@ -120,7 +115,7 @@ export const useAppStore = defineStore('app', () => {
     currentProject.value = project
     isFileExplorerOpen.value = true
     if (project) await lifecycle.emitOpen(project)
-    await workspaceStore.recordRecentWorkspace()
+    await workspaceStore.recordWorkspaceSpace()
     return result
   }
 

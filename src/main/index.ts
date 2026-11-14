@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
+import { registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
@@ -207,6 +208,7 @@ app.whenReady().then(async () => {
   registerDiagnosticsHandlers()
 
   registerStoreHandlers()
+  registerSpaceHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()
   registerCloseGuard(getMainWindow)

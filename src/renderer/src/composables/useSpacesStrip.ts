@@ -7,8 +7,15 @@
  * opening and suspending mock spaces are simulated: they move the "current"
  * marker and flip `live`, and show the real project's grid. Hub ↔ space is
  * real. See spec-hub, Navigation.
+ *
+ * The space registry (WS35-1) is real: `useSpaceRegistry` mirrors it, and
+ * `toStripSpace` builds a tile from an entry. The consumer cards swap the mock
+ * seed, `REAL_ID` and `MOCK_SIBLING_FOLDERS` over to it.
  */
 import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { notifyError } from '@renderer/utils/notifyError'
+import { liveSpaceId, type SpaceEntry } from '@shared/spaces'
 import { dirname, join } from 'path-browserify'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -308,7 +315,115 @@ export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others
   return { pinned, others }
 }
 
+// --- the space registry (WS35-1) --------------------------------------------
+//
+// Main owns the registry (`spaces:*` IPC); this is the window's mirror,
+// refreshed on every `spaces:changed`. Opens are recorded where they happen
+// (app store, workspace store), not here.
+
+/** Every known space, most recently opened first. */
+const registry = ref<SpaceEntry[]>([])
+let registryWired = false
+
+async function loadRegistry(): Promise<void> {
+  try {
+    registry.value = await window.api.spacesList()
+  } catch (err) {
+    notifyError({ title: "Couldn't load your spaces", error: err })
+  }
+}
+
+function wireRegistry(): void {
+  if (registryWired) return
+  registryWired = true
+  window.api.onSpacesChanged(() => void loadRegistry())
+  void loadRegistry()
+}
+
+/** A strip tile's location label: `Local`, `SSH homelab.local`, `Devcontainer`. */
+function locationLabel(entry: SpaceEntry): string {
+  const loc = entry.location
+  if (loc.type === 'ssh') return `SSH ${loc.host}`
+  return loc.type === 'devcontainer' ? 'Devcontainer' : 'Local'
+}
+
+/**
+ * A registry entry as a strip tile. Runtime fields the registry doesn't know
+ * (branch, agents, attention, board) start empty for the caller to fill.
+ */
+export function toStripSpace(entry: SpaceEntry, live: boolean): StripSpace {
+  const lastOpened = new Date(entry.lastOpened).getTime()
+  const path = entry.location.type === 'ssh' ? undefined : entry.location.path
+  return {
+    id: entry.id,
+    name: entry.name,
+    location: locationLabel(entry),
+    branch: null,
+    pinned: entry.pinned,
+    pinOrder: entry.pinOrder,
+    live,
+    openedAt: live ? lastOpened : 0,
+    lastOpened,
+    attention: [],
+    agents: [],
+    devServers: [],
+    board: null,
+    path,
+    icon: iconFor(path)
+  }
+}
+
+export interface SpaceRegistryApi {
+  /** Every known space, most recently opened first. */
+  entries: Readonly<Ref<readonly SpaceEntry[]>>
+  /** Derived, never stored. In P1 the live space is the one this window has open. */
+  liveId: ComputedRef<string | null>
+  setPinned: (id: string, pinned: boolean) => Promise<void>
+  /** Pins in this order; pins left out follow. */
+  reorderPins: (ids: string[]) => Promise<void>
+  rename: (id: string, name: string) => Promise<void>
+  /** Forget a space; its folder is untouched. */
+  remove: (id: string) => Promise<void>
+}
+
+/** Run a registry change; the broadcast refreshes the mirror. Failures are reported. */
+async function change(title: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run()
+  } catch (err) {
+    notifyError({ title, error: err })
+  }
+}
+
+export function useSpaceRegistry(): SpaceRegistryApi {
+  wireRegistry()
+  const appStore = useAppStore()
+  const workspaceStore = useWorkspaceStore()
+  const liveId = computed(() =>
+    liveSpaceId(
+      registry.value,
+      appStore.currentProject?.path ?? null,
+      workspaceStore.workspace?.filePath ?? null
+    )
+  )
+  return {
+    entries: registry,
+    liveId,
+    setPinned: (id, pinned) =>
+      change(pinned ? "Couldn't pin the space" : "Couldn't unpin the space", () =>
+        window.api.spacesSetPinned(id, pinned)
+      ),
+    reorderPins: (ids) =>
+      change("Couldn't reorder pinned spaces", () => window.api.spacesReorderPins(ids)),
+    rename: (id, name) =>
+      change("Couldn't rename the space", () => window.api.spacesRename(id, name)),
+    remove: (id) => change("Couldn't remove the space", () => window.api.spacesRemove(id))
+  }
+}
+
 export interface SpacesStripApi {
+  /** The persistent registry the strip's tiles are built from (`toStripSpace`). */
+  registry: SpaceRegistryApi
   open: Ref<boolean>
   atHub: Ref<boolean>
   hubColumnExpanded: Ref<boolean>
@@ -341,6 +456,7 @@ export function useSpacesStrip(): SpacesStripApi {
   const appStore = useAppStore()
   const gitStore = useGitStore()
   const toast = useToast()
+  const registry = useSpaceRegistry()
 
   const spaces = computed<StripSpace[]>(() => {
     const project = appStore.currentProject
@@ -489,6 +605,7 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   return {
+    registry,
     open,
     atHub,
     hubColumnExpanded,

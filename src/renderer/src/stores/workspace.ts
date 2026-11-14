@@ -7,6 +7,7 @@ import type {
   Workspace,
   WorkspaceFolder
 } from '../../../shared/workspace'
+import { recordSpace } from '../utils/recordSpace'
 
 /**
  * Renderer mirror of the main-process workspace registry (WS19-8). The Explorer
@@ -137,30 +138,28 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return result
   }
 
-  /** Serialize to a `.kleron-workspace.json` and record it in Recent. */
+  /** Serialize to a `.kleron-workspace.json` and record it as a space. */
   async function saveAs(filePath: string): Promise<{ ok: boolean }> {
     const result = await window.api.workspaceSaveAs(filePath)
     if (result.ok) {
       await refresh()
-      await recordRecentWorkspace()
+      await recordWorkspaceSpace()
     }
     return result
   }
 
   /**
-   * Push the current (saved) workspace to the `recentWorkspaces` store key. Also
+   * Record the current (saved) workspace in the space registry (WS35-1). Also
    * called by the app store after `openWorkspaceFile` adopts a loaded workspace.
    */
-  async function recordRecentWorkspace(): Promise<void> {
+  async function recordWorkspaceSpace(): Promise<void> {
     const ws = workspace.value
     if (!ws?.filePath) return
-    const raw = await window.api.storeGet('recentWorkspaces')
-    const list = Array.isArray(raw) ? raw : []
-    const updated = [
-      { path: ws.filePath, name: ws.name, lastOpened: new Date().toISOString() },
-      ...list.filter((r) => r && typeof r.path === 'string' && r.path !== ws.filePath)
-    ].slice(0, 10)
-    await window.api.storeSet('recentWorkspaces', updated)
+    await recordSpace({
+      kind: 'workspace',
+      name: ws.name,
+      location: { type: 'local', path: ws.filePath }
+    })
   }
 
   /**
@@ -201,6 +200,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renameWorkspace,
     setPmRoot,
     saveAs,
-    recordRecentWorkspace
+    recordWorkspaceSpace
   }
 })

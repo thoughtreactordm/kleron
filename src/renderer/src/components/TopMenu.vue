@@ -321,15 +321,17 @@ import HubGlyph from './hub/HubGlyph.vue'
 import {
   orderStrip,
   spaceStatus,
+  useSpaceRegistry,
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
+import { localSpaces } from '@shared/spaces'
 import ProjectPicker from './ProjectPicker.vue'
 import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, markRaw, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
+import { computed, markRaw, ref, shallowRef, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -345,7 +347,6 @@ import { stepUiScale } from '@shared/settings/defaults'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { basename } from 'path-browserify'
-import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import {
   menuSchema,
   isPaletteCommandAction,
@@ -407,8 +408,14 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
 const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
-const recentProjects = ref<RecentProject[]>([])
-const recentWorkspaces = ref<RecentWorkspace[]>([])
+// File > Open Recent: the space registry's newest ten of each kind (WS35-1).
+const spaceRegistry = useSpaceRegistry()
+const recentProjects = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'project').slice(0, 10)
+)
+const recentWorkspaces = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'workspace').slice(0, 10)
+)
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
@@ -448,31 +455,6 @@ const openSourcePackages = [
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
 ]
 
-async function refreshRecentProjects(): Promise<void> {
-  const raw = await window.api.storeGet('recentProjects')
-  const list = Array.isArray(raw) ? raw : []
-  recentProjects.value = list
-    .filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-    .slice(0, 10)
-}
-
-async function refreshRecentWorkspaces(): Promise<void> {
-  const raw = await window.api.storeGet('recentWorkspaces')
-  const list = Array.isArray(raw) ? raw : []
-  recentWorkspaces.value = list
-    .filter(
-      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
-    )
-    .slice(0, 10)
-}
-
-function refreshRecents(): void {
-  void refreshRecentProjects()
-  void refreshRecentWorkspaces()
-}
-
 let unsubscribeMenuAction: (() => void) | null = null
 
 /** App-UI zoom = the `appearance.uiScale` setting, stepped along UI_SCALE_STEPS. */
@@ -482,7 +464,6 @@ async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
 }
 
 onMounted(() => {
-  refreshRecents()
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
     runMenuAction(action as MenuActionId)
   })
@@ -491,8 +472,6 @@ onMounted(() => {
 onUnmounted(() => {
   unsubscribeMenuAction?.()
 })
-
-watch(() => appStore.currentProject, refreshRecents)
 
 function notifyAlreadyOpen(): void {
   useToast().add({

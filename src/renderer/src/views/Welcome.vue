@@ -58,7 +58,7 @@
           <div class="flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
             <div
               v-for="entry in recentWorkspaces"
-              :key="entry.path"
+              :key="entry.id"
               class="group relative"
             >
               <UTooltip :text="entry.path">
@@ -81,7 +81,7 @@
                 size="xs"
                 :aria-label="`Remove ${entry.name} from recent`"
                 class="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                @click.stop="handleRemoveRecentWorkspace(entry.path)"
+                @click.stop="handleRemoveRecentWorkspace(entry.id)"
               />
             </div>
           </div>
@@ -98,7 +98,7 @@
           <div class="flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
             <div
               v-for="entry in recentProjects"
-              :key="entry.path"
+              :key="entry.id"
               class="group relative"
             >
               <UTooltip
@@ -127,7 +127,7 @@
                 size="xs"
                 :aria-label="`Remove ${entry.name} from recent`"
                 class="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                @click.stop="handleRemoveRecent(entry.path)"
+                @click.stop="handleRemoveRecent(entry.id)"
               />
             </div>
           </div>
@@ -174,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useAppStore } from '@renderer/stores/app'
@@ -186,7 +186,8 @@ import { workspacesEnabled, workspacesRefused } from '@renderer/composables/useW
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
-import type { RecentProject, RecentWorkspace } from '@renderer/types'
+import { useSpaceRegistry } from '@renderer/composables/useSpacesStrip'
+import { localSpaces } from '@shared/spaces'
 import { basename } from 'path-browserify'
 
 // Render the welcome chat in streamlined, project-less mode.
@@ -197,8 +198,14 @@ const store = useAppStore()
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 const { openFolder } = useDialog()
-const recentProjects = ref<RecentProject[]>([])
-const recentWorkspaces = ref<RecentWorkspace[]>([])
+// The space registry's newest ten of each kind (WS35-1).
+const spaceRegistry = useSpaceRegistry()
+const recentProjects = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'project').slice(0, 10)
+)
+const recentWorkspaces = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'workspace').slice(0, 10)
+)
 const openError = ref('')
 // Project paths currently open in OTHER live Kleron instances — badged +
 // disabled below so a user never clicks into an already-open project.
@@ -219,22 +226,6 @@ async function refreshClaims(): Promise<void> {
 let unsubscribeClaims: (() => void) | null = null
 
 onMounted(async () => {
-  const raw = await window.api.storeGet('recentProjects')
-  const list = Array.isArray(raw) ? raw : []
-  recentProjects.value = list
-    .filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-    .slice(0, 10)
-
-  const rawWorkspaces = await window.api.storeGet('recentWorkspaces')
-  const workspaceList = Array.isArray(rawWorkspaces) ? rawWorkspaces : []
-  recentWorkspaces.value = workspaceList
-    .filter(
-      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
-    )
-    .slice(0, 10)
-
   await refreshClaims()
   // Live for same-instance changes; re-poll on focus for other instances that
   // opened/closed a project while this window was in the background.
@@ -281,15 +272,14 @@ async function handleOpenRecent(path: string): Promise<void> {
     router.push('/welcome')
   } catch (e) {
     openError.value = e instanceof Error ? e.message : 'Failed to open project'
-    // Remove stale path from recent list
-    recentProjects.value = recentProjects.value.filter((r) => r.path !== path)
-    await window.api.storeSet('recentProjects', recentProjects.value)
+    // Remove the stale path from the registry
+    const stale = recentProjects.value.find((r) => r.path === path)
+    if (stale) await spaceRegistry.remove(stale.id)
   }
 }
 
-async function handleRemoveRecent(path: string): Promise<void> {
-  recentProjects.value = recentProjects.value.filter((r) => r.path !== path)
-  await window.api.storeSet('recentProjects', recentProjects.value)
+async function handleRemoveRecent(id: string): Promise<void> {
+  await spaceRegistry.remove(id)
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
@@ -306,9 +296,8 @@ async function handleOpenRecentWorkspace(path: string): Promise<void> {
   router.push('/welcome')
 }
 
-async function handleRemoveRecentWorkspace(path: string): Promise<void> {
-  recentWorkspaces.value = recentWorkspaces.value.filter((w) => w.path !== path)
-  await window.api.storeSet('recentWorkspaces', recentWorkspaces.value)
+async function handleRemoveRecentWorkspace(id: string): Promise<void> {
+  await spaceRegistry.remove(id)
 }
 
 async function handleNewProject(): Promise<void> {

@@ -121,7 +121,8 @@ import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWor
 import { notifyError } from '@renderer/utils/notifyError'
 import { samePath } from '@renderer/utils/samePath'
 import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
-import type { RecentProject, RecentWorkspace } from '@renderer/types'
+import { useSpaceRegistry } from '@renderer/composables/useSpacesStrip'
+import { localSpaces, type LocalSpace } from '@shared/spaces'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import type { TaskWorktreeBinding } from '@shared/kanban'
 import type { WorkspaceFolder } from '@shared/workspace'
@@ -614,37 +615,22 @@ function selectWorktree(wt: WorktreeInfo): Promise<void> {
 
 // ── Recent ───────────────────────────────────────────────────────────────────
 
-const recentProjects = ref<RecentProject[]>([])
-const recentWorkspaces = ref<RecentWorkspace[]>([])
-
-let recentsSeq = 0
-
-async function refreshRecents(): Promise<void> {
-  const seq = ++recentsSeq
-  try {
-    const [rawProjects, rawWorkspaces] = await Promise.all([
-      window.api.storeGet('recentProjects'),
-      workspacesEnabled() ? window.api.storeGet('recentWorkspaces') : Promise.resolve([])
-    ])
-    if (seq !== recentsSeq) return
-    recentProjects.value = (Array.isArray(rawProjects) ? rawProjects : [])
-      .filter(
-        (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
+// The space registry (WS35-1), minus what is open now.
+const spaceRegistry = useSpaceRegistry()
+const recentProjects = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'project').filter(
+    (r) => !samePath(r.path, appStore.currentProject?.path)
+  )
+)
+const recentWorkspaces = computed(() =>
+  workspacesEnabled()
+    ? localSpaces(spaceRegistry.entries.value, 'workspace').filter(
+        (w) => !samePath(w.path, workspaceStore.workspace?.filePath)
       )
-      .filter((r) => !samePath(r.path, appStore.currentProject?.path))
-      .slice(0, 10)
-    recentWorkspaces.value = (Array.isArray(rawWorkspaces) ? rawWorkspaces : [])
-      .filter(
-        (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
-      )
-      .filter((w) => !samePath(w.path, workspaceStore.workspace?.filePath))
-      .slice(0, 10)
-  } catch (error) {
-    console.warn('[RepoSwitcher] Failed to refresh recents', error)
-  }
-}
+    : []
+)
 
-function openRecentProject(r: RecentProject): Promise<void> {
+function openRecentProject(r: LocalSpace): Promise<void> {
   return run(async () => {
     const ok = await appStore.openProject({ path: r.path, name: r.name })
     if (!ok) {
@@ -660,7 +646,7 @@ function openRecentProject(r: RecentProject): Promise<void> {
   })
 }
 
-function openRecentWorkspace(w: RecentWorkspace): Promise<void> {
+function openRecentWorkspace(w: LocalSpace): Promise<void> {
   return run(async () => {
     if (await openWorkspaceAt(w.path)) emit('close')
   })
@@ -781,10 +767,7 @@ const groups = computed<CommandPaletteGroup[]>(() => {
 let unsubBindings: (() => void) | null = null
 
 onMounted(() => {
-  if (props.workspace) {
-    void refreshRecents()
-    void refreshFolderGit()
-  }
+  if (props.workspace) void refreshFolderGit()
   void refreshBindings()
   unsubBindings = window.api.onTaskBindingsChanged(() => void refreshBindings())
 })
