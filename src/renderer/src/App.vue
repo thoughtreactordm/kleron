@@ -22,7 +22,12 @@
              it); the inner one runs the switch, so neither waits on the other.
              The grid's size never changes on a switch, so Dockview doesn't
              relayout mid-animation. Each warm space keeps its own grid here
-             (H21); only the shown one is visible, the rest are frozen. -->
+             (H21); only the shown one is visible, the rest are frozen.
+             Hidden grids use content-visibility, not `invisible`: Dockview
+             puts a `visible` class on every view, which Tailwind's `visible`
+             utility turns back into visibility: visible under a hidden
+             ancestor. content-visibility can't be overridden from inside,
+             and it keeps the grid's layout cached for a fast show. -->
         <div
           v-if="warmGrids.length > 0"
           class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
@@ -42,7 +47,7 @@
               :key="id"
               :space-id="id"
               class="absolute inset-0"
-              :class="id !== shownSpaceId && 'invisible'"
+              :class="id !== shownSpaceId && 'invisible [content-visibility:hidden]'"
               :inert="id !== shownSpaceId"
             />
           </div>
