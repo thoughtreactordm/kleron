@@ -1,11 +1,10 @@
 // =============================================================================
-// Project IPC — project:getStartupProject, project:setPath, dialog:openFolder.
-// Owns the validation + side-effects (git init/clear, file-watcher start/stop,
-// chat-db close, preview-session teardown) of switching the active project.
-// =============================================================================
-// Extracted verbatim from src/main/index.ts. The active project value now lives
-// in services/projectState; mutation still flows exclusively through these
-// handlers. Channel strings, validation order, and async teardown are unchanged.
+// Project IPC — the space lifecycle (space:open / show / hide / suspend / close,
+// WS35-9), the project:setPath and workspace:open switches built on it, the
+// workspace:* folder mutations and the folder/workspace dialogs.
+// Owns the side-effects (claims, file-watcher start/stop, chat-db close,
+// dev-server teardown) of opening and ending live spaces. Their bookkeeping
+// lives in services/projectState.
 // =============================================================================
 
 import { app, ipcMain, dialog } from 'electron'
@@ -14,21 +13,30 @@ import fs from 'fs'
 import path from 'path'
 import {
   getCurrentProjectPath,
-  setCurrentProjectPath,
   getWorkspace,
   getWorkspaceRoots,
+  getLiveRoots,
   getPmRoot,
+  getVisibleSpaceId,
   isPmRootAvailable,
+  isSpaceLive,
+  listLiveSpaces,
+  openSpace,
+  showSpace,
+  hideSpace,
+  closeSpace,
+  buildSingleFolderWorkspace,
+  buildRestoredWorkspace,
+  loadWorkspaceFile,
   addFolder,
   removeFolder,
   renameFolder,
   renameWorkspace,
-  restoreWorkspace,
   setActiveRepo,
   setPmRoot,
   saveWorkspaceAs,
-  openWorkspaceFile,
-  assertWithinWorkspace
+  assertWithinWorkspace,
+  type BuiltWorkspace
 } from '../services/projectState'
 import { initProjectRepo, isGitWorkTree } from '../git/WorktreeService'
 import {
@@ -45,6 +53,14 @@ import {
 } from '../services/ProjectClaimRegistry'
 import { getMainWindow } from '../window/WindowManager'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
+import type {
+  SpaceId,
+  SpaceLifecycleResult,
+  SpaceOpenInput,
+  SpaceOpenResult
+} from '../../shared/spaces'
+import { findSpaceId, recordSpaceOpen } from './spaceHandlers'
+import { broadcast } from '../services/windowBroadcast'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { kanbanWatcher } from '../services/KanbanWatcher'
@@ -70,7 +86,167 @@ function dialogDefaultPath(): string {
   return lastPickedFolder ?? getPmRoot() ?? app.getPath('home')
 }
 
+// ── Space lifecycle (WS35-9, spec-hub P2) ───────────────────────────────────
+
+let fileWatcher: FileWatcherService | null = null
+
+/**
+ * The live space the window-wide watchers (files, kanban, workstreams, wiki,
+ * prose) and the project's user language servers serve. They follow the
+ * visible space until WS35-10 runs them per space. Hiding leaves them on the
+ * hidden space, since hide tears nothing down (H2).
+ */
+let watchedSpaceId: SpaceId | null = null
+
+function broadcastLiveSpaces(): void {
+  broadcast('space:live-changed', listLiveSpaces())
+}
+
+/** Throws when `p` can't be a project folder. */
+function validateProjectPath(p: string): void {
+  let resolved: string
+  try {
+    resolved = fs.realpathSync(path.resolve(p))
+  } catch {
+    throw new Error('Invalid project path: cannot resolve')
+  }
+  try {
+    if (!fs.statSync(resolved).isDirectory()) throw new Error()
+  } catch {
+    throw new Error('Invalid project path: not a directory')
+  }
+  if (resolved === path.parse(resolved).root) {
+    throw new Error('Cannot use a filesystem root as project path')
+  }
+  if (fs.readdirSync(resolved).length > 50_000) {
+    throw new Error('Directory has too many entries (limit: 50,000)')
+  }
+}
+
+/** Point the window-wide watchers at the visible space, or stop them when none is. */
+function pointWatchersAtVisible(): void {
+  const id = getVisibleSpaceId()
+  const pm = id ? getPmRoot() : null
+  syncUserServerProjectRoot(pm)
+  if (!id) {
+    fileWatcher?.stop()
+    kanbanWatcher.stop()
+    workstreamWatcher.stop()
+    wikiWatcher.stop()
+    proseConfigService.stop()
+    watchedSpaceId = null
+    return
+  }
+  // Every available root gets a file watcher; the PM watchers stay on the PM
+  // root alone (WS19-10), and only when this window owns it.
+  fileWatcher?.start(getWorkspaceRoots())
+  if (pm && isPmRootAvailable()) {
+    kanbanWatcher.start(pm)
+    workstreamWatcher.start(pm)
+    wikiWatcher.start(pm)
+    proseConfigService.start(pm)
+    maybeAutoInitKanban()
+    maybeAutoInitWiki()
+  } else {
+    kanbanWatcher.stop()
+    workstreamWatcher.stop()
+    wikiWatcher.stop()
+    proseConfigService.stop()
+  }
+  watchedSpaceId = id
+}
+
+/** Release a claim unless another live space still holds that folder. */
+function releaseUnlessLive(root: string): void {
+  if (!getLiveRoots().includes(root)) releaseProject(root)
+}
+
+/**
+ * Open a space in main: claim its folders (H28), build its workspace and add
+ * its context, without making it visible. A space that is already live is
+ * returned as is. A project folder restores its persisted multi-folder
+ * workspace when one exists (WS19-16). Throws for a path that can't be a
+ * project folder.
+ */
+export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
+  const location = { type: 'local' as const, path: input.path }
+  const known = findSpaceId({ kind: input.kind, location })
+  if (known && isSpaceLive(known)) return { ok: true, spaceId: known, unavailable: [] }
+
+  let built: BuiltWorkspace
+  let restored = false
+  if (input.kind === 'project') {
+    validateProjectPath(input.path)
+    // Claim the PM root before building, so a refusal leaves nothing behind.
+    if (!claimProject(input.path)) {
+      return { ok: false, reason: 'claimed', unavailable: [input.path] }
+    }
+    const persisted = restorableWorkspace(input.path)
+    restored = !!persisted
+    built = persisted
+      ? buildRestoredWorkspace(input.path, persisted, claimProject)
+      : { workspace: buildSingleFolderWorkspace(input.path), unavailable: [] }
+    if (!built.workspace) releaseUnlessLive(input.path)
+  } else {
+    if (!workspacesEnabled()) return { ok: false, reason: 'unavailable', unavailable: [] }
+    // Contested folders come back `available: false` and the workspace still opens.
+    built = loadWorkspaceFile(input.path, claimProject)
+  }
+  const workspace = built.workspace
+  if (!workspace) return { ok: false, reason: 'unavailable', unavailable: built.unavailable }
+
+  const entry = recordSpaceOpen({
+    kind: input.kind,
+    name: input.name ?? (input.kind === 'workspace' ? workspace.name : path.basename(input.path)),
+    location
+  })
+  openSpace(entry.id, input.kind, workspace)
+  const pm = workspace.folders.find((f) => f.id === workspace.pmRootId)
+  // Prune folders that went missing or contested since the snapshot, and keep
+  // an opened workspace file across a reboot too (WS19-16).
+  if (restored || (input.kind === 'workspace' && pm?.available)) persistCurrentWorkspace(workspace)
+  // Drop bindings whose worktree no longer exists in the opened project.
+  if (input.kind === 'project') void pruneStaleBindings(input.path)
+  broadcastLiveSpaces()
+  return { ok: true, spaceId: entry.id, unavailable: built.unavailable }
+}
+
+/** Make a live space the visible one. Nothing else of any space changes (H2). */
+export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
+  if (!showSpace(id)) return { ok: false, reason: 'unknown' }
+  if (watchedSpaceId !== id) pointWatchersAtVisible()
+  broadcastLiveSpaces()
+  return { ok: true }
+}
+
+/** Leave the visible space for the Hub. Tears nothing down and keeps every claim (H2, H28). */
+function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
+  if (id !== undefined && !isSpaceLive(id)) return { ok: false, reason: 'unknown' }
+  hideSpace(id)
+  broadcastLiveSpaces()
+  return { ok: true }
+}
+
+/**
+ * End a live space: release its claims (H28), close its chat DBs and stop its
+ * dev servers. What else Suspend and Close stop (agents, terminals, language
+ * servers, H24) lands with their own card.
+ */
+async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
+  const released = closeSpace(id, releaseProject)
+  if (!released) return { ok: false, reason: 'unknown' }
+  // A conversation pinned to any of its roots may have opened that chat.db.
+  for (const root of released) closeChatDatabase(root)
+  await getPreviewSessionManager()
+    .stopDevServersOutside(getLiveRoots())
+    .catch(() => {})
+  if (watchedSpaceId === id) pointWatchersAtVisible()
+  broadcastLiveSpaces()
+  return { ok: true }
+}
+
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
+  fileWatcher = fileWatcherService
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
 
   // A space's own app icon for its Spaces strip tile (WS35). Reads only the
@@ -103,95 +279,32 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     await initProjectRepo(resolved)
   })
 
+  // ── Space lifecycle IPC (WS35-9) ─────────────────────────────────────────
+  // The calls the per-space renderer (WS35-11), Suspend and Close build on.
+  ipcMain.handle('space:list', () => listLiveSpaces())
+  ipcMain.handle('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
+  ipcMain.handle('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
+  ipcMain.handle('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
+  // Suspend and Close end a space the same way in main for now. What tells
+  // them apart (the dimmed tile, H24) lives in the renderer and its own card.
+  ipcMain.handle('space:suspend', (_event, id: SpaceId) => closeSpaceInMain(id))
+  ipcMain.handle('space:close', (_event, id: SpaceId) => closeSpaceInMain(id))
+
+  // The renderer's switch, until WS35-11 keeps per-space store state: open the
+  // target, then close the outgoing space and show the target, so a refused
+  // claim leaves the current space intact. A null path closes the visible
+  // space. Reopening the visible space is a no-op.
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
-    if (pathOrNull) {
-      let resolved: string
-      try {
-        resolved = fs.realpathSync(path.resolve(pathOrNull))
-      } catch {
-        throw new Error('Invalid project path: cannot resolve')
-      }
-      try {
-        if (!fs.statSync(resolved).isDirectory()) throw new Error()
-      } catch {
-        throw new Error('Invalid project path: not a directory')
-      }
-      if (resolved === path.parse(resolved).root) {
-        throw new Error('Cannot use a filesystem root as project path')
-      }
-      const entries = fs.readdirSync(resolved)
-      if (entries.length > 50_000) {
-        throw new Error('Directory has too many entries (limit: 50,000)')
-      }
+    const outgoing = getVisibleSpaceId()
+    if (!pathOrNull) {
+      if (outgoing) await closeSpaceInMain(outgoing)
+      return { ok: true as const }
     }
-
-    const currentProjectPath = getCurrentProjectPath()
-    // Every root the outgoing workspace claimed — a multi-folder workspace may be
-    // open, so switching away has to release all N, not just the PM root.
-    const outgoingRoots = getWorkspace()?.folders.map((f) => f.path) ?? []
-
-    // Claim the target before committing the switch. If a live OTHER instance
-    // already owns it, refuse and leave the current project fully intact — the
-    // renderer surfaces this without half-opening.
-    if (pathOrNull && pathOrNull !== currentProjectPath) {
-      if (!claimProject(pathOrNull)) {
-        return { ok: false as const, reason: 'claimed' as const }
-      }
-    }
-
-    // Close the chat database and stop every dev server before switching: the
-    // outgoing workspace's previews may run in any of its folders, not just the
-    // PM root (WS18-8 C6).
-    if (currentProjectPath && currentProjectPath !== pathOrNull) {
-      closeChatDatabase(currentProjectPath)
-      await getPreviewSessionManager()
-        .stopDevServersOutside([])
-        .catch(() => {})
-    }
-    // Release every outgoing root so another instance may take it — but keep the
-    // one we just (re)claimed as the new single-folder target. Close each one's
-    // chat.db too: a conversation pinned to an earlier PM root may have opened it.
-    for (const root of outgoingRoots) {
-      if (root === pathOrNull) continue
-      closeChatDatabase(root)
-      releaseProject(root)
-    }
-    // Restore a persisted multi-folder workspace for this PM root if one exists
-    // (WS19-16) — the renderer's startup openProject routes through here, so this
-    // is where reopening the last project rehydrates its added folders. Falls
-    // back to the implicit single-folder workspace otherwise.
-    const persisted = pathOrNull ? restorableWorkspace(pathOrNull) : null
-    if (pathOrNull && persisted) {
-      restoreWorkspace(pathOrNull, persisted, claimProject)
-      // Prune any folders that went missing/contested since the snapshot.
-      persistCurrentWorkspace()
-    } else {
-      setCurrentProjectPath(pathOrNull)
-    }
-    // Re-scope user-defined language servers (.kleron/lsp.json) to the new
-    // project — handles both open (re-arm + reload) and close (null → drop).
-    syncUserServerProjectRoot(pathOrNull)
-    // getGit() re-points itself through the active repo (WS19-13); setting the
-    // workspace above is the whole re-point. No explicit init/clear needed.
-    if (pathOrNull) {
-      // Watch every workspace root (a single-folder open is one root); the four
-      // PM watchers stay pinned to the PM root — the primary-root bet (WS19-10).
-      fileWatcherService.start(getWorkspaceRoots())
-      kanbanWatcher.start(pathOrNull)
-      workstreamWatcher.start(pathOrNull)
-      wikiWatcher.start(pathOrNull)
-      proseConfigService.start(pathOrNull)
-      maybeAutoInitKanban()
-      maybeAutoInitWiki()
-      // Drop bindings whose worktree no longer exists in the opened project.
-      void pruneStaleBindings(pathOrNull)
-    } else {
-      fileWatcherService.stop()
-      kanbanWatcher.stop()
-      workstreamWatcher.stop()
-      wikiWatcher.stop()
-      proseConfigService.stop()
-    }
+    if (outgoing && getCurrentProjectPath() === pathOrNull) return { ok: true as const }
+    const opened = openSpaceInMain({ kind: 'project', path: pathOrNull })
+    if (!opened.ok) return { ok: false as const, reason: 'claimed' as const }
+    if (outgoing && outgoing !== opened.spaceId) await closeSpaceInMain(outgoing)
+    showSpaceInMain(opened.spaceId)
     return { ok: true as const }
   })
 
@@ -228,7 +341,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const folder = getWorkspace()?.folders.find((f) => f.id === folderId)
     const result = removeFolder(folderId)
     if (result.ok && folder) {
-      releaseProject(folder.path)
+      releaseUnlessLive(folder.path)
       // Reconcile watchers: start() stops only the removed root's watcher (WS19-10).
       fileWatcherService.start(getWorkspaceRoots())
       void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
@@ -293,44 +406,19 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return { ok }
   })
 
-  ipcMain.handle('workspace:open', (_event, filePath: string) => {
+  // A workspace file's switch, like project:setPath: open, then close the
+  // outgoing space and show this one. Claims the outgoing space shares with
+  // the file's folders stay held (closeSpace releases only what no live space
+  // holds).
+  ipcMain.handle('workspace:open', async (_event, filePath: string) => {
     if (!workspacesEnabled()) return { ok: false, unavailable: [] }
-    // Roots the replaced workspace claimed. openWorkspaceFile atomically claims
-    // the new file's folders (contested ones come back `available: false` and
-    // are reported in `result.unavailable` — the workspace still opens).
-    const outgoingRoots = getWorkspace()?.folders.map((f) => f.path) ?? []
-    const result = openWorkspaceFile(filePath, claimProject)
-    if (result.ok) {
-      // Drop claims the outgoing workspace held that the new one didn't re-assert.
-      const keptRoots = new Set(getWorkspace()?.folders.map((f) => f.path))
-      for (const root of outgoingRoots) {
-        if (keptRoots.has(root)) continue
-        closeChatDatabase(root)
-        releaseProject(root)
-      }
-      void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
-      // Only stand up git + the PM watchers when this window actually owns the
-      // PM root; a claimed PM root opens purely as disabled roots for the toast.
-      if (isPmRootAvailable()) {
-        const pmRoot = getPmRoot()
-        // getGit() re-points through the active repo lazily (WS19-13).
-        if (pmRoot) {
-          // Every available root gets a file watcher; the PM watchers stay on
-          // the PM root alone (WS19-10).
-          fileWatcherService.start(getWorkspaceRoots())
-          kanbanWatcher.start(pmRoot)
-          workstreamWatcher.start(pmRoot)
-          wikiWatcher.start(pmRoot)
-          proseConfigService.start(pmRoot)
-          maybeAutoInitKanban()
-          maybeAutoInitWiki()
-          // Persist so this opened workspace also survives a reboot (WS19-16).
-          persistCurrentWorkspace()
-        }
-      }
-      broadcastWorkspaceChanged()
-    }
-    return result
+    const outgoing = getVisibleSpaceId()
+    const opened = openSpaceInMain({ kind: 'workspace', path: filePath })
+    if (!opened.ok) return { ok: false, unavailable: opened.unavailable }
+    if (outgoing && outgoing !== opened.spaceId) await closeSpaceInMain(outgoing)
+    showSpaceInMain(opened.spaceId)
+    broadcastWorkspaceChanged()
+    return { ok: true, unavailable: opened.unavailable }
   })
 
   ipcMain.handle('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {

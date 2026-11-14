@@ -29,6 +29,43 @@ export interface SpaceEntry {
   lastOpened: string
 }
 
+// ── Live spaces (WS35-9, spec-hub P2) ────────────────────────────────────────
+// Frozen here first: the watcher card (WS35-10) and the per-space renderer
+// stores (WS35-11) both key by it.
+
+/**
+ * A space's id everywhere at runtime (main's space contexts, per-space store
+ * state, event payloads): its registry entry's `id`. Never a path: a space
+ * keeps its id across a rename or a move.
+ */
+export type SpaceId = SpaceEntry['id']
+
+/** One space loaded in main: what `space:list` reports and `space:live-changed` announces. */
+export interface LiveSpace {
+  id: SpaceId
+  kind: SpaceKind
+  /** The folder that owns `.kleron/` and `chat.db`; null when every folder is claimed elsewhere. */
+  pmRoot: string | null
+  /** The space on screen. At most one; none while the Hub shows. */
+  visible: boolean
+}
+
+/** What `space:open` takes: a local project folder or `.kleron-workspace.json`. */
+export interface SpaceOpenInput {
+  kind: SpaceKind
+  path: string
+  /** Name for a space the registry hasn't seen yet. Defaults to the basename. */
+  name?: string
+}
+
+export type SpaceOpenResult =
+  | { ok: true; spaceId: SpaceId; unavailable: string[] }
+  /** `claimed`: a live other instance holds it (H28). `unavailable`: no folder could be opened. */
+  | { ok: false; reason: 'claimed' | 'unavailable'; unavailable: string[] }
+
+/** `space:show` / `hide` / `suspend` / `close`. `unknown`: no live space has that id. */
+export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown' }
+
 /** What an open records: the registry finds the entry by kind + location or mints one. */
 export interface SpaceUpsert {
   kind: SpaceKind

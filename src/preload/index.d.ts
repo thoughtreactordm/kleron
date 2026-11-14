@@ -1,7 +1,15 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
-import type { SpaceEntry, SpaceUpsert } from '../shared/spaces'
+import type {
+  LiveSpace,
+  SpaceEntry,
+  SpaceId,
+  SpaceLifecycleResult,
+  SpaceOpenInput,
+  SpaceOpenResult,
+  SpaceUpsert
+} from '../shared/spaces'
 import type { SpacesMenuModel } from '../shared/spacesMenu'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
@@ -242,6 +250,18 @@ declare global {
       /** Show the space's folder (or workspace file) in the OS file manager. */
       spacesReveal: (id: string) => Promise<void>
       onSpacesChanged: (callback: () => void) => () => void
+      /** The spaces live in main (WS35-9). */
+      spaceList: () => Promise<LiveSpace[]>
+      /** Claim and load a space without showing it; an already-live space comes back as is. */
+      spaceOpen: (input: SpaceOpenInput) => Promise<SpaceOpenResult>
+      /** Make a live space the visible one. Tears nothing down (H2). */
+      spaceShow: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      /** Leave the visible space (or only `id`, when visible) for the Hub. Keeps its claim. */
+      spaceHide: (id?: SpaceId) => Promise<SpaceLifecycleResult>
+      /** End a live space: release its claims, close its chat DBs, stop its dev servers. */
+      spaceSuspend: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      spaceClose: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      onSpaceLiveChanged: (callback: (spaces: LiveSpace[]) => void) => () => void
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */

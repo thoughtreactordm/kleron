@@ -59,6 +59,7 @@ import { closeOpenToolCalls, flattenToolHistory, type ChatMessage, type ToolCall
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
+import { chatDbRouter } from '../../services/chatDbRouting'
 
 interface HttpSessionEntry {
   conversationId: string
@@ -66,6 +67,8 @@ interface HttpSessionEntry {
   cwd: string
   /** The PM root the session's Kleron tools are bound to; unset → the open project. */
   projectRoot: string | undefined
+  /** The chat's own space, pinned at start (WS35-9; see `KleronToolContext.spaceRoot`). */
+  spaceRoot: string | undefined
   brand: AgentBrand
   model: string
   agentLabel: string
@@ -190,6 +193,7 @@ export class HttpAgenticSession {
       terminalId,
       cwd,
       projectRoot: opts.projectRoot,
+      spaceRoot: opts.projectRoot ? undefined : chatDbRouter.spaceRootOf(conversationId),
       brand,
       model,
       agentLabel: opts.agentLabel ?? brand,
@@ -734,6 +738,7 @@ export class HttpAgenticSession {
       conversationId: entry.conversationId,
       brand: entry.brand,
       projectRoot: entry.projectRoot,
+      spaceRoot: entry.spaceRoot,
       cwd: entry.cwd,
       emit: (partial) => this.emit(entry, partial),
       // A gated run's tool gate already decided the call (`runTool`).

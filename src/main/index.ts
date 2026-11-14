@@ -40,10 +40,9 @@ import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
-import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
+import { registerKanbanHandlers } from './ipc/kanbanHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
-import { pruneStaleBindings } from './services/TaskWorktreeService'
-import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
+import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
@@ -58,12 +57,12 @@ import { wikiWatcher } from './services/WikiWatcher'
 import { proseConfigService } from './services/ProseConfigService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
-import { registerProjectHandlers } from './ipc/projectHandlers'
+import { registerProjectHandlers, openSpaceInMain, showSpaceInMain } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
+import { registerLspHandlers } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
@@ -75,18 +74,8 @@ import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeL
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
-import {
-  getCurrentProjectPath,
-  getWorkspaceRoots,
-  restoreWorkspace,
-  setCurrentProjectPath
-} from './services/projectState'
-import { persistCurrentWorkspace, restorableWorkspace } from './services/workspacePersistence'
-import {
-  initProjectClaimRegistry,
-  claimProject,
-  releaseAllForThisProcess
-} from './services/ProjectClaimRegistry'
+import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
+import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerService'
 import {
   createWindow,
@@ -256,7 +245,7 @@ app.whenReady().then(async () => {
   registerWidgetHandlers()
   registerWidgetProtocolHandler()
   registerWidgetCapabilityHandlers()
-  registerChatDbHandlers(() => getCurrentProjectPath())
+  registerChatDbHandlers()
   registerPreviewConfigHandlers(
     () => getCurrentProjectPath(),
     () => getMainWindow()
@@ -314,44 +303,23 @@ app.whenReady().then(async () => {
     try {
       if (!fs.existsSync(activeProject)) {
         store.set('activeProject', null)
-      } else if (claimProject(activeProject)) {
-        // Restore the persisted multi-folder workspace for this PM root if one
-        // was saved (WS19-16), so added folders survive a reboot; otherwise open
-        // the implicit single-folder workspace. restoreWorkspace claims the extra
-        // folders (activeProject itself is already claimed just above).
-        const persisted = restorableWorkspace(activeProject)
-        if (persisted) {
-          restoreWorkspace(activeProject, persisted, claimProject)
-          persistCurrentWorkspace()
-        } else {
-          setCurrentProjectPath(activeProject)
-        }
-        // The LSP handlers registered above seeded a null project root (the
-        // project wasn't set yet). Re-seed now so this project's lsp.json servers
-        // load on launch, not only after an unrelated config edit.
-        syncUserServerProjectRoot(activeProject)
-        // getGit() resolves lazily through the active repo now (WS19-13) — the
-        // workspace built above by setCurrentProjectPath is all it needs.
-        // Single-folder startup is a one-root workspace; start() still takes the
-        // full root list so multi-root reopen works unchanged (WS19-10).
-        fileWatcherService.start(getWorkspaceRoots())
-        kanbanWatcher.start(activeProject)
-        workstreamWatcher.start(activeProject)
-        wikiWatcher.start(activeProject)
-        proseConfigService.start(activeProject)
-        maybeAutoInitKanban()
-        maybeAutoInitWiki()
-        // Drop bindings whose worktree was deleted while the app was closed.
-        void pruneStaleBindings(activeProject)
       } else {
-        // Another live instance already owns this project — open to a fresh
-        // (welcome) state instead of double-opening. Leave the persisted pointer
-        // untouched: it's the global "last project", still valid for that other
-        // instance and for the next cold start once it's free.
-        console.log(
-          '[claim] last project is open in another instance; starting fresh:',
-          activeProject
-        )
+        // Open the last project as a live space and show it (WS35-9): claims,
+        // its persisted multi-folder workspace (WS19-16), the watchers and the
+        // project's lsp.json servers all come up through the space lifecycle.
+        const opened = openSpaceInMain({ kind: 'project', path: activeProject })
+        if (opened.ok) {
+          showSpaceInMain(opened.spaceId)
+        } else {
+          // Another live instance already owns this project — open to a fresh
+          // (Hub) state instead of double-opening. Leave the persisted pointer
+          // untouched: it's the global "last project", still valid for that
+          // other instance and for the next cold start once it's free.
+          console.log(
+            '[claim] last project is open in another instance; starting fresh:',
+            activeProject
+          )
+        }
       }
     } catch {
       store.set('activeProject', null)

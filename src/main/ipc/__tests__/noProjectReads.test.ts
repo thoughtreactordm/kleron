@@ -50,6 +50,8 @@ vi.mock('../../services/ProseConfigService', () => ({}))
 vi.mock('../kanbanHandlers', () => ({}))
 vi.mock('../wikiHandlers', () => ({}))
 vi.mock('../lspHandlers', () => ({}))
+vi.mock('../spaceHandlers', () => ({}))
+vi.mock('../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 
 import { registerTaskBindingHandlers } from '../taskBindingHandlers'
 import { registerProjectHandlers } from '../projectHandlers'

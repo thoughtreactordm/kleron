@@ -1,17 +1,27 @@
 // =============================================================================
-// Project State — the active workspace registry (WS19-8)
+// Project State — the live spaces and their workspaces (WS19-8, WS35-9)
 // =============================================================================
-// Replaces the former single `currentProjectPath` string with a Workspace: one
-// or more folders, a designated PM root (owns .kleron/ + chat.db) and one active
-// repo (a folder or a worktree of one). The single-folder case the app has
-// always shipped is a workspace with one folder — see `setSingleFolderWorkspace`.
+// Main holds one context per live space (spec-hub P2): a map keyed by space id
+// (`SpaceId`, the registry entry's id), plus a **visible** pointer. Each context
+// owns a Workspace: one or more folders, a designated PM root (owns .kleron/ +
+// chat.db) and one active repo (a folder or a worktree of one). The
+// single-folder case is a workspace with one folder — see
+// `buildSingleFolderWorkspace`.
 //
-// Consumers read through three accessors chosen by concern:
-//   getPmRoot()          — .kleron/ consumers (kanban, wiki, loop, artifacts, …)
+// The accessors below resolve against the VISIBLE space, chosen by concern:
+//   getPmRoot()          — .kleron/ consumers (kanban, wiki, artifacts, …)
 //   getActiveRepoPath()  — git operations
-//   getWorkspaceRoots()  — file watching + the path-security boundary
+//   getWorkspaceRoots()  — file watching
+// Nothing may assume the visible space is the only one. What every live space
+// owns together — the write boundary, chat-db routing — reads `getLiveRoots()`.
 //
-// Mutation still flows through project:setPath / the workspace:* IPC handlers.
+// Lifecycle (driven by the space:* IPC in ipc/projectHandlers.ts):
+//   openSpace   — add a context. Its folders were claimed when it was built.
+//   showSpace   — move the visible pointer. Tears nothing down (H2).
+//   hideSpace   — clear the visible pointer (the Hub). Tears nothing down.
+//   closeSpace  — drop a context and release the claims no other space holds
+//                 (H28: claims go on Suspend or Close, never on hide).
+// Folder mutations (the workspace:* IPC) act on the visible space.
 // =============================================================================
 
 import path from 'path'
@@ -21,55 +31,82 @@ import {
   UNTITLED_WORKSPACE_NAME,
   type ActiveRepo,
   type AddFolderResult,
-  type OpenWorkspaceResult,
   type PersistedWorkspace,
   type RemoveFolderResult,
   type Workspace,
   type WorkspaceFile,
   type WorkspaceFolder
 } from '../../shared/workspace'
+import type { LiveSpace, SpaceId, SpaceKind } from '../../shared/spaces'
 
-let workspace: Workspace | null = null
+interface SpaceContext {
+  id: SpaceId
+  kind: SpaceKind
+  workspace: Workspace
+}
 
+const spaces = new Map<SpaceId, SpaceContext>()
+let visibleId: SpaceId | null = null
+
+/** Claims a folder for this process; false when a live other instance holds it. */
+export type ClaimFn = (folderPath: string) => boolean
+
+/** A built workspace (null when nothing could be opened) and the folders left out. */
+export interface BuiltWorkspace {
+  workspace: Workspace | null
+  unavailable: string[]
+}
+
+/** The visible space's workspace, or null while none is visible. */
 export function getWorkspace(): Workspace | null {
-  return workspace
+  return visibleId ? (spaces.get(visibleId)?.workspace ?? null) : null
 }
 
 function folderById(id: string): WorkspaceFolder | undefined {
-  return workspace?.folders.find((f) => f.id === id)
+  return getWorkspace()?.folders.find((f) => f.id === id)
 }
 
-// ── Accessors ───────────────────────────────────────────────────────────────
+/** Available folders plus the active worktree: the roots a workspace owns in this window. */
+function ownedRoots(ws: Workspace): string[] {
+  const roots = ws.folders.filter((f) => f.available).map((f) => f.path)
+  if (ws.activeRepo.kind === 'worktree') roots.push(ws.activeRepo.path)
+  return roots
+}
 
-/** Path of the folder that owns .kleron/ + chat.db. */
+function pmRootOf(ws: Workspace): string | null {
+  return ws.folders.find((f) => f.id === ws.pmRootId)?.path ?? null
+}
+
+// ── Accessors (the visible space) ───────────────────────────────────────────
+
+/** Path of the visible space's folder that owns .kleron/ + chat.db. */
 export function getPmRoot(): string | null {
-  if (!workspace) return null
-  return folderById(workspace.pmRootId)?.path ?? null
+  const ws = getWorkspace()
+  return ws ? pmRootOf(ws) : null
 }
 
 /** Path git operations target — a workspace folder or an active worktree. */
 export function getActiveRepoPath(): string | null {
-  if (!workspace) return null
-  const { activeRepo } = workspace
+  const ws = getWorkspace()
+  if (!ws) return null
+  const { activeRepo } = ws
   if (activeRepo.kind === 'worktree') return activeRepo.path
   return folderById(activeRepo.folderId)?.path ?? null
 }
 
 /**
- * Every root this window owns — available folders plus the active worktree.
+ * The visible space's roots — available folders plus the active worktree.
  * Folders claimed by another window (`available === false`) are excluded so no
  * watcher, write boundary, or SQLite handle of this instance ever touches them.
  */
 export function getWorkspaceRoots(): string[] {
-  if (!workspace) return []
-  const roots = workspace.folders.filter((f) => f.available).map((f) => f.path)
-  if (workspace.activeRepo.kind === 'worktree') roots.push(workspace.activeRepo.path)
-  return roots
+  const ws = getWorkspace()
+  return ws ? ownedRoots(ws) : []
 }
 
 /** Is the folder that owns .kleron/ available to this window (not claimed elsewhere)? */
 export function isPmRootAvailable(): boolean {
-  return workspace ? (folderById(workspace.pmRootId)?.available ?? false) : false
+  return folderById(getWorkspace()?.pmRootId ?? '')?.available ?? false
 }
 
 /**
@@ -93,7 +130,7 @@ export function getCurrentProjectPath(): string | null {
  * carries the heavy per-folder data.
  */
 export function getWorkspaceSteer(): string | null {
-  const ws = workspace
+  const ws = getWorkspace()
   if (!ws || ws.folders.length <= 1) return null
   const { activeRepo } = ws
   const lines = ws.folders.map((f) => {
@@ -111,24 +148,124 @@ export function getWorkspaceSteer(): string | null {
   )
 }
 
-// ── Single-folder entry point ────────────────────────────────────────────────
+// ── Accessors (every live space) ────────────────────────────────────────────
+
+/** Every root any live space owns in this window, without duplicates. */
+export function getLiveRoots(): string[] {
+  const roots = new Set<string>()
+  for (const ctx of spaces.values()) for (const r of ownedRoots(ctx.workspace)) roots.add(r)
+  return [...roots]
+}
 
 /**
- * Build the implicit one-folder workspace for `project:setPath` — the path the
- * welcome screen and `kleron_open_project` open. A null path clears it.
+ * The PM root of the live space that owns `root` (one of its folders or its
+ * worktree), or null when no live space does. Prefers the visible space when
+ * two live spaces share the folder.
  */
-export function setSingleFolderWorkspace(folderPath: string | null): void {
-  if (!folderPath) {
-    workspace = null
-    return
+export function pmRootOfLiveRoot(root: string): string | null {
+  const ordered = [...spaces.values()].sort(
+    (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
+  )
+  for (const ctx of ordered) {
+    if (ownedRoots(ctx.workspace).includes(root)) return pmRootOf(ctx.workspace)
   }
+  return null
+}
+
+export function getVisibleSpaceId(): SpaceId | null {
+  return visibleId
+}
+
+export function isSpaceLive(id: SpaceId): boolean {
+  return spaces.has(id)
+}
+
+/** A live space's workspace, visible or not. */
+export function getSpaceWorkspace(id: SpaceId): Workspace | null {
+  return spaces.get(id)?.workspace ?? null
+}
+
+/** The live space whose PM root is `pmRoot`, if any. */
+export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {
+  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.id
+  return null
+}
+
+export function listLiveSpaces(): LiveSpace[] {
+  return [...spaces.values()].map((ctx) => ({
+    id: ctx.id,
+    kind: ctx.kind,
+    pmRoot: pmRootOf(ctx.workspace),
+    visible: ctx.id === visibleId
+  }))
+}
+
+// ── Space lifecycle ─────────────────────────────────────────────────────────
+
+/**
+ * Add a live space. Its folders must already be claimed: the builders below
+ * claim them as they build (H28, claim on open). Opening an id that is already
+ * live keeps the existing context and its workspace.
+ */
+export function openSpace(id: SpaceId, kind: SpaceKind, workspace: Workspace): void {
+  if (spaces.has(id)) return
+  spaces.set(id, { id, kind, workspace })
+}
+
+/** Make a live space the visible one. Nothing else changes (H2). */
+export function showSpace(id: SpaceId): boolean {
+  if (!spaces.has(id)) return false
+  visibleId = id
+  return true
+}
+
+/**
+ * Leave the visible space for the Hub. With an id, only when that space is the
+ * visible one. Nothing is torn down and no claim is released (H2, H28).
+ */
+export function hideSpace(id?: SpaceId): void {
+  if (id === undefined || id === visibleId) visibleId = null
+}
+
+/**
+ * End a live space: drop its context and release (through `release`) every
+ * root of it that no other live space still holds. Returns those released
+ * roots, the ones whose chat.db and watchers the caller should close, or null
+ * when no live space has that id.
+ */
+export function closeSpace(id: SpaceId, release: (root: string) => void): string[] | null {
+  const ctx = spaces.get(id)
+  if (!ctx) return null
+  spaces.delete(id)
+  if (visibleId === id) visibleId = null
+  const held = new Set(getLiveRoots())
+  // Every folder, available or not: a folder this window couldn't claim isn't
+  // released by `release` (the registry only drops this process's own claim).
+  const roots = [...ctx.workspace.folders.map((f) => f.path)]
+  if (ctx.workspace.activeRepo.kind === 'worktree') roots.push(ctx.workspace.activeRepo.path)
+  const released = [...new Set(roots)].filter((r) => !held.has(r))
+  for (const root of released) release(root)
+  return released
+}
+
+// ── Workspace builders ──────────────────────────────────────────────────────
+
+/**
+ * The implicit one-folder workspace a project space opens with. Null when
+ * `claim` refuses the folder (a live other instance holds it).
+ */
+export function buildSingleFolderWorkspace(
+  folderPath: string,
+  claim: ClaimFn = () => true
+): Workspace | null {
+  if (!claim(folderPath)) return null
   const folder: WorkspaceFolder = {
     id: ulid(),
     path: folderPath,
     name: path.basename(folderPath),
     available: true
   }
-  workspace = {
+  return {
     id: ulid(),
     name: UNTITLED_WORKSPACE_NAME,
     filePath: null,
@@ -138,24 +275,19 @@ export function setSingleFolderWorkspace(folderPath: string | null): void {
   }
 }
 
-/** @deprecated Alias of {@link setSingleFolderWorkspace}. */
-export function setCurrentProjectPath(value: string | null): void {
-  setSingleFolderWorkspace(value)
-}
-
 /**
- * Rebuild the in-memory workspace from a persisted snapshot (WS19-16). Mirrors
- * {@link openWorkspaceFile} but reads absolute paths from the per-machine store
+ * Rebuild a workspace from a persisted snapshot (WS19-16). Mirrors
+ * {@link loadWorkspaceFile} but reads absolute paths from the per-machine store
  * rather than a `.kleron-workspace.json`. `pmRootPath` is the snapshot's store
  * key — the folder that owns .kleron/. Missing folders are dropped; contested
  * ones (another live window holds them) are kept as disabled roots, both
  * reported through `unavailable`. Fresh folder ids are minted each restore.
  */
-export function restoreWorkspace(
+export function buildRestoredWorkspace(
   pmRootPath: string,
   snapshot: PersistedWorkspace,
-  claim: (folderPath: string) => boolean = () => true
-): OpenWorkspaceResult {
+  claim: ClaimFn = () => true
+): BuiltWorkspace {
   const unavailable: string[] = []
   const folders: WorkspaceFolder[] = []
   for (const entry of snapshot.folders) {
@@ -168,142 +300,24 @@ export function restoreWorkspace(
     if (!available) unavailable.push(abs)
     folders.push({ id: ulid(), path: abs, name: entry.name || path.basename(abs), available })
   }
-  if (folders.length === 0) return { ok: false, unavailable }
+  if (folders.length === 0) return { workspace: null, unavailable }
   const pmAbs = path.resolve(pmRootPath)
   const pmFolder = folders.find((f) => path.resolve(f.path) === pmAbs) ?? folders[0]
   const activeFolder = snapshot.activeFolderPath
     ? folders.find((f) => path.resolve(f.path) === path.resolve(snapshot.activeFolderPath!))
     : undefined
   const active = activeFolder ?? pmFolder
-  workspace = {
-    id: ulid(),
-    name: snapshot.name || UNTITLED_WORKSPACE_NAME,
-    filePath: null,
-    folders,
-    pmRootId: pmFolder.id,
-    activeRepo: { kind: 'folder', folderId: active.id }
+  return {
+    workspace: {
+      id: ulid(),
+      name: snapshot.name || UNTITLED_WORKSPACE_NAME,
+      filePath: null,
+      folders,
+      pmRootId: pmFolder.id,
+      activeRepo: { kind: 'folder', folderId: active.id }
+    },
+    unavailable
   }
-  return { ok: true, unavailable }
-}
-
-/** Rename the workspace itself. Rejects an empty name. */
-export function renameWorkspace(name: string): boolean {
-  if (!workspace) return false
-  const trimmed = name.trim()
-  if (!trimmed) return false
-  workspace.name = trimmed
-  return true
-}
-
-// ── Security boundary ────────────────────────────────────────────────────────
-
-/**
- * Validate that a resolved path is within one of the workspace's roots. Throws
- * if no workspace is open or the path escapes every root. Relative paths resolve
- * against the first root (the PM root). Gates every fs:writeFile / delete /
- * rename — the riskiest surface in the workstream (WS19-8).
- */
-export function assertWithinWorkspace(filePath: string): string {
-  const roots = getWorkspaceRoots().map((r) => path.resolve(r))
-  if (roots.length === 0) throw new Error('No workspace is open')
-  const resolved = path.isAbsolute(filePath)
-    ? path.resolve(filePath)
-    : path.resolve(roots[0], filePath)
-  for (const root of roots) {
-    if (resolved === root || resolved.startsWith(root + path.sep)) return resolved
-  }
-  throw new Error('Path is outside the workspace')
-}
-
-// ── Workspace mutations (driven by the workspace:* IPC handlers) ─────────────
-
-/** Add a folder. Rejects duplicates and folders nested with an existing root. */
-export function addFolder(folderPath: string): AddFolderResult {
-  if (!workspace) return { ok: false, reason: 'duplicate' }
-  const resolved = path.resolve(folderPath)
-  for (const f of workspace.folders) {
-    const existing = path.resolve(f.path)
-    if (resolved === existing) return { ok: false, reason: 'duplicate' }
-    if (resolved.startsWith(existing + path.sep) || existing.startsWith(resolved + path.sep)) {
-      return { ok: false, reason: 'nested' }
-    }
-  }
-  const folder: WorkspaceFolder = {
-    id: ulid(),
-    path: resolved,
-    name: path.basename(resolved),
-    available: true
-  }
-  workspace.folders.push(folder)
-  return { ok: true, folder }
-}
-
-/** Remove a folder. Refuses the PM root. Falls the active repo back if needed. */
-export function removeFolder(folderId: string): RemoveFolderResult {
-  if (!workspace) return { ok: false }
-  if (workspace.pmRootId === folderId) return { ok: false, reason: 'pm-root' }
-  const before = workspace.folders.length
-  workspace.folders = workspace.folders.filter((f) => f.id !== folderId)
-  if (workspace.folders.length === before) return { ok: false }
-  if (workspace.activeRepo.folderId === folderId) {
-    workspace.activeRepo = { kind: 'folder', folderId: workspace.pmRootId }
-  }
-  return { ok: true }
-}
-
-/** Rename a folder's display label. Rejects an empty name. */
-export function renameFolder(folderId: string, name: string): boolean {
-  if (!workspace) return false
-  const folder = folderById(folderId)
-  if (!folder) return false
-  const trimmed = name.trim()
-  if (!trimmed) return false
-  folder.name = trimmed
-  return true
-}
-
-/** Point the active repo at a folder or one of its worktrees. */
-export function setActiveRepo(activeRepo: ActiveRepo): boolean {
-  if (!workspace) return false
-  if (!folderById(activeRepo.folderId)) return false
-  workspace.activeRepo = activeRepo
-  return true
-}
-
-/** Designate a different folder as the PM root. */
-export function setPmRoot(folderId: string): boolean {
-  if (!workspace) return false
-  if (!folderById(folderId)) return false
-  workspace.pmRootId = folderId
-  return true
-}
-
-// ── Workspace file (.kleron-workspace.json) ──────────────────────────────────
-
-/** path.relative with forward slashes; the file's own directory becomes '.'. */
-function toRelative(fromDir: string, target: string): string {
-  const rel = path.relative(fromDir, target).replace(/\\/g, '/')
-  return rel === '' ? '.' : rel
-}
-
-/** Serialize the current workspace to `filePath`, paths relative to the file. */
-export function saveWorkspaceAs(filePath: string): boolean {
-  if (!workspace) return false
-  const dir = path.dirname(filePath)
-  const pmFolder = folderById(workspace.pmRootId)
-  if (!pmFolder) return false
-  const file: WorkspaceFile = {
-    version: 1,
-    folders: workspace.folders.map((f) => ({
-      path: toRelative(dir, f.path),
-      ...(f.name !== path.basename(f.path) ? { name: f.name } : {})
-    })),
-    pmRoot: toRelative(dir, pmFolder.path)
-  }
-  fs.writeFileSync(filePath, JSON.stringify(file, null, 2) + '\n', 'utf-8')
-  workspace.filePath = filePath
-  workspace.name = path.basename(dir)
-  return true
 }
 
 /**
@@ -318,18 +332,14 @@ export function saveWorkspaceAs(filePath: string): boolean {
  *
  * `claim` is injected (the ProjectClaimRegistry in production, a stub in tests):
  * it must atomically claim `path` for this process and return whether it now
- * holds it. If none of the file's folders can be opened the load fails and the
- * current workspace is kept.
+ * holds it. If none of the file's folders can be opened, `workspace` is null.
  */
-export function openWorkspaceFile(
-  filePath: string,
-  claim: (folderPath: string) => boolean = () => true
-): OpenWorkspaceResult {
+export function loadWorkspaceFile(filePath: string, claim: ClaimFn = () => true): BuiltWorkspace {
   let raw: WorkspaceFile
   try {
     raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as WorkspaceFile
   } catch {
-    return { ok: false, unavailable: [] }
+    return { workspace: null, unavailable: [] }
   }
   const dir = path.dirname(filePath)
   const unavailable: string[] = []
@@ -344,16 +354,141 @@ export function openWorkspaceFile(
     if (!available) unavailable.push(abs)
     folders.push({ id: ulid(), path: abs, name: entry.name ?? path.basename(abs), available })
   }
-  if (folders.length === 0) return { ok: false, unavailable }
+  if (folders.length === 0) return { workspace: null, unavailable }
   const pmAbs = path.resolve(dir, raw.pmRoot ?? '.')
   const pmFolder = folders.find((f) => path.resolve(f.path) === pmAbs) ?? folders[0]
-  workspace = {
-    id: ulid(),
-    name: path.basename(dir),
-    filePath,
-    folders,
-    pmRootId: pmFolder.id,
-    activeRepo: { kind: 'folder', folderId: pmFolder.id }
+  return {
+    workspace: {
+      id: ulid(),
+      name: path.basename(dir),
+      filePath,
+      folders,
+      pmRootId: pmFolder.id,
+      activeRepo: { kind: 'folder', folderId: pmFolder.id }
+    },
+    unavailable
   }
-  return { ok: true, unavailable }
+}
+
+/** Rename the visible workspace itself. Rejects an empty name. */
+export function renameWorkspace(name: string): boolean {
+  const ws = getWorkspace()
+  if (!ws) return false
+  const trimmed = name.trim()
+  if (!trimmed) return false
+  ws.name = trimmed
+  return true
+}
+
+// ── Security boundary ────────────────────────────────────────────────────────
+
+/**
+ * Validate that a resolved path is within a root this window owns: any live
+ * space's, so a hidden space's editors and agents can still save. Throws if no
+ * space is live or the path escapes every root. Relative paths resolve against
+ * the visible PM root (the first live root while none is visible). Gates every
+ * fs:writeFile / delete / rename — the riskiest surface in the workstream (WS19-8).
+ */
+export function assertWithinWorkspace(filePath: string): string {
+  const roots = getLiveRoots().map((r) => path.resolve(r))
+  if (roots.length === 0) throw new Error('No workspace is open')
+  const base = getWorkspaceRoots()[0] ?? roots[0]
+  const resolved = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(base, filePath)
+  for (const root of roots) {
+    if (resolved === root || resolved.startsWith(root + path.sep)) return resolved
+  }
+  throw new Error('Path is outside the workspace')
+}
+
+// ── Workspace mutations (the visible space; the workspace:* IPC handlers) ────
+
+/** Add a folder. Rejects duplicates and folders nested with an existing root. */
+export function addFolder(folderPath: string): AddFolderResult {
+  const ws = getWorkspace()
+  if (!ws) return { ok: false, reason: 'duplicate' }
+  const resolved = path.resolve(folderPath)
+  for (const f of ws.folders) {
+    const existing = path.resolve(f.path)
+    if (resolved === existing) return { ok: false, reason: 'duplicate' }
+    if (resolved.startsWith(existing + path.sep) || existing.startsWith(resolved + path.sep)) {
+      return { ok: false, reason: 'nested' }
+    }
+  }
+  const folder: WorkspaceFolder = {
+    id: ulid(),
+    path: resolved,
+    name: path.basename(resolved),
+    available: true
+  }
+  ws.folders.push(folder)
+  return { ok: true, folder }
+}
+
+/** Remove a folder. Refuses the PM root. Falls the active repo back if needed. */
+export function removeFolder(folderId: string): RemoveFolderResult {
+  const ws = getWorkspace()
+  if (!ws) return { ok: false }
+  if (ws.pmRootId === folderId) return { ok: false, reason: 'pm-root' }
+  const before = ws.folders.length
+  ws.folders = ws.folders.filter((f) => f.id !== folderId)
+  if (ws.folders.length === before) return { ok: false }
+  if (ws.activeRepo.folderId === folderId) {
+    ws.activeRepo = { kind: 'folder', folderId: ws.pmRootId }
+  }
+  return { ok: true }
+}
+
+/** Rename a folder's display label. Rejects an empty name. */
+export function renameFolder(folderId: string, name: string): boolean {
+  const folder = folderById(folderId)
+  if (!folder) return false
+  const trimmed = name.trim()
+  if (!trimmed) return false
+  folder.name = trimmed
+  return true
+}
+
+/** Point the active repo at a folder or one of its worktrees. */
+export function setActiveRepo(activeRepo: ActiveRepo): boolean {
+  const ws = getWorkspace()
+  if (!ws || !folderById(activeRepo.folderId)) return false
+  ws.activeRepo = activeRepo
+  return true
+}
+
+/** Designate a different folder as the PM root. */
+export function setPmRoot(folderId: string): boolean {
+  const ws = getWorkspace()
+  if (!ws || !folderById(folderId)) return false
+  ws.pmRootId = folderId
+  return true
+}
+
+// ── Workspace file (.kleron-workspace.json) ──────────────────────────────────
+
+/** path.relative with forward slashes; the file's own directory becomes '.'. */
+function toRelative(fromDir: string, target: string): string {
+  const rel = path.relative(fromDir, target).replace(/\\/g, '/')
+  return rel === '' ? '.' : rel
+}
+
+/** Serialize the visible workspace to `filePath`, paths relative to the file. */
+export function saveWorkspaceAs(filePath: string): boolean {
+  const ws = getWorkspace()
+  if (!ws) return false
+  const dir = path.dirname(filePath)
+  const pmFolder = folderById(ws.pmRootId)
+  if (!pmFolder) return false
+  const file: WorkspaceFile = {
+    version: 1,
+    folders: ws.folders.map((f) => ({
+      path: toRelative(dir, f.path),
+      ...(f.name !== path.basename(f.path) ? { name: f.name } : {})
+    })),
+    pmRoot: toRelative(dir, pmFolder.path)
+  }
+  fs.writeFileSync(filePath, JSON.stringify(file, null, 2) + '\n', 'utf-8')
+  ws.filePath = filePath
+  ws.name = path.basename(dir)
+  return true
 }

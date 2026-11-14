@@ -15,14 +15,14 @@
 import { store } from '../store'
 import { settingsService } from './SettingsService'
 import { getWorkspace } from './projectState'
-import type { PersistedWorkspace } from '../../shared/workspace'
+import type { PersistedWorkspace, Workspace } from '../../shared/workspace'
 
 function allWorkspaces(): Record<string, PersistedWorkspace> {
   return { ...(store.get('workspaces') ?? {}) }
 }
 
 /**
- * Snapshot the current workspace to the store, keyed by its PM-root path. A
+ * Snapshot a workspace (the visible one by default) to the store, keyed by its PM-root path. A
  * single-folder workspace has nothing worth restoring, so its entry (if any) is
  * dropped instead — that keeps the map to genuine multi-folder workspaces and
  * lets a fresh single-folder open fall through to the default path.
@@ -31,8 +31,7 @@ function allWorkspaces(): Record<string, PersistedWorkspace> {
  * the workspace file — WS19-13), so it is never persisted; restore lands on the
  * PM root's folder instead.
  */
-export function persistCurrentWorkspace(): void {
-  const ws = getWorkspace()
+export function persistCurrentWorkspace(ws: Workspace | null = getWorkspace()): void {
   if (!ws) return
   const pmFolder = ws.folders.find((f) => f.id === ws.pmRootId)
   if (!pmFolder) return

@@ -446,7 +446,9 @@ export class AntigravitySession {
           brand: 'antigravity',
           agentLabel: opts.agentLabel ?? 'Antigravity',
           transport: 'stream-session',
-          terminalId
+          terminalId,
+          projectRoot: opts.projectRoot,
+          cwd
         })
         mcpSessionToken = endpoint.sessionToken
         mcpEndpointUrl = endpoint.url
