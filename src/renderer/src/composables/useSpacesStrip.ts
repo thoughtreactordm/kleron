@@ -29,7 +29,17 @@ export interface SpaceAttention {
   kind: 'permission' | 'ask_user' | 'approval' | 'unreachable'
   label: string
   /** epoch ms the item was raised; the oldest unresolved one drives the sort */
-  at: number
+  createdAt: number
+}
+
+/** Each attention kind's icon, wherever an item is listed. */
+export function attentionIcon(kind: SpaceAttention['kind']): string {
+  return {
+    permission: 'i-lucide-shield-question',
+    ask_user: 'i-lucide-message-circle-question',
+    approval: 'i-lucide-stamp',
+    unreachable: 'i-lucide-unplug'
+  }[kind]
 }
 
 export interface StripSpace {
@@ -130,7 +140,7 @@ function seed(): StripSpace[] {
       openedAt: now - 30 * MIN,
       lastOpened: now - 30 * MIN,
       attention: [
-        { kind: 'permission', label: 'Codex wants to run `npm install`', at: now - 6 * MIN }
+        { kind: 'permission', label: 'Codex wants to run `npm install`', createdAt: now - 6 * MIN }
       ],
       agents: [{ name: 'Codex', step: 'Waiting for permission' }],
       devServers: [],
@@ -146,7 +156,7 @@ function seed(): StripSpace[] {
       openedAt: now - 20 * MIN,
       lastOpened: now - 20 * MIN,
       attention: [
-        { kind: 'ask_user', label: 'Which snapshot should be pruned?', at: now - 2 * MIN }
+        { kind: 'ask_user', label: 'Which snapshot should be pruned?', createdAt: now - 2 * MIN }
       ],
       agents: [{ name: 'Claude', step: 'Asked a question' }],
       devServers: [],
@@ -309,7 +319,7 @@ export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others
     .filter((s) => s.pinned)
     .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0))
   const oldest = (s: StripSpace): number =>
-    s.attention.length ? Math.min(...s.attention.map((a) => a.at)) : Infinity
+    s.attention.length ? Math.min(...s.attention.map((a) => a.createdAt)) : Infinity
   const others = spaces
     .filter((s) => !s.pinned && s.live)
     .sort((a, b) => oldest(a) - oldest(b) || a.openedAt - b.openedAt)
@@ -596,7 +606,11 @@ export function useSpacesStrip(): SpacesStripApi {
     const candidates = mock.value.filter((s) => s.live && s.id !== currentId.value)
     const pick = candidates[Math.floor(Math.random() * candidates.length)]
     if (!pick) return
-    pick.attention.push({ kind: 'approval', label: 'Vivi wants to open a PR', at: Date.now() })
+    pick.attention.push({
+      kind: 'approval',
+      label: 'Vivi wants to open a PR',
+      createdAt: Date.now()
+    })
   }
 
   function resolveAll(): void {
