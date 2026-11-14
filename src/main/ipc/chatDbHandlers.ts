@@ -18,7 +18,7 @@ import {
   getSubagentRuns,
   countSubagentRuns
 } from '../services/ChatDatabase'
-import { getWorkspaceRoots } from '../services/projectState'
+import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
 import type {
   ChatMessagesPageOptions,
   ChatScope,
@@ -29,56 +29,19 @@ import type {
   UpsertSubagentRunInput
 } from '../../shared/chatDb'
 
-/**
- * The Hub's own chat db (spec-hub), also used when no project is open. Hashed by
- * `dbPathForProject` into its own isolated `chat.db`, so Hub conversations never
- * collide with a real project, even if the user opens their home directory as
- * one. The key predates the Hub and stays as is so existing threads are kept.
- */
-const SCRATCH_PROJECT_KEY = '<welcome-scratch>'
-
-export function registerChatDbHandlers(getProjectPath: () => string | null): void {
+export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): void {
+  // Routing (which db each call lands in) lives in services/chatDbRouting, so
+  // session start can pin a chat's space from it too (WS35-9).
+  const pin = router.pin
+  const projectFor = router.projectFor
+  const scopeKey = router.scopeKey
   // Fall back to the scratch key (instead of throwing) so chat persistence works
   // before any project is opened.
-  function requireProject(): string {
-    return getProjectPath() ?? SCRATCH_PROJECT_KEY
-  }
-
-  /** The db a list or create call means: the Hub's, or the open project's. */
-  function scopeKey(scope: ChatScope | undefined): string {
-    return scope === 'hub' ? SCRATCH_PROJECT_KEY : requireProject()
-  }
-
-  /**
-   * The project key each conversation's row lives under, learned when it is
-   * created or read. A conversation keeps writing to its own chat.db: picking
-   * the db from the live PM root at call time sent writes for a conversation
-   * created elsewhere (the welcome chat, an earlier PM root) into a db without
-   * its row, where the FK check silently skipped them.
-   */
-  const homeOf = new Map<string, string>()
-  function pin(projectKey: string, ids: Iterable<string>): void {
-    for (const id of ids) homeOf.set(id, projectKey)
-  }
-
-  /**
-   * The db a per-conversation call should use, or null to drop it. Its own db
-   * while this window still owns that project (the open one, scratch, or another
-   * folder of the workspace, e.g. after a PM-root change); otherwise the project
-   * was closed mid-flight and the call must not land in whatever is open now.
-   */
-  function projectFor(conversationId: string): string | null {
-    const current = requireProject()
-    const home = homeOf.get(conversationId)
-    if (home === undefined || home === current || home === SCRATCH_PROJECT_KEY) {
-      return home ?? current
-    }
-    return getWorkspaceRoots().includes(home) ? home : null
-  }
+  const requireProject = router.visibleKey
 
   function dropped(channel: string, conversationId: string): null {
     console.warn(
-      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a project that is no longer open`
+      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a space that is no longer live`
     )
     return null
   }
@@ -135,7 +98,7 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     const projectKey = projectFor(id)
     if (!projectKey) return dropped('deleteConversation', id)
     deleteConversation(projectKey, id)
-    homeOf.delete(id)
+    router.forget(id)
     return undefined
   })
 

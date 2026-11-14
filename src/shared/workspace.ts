@@ -4,7 +4,7 @@
 // A workspace is one-or-more folders with a designated PM root (the folder that
 // owns .kleron/ + chat.db) and one active repo. The single-folder case the app
 // has always shipped is just a workspace with one folder whose active repo is
-// that folder — see `setSingleFolderWorkspace` in main/services/projectState.
+// that folder — see `buildSingleFolderWorkspace` in main/services/projectState.
 // =============================================================================
 
 /** A folder that is part of the workspace. */

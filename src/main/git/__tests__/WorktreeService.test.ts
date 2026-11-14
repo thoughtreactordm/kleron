@@ -3,7 +3,7 @@ import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { setSingleFolderWorkspace } from '../../services/projectState'
+import { showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import { stageOwnedFile } from '../gitService'
 import {
   applyWorktreeToIndex,
@@ -52,11 +52,11 @@ beforeEach(() => {
   write(repo, '.gitignore', '.claude/worktrees/\n')
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'init')
-  setSingleFolderWorkspace(repo)
+  showOnlyFolder(repo)
 })
 
 afterEach(() => {
-  setSingleFolderWorkspace(null)
+  showOnlyFolder(null)
   fs.rmSync(repo, { recursive: true, force: true })
 })
 
@@ -283,7 +283,7 @@ describe('stageOwnedFile (DiffTab Apply)', () => {
   it('is a no-op outside any repo', async () => {
     const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-plain-')))
     try {
-      setSingleFolderWorkspace(plain)
+      showOnlyFolder(plain)
       write(plain, 'f.txt', 'x\n')
       expect(await stageOwnedFile(path.join(plain, 'f.txt'))).toBe(false)
     } finally {
@@ -333,7 +333,7 @@ describe('initProjectRepo (WS24-12)', () => {
   it('leaves a folder that can host a worktree', async () => {
     write(plain, 'a.txt', 'a\n')
     await initProjectRepo(plain)
-    setSingleFolderWorkspace(plain)
+    showOnlyFolder(plain)
     const wt = await createWorktree({ projectPath: plain, agentLabel: 'claude', terminalId: 't' })
     expect(fs.existsSync(path.join(wt.path, 'a.txt'))).toBe(true)
   })

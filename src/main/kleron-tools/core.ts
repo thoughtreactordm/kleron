@@ -52,6 +52,13 @@ export interface KleronToolContext {
    * it through `toolRoot` and the `*For(ctx)` service helpers below.
    */
   projectRoot?: string
+  /**
+   * A chat's own space's PM root, pinned when its session started (WS35-9).
+   * Its tools act on it only while it isn't the visible space; on screen, the
+   * chat is unbound like before. Unset for a Hub chat. Read it through
+   * `boundRoot` and `toolRoot`, never directly.
+   */
+  spaceRoot?: string
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
@@ -73,11 +80,24 @@ export interface KleronToolContext {
 
 // ── Project binding (WS31-5, spec-familiar §14.4) ────────────────────────────
 
-type BindingCtx = Pick<KleronToolContext, 'projectRoot'>
+type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot'>
 
-/** The PM root a tool call resolves against: the bound root, else the open project. */
+/**
+ * The root a call is bound to away from the visible space, or undefined when it
+ * acts on the visible space with its window-side effects (broadcasts, opening
+ * an artifact, the preview nudge). A run's `projectRoot` always binds. A chat's
+ * `spaceRoot` binds only while its space is hidden (WS35-9), so a chat on
+ * screen behaves exactly as an unbound one.
+ */
+export function boundRoot(ctx: BindingCtx): string | undefined {
+  if (ctx.projectRoot) return ctx.projectRoot
+  const space = ctx.spaceRoot
+  return space && space !== getCurrentProjectPath() ? space : undefined
+}
+
+/** The PM root a tool call resolves against: the bound root, else the visible space's. */
 export function toolRoot(ctx: BindingCtx): string | null {
-  return ctx.projectRoot ?? getCurrentProjectPath()
+  return boundRoot(ctx) ?? getCurrentProjectPath()
 }
 
 // Bound sessions get a fresh instance per call, never a re-pointed singleton:
@@ -85,20 +105,21 @@ export function toolRoot(ctx: BindingCtx): string | null {
 // project's watcher invalidates it.
 
 export function workstreamsFor(ctx: BindingCtx): WorkstreamService {
-  return ctx.projectRoot ? workstreamService.forRoot(ctx.projectRoot) : workstreamService
+  const root = boundRoot(ctx)
+  return root ? workstreamService.forRoot(root) : workstreamService
 }
 
 export function kanbanFor(ctx: BindingCtx): KanbanService {
-  return kanbanServiceFor(ctx.projectRoot)
+  return kanbanServiceFor(boundRoot(ctx))
 }
 
 export function wikiFor(ctx: BindingCtx): WikiService {
-  const root = ctx.projectRoot
+  const root = boundRoot(ctx)
   return root ? new WikiService(() => root) : wikiService
 }
 
 export function artifactsFor(ctx: BindingCtx): ArtifactStoreService {
-  const root = ctx.projectRoot
+  const root = boundRoot(ctx)
   return root ? new ArtifactStoreService(() => root) : artifactStoreService
 }
 

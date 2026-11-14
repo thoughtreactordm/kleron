@@ -39,6 +39,7 @@ import {
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
 import type { KleronToolProfile } from '../../shared/familiar/types'
+import { chatDbRouter } from './chatDbRouting'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**
@@ -89,6 +90,11 @@ export interface McpSessionBinding {
   configFilePath?: string
   /** The PM root this session's tools act on; unset → the window's open project (WS31-5). */
   projectRoot?: string
+  /**
+   * A chat's own space, pinned at issue (WS35-9): its tools act on it while
+   * another space is visible. Unset for a Hub chat and a bound run.
+   */
+  spaceRoot?: string
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
@@ -192,6 +198,8 @@ export class KleronMcpService {
       transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
+      // Every brand's chat session comes through here, so this is the one pin.
+      spaceRoot: opts.projectRoot ? undefined : chatDbRouter.spaceRootOf(opts.conversationId),
       cwd: opts.cwd,
       toolProfile: opts.toolProfile,
       buffer: [],
@@ -564,6 +572,7 @@ export class KleronMcpService {
       conversationId: binding.conversationId,
       brand: binding.brand,
       projectRoot: binding.projectRoot,
+      spaceRoot: binding.spaceRoot,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
       // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).

@@ -379,6 +379,37 @@ const api = {
       ipcRenderer.removeListener('spaces:changed', handler)
     }
   },
+  // Live spaces in main (WS35-9): open, show, hide, suspend, close.
+  spaceList: () =>
+    ipcRenderer.invoke('space:list') as Promise<import('../shared/spaces').LiveSpace[]>,
+  spaceOpen: (input: import('../shared/spaces').SpaceOpenInput) =>
+    ipcRenderer.invoke('space:open', input) as Promise<import('../shared/spaces').SpaceOpenResult>,
+  spaceShow: (id: string) =>
+    ipcRenderer.invoke('space:show', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceHide: (id?: string) =>
+    ipcRenderer.invoke('space:hide', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceSuspend: (id: string) =>
+    ipcRenderer.invoke('space:suspend', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceClose: (id: string) =>
+    ipcRenderer.invoke('space:close', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  onSpaceLiveChanged: (
+    callback: (spaces: import('../shared/spaces').LiveSpace[]) => void
+  ): (() => void) => {
+    const handler = (_e: unknown, spaces: import('../shared/spaces').LiveSpace[]): void =>
+      callback(spaces)
+    ipcRenderer.on('space:live-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('space:live-changed', handler)
+    }
+  },
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>

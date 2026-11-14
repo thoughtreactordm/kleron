@@ -14,7 +14,7 @@ import {
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
-import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
+import { boundRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
@@ -25,8 +25,9 @@ import { gateDelegator, gateRoutePreview } from './gate'
  * unbound session, so the delegate keeps defaulting to the open project.
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
-  if (!ctx.projectRoot) return {}
-  return { cwd: ctx.cwd ?? ctx.projectRoot, projectRoot: ctx.projectRoot }
+  const root = boundRoot(ctx)
+  if (!root) return {}
+  return { cwd: ctx.cwd ?? root, projectRoot: root }
 }
 
 /** The pin for this session's call (`delegatePin.ts`). */

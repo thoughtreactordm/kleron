@@ -76,12 +76,12 @@ vi.mock('../../services/artifacts/artifactScreenshot', () => ({
   }
 }))
 
-import { setSingleFolderWorkspace } from '../../services/projectState'
+import { showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import { KanbanService, kanbanService } from '../../services/KanbanService'
 import { WikiService, wikiService } from '../../services/WikiService'
 import { getBindingForConversation } from '../../services/TaskWorktreeService'
 import { TASK_BINDINGS_CHANGED_CHANNEL } from '../../../shared/kanban'
-import type { KleronToolContext, KleronTool } from '../core'
+import { boundRoot, toolRoot, type KleronToolContext, type KleronTool } from '../core'
 import { KLERON_TOOLS } from '../index'
 import { exposesKleronTool, toolProfileGate, type KleronToolGateInput } from '../gate'
 import { nudgeBlocks } from '../conversation'
@@ -115,14 +115,16 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 beforeEach(() => {
-  setSingleFolderWorkspace(A)
+  showOnlyFolder(A)
   broadcasts.length = 0
   chat.searchedPaths.length = 0
   delegateStart.mockClear()
 })
 
 /** A fresh conversation's context; `projectRoot` binds it, its absence leaves it on the window. */
-function ctx(binding: { projectRoot?: string; cwd?: string } = {}): KleronToolContext {
+function ctx(
+  binding: { projectRoot?: string; spaceRoot?: string; cwd?: string } = {}
+): KleronToolContext {
   return {
     conversationId: `conv-${++seq}`,
     brand: 'claude',
@@ -158,6 +160,29 @@ describe('bound board writes', () => {
     expect(boardB().getCard(card.taskId)?.status).toBe('in-review')
     expect(kanbanService.getCard(card.taskId)).toBeNull()
     expect(titles(kanbanService)).toEqual(before)
+  })
+})
+
+describe('a chat pinned to its space (WS35-9)', () => {
+  it('acts on the visible space, unbound, while its own space is on screen', async () => {
+    const c = ctx({ spaceRoot: A })
+    expect(boundRoot(c)).toBeUndefined()
+    const card = await call(kanbanCreateCard, { title: 'Visible chat card', status: 'todo' }, c)
+    expect(kanbanService.getCard(card.taskId)).not.toBeNull()
+  })
+
+  it('writes its own board while another space is visible', async () => {
+    const c = ctx({ spaceRoot: B }) // B's chat; A is the visible space
+    expect(boundRoot(c)).toBe(B)
+    expect(toolRoot(c)).toBe(B)
+    const before = titles(kanbanService)
+    const card = await call(kanbanCreateCard, { title: 'Hidden chat card', status: 'todo' }, c)
+    expect(boardB().getCard(card.taskId)?.title).toBe('Hidden chat card')
+    expect(titles(kanbanService)).toEqual(before)
+  })
+
+  it("a run's projectRoot still wins over a space pin", () => {
+    expect(boundRoot(ctx({ projectRoot: B, spaceRoot: A }))).toBe(B)
   })
 })
 

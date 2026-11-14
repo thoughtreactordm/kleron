@@ -6,13 +6,36 @@ import { ipcMain, shell } from 'electron'
 import { store } from '../store'
 import { createSpaceRegistry } from '../services/spaceRegistry'
 import { broadcast } from '../services/windowBroadcast'
-import { localPath, type SpaceUpsert } from '../../shared/spaces'
+import {
+  localPath,
+  sameLocation,
+  type SpaceEntry,
+  type SpaceId,
+  type SpaceUpsert
+} from '../../shared/spaces'
 
 const registry = createSpaceRegistry(store)
 
 function changed<T>(result: T): T {
   broadcast('spaces:changed')
   return result
+}
+
+/** The registered space at this kind + location, without recording an open. */
+export function findSpaceId(input: Pick<SpaceUpsert, 'kind' | 'location'>): SpaceId | null {
+  return (
+    registry.list().find((e) => e.kind === input.kind && sameLocation(e.location, input.location))
+      ?.id ?? null
+  )
+}
+
+/**
+ * Record that main opened a space (WS35-9): bumps or mints its registry entry,
+ * whose id becomes the live space's id. The renderer's own `recordSpace` after
+ * an open finds the same entry.
+ */
+export function recordSpaceOpen(input: SpaceUpsert): SpaceEntry {
+  return changed(registry.upsert(input))
 }
 
 export function registerSpaceHandlers(): void {
