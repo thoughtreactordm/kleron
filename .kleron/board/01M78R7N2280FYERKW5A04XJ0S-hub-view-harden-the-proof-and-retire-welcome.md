@@ -1,15 +1,15 @@
 ---
 taskId: 01M78R7N2280FYERKW5A04XJ0S
 title: 'Hub view: harden the proof and retire /welcome'
-status: todo
+status: in-review
 priority: high
 labels:
   - p1
 workstream: WS35
 workstreamId: WS35-2
-order: 63
+order: 1
 created: '2026-11-12T20:47:20.129Z'
-updated: '2026-11-14T02:51:52.405Z'
+updated: '2026-11-14T05:05:52.589Z'
 ---
 Spec: [[spec-hub]] (H1, H2, H6, H8, Layout, Hub proof, open question 2).
 

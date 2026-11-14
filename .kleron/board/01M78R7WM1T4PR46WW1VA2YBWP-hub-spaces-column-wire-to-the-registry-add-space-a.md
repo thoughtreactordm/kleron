@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R7WM1T4PR46WW1VA2YBWP
 title: 'Hub Spaces column: wire to the registry, add space actions'
-status: todo
+status: in-review
 priority: medium
 labels:
   - p1
@@ -10,9 +10,9 @@ workstreamId: WS35-3
 dependsOn:
   - 01M78R7DQTHEAS2R47T94CDE2C
   - 01M78R7N2280FYERKW5A04XJ0S
-order: 64
+order: 2
 created: '2026-11-12T20:47:27.872Z'
-updated: '2026-11-14T02:51:58.892Z'
+updated: '2026-11-14T05:05:53.471Z'
 ---
 Spec: [[spec-hub]] (H3, H4, H5, Layout). Mockups: `docs/plans/hub-layouts/` (A's structure).
 

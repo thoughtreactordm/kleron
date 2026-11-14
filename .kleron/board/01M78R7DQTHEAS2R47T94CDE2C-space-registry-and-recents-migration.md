@@ -1,15 +1,15 @@
 ---
 taskId: 01M78R7DQTHEAS2R47T94CDE2C
 title: Space registry and recents migration
-status: in-progress
+status: in-review
 priority: high
 labels:
   - p1
 workstream: WS35
 workstreamId: WS35-1
-order: 125
+order: 0
 created: '2026-11-12T20:47:12.632Z'
-updated: '2026-11-14T03:57:07.251Z'
+updated: '2026-11-14T04:00:50.955Z'
 ---
 Spec: [[spec-hub]] (H4, Space registry, H16, H19).
 
