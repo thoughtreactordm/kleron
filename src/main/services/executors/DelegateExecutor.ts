@@ -195,9 +195,11 @@ export class DelegateExecutor implements Executor {
       undefined
 
     const prompt = execution.prompt
+    // The visible space's project, frozen now: the job may run (or retry) after
+    // the user switched spaces, and its wiki reads must stay on this one.
+    const projectRoot = this.resolveCwd()
     const cwd =
-      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
-      this.resolveCwd()
+      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) || projectRoot
     const files = stringArray(execution.context?.files)
     const wikiDocs = stringArray(execution.context?.wikiDocs)
     const timeoutSeconds =
@@ -259,6 +261,7 @@ export class DelegateExecutor implements Executor {
         ...(wikiDocs ? { wikiDocs } : {}),
         ...(timeoutSeconds ? { timeoutSeconds } : {}),
         ...(cwd ? { cwd } : {}),
+        ...(projectRoot ? { projectRoot } : {}),
         writable: true,
         ...(routed?.route ? { route: routed.route } : {}),
         ...(routed?.escalation ? { escalation: routed.escalation } : {})
