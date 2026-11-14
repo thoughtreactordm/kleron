@@ -80,7 +80,6 @@
               v-if="columnContent === 'list'"
               key="list"
               class="absolute inset-y-0 left-0"
-              :last-space-id="store.currentProject ? spacesStrip.currentId.value : null"
               @enter="spacesStrip.enterSpace"
             />
             <SpacesStripShell

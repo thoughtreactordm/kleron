@@ -238,6 +238,8 @@ declare global {
       spacesReorderPins: (ids: string[]) => Promise<SpaceEntry[]>
       spacesRename: (id: string, name: string) => Promise<SpaceEntry>
       spacesRemove: (id: string) => Promise<void>
+      /** Show the space's folder (or workspace file) in the OS file manager. */
+      spacesReveal: (id: string) => Promise<void>
       onSpacesChanged: (callback: () => void) => () => void
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
