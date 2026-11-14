@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXA6YPKNA1A7WED5S9NRKT
 title: 'Main: watchers and PM services per space'
-status: todo
+status: in-review
 priority: high
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-10
 dependsOn:
   - 01M7DX9XGQD99CAX7GDXYD6V0M
-order: 63
+order: 13
 created: '2026-11-14T20:52:19.028Z'
-updated: '2026-11-14T20:52:19.028Z'
+updated: '2026-11-14T22:08:46.953Z'
 ---
 Spec: [[spec-hub]] (P2, H2; P2 findings, card P2-b).
 
