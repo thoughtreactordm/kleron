@@ -54,7 +54,12 @@
         </div>
 
         <!-- The Hub. Mounted only while home, so its chat never runs beside
-             the space's own. -->
+             the space's own. Its leave end state sits in the active class,
+             not leave-to: Vue adds leave-to a frame later, and a busy frame
+             after entering a space (a grid settling) left the Hub fully
+             opaque over the panels while the rest of the camera moved. The
+             leave starts from the Hub's resting state, so nothing needs the
+             extra frame. -->
         <div
           class="fixed right-0 bottom-0 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
           :class="!spacesStrip.atHub.value && 'pointer-events-none'"
@@ -63,8 +68,7 @@
           <Transition
             enter-active-class="transition-[opacity,scale] delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity"
             enter-from-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
-            leave-active-class="transition-[opacity,scale] duration-200 ease-in motion-reduce:transition-opacity"
-            leave-to-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
+            leave-active-class="scale-[1.03] opacity-0 transition-[opacity,scale] duration-200 ease-in motion-reduce:scale-100 motion-reduce:transition-opacity"
           >
             <Hub
               v-if="spacesStrip.atHub.value"
