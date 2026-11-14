@@ -261,7 +261,6 @@ import SpaceMark from './SpaceMark.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
-import { useGitStore } from '@renderer/stores/git'
 import {
   openWorkspaceFromDialog,
   workspacesEnabled
@@ -269,7 +268,6 @@ import {
 import {
   orderStrip,
   spaceStatus,
-  toStripSpace,
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
@@ -283,7 +281,6 @@ const emit = defineEmits<{ enter: [id: string] }>()
 const strip = useSpacesStrip()
 const registry = strip.registry
 const appStore = useAppStore()
-const gitStore = useGitStore()
 const dialog = useDialog()
 
 /** In P1 the live space is the one this window has open, so it is also the last one. */
@@ -291,17 +288,14 @@ const liveId = registry.liveId
 
 // --- rows --------------------------------------------------------------------
 
-// P1 opens local spaces only, and workspaces only where they are enabled (WS19).
-const rows = computed<SpaceRowData[]>(() =>
-  registry.entries.value
-    .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
-    .map((entry) => {
-      const live = entry.id === liveId.value
-      const space = toStripSpace(entry, live)
-      if (live) space.branch = gitStore.branch
-      return { entry, space, when: timeAgo(space.lastOpened) }
-    })
-)
+// The same spaces as the strip, each with its registry entry.
+const rows = computed<SpaceRowData[]>(() => {
+  const entries = new Map(registry.entries.value.map((e) => [e.id, e]))
+  return strip.spaces.value.flatMap((space) => {
+    const entry = entries.get(space.id)
+    return entry ? [{ entry, space, when: timeAgo(space.lastOpened) }] : []
+  })
+})
 
 // Live spaces are cards (H5), pinned ones first as in the strip.
 const active = computed(() => {

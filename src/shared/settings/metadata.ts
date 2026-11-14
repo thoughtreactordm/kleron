@@ -826,6 +826,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'shortcuts'
   },
 
+  // ── Hub ──────────────────────────────────────────────────────────────────────
+  {
+    key: 'hub.columnExpanded',
+    label: 'Hub Spaces Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the Hub’s Spaces column at full width, or folded to the strip — managed from the logo, not edited here',
+    group: 'layout',
+    hidden: true,
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.rightColumnExpanded',
+    label: 'Hub Right Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the Hub’s right column (Needs you and Familiar), or collapse it to Familiar’s glyph — managed from the column, not edited here',
+    group: 'layout',
+    hidden: true,
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+
   // ── Layout ───────────────────────────────────────────────────────────────────
   {
     key: 'layout.activePreset',

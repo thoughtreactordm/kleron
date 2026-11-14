@@ -7,20 +7,14 @@
     @hub="strip.goHub"
     @close="strip.open.value = false"
     @select="strip.enterSpace"
-    @suspend="strip.suspend"
     @toggle-pin="strip.togglePin"
-  >
-    <template #bottom>
-      <SpacesProofMenu />
-    </template>
-  </SpacesStrip>
+  />
 </template>
 
 <script setup lang="ts">
 import SpacesStrip from './SpacesStrip.vue'
-import SpacesProofMenu from './SpacesProofMenu.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
-// WS35 proof: wires the mock spaces state into the strip.
+// The strip on the shared Spaces state: in a space, and as the Hub's folded column.
 const strip = useSpacesStrip()
 </script>

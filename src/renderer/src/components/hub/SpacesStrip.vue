@@ -39,7 +39,6 @@
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
-        @suspend="emit('suspend', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
       />
     </div>
@@ -61,14 +60,9 @@
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
-        @suspend="emit('suspend', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
       />
     </div>
-
-    <div class="flex-1" />
-
-    <slot name="bottom" />
   </nav>
 </template>
 
@@ -88,7 +82,6 @@ const emit = defineEmits<{
   hub: []
   close: []
   select: [id: string]
-  suspend: [id: string]
   'toggle-pin': [id: string]
 }>()
 

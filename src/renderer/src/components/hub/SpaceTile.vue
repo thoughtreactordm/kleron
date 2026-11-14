@@ -1,23 +1,26 @@
 <template>
-  <!-- Rendered like the top menus and the panel "+": on hover the tile becomes
-       a tab and the peek sheet hangs flush off its right edge (useTabJoin). -->
-  <UPopover
-    v-model:open="open"
-    mode="hover"
-    :open-delay="250"
-    :close-delay="150"
-    :content="{ side: 'right', align: 'start', sideOffset: 0 }"
-    :ui="{ content: `relative overflow-visible shadow-sheet-end! ${sheetCornerClass}` }"
+  <!-- Every live tile carries a dot: hollow while idle, filled for running and
+       needs-you. Hidden while the tile is a tab: it sits on the seam, and the
+       sheet shows the status. Outside the popover, so the button itself is the
+       trigger and keyboard focus opens the peek. -->
+  <UChip
+    :show="space.live && !open"
+    :color="status === 'needs-you' ? 'warning' : 'success'"
+    size="sm"
+    position="top-right"
+    inset
+    :ui="{ base: status === 'idle' ? 'bg-transparent ring-1 ring-accented ring-inset' : 'ring-0' }"
   >
-    <!-- Idle shows no dot: only running and needs-you earn a mark. Hidden while
-         the tile is a tab: it sits on the seam, and the sheet shows the status. -->
-    <UChip
-      :show="space.live && status !== 'idle' && !open"
-      :color="status === 'needs-you' ? 'warning' : 'success'"
-      size="sm"
-      position="top-right"
-      inset
-      :ui="{ base: 'ring-0' }"
+    <!-- Rendered like the top menus and the panel "+": on hover or focus the
+         tile becomes a tab and the peek sheet hangs flush off its right edge
+         (useTabJoin). -->
+    <UPopover
+      v-model:open="open"
+      mode="hover"
+      :open-delay="250"
+      :close-delay="150"
+      :content="{ side: 'right', align: 'start', sideOffset: 0 }"
+      :ui="{ content: `relative overflow-visible shadow-sheet-end! ${sheetCornerClass}` }"
     >
       <UButton
         ref="trigger"
@@ -31,20 +34,19 @@
       >
         <SpaceMark :space="space" />
       </UButton>
-    </UChip>
 
-    <template #content>
-      <TabJoinSeam :join="join" />
-      <div ref="sheetBody">
-        <SpacePeek
-          :space="space"
-          :current="current"
-          @suspend="emit('suspend')"
-          @toggle-pin="emit('toggle-pin')"
-        />
-      </div>
-    </template>
-  </UPopover>
+      <template #content>
+        <TabJoinSeam :join="join" />
+        <div ref="sheetBody">
+          <SpacePeek
+            :space="space"
+            :current="current"
+            @toggle-pin="emit('toggle-pin')"
+          />
+        </div>
+      </template>
+    </UPopover>
+  </UChip>
 </template>
 
 <script setup lang="ts">
@@ -59,7 +61,6 @@ const props = defineProps<{ space: StripSpace; current: boolean }>()
 const emit = defineEmits<{
   peek: [open: boolean]
   select: []
-  suspend: []
   'toggle-pin': []
 }>()
 
