@@ -859,6 +859,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'layout',
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
+  {
+    key: 'hub.warmSpaces',
+    label: 'Spaces Kept Ready',
+    valueType: 'number',
+    default: 3,
+    description:
+      'How many spaces keep their panels ready to show at once: the one on screen and the ones you were in last. Going back to one of them is instant. An older space’s panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory.',
+    group: 'layout',
+    min: 1,
+    max: 8,
+    tier: { values: { lite: 2 } } // each warm grid costs ~63 MB of renderer memory (spec-hub P2 findings)
+  },
 
   // ── Layout ───────────────────────────────────────────────────────────────────
   {

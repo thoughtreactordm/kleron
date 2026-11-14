@@ -329,6 +329,8 @@ export interface SettingsSchema {
   'hub.rightColumnExpanded': boolean
   /** The Spaces strip is open in a space, across switches and restarts (managed from the logo, not edited here) */
   'hub.stripOpen': boolean
+  /** Spaces whose panel grid stays mounted: the shown one and the most recently shown (spec-hub H21) */
+  'hub.warmSpaces': number
 
   // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */

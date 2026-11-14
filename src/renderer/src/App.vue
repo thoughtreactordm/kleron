@@ -21,14 +21,15 @@
              it). The outer box follows the strip (150ms, Dockview resizes with
              it); the inner one runs the switch, so neither waits on the other.
              The grid's size never changes on a switch, so Dockview doesn't
-             relayout mid-animation. -->
+             relayout mid-animation. Each warm space keeps its own grid here
+             (H21); only the shown one is visible, the rest are frozen. -->
         <div
-          v-if="store.currentProject"
+          v-if="warmGrids.length > 0"
           class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="spaceStyle"
         >
           <div
-            class="h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
+            class="relative h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
             :class="
               spacesStrip.atHub.value
                 ? 'invisible scale-[0.97] opacity-0 duration-200 ease-in'
@@ -36,7 +37,14 @@
             "
             :inert="spacesStrip.atHub.value"
           >
-            <PanelHost />
+            <PanelHost
+              v-for="id in warmGrids"
+              :key="id"
+              :space-id="id"
+              class="absolute inset-0"
+              :class="id !== shownSpaceId && 'invisible'"
+              :inert="id !== shownSpaceId"
+            />
           </div>
         </div>
 
@@ -162,7 +170,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
-import { isShown } from '@renderer/composables/spaceScope'
+import { isShown, shownSpaceId } from '@renderer/composables/spaceScope'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -231,6 +239,7 @@ import HubBackdrop from './components/hub/HubBackdrop.vue'
 import Hub from './views/Hub.vue'
 import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
+import { recentlyShown, warmSpaceIds } from '@renderer/composables/spaceGrids'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
@@ -336,6 +345,13 @@ const columnStyle = computed(() => ({
       ? STRIP_W
       : '0px'
 }))
+
+// The grids kept mounted: the shown space's and the most recently shown live
+// ones (`hub.warmSpaces`). One dropping out of the set unmounts, and is
+// rebuilt from its stores when its space is shown again.
+const warmGrids = computed(() =>
+  warmSpaceIds(recentlyShown.value, store.liveSpaceIds, settingsStore.get('hub.warmSpaces'))
+)
 
 const spaceStyle = computed(() => ({
   top: 'var(--ui-header-height)',

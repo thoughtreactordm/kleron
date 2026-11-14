@@ -3,6 +3,7 @@ import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
 import { currentTheme } from './useThemeSync'
 import { spaceVeiled, stripReserved } from './useSpacesStrip'
+import { useSpaceGrid } from './spaceGrids'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -128,6 +129,10 @@ export function useNativeViewOverlay(options: {
 
   const inPopout = new URLSearchParams(window.location.search).has('popout')
 
+  // The grid's own veil (spec-hub H21): a warm grid that isn't the shown
+  // space's keeps its views alive but hidden. Outside a grid, the Hub's.
+  const veiled = useSpaceGrid()?.veiled ?? spaceVeiled
+
   /**
    * An open toast intersects this view's area. Only this view freezes: the
    * toaster has already picked the freest corner, so the rest stay live.
@@ -137,7 +142,8 @@ export function useNativeViewOverlay(options: {
 
   const { isSwapped, wantsSwap, screenshotUri } = useWebviewScreenSwap(sessionId, {
     manageVisibility: false,
-    extraSwap: toastOverlap
+    extraSwap: toastOverlap,
+    veiled
   })
 
   /**
@@ -214,9 +220,10 @@ export function useNativeViewOverlay(options: {
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
-    // Behind the Hub the view hides even without a still frame: the swap's
-    // frame-first rule would otherwise leave it painting over the Hub.
-    const wanted = laidOut && !isSwapped.value && !spaceVeiled.value
+    // Veiled, the view hides even without a still frame: the swap's
+    // frame-first rule would otherwise leave it painting over the Hub, or
+    // over another space's grid.
+    const wanted = laidOut && !isSwapped.value && !veiled.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
     // paint straight over it. A view already showing keeps the swap's own rule.
@@ -283,11 +290,14 @@ export function useNativeViewOverlay(options: {
       toastRects,
       () => session.value?.status,
       spacedBottomInset,
-      spaceVeiled,
+      veiled,
       stripReserved
     ],
     () => scheduleSync()
   )
+  // A grid going hidden is frozen right after its veil rises, which would
+  // hold the watcher above: take the view down now.
+  watch(veiled, (v) => v && sync(), { flush: 'sync' })
 
   // A session change (removal, repo switch, config switch) must take the old
   // view down: nothing else will, and it would keep painting over the panel.
