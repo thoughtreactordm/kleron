@@ -18,6 +18,7 @@ import {
 } from 'vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { notifyError } from '@renderer/utils/notifyError'
 import { liveSpaceId, localPath, type SpaceEntry } from '@shared/spaces'
 import {
@@ -407,6 +408,8 @@ export interface SpacesStripApi {
   /** H15: in a space it opens and closes the strip; in the Hub it folds the Spaces column */
   toggle: () => void
   goHub: () => void
+  /** The Go to Hub key: to the Hub from a space, back to the live space from the Hub. */
+  toggleHub: () => void
   /**
    * Leave the Hub for a space, opening it first when it isn't live. The strip
    * stays open in it (H15: the strip stays put, only the area to its right
@@ -428,6 +431,7 @@ export function useSpacesStrip(): SpacesStripApi {
   const needsYou = useNeedsYou(registry.liveId)
   const hubColumnExpanded = useHubLayoutSetting('hub.columnExpanded')
   const open = useHubLayoutSetting('hub.stripOpen')
+  const { resolve } = useShortcuts()
 
   const spaces = computed<StripSpace[]>(() =>
     registry.entries.value
@@ -474,6 +478,11 @@ export function useSpacesStrip(): SpacesStripApi {
 
   function goHub(): void {
     setAtHub(true)
+  }
+
+  function toggleHub(): void {
+    if (!atHub.value) return goHub()
+    if (currentId.value) void enterSpace(currentId.value) // reports its own failures
   }
 
   async function enterSpace(id: string): Promise<boolean> {
@@ -525,6 +534,8 @@ export function useSpacesStrip(): SpacesStripApi {
     })
 
     const currentName = spaces.value.find((s) => s.id === current)?.name
+    const hubKey = resolve('spaces.goToHub') || undefined
+    const stripKey = resolve('spaces.toggleStrip') || undefined
     const sections: SpacesMenuSection[] = [
       {
         items: [
@@ -532,9 +543,10 @@ export function useSpacesStrip(): SpacesStripApi {
             ? {
                 label: `Back to ${currentName ?? 'last space'}`,
                 action: enterSpaceAction(current),
-                kind: 'back'
+                kind: 'back',
+                shortcut: hubKey
               }
-            : { label: 'Go to Hub', action: 'spaces:hub', kind: 'hub' },
+            : { label: 'Go to Hub', action: 'spaces:hub', kind: 'hub', shortcut: hubKey },
           {
             label: atHub.value
               ? hubColumnExpanded.value
@@ -544,7 +556,8 @@ export function useSpacesStrip(): SpacesStripApi {
                 ? 'Hide Spaces Strip'
                 : 'Show Spaces Strip',
             action: 'spaces:toggle-strip',
-            kind: 'strip'
+            kind: 'strip',
+            shortcut: stripKey
           }
         ]
       }
@@ -573,6 +586,7 @@ export function useSpacesStrip(): SpacesStripApi {
     attentionCount,
     toggle,
     goHub,
+    toggleHub,
     enterSpace,
     syncToProject,
     togglePin,

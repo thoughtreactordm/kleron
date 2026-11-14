@@ -235,6 +235,7 @@ import GlobalTooltip from './components/GlobalTooltip.vue'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
+import { useSpacesCommands } from '@renderer/composables/useSpacesCommands'
 import { notifyError } from '@renderer/utils/notifyError'
 import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
 import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
@@ -660,6 +661,7 @@ onMounted(async () => {
     useAgentCommands()
     useGitCommands()
     useWorkspaceCommands()
+    useSpacesCommands()
     useKanbanCommands()
     useFamiliarCommands()
     useOnboardingCommands()
@@ -809,7 +811,11 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   },
   'workspace.addFolder': () => {
     void addFolderToWorkspace()
-  }
+  },
+  // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
+  // Straight to the destination, in the Hub as in a space.
+  'spaces.goToHub': () => spacesStrip.toggleHub(),
+  'spaces.toggleStrip': () => spacesStrip.toggle()
 }
 
 const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
