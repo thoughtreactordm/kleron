@@ -47,85 +47,32 @@
       />
     </div>
 
-    <template v-if="space.live">
-      <ul
-        v-if="space.attention.length"
-        class="flex flex-col gap-1"
-      >
-        <li
-          v-for="item in space.attention"
-          :key="item.createdAt"
-          class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
-        >
-          <UIcon
-            :name="attentionIcon(item.kind)"
-            class="mt-0.5 size-3.5 shrink-0 text-warning"
-          />
-          <span class="type-supporting min-w-0 flex-1">{{ item.label }}</span>
-          <span class="type-micro shrink-0 text-dimmed">{{ ago(item.createdAt) }}</span>
-        </li>
-      </ul>
-
-      <div
-        v-if="space.agents.length"
-        class="flex flex-col gap-1"
-      >
-        <div class="type-section-label text-dimmed">Agents</div>
-        <div
-          v-for="agent in space.agents"
-          :key="agent.name"
-          class="type-supporting flex items-center gap-2"
-        >
-          <UIcon
-            name="i-lucide-bot"
-            class="size-3.5 text-muted"
-          />
-          <span class="text-highlighted">{{ agent.name }}</span>
-          <span class="truncate text-muted">{{ agent.step }}</span>
-        </div>
-      </div>
-
-      <div
-        v-if="space.devServers.length || space.board"
-        class="type-supporting flex flex-wrap items-center gap-x-3 gap-y-1 text-muted"
-      >
-        <span
-          v-for="port in space.devServers"
-          :key="port"
-          class="flex items-center gap-1"
-        >
-          <UIcon
-            name="i-lucide-server"
-            class="size-3.5"
-          />
-          {{ port }}
-        </span>
-        <span
-          v-if="space.board"
-          class="flex items-center gap-1"
-        >
-          <UIcon
-            name="i-lucide-kanban"
-            class="size-3.5"
-          />
-          {{ space.board.todo }} to do · {{ space.board.doing }} doing ·
-          {{ space.board.review }} review
-        </span>
-      </div>
-
-      <p
-        v-if="!space.attention.length && !space.agents.length && !space.devServers.length"
-        class="type-supporting text-muted"
-      >
-        Open, nothing running.
-      </p>
-    </template>
-
-    <p
-      v-else
-      class="type-supporting text-muted"
+    <!-- P1: where it is and when it was last opened, plus what waits on you in
+         the live space. Agents, dev servers and the board join in P2. -->
+    <ul
+      v-if="space.attention.length"
+      class="flex flex-col gap-1"
     >
-      Not open. Last opened {{ ago(space.lastOpened) }}.
+      <li
+        v-for="(item, i) in space.attention"
+        :key="i"
+        class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
+      >
+        <UIcon
+          :name="attentionIcon(item.kind)"
+          class="mt-0.5 size-3.5 shrink-0 text-warning"
+        />
+        <span class="type-supporting min-w-0 flex-1">{{ item.label }}</span>
+        <span class="type-micro shrink-0 text-dimmed">{{ ago(item.createdAt) }}</span>
+      </li>
+    </ul>
+
+    <p class="type-supporting text-muted">
+      {{
+        space.live
+          ? `Opened ${ago(space.lastOpened)}.`
+          : `Not open. Last opened ${ago(space.lastOpened)}.`
+      }}
     </p>
 
     <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
@@ -147,15 +94,6 @@
           size="xs"
           @click="emit('toggle-pin')"
         />
-        <UButton
-          v-if="space.live && !current"
-          label="Suspend"
-          icon="i-lucide-pause"
-          color="neutral"
-          variant="soft"
-          size="xs"
-          @click="emit('suspend')"
-        />
       </div>
     </div>
   </div>
@@ -171,7 +109,7 @@ import {
 } from '@renderer/composables/useSpacesStrip'
 
 const props = defineProps<{ space: StripSpace; current: boolean }>()
-const emit = defineEmits<{ suspend: []; 'toggle-pin': [] }>()
+const emit = defineEmits<{ 'toggle-pin': [] }>()
 
 const status = computed(() => spaceStatus(props.space))
 const mask = computed(() => svgMask(props.space.icon))

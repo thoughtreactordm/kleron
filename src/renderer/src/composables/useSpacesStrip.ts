@@ -1,27 +1,30 @@
 /**
- * WS35 strip proof: shared state for the Spaces strip and the logo toggle.
+ * Shared state for the Spaces strip, the Hub's Spaces column and the logo
+ * toggle (spec-hub, Navigation).
  *
- * PROOF ONLY. The spaces here are mock data mixed with the real current
- * project, so the Hub's and the strip's look and behaviour can be judged
- * before the space registry (WS35 P1) and live spaces (P2) exist. Switching,
- * opening and suspending mock spaces are simulated: they move the "current"
- * marker and flip `live`, and show the real project's grid. Hub ↔ space is
- * real. See spec-hub, Navigation.
- *
- * The space registry (WS35-1) is real: `useSpaceRegistry` mirrors it, and
- * `toStripSpace` builds a tile from an entry. The consumer cards swap the mock
- * seed, `REAL_ID` and `MOCK_SIBLING_FOLDERS` over to it.
+ * The tiles come from the space registry (WS35-1): `useSpaceRegistry` mirrors
+ * it, and `toStripSpace` builds a tile from an entry. In P1 the live space is
+ * the one this window has open; its attention is the Hub's Needs you list.
+ * Several live spaces, their agents and Suspend arrive with P2.
  */
-import { computed, markRaw, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
+import {
+  computed,
+  reactive,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref,
+  type WritableComputedRef
+} from 'vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { liveSpaceId, localPath, type SpaceEntry } from '@shared/spaces'
-import { dirname, join } from 'path-browserify'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { atHub } from '@renderer/composables/hubState'
-import { openWorkspaceAt } from '@renderer/composables/useWorkspaceCommands'
-import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
+import { useNeedsYou } from '@renderer/composables/useNeedsYou'
+import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
 
@@ -79,108 +82,6 @@ export function monogram(name: string): string {
   return mark.toUpperCase()
 }
 
-const MIN = 60_000
-const REAL_ID = 'current-project'
-
-function seed(): StripSpace[] {
-  const now = Date.now()
-  return [
-    {
-      id: 'oscine',
-      name: 'oscine',
-      location: 'Local',
-      branch: 'feat/smart-playlists',
-      pinned: true,
-      pinOrder: 0,
-      live: true,
-      openedAt: now - 90 * MIN,
-      lastOpened: now - 90 * MIN,
-      attention: [],
-      agents: [{ name: 'Claude', step: 'Running tests' }],
-      devServers: [':5173'],
-      board: { todo: 6, doing: 2, review: 1 }
-    },
-    {
-      id: 'kleron-site',
-      name: 'kleron-site',
-      location: 'Local',
-      branch: 'main',
-      pinned: true,
-      pinOrder: 1,
-      live: false,
-      openedAt: 0,
-      lastOpened: now - 3 * 24 * 60 * MIN,
-      attention: [],
-      agents: [],
-      devServers: [],
-      board: null
-    },
-    {
-      id: 'dotfiles',
-      name: 'dotfiles',
-      location: 'Local',
-      branch: 'main',
-      pinned: true,
-      pinOrder: 2,
-      live: true,
-      openedAt: now - 40 * MIN,
-      lastOpened: now - 40 * MIN,
-      attention: [],
-      agents: [],
-      devServers: [],
-      board: null
-    },
-    {
-      id: 'media-tools',
-      name: 'media-tools',
-      location: 'Devcontainer',
-      branch: 'fix/ffmpeg-probe',
-      pinned: false,
-      live: true,
-      openedAt: now - 30 * MIN,
-      lastOpened: now - 30 * MIN,
-      attention: [
-        { kind: 'permission', label: 'Codex wants to run `npm install`', createdAt: now - 6 * MIN }
-      ],
-      agents: [{ name: 'Codex', step: 'Waiting for permission' }],
-      devServers: [],
-      board: { todo: 3, doing: 1, review: 0 }
-    },
-    {
-      id: 'nas-backup',
-      name: 'nas-backup',
-      location: 'SSH homelab.local',
-      branch: 'main',
-      pinned: false,
-      live: true,
-      openedAt: now - 20 * MIN,
-      lastOpened: now - 20 * MIN,
-      attention: [
-        { kind: 'ask_user', label: 'Which snapshot should be pruned?', createdAt: now - 2 * MIN }
-      ],
-      agents: [{ name: 'Claude', step: 'Asked a question' }],
-      devServers: [],
-      board: null
-    },
-    {
-      id: 'familiar-lab',
-      name: 'familiar-lab',
-      location: 'Local',
-      branch: 'ws31/p3-schedules',
-      pinned: false,
-      live: true,
-      openedAt: now - 10 * MIN,
-      lastOpened: now - 10 * MIN,
-      attention: [],
-      agents: [{ name: 'Vivi', step: 'Drafting the brief' }],
-      devServers: [],
-      board: { todo: 9, doing: 1, review: 2 }
-    }
-  ]
-}
-
-/** Mock spaces that exist beside the real project on disk, so their icon lookup is real. */
-const MOCK_SIBLING_FOLDERS = new Set(['oscine', 'kleron-site'])
 /** Icon lookups by folder: undefined = not asked yet, null = none found. */
 const icons = reactive(new Map<string, string | null>())
 
@@ -270,8 +171,6 @@ function ensureIcon(path: string): void {
 }
 
 const open = ref(false)
-/** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
-const hubColumnExpanded = ref(true)
 /** A Hub ↔ space change is animating. */
 const switching = ref(false)
 
@@ -298,11 +197,6 @@ function setAtHub(value: boolean): void {
   beginSwitch()
   atHub.value = value
 }
-
-const mock = ref<StripSpace[]>(seed())
-/** null = the real project is current (or none, on the Hub) */
-const simulatedCurrent = ref<string | null>(null)
-const realOpenedAt = Date.now() - 5 * MIN
 
 export function spaceStatus(space: StripSpace): SpaceStatus {
   if (space.attention.length > 0) return 'needs-you'
@@ -462,13 +356,31 @@ export function useSpaceRegistry(): SpaceRegistryApi {
   }
 }
 
+type HubLayoutKey = 'hub.columnExpanded' | 'hub.rightColumnExpanded'
+
+/** A Hub column's open state, kept across restarts. A failed save is reported and rolled back. */
+export function useHubLayoutSetting(key: HubLayoutKey): WritableComputedRef<boolean> {
+  const settings = useSettingsStore()
+  return computed({
+    get: () => settings.get(key),
+    set: (value) => {
+      settings
+        .set(key, value)
+        .catch((err) => notifyError({ title: "Couldn't save the Hub's layout", error: err }))
+    }
+  })
+}
+
 export interface SpacesStripApi {
   /** The persistent registry the strip's tiles are built from (`toStripSpace`). */
   registry: SpaceRegistryApi
   open: Ref<boolean>
   atHub: Ref<boolean>
-  hubColumnExpanded: Ref<boolean>
+  /** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
+  hubColumnExpanded: WritableComputedRef<boolean>
+  /** Every space this window can open, most recently opened first; `orderStrip` picks the strip's. */
   spaces: ComputedRef<StripSpace[]>
+  /** The live space; null when none is open. */
   currentId: ComputedRef<string | null>
   attentionElsewhere: ComputedRef<boolean>
   /** unresolved items in other live spaces; a rise restarts the logo's cycle */
@@ -477,55 +389,40 @@ export interface SpacesStripApi {
   toggle: () => void
   goHub: () => void
   /**
-   * Leave the Hub for a space. The Spaces column folds into the strip, which
-   * stays open in the space (H15: the strip stays put, only the area to its
-   * right changes). Mock spaces stand in on the real project's grid.
+   * Leave the Hub for a space, opening it first when it isn't live. The strip
+   * stays open in it (H15: the strip stays put, only the area to its right
+   * changes). Resolves false when the space didn't open; failures are reported.
    */
-  enterSpace: (id: string) => void
+  enterSpace: (id: string) => Promise<boolean>
   /** Hub ↔ space follows the real project; see `atHub`. */
   syncToProject: (hasProject: boolean) => void
-  switchTo: (id: string) => void
-  suspend: (id: string) => void
-  raiseAttention: () => void
-  resolveAll: () => void
-  addLiveSpace: () => void
   togglePin: (id: string) => void
-  reset: () => void
 }
 
 export function useSpacesStrip(): SpacesStripApi {
-  const appStore = useAppStore()
   const gitStore = useGitStore()
-  const toast = useToast()
   const registry = useSpaceRegistry()
+  const needsYou = useNeedsYou(registry.liveId)
+  const hubColumnExpanded = useHubLayoutSetting('hub.columnExpanded')
 
-  const spaces = computed<StripSpace[]>(() => {
-    const project = appStore.currentProject
-    if (!project) return mock.value
-    const parent = dirname(project.path)
-    const withIcons = mock.value.map((s) => {
-      if (!MOCK_SIBLING_FOLDERS.has(s.id)) return s
-      const path = join(parent, s.id)
-      return { ...s, path, icon: iconFor(path) }
-    })
-    const real: StripSpace = {
-      id: REAL_ID,
-      name: project.name,
-      location: 'Local',
-      branch: gitStore.branch,
-      pinned: false,
-      live: true,
-      openedAt: realOpenedAt,
-      lastOpened: realOpenedAt,
-      attention: [],
-      agents: [],
-      devServers: [],
-      board: null,
-      path: project.path,
-      icon: iconFor(project.path)
-    }
-    return [...withIcons.filter((s) => s.name !== project.name), real]
-  })
+  const spaces = computed<StripSpace[]>(() =>
+    registry.entries.value
+      // P1 opens local spaces only, and workspaces only where they are enabled (WS19).
+      .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
+      .map((entry) => {
+        const live = entry.id === registry.liveId.value
+        const space = toStripSpace(entry, live)
+        if (live) {
+          space.branch = gitStore.branch
+          space.attention = needsYou.value.map(({ kind, label, createdAt }) => ({
+            kind,
+            label,
+            createdAt
+          }))
+        }
+        return space
+      })
+  )
 
   watch(
     () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
@@ -533,9 +430,7 @@ export function useSpacesStrip(): SpacesStripApi {
     { immediate: true }
   )
 
-  const currentId = computed(
-    () => simulatedCurrent.value ?? (appStore.currentProject ? REAL_ID : null)
-  )
+  const currentId = computed(() => registry.liveId.value)
 
   /** The logo dot: another live space needs you (the visible one's prompts are on screen). */
   const attentionElsewhere = computed(() =>
@@ -557,20 +452,22 @@ export function useSpacesStrip(): SpacesStripApi {
     setAtHub(true)
   }
 
-  function enterSpace(id: string): void {
-    if (!appStore.currentProject) {
-      // Nothing real to show: the mock spaces borrow the real project's grid.
-      toast.add({
-        title: 'Mock space',
-        description: 'Open a real project from Inactive to see the switch into a space.',
-        icon: markRaw(HubGlyph),
-        color: 'neutral'
-      })
-      return
+  async function enterSpace(id: string): Promise<boolean> {
+    if (id !== registry.liveId.value) {
+      const entry = registry.entries.value.find((e) => e.id === id)
+      if (!entry) {
+        notifyError({
+          title: "Couldn't open the space",
+          description: 'It is no longer in Spaces. Open its folder from the Hub.'
+        })
+        return false
+      }
+      // registry.open reports its own failures.
+      if (!(await registry.open(entry))) return false
     }
-    switchTo(id)
     open.value = true
     setAtHub(false)
+    return true
   }
 
   function syncToProject(hasProject: boolean): void {
@@ -578,76 +475,9 @@ export function useSpacesStrip(): SpacesStripApi {
     else if (atHub.value) setAtHub(false)
   }
 
-  function switchTo(id: string): void {
-    const space = mock.value.find((s) => s.id === id)
-    if (space && !space.live) {
-      space.live = true
-      space.openedAt = Date.now()
-    }
-    if (space) space.lastOpened = Date.now()
-    // The real space goes by its registry id in the Hub's Spaces column.
-    simulatedCurrent.value = id === REAL_ID || id === registry.liveId.value ? null : id
-    // Visiting a space doesn't resolve its attention items (spec-hub, H19).
-  }
-
-  function suspend(id: string): void {
-    const space = mock.value.find((s) => s.id === id)
-    if (!space) return
-    space.live = false
-    space.attention = []
-    space.agents = []
-    space.devServers = []
-    if (simulatedCurrent.value === id) simulatedCurrent.value = null
-  }
-
-  // --- proof controls -------------------------------------------------------
-
-  function raiseAttention(): void {
-    const candidates = mock.value.filter((s) => s.live && s.id !== currentId.value)
-    const pick = candidates[Math.floor(Math.random() * candidates.length)]
-    if (!pick) return
-    pick.attention.push({
-      kind: 'approval',
-      label: 'Vivi wants to open a PR',
-      createdAt: Date.now()
-    })
-  }
-
-  function resolveAll(): void {
-    for (const s of mock.value) s.attention = []
-  }
-
-  function addLiveSpace(): void {
-    const n = mock.value.filter((s) => s.id.startsWith('scratch-')).length + 1
-    const now = Date.now()
-    mock.value.push({
-      id: `scratch-${n}`,
-      name: `scratch-${n}`,
-      location: 'Local',
-      branch: 'main',
-      pinned: false,
-      live: true,
-      openedAt: now,
-      lastOpened: now,
-      attention: [],
-      agents: [{ name: 'Claude', step: 'Thinking' }],
-      devServers: [],
-      board: null
-    })
-  }
-
   function togglePin(id: string): void {
-    const space = mock.value.find((s) => s.id === id)
-    if (!space) return
-    space.pinned = !space.pinned
-    space.pinOrder = space.pinned
-      ? Math.max(-1, ...mock.value.filter((s) => s.pinned).map((s) => s.pinOrder ?? 0)) + 1
-      : undefined
-  }
-
-  function reset(): void {
-    mock.value = seed()
-    simulatedCurrent.value = null
+    const entry = registry.entries.value.find((e) => e.id === id)
+    if (entry) void registry.setPinned(id, !entry.pinned) // reports its own failures
   }
 
   return {
@@ -663,12 +493,6 @@ export function useSpacesStrip(): SpacesStripApi {
     goHub,
     enterSpace,
     syncToProject,
-    switchTo,
-    suspend,
-    raiseAttention,
-    resolveAll,
-    addLiveSpace,
-    togglePin,
-    reset
+    togglePin
   }
 }

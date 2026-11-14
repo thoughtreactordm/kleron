@@ -8,12 +8,12 @@
  * Familiar approvals on runs in its folders. An item leaves the list when its
  * card or approval is resolved. P3's feed swaps the source and keeps the shape.
  */
-import { computed, type ComputedRef } from 'vue'
+import { computed, type ComputedRef, type Ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { useSpaceRegistry, type SpaceAttention } from '@renderer/composables/useSpacesStrip'
+import type { SpaceAttention } from '@renderer/composables/useSpacesStrip'
 import { attentionLine } from '@renderer/utils/chatNotification'
 import { agentBrandLabel } from '@shared/agentBrands'
 import type { PermissionRequest } from '@shared/streamEvents'
@@ -41,12 +41,12 @@ function firstQuestion(req: PermissionRequest): string | null {
   return questions?.[0]?.question?.trim() || null
 }
 
-export function useNeedsYou(): ComputedRef<NeedsYouItem[]> {
+/** `liveId` is the open space's registry id (`useSpaceRegistry().liveId`). */
+export function useNeedsYou(liveId: Readonly<Ref<string | null>>): ComputedRef<NeedsYouItem[]> {
   const appStore = useAppStore()
   const chatStore = useChatStore()
   const familiar = useFamiliarStore()
   const workspace = useWorkspaceStore()
-  const registry = useSpaceRegistry()
 
   /** The open space's folders, for matching Familiar runs to it. */
   const roots = computed(() => {
@@ -108,7 +108,7 @@ export function useNeedsYou(): ComputedRef<NeedsYouItem[]> {
   }
 
   return computed(() => {
-    const spaceId = registry.liveId.value
+    const spaceId = liveId.value
     if (!spaceId) return []
     return [...chatItems(spaceId), ...approvalItems(spaceId)].sort(
       (a, b) => a.createdAt - b.createdAt

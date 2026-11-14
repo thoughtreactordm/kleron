@@ -35,6 +35,16 @@
           @click="expanded = true"
         />
       </UTooltip>
+      <UTooltip text="Collapse">
+        <UButton
+          icon="i-lucide-chevrons-right"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :aria-label="`Collapse ${familiar.name}'s column`"
+          @click="emit('collapse')"
+        />
+      </UTooltip>
     </div>
 
     <FamiliarInbox
@@ -100,6 +110,8 @@ import { useFamiliarExpression } from '@renderer/components/panels/familiar/avat
 import { FAMILIAR_COMPACT } from '@renderer/components/panels/familiar/familiarFormat'
 
 provide(FAMILIAR_COMPACT, true)
+
+const emit = defineEmits<{ collapse: [] }>()
 
 const familiar = useFamiliarStore()
 const expression = useFamiliarExpression()

@@ -39,7 +39,6 @@
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
-        @suspend="emit('suspend', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
       />
     </div>
@@ -61,7 +60,6 @@
         :current="space.id === currentId"
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
-        @suspend="emit('suspend', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
       />
     </div>
@@ -88,7 +86,6 @@ const emit = defineEmits<{
   hub: []
   close: []
   select: [id: string]
-  suspend: [id: string]
   'toggle-pin': [id: string]
 }>()
 

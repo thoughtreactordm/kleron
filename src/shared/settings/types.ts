@@ -322,6 +322,12 @@ export interface SettingsSchema {
   /** Most commits the graph loads (newest first) */
   'git.history.maxCommits': number
 
+  // Hub (spec-hub H6, H15)
+  /** The Hub's Spaces column is full width (off → folded to the strip; managed from the logo, not edited here) */
+  'hub.columnExpanded': boolean
+  /** The Hub's right column (Needs you, Familiar) is open (off → Familiar's glyph; managed from the column, not edited here) */
+  'hub.rightColumnExpanded': boolean
+
   // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string

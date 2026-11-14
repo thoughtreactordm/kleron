@@ -60,15 +60,18 @@ function spaceName(id: string): string {
 }
 
 /** A chat's card is answered in its space; an approval in the feed right below. */
-function openItem(item: NeedsYouItem): void {
+async function openItem(item: NeedsYouItem): Promise<void> {
   const target = item.target
   if (target.kind === 'familiar') {
     familiar.showRequest(target.cardId)
     return
   }
-  strip.enterSpace(item.spaceId)
-  layoutStore
-    .openConversationPanel(target.conversationId)
-    .catch((err) => notifyError({ title: "Couldn't open the conversation", error: err }))
+  // enterSpace reports its own failures.
+  if (!(await strip.enterSpace(item.spaceId))) return
+  try {
+    await layoutStore.openConversationPanel(target.conversationId)
+  } catch (err) {
+    notifyError({ title: "Couldn't open the conversation", error: err })
+  }
 }
 </script>
