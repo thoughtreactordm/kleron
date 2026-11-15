@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXAYCPHN4NFG5BC0983ZPX
 title: Cold-return veil and hover prewarm
-status: todo
+status: in-progress
 priority: medium
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-13
 dependsOn:
   - 01M7DXAN927VVV8SG9KT85Z6SD
-order: 66
+order: 0
 created: '2026-11-14T20:52:43.028Z'
-updated: '2026-11-14T20:52:43.028Z'
+updated: '2026-11-14T23:51:24.974Z'
 ---
 Spec: [[spec-hub]] (H22; P2 findings, card P2-e).
 
