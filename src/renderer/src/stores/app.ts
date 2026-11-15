@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive } from 'vue'
 import type { Project } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
-import type { SpaceId, SpaceKind } from '@shared/spaces'
+import { describeRestoreFailures, localPath, type SpaceId, type SpaceKind } from '@shared/spaces'
 import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
@@ -26,6 +26,11 @@ export const useAppStore = defineStore('app', () => {
   /** The spaces this window has open, by id, in the order they opened. */
   const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
   const liveSpaceIds = computed(() => [...openSpaces.keys()])
+  /**
+   * Live spaces a relaunch brought back that haven't been shown yet (H26).
+   * Their stores open on first show, since a space opens as the shown one.
+   */
+  const unopened = new Set<SpaceId>()
 
   const isFileExplorerOpen = ref(false)
   const isTerminalPanelOpen = ref(false)
@@ -105,8 +110,15 @@ export const useAppStore = defineStore('app', () => {
     const open = openSpaces.get(id)
     if (!open || id === shownSpaceId.value) return
     const shown = await present(id, () => projectFor(id))
-    if (shown) return recordShown(open, shown.project)
+    if (shown) {
+      await recordShown(open, shown.project)
+      if (unopened.delete(id) && shown.project) {
+        await useProjectLifecycle().emitOpen(shown.project, id)
+      }
+      return
+    }
     // Main no longer has it live: forget it here too.
+    unopened.delete(id)
     openSpaces.delete(id)
     await useProjectLifecycle().emitClose(id)
     slots.drop(id)
@@ -127,6 +139,41 @@ export const useAppStore = defineStore('app', () => {
     }
     await recordShown(open, shown.project)
     if (shown.project) await useProjectLifecycle().emitOpen(shown.project, id)
+  }
+
+  /**
+   * Take over the spaces main has live at boot (H26): the ones it brought back
+   * from the last quit, or after a reload every live one. The visible space
+   * opens as the shown one, so only its grid mounts. The others become live
+   * tiles whose stores open on their first show, through the cold return. The
+   * spaces main couldn't bring back get one notice.
+   */
+  async function restoreLiveSpaces(): Promise<void> {
+    const [live, entries] = await Promise.all([window.api.spaceList(), window.api.spacesList()])
+    // Same experience-mode gate as openProject (WS24-5).
+    if (live.length > 0 && useOnboardingStore().requireMode()) {
+      let visible: { id: SpaceId; open: OpenSpace; project: Project } | null = null
+      for (const space of live) {
+        const entry = entries.find((e) => e.id === space.id)
+        const at = entry ? localPath(entry) : null
+        if (!entry || !at || !space.pmRoot || openSpaces.has(space.id)) continue
+        const open: OpenSpace = { kind: space.kind, path: at }
+        const project: Project = { path: space.pmRoot, name: entry.name }
+        if (space.visible) {
+          visible = { id: space.id, open, project }
+          continue
+        }
+        openSpaces.set(space.id, open)
+        slots.for(space.id).project = project
+        unopened.add(space.id)
+      }
+      if (visible) {
+        const shown = visible
+        await adopt(shown.id, shown.open, () => shown.project)
+      }
+    }
+    const failures = await window.api.spaceTakeRestoreFailures()
+    if (failures.length > 0) notifyError(describeRestoreFailures(failures))
   }
 
   /**
@@ -213,6 +260,7 @@ export const useAppStore = defineStore('app', () => {
       })
     }
     openSpaces.delete(id)
+    unopened.delete(id)
     if (wasShown) {
       shownSpaceId.value = null
       await useWorkspaceStore().refresh()
@@ -286,6 +334,7 @@ export const useAppStore = defineStore('app', () => {
     liveSpaceIds,
     projectFor,
     showSpace,
+    restoreLiveSpaces,
     closeSpace,
     suspendSpace,
     isFileExplorerOpen,

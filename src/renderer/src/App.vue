@@ -676,14 +676,12 @@ onMounted(async () => {
   // mode gate (WS24-5), which reads `experience.mode`.
   await settingsStore.hydrate()
 
+  // The spaces main brought back from the last quit (WS35-18, H26). On a
+  // failure the app boots to the Hub with whatever did come back.
   try {
-    const startupPath = await window.api.getStartupProject()
-    if (startupPath) {
-      const name = getProjectFolderName(startupPath)
-      await store.openProject({ path: startupPath, name })
-    }
-  } catch {
-    // Startup project failed to load — fall through to welcome view
+    await store.restoreLiveSpaces()
+  } catch (err) {
+    notifyError({ title: "Couldn't reopen your spaces", error: err })
   }
 
   initStdoutParser()

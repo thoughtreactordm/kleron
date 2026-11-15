@@ -98,6 +98,50 @@ export type SpaceOpenResult =
 /** `space:show` / `hide` / `suspend` / `close`. `unknown`: no live space has that id. */
 export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown' }
 
+/**
+ * The live set main keeps for the next launch (H26): every live space, and the
+ * visible one. Rewritten on every lifecycle change.
+ */
+export interface PersistedLiveSpaces {
+  ids: SpaceId[]
+  visible: SpaceId | null
+}
+
+/**
+ * A space that was live at the last quit but couldn't come back (H26). It drops
+ * to Inactive. `missing`: its folder is gone. `claimed`: another Kleron instance
+ * holds it. `unavailable`: it couldn't be opened for another reason.
+ */
+export interface SpaceRestoreFailure {
+  name: string
+  reason: 'missing' | 'claimed' | 'unavailable'
+}
+
+const RESTORE_WHY: Record<SpaceRestoreFailure['reason'], string> = {
+  missing: 'its folder is gone',
+  claimed: 'it is open in another Kleron window',
+  unavailable: "it couldn't be opened"
+}
+
+/** The one notice for the spaces a relaunch couldn't bring back: a title and why, per space. */
+export function describeRestoreFailures(failures: SpaceRestoreFailure[]): {
+  title: string
+  description: string
+} {
+  if (failures.length === 1) {
+    const [only] = failures
+    const why = RESTORE_WHY[only.reason]
+    return {
+      title: `Couldn't reopen ${only.name}`,
+      description: `${why.charAt(0).toUpperCase()}${why.slice(1)}. It is under Inactive in the Hub.`
+    }
+  }
+  return {
+    title: `Couldn't reopen ${failures.length} spaces`,
+    description: `${failures.map((f) => `${f.name}: ${RESTORE_WHY[f.reason]}`).join('; ')}. They are under Inactive in the Hub.`
+  }
+}
+
 /** What an open records: the registry finds the entry by kind + location or mints one. */
 export interface SpaceUpsert {
   kind: SpaceKind

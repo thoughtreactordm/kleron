@@ -396,6 +396,10 @@ const api = {
     ipcRenderer.invoke('space:show', id) as Promise<
       import('../shared/spaces').SpaceLifecycleResult
     >,
+  spaceTakeRestoreFailures: () =>
+    ipcRenderer.invoke('space:takeRestoreFailures') as Promise<
+      import('../shared/spaces').SpaceRestoreFailure[]
+    >,
   spaceHide: (id?: string) =>
     ipcRenderer.invoke('space:hide', id) as Promise<
       import('../shared/spaces').SpaceLifecycleResult

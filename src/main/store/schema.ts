@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ProseRef } from '../../shared/prose'
 import type { FieldSchemas } from './JsonFileStore'
 import type { PersistedWorkspace } from '../../shared/workspace'
-import type { SpaceEntry } from '../../shared/spaces'
+import type { PersistedLiveSpaces, SpaceEntry } from '../../shared/spaces'
 
 /**
  * Legacy: read once by the space registry's migration (WS35-1), then left in
@@ -40,6 +40,9 @@ export interface AppStore {
   // The legacy lists were migrated into `spaces`; a removed space stays removed.
   spacesMigrated: boolean
   activeProject: string | null // absolute path of last open project
+  // The live spaces and the visible one, for the next launch (WS35-18, H26).
+  // Null until main first writes it; then the legacy `activeProject` is ignored at boot.
+  liveSpaces: PersistedLiveSpaces | null
   // Per-machine multi-folder workspace snapshots, keyed by PM-root abs path.
   // Restored on the next open of that PM root so folders survive a reboot.
   workspaces: Record<string, PersistedWorkspace>
@@ -77,6 +80,9 @@ export const appStoreFields: FieldSchemas<AppStore> = {
   spaces: z.array(spaceEntry),
   spacesMigrated: z.boolean(),
   activeProject: z.string().nullable(),
+  liveSpaces: z
+    .looseObject({ ids: z.array(z.string()), visible: z.string().nullable() })
+    .nullable(),
   workspaces: z.record(
     z.string(),
     z.looseObject({
@@ -117,6 +123,7 @@ export const defaults: AppStore = {
   spaces: [],
   spacesMigrated: false,
   activeProject: null,
+  liveSpaces: null,
   workspaces: {},
   proseRecent: {},
   settings: {

@@ -3,6 +3,7 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type {
   LiveSpace,
+  SpaceRestoreFailure,
   SpaceEntry,
   SpaceId,
   SpaceLifecycleResult,
@@ -260,6 +261,8 @@ declare global {
       spaceOpen: (input: SpaceOpenInput) => Promise<SpaceOpenResult>
       /** Make a live space the visible one. Tears nothing down (H2). */
       spaceShow: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      /** The spaces the launch couldn't bring back (H26), once: a second call gets none. */
+      spaceTakeRestoreFailures: () => Promise<SpaceRestoreFailure[]>
       /** Leave the visible space (or only `id`, when visible) for the Hub. Keeps its claim. */
       spaceHide: (id?: SpaceId) => Promise<SpaceLifecycleResult>
       /** End a live space: release its claims, close its chat DBs, stop its dev servers. */
