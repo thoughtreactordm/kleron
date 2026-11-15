@@ -99,6 +99,8 @@ interface GridSlot {
   host: HTMLElement | null
   /** Its layout has been restored (a grid shown mid-restore and left re-restores). */
   restored: boolean
+  /** Its restore is still running. */
+  restoring: boolean
   /** Resumes its panels' effects; set while it is frozen. */
   thaw: (() => void) | null
 }
@@ -2260,6 +2262,34 @@ export const useLayoutStore = defineStore('layout', () => {
   /** The space whose mode and saved state the store holds: the one its grid restores into. */
   let layoutSpaceId: SpaceId | null = null
 
+  /** Callers of `whenGridRestored`, by space, until its grid is up. */
+  const restoredWaiters = new Map<SpaceId, Array<() => void>>()
+
+  function settleRestored(spaceId: SpaceId): void {
+    restoredWaiters.get(spaceId)?.forEach((resolve) => resolve())
+    restoredWaiters.delete(spaceId)
+  }
+
+  /** The space's grid is mounted (warm): showing it is a show, not a rebuild. */
+  function hasGrid(spaceId: SpaceId): boolean {
+    return gridSlots.has(spaceId)
+  }
+
+  /**
+   * Resolves once `spaceId`'s grid is the shown one and its layout is restored.
+   * A cold return mounts the grid first, so this waits for it to attach too.
+   * Never rejects; the cold-return veil caps its own wait.
+   */
+  function whenGridRestored(spaceId: SpaceId): Promise<void> {
+    const slot = gridSlots.get(spaceId)
+    if (slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      restoredWaiters.set(spaceId, [...(restoredWaiters.get(spaceId) ?? []), resolve])
+    })
+  }
+
   /** Point the store at a grid's API and bring the grid up. */
   function activateGrid(slot: GridSlot): void {
     dockviewApi.value = slot.api
@@ -2271,15 +2301,19 @@ export const useLayoutStore = defineStore('layout', () => {
     noteActiveGroup(slot.api.activeGroup)
     if (!slot.restored) {
       slot.restored = true
+      slot.restoring = true
       void restoreLiveLayout().then(() => {
+        slot.restoring = false
         // Left before it settled: restore again when it is shown next.
         if (dockviewApi.value !== slot.api) slot.restored = false
+        else settleRestored(slot.grid.spaceId)
       })
     } else {
       syncChatZoneConvId(slot.api, 'show')
       const autoHide = autoHideBySpace.get(slot.grid.spaceId)
       if (autoHide) autoHideEdges.value = autoHide
       else restoreAutoHideEdges(slot.api)
+      if (!slot.restoring) settleRestored(slot.grid.spaceId)
     }
     setActivePanel(slot.api.activePanel?.id ?? null)
   }
@@ -2290,7 +2324,7 @@ export const useLayoutStore = defineStore('layout', () => {
    * in turn) comes up from the show.
    */
   function attachGrid(grid: SpaceGrid, api: DockviewApi, host: HTMLElement | null): void {
-    const slot: GridSlot = { grid, api, host, restored: false, thaw: null }
+    const slot: GridSlot = { grid, api, host, restored: false, restoring: false, thaw: null }
     gridSlots.set(grid.spaceId, slot)
     if (hydrated && grid.spaceId === layoutSpaceId) activateGrid(slot)
   }
@@ -2328,6 +2362,7 @@ export const useLayoutStore = defineStore('layout', () => {
     autoHideBySpace.delete(spaceId)
     mruBySpace.delete(spaceId)
     forgetShown(spaceId)
+    settleRestored(spaceId) // nothing left to wait for
   })
 
   return {
@@ -2346,6 +2381,8 @@ export const useLayoutStore = defineStore('layout', () => {
     hydrate,
     attachGrid,
     detachGrid,
+    hasGrid,
+    whenGridRestored,
     restoreLiveLayout,
     buildDefaultLayout,
     applyPreset,
