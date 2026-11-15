@@ -8,7 +8,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
 import { useWorkspaceStore } from './workspace'
 import { useOnboardingStore } from './onboarding'
-import { confirmLeaveDirtyEditors } from '../composables/useUnsavedEditorsGate'
+import { confirmEndSpace, type SpaceEnding } from '../composables/useUnsavedEditorsGate'
 import { notifyError } from '../utils/notifyError'
 
 /** A live space as this window opened it: what `space:open` took. */
@@ -183,20 +183,34 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * End a live space (the shown one by default): stop what main runs for it
-   * and drop its state. Its unsaved editor tabs get a prompt first, and a
-   * cancel keeps it open. Closing the shown space lands in the Hub.
+   * Suspend or Close a space (H24), the shown one by default. Both stop what
+   * main runs for it (agent sessions, dev servers, watchers, language servers,
+   * the claim) and drop its state here, terminals included. Suspend keeps its
+   * tile in the strip, dimmed; Close drops it to the Hub's Inactive list. A
+   * busy space, or one with unsaved editors, asks first, and a cancel keeps it
+   * open (H25). Ending the shown space lands in the Hub. Closing a suspended
+   * space, which isn't live, just unparks it.
    */
-  async function closeSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
-    if (!id || !openSpaces.has(id)) return
-    if (!(await confirmLeaveDirtyEditors({ spaceId: id }))) return
+  async function endSpace(
+    how: SpaceEnding,
+    id: SpaceId | null = shownSpaceId.value
+  ): Promise<void> {
+    if (!id) return
+    if (!openSpaces.has(id)) {
+      if (how === 'close') await unparkSpace(id)
+      return
+    }
+    if (!(await confirmEndSpace(id, how))) return
     const lifecycle = useProjectLifecycle()
     const wasShown = id === shownSpaceId.value
     if (wasShown) await lifecycle.emitLeave(id)
     try {
-      await window.api.spaceClose(id)
+      await (how === 'suspend' ? window.api.spaceSuspend(id) : window.api.spaceClose(id))
     } catch (err) {
-      notifyError({ title: "Couldn't close the space", error: err })
+      notifyError({
+        title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
+        error: err
+      })
     }
     openSpaces.delete(id)
     if (wasShown) {
@@ -210,6 +224,25 @@ export const useAppStore = defineStore('app', () => {
     }
     await lifecycle.emitClose(id)
     slots.drop(id)
+  }
+
+  /** Drop a suspended space's tile: it goes to the Hub's Inactive list. */
+  async function unparkSpace(id: SpaceId): Promise<void> {
+    try {
+      await window.api.spaceClose(id)
+    } catch (err) {
+      notifyError({ title: "Couldn't close the space", error: err })
+    }
+  }
+
+  /** Close a space, the shown one by default. */
+  function closeSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
+    return endSpace('close', id)
+  }
+
+  /** Suspend a space, the shown one by default. */
+  function suspendSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
+    return endSpace('suspend', id)
   }
 
   /** File > Close: end the shown space. */
@@ -254,6 +287,7 @@ export const useAppStore = defineStore('app', () => {
     projectFor,
     showSpace,
     closeSpace,
+    suspendSpace,
     isFileExplorerOpen,
     isTerminalPanelOpen,
     isAgentsPanelOpen,

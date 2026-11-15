@@ -12,7 +12,10 @@ const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
   back: 'i-lucide-undo-2',
   strip: 'i-lucide-panel-left',
   'needs-you': 'i-lucide-circle-alert',
-  pinned: 'i-lucide-pin'
+  pinned: 'i-lucide-pin',
+  suspended: 'i-lucide-circle-pause',
+  suspend: 'i-lucide-pause',
+  close: 'i-lucide-power'
 }
 
 /**

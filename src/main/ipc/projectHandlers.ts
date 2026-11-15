@@ -59,7 +59,9 @@ import type {
   SpaceOpenInput,
   SpaceOpenResult
 } from '../../shared/spaces'
-import { findSpaceId, recordSpaceOpen } from './spaceHandlers'
+import { findSpaceId, isSpaceSuspended, recordSpaceOpen, setSpaceSuspended } from './spaceHandlers'
+import { agentSessionService } from '../services/AgentSessionService'
+import { chatDbRouter } from '../services/chatDbRouting'
 import { broadcast } from '../services/windowBroadcast'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
@@ -220,13 +222,18 @@ function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
 }
 
 /**
- * End a live space: release its claims (H28), close its chat DBs, and stop its
- * dev servers and the language servers only it used. What else Suspend and
- * Close stop (agents, terminals, H24) lands with their own card.
+ * End a live space (H24): release its claims (H28), end its chats' agent
+ * sessions and their delegates, close its chat DBs, and stop its dev servers
+ * and the language servers only it used. Its watchers stop with the resync.
+ * The renderer kills its terminals and drops its state (WS35-15).
  */
 async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   const released = closeSpace(id, releaseProject)
   if (!released) return { ok: false, reason: 'unknown' }
+  // A chat whose db no live space owns any more was this space's (a chat in a
+  // folder another live space shares keeps its db, so it keeps running). Before
+  // the dbs close, though the router drops a late write either way.
+  agentSessionService.stopWhere((conv) => chatDbRouter.projectFor(conv) === null)
   languageServerManager.closeSpace(id)
   // A conversation pinned to any of its roots may have opened that chat.db.
   for (const root of released) closeChatDatabase(root)
@@ -236,6 +243,23 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   syncWatchers()
   if (lspSpaceId === id) pointLspAtVisible()
   broadcastLiveSpaces()
+  return { ok: true }
+}
+
+/**
+ * Suspend or Close a space (H24). Both end it the same way in main. Suspend
+ * then parks its registry entry, which keeps its tile in the strip, and Close
+ * clears that, which drops it to Inactive. Closing a parked space that is no
+ * longer live just clears it.
+ */
+async function endSpaceInMain(id: SpaceId, suspend: boolean): Promise<SpaceLifecycleResult> {
+  const ended = await closeSpaceInMain(id)
+  if (ended.ok) {
+    setSpaceSuspended(id, suspend)
+    return ended
+  }
+  if (suspend || !isSpaceSuspended(id)) return ended
+  setSpaceSuspended(id, false)
   return { ok: true }
 }
 
@@ -280,10 +304,10 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
   ipcMain.handle('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
   ipcMain.handle('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
-  // Suspend and Close end a space the same way in main for now. What tells
-  // them apart (the dimmed tile, H24) lives in the renderer and its own card.
-  ipcMain.handle('space:suspend', (_event, id: SpaceId) => closeSpaceInMain(id))
-  ipcMain.handle('space:close', (_event, id: SpaceId) => closeSpaceInMain(id))
+  // Suspend and Close end a space the same way. Only the registry's
+  // `suspended` flag (the dimmed tile, H24) tells them apart.
+  ipcMain.handle('space:suspend', (_event, id: SpaceId) => endSpaceInMain(id, true))
+  ipcMain.handle('space:close', (_event, id: SpaceId) => endSpaceInMain(id, false))
 
   // ── Workspace registry (WS19-8) ──────────────────────────────────────────
   // The renderer reads the active workspace and drives multi-folder changes

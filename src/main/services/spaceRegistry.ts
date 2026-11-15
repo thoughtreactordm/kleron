@@ -55,6 +55,15 @@ function compactPins(entries: SpaceEntry[]): SpaceEntry[] {
   })
 }
 
+/** The entry with `suspended` set, or without the key when it isn't. */
+function withSuspended(entry: SpaceEntry, suspended: boolean): SpaceEntry {
+  if (suspended) return { ...entry, suspended: true }
+  if (entry.suspended === undefined) return entry
+  const rest = { ...entry }
+  delete rest.suspended
+  return rest
+}
+
 export interface SpaceRegistry {
   /** Fold the legacy recents lists in, once. Every other call runs it first. */
   migrate(): void
@@ -62,6 +71,8 @@ export interface SpaceRegistry {
   list(): SpaceEntry[]
   upsert(input: SpaceUpsert): SpaceEntry
   setPinned(id: string, pinned: boolean): SpaceEntry
+  /** Park a space after Suspend, or drop it back to Inactive (H24). */
+  setSuspended(id: string, suspended: boolean): SpaceEntry
   reorderPins(ids: string[]): SpaceEntry[]
   rename(id: string, name: string): SpaceEntry
   remove(id: string): void
@@ -140,14 +151,17 @@ export function createSpaceRegistry(
     /**
      * Record an open: bumps `lastOpened` on the entry at that kind + location,
      * or adds one. An existing entry keeps its id, pin and name (a rename in
-     * the Hub outlives the folder's basename).
+     * the Hub outlives the folder's basename). An open resumes a suspended
+     * space, so it is no longer parked.
      */
     upsert(input: SpaceUpsert): SpaceEntry {
       const list = entries()
       const existing = list.find(
         (e) => e.kind === input.kind && sameLocation(e.location, input.location)
       )
-      if (existing) return update(existing.id, (e) => ({ ...e, lastOpened: now() }))
+      if (existing) {
+        return update(existing.id, (e) => withSuspended({ ...e, lastOpened: now() }, false))
+      }
       const entry: SpaceEntry = {
         id: newId(),
         kind: input.kind,
@@ -167,6 +181,10 @@ export function createSpaceRegistry(
         if (e.pinned === pinned) return e
         return pinned ? { ...e, pinned, pinOrder: next } : { ...e, pinned, pinOrder: undefined }
       })
+    },
+
+    setSuspended(id: string, suspended: boolean): SpaceEntry {
+      return update(id, (e) => withSuspended(e, suspended))
     },
 
     /**

@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
@@ -137,6 +137,7 @@ export function createApiMock(): ApiMock {
     })),
     spaceShow: vi.fn(async () => ({ ok: true })),
     spaceClose: vi.fn(async () => ({ ok: true })),
+    spaceSuspend: vi.fn(async () => ({ ok: true })),
     workspaceGet: vi.fn(async () => null as unknown),
     spacesUpsert: vi.fn(async () => {}),
 
@@ -190,9 +191,17 @@ export function installApi(mock: ApiMock): void {
   ;(globalThis as unknown as { window: { api: unknown } }).window.api = mock.api
 }
 
-/** Fresh pinia + installed api mock for each test. Returns the harness. */
+let pinia: Pinia | null = null
+
+/**
+ * Fresh pinia + installed api mock for each test. Returns the harness. The
+ * last test's pinia is disposed, so its stores' space lifecycle callbacks go
+ * with it.
+ */
 export function setupHarness(): ApiMock {
-  setActivePinia(createPinia())
+  if (pinia) disposePinia(pinia)
+  pinia = createPinia()
+  setActivePinia(pinia)
   atHub.value = true // as on launch with no project
   shownSpaceId.value = null
   const mock = createApiMock()

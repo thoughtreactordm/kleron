@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { effectScope, ref, type Ref } from 'vue'
 import type { WikiIndexEntry, WikiNodeKind } from '@shared/wiki'
 import { WIKI_DIR, normalizeWikiKey, wikiBaseName, isUlidPrefixMatch } from '@shared/wiki'
 import { KLERON_DIR, KANBAN_CARDS_DIR } from '@shared/kanban'
@@ -85,8 +85,12 @@ function ensureInit(): void {
   // a space re-reads its own (WS35-11).
   window.api.onWikiChanged(onlyShown(() => void refresh()))
   window.api.onKanbanChanged(onlyShown(() => void refresh()))
-  useProjectLifecycle().onSpaceShow((next) => {
-    if (next) void refresh()
+  // Once per window, whichever component asks first: a detached scope, so the
+  // callback doesn't leave when that component unmounts.
+  effectScope(true).run(() => {
+    useProjectLifecycle().onSpaceShow((next) => {
+      if (next) void refresh()
+    })
   })
 }
 

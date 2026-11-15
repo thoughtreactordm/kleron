@@ -213,6 +213,24 @@ describe('space registry operations', () => {
     expect(slots()).toEqual({ a: 0, b: undefined, c: 1 })
   })
 
+  it('Suspend parks a space until it is opened again or closed (H24)', () => {
+    const registry = registryOn()
+    const location = { type: 'local', path: '/code/a' } as const
+    const { id } = registry.upsert({ kind: 'project', name: 'a', location })
+    expect(registry.setSuspended(id, true)).toMatchObject({ id, suspended: true })
+    expect(registryOn(openStore()).list()).toMatchObject([{ id, suspended: true }])
+
+    // Reopening resumes it.
+    registry.upsert({ kind: 'project', name: 'a', location })
+    expect(registry.list()[0]).not.toHaveProperty('suspended')
+
+    // Closing a parked space drops it back to Inactive.
+    registry.setSuspended(id, true)
+    registry.setSuspended(id, false)
+    expect(registry.list()[0]).not.toHaveProperty('suspended')
+    expect(() => registry.setSuspended('nope', true)).toThrow()
+  })
+
   it('remove forgets a space and ignores unknown ids', () => {
     const registry = registryOn()
     const { id } = registry.upsert({

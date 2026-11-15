@@ -9,6 +9,9 @@ import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { ConversationSummary } from '@shared/chatDb'
+import type { PreviewSession } from '@shared/preview/preview'
+import { usePreviewSessionsStore } from '../previewSessions'
+import { answerUnsavedGate, unsavedGate } from '@renderer/composables/useUnsavedEditorsGate'
 
 // WS35-11 (spec-hub H2, H21): every live space keeps its renderer state. Two
 // spaces open side by side through the real app store; switching from A to B
@@ -157,5 +160,128 @@ describe('two live spaces side by side', () => {
     // A is still live: showing it brings its terminal back.
     await app.openProject(A)
     expect(terminal.allTabs).toHaveLength(1)
+  })
+
+  // WS35-15 (H24, H25): Suspend and Close end a space; a busy one asks first.
+  // Each test opens spaces no earlier test closed: the stores of earlier tests
+  // stay registered on the module-level lifecycle, and a stale one that saw a
+  // space close skews the next open of that id.
+  describe('Suspend and Close', () => {
+    let n = 0
+    let X: { path: string; name: string }
+    let Y: { path: string; name: string }
+    let ID_X: string
+
+    beforeEach(() => {
+      n++
+      X = { path: `/projects/x${n}`, name: `x${n}` }
+      Y = { path: `/projects/y${n}`, name: `y${n}` }
+      ID_X = `space:${X.path}`
+      ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+        scope === 'hub' || !visible ? [] : [summary(`conv-${visible.split('/').pop()}`)]
+      )
+    })
+
+    /** Open X with a terminal (and an editor tab, dirty when asked), then open Y. */
+    async function xThenY(dirty = false): Promise<string> {
+      await app.openProject(X)
+      atHub.value = false
+      const tab = terminal.openTab({ cwd: X.path })
+      const file = code.openFile(`${X.path}/main.ts`, 'x', 'typescript')
+      if (dirty) {
+        code.markDirty(file, 'edited')
+        code.registerSaveFn(file, async () => code.markSaved(file, 'edited'))
+      }
+      await app.openProject(Y)
+      return tab
+    }
+
+    function runTurnInX(): string {
+      const conv = `conv-${X.name}`
+      chat.startAgentMessage(streamTerminal(conv), 'Claude')
+      expect(chat.isStreamingFor(conv)).toBe(true)
+      return conv
+    }
+
+    const devServer = (id: string, root: string, port: number): PreviewSession =>
+      ({
+        id,
+        kind: 'dev-server',
+        projectRoot: root,
+        devServerPtyId: `pty-${id}`,
+        url: `http://localhost:${port}/`,
+        staticUrl: null,
+        status: 'ready'
+      }) as PreviewSession
+
+    it('suspending an idle space with nothing unsaved ends it without asking', async () => {
+      await xThenY()
+      await app.suspendSpace(ID_X)
+      expect(unsavedGate.open).toBe(false)
+      expect(h.api.spaceSuspend).toHaveBeenCalledWith(ID_X)
+      expect(h.api.spaceClose).not.toHaveBeenCalled()
+      expect(app.liveSpaceIds).toEqual([`space:${Y.path}`])
+    })
+
+    it('suspending a space with a running turn and a dev server asks first; Cancel keeps it', async () => {
+      const tab = await xThenY()
+      const conv = runTurnInX()
+      usePreviewSessionsStore().sessions = [
+        devServer('p1', X.path, 5173),
+        // Y's dev server isn't X's to stop.
+        devServer('p2', Y.path, 5174)
+      ]
+
+      const cancelled = app.suspendSpace(ID_X)
+      await vi.waitFor(() => expect(unsavedGate.open).toBe(true))
+      expect(unsavedGate.ending).toEqual({ how: 'suspend', name: X.name })
+      expect(unsavedGate.running).toEqual({
+        turns: [conv],
+        devServers: [`localhost:5173 · ${X.name}`]
+      })
+      expect(unsavedGate.files).toEqual([])
+      answerUnsavedGate('cancel')
+      await cancelled
+      expect(h.api.spaceSuspend).not.toHaveBeenCalled()
+      expect(app.liveSpaceIds).toHaveLength(2)
+
+      // Confirming ends it: main stops its sessions and servers, its terminals die here.
+      const confirmed = app.suspendSpace(ID_X)
+      await vi.waitFor(() => expect(unsavedGate.open).toBe(true))
+      answerUnsavedGate('discard')
+      await confirmed
+      expect(unsavedGate.open).toBe(false)
+      expect(h.api.spaceSuspend).toHaveBeenCalledWith(ID_X)
+      expect(h.api.terminalKill).toHaveBeenCalledWith({ id: tab })
+      expect(chat.runningTurnsIn(ID_X)).toEqual([])
+      expect(app.liveSpaceIds).toEqual([`space:${Y.path}`])
+    })
+
+    it('lists unsaved files in the same prompt, and Save all saves them before ending', async () => {
+      await xThenY(true)
+      const conv = runTurnInX()
+
+      const closing = app.closeSpace(ID_X)
+      await vi.waitFor(() => expect(unsavedGate.open).toBe(true))
+      expect(unsavedGate.ending).toEqual({ how: 'close', name: X.name })
+      expect(unsavedGate.files).toEqual(['main.ts'])
+      expect(unsavedGate.running.turns).toEqual([conv])
+      answerUnsavedGate('save')
+      await closing
+      expect(h.api.spaceClose).toHaveBeenCalledWith(ID_X)
+      expect(code.dirtyTabsIn('all')).toEqual([])
+      expect(app.liveSpaceIds).toEqual([`space:${Y.path}`])
+    })
+
+    it('closing a suspended space that is no longer live just unparks it', async () => {
+      await xThenY()
+      await app.closeSpace('space:/projects/parked')
+      expect(unsavedGate.open).toBe(false)
+      expect(h.api.spaceClose).toHaveBeenCalledWith('space:/projects/parked')
+      expect(app.liveSpaceIds).toHaveLength(2)
+      // Suspending a space that isn't live does nothing.
+      await app.suspendSpace('space:/projects/parked')
+      expect(h.api.spaceSuspend).not.toHaveBeenCalled()
+    })
   })
 })

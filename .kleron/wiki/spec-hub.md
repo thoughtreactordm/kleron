@@ -244,11 +244,12 @@ interface SpaceEntry {
     | { type: 'devcontainer'; path: string }     // local folder holding devcontainer.json
   pinned: boolean
   pinOrder?: number             // fixed strip slot when pinned (H19)
+  suspended?: boolean           // parked by Suspend (H24); cleared on open or Close
   lastOpened: string
 }
 ```
 
-Runtime state is derived, never stored: `live` (loaded in main; shown as a card), `inactive` (closed; shown in the list), `unreachable` (detached target not answering). A live space reports `running`, `idle` or `needs-you`, plus the time of its oldest unresolved attention item, which drives the strip order (H19). `pinned` also decides which inactive spaces appear in the strip (H16).
+Runtime state is derived, never stored: `live` (loaded in main; shown as a card), `inactive` (closed; shown in the list), `unreachable` (detached target not answering). A live space reports `running`, `idle` or `needs-you`, plus the time of its oldest unresolved attention item, which drives the strip order (H19). `pinned` also decides which inactive spaces appear in the strip (H16). `suspended` is stored, unlike the runtime states, because it is the user's choice, like a pin (WS35-15). A suspended space is inactive, but its tile stays in the strip, dimmed, until it is opened again or closed.
 
 ## Phases
 

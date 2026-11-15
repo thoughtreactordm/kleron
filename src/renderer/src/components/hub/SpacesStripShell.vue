@@ -8,6 +8,8 @@
     @close="strip.open.value = false"
     @select="strip.enterSpace"
     @toggle-pin="strip.togglePin"
+    @suspend="strip.suspend"
+    @close-space="strip.close"
   >
     <!-- In a space, Familiar stays one drop away. The Hub has it in its right column. -->
     <template

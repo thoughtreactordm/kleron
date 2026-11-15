@@ -775,7 +775,10 @@ const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = 
   'needs-you': 'i-lucide-circle-alert',
   running: 'i-lucide-circle-play',
   idle: 'i-lucide-circle',
-  pinned: 'i-lucide-pin'
+  pinned: 'i-lucide-pin',
+  suspended: 'i-lucide-circle-pause',
+  suspend: 'i-lucide-pause',
+  close: 'i-lucide-power'
 }
 
 const spacesMenu = computed<MenuBarItem>(() => {

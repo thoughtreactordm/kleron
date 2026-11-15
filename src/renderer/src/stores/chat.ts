@@ -610,6 +610,17 @@ export const useChatStore = defineStore('chat', () => {
     return convSpace.get(convId) ?? null
   }
 
+  /** A space's chats with a turn in flight, for the busy-space prompt (H25). */
+  function runningTurnsIn(spaceId: SpaceId): { id: string; title: string }[] {
+    const turns: { id: string; title: string }[] = []
+    for (const [key, state] of convStates) {
+      if (convSpace.get(key) !== spaceId) continue
+      if (state.activeTerminalId === null && state.streamingTurnTerminalId === null) continue
+      turns.push({ id: key, title: summaryOf(key)?.title || 'Untitled chat' })
+    }
+    return turns
+  }
+
   /** Currently focused conversation. Assigning ensures a live state exists. */
   const currentConversationId = computed<string | null>({
     get: () => _currentConvId.value,
@@ -3699,7 +3710,12 @@ export const useChatStore = defineStore('chat', () => {
   lifecycle.onSpaceClose((spaceId) => {
     // The Hub chat and the other spaces outlive it: drop only its threads.
     const owned = (key: string): boolean => convSpace.get(key) === spaceId
-    for (const key of [...convStates.keys()]) if (owned(key)) convStates.delete(key)
+    for (const [key, state] of [...convStates]) {
+      if (!owned(key)) continue
+      // Main ended its agent sessions (WS35-15). A turn on a PTY is killed here.
+      if (state.activeTerminalId) window.api.terminalKill({ id: state.activeTerminalId })
+      convStates.delete(key)
+    }
     for (const [term, key] of [...terminalOwner]) if (owned(key)) terminalOwner.delete(term)
     for (const key of [...persistentStreamConvIds]) {
       if (owned(key)) persistentStreamConvIds.delete(key)
@@ -3773,6 +3789,7 @@ export const useChatStore = defineStore('chat', () => {
     spaceConversationId,
     spaceConversationIdFor,
     spaceOfConversation,
+    runningTurnsIn,
     setCurrentConversation,
     ensureConversation,
     createConversation,

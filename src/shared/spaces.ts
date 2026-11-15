@@ -25,6 +25,12 @@ export interface SpaceEntry {
   pinned: boolean
   /** Fixed strip slot when pinned (H19). Absent when unpinned. */
   pinOrder?: number
+  /**
+   * Parked by Suspend (H24): not live, but its tile stays in the strip, dimmed,
+   * for a one-click resume. Opening the space or closing it clears it. Stored,
+   * unlike `live`, because it is the user's choice, like a pin.
+   */
+  suspended?: boolean
   /** ISO-8601 */
   lastOpened: string
 }
