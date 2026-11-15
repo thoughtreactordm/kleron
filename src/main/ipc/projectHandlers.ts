@@ -68,6 +68,7 @@ import { maybeAutoInitKanban } from './kanbanHandlers'
 import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
+import { languageServerManager } from '../services/LanguageServerService'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
 /** `dialog:openFolder` options. Callers other than Open Project pass their own title. */
@@ -90,7 +91,9 @@ let fileWatcher: FileWatcherService | null = null
 /**
  * The live space the project's user language servers serve. They follow the
  * visible space (H23). Hiding leaves them on the hidden space, since hide
- * tears nothing down (H2).
+ * tears nothing down (H2). The servers themselves follow it through
+ * `languageServerManager.setVisibleSpace` (WS35-14): a hidden space keeps them
+ * for a grace period, then gives them up.
  */
 let lspSpaceId: SpaceId | null = null
 
@@ -198,7 +201,10 @@ export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
 /** Make a live space the visible one. Nothing else of any space changes (H2). */
 export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
   if (!showSpace(id)) return { ok: false, reason: 'unknown' }
+  // The registry is rescoped first, so a released space reattaches against its
+  // own project's lsp.json.
   if (lspSpaceId !== id) pointLspAtVisible()
+  languageServerManager.setVisibleSpace(id)
   broadcastLiveSpaces()
   return { ok: true }
 }
@@ -207,18 +213,21 @@ export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
 function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
   if (id !== undefined && !isSpaceLive(id)) return { ok: false, reason: 'unknown' }
   hideSpace(id)
+  // Starts the hidden space's grace period. A Hub peek shorter than it keeps tsserver.
+  languageServerManager.setVisibleSpace(getVisibleSpaceId())
   broadcastLiveSpaces()
   return { ok: true }
 }
 
 /**
- * End a live space: release its claims (H28), close its chat DBs and stop its
- * dev servers. What else Suspend and Close stop (agents, terminals, language
- * servers, H24) lands with their own card.
+ * End a live space: release its claims (H28), close its chat DBs, and stop its
+ * dev servers and the language servers only it used. What else Suspend and
+ * Close stop (agents, terminals, H24) lands with their own card.
  */
 async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   const released = closeSpace(id, releaseProject)
   if (!released) return { ok: false, reason: 'unknown' }
+  languageServerManager.closeSpace(id)
   // A conversation pinned to any of its roots may have opened that chat.db.
   for (const root of released) closeChatDatabase(root)
   await getPreviewSessionManager()
