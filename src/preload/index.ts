@@ -27,6 +27,7 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
+  LspReleasedPayload,
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
@@ -1175,6 +1176,13 @@ const api = {
     ipcRenderer.on('lsp:serverStatus', handler)
     return () => {
       ipcRenderer.removeListener('lsp:serverStatus', handler)
+    }
+  },
+  onLspReleased: (callback: (payload: LspReleasedPayload) => void): (() => void) => {
+    const handler = (_: unknown, payload: LspReleasedPayload): void => callback(payload)
+    ipcRenderer.on('lsp:released', handler)
+    return () => {
+      ipcRenderer.removeListener('lsp:released', handler)
     }
   },
 

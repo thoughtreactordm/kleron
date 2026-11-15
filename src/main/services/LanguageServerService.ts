@@ -47,6 +47,7 @@ import type {
   LspRange,
   LspRequestEnvelope,
   LspRequestKind,
+  LspReleasedPayload,
   LspRequestResult,
   LspResult,
   LspServerCapabilities,
@@ -98,6 +99,14 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
  * dying, so patience is the right answer and there is nothing to give up on.
  */
 const TCP_RECONNECT_INTERVAL_MS = 3000
+/**
+ * How long a hidden space keeps its language servers (WS35-14, spec-hub H23).
+ * Long enough that a Hub peek or a hop to another space and back doesn't
+ * restart tsserver, short enough that a space left behind stops costing its
+ * servers (836 MB for the TS and Vue pair on this repo). A constant rather than
+ * an `editor.lsp.hiddenGraceSeconds` setting until someone needs to tune it.
+ */
+const HIDDEN_GRACE_MS = 2 * 60_000
 
 interface PendingRequest {
   resolve: (value: unknown) => void
@@ -954,6 +963,36 @@ function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
+/**
+ * What a config tells a server started at `root`, as one comparable string. The
+ * per-root fields are resolved first, because builtins build them as closures
+ * that are fresh objects on every recompose.
+ */
+function configFingerprint(config: LanguageServerConfig, root: string): string {
+  return JSON.stringify({
+    ...config,
+    args: resolveArgs(config, root),
+    initializationOptions: resolveInitializationOptions(config, root)
+  })
+}
+
+/** A document the renderer has open, and whose it is. */
+interface OpenDocument {
+  document: LspTextDocument
+  /**
+   * The spaces whose editors had it open (WS35-14). More than one when live
+   * spaces share a folder. Empty when it was opened with no space visible, and
+   * such a document is never released.
+   */
+  spaceIds: Set<string>
+  /**
+   * The root-marker fallback, fixed at first open. Root resolution otherwise
+   * falls back to the visible space's project, and a hidden space's files would
+   * resolve against another project when a rebuild or a show replays them.
+   */
+  projectRoot: string | null
+}
+
 export interface LanguageServerManagerOptions {
   /** Server configs to serve from. Defaults to the shared registry. */
   registry?: readonly LanguageServerConfig[]
@@ -961,6 +1000,8 @@ export interface LanguageServerManagerOptions {
   resolveProjectRoot?: () => string | null
   /** Server ids to keep switched off (`editor.lsp.disabled`). */
   disabledServerIds?: readonly string[]
+  /** How long a hidden space keeps its servers. Defaults to `HIDDEN_GRACE_MS`. */
+  hiddenGraceMs?: number
 }
 
 export class LanguageServerManager extends EventEmitter {
@@ -976,9 +1017,20 @@ export class LanguageServerManager extends EventEmitter {
   /**
    * Every document the renderer has open, by URI. Sessions hold their own copies,
    * but a server toggled off drops its sessions — this is the one place the full
-   * document survives, so re-enabling a server can replay `didOpen` to it.
+   * document survives, so re-enabling a server (or showing a released space)
+   * can replay `didOpen` to it.
    */
-  private readonly openDocuments = new Map<string, LspTextDocument>()
+  private readonly openDocuments = new Map<string, OpenDocument>()
+  /**
+   * Language servers follow the visible space (WS35-14, spec-hub H23). Hiding a
+   * space starts a grace timer, and when it runs out the space is *released*:
+   * every server only its documents use is disposed. Its documents stay here,
+   * dormant, and showing the space replays them.
+   */
+  private visibleSpaceId: string | null = null
+  private readonly releasedSpaces = new Set<string>()
+  private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly hiddenGraceMs: number
   /**
    * Where a URI's sessions were found when it was opened. `didClose` carries a
    * path so this is only a fast path, but a file deleted from disk between open
@@ -998,6 +1050,7 @@ export class LanguageServerManager extends EventEmitter {
     this.injectedRegistry = options.registry ?? null
     this.resolveProjectRoot = options.resolveProjectRoot ?? getCurrentProjectPath
     this.disabledServerIds = new Set(options.disabledServerIds ?? [])
+    this.hiddenGraceMs = options.hiddenGraceMs ?? HIDDEN_GRACE_MS
   }
 
   /**
@@ -1052,11 +1105,7 @@ export class LanguageServerManager extends EventEmitter {
         this.sessions.delete(key)
       }
     }
-    for (const [uri, keys] of [...this.sessionsByUri]) {
-      const live = keys.filter((key) => this.sessions.has(key))
-      if (live.length > 0) this.sessionsByUri.set(uri, live)
-      else this.sessionsByUri.delete(uri)
-    }
+    this.pruneSessionsByUri()
 
     // A gap announced under the old set (a `none <lang>` for a language whose
     // only server was off) must not outlive it — clear and let the replay below
@@ -1066,49 +1115,189 @@ export class LanguageServerManager extends EventEmitter {
     // Replay open documents through the new registry: `acquireSessions` now
     // yields any just-enabled server, and `syncDocument` sends `didOpen` only to
     // sessions that have not seen the file — so surviving servers are untouched.
-    // `ensureReady` is what actually spawns a freshly-created session; without it
-    // the config would sit inert and the reattached server never start.
-    for (const document of this.openDocuments.values()) {
-      const sessions = this.acquireSessions(document.filePath, document.languageId)
-      if (sessions.length === 0) continue
-      this.rememberSessions(document.uri, sessions)
-      for (const session of sessions) {
-        session.syncDocument(document)
-        void session.ensureReady().catch((err: unknown) => {
-          console.warn(`[lsp] ${session.config.id} failed to reattach:`, err)
-        })
-      }
-    }
+    this.reattach(this.liveDocuments(), 'reattach')
   }
 
   /**
    * Recompose the registry from its sources (builtins + catalog + user lsp.json)
    * and reconcile running sessions: dispose those whose config disappeared or
    * changed, attach new ones for freshly-declared servers. Called when an
-   * `lsp.json` file is saved.
+   * `lsp.json` file is saved, and when the visible space changes (its project's
+   * `lsp.json` scopes the user servers). A recompose that changes nothing for a
+   * session leaves it running, which is what lets a hop between spaces keep
+   * tsserver (WS35-14).
    */
   rebuildRegistry(): void {
-    if (this.injectedRegistry) return
-    rebuildLanguageServers()
+    if (!this.injectedRegistry) rebuildLanguageServers()
 
+    const configs = new Map(this.registry.map((config) => [config.id, config]))
     for (const [key, session] of [...this.sessions]) {
+      const next = configs.get(session.config.id)
+      const unchanged =
+        next !== undefined &&
+        !next.unavailableReason &&
+        configFingerprint(next, session.root) === configFingerprint(session.config, session.root)
+      if (unchanged) continue
       session.dispose()
       this.sessions.delete(key)
     }
-    this.sessionsByUri.clear()
+    this.pruneSessionsByUri()
     this.announced.clear()
 
-    for (const document of this.openDocuments.values()) {
-      const sessions = this.acquireSessions(document.filePath, document.languageId)
+    this.reattach(this.liveDocuments(), 'reattach after rebuild')
+  }
+
+  // ── Spaces (WS35-14) ──────────────────────────────────────────────────────
+
+  /**
+   * Follow the visible space: `null` while the Hub is up. The space being left
+   * keeps its servers for the grace period. The space being shown cancels its
+   * timer, and if it was already released its documents reattach. Servers still
+   * start only for languages it has a file open in.
+   */
+  setVisibleSpace(id: string | null): void {
+    const previous = this.visibleSpaceId
+    if (previous === id) return
+    this.visibleSpaceId = id
+    if (previous !== null) this.startGrace(previous)
+    if (id === null) return
+    this.cancelGrace(id)
+    if (this.releasedSpaces.delete(id)) {
+      this.reattach(this.documentsOf(id), 'reattach on show')
+    }
+  }
+
+  /**
+   * End a space: dispose the servers only it used and forget its documents. Its
+   * editors are gone, so nothing will replay them.
+   */
+  closeSpace(id: string): void {
+    this.cancelGrace(id)
+    if (this.visibleSpaceId === id) this.visibleSpaceId = null
+    this.release(id)
+    this.releasedSpaces.delete(id)
+    for (const [uri, open] of [...this.openDocuments]) {
+      if (!open.spaceIds.delete(id) || open.spaceIds.size > 0) continue
+      this.openDocuments.delete(uri)
+      this.sessionsByUri.delete(uri)
+    }
+  }
+
+  onReleased(listener: (payload: LspReleasedPayload) => void): () => void {
+    this.on('released', listener)
+    return () => this.off('released', listener)
+  }
+
+  private startGrace(id: string): void {
+    this.cancelGrace(id)
+    if (this.releasedSpaces.has(id)) return
+    const timer = setTimeout(() => {
+      this.graceTimers.delete(id)
+      if (this.visibleSpaceId !== id) this.release(id)
+    }, this.hiddenGraceMs)
+    timer.unref?.()
+    this.graceTimers.set(id, timer)
+  }
+
+  private cancelGrace(id: string): void {
+    const timer = this.graceTimers.get(id)
+    if (timer) clearTimeout(timer)
+    this.graceTimers.delete(id)
+  }
+
+  /**
+   * Dispose every session whose documents all belong to released spaces, `id`
+   * now among them. A session a live document still uses (another space on a
+   * shared folder, a file opened from the Hub) keeps running.
+   */
+  private release(id: string): void {
+    this.releasedSpaces.add(id)
+
+    const held = new Set<string>()
+    const dormant: string[] = []
+    for (const [uri, open] of this.openDocuments) {
+      if (this.isDormant(open)) {
+        if (open.spaceIds.has(id)) dormant.push(uri)
+      } else {
+        for (const key of this.sessionsByUri.get(uri) ?? []) held.add(key)
+      }
+    }
+
+    const released = new Map<string, { serverId: string; root: string; uris: string[] }>()
+    for (const uri of dormant) {
+      for (const key of this.sessionsByUri.get(uri) ?? []) {
+        if (held.has(key)) continue
+        let entry = released.get(key)
+        if (!entry) {
+          const session = this.sessions.get(key)
+          if (!session) continue
+          // Deleted before dispose, so its final `stopped` doesn't go looking.
+          this.sessions.delete(key)
+          session.dispose()
+          entry = { serverId: session.config.id, root: session.root, uris: [] }
+          released.set(key, entry)
+        }
+        entry.uris.push(uri)
+      }
+    }
+    this.pruneSessionsByUri()
+
+    if (released.size > 0) this.emit('released', { sessions: [...released.values()] })
+  }
+
+  /** Every space that had it open has been released. */
+  private isDormant(open: OpenDocument): boolean {
+    if (open.spaceIds.size === 0) return false
+    for (const id of open.spaceIds) if (!this.releasedSpaces.has(id)) return false
+    return true
+  }
+
+  private liveDocuments(): OpenDocument[] {
+    return [...this.openDocuments.values()].filter((open) => !this.isDormant(open))
+  }
+
+  private documentsOf(id: string): OpenDocument[] {
+    return [...this.openDocuments.values()].filter((open) => open.spaceIds.has(id))
+  }
+
+  /** Drop the URI → session links to sessions that no longer exist. */
+  private pruneSessionsByUri(): void {
+    for (const [uri, keys] of [...this.sessionsByUri]) {
+      const live = keys.filter((key) => this.sessions.has(key))
+      if (live.length > 0) this.sessionsByUri.set(uri, live)
+      else this.sessionsByUri.delete(uri)
+    }
+  }
+
+  /**
+   * Replay documents through the current registry. `ensureReady` is what spawns
+   * a freshly created session. Without it the config would sit inert and the
+   * reattached server never start.
+   */
+  private reattach(documents: readonly OpenDocument[], action: string): void {
+    for (const { document, projectRoot } of documents) {
+      const sessions = this.acquireSessions(document.filePath, document.languageId, projectRoot)
       if (sessions.length === 0) continue
       this.rememberSessions(document.uri, sessions)
       for (const session of sessions) {
         session.syncDocument(document)
         void session.ensureReady().catch((err: unknown) => {
-          console.warn(`[lsp] ${session.config.id} failed to reattach after rebuild:`, err)
+          console.warn(`[lsp] ${session.config.id} failed to ${action}:`, err)
         })
       }
     }
+  }
+
+  /** Record a document the renderer sent, under the visible space. */
+  private track(document: LspTextDocument): OpenDocument {
+    let open = this.openDocuments.get(document.uri)
+    if (open) open.document = document
+    else {
+      open = { document, spaceIds: new Set(), projectRoot: this.resolveProjectRoot() }
+      this.openDocuments.set(document.uri, open)
+    }
+    if (this.visibleSpaceId !== null) open.spaceIds.add(this.visibleSpaceId)
+    return open
   }
 
   onDiagnostics(listener: (payload: LspDiagnosticsPayload) => void): () => void {
@@ -1152,6 +1341,7 @@ export class LanguageServerManager extends EventEmitter {
    */
   notify(notification: LspNotification): void {
     if (notification.kind === 'didClose') {
+      const projectRoot = this.openDocuments.get(notification.uri)?.projectRoot
       this.openDocuments.delete(notification.uri)
       const keys = this.sessionsByUri.get(notification.uri)
       this.sessionsByUri.delete(notification.uri)
@@ -1159,7 +1349,7 @@ export class LanguageServerManager extends EventEmitter {
         ? keys
             .map((key) => this.sessions.get(key))
             .filter((session): session is LanguageServerSession => session !== undefined)
-        : this.lookupSessions(notification.filePath, notification.languageId)
+        : this.lookupSessions(notification.filePath, notification.languageId, projectRoot)
       for (const session of sessions) session.closeDocument(notification.uri)
       return
     }
@@ -1167,8 +1357,8 @@ export class LanguageServerManager extends EventEmitter {
     const document = notification.document
     // Kept whether or not a server serves it now: a disabled server re-enabled
     // later replays `didOpen` from here (`setDisabledServerIds`).
-    this.openDocuments.set(document.uri, document)
-    const sessions = this.acquireSessions(document.filePath, document.languageId)
+    const { projectRoot } = this.track(document)
+    const sessions = this.acquireSessions(document.filePath, document.languageId, projectRoot)
     if (sessions.length === 0) return
 
     this.rememberSessions(document.uri, sessions)
@@ -1218,7 +1408,11 @@ export class LanguageServerManager extends EventEmitter {
     envelope: Extract<LspRequestEnvelope, { kind: K }>
   ): Promise<LspResult<LspRequestResult<K>>> {
     const document = envelope.params.document
-    const sessions = this.acquireSessions(document.filePath, document.languageId)
+    const sessions = this.acquireSessions(
+      document.filePath,
+      document.languageId,
+      this.openDocuments.get(document.uri)?.projectRoot
+    )
     if (sessions.length === 0) {
       return { ok: false, error: `No language server configured for ${document.languageId}` }
     }
@@ -1359,9 +1553,16 @@ export class LanguageServerManager extends EventEmitter {
     )
   }
 
-  /** The sessions for this file that already exist. Does not create. */
-  private lookupSessions(filePath: string, languageId: string): LanguageServerSession[] {
-    const projectRoot = this.resolveProjectRoot()
+  /**
+   * The sessions for this file that already exist. Does not create. `projectRoot`
+   * is the root-marker fallback, the visible space's project unless the file's
+   * own was recorded at open.
+   */
+  private lookupSessions(
+    filePath: string,
+    languageId: string,
+    projectRoot: string | null = this.resolveProjectRoot()
+  ): LanguageServerSession[] {
     const found: LanguageServerSession[] = []
 
     for (const config of configsForLanguage(languageId, this.registry)) {
@@ -1380,9 +1581,12 @@ export class LanguageServerManager extends EventEmitter {
    * Returns empty — having announced why, once — when no config claims the
    * language or every config that does is missing its binary.
    */
-  private acquireSessions(filePath: string, languageId: string): LanguageServerSession[] {
+  private acquireSessions(
+    filePath: string,
+    languageId: string,
+    projectRoot: string | null = this.resolveProjectRoot()
+  ): LanguageServerSession[] {
     const configs = configsForLanguage(languageId, this.registry)
-    const projectRoot = this.resolveProjectRoot()
 
     if (configs.length === 0) {
       this.announce(`none ${languageId}`, {
@@ -1452,12 +1656,15 @@ export class LanguageServerManager extends EventEmitter {
     this.emit('status', status)
   }
 
-  /** Stop every server. App quit, and project switches. */
+  /** Stop every server. App quit. */
   shutdownAll(): void {
     for (const session of this.sessions.values()) session.dispose()
     this.sessions.clear()
     this.sessionsByUri.clear()
     this.openDocuments.clear()
+    for (const timer of this.graceTimers.values()) clearTimeout(timer)
+    this.graceTimers.clear()
+    this.releasedSpaces.clear()
     // Roots are about to change; what was missing where is no longer a claim
     // worth keeping, and the next document re-announces whatever still holds.
     this.announced.clear()

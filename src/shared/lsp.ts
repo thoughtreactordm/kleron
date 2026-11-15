@@ -287,6 +287,22 @@ export interface LspServerStatus {
   capabilities?: LspServerCapabilities
 }
 
+/**
+ * Pushed when a space hidden past its grace period gives up its servers
+ * (WS35-14, spec-hub H23). The renderer forgets these sessions' statuses and
+ * these documents' diagnostics from those servers, so a stale squiggle or a
+ * `stopped` badge doesn't outlive them. Showing the space again reattaches the
+ * documents and the fresh servers republish.
+ */
+export interface LspReleasedPayload {
+  /**
+   * The disposed sessions, keyed as statuses are (`serverId` + `root`), each
+   * with the open documents it served. A server another visible space still
+   * uses isn't released, so its diagnostics stay.
+   */
+  sessions: { serverId: string; root: string; uris: string[] }[]
+}
+
 // ---------------------------------------------------------------------------
 // Registry snapshot — what the Language Servers settings UI reads
 // ---------------------------------------------------------------------------

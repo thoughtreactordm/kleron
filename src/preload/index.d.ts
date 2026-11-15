@@ -32,6 +32,7 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
+  LspReleasedPayload,
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
@@ -677,6 +678,7 @@ declare global {
       onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
+      onLspReleased: (callback: (payload: LspReleasedPayload) => void) => () => void
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,

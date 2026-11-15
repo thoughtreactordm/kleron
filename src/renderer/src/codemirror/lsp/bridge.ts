@@ -33,6 +33,7 @@ import type {
   LspNotification,
   LspRequestKind,
   LspRequestParams,
+  LspReleasedPayload,
   LspRequestResult,
   LspResult,
   LspServerCapabilities,
@@ -117,6 +118,14 @@ function combinedDiagnostics(key: string): LspDiagnostic[] {
   return [...byServer.keys()].sort().flatMap((serverId) => byServer.get(serverId) ?? [])
 }
 
+/** Hand the views showing `key` what every server now says about it. */
+function deliver(key: string): void {
+  const set = sinks.get(key)
+  if (!set) return
+  const combined = combinedDiagnostics(key)
+  for (const sink of set) sink(combined)
+}
+
 /**
  * Receive diagnostics for `path` until the returned function is called. The
  * most recent payload, if there is one, is delivered immediately.
@@ -153,7 +162,8 @@ export function registerDiagnosticsSink(path: string, sink: DiagnosticsSink): ()
  */
 const statuses = reactive(new Map<string, LspServerStatus>())
 
-const statusKey = (status: LspServerStatus): string => `${status.serverId} ${status.root}`
+const statusKey = (status: Pick<LspServerStatus, 'serverId' | 'root'>): string =>
+  `${status.serverId} ${status.root}`
 
 /** Live status per server, for settings/status UI. */
 export const serverStatuses: DeepReadonly<Map<string, LspServerStatus>> = readonly(statuses)
@@ -264,16 +274,14 @@ export function startLspBridge(): void {
       lastDiagnostics.set(key, byServer)
     }
     byServer.set(payload.serverId, payload.diagnostics)
-
-    const set = sinks.get(key)
-    if (!set) return
-    const combined = combinedDiagnostics(key)
-    for (const sink of set) sink(combined)
+    deliver(key)
   })
 
   window.api.onLspServerStatus?.((status) => {
     statuses.set(statusKey(status), status)
   })
+
+  window.api.onLspReleased?.(forgetReleasedSessions)
 
   // A renderer reload leaves servers running from the previous window; seed
   // from their current state rather than waiting for the next status change.
@@ -287,6 +295,28 @@ export function startLspBridge(): void {
     capableLanguages.clear()
     for (const language of languages) capableLanguages.add(language)
   })
+}
+
+/**
+ * A space hidden past its grace gave up its servers (WS35-14). Forget their
+ * statuses and what they said about its files, so returning shows no stale
+ * squiggles or `stopped` badges while fresh servers start and republish.
+ *
+ * Versions are kept on purpose. The documents are still open, and main replays
+ * them to the new servers at the version it last saw. Restarting the count here
+ * would make the next `didChange` older than that `didOpen`.
+ */
+export function forgetReleasedSessions(payload: LspReleasedPayload): void {
+  for (const session of payload.sessions) {
+    statuses.delete(statusKey(session))
+    for (const uri of session.uris) {
+      const key = normalizePath(uriToPath(uri))
+      const byServer = lastDiagnostics.get(key)
+      if (!byServer?.delete(session.serverId)) continue
+      if (byServer.size === 0) lastDiagnostics.delete(key)
+      deliver(key)
+    }
+  }
 }
 
 /** Drop every cached diagnostic and version. Test-only. */
