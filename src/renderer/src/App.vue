@@ -275,6 +275,7 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
 import { useSpacesCommands } from '@renderer/composables/useSpacesCommands'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
 import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
 import type { ToastProps } from '@nuxt/ui'
@@ -414,16 +415,8 @@ const toasterConfig = computed(() => ({
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  const ok = await store.openProject(project)
-  if (!ok) {
-    toast.add({
-      title: 'Already open',
-      description: 'That project is open in another Kleron window.',
-      color: 'warning',
-      icon: 'i-lucide-lock'
-    })
-    return
-  }
+  const opened = await store.openProject(project)
+  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
 }
 
 function getProjectFolderName(path: string): string {
@@ -588,7 +581,9 @@ onMounted(async () => {
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     if (store.currentProject?.path === path) return
     const name = getProjectFolderName(path)
-    void store.openProject({ path, name })
+    void store.openProject({ path, name }).then((opened) => {
+      if (!opened.ok) notifyClaimRefused(name, opened.holder)
+    })
   })
   // No fs:changed subscription here: the main-process watcher already follows
   // every working-tree change with a root-tagged git:changed.

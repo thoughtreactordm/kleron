@@ -362,6 +362,7 @@ import {
   isEditableTarget,
   type EditTarget
 } from '@renderer/utils/editTarget'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
@@ -480,26 +481,17 @@ onUnmounted(() => {
   unsubscribeMenuAction?.()
 })
 
-function notifyAlreadyOpen(): void {
-  useToast().add({
-    title: 'Already open',
-    description: 'That project is open in another Kleron window.',
-    color: 'warning',
-    icon: 'i-lucide-lock'
-  })
-}
-
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  if (!(await appStore.openProject(project))) {
-    notifyAlreadyOpen()
-  }
+  const opened = await appStore.openProject(project)
+  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
-  if (!(await appStore.openProject({ path, name }))) notifyAlreadyOpen()
+  const opened = await appStore.openProject({ path, name })
+  if (!opened.ok) notifyClaimRefused(name, opened.holder)
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {

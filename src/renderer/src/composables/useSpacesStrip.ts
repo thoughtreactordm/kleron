@@ -24,6 +24,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { liveSpaceId, localPath, type SpaceEntry, type SpaceId } from '@shared/spaces'
 import type { KanbanBoardSnapshot } from '@shared/kanban'
 import { swallowTransient } from '@shared/errorStrategy'
@@ -420,12 +421,12 @@ export function useSpaceRegistry(): SpaceRegistryApi {
         if (entry.kind === 'workspace') {
           // openWorkspaceAt reports its own failures.
           if (!(await openWorkspaceAt(path))) return false
-        } else if (!(await appStore.openProject({ path, name: entry.name }))) {
-          notifyError({
-            title: `${entry.name} is already open`,
-            description: 'It is open in another Kleron window. Switch to that window.'
-          })
-          return false
+        } else {
+          const opened = await appStore.openProject({ path, name: entry.name })
+          if (!opened.ok) {
+            notifyClaimRefused(entry.name, opened.holder)
+            return false
+          }
         }
       } catch (err) {
         notifyError({ title: `Couldn't open ${entry.name}`, error: err })

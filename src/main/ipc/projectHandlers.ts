@@ -48,6 +48,7 @@ import {
 import {
   claimProject,
   releaseProject,
+  claimHolder,
   isClaimedByOther,
   listClaimedByOthers
 } from '../services/ProjectClaimRegistry'
@@ -55,6 +56,7 @@ import { getMainWindow } from '../window/WindowManager'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import {
   localPath,
+  type ClaimHolder,
   type PersistedLiveSpaces,
   type SpaceId,
   type SpaceKind,
@@ -201,7 +203,8 @@ export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
     validateProjectPath(input.path)
     // Claim the PM root before building, so a refusal leaves nothing behind.
     if (!claimProject(input.path)) {
-      return { ok: false, reason: 'claimed', unavailable: [input.path] }
+      const holder = claimHolder(input.path) ?? undefined
+      return { ok: false, reason: 'claimed', unavailable: [input.path], holder }
     }
     const persisted = restorableWorkspace(input.path)
     restored = !!persisted
@@ -350,13 +353,15 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
   let shown: SpaceId | null = null
   try {
     targets.forEach((target, i) => {
-      const fail = (reason: SpaceRestoreFailure['reason']): void => {
-        restoreFailures.push({ name: target.name, reason })
+      const fail = (reason: SpaceRestoreFailure['reason'], holder?: ClaimHolder): void => {
+        restoreFailures.push(
+          holder ? { name: target.name, reason, holder } : { name: target.name, reason }
+        )
       }
       if (!fs.existsSync(target.path)) return fail('missing')
       try {
         const opened = openSpaceInMain(target)
-        if (!opened.ok) return fail(opened.reason)
+        if (!opened.ok) return fail(opened.reason, opened.holder)
         if (i === visible) shown = opened.spaceId
       } catch (err) {
         console.error('[spaces] reopening a space at launch failed:', target.path, err)
@@ -381,9 +386,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   // Which projects are open in OTHER live instances — the welcome screen badges
   // and disables these so a user never clicks into an already-open project.
   ipcMain.handle('project:getClaimedByOthers', () => listClaimedByOthers())
-  ipcMain.handle('project:isClaimed', (_event, projectPath: string) =>
-    isClaimedByOther(projectPath)
-  )
+  // The live other instance holding a project, or null (H28): a refusal names it.
+  ipcMain.handle('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
 
   // Forced isolation (WS24-12): with FAFO disallowed a chat needs a worktree,
   // and worktrees need git. The renderer asks on open and offers to initialize.

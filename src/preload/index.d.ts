@@ -273,7 +273,10 @@ declare global {
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
       projectInitGit: (dir: string) => Promise<void>
-      isProjectClaimed: (projectPath: string) => Promise<boolean>
+      /** The other live instance holding this project, or null (H28). */
+      projectClaimHolder: (
+        projectPath: string
+      ) => Promise<import('../shared/spaces').ClaimHolder | null>
       onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
       workspaceGet: () => Promise<Workspace | null>

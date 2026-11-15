@@ -97,6 +97,11 @@ import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
+// The packaged build's userData, taken before the dev suffix below. The project
+// claim registry lives here for both builds: a claim only guards anything if
+// the dev build and the packaged one read the same file (H28).
+const claimRegistryDir = app.getPath('userData')
+
 // Isolate dev builds into a separate userData directory so running electron-vite
 // dev alongside a packaged instance doesn't cause Chromium profile lock contention.
 if (is.dev) {
@@ -277,19 +282,23 @@ app.whenReady().then(async () => {
   registerPopoutHandlers()
 
   // Cross-instance project claims — records which live instance owns which
-  // project so a second launch never restores a project already open elsewhere.
-  // The change callback nudges this instance's own renderer (e.g. the welcome
-  // recents list) to re-query.
-  initProjectClaimRegistry(app.getPath('userData'), () => {
-    const win = getMainWindow()
-    if (win && !win.isDestroyed()) {
-      try {
-        win.webContents.send('project:claims-changed')
-      } catch {
-        // Window is tearing down (e.g. during quit) — nothing to notify.
+  // project, and which build it is, so a second launch never restores a
+  // project already open elsewhere and a refusal can name the holder. The
+  // change callback nudges this instance's own renderer to re-query.
+  initProjectClaimRegistry(
+    claimRegistryDir,
+    () => {
+      const win = getMainWindow()
+      if (win && !win.isDestroyed()) {
+        try {
+          win.webContents.send('project:claims-changed')
+        } catch {
+          // Window is tearing down (e.g. during quit) — nothing to notify.
+        }
       }
-    }
-  })
+    },
+    is.dev ? 'dev' : 'packaged'
+  )
 
   // Startup: bring back the spaces that were live at the last quit (WS35-18,
   // H26) when the setting allows it. Read from settings.json — the old

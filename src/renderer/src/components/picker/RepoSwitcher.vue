@@ -119,6 +119,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'
 import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
 import { useSpaceRegistry } from '@renderer/composables/useSpacesStrip'
@@ -632,14 +633,9 @@ const recentWorkspaces = computed(() =>
 
 function openRecentProject(r: LocalSpace): Promise<void> {
   return run(async () => {
-    const ok = await appStore.openProject({ path: r.path, name: r.name })
-    if (!ok) {
-      toast.add({
-        title: 'Already open',
-        description: 'That project is open in another Kleron window.',
-        color: 'warning',
-        icon: 'i-lucide-lock'
-      })
+    const opened = await appStore.openProject({ path: r.path, name: r.name })
+    if (!opened.ok) {
+      notifyClaimRefused(r.name, opened.holder)
       return
     }
     emit('close')

@@ -2,7 +2,13 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive } from 'vue'
 import type { Project } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
-import { describeRestoreFailures, localPath, type SpaceId, type SpaceKind } from '@shared/spaces'
+import {
+  describeRestoreFailures,
+  localPath,
+  type ClaimHolder,
+  type SpaceId,
+  type SpaceKind
+} from '@shared/spaces'
 import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
@@ -10,6 +16,9 @@ import { useWorkspaceStore } from './workspace'
 import { useOnboardingStore } from './onboarding'
 import { confirmEndSpace, type SpaceEnding } from '../composables/useUnsavedEditorsGate'
 import { notifyError } from '../utils/notifyError'
+
+/** `openProject`'s outcome: refused while another instance holds the project (H28). */
+export type OpenProjectResult = { ok: true } | { ok: false; holder: ClaimHolder | null }
 
 /** A live space as this window opened it: what `space:open` took. */
 interface OpenSpace {
@@ -178,32 +187,34 @@ export const useAppStore = defineStore('app', () => {
 
   /**
    * Open (or switch to) a project. A project already live in this window is
-   * shown; the space left keeps running. Returns `false` without touching the
-   * shown space when it's open in another Kleron instance — no two instances
-   * may share a project's watchers/SQLite/board writes.
+   * shown; the space left keeps running. Refuses without touching the shown
+   * space when it's open in another Kleron instance, and names that instance
+   * (`notifyClaimRefused`) — no two instances may share a project's
+   * watchers/SQLite/board writes.
    *
    * Until an experience mode is picked (WS24-5) it opens the onboarding wizard
-   * instead and returns `true`: the request was handled, and callers must not
+   * instead and returns ok: the request was handled, and callers must not
    * report it as "already open".
    */
-  async function openProject(project: Project): Promise<boolean> {
-    if (!useOnboardingStore().requireMode()) return true
+  async function openProject(project: Project): Promise<OpenProjectResult> {
+    if (!useOnboardingStore().requireMode()) return { ok: true }
     const live = findOpen('project', project.path)
     if (live) {
       await showSpace(live)
-      return true
+      return { ok: true }
     }
     // Pre-check so a refused open never runs anything. The atomic claim in
     // `space:open` is still the real guard against races.
-    if (await window.api.isProjectClaimed(project.path)) return false
+    const holder = await window.api.projectClaimHolder(project.path)
+    if (holder) return { ok: false, holder }
     const result = await window.api.spaceOpen({
       kind: 'project',
       path: project.path,
       name: project.name
     })
-    if (!result.ok) return false
+    if (!result.ok) return { ok: false, holder: result.holder ?? null }
     await adopt(result.spaceId, { kind: 'project', path: project.path }, () => project)
-    return true
+    return { ok: true }
   }
 
   /**

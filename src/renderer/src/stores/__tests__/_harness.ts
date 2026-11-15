@@ -129,7 +129,7 @@ export function createApiMock(): ApiMock {
     })),
 
     // ── spaces (WS35-11): every open succeeds, ids follow the path ──
-    isProjectClaimed: vi.fn(async () => false),
+    projectClaimHolder: vi.fn(async () => null),
     spaceOpen: vi.fn(async (input: { path: string }) => ({
       ok: true,
       spaceId: `space:${input.path}`,
