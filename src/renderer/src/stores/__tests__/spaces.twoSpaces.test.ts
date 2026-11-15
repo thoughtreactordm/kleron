@@ -472,7 +472,6 @@ describe('two live spaces side by side', () => {
 
     it('Back to last space toggles between the two most recently shown spaces', async () => {
       const strip = await threeLive()
-      expect(app.recentSpaceIds).toEqual([id(R), id(Q), id(P)])
       expect(strip.backTargetId.value).toBe(id(Q))
       const first = strip.menu.value.sections[0].items
       expect(first.map((i) => [i.label, i.action])).toEqual([
@@ -500,7 +499,6 @@ describe('two live spaces side by side', () => {
 
       // A closed space drops out of the order.
       await app.closeSpace(id(Q))
-      expect(app.recentSpaceIds).toEqual([id(R), id(P)])
       expect(strip.backTargetId.value).toBe(id(P))
     })
 

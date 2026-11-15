@@ -4,9 +4,9 @@
        is a registry entry (WS35-1), keyed by space id. -->
   <nav
     aria-label="Spaces"
-    class="flex w-75 flex-col gap-4 py-3 ps-3 pe-1"
+    class="flex w-75 flex-col gap-4 px-1 py-3"
   >
-    <header class="flex items-center gap-2 pe-2">
+    <header class="flex items-center gap-2 px-2">
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Spaces</h2>
       <UFieldGroup size="xs">
         <UButton
@@ -31,10 +31,12 @@
       </UFieldGroup>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pe-2">
-      <!-- Active: open spaces as cards (H5). A click selects one, which shows
-           its peek in the right column (H7); a double-click or Enter, or the
-           peek's Open, goes to it. -->
+    <!-- Padded inside the scroller, which clips sideways too, so a card's
+         ring and the focus rings aren't cut off at its edges. -->
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
+      <!-- Active: open spaces as cards (H5). Like the strip's tiles, hovering
+           or focusing one hangs its peek off it as a tab and sheet (H7), and a
+           click goes to it. -->
       <section
         v-if="active.length"
         class="flex flex-col gap-1.5"
@@ -47,93 +49,115 @@
           :content="{ onCloseAutoFocus: keepEditFocus }"
         >
           <div class="group relative">
-            <!-- A div while renaming: an input can't sit inside a button. -->
-            <UButton
-              :as="renamingId === row.entry.id ? 'div' : 'button'"
-              color="neutral"
-              variant="ghost"
-              class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
-              :class="[
-                row.space.attention.length ? 'border-warning/40' : 'border-default',
-                row.entry.id === strip.hubPeekId.value && 'ring-2 ring-primary/50'
-              ]"
-              :aria-current="row.entry.id === liveId ? 'true' : undefined"
-              :aria-pressed="row.entry.id === strip.hubPeekId.value"
-              @click="select(row, $event)"
-              @dblclick="open(row)"
-              @keydown.enter.prevent="open(row)"
+            <SpacePeekPopover
+              :space="row.space"
+              :current="row.entry.id === liveId"
+              :here="false"
+              hint="Click the card to switch"
+              :disabled="renamingId === row.entry.id"
+              @open="open(row)"
+              @toggle-pin="strip.togglePin(row.entry.id)"
+              @suspend="strip.suspend(row.entry.id)"
+              @close="strip.close(row.entry.id)"
             >
-              <!-- 1: mark, name, status -->
-              <span class="flex items-center gap-2">
-                <SpaceMark
-                  :space="row.space"
-                  size="sm"
-                  class="text-xs text-toned"
-                />
-                <UInput
-                  v-if="renamingId === row.entry.id"
-                  v-model="renameDraft"
-                  size="xs"
-                  autofocus
-                  class="min-w-0 flex-1"
-                  aria-label="Space name"
-                  @click.stop
-                  @keydown.stop
-                  @keydown.enter="commitRename"
-                  @keydown.escape="cancelRename"
-                  @blur="commitRename"
-                />
-                <span
-                  v-else
-                  class="min-w-0 flex-1 truncate text-sm font-semibold text-highlighted"
+              <template #default="{ triggerRef, tabClass, open: peeking }">
+                <!-- A div while renaming: an input can't sit inside a button.
+                     While its peek is open the card is a tab, whose ring
+                     stands in for its border. -->
+                <UButton
+                  :ref="triggerRef"
+                  :as="renamingId === row.entry.id ? 'div' : 'button'"
+                  color="neutral"
+                  variant="ghost"
+                  class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  :class="[
+                    peeking
+                      ? 'border-transparent'
+                      : row.space.attention.length
+                        ? 'border-warning/40'
+                        : 'border-default',
+                    tabClass
+                  ]"
+                  :aria-current="row.entry.id === liveId ? 'true' : undefined"
+                  @click="open(row)"
                 >
-                  {{ row.entry.name }}
-                </span>
-                <UIcon
-                  v-if="row.entry.pinned"
-                  name="i-lucide-pin"
-                  class="size-3.5 shrink-0 text-muted"
-                  aria-label="Pinned"
-                />
-                <span
-                  v-if="row.entry.id === liveId"
-                  class="type-micro tracking-wider text-primary uppercase"
-                  >Last</span
-                >
-                <span
-                  class="size-2 shrink-0 rounded-full"
-                  :class="dotClass(row.space)"
-                  aria-hidden="true"
-                />
-              </span>
-              <!-- 2: where it runs, which branch -->
-              <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                <UIcon
-                  :name="locationIcon(row.space.location)"
-                  class="size-3.5 shrink-0"
-                />
-                <span class="shrink-0">{{ row.space.location }}</span>
-                <template v-if="row.space.branch">
-                  <UIcon
-                    name="i-lucide-git-branch"
-                    class="ms-1 size-3.5 shrink-0"
-                  />
-                  <span class="truncate font-mono">{{ row.space.branch }}</span>
-                </template>
-              </span>
-              <!-- 3: what's running, or what it needs from you -->
-              <span
-                class="flex min-w-0 items-center gap-1.5 text-xs"
-                :class="row.space.attention.length ? 'text-warning' : 'text-toned'"
-              >
-                <UIcon
-                  v-if="row.space.attention.length"
-                  name="i-lucide-circle-alert"
-                  class="size-3.5 shrink-0"
-                />
-                <span class="truncate">{{ activity(row.space) }}</span>
-              </span>
-            </UButton>
+                  <!-- 1: mark, name, status -->
+                  <span class="flex items-center gap-2">
+                    <SpaceMark
+                      :space="row.space"
+                      size="sm"
+                      class="text-xs text-toned"
+                    />
+                    <UInput
+                      v-if="renamingId === row.entry.id"
+                      v-model="renameDraft"
+                      size="xs"
+                      autofocus
+                      class="min-w-0 flex-1"
+                      aria-label="Space name"
+                      @click.stop
+                      @keydown.stop
+                      @keydown.enter="commitRename"
+                      @keydown.escape="cancelRename"
+                      @blur="commitRename"
+                    />
+                    <!-- Last rides with the name, so the pin and the dot keep
+                     the same trailing slots on every card. -->
+                    <span
+                      v-else
+                      class="flex min-w-0 flex-1 items-center gap-2"
+                    >
+                      <span class="truncate text-sm font-semibold text-highlighted">
+                        {{ row.entry.name }}
+                      </span>
+                      <span
+                        v-if="row.entry.id === liveId"
+                        class="type-micro shrink-0 tracking-wider text-primary uppercase"
+                        >Last</span
+                      >
+                    </span>
+                    <UIcon
+                      v-if="row.entry.pinned"
+                      name="i-lucide-pin"
+                      class="size-3.5 shrink-0 text-muted"
+                      aria-label="Pinned"
+                    />
+                    <span
+                      class="size-2 shrink-0 rounded-full"
+                      :class="dotClass(row.space)"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <!-- 2: where it runs, which branch -->
+                  <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    <UIcon
+                      :name="locationIcon(row.space.location)"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span class="shrink-0">{{ row.space.location }}</span>
+                    <template v-if="row.space.branch">
+                      <UIcon
+                        name="i-lucide-git-branch"
+                        class="ms-1 size-3.5 shrink-0"
+                      />
+                      <span class="truncate font-mono">{{ row.space.branch }}</span>
+                    </template>
+                  </span>
+                  <!-- 3: what's running, or what it needs from you -->
+                  <span
+                    class="flex min-w-0 items-center gap-1.5 text-xs"
+                    :class="row.space.attention.length ? 'text-warning' : 'text-toned'"
+                  >
+                    <UIcon
+                      v-if="row.space.attention.length"
+                      name="i-lucide-circle-alert"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span class="truncate">{{ activity(row.space) }}</span>
+                  </span>
+                </UButton>
+              </template>
+            </SpacePeekPopover>
             <UDropdownMenu
               :items="menuItems(row)"
               :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
@@ -261,6 +285,7 @@
 import { computed, ref } from 'vue'
 import type { ButtonProps, ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import SpaceMark from './SpaceMark.vue'
+import SpacePeekPopover from './SpacePeekPopover.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
@@ -331,16 +356,6 @@ async function open(row: SpaceRowData): Promise<void> {
   // A live space is entered like a strip tile: shown warm, or rebuilt under the veil (H22).
   if (row.space.live) return emit('enter', row.entry.id)
   if (await registry.open(row.entry)) emit('enter', row.entry.id)
-}
-
-/**
- * Show a live card's peek in the right column, or hide it when it is showing.
- * A double-click's second click is left to `open`, so the peek doesn't flicker off.
- */
-function select(row: SpaceRowData, e: MouseEvent): void {
-  if (renamingId.value === row.entry.id || e.detail > 1) return
-  const peek = strip.hubPeekId
-  peek.value = peek.value === row.entry.id ? null : row.entry.id
 }
 
 async function openFolder(): Promise<void> {

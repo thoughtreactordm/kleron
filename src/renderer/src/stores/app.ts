@@ -26,16 +26,6 @@ export const useAppStore = defineStore('app', () => {
   /** The spaces this window has open, by id, in the order they opened. */
   const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
   const liveSpaceIds = computed(() => [...openSpaces.keys()])
-  /**
-   * Live spaces by when they were last shown, most recent first: the shown one
-   * (or, in the Hub, the one behind it), then the one before. Back to last
-   * space reads the first two.
-   */
-  const recentSpaceIds = ref<SpaceId[]>([])
-
-  function forgetRecent(id: SpaceId): void {
-    recentSpaceIds.value = recentSpaceIds.value.filter((r) => r !== id)
-  }
 
   const isFileExplorerOpen = ref(false)
   const isTerminalPanelOpen = ref(false)
@@ -89,7 +79,6 @@ export const useAppStore = defineStore('app', () => {
     const shown = project()
     slots.for(id).project = shown
     shownSpaceId.value = id
-    recentSpaceIds.value = [id, ...recentSpaceIds.value.filter((r) => r !== id)]
     isFileExplorerOpen.value = true
     await lifecycle.emitShow(id, prev)
     await window.api.storeSet('activeProject', shown?.path ?? null)
@@ -119,7 +108,6 @@ export const useAppStore = defineStore('app', () => {
     if (shown) return recordShown(open, shown.project)
     // Main no longer has it live: forget it here too.
     openSpaces.delete(id)
-    forgetRecent(id)
     await useProjectLifecycle().emitClose(id)
     slots.drop(id)
     notifyError({
@@ -135,7 +123,6 @@ export const useAppStore = defineStore('app', () => {
     // Only a space closed in main between its open and its show lands here.
     if (!shown) {
       openSpaces.delete(id)
-      forgetRecent(id)
       throw new Error('The space closed while it was opening.')
     }
     await recordShown(open, shown.project)
@@ -226,7 +213,6 @@ export const useAppStore = defineStore('app', () => {
       })
     }
     openSpaces.delete(id)
-    forgetRecent(id)
     if (wasShown) {
       shownSpaceId.value = null
       await useWorkspaceStore().refresh()
@@ -298,7 +284,6 @@ export const useAppStore = defineStore('app', () => {
   return {
     currentProject,
     liveSpaceIds,
-    recentSpaceIds,
     projectFor,
     showSpace,
     closeSpace,

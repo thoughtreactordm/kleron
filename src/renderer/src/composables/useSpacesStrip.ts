@@ -42,6 +42,7 @@ import { devServersIn } from '@renderer/composables/useUnsavedEditorsGate'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
+import { recentlyShown } from '@renderer/composables/spaceGrids'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatAttention, useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
@@ -206,9 +207,6 @@ function ensureIcon(path: string): void {
  * re-measure when it flips, since the grid moves without necessarily resizing.
  */
 export const stripReserved = ref(false)
-
-/** The live space whose peek the Hub's right column shows (H7). Cleared on entering a space. */
-const hubPeekId = ref<string | null>(null)
 
 /** A Hub ↔ space change is animating. */
 const switching = ref(false)
@@ -485,8 +483,6 @@ export interface SpacesStripApi {
   backTargetId: ComputedRef<string | null>
   /** Back to last space: to `backTargetId`, or to the Hub when there is none. */
   backToLast: () => void
-  /** The live space whose peek the Hub's right column shows (H7); null shows Needs you and Vivi. */
-  hubPeekId: Ref<string | null>
   /**
    * Leave the Hub for a space, opening it first when it isn't live. The strip
    * stays open in it (H15: the strip stays put, only the area to its right
@@ -589,7 +585,9 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   const backTargetId = computed<string | null>(() => {
-    const recent = appStore.recentSpaceIds
+    // The warm grids' order (shown spaces, most recent first), live ones only.
+    const live = new Set(appStore.liveSpaceIds)
+    const recent = recentlyShown.value.filter((id) => live.has(id))
     if (atHub.value) return currentId.value ?? recent[0] ?? null
     return recent.find((id) => id !== currentId.value) ?? null
   })
@@ -618,7 +616,6 @@ export function useSpacesStrip(): SpacesStripApi {
 
   function arrive(): void {
     open.value = true
-    hubPeekId.value = null
     setAtHub(false)
   }
 
@@ -784,7 +781,6 @@ export function useSpacesStrip(): SpacesStripApi {
     toggleHub,
     backTargetId,
     backToLast,
-    hubPeekId,
     enterSpace,
     syncToProject,
     togglePin,
