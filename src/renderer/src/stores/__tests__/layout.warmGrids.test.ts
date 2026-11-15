@@ -155,11 +155,25 @@ describe('layout store — a grid per warm space', () => {
     layout.detachGrid(ID_B, b.api)
     expect(dockviewApi.value).toBe(a.api)
 
-    // Back to B: a new grid mounts and is rebuilt from B's saved layout.
+    // A shown warm grid has nothing to wait for (WS35-13).
+    expect(layout.hasGrid(ID_A)).toBe(true)
+    let warmReady = false
+    void layout.whenGridRestored(ID_A).then(() => (warmReady = true))
+    await settle()
+    expect(warmReady).toBe(true)
+
+    // Back to B: a new grid mounts and is rebuilt from B's saved layout. The
+    // cold-return veil waits for that restore, across the grid's attach.
+    expect(layout.hasGrid(ID_B)).toBe(false)
     await app.openProject(B)
+    let coldReady = false
+    void layout.whenGridRestored(ID_B).then(() => (coldReady = true))
+    await settle()
+    expect(coldReady).toBe(false)
     const b2 = fakeApi()
     layout.attachGrid(makeGrid(ID_B), b2.api, null)
     await settle()
+    expect(coldReady).toBe(true)
     expect(dockviewApi.value).toBe(b2.api)
     expect(b2.rebuilds()).toBeGreaterThan(0)
     // Chat panels re-pair to a live conversation, which this mock doesn't list.

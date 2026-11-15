@@ -32,6 +32,9 @@ import {
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 
@@ -194,10 +197,11 @@ export const SWITCH_MS = 380
 
 /**
  * Native views (Preview, artifacts) paint above the DOM, so they can't fade
- * with the grid. While the space is behind the Hub, or on its way in or out,
- * they show their still frame (which does move with the grid) or nothing.
+ * with the grid. While the space is behind the Hub, on its way in or out, or
+ * under the cold-return veil, they show their still frame (which does move
+ * with the grid) or nothing.
  */
-export const spaceVeiled = computed(() => atHub.value || switching.value)
+export const spaceVeiled = computed(() => atHub.value || switching.value || veilUp.value)
 
 let switchTimer: number | undefined
 function beginSwitch(): void {
@@ -485,22 +489,41 @@ export function useSpacesStrip(): SpacesStripApi {
     if (currentId.value) void enterSpace(currentId.value) // reports its own failures
   }
 
-  async function enterSpace(id: string): Promise<boolean> {
-    if (id !== registry.liveId.value) {
-      const entry = registry.entries.value.find((e) => e.id === id)
-      if (!entry) {
-        notifyError({
-          title: "Couldn't open the space",
-          description: 'It is no longer in Spaces. Open its folder from the Hub.'
-        })
-        return false
-      }
-      // registry.open reports its own failures.
-      if (!(await registry.open(entry))) return false
+  /** Make `id` the live space, opening it when needed. Failures are reported. */
+  async function showLive(id: string): Promise<boolean> {
+    if (id === registry.liveId.value) return true
+    const entry = registry.entries.value.find((e) => e.id === id)
+    if (!entry) {
+      notifyError({
+        title: "Couldn't open the space",
+        description: 'It is no longer in Spaces. Open its folder from the Hub.'
+      })
+      return false
     }
+    // registry.open reports its own failures.
+    return registry.open(entry)
+  }
+
+  function arrive(): void {
     open.value = true
     setAtHub(false)
-    return true
+  }
+
+  async function enterSpace(id: string): Promise<boolean> {
+    // H22: a space whose grid isn't mounted is rebuilt under the veil, and
+    // the camera moves only once the grid has settled. Warm ones just show.
+    const layout = useLayoutStore()
+    if (id === shownSpaceId.value || layout.hasGrid(id)) {
+      if (!(await showLive(id))) return false
+      arrive()
+      return true
+    }
+    return runVeiledSwitch({
+      from: atHub.value ? null : shownSpaceId.value,
+      enter: () => showLive(id),
+      restored: () => layout.whenGridRestored(id),
+      reveal: arrive
+    })
   }
 
   function syncToProject(hasProject: boolean): void {

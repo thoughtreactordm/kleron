@@ -47,7 +47,9 @@
               :key="id"
               :space-id="id"
               class="absolute inset-0"
-              :class="id !== shownSpaceId && 'invisible [content-visibility:hidden]'"
+              :class="
+                id !== shownSpaceId && id !== heldSpaceId && 'invisible [content-visibility:hidden]'
+              "
               :inert="id !== shownSpaceId"
             />
           </div>
@@ -75,6 +77,18 @@
               class="origin-center"
             />
           </Transition>
+        </div>
+
+        <!-- The cold-return veil (H22) covers the area that changes, under the
+             left slot. The space left stays visible beneath it (`heldSpaceId`:
+             it comes later in the list, so it paints over the grid being
+             rebuilt) until the veil lifts and the camera moves. -->
+        <div
+          class="fixed right-0 bottom-0 z-[5] transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :class="!veilUp && 'pointer-events-none'"
+          :style="spacesStrip.atHub.value ? hubStyle : spaceStyle"
+        >
+          <SpaceVeil />
         </div>
 
         <!-- The left slot: in the Hub, the Spaces column or (folded) the strip;
@@ -249,6 +263,8 @@ import Hub from './views/Hub.vue'
 import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
 import { recentlyShown, warmSpaceIds } from '@renderer/composables/spaceGrids'
+import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
+import SpaceVeil from './components/hub/SpaceVeil.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
