@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXBRCP9DW8W4H5WWJVN6E4
 title: 'Relaunch restores live spaces, lazily'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - p2
@@ -11,9 +11,9 @@ dependsOn:
   - 01M7DX9XGQD99CAX7GDXYD6V0M
   - 01M7DXACSVNAFSAXHPC31YGZ52
   - 01M7DXAN927VVV8SG9KT85Z6SD
-order: 71
+order: 0
 created: '2026-11-14T20:53:09.652Z'
-updated: '2026-11-14T20:53:09.652Z'
+updated: '2026-11-15T02:22:46.469Z'
 ---
 Spec: [[spec-hub]] (H26; P2, card P2-j).
 

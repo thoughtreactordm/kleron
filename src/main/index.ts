@@ -54,7 +54,7 @@ import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
-import { registerProjectHandlers, openSpaceInMain, showSpaceInMain } from './ipc/projectHandlers'
+import { registerProjectHandlers, restoreLiveSpacesInMain } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
@@ -291,37 +291,10 @@ app.whenReady().then(async () => {
     }
   })
 
-  // Startup: auto-reopen last project if enabled and path exists
-  const activeProject = store.get('activeProject') as string | null
-  // Read from settings.json — the old electron-store key was migrated there on
-  // first launch and is no longer written, so reading it ignored the toggle.
-  const reopenLastProject = settingsService.get('startup.reopenLastProject') ?? true
-  if (reopenLastProject && activeProject) {
-    try {
-      if (!fs.existsSync(activeProject)) {
-        store.set('activeProject', null)
-      } else {
-        // Open the last project as a live space and show it (WS35-9): claims,
-        // its persisted multi-folder workspace (WS19-16), the watchers and the
-        // project's lsp.json servers all come up through the space lifecycle.
-        const opened = openSpaceInMain({ kind: 'project', path: activeProject })
-        if (opened.ok) {
-          showSpaceInMain(opened.spaceId)
-        } else {
-          // Another live instance already owns this project — open to a fresh
-          // (Hub) state instead of double-opening. Leave the persisted pointer
-          // untouched: it's the global "last project", still valid for that
-          // other instance and for the next cold start once it's free.
-          console.log(
-            '[claim] last project is open in another instance; starting fresh:',
-            activeProject
-          )
-        }
-      }
-    } catch {
-      store.set('activeProject', null)
-    }
-  }
+  // Startup: bring back the spaces that were live at the last quit (WS35-18,
+  // H26) when the setting allows it. Read from settings.json — the old
+  // electron-store key was migrated there on first launch and is no longer written.
+  restoreLiveSpacesInMain(settingsService.get('startup.reopenLastProject') ?? true)
 
   setupApplicationMenu()
   // A login start boots with no window on screen; the host and tray start as usual.

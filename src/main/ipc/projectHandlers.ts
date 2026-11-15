@@ -53,13 +53,25 @@ import {
 } from '../services/ProjectClaimRegistry'
 import { getMainWindow } from '../window/WindowManager'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
-import type {
-  SpaceId,
-  SpaceLifecycleResult,
-  SpaceOpenInput,
-  SpaceOpenResult
+import {
+  localPath,
+  type PersistedLiveSpaces,
+  type SpaceId,
+  type SpaceKind,
+  type SpaceLifecycleResult,
+  type SpaceOpenInput,
+  type SpaceOpenResult,
+  type SpaceRestoreFailure
 } from '../../shared/spaces'
-import { findSpaceId, isSpaceSuspended, recordSpaceOpen, setSpaceSuspended } from './spaceHandlers'
+import {
+  findSpaceId,
+  getSpaceEntry,
+  isSpaceSuspended,
+  recordSpaceOpen,
+  saveLiveSpaces,
+  savedLiveSpaces,
+  setSpaceSuspended
+} from './spaceHandlers'
 import { agentSessionService } from '../services/AgentSessionService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { broadcast } from '../services/windowBroadcast'
@@ -99,7 +111,29 @@ let fileWatcher: FileWatcherService | null = null
  */
 let lspSpaceId: SpaceId | null = null
 
+/** Set while boot restores the last live set, so the half-restored set isn't saved over it. */
+let restoring = false
+
+/** Spaces the boot restore couldn't bring back, until the renderer takes them for its notice. */
+let restoreFailures: SpaceRestoreFailure[] = []
+
+/** Save the live set for the next launch (H26). Every lifecycle change ends here. */
+function persistLiveSpaces(): void {
+  if (restoring) return
+  const spaces = listLiveSpaces()
+  const persisted: PersistedLiveSpaces = {
+    ids: spaces.map((s) => s.id),
+    visible: getVisibleSpaceId()
+  }
+  try {
+    saveLiveSpaces(persisted)
+  } catch (err) {
+    console.error('[spaces] saving the live spaces for the next launch failed:', err)
+  }
+}
+
 function broadcastLiveSpaces(): void {
+  persistLiveSpaces()
   broadcast('space:live-changed', listLiveSpaces())
 }
 
@@ -263,6 +297,79 @@ async function endSpaceInMain(id: SpaceId, suspend: boolean): Promise<SpaceLifec
   return { ok: true }
 }
 
+interface RestoreTarget {
+  kind: SpaceKind
+  path: string
+  name: string
+}
+
+/**
+ * The spaces to bring back and the index of the visible one (-1 for none): the
+ * saved live set, or, before any build saved one, the legacy `activeProject`.
+ */
+function restoreTargets(
+  saved: PersistedLiveSpaces | null,
+  activeProject: string | null
+): { targets: RestoreTarget[]; visible: number } {
+  if (!saved) {
+    if (!activeProject) return { targets: [], visible: 0 }
+    const target = {
+      kind: 'project' as const,
+      path: activeProject,
+      name: path.basename(activeProject)
+    }
+    return { targets: [target], visible: 0 }
+  }
+  const targets: RestoreTarget[] = []
+  let visible = -1
+  for (const id of saved.ids) {
+    // A space removed from the registry, or one not on this machine, has no folder to reopen.
+    const entry = getSpaceEntry(id)
+    const at = entry ? localPath(entry) : null
+    if (!entry || !at) continue
+    if (id === saved.visible) visible = targets.length
+    targets.push({ kind: entry.kind, path: at, name: entry.name })
+  }
+  return { targets, visible }
+}
+
+/**
+ * Bring back the spaces that were live at the last quit (H26), each with its
+ * context, watchers, chat DB routing and claim, and show the one that was
+ * visible. Language servers start for that one only; the renderer mounts its
+ * grid alone, and the others mount on first visit. A space that can't come
+ * back drops to Inactive and is kept for the renderer's one notice. With
+ * `reopen` off nothing comes back, and the empty live set is saved.
+ */
+export function restoreLiveSpacesInMain(reopen: boolean): void {
+  const { saved, activeProject } = savedLiveSpaces()
+  const { targets, visible } = reopen
+    ? restoreTargets(saved, activeProject)
+    : { targets: [], visible: -1 }
+  restoring = true
+  let shown: SpaceId | null = null
+  try {
+    targets.forEach((target, i) => {
+      const fail = (reason: SpaceRestoreFailure['reason']): void => {
+        restoreFailures.push({ name: target.name, reason })
+      }
+      if (!fs.existsSync(target.path)) return fail('missing')
+      try {
+        const opened = openSpaceInMain(target)
+        if (!opened.ok) return fail(opened.reason)
+        if (i === visible) shown = opened.spaceId
+      } catch (err) {
+        console.error('[spaces] reopening a space at launch failed:', target.path, err)
+        fail('unavailable')
+      }
+    })
+    if (shown) showSpaceInMain(shown)
+  } finally {
+    restoring = false
+  }
+  persistLiveSpaces()
+}
+
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   fileWatcher = fileWatcherService
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
@@ -303,6 +410,12 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('space:list', () => listLiveSpaces())
   ipcMain.handle('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
   ipcMain.handle('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
+  // Once: the main window's boot reads it for its one notice (H26), and a reload doesn't repeat it.
+  ipcMain.handle('space:takeRestoreFailures', () => {
+    const taken = restoreFailures
+    restoreFailures = []
+    return taken
+  })
   ipcMain.handle('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
   // Suspend and Close end a space the same way. Only the registry's
   // `suspended` flag (the dimmed tile, H24) tells them apart.

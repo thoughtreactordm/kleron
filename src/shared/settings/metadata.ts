@@ -30,11 +30,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Startup ──────────────────────────────────────────────────────────────
   {
     key: 'startup.reopenLastProject',
-    label: 'Reopen Last Workspace on Launch',
+    label: 'Reopen Spaces on Launch',
     valueType: 'boolean',
     default: true,
     description:
-      'Reopen the last active project on app launch, along with any extra workspace folders it had',
+      'Bring back every space that was open when Kleron quit, and show the one you were in. Off, Kleron starts at the Hub',
     group: 'general'
   },
 

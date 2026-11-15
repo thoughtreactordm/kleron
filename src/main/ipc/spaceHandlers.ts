@@ -9,6 +9,7 @@ import { broadcast } from '../services/windowBroadcast'
 import {
   localPath,
   sameLocation,
+  type PersistedLiveSpaces,
   type SpaceEntry,
   type SpaceId,
   type SpaceUpsert
@@ -36,6 +37,30 @@ export function findSpaceId(input: Pick<SpaceUpsert, 'kind' | 'location'>): Spac
  */
 export function recordSpaceOpen(input: SpaceUpsert): SpaceEntry {
   return changed(registry.upsert(input))
+}
+
+/**
+ * The live set saved at the last quit (WS35-18, H26), and the legacy
+ * `activeProject` pointer a build before it left, for the boot restore.
+ */
+export function savedLiveSpaces(): {
+  saved: PersistedLiveSpaces | null
+  activeProject: string | null
+} {
+  return {
+    saved: (store.get('liveSpaces') as PersistedLiveSpaces | null) ?? null,
+    activeProject: (store.get('activeProject') as string | null) ?? null
+  }
+}
+
+/** Save the live set for the next launch. */
+export function saveLiveSpaces(live: PersistedLiveSpaces): void {
+  store.set('liveSpaces', live)
+}
+
+/** The registered space with this id, if any. */
+export function getSpaceEntry(id: SpaceId): SpaceEntry | null {
+  return registry.list().find((e) => e.id === id) ?? null
 }
 
 /** Whether Suspend parked this space (H24). False for an unknown id. */
