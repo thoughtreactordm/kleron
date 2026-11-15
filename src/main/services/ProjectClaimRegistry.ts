@@ -3,8 +3,9 @@
 // =============================================================================
 // Kleron allows multiple app instances, but no two may open the SAME project
 // (two watchers, two SQLite handles and two writers on one `.kleron/` board is a
-// lost-update hazard). This module records `projectPath -> { pid, claimedAt }` in
-// a JSON file shared by every instance, guarded by an atomic mkdir lockfile.
+// lost-update hazard). This module records `projectPath -> { pid, build, claimedAt }`
+// in a JSON file shared by every instance, guarded by an atomic mkdir lockfile.
+// `build` (packaged or dev) lets a refusal name the holder (H28, WS35-19).
 //
 // Stale-lock recovery is PID-liveness based: every read prunes entries whose
 // owning process is gone (`process.kill(pid, 0)` throws ESRCH), so a SIGKILL'd
@@ -18,9 +19,12 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import type { ClaimHolder } from '../../shared/spaces'
 
 interface ClaimEntry {
   pid: number
+  /** Absent in claims written before WS35-19. */
+  build?: ClaimHolder['build']
   claimedAt: string
 }
 type ClaimMap = Record<string, ClaimEntry>
@@ -34,15 +38,25 @@ const LOCK_TIMEOUT_MS = 3_000
 
 let registryDir: string | null = null
 let onChange: (() => void) | null = null
+let thisBuild: ClaimHolder['build']
 
 /**
  * Point the registry at a directory (typically `app.getPath('userData')`) and
  * register an optional local-change callback (used to notify this instance's
- * renderer). Call once at startup before any claim/release.
+ * renderer). `build` is recorded on this instance's claims so another
+ * instance's refusal can name it. Call once at startup before any claim/release.
  */
-export function initProjectClaimRegistry(dir: string, onChangeCb?: () => void): void {
+export function initProjectClaimRegistry(
+  dir: string,
+  onChangeCb?: () => void,
+  build?: ClaimHolder['build']
+): void {
   registryDir = dir
   onChange = onChangeCb ?? null
+  thisBuild = build
+  // A dev build shares the packaged build's directory, which a machine that
+  // never ran the packaged app doesn't have yet.
+  fs.mkdirSync(dir, { recursive: true })
 }
 
 function requireDir(): string {
@@ -192,7 +206,7 @@ export function claimProject(projectPath: string): boolean {
     if (existing && existing.pid !== process.pid && isAlive(existing.pid)) {
       return { result: false, changed: false }
     }
-    map[projectPath] = { pid: process.pid, claimedAt: new Date().toISOString() }
+    map[projectPath] = { pid: process.pid, build: thisBuild, claimedAt: new Date().toISOString() }
     return { result: true, changed: true }
   })
   if (ok) onChange?.()
@@ -226,10 +240,16 @@ export function releaseAllForThisProcess(): void {
   if (released) onChange?.()
 }
 
+/** Read-only: the live OTHER instance holding `projectPath`, or null. */
+export function claimHolder(projectPath: string): ClaimHolder | null {
+  const entry = pruned(readMap()).map[projectPath]
+  if (!entry || entry.pid === process.pid) return null
+  return entry.build ? { pid: entry.pid, build: entry.build } : { pid: entry.pid }
+}
+
 /** Read-only: is `projectPath` currently held by a live OTHER instance? */
 export function isClaimedByOther(projectPath: string): boolean {
-  const entry = pruned(readMap()).map[projectPath]
-  return !!entry && entry.pid !== process.pid
+  return claimHolder(projectPath) !== null
 }
 
 /** Read-only: all project paths currently held by live OTHER instances. */

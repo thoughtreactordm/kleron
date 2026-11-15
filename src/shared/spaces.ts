@@ -90,10 +90,34 @@ export interface SpaceOpenInput {
   name?: string
 }
 
+/**
+ * The live other instance holding a claim (H28): its pid and which build it is.
+ * `build` is absent for a claim written before WS35-19.
+ */
+export interface ClaimHolder {
+  pid: number
+  build?: 'packaged' | 'dev'
+}
+
+/** Where a refused space is open, for "It is open in …": "the packaged Kleron (pid 1234)". */
+export function describeClaimHolder(holder: ClaimHolder | null | undefined): string {
+  if (!holder) return 'another Kleron window'
+  const who =
+    holder.build === 'dev'
+      ? 'a dev build of Kleron'
+      : holder.build === 'packaged'
+        ? 'the packaged Kleron'
+        : 'another Kleron window'
+  return `${who} (pid ${holder.pid})`
+}
+
 export type SpaceOpenResult =
   | { ok: true; spaceId: SpaceId; unavailable: string[] }
-  /** `claimed`: a live other instance holds it (H28). `unavailable`: no folder could be opened. */
-  | { ok: false; reason: 'claimed' | 'unavailable'; unavailable: string[] }
+  /**
+   * `claimed`: a live other instance holds it (H28), named by `holder`.
+   * `unavailable`: no folder could be opened.
+   */
+  | { ok: false; reason: 'claimed' | 'unavailable'; unavailable: string[]; holder?: ClaimHolder }
 
 /** `space:show` / `hide` / `suspend` / `close`. `unknown`: no live space has that id. */
 export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown' }
@@ -115,12 +139,14 @@ export interface PersistedLiveSpaces {
 export interface SpaceRestoreFailure {
   name: string
   reason: 'missing' | 'claimed' | 'unavailable'
+  /** Who holds it, for `claimed`. */
+  holder?: ClaimHolder
 }
 
-const RESTORE_WHY: Record<SpaceRestoreFailure['reason'], string> = {
-  missing: 'its folder is gone',
-  claimed: 'it is open in another Kleron window',
-  unavailable: "it couldn't be opened"
+function restoreWhy(failure: SpaceRestoreFailure): string {
+  if (failure.reason === 'missing') return 'its folder is gone'
+  if (failure.reason === 'claimed') return `it is open in ${describeClaimHolder(failure.holder)}`
+  return "it couldn't be opened"
 }
 
 /** The one notice for the spaces a relaunch couldn't bring back: a title and why, per space. */
@@ -130,7 +156,7 @@ export function describeRestoreFailures(failures: SpaceRestoreFailure[]): {
 } {
   if (failures.length === 1) {
     const [only] = failures
-    const why = RESTORE_WHY[only.reason]
+    const why = restoreWhy(only)
     return {
       title: `Couldn't reopen ${only.name}`,
       description: `${why.charAt(0).toUpperCase()}${why.slice(1)}. It is under Inactive in the Hub.`
@@ -138,7 +164,7 @@ export function describeRestoreFailures(failures: SpaceRestoreFailure[]): {
   }
   return {
     title: `Couldn't reopen ${failures.length} spaces`,
-    description: `${failures.map((f) => `${f.name}: ${RESTORE_WHY[f.reason]}`).join('; ')}. They are under Inactive in the Hub.`
+    description: `${failures.map((f) => `${f.name}: ${restoreWhy(f)}`).join('; ')}. They are under Inactive in the Hub.`
   }
 }
 

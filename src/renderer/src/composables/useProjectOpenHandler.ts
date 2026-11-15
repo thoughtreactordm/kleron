@@ -14,21 +14,15 @@
 // ---------------------------------------------------------------------------
 
 import { useAppStore } from '../stores/app'
+import { notifyClaimRefused } from '../utils/notifyClaimRefused'
 
 export function useProjectOpenHandler(): void {
   const appStore = useAppStore()
 
   window.api.onKleronOpenProject(({ path, name }) => {
     if (!path) return
-    void appStore.openProject({ path, name: name || path }).then((ok) => {
-      if (!ok) {
-        useToast().add({
-          title: 'Already open',
-          description: 'That project is open in another Kleron window.',
-          color: 'warning',
-          icon: 'i-lucide-lock'
-        })
-      }
+    void appStore.openProject({ path, name: name || path }).then((opened) => {
+      if (!opened.ok) notifyClaimRefused(name || path, opened.holder)
     })
   })
 }

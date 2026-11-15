@@ -8,7 +8,8 @@ import {
   releaseProject,
   releaseAllForThisProcess,
   isClaimedByOther,
-  listClaimedByOthers
+  listClaimedByOthers,
+  claimHolder
 } from '../ProjectClaimRegistry'
 
 // A PID that is alive but is NOT this process — the parent process. Used to
@@ -20,7 +21,9 @@ const DEAD_PID = 2_147_483_646
 
 let dir: string
 
-function writeRegistry(map: Record<string, { pid: number; claimedAt: string }>): void {
+function writeRegistry(
+  map: Record<string, { pid: number; build?: 'packaged' | 'dev'; claimedAt: string }>
+): void {
   fs.writeFileSync(path.join(dir, 'open-projects.json'), JSON.stringify(map))
 }
 
@@ -106,5 +109,31 @@ describe('ProjectClaimRegistry', () => {
     expect(raw['/proj/a']).toBeUndefined()
     expect(raw['/proj/x']).toBeUndefined()
     expect(raw['/proj/other']).toEqual({ pid: LIVE_OTHER_PID, claimedAt: 'x' })
+  })
+
+  it('records this build on its claims and names another instance’s (WS35-19)', () => {
+    initProjectClaimRegistry(dir, undefined, 'dev')
+    claimProject('/proj/a')
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
+    expect(raw['/proj/a'].build).toBe('dev')
+    // Its own claim has no other holder.
+    expect(claimHolder('/proj/a')).toBeNull()
+
+    writeRegistry({
+      '/proj/dev': { pid: LIVE_OTHER_PID, build: 'dev', claimedAt: new Date().toISOString() },
+      '/proj/old': { pid: LIVE_OTHER_PID, claimedAt: 'x' },
+      '/proj/dead': { pid: DEAD_PID, build: 'packaged', claimedAt: 'x' }
+    })
+    expect(claimHolder('/proj/dev')).toEqual({ pid: LIVE_OTHER_PID, build: 'dev' })
+    // A claim from before builds were recorded still names the pid.
+    expect(claimHolder('/proj/old')).toEqual({ pid: LIVE_OTHER_PID })
+    // Stale detection is unchanged: a dead holder is no holder.
+    expect(claimHolder('/proj/dead')).toBeNull()
+  })
+
+  it('creates a registry directory that does not exist yet', () => {
+    const nested = path.join(dir, 'packaged-userData')
+    initProjectClaimRegistry(nested, undefined, 'dev')
+    expect(claimProject('/proj/a')).toBe(true)
   })
 })

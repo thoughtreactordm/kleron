@@ -427,9 +427,11 @@ const api = {
   projectGitState: (dir: string) =>
     ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean | null }>,
   projectInitGit: (dir: string) => ipcRenderer.invoke('project:initGit', dir) as Promise<void>,
-  /** Is this project open in another live instance right now? */
-  isProjectClaimed: (projectPath: string) =>
-    ipcRenderer.invoke('project:isClaimed', projectPath) as Promise<boolean>,
+  /** The other live instance holding this project right now, or null. */
+  projectClaimHolder: (projectPath: string) =>
+    ipcRenderer.invoke('project:claimHolder', projectPath) as Promise<
+      import('../shared/spaces').ClaimHolder | null
+    >,
   /** Fires when this instance's view of cross-instance claims may have changed. */
   onProjectClaimsChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()

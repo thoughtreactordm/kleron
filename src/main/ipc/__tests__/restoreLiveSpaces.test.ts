@@ -47,6 +47,7 @@ vi.mock('../spaceHandlers', () => ({
 vi.mock('../../services/ProjectClaimRegistry', () => ({
   claimProject: (p: string) => !h.claimedElsewhere.has(p),
   releaseProject: vi.fn(),
+  claimHolder: (p: string) => (h.claimedElsewhere.has(p) ? { pid: 4321, build: 'dev' } : null),
   isClaimedByOther: vi.fn(),
   listClaimedByOthers: vi.fn()
 }))
@@ -131,7 +132,7 @@ describe('restoreLiveSpacesInMain', () => {
     expect(getVisibleSpaceId()).toBeNull()
     expect(takeFailures()).toEqual([
       { name: 'gone', reason: 'missing' },
-      { name: 'c', reason: 'claimed' }
+      { name: 'c', reason: 'claimed', holder: { pid: 4321, build: 'dev' } }
     ])
     // Taken once.
     expect(takeFailures()).toEqual([])

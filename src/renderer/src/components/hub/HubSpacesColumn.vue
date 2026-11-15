@@ -302,6 +302,7 @@ import {
 import { fileManagerName } from '@renderer/composables/useExplorerFileOps'
 import { dropPin, movePin, pinnedIds } from '@shared/spaces'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
 
 const emit = defineEmits<{ enter: [id: string] }>()
@@ -362,11 +363,9 @@ async function openFolder(): Promise<void> {
   const project = await dialog.openFolder()
   if (!project) return
   try {
-    if (!(await appStore.openProject(project))) {
-      notifyError({
-        title: `${project.name} is already open`,
-        description: 'It is open in another Kleron window. Switch to that window.'
-      })
+    const opened = await appStore.openProject(project)
+    if (!opened.ok) {
+      notifyClaimRefused(project.name, opened.holder)
       return
     }
     // Not the open project when onboarding stopped the open to ask for a mode
