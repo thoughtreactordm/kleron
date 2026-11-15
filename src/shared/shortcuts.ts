@@ -100,6 +100,7 @@ export type ShortcutAction =
   | 'familiar.tell'
   | 'familiar.handSelection'
   | 'spaces.goToHub'
+  | 'spaces.backToLast'
   | 'spaces.toggleStrip'
   | 'spaces.suspendSpace'
   | 'spaces.closeSpace'
@@ -240,6 +241,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform
   // or by the CodeMirror and TipTap keymaps.
   'spaces.goToHub': 'ctrl_alt_j',
+  // WS35-17: K sits beside J. In a space it toggles between the two most
+  // recently shown spaces; from the Hub it returns to the space behind it.
+  'spaces.backToLast': 'ctrl_alt_k',
   'spaces.toggleStrip': 'ctrl_alt_b',
   // WS35-15: bindable but unbound by default. Both end a space, so they get no
   // key until the shortcut audit gives them one an accidental press can't hit.

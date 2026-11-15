@@ -1398,7 +1398,7 @@ export const COMMAND_SEED: CommandSeed[] = [
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Spaces (registered at runtime from the Spaces menu, useSpacesCommands)
   'spaces:hub': 'spaces.goToHub',
-  'spaces:back': 'spaces.goToHub',
+  'spaces:back': 'spaces.backToLast',
   'spaces:toggle-strip': 'spaces.toggleStrip',
   'spaces:suspend': 'spaces.suspendSpace',
   'spaces:close': 'spaces.closeSpace',

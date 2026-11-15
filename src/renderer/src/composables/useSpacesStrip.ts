@@ -8,7 +8,8 @@
  * a hidden one's is its chats' pending prompts (P2-h, WS35-16), so its tile
  * dot, the logo and the strip order follow them. Suspend and Close (WS35-15,
  * H24) end a space through the app store; a suspended space keeps a dimmed
- * tile. The peek's per-space agents arrive with WS35-17.
+ * tile. Every live space's peek (H7, WS35-17) shows its running chats and their
+ * step, its dev servers and, once peeked, its board counts.
  */
 import {
   computed,
@@ -23,7 +24,9 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { notifyError } from '@renderer/utils/notifyError'
-import { liveSpaceId, localPath, type SpaceEntry } from '@shared/spaces'
+import { liveSpaceId, localPath, type SpaceEntry, type SpaceId } from '@shared/spaces'
+import type { KanbanBoardSnapshot } from '@shared/kanban'
+import { swallowTransient } from '@shared/errorStrategy'
 import {
   enterSpaceAction,
   spaceIdOf,
@@ -34,6 +37,8 @@ import {
 } from '@shared/spacesMenu'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
+import { useChatStore } from '@renderer/stores/chat'
+import { devServersIn } from '@renderer/composables/useUnsavedEditorsGate'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
@@ -60,6 +65,12 @@ export function attentionIcon(kind: SpaceAttention['kind']): string {
   }[kind]
 }
 
+export interface BoardCounts {
+  todo: number
+  doing: number
+  review: number
+}
+
 export interface StripSpace {
   id: string
   name: string
@@ -76,9 +87,11 @@ export interface StripSpace {
   /** epoch ms the space was last opened, for the inactive peek */
   lastOpened: number
   attention: SpaceAttention[]
+  /** its chats with a turn running: the chat's title and what it is doing now */
   agents: { name: string; step: string }[]
   devServers: string[]
-  board: { todo: number; doing: number; review: number } | null
+  /** null until its peek first opens (`peekBoard`), or when it has no board */
+  board: BoardCounts | null
   /** the space's folder, when it is on this machine; its icon is looked up there */
   path?: string
   /** the project's own app icon as a data URL, when one was found */
@@ -194,6 +207,9 @@ function ensureIcon(path: string): void {
  */
 export const stripReserved = ref(false)
 
+/** The live space whose peek the Hub's right column shows (H7). Cleared on entering a space. */
+const hubPeekId = ref<string | null>(null)
+
 /** A Hub ↔ space change is animating. */
 const switching = ref(false)
 
@@ -271,6 +287,44 @@ function wireRegistry(): void {
   registryWired = true
   window.api.onSpacesChanged(() => void loadRegistry())
   void loadRegistry()
+}
+
+// --- board counts (H7) -------------------------------------------------------
+//
+// The kanban store holds only the shown space's board, so the peek reads a
+// space's counts from main by its PM root, when its peek opens. A board change
+// in a space already peeked refreshes its counts.
+
+const boards = reactive(new Map<SpaceId, BoardCounts | null>())
+let boardsWired = false
+
+/** The board's To Do, In Progress and In Review counts; null without a board. */
+export function countBoard(snapshot: KanbanBoardSnapshot | null): BoardCounts | null {
+  if (!snapshot) return null
+  const count = (status: string): number => snapshot.cards.filter((c) => c.status === status).length
+  return { todo: count('todo'), doing: count('in-progress'), review: count('in-review') }
+}
+
+async function loadBoard(id: SpaceId): Promise<void> {
+  const root = useAppStore().projectFor(id)?.path
+  if (!root) return
+  // A peek is a glance: a failed read keeps the last counts, quietly.
+  const snapshot = await window.api
+    .kanbanGetBoard(root)
+    .catch(swallowTransient(undefined, 'space peek board'))
+  if (snapshot !== undefined) boards.set(id, countBoard(snapshot))
+}
+
+/** A peek opened: read the space's board counts, and keep them current from then on. */
+export function peekBoard(id: SpaceId): void {
+  if (!boardsWired) {
+    boardsWired = true
+    window.api.onKanbanChanged((tag) => {
+      const ids = tag?.spaceIds ?? (shownSpaceId.value ? [shownSpaceId.value] : [])
+      for (const changed of ids) if (boards.has(changed)) void loadBoard(changed)
+    })
+  }
+  void loadBoard(id)
 }
 
 /** A strip tile's location label: `Local`, `SSH homelab.local`, `Devcontainer`. */
@@ -425,6 +479,15 @@ export interface SpacesStripApi {
   /** The Go to Hub key: to the Hub from a space, back to the live space from the Hub. */
   toggleHub: () => void
   /**
+   * Where Back to last space goes: from the Hub, the space behind it; in a
+   * space, the live space shown before it. Null when there is none.
+   */
+  backTargetId: ComputedRef<string | null>
+  /** Back to last space: to `backTargetId`, or to the Hub when there is none. */
+  backToLast: () => void
+  /** The live space whose peek the Hub's right column shows (H7); null shows Needs you and Vivi. */
+  hubPeekId: Ref<string | null>
+  /**
    * Leave the Hub for a space, opening it first when it isn't live. The strip
    * stays open in it (H15: the strip stays put, only the area to its right
    * changes). Resolves false when the space didn't open; failures are reported.
@@ -455,6 +518,8 @@ export function useSpacesStrip(): SpacesStripApi {
   const open = useHubLayoutSetting('hub.stripOpen')
   const { resolve } = useShortcuts()
 
+  const chat = useChatStore()
+
   const chatAttention = useChatAttention()
   const toAttention = ({ kind, label, createdAt }: SpaceAttention): SpaceAttention => ({
     kind,
@@ -477,6 +542,13 @@ export function useSpacesStrip(): SpacesStripApi {
           } else if (space.live) {
             // P2-h: a hidden space's chat prompts. Its Familiar approvals wait for P3's feed.
             space.attention = (chatAttention.value.get(entry.id) ?? []).map(toAttention)
+          }
+          if (space.live) {
+            space.agents = chat
+              .runningTurnsIn(entry.id)
+              .map(({ title, step }) => ({ name: title, step }))
+            space.devServers = devServersIn(entry.id)
+            space.board = boards.get(entry.id) ?? null
           }
           return space
         })
@@ -516,6 +588,19 @@ export function useSpacesStrip(): SpacesStripApi {
     if (currentId.value) void enterSpace(currentId.value) // reports its own failures
   }
 
+  const backTargetId = computed<string | null>(() => {
+    const recent = appStore.recentSpaceIds
+    if (atHub.value) return currentId.value ?? recent[0] ?? null
+    return recent.find((id) => id !== currentId.value) ?? null
+  })
+
+  function backToLast(): void {
+    const id = backTargetId.value
+    // enterSpace reports its own failures.
+    if (id) void enterSpace(id)
+    else if (!atHub.value) goHub()
+  }
+
   /** Make `id` the live space, opening it when needed. Failures are reported. */
   async function showLive(id: string): Promise<boolean> {
     if (id === registry.liveId.value) return true
@@ -533,6 +618,7 @@ export function useSpacesStrip(): SpacesStripApi {
 
   function arrive(): void {
     open.value = true
+    hubPeekId.value = null
     setAtHub(false)
   }
 
@@ -576,7 +662,8 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   /**
-   * Go to Hub (or Back to <space>), Show/Hide Spaces Strip (Fold/Unfold Spaces
+   * Go to Hub (in the Hub, Back to <space> instead), Back to <the space before>
+   * in a space when there is one, Show/Hide Spaces Strip (Fold/Unfold Spaces
    * Column in the Hub); then Needs you (longest-waiting first), Open (the other
    * live spaces, current one checked), Pinned (pins that aren't open) and
    * Suspended (the other parked tiles); then, in a space, Suspend and Close.
@@ -604,20 +691,30 @@ export function useSpacesStrip(): SpacesStripApi {
       suffix: s.location === 'Local' ? undefined : s.location
     })
 
-    const currentName = spaces.value.find((s) => s.id === current)?.name
+    const backId = backTargetId.value
+    const backName = spaces.value.find((s) => s.id === backId)?.name
     const hubKey = resolve('spaces.goToHub') || undefined
+    const backKey = resolve('spaces.backToLast') || undefined
     const stripKey = resolve('spaces.toggleStrip') || undefined
+    const back: SpacesMenuItem | null = backId
+      ? {
+          label: `Back to ${backName ?? 'last space'}`,
+          action: 'spaces:back',
+          kind: 'back',
+          // From the Hub, Go to Hub's key goes back too.
+          shortcut: backKey ?? (atHub.value ? hubKey : undefined)
+        }
+      : null
+    const hub: SpacesMenuItem = {
+      label: 'Go to Hub',
+      action: 'spaces:hub',
+      kind: 'hub',
+      shortcut: hubKey
+    }
     const sections: SpacesMenuSection[] = [
       {
         items: [
-          atHub.value && current
-            ? {
-                label: `Back to ${currentName ?? 'last space'}`,
-                action: enterSpaceAction(current),
-                kind: 'back',
-                shortcut: hubKey
-              }
-            : { label: 'Go to Hub', action: 'spaces:hub', kind: 'hub', shortcut: hubKey },
+          ...(atHub.value ? [back ?? hub] : back ? [hub, back] : [hub]),
           {
             label: atHub.value
               ? hubColumnExpanded.value
@@ -660,6 +757,7 @@ export function useSpacesStrip(): SpacesStripApi {
 
   function runMenuAction(action: SpacesMenuAction): void {
     if (action === 'spaces:hub') return goHub()
+    if (action === 'spaces:back') return backToLast()
     if (action === 'spaces:toggle-strip') return toggle()
     if (action === 'spaces:suspend' || action === 'spaces:close') {
       // Only offered in a space: the one on screen.
@@ -684,6 +782,9 @@ export function useSpacesStrip(): SpacesStripApi {
     toggle,
     goHub,
     toggleHub,
+    backTargetId,
+    backToLast,
+    hubPeekId,
     enterSpace,
     syncToProject,
     togglePin,

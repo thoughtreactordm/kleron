@@ -38,10 +38,15 @@
 
       <template #content>
         <TabJoinSeam :join="join" />
-        <div ref="sheetBody">
+        <div
+          ref="sheetBody"
+          class="w-72"
+        >
           <SpacePeek
             :space="space"
             :current="current"
+            :here="here"
+            @open="emit('select')"
             @toggle-pin="emit('toggle-pin')"
             @suspend="emit('suspend')"
             @close="emit('close')"
@@ -58,9 +63,14 @@ import SpacePeek from './SpacePeek.vue'
 import SpaceMark from './SpaceMark.vue'
 import TabJoinSeam from '../layout/TabJoinSeam.vue'
 import { useTabJoin } from '@renderer/composables/useTabJoin'
-import { spaceStatus, type StripSpace } from '@renderer/composables/useSpacesStrip'
+import { peekBoard, spaceStatus, type StripSpace } from '@renderer/composables/useSpacesStrip'
 
-const props = defineProps<{ space: StripSpace; current: boolean }>()
+const props = defineProps<{
+  space: StripSpace
+  current: boolean
+  /** It is on screen (current, and not behind the Hub). */
+  here: boolean
+}>()
 const emit = defineEmits<{
   peek: [open: boolean]
   select: []
@@ -70,7 +80,10 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
-watch(open, (value) => emit('peek', value))
+watch(open, (value) => {
+  emit('peek', value)
+  if (value && props.space.live) peekBoard(props.space.id)
+})
 
 const status = computed(() => spaceStatus(props.space))
 

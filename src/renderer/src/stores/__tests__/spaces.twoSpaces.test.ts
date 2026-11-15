@@ -14,11 +14,15 @@ import type { PreviewSession } from '@shared/preview/preview'
 import { usePreviewSessionsStore } from '../previewSessions'
 import { answerUnsavedGate, unsavedGate } from '@renderer/composables/useUnsavedEditorsGate'
 import {
+  countBoard,
   orderStrip,
+  peekBoard,
   spaceStatus,
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
+import { spacesPaletteCommands } from '@shared/spacesMenu'
+import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
 import type { SpaceEntry } from '@shared/spaces'
 
 // WS35-11 (spec-hub H2, H21): every live space keeps its renderer state. Two
@@ -26,6 +30,14 @@ import type { SpaceEntry } from '@shared/spaces'
 // and back keeps A's terminals running with their output, A's chat focus and
 // A's editor tabs, and A's background terminal output and chat stream land in
 // A's state while B is shown.
+
+// The strip's registry mirror is module-level and wires once, in whichever
+// test mounts the strip first; later tests refresh it through this callback.
+let spacesChanged: () => void = () => {}
+const onSpacesChanged = vi.fn((cb: () => void) => {
+  spacesChanged = cb
+  return () => {}
+})
 
 const A = { path: '/projects/a', name: 'a' }
 const B = { path: '/projects/b', name: 'b' }
@@ -192,7 +204,7 @@ describe('two live spaces side by side', () => {
         entry(P, '2026-11-14T03:00:00Z'),
         entry(Q, '2026-11-14T02:00:00Z')
       ]),
-      onSpacesChanged: vi.fn(() => () => {}),
+      onSpacesChanged,
       projectSpaceIcon: vi.fn(async () => null),
       gitStatus: vi.fn(async () => ({ ok: false, failure: { kind: 'no-active-repo' } })),
       claudeStreamRespondToPermission: vi.fn(async () => ({}))
@@ -371,6 +383,169 @@ describe('two live spaces side by side', () => {
       // Suspending a space that isn't live does nothing.
       await app.suspendSpace('space:/projects/parked')
       expect(h.api.spaceSuspend).not.toHaveBeenCalled()
+    })
+  })
+
+  // WS35-17 (spec-hub H5, H7, H16, H17; P2-i): several live spaces each get a
+  // live tile with real peek data, and Back to last space toggles between the
+  // two most recently shown. Fresh ids per test, as in Suspend and Close.
+  describe('Peek and Back to last space', () => {
+    let n = 0
+    let P: { path: string; name: string }
+    let Q: { path: string; name: string }
+    let R: { path: string; name: string }
+    const id = (s: { path: string }): string => `space:${s.path}`
+
+    beforeEach(() => {
+      n++
+      P = { path: `/projects/p17-${n}`, name: `p${n}` }
+      Q = { path: `/projects/q17-${n}`, name: `q${n}` }
+      R = { path: `/projects/r17-${n}`, name: `r${n}` }
+      const entry = (s: typeof P, lastOpened: string): SpaceEntry => ({
+        id: id(s),
+        kind: 'project',
+        name: s.name,
+        location: { type: 'local', path: s.path },
+        pinned: false,
+        lastOpened
+      })
+      Object.assign(h.api, {
+        spacesList: vi.fn(async () => [
+          entry(R, '2026-11-14T03:00:00Z'),
+          entry(Q, '2026-11-14T02:00:00Z'),
+          entry(P, '2026-11-14T01:00:00Z')
+        ]),
+        onSpacesChanged,
+        projectSpaceIcon: vi.fn(async () => null),
+        gitStatus: vi.fn(async () => ({ ok: false, failure: { kind: 'no-active-repo' } }))
+      })
+      spacesChanged()
+      ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+        scope === 'hub' || !visible ? [] : [summary(`conv-${visible.split('/').pop()}`)]
+      )
+    })
+
+    /** Open P, Q, then R (shown), with the strip mounted. */
+    async function threeLive(): Promise<ReturnType<typeof useSpacesStrip>> {
+      await app.openProject(P)
+      atHub.value = false
+      await app.openProject(Q)
+      await app.openProject(R)
+      const scope = effectScope()
+      onTestFinished(() => scope.stop())
+      const strip = scope.run(() => useSpacesStrip())!
+      await vi.waitFor(() => expect(strip.spaces.value).toHaveLength(3))
+      return strip
+    }
+
+    it('shows a live tile per live space, with a hidden one running in its peek', async () => {
+      const strip = await threeLive()
+      const tile = (s: typeof P): StripSpace => strip.spaces.value.find((t) => t.id === id(s))!
+      expect(strip.spaces.value.every((t) => t.live)).toBe(true)
+      expect(strip.spaces.value.map(spaceStatus)).toEqual(['idle', 'idle', 'idle'])
+
+      // A turn in hidden P: its chat and step show, and its dot is running.
+      const conv = `conv-${P.path.split('/').pop()}`
+      const term = streamTerminal(conv)
+      chat.startAgentMessage(term, 'Claude')
+      // The harness's summaries are titled with their ids.
+      expect(tile(P).agents).toEqual([{ name: conv, step: 'Working' }])
+      h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'hmm' }))
+      await flushFrame()
+      expect(tile(P).agents.map((a) => a.step)).toEqual(['Thinking'])
+      h.emitParserEvent(
+        streamEvent('agent:shell-cmd', term, { toolName: 'Bash', message: 'npm test' })
+      )
+      await flushFrame()
+      expect(tile(P).agents.map((a) => a.step)).toEqual(['npm test'])
+      expect(spaceStatus(tile(P))).toBe('running')
+      expect(spaceStatus(tile(Q))).toBe('idle')
+
+      // Spaces menu: Open lists every quiet live space, the current one checked.
+      const open = strip.menu.value.sections.find((s) => s.label === 'Open')
+      expect(open?.items.map((i) => [i.label, i.kind])).toEqual([
+        [P.name, 'running'],
+        [Q.name, 'idle'],
+        [R.name, 'current']
+      ])
+    })
+
+    it('Back to last space toggles between the two most recently shown spaces', async () => {
+      const strip = await threeLive()
+      expect(app.recentSpaceIds).toEqual([id(R), id(Q), id(P)])
+      expect(strip.backTargetId.value).toBe(id(Q))
+      const first = strip.menu.value.sections[0].items
+      expect(first.map((i) => [i.label, i.action])).toEqual([
+        ['Go to Hub', 'spaces:hub'],
+        [`Back to ${Q.name}`, 'spaces:back'],
+        [expect.stringMatching(/Spaces Strip$/), 'spaces:toggle-strip']
+      ])
+      expect(first[1].shortcut).toBe('ctrl_alt_k')
+      expect(spacesPaletteCommands(strip.menu.value).map((c) => c.id)).toContain('spaces:back')
+
+      // Showing Q (what Back does) makes R the way back, and back again.
+      await app.openProject(Q)
+      expect(strip.backTargetId.value).toBe(id(R))
+      await app.openProject(R)
+      expect(strip.backTargetId.value).toBe(id(Q))
+
+      // From the Hub it is the space behind the Hub.
+      atHub.value = true
+      expect(strip.backTargetId.value).toBe(id(R))
+      expect(strip.menu.value.sections[0].items[0]).toMatchObject({
+        label: `Back to ${R.name}`,
+        action: 'spaces:back'
+      })
+      atHub.value = false
+
+      // A closed space drops out of the order.
+      await app.closeSpace(id(Q))
+      expect(app.recentSpaceIds).toEqual([id(R), id(P)])
+      expect(strip.backTargetId.value).toBe(id(P))
+    })
+
+    it('with one live space, Back from the space goes to the Hub', async () => {
+      await app.openProject(P)
+      atHub.value = false
+      const scope = effectScope()
+      onTestFinished(() => scope.stop())
+      const strip = scope.run(() => useSpacesStrip())!
+      await vi.waitFor(() => expect(strip.spaces.value).toHaveLength(3))
+      expect(strip.currentId.value).toBe(id(P))
+      expect(strip.backTargetId.value).toBeNull()
+      expect(strip.menu.value.sections[0].items.map((i) => i.kind)).toEqual(['hub', 'strip'])
+      // The Hub switch animates on window timers, which this harness's window lacks.
+      Object.assign(window, { setTimeout, clearTimeout })
+      strip.backToLast()
+      expect(atHub.value).toBe(true)
+      expect(strip.backTargetId.value).toBe(id(P))
+    })
+
+    it("reads a peeked space's board counts and keeps them current", async () => {
+      const strip = await threeLive()
+      const card = (status: string): KanbanCard => ({ status }) as KanbanCard
+      let cards = [card('todo'), card('todo'), card('in-progress'), card('done')]
+      let changed: (tag?: { spaceIds: string[] }) => void = () => {}
+      Object.assign(h.api, {
+        kanbanGetBoard: vi.fn(
+          async () => ({ board: { version: 1, columns: [] }, cards }) as KanbanBoardSnapshot
+        ),
+        onKanbanChanged: vi.fn((cb: typeof changed) => {
+          changed = cb
+          return () => {}
+        })
+      })
+      const tile = (): StripSpace => strip.spaces.value.find((t) => t.id === id(P))!
+      expect(tile().board).toBeNull()
+
+      peekBoard(id(P))
+      await vi.waitFor(() => expect(tile().board).toEqual({ todo: 2, doing: 1, review: 0 }))
+      expect(h.api.kanbanGetBoard).toHaveBeenCalledWith(P.path)
+
+      cards = [card('in-review')]
+      changed({ spaceIds: [id(P)] })
+      await vi.waitFor(() => expect(tile().board).toEqual({ todo: 0, doing: 0, review: 1 }))
+      expect(countBoard(null)).toBeNull()
     })
   })
 })

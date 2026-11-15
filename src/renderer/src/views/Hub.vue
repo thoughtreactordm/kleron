@@ -67,7 +67,9 @@
       </div>
     </main>
 
-    <!-- Grows with the window: the chat keeps its reading width, and the
+    <!-- The right column (H7): Needs you over Vivi's feed, or the peek of the
+         space card selected in the Spaces column.
+         Grows with the window: the chat keeps its reading width, and the
          column takes the room that would otherwise sit empty beside it. It
          collapses to Familiar's glyph (H6), and is only that below lg. Its
          contents keep their full width (32cqw = 32% of this row) under the
@@ -87,8 +89,15 @@
           key="column"
           class="absolute inset-y-0 right-0 flex w-[clamp(22rem,32cqw,32rem)] flex-col gap-3"
         >
-          <HubNeedsYou :items="needsYou" />
-          <HubFamiliar @collapse="rightExpanded = false" />
+          <HubSpacePeek
+            v-if="peekSpace"
+            :space="peekSpace"
+            @back="strip.hubPeekId.value = null"
+          />
+          <template v-else>
+            <HubNeedsYou :items="needsYou" />
+            <HubFamiliar @collapse="rightExpanded = false" />
+          </template>
         </div>
         <HubColumnStrip
           v-else
@@ -108,8 +117,15 @@
     >
       <template #content>
         <div class="flex h-full min-h-0 flex-col gap-3 p-3">
-          <HubNeedsYou :items="needsYou" />
-          <HubFamiliar @collapse="overlayOpen = false" />
+          <HubSpacePeek
+            v-if="peekSpace"
+            :space="peekSpace"
+            @back="strip.hubPeekId.value = null"
+          />
+          <template v-else>
+            <HubNeedsYou :items="needsYou" />
+            <HubFamiliar @collapse="overlayOpen = false" />
+          </template>
         </div>
       </template>
     </USlideover>
@@ -125,6 +141,7 @@ import HubColumnStrip from '@renderer/components/hub/HubColumnStrip.vue'
 import HubFamiliar from '@renderer/components/hub/HubFamiliar.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
 import HubNeedsYou from '@renderer/components/hub/HubNeedsYou.vue'
+import HubSpacePeek from '@renderer/components/hub/HubSpacePeek.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useHubLayoutSetting, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
@@ -154,6 +171,25 @@ function expandColumn(): void {
   if (wide.value) rightExpanded.value = true
   else overlayOpen.value = true
 }
+
+// H7: a selected space card's peek takes the column, opening it when folded.
+// A space that stops being live drops its peek. The overlay closing (below lg)
+// drops it too.
+const peekSpace = computed(() =>
+  strip.spaces.value.find((s) => s.live && s.id === strip.hubPeekId.value)
+)
+watch(
+  () => strip.hubPeekId.value,
+  (id) => {
+    if (id && !(wide.value ? rightExpanded.value : overlayOpen.value)) expandColumn()
+  }
+)
+watch(peekSpace, (space) => {
+  if (!space) strip.hubPeekId.value = null
+})
+watch(overlayOpen, (isOpen) => {
+  if (!isOpen && !wide.value) strip.hubPeekId.value = null
+})
 
 // Wide again: the column has room beside the chat, so the overlay steps aside.
 watch(wide, (isWide) => {

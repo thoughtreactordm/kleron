@@ -9,17 +9,18 @@ import {
 } from '../spacesMenu'
 
 describe('Spaces shortcuts', () => {
-  it('binds Go to Hub and the strip toggle to keys nothing else uses', () => {
+  it('binds Go to Hub, Back to last space and the strip toggle to keys nothing else uses', () => {
     expect(SHORTCUT_DEFAULTS['spaces.goToHub']).toBe('ctrl_alt_j')
+    expect(SHORTCUT_DEFAULTS['spaces.backToLast']).toBe('ctrl_alt_k')
     expect(SHORTCUT_DEFAULTS['spaces.toggleStrip']).toBe('ctrl_alt_b')
-    for (const key of ['ctrl_alt_j', 'ctrl_alt_b']) {
+    for (const key of ['ctrl_alt_j', 'ctrl_alt_k', 'ctrl_alt_b']) {
       expect(Object.values(SHORTCUT_DEFAULTS).filter((v) => v === key)).toHaveLength(1)
     }
   })
 
   it('shows the bindings on the palette commands, Back included', () => {
     expect(COMMAND_SHORTCUT_MAP['spaces:hub']).toBe('spaces.goToHub')
-    expect(COMMAND_SHORTCUT_MAP['spaces:back']).toBe('spaces.goToHub')
+    expect(COMMAND_SHORTCUT_MAP['spaces:back']).toBe('spaces.backToLast')
     expect(COMMAND_SHORTCUT_MAP['spaces:toggle-strip']).toBe('spaces.toggleStrip')
   })
 
@@ -111,7 +112,7 @@ describe('spacesPaletteCommands', () => {
       sections: [
         {
           items: [
-            { label: 'Back to kleron', action: enterSpaceAction('a'), kind: 'back' },
+            { label: 'Back to kleron', action: 'spaces:back', kind: 'back' },
             { label: 'Fold Spaces Column', action: 'spaces:toggle-strip', kind: 'strip' }
           ]
         },
@@ -122,5 +123,6 @@ describe('spacesPaletteCommands', () => {
       { id: 'spaces:back', label: 'Back to kleron' },
       { id: 'spaces:toggle-strip', label: 'Fold Spaces Column' }
     ])
+    expect(isSpacesMenuAction('spaces:back')).toBe(true)
   })
 })

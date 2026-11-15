@@ -7,11 +7,12 @@
  */
 
 /**
- * Go to the Hub, show or hide the strip (or fold the column), suspend or close
- * the space you are in (H24), or enter a space.
+ * Go to the Hub, go back to the last space, show or hide the strip (or fold
+ * the column), suspend or close the space you are in (H24), or enter a space.
  */
 export type SpacesMenuAction =
   | 'spaces:hub'
+  | 'spaces:back'
   | 'spaces:toggle-strip'
   | 'spaces:suspend'
   | 'spaces:close'
@@ -19,6 +20,7 @@ export type SpacesMenuAction =
 
 const FIXED_ACTIONS: ReadonlySet<string> = new Set([
   'spaces:hub',
+  'spaces:back',
   'spaces:toggle-strip',
   'spaces:suspend',
   'spaces:close'
@@ -83,10 +85,10 @@ export function spacesMenuTitle(count: number): string {
 
 /**
  * The palette's Spaces commands, read off the same model so they match the
- * menu: Go to Hub (or Back to <space>), the strip toggle with the menu's label,
+ * menu: Go to Hub, Back to <space>, the strip toggle with the menu's label,
  * Suspend Space and Close Space, and Switch to Space: <name> for every live,
- * pinned or suspended space but the current one (Back covers it from the Hub). Ids are the menu actions, except Back,
- * which keeps one id so its shortcut shows whichever space it returns to.
+ * pinned or suspended space but the current one. Ids are the menu actions;
+ * Back's is `spaces:back` whichever space it returns to, so its shortcut shows.
  */
 export interface SpacesPaletteCommand {
   id: string
