@@ -32,7 +32,9 @@
     </header>
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pe-2">
-      <!-- Active: open spaces as cards (H5). -->
+      <!-- Active: open spaces as cards (H5). A click selects one, which shows
+           its peek in the right column (H7); a double-click or Enter, or the
+           peek's Open, goes to it. -->
       <section
         v-if="active.length"
         class="flex flex-col gap-1.5"
@@ -51,9 +53,15 @@
               color="neutral"
               variant="ghost"
               class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
-              :class="row.space.attention.length ? 'border-warning/40' : 'border-default'"
+              :class="[
+                row.space.attention.length ? 'border-warning/40' : 'border-default',
+                row.entry.id === strip.hubPeekId.value && 'ring-2 ring-primary/50'
+              ]"
               :aria-current="row.entry.id === liveId ? 'true' : undefined"
-              @click="open(row)"
+              :aria-pressed="row.entry.id === strip.hubPeekId.value"
+              @click="select(row, $event)"
+              @dblclick="open(row)"
+              @keydown.enter.prevent="open(row)"
             >
               <!-- 1: mark, name, status -->
               <span class="flex items-center gap-2">
@@ -278,7 +286,7 @@ const registry = strip.registry
 const appStore = useAppStore()
 const dialog = useDialog()
 
-/** In P1 the live space is the one this window has open, so it is also the last one. */
+/** The space behind the Hub: the last one shown. */
 const liveId = registry.liveId
 
 // --- rows --------------------------------------------------------------------
@@ -320,7 +328,19 @@ const filteredInactive = computed(() => {
 
 async function open(row: SpaceRowData): Promise<void> {
   if (renamingId.value === row.entry.id) return
+  // A live space is entered like a strip tile: shown warm, or rebuilt under the veil (H22).
+  if (row.space.live) return emit('enter', row.entry.id)
   if (await registry.open(row.entry)) emit('enter', row.entry.id)
+}
+
+/**
+ * Show a live card's peek in the right column, or hide it when it is showing.
+ * A double-click's second click is left to `open`, so the peek doesn't flicker off.
+ */
+function select(row: SpaceRowData, e: MouseEvent): void {
+  if (renamingId.value === row.entry.id || e.detail > 1) return
+  const peek = strip.hubPeekId
+  peek.value = peek.value === row.entry.id ? null : row.entry.id
 }
 
 async function openFolder(): Promise<void> {
@@ -383,7 +403,7 @@ const emptyActions = computed<ButtonProps[]>(() => [
 
 function menuItems(row: SpaceRowData): ContextMenuItem[][] {
   const { entry } = row
-  const live = entry.id === liveId.value
+  const live = row.space.live
   const order = pinnedIds(registry.entries.value)
   const slot = order.indexOf(entry.id)
   const pinItems: ContextMenuItem[] = entry.pinned

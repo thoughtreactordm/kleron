@@ -865,6 +865,7 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
   // Straight to the destination, in the Hub as in a space.
   'spaces.goToHub': () => spacesStrip.toggleHub(),
+  'spaces.backToLast': () => spacesStrip.backToLast(),
   'spaces.toggleStrip': () => spacesStrip.toggle(),
   // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
   'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),

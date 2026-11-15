@@ -73,6 +73,23 @@ import {
 } from '@renderer/utils/conversationHistory'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 
+/**
+ * What a running turn is doing now, read off its latest agent message: the
+ * open tool call's summary, or thinking, or writing. "Working" until its
+ * first part lands (or throughout, for a reply streamed without parts).
+ */
+export function turnStep(messages: readonly ChatMessage[]): string {
+  const last = messages.at(-1)
+  if (last?.role !== 'agent') return 'Working'
+  // Parts only, never `content`: a computed reading this re-runs per part, not per token.
+  const part = last.parts?.at(-1)
+  if (!part) return 'Working'
+  if (part.type === 'tool-use') return part.summary || part.toolName
+  if (part.type === 'thinking') return 'Thinking'
+  if (part.type === 'tool-result') return 'Reading the result'
+  return 'Writing'
+}
+
 export interface SlashCommand {
   name: string
   description: string
@@ -610,13 +627,20 @@ export const useChatStore = defineStore('chat', () => {
     return convSpace.get(convId) ?? null
   }
 
-  /** A space's chats with a turn in flight, for the busy-space prompt (H25). */
-  function runningTurnsIn(spaceId: SpaceId): { id: string; title: string }[] {
-    const turns: { id: string; title: string }[] = []
+  /**
+   * A space's chats with a turn in flight, for the busy-space prompt (H25) and
+   * the space peek (H7), with what each is doing now (`turnStep`).
+   */
+  function runningTurnsIn(spaceId: SpaceId): { id: string; title: string; step: string }[] {
+    const turns: { id: string; title: string; step: string }[] = []
     for (const [key, state] of convStates) {
       if (convSpace.get(key) !== spaceId) continue
       if (state.activeTerminalId === null && state.streamingTurnTerminalId === null) continue
-      turns.push({ id: key, title: summaryOf(key)?.title || 'Untitled chat' })
+      turns.push({
+        id: key,
+        title: summaryOf(key)?.title || 'Untitled chat',
+        step: turnStep(state.messages)
+      })
     }
     return turns
   }

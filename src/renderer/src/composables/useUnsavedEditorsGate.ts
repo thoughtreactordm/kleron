@@ -108,6 +108,19 @@ function dirtyFilepaths(spaceId?: SpaceId): string[] {
  * live space covers), so it isn't listed.
  */
 export function runningWorkIn(spaceId: SpaceId): RunningWork {
+  return {
+    turns: useChatStore()
+      .runningTurnsIn(spaceId)
+      .map((t) => t.title),
+    devServers: devServersIn(spaceId)
+  }
+}
+
+/**
+ * A live space's own dev servers, as `host · folder`: the ones inside its
+ * folders and no other live space's. Also the space peek's list (H7).
+ */
+export function devServersIn(spaceId: SpaceId): string[] {
   const app = useAppStore()
   const workspaces = useWorkspaceStore()
   const rootsOf = (id: SpaceId): string[] => {
@@ -119,7 +132,7 @@ export function runningWorkIn(spaceId: SpaceId): RunningWork {
   const mine = rootsOf(spaceId)
   const others = app.liveSpaceIds.filter((id) => id !== spaceId).flatMap(rootsOf)
   const covers = (roots: string[], p: string): boolean => roots.some((r) => within(p, r))
-  const devServers = usePreviewSessionsStore().sessions.flatMap((s) => {
+  return usePreviewSessionsStore().sessions.flatMap((s) => {
     const root = s.projectRoot
     // A manual-URL session (staticUrl) runs no process of its own.
     if (s.kind !== 'dev-server' || s.devServerPtyId === null || !root) return []
@@ -133,12 +146,6 @@ export function runningWorkIn(spaceId: SpaceId): RunningWork {
     }
     return [host ? `${host} · ${folder}` : folder]
   })
-  return {
-    turns: useChatStore()
-      .runningTurnsIn(spaceId)
-      .map((t) => t.title),
-    devServers
-  }
 }
 
 /**

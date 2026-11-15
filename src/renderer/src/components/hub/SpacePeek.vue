@@ -1,5 +1,7 @@
 <template>
-  <div class="flex w-72 flex-col gap-3 p-3">
+  <!-- H7's peek: the strip's hover sheet and the Hub's right column. Each
+       caller sets its width. -->
+  <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="type-item-title flex items-center gap-1.5 truncate">
@@ -47,8 +49,9 @@
       />
     </div>
 
-    <!-- P1: where it is and when it was last opened, plus what waits on you in
-         the live space. Agents, dev servers and the board join in P2. -->
+    <!-- What waits on you (pending approvals and questions), then, for a live
+         space, its running chats with their current step, its dev servers and
+         its board. -->
     <ul
       v-if="space.attention.length"
       class="flex flex-col gap-1"
@@ -67,6 +70,58 @@
       </li>
     </ul>
 
+    <ul
+      v-if="space.agents.length"
+      class="flex flex-col gap-1"
+      aria-label="Running agents"
+    >
+      <li
+        v-for="(agent, i) in space.agents"
+        :key="i"
+        class="flex items-center gap-2"
+      >
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
+        />
+        <span class="type-supporting min-w-0 flex-1 truncate">{{ agent.name }}</span>
+        <span class="type-micro max-w-1/2 shrink-0 truncate text-muted">{{ agent.step }}</span>
+      </li>
+    </ul>
+
+    <ul
+      v-if="space.devServers.length"
+      class="flex flex-col gap-1"
+      aria-label="Dev servers"
+    >
+      <li
+        v-for="server in space.devServers"
+        :key="server"
+        class="type-supporting flex items-center gap-2 text-toned"
+      >
+        <UIcon
+          name="i-lucide-server"
+          class="size-3.5 shrink-0 text-success"
+        />
+        <span class="min-w-0 truncate font-mono">{{ server }}</span>
+      </li>
+    </ul>
+
+    <div
+      v-if="space.live && space.board"
+      class="grid grid-cols-3 gap-1.5"
+      aria-label="Board"
+    >
+      <div
+        v-for="column in boardColumns"
+        :key="column.label"
+        class="flex flex-col rounded-md bg-elevated/50 px-2 py-1"
+      >
+        <span class="type-item-title tabular-nums">{{ column.count }}</span>
+        <span class="type-micro truncate text-muted">{{ column.label }}</span>
+      </div>
+    </div>
+
     <p class="type-supporting text-muted">
       {{
         space.live
@@ -80,13 +135,14 @@
     <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
       <span class="type-micro text-dimmed">
         {{
-          current
+          isHere
             ? 'You are here'
-            : space.live
-              ? 'Click the tile to switch'
-              : space.suspended
-                ? 'Click the tile to resume'
-                : 'Click the tile to open'
+            : (hint ??
+              (space.live
+                ? 'Click the tile to switch'
+                : space.suspended
+                  ? 'Click the tile to resume'
+                  : 'Click the tile to open'))
         }}
       </span>
       <div class="flex items-center gap-1">
@@ -118,12 +174,30 @@ import {
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 
-const props = defineProps<{ space: StripSpace; current: boolean }>()
-const emit = defineEmits<{ 'toggle-pin': []; suspend: []; close: [] }>()
+const props = defineProps<{
+  space: StripSpace
+  current: boolean
+  /** It is on screen, not behind the Hub; defaults to `current`. Open is offered unless it is. */
+  here?: boolean
+  /** The footer's hint in place of the strip's "Click the tile to …". */
+  hint?: string
+}>()
+const emit = defineEmits<{ open: []; 'toggle-pin': []; suspend: []; close: [] }>()
 
-// H7: a live space can be suspended or closed from its peek (H24). A suspended
-// one can only be closed, which drops its tile to the Hub's Inactive list.
+const isHere = computed(() => props.here ?? props.current)
+
+// H7: Open, then Suspend and Close for a live space (H24). A suspended one can
+// only be closed, which drops its tile to the Hub's Inactive list.
 const actions = computed(() => [
+  ...(isHere.value
+    ? []
+    : [
+        {
+          label: props.space.suspended ? 'Resume' : 'Open',
+          icon: 'i-lucide-arrow-right',
+          run: () => emit('open')
+        }
+      ]),
   {
     label: props.space.pinned ? 'Unpin' : 'Pin',
     icon: props.space.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
@@ -136,6 +210,17 @@ const actions = computed(() => [
     ? [{ label: 'Close', icon: 'i-lucide-power', run: () => emit('close') }]
     : [])
 ])
+
+const boardColumns = computed(() => {
+  const board = props.space.board
+  return board
+    ? [
+        { label: 'To do', count: board.todo },
+        { label: 'In progress', count: board.doing },
+        { label: 'In review', count: board.review }
+      ]
+    : []
+})
 
 const status = computed(() => spaceStatus(props.space))
 const mask = computed(() => svgMask(props.space.icon))
