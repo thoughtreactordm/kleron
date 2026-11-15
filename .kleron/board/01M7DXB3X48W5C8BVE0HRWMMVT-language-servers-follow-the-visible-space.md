@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXB3X48W5C8BVE0HRWMMVT
 title: Language servers follow the visible space
-status: todo
+status: in-progress
 priority: medium
 labels:
   - p2
@@ -10,9 +10,9 @@ workstreamId: WS35-14
 dependsOn:
   - 01M7DX9XGQD99CAX7GDXYD6V0M
   - 01M7DXAN927VVV8SG9KT85Z6SD
-order: 67
+order: 0
 created: '2026-11-14T20:52:48.674Z'
-updated: '2026-11-14T20:52:48.674Z'
+updated: '2026-11-15T00:05:12.445Z'
 ---
 Spec: [[spec-hub]] (H23; P2 findings, card P2-f).
 
