@@ -1400,6 +1400,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'spaces:hub': 'spaces.goToHub',
   'spaces:back': 'spaces.goToHub',
   'spaces:toggle-strip': 'spaces.toggleStrip',
+  'spaces:suspend': 'spaces.suspendSpace',
+  'spaces:close': 'spaces.closeSpace',
   // Terminal
   'terminal:new-panel': 'terminal.newPanel',
   // File / Go menus

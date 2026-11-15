@@ -71,7 +71,9 @@
       {{
         space.live
           ? `Opened ${ago(space.lastOpened)}.`
-          : `Not open. Last opened ${ago(space.lastOpened)}.`
+          : space.suspended
+            ? `Suspended. Last opened ${ago(space.lastOpened)}.`
+            : `Not open. Last opened ${ago(space.lastOpened)}.`
       }}
     </p>
 
@@ -82,18 +84,26 @@
             ? 'You are here'
             : space.live
               ? 'Click the tile to switch'
-              : 'Click the tile to open'
+              : space.suspended
+                ? 'Click the tile to resume'
+                : 'Click the tile to open'
         }}
       </span>
       <div class="flex items-center gap-1">
-        <UButton
-          :icon="space.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
-          :aria-label="space.pinned ? 'Unpin' : 'Pin'"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          @click="emit('toggle-pin')"
-        />
+        <UTooltip
+          v-for="action in actions"
+          :key="action.label"
+          :text="action.label"
+        >
+          <UButton
+            :icon="action.icon"
+            :aria-label="action.label"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="action.run"
+          />
+        </UTooltip>
       </div>
     </div>
   </div>
@@ -109,12 +119,29 @@ import {
 } from '@renderer/composables/useSpacesStrip'
 
 const props = defineProps<{ space: StripSpace; current: boolean }>()
-const emit = defineEmits<{ 'toggle-pin': [] }>()
+const emit = defineEmits<{ 'toggle-pin': []; suspend: []; close: [] }>()
+
+// H7: a live space can be suspended or closed from its peek (H24). A suspended
+// one can only be closed, which drops its tile to the Hub's Inactive list.
+const actions = computed(() => [
+  {
+    label: props.space.pinned ? 'Unpin' : 'Pin',
+    icon: props.space.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+    run: () => emit('toggle-pin')
+  },
+  ...(props.space.live
+    ? [{ label: 'Suspend', icon: 'i-lucide-pause', run: () => emit('suspend') }]
+    : []),
+  ...(props.space.live || props.space.suspended
+    ? [{ label: 'Close', icon: 'i-lucide-power', run: () => emit('close') }]
+    : [])
+])
 
 const status = computed(() => spaceStatus(props.space))
 const mask = computed(() => svgMask(props.space.icon))
 
 const statusLabel = computed(() => {
+  if (props.space.suspended) return 'Suspended'
   if (!props.space.live) return 'Not open'
   return { running: 'Running', idle: 'Idle', 'needs-you': 'Needs you' }[status.value]
 })

@@ -6,15 +6,26 @@
  * actions, so both menus share one set of handlers (`menu:execute` on macOS).
  */
 
-/** Go to the Hub, show or hide the strip (or fold the column), or enter a space. */
-export type SpacesMenuAction = 'spaces:hub' | 'spaces:toggle-strip' | `spaces:enter:${string}`
+/**
+ * Go to the Hub, show or hide the strip (or fold the column), suspend or close
+ * the space you are in (H24), or enter a space.
+ */
+export type SpacesMenuAction =
+  | 'spaces:hub'
+  | 'spaces:toggle-strip'
+  | 'spaces:suspend'
+  | 'spaces:close'
+  | `spaces:enter:${string}`
+
+const FIXED_ACTIONS: ReadonlySet<string> = new Set([
+  'spaces:hub',
+  'spaces:toggle-strip',
+  'spaces:suspend',
+  'spaces:close'
+])
 
 export function isSpacesMenuAction(action: string): action is SpacesMenuAction {
-  return (
-    action === 'spaces:hub' ||
-    action === 'spaces:toggle-strip' ||
-    action.startsWith('spaces:enter:')
-  )
+  return FIXED_ACTIONS.has(action) || action.startsWith('spaces:enter:')
 }
 
 export function enterSpaceAction(id: string): SpacesMenuAction {
@@ -39,6 +50,9 @@ export type SpacesMenuItemKind =
   | 'running'
   | 'idle'
   | 'pinned'
+  | 'suspended'
+  | 'suspend'
+  | 'close'
 
 export interface SpacesMenuItem {
   label: string
@@ -46,12 +60,12 @@ export interface SpacesMenuItem {
   kind: SpacesMenuItemKind
   /** a space's location when it isn't local: `SSH homelab.local` */
   suffix?: string
-  /** the resolved binding (`ctrl_alt_j`) for the Hub and strip items, when bound */
+  /** the resolved binding (`ctrl_alt_j`) for the fixed items, when bound */
   shortcut?: string
 }
 
 export interface SpacesMenuSection {
-  /** heading: Needs you, Open, Pinned; none for the first section */
+  /** heading: Needs you, Open, Pinned, Suspended; none for the first and last sections */
   label?: string
   items: SpacesMenuItem[]
 }
@@ -70,8 +84,8 @@ export function spacesMenuTitle(count: number): string {
 /**
  * The palette's Spaces commands, read off the same model so they match the
  * menu: Go to Hub (or Back to <space>), the strip toggle with the menu's label,
- * and Switch to Space: <name> for every live or pinned space but the current
- * one (Back covers it from the Hub). Ids are the menu actions, except Back,
+ * Suspend Space and Close Space, and Switch to Space: <name> for every live,
+ * pinned or suspended space but the current one (Back covers it from the Hub). Ids are the menu actions, except Back,
  * which keeps one id so its shortcut shows whichever space it returns to.
  */
 export interface SpacesPaletteCommand {
@@ -89,7 +103,7 @@ export function spacesPaletteCommands(model: SpacesMenuModel): SpacesPaletteComm
       if (item.kind === 'current') return []
       const base = { action: item.action, kind: item.kind }
       if (item.kind === 'back') return [{ ...base, id: SPACES_BACK_COMMAND_ID, label: item.label }]
-      if (item.kind === 'hub' || item.kind === 'strip') {
+      if (FIXED_ACTIONS.has(item.action)) {
         return [{ ...base, id: item.action, label: item.label }]
       }
       const name = item.suffix ? `${item.label} (${item.suffix})` : item.label

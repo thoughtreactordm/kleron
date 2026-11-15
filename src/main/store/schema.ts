@@ -62,6 +62,7 @@ const spaceEntry = z.looseObject({
   ]),
   pinned: z.boolean(),
   pinOrder: z.number().optional(),
+  suspended: z.boolean().optional(),
   lastOpened: z.string()
 })
 

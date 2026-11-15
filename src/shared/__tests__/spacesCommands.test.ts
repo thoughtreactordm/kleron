@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { COMMAND_SHORTCUT_MAP } from '../commands'
 import { SHORTCUT_DEFAULTS } from '../shortcuts'
-import { enterSpaceAction, spacesPaletteCommands, type SpacesMenuModel } from '../spacesMenu'
+import {
+  enterSpaceAction,
+  isSpacesMenuAction,
+  spacesPaletteCommands,
+  type SpacesMenuModel
+} from '../spacesMenu'
 
 describe('Spaces shortcuts', () => {
   it('binds Go to Hub and the strip toggle to keys nothing else uses', () => {
@@ -16,6 +21,13 @@ describe('Spaces shortcuts', () => {
     expect(COMMAND_SHORTCUT_MAP['spaces:hub']).toBe('spaces.goToHub')
     expect(COMMAND_SHORTCUT_MAP['spaces:back']).toBe('spaces.goToHub')
     expect(COMMAND_SHORTCUT_MAP['spaces:toggle-strip']).toBe('spaces.toggleStrip')
+  })
+
+  it('leaves Suspend and Close bindable but unbound', () => {
+    expect(SHORTCUT_DEFAULTS['spaces.suspendSpace']).toBe('')
+    expect(SHORTCUT_DEFAULTS['spaces.closeSpace']).toBe('')
+    expect(COMMAND_SHORTCUT_MAP['spaces:suspend']).toBe('spaces.suspendSpace')
+    expect(COMMAND_SHORTCUT_MAP['spaces:close']).toBe('spaces.closeSpace')
   })
 })
 
@@ -65,6 +77,32 @@ describe('spacesPaletteCommands', () => {
         kind: 'pinned'
       }
     ])
+  })
+
+  it('offers Suspend Space and Close Space under fixed ids, and suspended tiles to switch to', () => {
+    const model: SpacesMenuModel = {
+      count: 0,
+      sections: [
+        {
+          label: 'Suspended',
+          items: [{ label: 'site', action: enterSpaceAction('d'), kind: 'suspended' }]
+        },
+        {
+          items: [
+            { label: 'Suspend Space', action: 'spaces:suspend', kind: 'suspend' },
+            { label: 'Close Space', action: 'spaces:close', kind: 'close' }
+          ]
+        }
+      ]
+    }
+    expect(spacesPaletteCommands(model).map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: 'spaces:enter:d', label: 'Switch to Space: site' },
+      { id: 'spaces:suspend', label: 'Suspend Space' },
+      { id: 'spaces:close', label: 'Close Space' }
+    ])
+    expect(isSpacesMenuAction('spaces:suspend')).toBe(true)
+    expect(isSpacesMenuAction('spaces:close')).toBe(true)
+    expect(isSpacesMenuAction('spaces:quit')).toBe(false)
   })
 
   it('offers Back to <space> from the Hub under one id', () => {

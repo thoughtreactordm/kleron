@@ -5,7 +5,9 @@
  * The tiles come from the space registry (WS35-1): `useSpaceRegistry` mirrors
  * it, and `toStripSpace` builds a tile from an entry. In P1 the live space is
  * the one this window has open; its attention is the Hub's Needs you list.
- * Several live spaces, their agents and Suspend arrive with P2.
+ * Suspend and Close (WS35-15, H24) end a space through the app store; a
+ * suspended space keeps a dimmed tile. Several live tiles and their agents
+ * arrive with WS35-17.
  */
 import {
   computed,
@@ -66,6 +68,8 @@ export interface StripSpace {
   pinned: boolean
   pinOrder?: number
   live: boolean
+  /** Parked by Suspend (H24): not live, its tile kept in the strip, dimmed, for a one-click resume. */
+  suspended: boolean
   /** epoch ms the space became live; tie-break for spaces with nothing pending */
   openedAt: number
   /** epoch ms the space was last opened, for the inactive peek */
@@ -225,7 +229,8 @@ export function spaceStatus(space: StripSpace): SpaceStatus {
 /**
  * H19: pins in fixed `pinOrder` slots; the other live spaces with the
  * longest-waiting unresolved attention item first, then the ones with nothing
- * pending in the order they were opened.
+ * pending in the order they were opened, then the suspended ones (H24), most
+ * recently opened first.
  */
 export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others: StripSpace[] } {
   const pinned = spaces
@@ -233,10 +238,13 @@ export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others
     .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0))
   const oldest = (s: StripSpace): number =>
     s.attention.length ? Math.min(...s.attention.map((a) => a.createdAt)) : Infinity
-  const others = spaces
+  const live = spaces
     .filter((s) => !s.pinned && s.live)
     .sort((a, b) => oldest(a) - oldest(b) || a.openedAt - b.openedAt)
-  return { pinned, others }
+  const parked = spaces
+    .filter((s) => !s.pinned && s.suspended)
+    .sort((a, b) => b.lastOpened - a.lastOpened)
+  return { pinned, others: [...live, ...parked] }
 }
 
 // --- the space registry (WS35-1) --------------------------------------------
@@ -286,6 +294,7 @@ export function toStripSpace(entry: SpaceEntry, live: boolean): StripSpace {
     pinned: entry.pinned,
     pinOrder: entry.pinOrder,
     live,
+    suspended: !live && entry.suspended === true,
     openedAt: live ? lastOpened : 0,
     lastOpened,
     attention: [],
@@ -423,6 +432,13 @@ export interface SpacesStripApi {
   /** Hub ↔ space follows the real project; see `atHub`. */
   syncToProject: (hasProject: boolean) => void
   togglePin: (id: string) => void
+  /**
+   * Suspend a space (H24): it stops, and its tile stays in the strip, dimmed.
+   * A busy one asks first (H25). Failures are reported.
+   */
+  suspend: (id: string) => Promise<void>
+  /** Close a space: it stops and drops to the Hub's Inactive list. A suspended one just drops. */
+  close: (id: string) => Promise<void>
   /** The Spaces menu, for the menu bar and the macOS native menu. */
   menu: ComputedRef<SpacesMenuModel>
   /** Run a Spaces menu pick, from either menu. */
@@ -430,6 +446,7 @@ export interface SpacesStripApi {
 }
 
 export function useSpacesStrip(): SpacesStripApi {
+  const appStore = useAppStore()
   const gitStore = useGitStore()
   const registry = useSpaceRegistry()
   const needsYou = useNeedsYou(registry.liveId)
@@ -536,23 +553,44 @@ export function useSpacesStrip(): SpacesStripApi {
     if (entry) void registry.setPinned(id, !entry.pinned) // reports its own failures
   }
 
+  /** A tile's id is its registry entry's, which is also its live space id (WS35-9). */
+  async function end(how: 'suspend' | 'close', id: string): Promise<void> {
+    try {
+      await (how === 'suspend' ? appStore.suspendSpace(id) : appStore.closeSpace(id))
+    } catch (err) {
+      notifyError({
+        title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
+        error: err
+      })
+    }
+  }
+
   /**
    * Go to Hub (or Back to <space>), Show/Hide Spaces Strip (Fold/Unfold Spaces
    * Column in the Hub); then Needs you (longest-waiting first), Open (the other
-   * live spaces, current one checked) and Pinned (pins that aren't open).
+   * live spaces, current one checked), Pinned (pins that aren't open) and
+   * Suspended (the other parked tiles); then, in a space, Suspend and Close.
    */
   const menu = computed<SpacesMenuModel>(() => {
     const current = currentId.value
     const { pinned, others } = orderStrip(spaces.value)
-    const live = [...pinned.filter((s) => s.live), ...others]
+    const live = [...pinned, ...others].filter((s) => s.live)
     const needsYouHere = live.filter((s) => s.id !== current && s.attention.length > 0)
     const quiet = live.filter((s) => !needsYouHere.includes(s))
     const closedPins = pinned.filter((s) => !s.live)
+    const parked = others.filter((s) => s.suspended)
 
     const item = (s: StripSpace): SpacesMenuItem => ({
       label: s.name,
       action: enterSpaceAction(s.id),
-      kind: s.id === current ? 'current' : !s.live ? 'pinned' : spaceStatus(s),
+      kind:
+        s.id === current
+          ? 'current'
+          : s.live
+            ? spaceStatus(s)
+            : s.suspended && !s.pinned
+              ? 'suspended'
+              : 'pinned',
       suffix: s.location === 'Local' ? undefined : s.location
     })
 
@@ -588,12 +626,38 @@ export function useSpacesStrip(): SpacesStripApi {
     if (needsYouHere.length) sections.push({ label: 'Needs you', items: needsYouHere.map(item) })
     if (quiet.length) sections.push({ label: 'Open', items: quiet.map(item) })
     if (closedPins.length) sections.push({ label: 'Pinned', items: closedPins.map(item) })
+    if (parked.length) sections.push({ label: 'Suspended', items: parked.map(item) })
+    if (current && !atHub.value) {
+      sections.push({
+        items: [
+          {
+            label: 'Suspend Space',
+            action: 'spaces:suspend',
+            kind: 'suspend',
+            shortcut: resolve('spaces.suspendSpace') || undefined
+          },
+          {
+            label: 'Close Space',
+            action: 'spaces:close',
+            kind: 'close',
+            shortcut: resolve('spaces.closeSpace') || undefined
+          }
+        ]
+      })
+    }
     return { count: needsYouHere.length, sections }
   })
 
   function runMenuAction(action: SpacesMenuAction): void {
     if (action === 'spaces:hub') return goHub()
     if (action === 'spaces:toggle-strip') return toggle()
+    if (action === 'spaces:suspend' || action === 'spaces:close') {
+      // Only offered in a space: the one on screen.
+      if (currentId.value && !atHub.value) {
+        void end(action === 'spaces:suspend' ? 'suspend' : 'close', currentId.value)
+      }
+      return
+    }
     const id = spaceIdOf(action)
     if (id) void enterSpace(id) // reports its own failures
   }
@@ -613,6 +677,8 @@ export function useSpacesStrip(): SpacesStripApi {
     enterSpace,
     syncToProject,
     togglePin,
+    suspend: (id) => end('suspend', id),
+    close: (id) => end('close', id),
     menu,
     runMenuAction
   }

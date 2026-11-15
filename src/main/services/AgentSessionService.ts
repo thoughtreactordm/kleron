@@ -209,6 +209,25 @@ export class AgentSessionService {
     return brand ? { brand, model: this.modelOf.get(conversationId) } : undefined
   }
 
+  /**
+   * End every live session `pick` chooses, with the delegates its conversation
+   * started: a closed space's chats (WS35-15, H24), whose turns would
+   * otherwise run on with nothing left to show them. Returns the conversations
+   * whose sessions were stopped.
+   */
+  stopWhere(pick: (conversationId: string) => boolean): string[] {
+    const stopped: string[] = []
+    for (const conversationId of [...this.brandOf.keys()]) {
+      if (!pick(conversationId)) continue
+      if (this.isAlive(conversationId)) {
+        this.stop(conversationId)
+        stopped.push(conversationId)
+      }
+      delegateJobService.cancelAll(conversationId, 'all')
+    }
+    return stopped
+  }
+
   stopAll(): void {
     claudeStreamSessionService.stopAll()
     codexExecSession.stopAll()

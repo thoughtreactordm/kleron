@@ -25,6 +25,7 @@
 //   lifecycle.onSpaceClose((id) => { /* drop the space's state */ })
 // =============================================================================
 
+import { getCurrentScope, onScopeDispose } from 'vue'
 import type { SpaceId } from '@shared/spaces'
 import type { Project } from '../types'
 
@@ -72,11 +73,26 @@ interface ProjectLifecycle {
   emitClose: (spaceId: SpaceId) => Promise<void>
 }
 
+/**
+ * Add a callback. One added inside an effect scope (a store's setup) leaves
+ * with it: the app never disposes its pinia, but each test's fresh pinia must
+ * not leave the last test's stores answering, and switching the active pinia
+ * under the new ones.
+ */
+function register<C>(list: C[], cb: C): void {
+  list.push(cb)
+  if (!getCurrentScope()) return
+  onScopeDispose(() => {
+    const i = list.indexOf(cb)
+    if (i >= 0) list.splice(i, 1)
+  })
+}
+
 const lifecycle: ProjectLifecycle = {
-  onSpaceOpen: (cb) => void openCallbacks.push(cb),
-  onSpaceLeave: (cb) => void leaveCallbacks.push(cb),
-  onSpaceShow: (cb) => void showCallbacks.push(cb),
-  onSpaceClose: (cb) => void closeCallbacks.push(cb),
+  onSpaceOpen: (cb) => register(openCallbacks, cb),
+  onSpaceLeave: (cb) => register(leaveCallbacks, cb),
+  onSpaceShow: (cb) => register(showCallbacks, cb),
+  onSpaceClose: (cb) => register(closeCallbacks, cb),
   emitOpen: (project, id) => run('open', openCallbacks, project, id),
   emitLeave: (id) => run('leave', leaveCallbacks, id),
   emitShow: (next, prev) => run('show', showCallbacks, next, prev),

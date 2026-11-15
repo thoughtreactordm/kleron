@@ -38,6 +38,21 @@ export function recordSpaceOpen(input: SpaceUpsert): SpaceEntry {
   return changed(registry.upsert(input))
 }
 
+/** Whether Suspend parked this space (H24). False for an unknown id. */
+export function isSpaceSuspended(id: SpaceId): boolean {
+  return registry.list().find((e) => e.id === id)?.suspended === true
+}
+
+/**
+ * Park a space after Suspend, or drop it back to Inactive (H24). A space no
+ * longer in the registry (removed while it was live) is left alone.
+ */
+export function setSpaceSuspended(id: SpaceId, suspended: boolean): void {
+  const entry = registry.list().find((e) => e.id === id)
+  if (!entry || (entry.suspended === true) === suspended) return
+  changed(registry.setSuspended(id, suspended))
+}
+
 export function registerSpaceHandlers(): void {
   // Migrate the old recents lists at startup, before any window asks.
   try {

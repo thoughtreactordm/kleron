@@ -445,15 +445,29 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
+  /**
+   * A tab in any live space. A save can finish after its space is left, and
+   * Save all before a Suspend or Close saves a hidden space's tabs (WS35-15).
+   */
+  function tabInAnySpace(id: string): CodeTab | null {
+    for (const [, slot] of slots.each()) {
+      for (const inst of slot.instances) {
+        const tab = inst.tabs.find((t) => t.id === id)
+        if (tab) return tab
+      }
+    }
+    return null
+  }
+
   function markDirty(id: string, content: string): void {
-    const tab = getTab(id)
+    const tab = tabInAnySpace(id)
     if (!tab) return
     tab.content = content
     tab.isDirty = content !== tab.savedContent
   }
 
   function markSaved(id: string, savedContent?: string): void {
-    const tab = getTab(id)
+    const tab = tabInAnySpace(id)
     if (!tab) return
     const nextSavedContent = savedContent ?? tab.content
     tab.savedContent = nextSavedContent

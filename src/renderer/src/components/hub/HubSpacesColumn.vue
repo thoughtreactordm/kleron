@@ -288,15 +288,17 @@ const rows = computed<SpaceRowData[]>(() => {
   const entries = new Map(registry.entries.value.map((e) => [e.id, e]))
   return strip.spaces.value.flatMap((space) => {
     const entry = entries.get(space.id)
-    return entry ? [{ entry, space, when: timeAgo(space.lastOpened) }] : []
+    const when = space.suspended ? 'Suspended' : timeAgo(space.lastOpened)
+    return entry ? [{ entry, space, when }] : []
   })
 })
 
-// Live spaces are cards (H5), pinned ones first as in the strip.
+// Live spaces are cards (H5), pinned ones first as in the strip. A suspended
+// space isn't live: it is listed with the rest (H24), only the strip keeps it.
 const active = computed(() => {
   const byId = new Map(rows.value.map((r) => [r.entry.id, r]))
   const { pinned, others } = orderStrip(rows.value.map((r) => r.space))
-  return [...pinned.filter((s) => s.live), ...others].map((s) => byId.get(s.id)!)
+  return [...pinned, ...others].filter((s) => s.live).map((s) => byId.get(s.id)!)
 })
 
 const pinned = computed(() => {
@@ -421,11 +423,41 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
   return [
     [
       {
-        label: live ? 'Go to space' : 'Open',
+        label: live ? 'Go to space' : row.space.suspended ? 'Resume' : 'Open',
         icon: 'i-lucide-arrow-right',
         onSelect: () => void open(row)
       }
     ],
+    // H24: Suspend keeps the strip tile, Close drops it here. Each reports its own failures.
+    ...(live
+      ? [
+          [
+            {
+              label: 'Suspend',
+              description: 'Stops it and keeps its tile in the strip.',
+              icon: 'i-lucide-pause',
+              onSelect: () => void strip.suspend(entry.id)
+            },
+            {
+              label: 'Close',
+              description: 'Stops it.',
+              icon: 'i-lucide-power',
+              onSelect: () => void strip.close(entry.id)
+            }
+          ]
+        ]
+      : row.space.suspended
+        ? [
+            [
+              {
+                label: 'Close',
+                description: 'Drops its tile from the strip.',
+                icon: 'i-lucide-power',
+                onSelect: () => void strip.close(entry.id)
+              }
+            ]
+          ]
+        : []),
     [...pinItems, { label: 'Rename…', icon: 'i-lucide-pencil', onSelect: () => startRename(row) }],
     [
       {

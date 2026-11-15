@@ -40,6 +40,8 @@
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
+        @suspend="emit('suspend', space.id)"
+        @close="emit('close-space', space.id)"
       />
     </div>
 
@@ -61,6 +63,8 @@
         @peek="onPeek(space.id, $event)"
         @select="emit('select', space.id)"
         @toggle-pin="emit('toggle-pin', space.id)"
+        @suspend="emit('suspend', space.id)"
+        @close="emit('close-space', space.id)"
       />
     </div>
 
@@ -87,6 +91,9 @@ const emit = defineEmits<{
   close: []
   select: [id: string]
   'toggle-pin': [id: string]
+  suspend: [id: string]
+  /** End the space (H24); `close` already means closing the strip. */
+  'close-space': [id: string]
 }>()
 
 // Freeze the unpinned order while the user is aiming at the strip, so a tile

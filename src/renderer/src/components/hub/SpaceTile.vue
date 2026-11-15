@@ -43,6 +43,8 @@
             :space="space"
             :current="current"
             @toggle-pin="emit('toggle-pin')"
+            @suspend="emit('suspend')"
+            @close="emit('close')"
           />
         </div>
       </template>
@@ -63,6 +65,8 @@ const emit = defineEmits<{
   peek: [open: boolean]
   select: []
   'toggle-pin': []
+  suspend: []
+  close: []
 }>()
 
 const open = ref(false)
@@ -72,7 +76,7 @@ const status = computed(() => spaceStatus(props.space))
 
 // Open spaces are small cards, the same surface and ring as the panels, so
 // they read in light and dark modes alike. The current one carries the
-// primary colour; pinned-but-closed ones are just their dimmed letter.
+// primary colour; pinned-but-closed and suspended ones are just their dimmed letter.
 const tileClass = computed(() => {
   if (props.current) return 'bg-default ring ring-primary/50 text-primary'
   if (props.space.live) return 'bg-default ring ring-default text-toned hover:text-highlighted'
