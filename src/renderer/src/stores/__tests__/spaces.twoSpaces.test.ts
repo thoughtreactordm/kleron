@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest'
+import { effectScope } from 'vue'
 import { flushFrame, setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
@@ -12,6 +13,13 @@ import type { ConversationSummary } from '@shared/chatDb'
 import type { PreviewSession } from '@shared/preview/preview'
 import { usePreviewSessionsStore } from '../previewSessions'
 import { answerUnsavedGate, unsavedGate } from '@renderer/composables/useUnsavedEditorsGate'
+import {
+  orderStrip,
+  spaceStatus,
+  useSpacesStrip,
+  type StripSpace
+} from '@renderer/composables/useSpacesStrip'
+import type { SpaceEntry } from '@shared/spaces'
 
 // WS35-11 (spec-hub H2, H21): every live space keeps its renderer state. Two
 // spaces open side by side through the real app store; switching from A to B
@@ -160,6 +168,87 @@ describe('two live spaces side by side', () => {
     // A is still live: showing it brings its terminal back.
     await app.openProject(A)
     expect(terminal.allTabs).toHaveLength(1)
+  })
+
+  // WS35-16 (spec-hub P2-h): a hidden space's prompt lights its tile dot, the
+  // logo's cycle, the H19 strip order and the Spaces menu's Needs you list,
+  // until it is answered. The visible space's own prompts light none of them.
+  it("a prompt in a hidden space lights its tile, the logo and the strip until it's answered", async () => {
+    const P = { path: '/projects/p', name: 'p' }
+    const Q = { path: '/projects/q', name: 'q' }
+    const ID_P = `space:${P.path}`
+    const ID_Q = `space:${Q.path}`
+    const entry = (s: typeof P, lastOpened: string): SpaceEntry => ({
+      id: `space:${s.path}`,
+      kind: 'project',
+      name: s.name,
+      location: { type: 'local', path: s.path },
+      pinned: false,
+      lastOpened
+    })
+    Object.assign(h.api, {
+      // Q was opened first, so with nothing pending it sorts ahead of P.
+      spacesList: vi.fn(async () => [
+        entry(P, '2026-11-14T03:00:00Z'),
+        entry(Q, '2026-11-14T02:00:00Z')
+      ]),
+      onSpacesChanged: vi.fn(() => () => {}),
+      projectSpaceIcon: vi.fn(async () => null),
+      gitStatus: vi.fn(async () => ({ ok: false, failure: { kind: 'no-active-repo' } })),
+      claudeStreamRespondToPermission: vi.fn(async () => ({}))
+    })
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+      scope === 'hub' || !visible ? [] : [summary(`conv-${visible.split('/').pop()}`)]
+    )
+    await app.openProject(P)
+    atHub.value = false
+    await app.openProject(Q)
+
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const strip = scope.run(() => useSpacesStrip())!
+    await vi.waitFor(() => expect(strip.spaces.value).toHaveLength(2))
+    const tile = (id: string): StripSpace => strip.spaces.value.find((s) => s.id === id)!
+    const order = (): string[] => orderStrip(strip.spaces.value).others.map((s) => s.id)
+    expect(tile(ID_P).live).toBe(true)
+    expect(order()).toEqual([ID_Q, ID_P])
+    expect(strip.attentionElsewhere.value).toBe(false)
+
+    const ask = (conv: string, requestId: string): void =>
+      chat.ingestPermissionRequest(streamTerminal(conv), {
+        requestId,
+        toolName: 'Bash',
+        toolInput: { command: 'rm -rf build' }
+      })
+
+    // Q is on screen: its own prompt lights nothing.
+    ask('conv-q', 'perm-q')
+    expect(tile(ID_Q).attention).toHaveLength(1)
+    expect(strip.attentionElsewhere.value).toBe(false)
+    expect(strip.menu.value.count).toBe(0)
+    await chat.respondToPermission('conv-q', { requestId: 'perm-q', behavior: 'allow' })
+
+    ask('conv-p', 'perm-p')
+    expect(spaceStatus(tile(ID_P))).toBe('needs-you')
+    expect(tile(ID_P).attention.map((a) => a.kind)).toEqual(['permission'])
+    expect(strip.attentionElsewhere.value).toBe(true)
+    expect(strip.attentionCount.value).toBe(1)
+    expect(order()).toEqual([ID_P, ID_Q])
+    expect(strip.menu.value.count).toBe(1)
+    const needsYou = strip.menu.value.sections.find((s) => s.label === 'Needs you')
+    expect(needsYou?.items.map((i) => i.label)).toEqual(['p'])
+
+    // Seen isn't resolved: showing P and coming back leaves it lit.
+    await app.openProject(P)
+    await app.openProject(Q)
+    expect(strip.attentionElsewhere.value).toBe(true)
+
+    await chat.respondToPermission('conv-p', { requestId: 'perm-p', behavior: 'allow' })
+    expect(spaceStatus(tile(ID_P))).not.toBe('needs-you')
+    expect(strip.attentionElsewhere.value).toBe(false)
+    expect(strip.attentionCount.value).toBe(0)
+    expect(order()).toEqual([ID_Q, ID_P])
+    expect(strip.menu.value.count).toBe(0)
   })
 
   // WS35-15 (H24, H25): Suspend and Close end a space; a busy one asks first.
