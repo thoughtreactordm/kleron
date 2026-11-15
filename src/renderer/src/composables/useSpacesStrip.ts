@@ -3,11 +3,12 @@
  * toggle (spec-hub, Navigation).
  *
  * The tiles come from the space registry (WS35-1): `useSpaceRegistry` mirrors
- * it, and `toStripSpace` builds a tile from an entry. In P1 the live space is
- * the one this window has open; its attention is the Hub's Needs you list.
- * Suspend and Close (WS35-15, H24) end a space through the app store; a
- * suspended space keeps a dimmed tile. Several live tiles and their agents
- * arrive with WS35-17.
+ * it, and `toStripSpace` builds a tile from an entry. Every space the app store
+ * has open is live. The current one's attention is the Hub's Needs you list;
+ * a hidden one's is its chats' pending prompts (P2-h, WS35-16), so its tile
+ * dot, the logo and the strip order follow them. Suspend and Close (WS35-15,
+ * H24) end a space through the app store; a suspended space keeps a dimmed
+ * tile. The peek's per-space agents arrive with WS35-17.
  */
 import {
   computed,
@@ -37,7 +38,7 @@ import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useNeedsYou } from '@renderer/composables/useNeedsYou'
+import { useChatAttention, useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
@@ -454,24 +455,33 @@ export function useSpacesStrip(): SpacesStripApi {
   const open = useHubLayoutSetting('hub.stripOpen')
   const { resolve } = useShortcuts()
 
-  const spaces = computed<StripSpace[]>(() =>
-    registry.entries.value
-      // P1 opens local spaces only, and workspaces only where they are enabled (WS19).
-      .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
-      .map((entry) => {
-        const live = entry.id === registry.liveId.value
-        const space = toStripSpace(entry, live)
-        if (live) {
-          space.branch = gitStore.branch
-          space.attention = needsYou.value.map(({ kind, label, createdAt }) => ({
-            kind,
-            label,
-            createdAt
-          }))
-        }
-        return space
-      })
-  )
+  const chatAttention = useChatAttention()
+  const toAttention = ({ kind, label, createdAt }: SpaceAttention): SpaceAttention => ({
+    kind,
+    label,
+    createdAt
+  })
+
+  const spaces = computed<StripSpace[]>(() => {
+    const liveIds = new Set(appStore.liveSpaceIds)
+    return (
+      registry.entries.value
+        // P1 opens local spaces only, and workspaces only where they are enabled (WS19).
+        .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
+        .map((entry) => {
+          const current = entry.id === registry.liveId.value
+          const space = toStripSpace(entry, current || liveIds.has(entry.id))
+          if (current) {
+            space.branch = gitStore.branch
+            space.attention = needsYou.value.map(toAttention)
+          } else if (space.live) {
+            // P2-h: a hidden space's chat prompts. Its Familiar approvals wait for P3's feed.
+            space.attention = (chatAttention.value.get(entry.id) ?? []).map(toAttention)
+          }
+          return space
+        })
+    )
+  })
 
   watch(
     () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
