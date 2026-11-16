@@ -21,7 +21,7 @@ import { notifyError } from '../utils/notifyError'
 export type OpenProjectResult = { ok: true } | { ok: false; holder: ClaimHolder | null }
 
 /** A live space as this window opened it: what `space:open` took. */
-interface OpenSpace {
+export interface OpenSpace {
   kind: SpaceKind
   /** The project folder or workspace file it was opened from. */
   path: string
@@ -151,6 +151,19 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
+   * Take a space main made live without showing it: a relaunch's hidden spaces
+   * (H26), or one a Hub dispatch woke (H33). It becomes a live tile whose stores
+   * open on its first show, through the cold return. A space this window
+   * already has open is left as it is.
+   */
+  function adoptHidden(id: SpaceId, open: OpenSpace, project: Project): void {
+    if (openSpaces.has(id)) return
+    openSpaces.set(id, open)
+    slots.for(id).project = project
+    unopened.add(id)
+  }
+
+  /**
    * Take over the spaces main has live at boot (H26): the ones it brought back
    * from the last quit, or after a reload every live one. The visible space
    * opens as the shown one, so only its grid mounts. The others become live
@@ -172,9 +185,7 @@ export const useAppStore = defineStore('app', () => {
           visible = { id: space.id, open, project }
           continue
         }
-        openSpaces.set(space.id, open)
-        slots.for(space.id).project = project
-        unopened.add(space.id)
+        adoptHidden(space.id, open, project)
       }
       if (visible) {
         const shown = visible
@@ -346,6 +357,7 @@ export const useAppStore = defineStore('app', () => {
     projectFor,
     showSpace,
     restoreLiveSpaces,
+    adoptHidden,
     closeSpace,
     suspendSpace,
     isFileExplorerOpen,

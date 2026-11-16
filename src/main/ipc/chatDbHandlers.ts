@@ -19,7 +19,9 @@ import {
   countSubagentRuns
 } from '../services/ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
+import { getSpacePmRoot } from '../services/projectState'
 import type {
+  ChatCreateTarget,
   ChatMessagesPageOptions,
   ChatScope,
   CreateConversationInput,
@@ -46,10 +48,21 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return null
   }
 
+  /**
+   * A create call's db: its scope's, or a named live space's. A Hub dispatch
+   * (spec-hub H35) creates its chat in a space that may not be shown.
+   */
+  function createKey(target: ChatCreateTarget | undefined): string {
+    if (typeof target !== 'object' || target === null) return scopeKey(target)
+    const pmRoot = getSpacePmRoot(target.spaceId)
+    if (!pmRoot) throw new Error("The space isn't open, so a chat can't be created in it.")
+    return pmRoot
+  }
+
   ipcMain.handle(
     'chat:createConversation',
-    (_event, input: CreateConversationInput, scope?: ChatScope) => {
-      const projectKey = scopeKey(scope)
+    (_event, input: CreateConversationInput, target?: ChatCreateTarget) => {
+      const projectKey = createKey(target)
       const conversation = createConversation(projectKey, input)
       pin(projectKey, [conversation.id])
       return conversation

@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   ipcMain: {
-    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn),
+    on: () => {}
   },
   shell: { showItemInFolder: (path: string) => h.revealed.push(path) }
 }))
@@ -25,6 +26,7 @@ vi.mock('../../store', () => ({
   }
 }))
 vi.mock('../../services/windowBroadcast', () => ({ broadcast: () => {} }))
+vi.mock('../../window/WindowManager', () => ({ getMainWindow: () => null }))
 
 import { registerSpaceHandlers } from '../spaceHandlers'
 

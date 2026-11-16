@@ -55,6 +55,7 @@ import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers, restoreLiveSpacesInMain } from './ipc/projectHandlers'
+import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
@@ -272,6 +273,8 @@ app.whenReady().then(async () => {
   }))
 
   registerProjectHandlers(fileWatcherService)
+  // Hub chats dispatch into spaces through the main window (WS35-24).
+  registerHubDispatchHandlers()
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService, fileOps)
   registerSearchHandlers()

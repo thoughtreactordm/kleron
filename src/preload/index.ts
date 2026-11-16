@@ -382,6 +382,21 @@ const api = {
     ipcRenderer.invoke('spaces:rename', id, name) as Promise<import('../shared/spaces').SpaceEntry>,
   spacesRemove: (id: string) => ipcRenderer.invoke('spaces:remove', id) as Promise<void>,
   spacesReveal: (id: string) => ipcRenderer.invoke('spaces:reveal', id) as Promise<void>,
+  // Hub dispatch (WS35-24): main asks the window to start a chat in a space.
+  onHubDispatch: (
+    callback: (request: import('../shared/spaces').HubDispatchRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: import('../shared/spaces').HubDispatchRequest
+    ): void => callback(request)
+    ipcRenderer.on('hub:dispatch', handler)
+    return () => {
+      ipcRenderer.removeListener('hub:dispatch', handler)
+    }
+  },
+  hubDispatchReply: (reply: import('../shared/spaces').HubDispatchReply): void =>
+    ipcRenderer.send('hub:dispatch-reply', reply),
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)
@@ -1332,7 +1347,7 @@ const api = {
   // Chat persistence IPC (M3 — P1)
   chatCreateConversation: (
     input: import('../shared/chatDb').CreateConversationInput,
-    scope?: import('../shared/chatDb').ChatScope
+    scope?: import('../shared/chatDb').ChatCreateTarget
   ) =>
     ipcRenderer.invoke('chat:createConversation', input, scope) as Promise<
       import('../shared/chatDb').Conversation

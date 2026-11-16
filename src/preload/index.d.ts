@@ -2,6 +2,8 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type {
+  HubDispatchReply,
+  HubDispatchRequest,
   LiveSpace,
   SpaceRestoreFailure,
   SpaceEntry,
@@ -257,6 +259,10 @@ declare global {
       spacesRemove: (id: string) => Promise<void>
       /** Show the space's folder (or workspace file) in the OS file manager. */
       spacesReveal: (id: string) => Promise<void>
+      /** Main asks this window to start a Hub dispatch's chat (WS35-24). Main window only. */
+      onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
+      /** Answer a dispatch once its chat exists (or why it couldn't be made). */
+      hubDispatchReply: (reply: HubDispatchReply) => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>
@@ -757,8 +763,8 @@ declare global {
       // Chat persistence IPC (M3 — P1)
       chatCreateConversation: (
         input: import('../shared/chatDb').CreateConversationInput,
-        /** Omitted: the open project's db (scratch when none is open). */
-        scope?: import('../shared/chatDb').ChatScope
+        /** Omitted: the open project's db (scratch when none is open). A space id: that live space's. */
+        scope?: import('../shared/chatDb').ChatCreateTarget
       ) => Promise<import('../shared/chatDb').Conversation>
       chatGetConversation: (id: string) => Promise<import('../shared/chatDb').Conversation | null>
       chatListConversations: (

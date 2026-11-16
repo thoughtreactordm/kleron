@@ -93,7 +93,7 @@ export interface StripSpace {
   lastOpened: number
   attention: SpaceAttention[]
   /** its chats with a turn running: the chat's title and what it is doing now */
-  agents: { name: string; step: string }[]
+  agents: { name: string; step: string; conversationId?: string }[]
   devServers: string[]
   /** null until its peek first opens (`peekBoard`), or when it has no board */
   board: BoardCounts | null
@@ -535,7 +535,7 @@ export function useSpacesStrip(): SpacesStripApi {
             space.attention = (needsYou.value.get(entry.id) ?? []).map(toAttention)
             space.agents = chat
               .runningTurnsIn(entry.id)
-              .map(({ title, step }) => ({ name: title, step }))
+              .map(({ id, title, step }) => ({ name: title, step, conversationId: id }))
             space.devServers = devServersIn(entry.id)
             space.board = boards.get(entry.id) ?? null
           }

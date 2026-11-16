@@ -188,6 +188,12 @@ export function getSpaceWorkspace(id: SpaceId): Workspace | null {
   return spaces.get(id)?.workspace ?? null
 }
 
+/** A live space's PM root, visible or not; null when it isn't live. */
+export function getSpacePmRoot(id: SpaceId): string | null {
+  const ctx = spaces.get(id)
+  return ctx ? pmRootOf(ctx.workspace) : null
+}
+
 /** The live space whose PM root is `pmRoot`, if any. */
 export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {
   for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.id

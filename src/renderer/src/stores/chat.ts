@@ -25,6 +25,7 @@ import { perfSpan } from '../utils/perfMarks'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type {
   ChatScope,
+  ConversationOrigin,
   ConversationSummary,
   CreateMessageInput,
   PersistedChatMessage
@@ -3038,6 +3039,13 @@ export const useChatStore = defineStore('chat', () => {
       agentId?: string
       /** Seed the brand-keyed resume slots, e.g. a session to fork (see `resumeSessionFor`). */
       sessionIds?: Record<string, string>
+      /**
+       * Create it in this live space, shown or not, instead of the shown one: a
+       * Hub dispatch (spec-hub H35). Pass its `cwd` too, since the default is
+       * the shown space's.
+       */
+      spaceId?: SpaceId
+      origin?: ConversationOrigin
     } = {}
   ): Promise<string> {
     const id = opts.id ?? crypto.randomUUID()
@@ -3046,15 +3054,20 @@ export const useChatStore = defineStore('chat', () => {
     const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
     const agentIcon = resolveAgent(agentId)?.icon ?? ''
     const pinnedCwd = opts.cwd ?? resolveDefaultCwd()
+    const elsewhere = opts.spaceId && opts.spaceId !== shownSpaceId.value ? opts.spaceId : null
 
-    await window.api.chatCreateConversation({
-      id,
-      title: resolvedTitle,
-      agentIcon,
-      composerSelection: { agentId, effort: sticky.effort },
-      cwd: pinnedCwd,
-      ...(opts.sessionIds && { sessionIds: opts.sessionIds })
-    })
+    await window.api.chatCreateConversation(
+      {
+        id,
+        title: resolvedTitle,
+        agentIcon,
+        composerSelection: { agentId, effort: sticky.effort },
+        cwd: pinnedCwd,
+        ...(opts.sessionIds && { sessionIds: opts.sessionIds }),
+        ...(opts.origin && { origin: opts.origin })
+      },
+      opts.spaceId ? { spaceId: opts.spaceId } : undefined
+    )
     // Freshly minted and empty — memory is authoritative, so a later hydrate
     // should no-op rather than re-fetch.
     const state = ensureConvState(id)
@@ -3062,7 +3075,29 @@ export const useChatStore = defineStore('chat', () => {
     state.cwd = pinnedCwd
     if (opts.agentId) state.agentId = opts.agentId
     if (opts.sessionIds) state.chatSession.sessionIds = { ...opts.sessionIds }
-    await loadConversations()
+    if (elsewhere) {
+      // The list reload reads the shown space's db, so file it under its own
+      // space by hand. That space's next open or show reloads its list.
+      convSpace.set(id, elsewhere)
+      const slot = spaceSlotsByChat.for(elsewhere)
+      slot.conversations = [
+        {
+          id,
+          title: resolvedTitle,
+          pinned: false,
+          agentIcon,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          messageCount: 0,
+          lastMessagePreview: null,
+          titleManuallySet: false,
+          origin: opts.origin ?? null
+        },
+        ...slot.conversations
+      ]
+    } else {
+      await loadConversations()
+    }
     return id
   }
 
