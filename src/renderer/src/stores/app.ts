@@ -40,6 +40,8 @@ export const useAppStore = defineStore('app', () => {
    * Their stores open on first show, since a space opens as the shown one.
    */
   const unopened = new Set<SpaceId>()
+  /** The spaces `restoreLiveSpaces` brought back at boot, for the Hub chat's greeting (H37). */
+  const restoredSpaceIds = ref<SpaceId[]>([])
 
   const isFileExplorerOpen = ref(false)
   const isTerminalPanelOpen = ref(false)
@@ -191,6 +193,7 @@ export const useAppStore = defineStore('app', () => {
         const shown = visible
         await adopt(shown.id, shown.open, () => shown.project)
       }
+      restoredSpaceIds.value = live.map((s) => s.id).filter((id) => openSpaces.has(id))
     }
     const failures = await window.api.spaceTakeRestoreFailures()
     if (failures.length > 0) notifyError(describeRestoreFailures(failures))
@@ -354,6 +357,7 @@ export const useAppStore = defineStore('app', () => {
   return {
     currentProject,
     liveSpaceIds,
+    restoredSpaceIds,
     projectFor,
     showSpace,
     restoreLiveSpaces,
