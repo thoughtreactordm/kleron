@@ -23,6 +23,8 @@ import type { PermissionDecision } from '../services/ClaudeStreamSession'
 import type { ToolResult } from './toolResult'
 import type { KleronToolGateInput } from './gate'
 import { getPmRoot } from '../services/projectState'
+import { chatDbRouter } from '../services/chatDbRouting'
+import { resolveHubSpace } from './spaces'
 import { kanbanServiceFor, type KanbanService } from '../services/KanbanService'
 import { WikiService, wikiService } from '../services/WikiService'
 import { WorkstreamService, workstreamService } from '../services/WorkstreamService'
@@ -59,6 +61,13 @@ export interface KleronToolContext {
    * `boundRoot` and `toolRoot`, never directly.
    */
   spaceRoot?: string
+  /**
+   * A Hub-scope chat (spec-hub H30), which has no space of its own. Its
+   * space-scoped tools take a `space` argument, resolved into `spaceRoot` for
+   * the call, and nothing falls back to the visible space. Never set for a run
+   * or a Familiar session. Set it with `chatToolScope`.
+   */
+  hub?: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
@@ -80,47 +89,81 @@ export interface KleronToolContext {
 
 // ── Project binding (WS31-5, spec-familiar §14.4) ────────────────────────────
 
-type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot'>
+type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot' | 'hub'>
+
+/**
+ * How a chat session's tools are scoped, decided when it starts: a run's
+ * `projectRoot` binds it outright; otherwise a space chat pins its own space
+ * (WS35-9) and a Hub chat gets `hub` (H30). A Familiar session is never Hub
+ * scope (H31).
+ */
+export function chatToolScope(opts: {
+  conversationId: string
+  projectRoot?: string
+  familiar?: boolean
+}): { spaceRoot?: string; hub: boolean } {
+  if (opts.projectRoot) return { hub: false }
+  const hub = !opts.familiar && chatDbRouter.isHubChat(opts.conversationId)
+  return hub ? { hub } : { spaceRoot: chatDbRouter.spaceRootOf(opts.conversationId), hub }
+}
 
 /**
  * The root a call is bound to away from the visible space, or undefined when it
  * acts on the visible space with its window-side effects (broadcasts, opening
  * an artifact, the preview nudge). A run's `projectRoot` always binds. A chat's
  * `spaceRoot` binds only while its space is hidden (WS35-9), so a chat on
- * screen behaves exactly as an unbound one.
+ * screen behaves exactly as an unbound one. A Hub chat's named space always
+ * binds: the Hub has no window-side effects to keep.
  */
 export function boundRoot(ctx: BindingCtx): string | undefined {
   if (ctx.projectRoot) return ctx.projectRoot
   const space = ctx.spaceRoot
+  if (ctx.hub) return space
   return space && space !== getPmRoot() ? space : undefined
 }
 
-/** The PM root a tool call resolves against: the bound root, else the visible space's. */
+/**
+ * The PM root a tool call resolves against: the bound root, else the visible
+ * space's. A Hub chat that hasn't named a space gets null, never the visible
+ * space's (H30).
+ */
 export function toolRoot(ctx: BindingCtx): string | null {
+  if (ctx.hub) return ctx.spaceRoot ?? null
   return boundRoot(ctx) ?? getPmRoot()
+}
+
+/** The refusal for a Hub chat reaching a project service without naming a space. */
+export const HUB_NEEDS_SPACE =
+  "This is a Hub chat, so it has no space of its own and this tool can't act here. " +
+  'Use a board or wiki tool with "space", or open the space and ask there.'
+
+/** The services' root: `boundRoot`, except that a Hub chat must have named a space. */
+function serviceRoot(ctx: BindingCtx): string | undefined {
+  if (ctx.hub && !ctx.spaceRoot) throw new Error(HUB_NEEDS_SPACE)
+  return boundRoot(ctx)
 }
 
 // Bound sessions get a fresh instance per call, never a re-pointed singleton.
 // A fresh WikiService on a live space's PM root still reads that root's shared
 // link cache, which the space's own watcher keeps fresh (WS35-10); any other
-// root builds its index per instance.
+// root, an inactive space's included (H33), builds its index per instance.
 
 export function workstreamsFor(ctx: BindingCtx): WorkstreamService {
-  const root = boundRoot(ctx)
+  const root = serviceRoot(ctx)
   return root ? workstreamService.forRoot(root) : workstreamService
 }
 
 export function kanbanFor(ctx: BindingCtx): KanbanService {
-  return kanbanServiceFor(boundRoot(ctx))
+  return kanbanServiceFor(serviceRoot(ctx))
 }
 
 export function wikiFor(ctx: BindingCtx): WikiService {
-  const root = boundRoot(ctx)
+  const root = serviceRoot(ctx)
   return root ? new WikiService(() => root) : wikiService
 }
 
 export function artifactsFor(ctx: BindingCtx): ArtifactStoreService {
-  const root = boundRoot(ctx)
+  const root = serviceRoot(ctx)
   return root ? new ArtifactStoreService(() => root) : artifactStoreService
 }
 
@@ -185,9 +228,53 @@ export interface KleronTool {
   inputSchema: z.ZodRawShape
   /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
   appendNudge?: boolean
+  /** How the tool behaves in a Hub chat (spec-hub H30–H32); unset leaves it unchanged. */
+  hubScope?: HubScope
   /** Whether to expose this tool given the effective capabilities + settings. */
   gate(g: KleronToolGateInput): boolean
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
+}
+
+/**
+ * A space-scoped tool in a Hub chat. `read` and `write` add the `space`
+ * argument a Hub chat must pass (H30); `write` also needs the space live
+ * (H33). `refuse` keeps the tool to space chats: deletes (H32), and tools that
+ * reveal something in a space's window or work the chat's own card.
+ */
+export type HubScope = 'read' | 'write' | 'refuse'
+
+const SPACE_ARG = z
+  .string()
+  .optional()
+  .describe(
+    'Hub chats only, where it is required: the id or name of the space to act on. ' +
+      "A space's own chat ignores it."
+  )
+
+/**
+ * Wrap a space-scoped handler for Hub chats. A space chat runs it as before,
+ * minus any `space` it was passed. A Hub chat runs it on the named space, or
+ * gets the refusal listing the spaces.
+ */
+function hubScoped(tool: KleronTool, scope: HubScope): KleronTool {
+  const run = tool.handler
+  return {
+    ...tool,
+    inputSchema: scope === 'refuse' ? tool.inputSchema : { ...tool.inputSchema, space: SPACE_ARG },
+    async handler(args, ctx) {
+      const { space, ...rest } = args
+      if (!ctx.hub) return run(rest, ctx)
+      if (scope === 'refuse') {
+        return textResult(
+          `${tool.name} isn't available in a Hub chat. Open the space and ask in its own chat.`,
+          true
+        )
+      }
+      const resolved = resolveHubSpace(typeof space === 'string' ? space : undefined, scope)
+      if ('error' in resolved) return textResult(resolved.error, true)
+      return run(rest, { ...ctx, spaceRoot: resolved.root })
+    }
+  }
 }
 
 /**
@@ -212,8 +299,10 @@ export function defineTool<S extends z.ZodRawShape>(spec: {
   describe?(): string
   inputSchema: S
   appendNudge?: boolean
+  hubScope?: HubScope
   gate(g: KleronToolGateInput): boolean
   handler(args: z.infer<z.ZodObject<S>>, ctx: KleronToolContext): Promise<ToolResult>
 }): KleronTool {
-  return spec as unknown as KleronTool
+  const tool = spec as unknown as KleronTool
+  return spec.hubScope ? hubScoped(tool, spec.hubScope) : tool
 }

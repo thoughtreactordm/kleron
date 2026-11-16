@@ -65,7 +65,7 @@ import type { McpEndpointInput } from './cascadeMcpConfig'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../../shared/delegate/route'
 import { getAdapter } from '../../../shared/adapters'
-import { gatedKleronToolNames, kleronToolGateInput } from '../../kleron-tools'
+import { chatToolScope, gatedKleronToolNames, kleronToolGateInput } from '../../kleron-tools'
 import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
 
 /** Sent once per session before the first real turn; stays in the cascade's history. */
@@ -92,6 +92,8 @@ interface AntigravitySessionEntry {
   /** Kleron MCP bridge session for this conversation, issued once at start(). */
   mcpSessionToken: string | undefined
   mcpServerName: string | undefined
+  /** A Hub-scope chat (spec-hub H30): its bridge carries the Hub tools. */
+  hub: boolean
   /** The endpoint's own URL, as issued — never reconstructed from parts. */
   mcpEndpointUrl: string | undefined
   /** Set once this session's MCP warm-up has run (WS21-15); never repeats. */
@@ -477,6 +479,7 @@ export class AntigravitySession {
       startedAt: Date.now(),
       mcpSessionToken,
       mcpServerName,
+      hub: chatToolScope({ conversationId, projectRoot: opts.projectRoot }).hub,
       mcpEndpointUrl,
       mcpWarmed: false,
       projectRules,
@@ -527,7 +530,7 @@ export class AntigravitySession {
       delegatorRouterEnabled: this.delegatorRouterEnabled(),
       delegatorRoutingProfiles: this.delegatorRoutingProfiles(),
       mcpServerName: entry.mcpServerName,
-      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined,
+      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames(entry.hub) : undefined,
       modeSteer: entry.mcpServerName ? currentExperienceModeSteer(entry.cwd) : undefined
     })
   }
@@ -538,14 +541,15 @@ export class AntigravitySession {
    * capabilities, same `stream-session` transport the session was issued with).
    * Names only: Antigravity already writes each tool's schema to disk.
    */
-  private advertisedKleronToolNames(): string[] {
+  private advertisedKleronToolNames(hub: boolean): string[] {
     const caps = getAdapter('antigravity').capabilities
     return gatedKleronToolNames(
       kleronToolGateInput({
         nativeInteractionTools: caps.nativeInteractionTools,
         transport: 'stream-session',
         planFlow: caps.planFlow,
-        taskSource: caps.taskSource
+        taskSource: caps.taskSource,
+        hub
       })
     )
   }

@@ -222,6 +222,29 @@ export function liveSpaceId(
   )
 }
 
+/**
+ * A space a Hub-chat tool named (H30): `ok` with its entry, or why it can't be
+ * picked. `ambiguous` carries every space with that name, `unknown` none.
+ */
+export type SpaceQueryResult =
+  | { ok: true; entry: SpaceEntry }
+  | { ok: false; reason: 'unknown' | 'ambiguous'; matches: SpaceEntry[] }
+
+/**
+ * Find the space a tool argument names: an exact id first, then a name,
+ * ignoring case and surrounding spaces. Two spaces with that name are
+ * ambiguous, never a guess.
+ */
+export function resolveSpaceQuery(entries: readonly SpaceEntry[], query: string): SpaceQueryResult {
+  const q = query.trim()
+  const byId = entries.find((e) => e.id === q)
+  if (byId) return { ok: true, entry: byId }
+  const key = q.toLowerCase()
+  const named = entries.filter((e) => e.name.trim().toLowerCase() === key)
+  if (named.length === 1) return { ok: true, entry: named[0] }
+  return { ok: false, reason: named.length ? 'ambiguous' : 'unknown', matches: named }
+}
+
 /** Ids of the pinned spaces, in their strip slot order (H19). */
 export function pinnedIds(entries: readonly SpaceEntry[]): string[] {
   return entries

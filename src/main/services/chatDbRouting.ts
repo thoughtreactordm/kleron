@@ -38,6 +38,8 @@ export interface ChatDbRouter {
   homeOf(conversationId: string): string | undefined
   projectFor(conversationId: string): string | null
   spaceRootOf(conversationId: string): string | undefined
+  /** Whether a conversation lives in the Hub's db: a Hub-scope chat (spec-hub H30). */
+  isHubChat(conversationId: string): boolean
 }
 
 export function createChatDbRouter(deps: ChatDbRouterDeps): ChatDbRouter {
@@ -98,6 +100,15 @@ export function createChatDbRouter(deps: ChatDbRouterDeps): ChatDbRouter {
       if (home === SCRATCH_PROJECT_KEY) return undefined
       if (home === undefined) return deps.visibleProject() ?? undefined
       return deps.pmRootOf(home) ?? home
+    },
+
+    /**
+     * A conversation not seen yet lives where a create call would put it: the
+     * visible space's db, or the Hub's while none is visible. Exactly the
+     * conversations `spaceRootOf` leaves unpinned.
+     */
+    isHubChat(conversationId: string): boolean {
+      return (homeOf.get(conversationId) ?? visibleKey()) === SCRATCH_PROJECT_KEY
     }
   }
 }
