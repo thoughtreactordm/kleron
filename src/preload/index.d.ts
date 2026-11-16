@@ -2,6 +2,7 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type {
+  DispatchStatusSnapshot,
   HubDispatchReply,
   HubDispatchRequest,
   LiveSpace,
@@ -263,6 +264,8 @@ declare global {
       onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
       /** Answer a dispatch once its chat exists (or why it couldn't be made). */
       hubDispatchReply: (reply: HubDispatchReply) => void
+      /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
+      hubDispatchStatus: (chatId: string) => Promise<DispatchStatusSnapshot | null>
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

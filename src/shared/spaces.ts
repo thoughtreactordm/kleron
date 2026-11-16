@@ -196,6 +196,36 @@ export interface HubDispatchRequest {
   worktree: boolean
 }
 
+/**
+ * How a dispatched chat's turn settled, from its messages (H35): the agent's
+ * reply to the last prompt, failed when it ends on an error part, else done.
+ * Null while no reply has landed. `kleron_space_result` and the Hub's dispatch
+ * card both read it, from the db and from memory.
+ */
+export function dispatchOutcome<
+  M extends { role: string; parts?: readonly { type: string; text?: string }[] }
+>(
+  messages: readonly M[]
+): { status: 'done'; reply: M } | { status: 'failed'; reply: M; error: string } | null {
+  const lastPrompt = messages.map((m) => m.role).lastIndexOf('user')
+  const reply = messages
+    .slice(lastPrompt + 1)
+    .reverse()
+    .find((m) => m.role === 'agent')
+  if (!reply) return null
+  const last = reply.parts?.[reply.parts.length - 1]
+  if (last?.type === 'error') return { status: 'failed', reply, error: last.text ?? '' }
+  return { status: 'done', reply }
+}
+
+/** A dispatched chat's state for the Hub's dispatch card (`hub:dispatch-status`), when its turn isn't in the window's memory. */
+export interface DispatchStatusSnapshot {
+  status: DispatchStatus
+  /** The space it runs in, or null once that space isn't live. */
+  spaceId: SpaceId | null
+  error?: string
+}
+
 export type HubDispatchReply = { requestId: string } & (
   | {
       ok: true

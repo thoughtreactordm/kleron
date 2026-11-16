@@ -1039,6 +1039,14 @@ export const useChatStore = defineStore('chat', () => {
     return readState(convId).stopCount
   }
 
+  /**
+   * Whether a conversation's thread is in memory (loaded from the db or minted
+   * this session), so its per-conversation reads aren't the draft's fallback.
+   */
+  function isLoadedFor(convId: string): boolean {
+    return convStates.get(convId)?.hydrated === true
+  }
+
   function isStreamingFor(convId: string | null): boolean {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
@@ -3916,6 +3924,7 @@ export const useChatStore = defineStore('chat', () => {
     retryTargetIdFor,
     isPlanPartLive,
     isStreamingFor,
+    isLoadedFor,
     stopCountFor,
     isHydratingFor,
     loadOlderMessages,
