@@ -32,7 +32,6 @@
     <!-- Main chat area -->
     <div
       class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden relative"
-      :class="{ 'justify-center': centerComposer }"
       @dragenter="onFileDragEnter"
       @dragover="onFileDragOver"
       @dragleave="onFileDragLeave"
@@ -58,11 +57,10 @@
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
            cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
-           <1 ms. Not when centered — there the thread sizes to its content. -->
+           <1 ms. -->
       <div
         ref="scrollContainerRef"
-        class="overflow-y-auto"
-        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0 [contain:size_layout]'"
+        class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
@@ -709,14 +707,6 @@ if (import.meta.env.DEV) {
 // have to answer "is THIS panel's thread streaming?" rather than the focused
 // one's. Provided once here; injected where it's needed.
 provideChatConversation(effectiveConvId)
-
-// At the start of an embedded chat (no messages yet), crunch the composer to
-// the vertical center; once the conversation begins it expands to fill. A
-// thread picked from the welcome sidebar has no messages until it hydrates, so
-// hold the bottom layout while the skeleton shows instead of jumping to center.
-const centerComposer = computed(
-  () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
-)
 
 // Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
 const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
