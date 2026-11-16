@@ -41,6 +41,13 @@ export interface PermissionDecision {
   optionId?: string
 }
 
+/**
+ * How a decision landed: in-band, too late (`resume`: the agent's tool call had
+ * already returned, so the decision must be replayed as a user turn), or not at
+ * all (`lost`: the session is gone or the IPC failed).
+ */
+export type PermissionDelivery = 'delivered' | 'resume' | 'lost'
+
 /** The behavior an option stands for. */
 export function optionBehavior(kind: PermissionOptionKind): PermissionDecision['behavior'] {
   return kind === 'allow_once' || kind === 'allow_always' ? 'allow' : 'deny'

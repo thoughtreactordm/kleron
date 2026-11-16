@@ -45,7 +45,7 @@ import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
 import { recentlyShown } from '@renderer/composables/spaceGrids'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useChatAttention, useNeedsYou } from '@renderer/composables/useNeedsYou'
+import { useNeedsYouBySpace } from '@renderer/composables/useNeedsYou'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
@@ -510,14 +510,13 @@ export function useSpacesStrip(): SpacesStripApi {
   const appStore = useAppStore()
   const gitStore = useGitStore()
   const registry = useSpaceRegistry()
-  const needsYou = useNeedsYou(registry.liveId)
+  const needsYou = useNeedsYouBySpace()
   const hubColumnExpanded = useHubLayoutSetting('hub.columnExpanded')
   const open = useHubLayoutSetting('hub.stripOpen')
   const { resolve } = useShortcuts()
 
   const chat = useChatStore()
 
-  const chatAttention = useChatAttention()
   const toAttention = ({ kind, label, createdAt }: SpaceAttention): SpaceAttention => ({
     kind,
     label,
@@ -533,14 +532,9 @@ export function useSpacesStrip(): SpacesStripApi {
         .map((entry) => {
           const current = entry.id === registry.liveId.value
           const space = toStripSpace(entry, current || liveIds.has(entry.id))
-          if (current) {
-            space.branch = gitStore.branch
-            space.attention = needsYou.value.map(toAttention)
-          } else if (space.live) {
-            // P2-h: a hidden space's chat prompts. Its Familiar approvals wait for P3's feed.
-            space.attention = (chatAttention.value.get(entry.id) ?? []).map(toAttention)
-          }
+          if (current) space.branch = gitStore.branch
           if (space.live) {
+            space.attention = (needsYou.value.get(entry.id) ?? []).map(toAttention)
             space.agents = chat
               .runningTurnsIn(entry.id)
               .map(({ title, step }) => ({ name: title, step }))

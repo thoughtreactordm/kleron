@@ -39,7 +39,12 @@ import {
   type BackgroundTask,
   type StreamEvent
 } from '@shared/streamEvents'
-import { defaultOptionId, optionBehavior, type PermissionDecision } from '@shared/permissions'
+import {
+  defaultOptionId,
+  optionBehavior,
+  type PermissionDecision,
+  type PermissionDelivery
+} from '@shared/permissions'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
@@ -1744,6 +1749,18 @@ export const useChatStore = defineStore('chat', () => {
     convKey: string,
     decision: PermissionDecision
   ): Promise<boolean> {
+    return (await deliverPermission(convKey, decision)) === 'resume'
+  }
+
+  /**
+   * `respondToPermission`, reporting how the decision landed. The card only
+   * needs `resume`; the Hub's inbox (H36) answers away from the thread, so it
+   * reports `lost` too.
+   */
+  async function deliverPermission(
+    convKey: string,
+    decision: PermissionDecision
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === decision.requestId)
     // Kleron's policy already refused this one; no path may turn it into an allow.
     if (req?.policyDenied && decision.behavior === 'allow') {
@@ -1760,7 +1777,7 @@ export const useChatStore = defineStore('chat', () => {
       if (optionId) decision = { ...decision, optionId }
     }
     dropPermission(convKey, decision.requestId)
-    if (convKey === DRAFT_KEY) return false // no live session backs the draft thread
+    if (convKey === DRAFT_KEY) return 'delivered' // no live session backs the draft thread
     // Strip any Vue reactive Proxies from updatedInput before IPC serialization.
     // Reactive Proxies stored in a reactive Map are lazily wrapped — spreading
     // them produces nested Proxies that fail Electron's structured-clone step.
@@ -1769,11 +1786,27 @@ export const useChatStore = defineStore('chat', () => {
       : decision
     try {
       const result = await window.api.claudeStreamRespondToPermission(convKey, safeDecision)
-      return result?.needsResume ?? false
+      if (result?.needsResume) return 'resume'
+      return result?.delivered === false ? 'lost' : 'delivered'
     } catch (err) {
       console.error('[chat] respondToPermission IPC error:', err, { convKey, decision })
-      return false
+      return 'lost'
     }
+  }
+
+  /** Allow or deny a gated tool off its card (the Hub's inbox, H36). */
+  function decidePermission(
+    convKey: string,
+    requestId: string,
+    allow: boolean
+  ): Promise<PermissionDelivery> {
+    const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
+    return deliverPermission(
+      convKey,
+      allow
+        ? { requestId, behavior: 'allow', updatedInput: req?.toolInput ?? {} }
+        : { requestId, behavior: 'deny' }
+    )
   }
 
   /**
@@ -3892,6 +3925,7 @@ export const useChatStore = defineStore('chat', () => {
     agentReportedConfigFor,
     applyAgentTitle,
     respondToPermission,
+    decidePermission,
     allowPermission,
     denyPermission,
     choosePermissionOption,
