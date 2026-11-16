@@ -40,7 +40,7 @@
 
         <!-- Empty state -->
         <div
-          v-else-if="chatStore.sortedConversations.length === 0"
+          v-else-if="listed.length === 0"
           class="flex flex-col items-center justify-center py-12 px-4 text-center"
         >
           <UIcon
@@ -57,7 +57,7 @@
           class="py-1"
         >
           <UContextMenu
-            v-for="conv in chatStore.sortedConversations"
+            v-for="conv in listed"
             :key="conv.id"
             :items="contextMenuItems(conv)"
             :modal="false"
@@ -65,7 +65,7 @@
             <button
               class="group flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors"
               :class="
-                conv.id === chatStore.currentConversationId
+                conv.id === focusedId
                   ? 'bg-elevated border-l-2 border-primary'
                   : 'hover:bg-elevated'
               "
@@ -232,7 +232,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -254,6 +254,13 @@ const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 // The welcome-screen chat has no panel layout to open a conversation into.
 const { embedded } = useChatEmbed()
+// The Hub's chat lists the Hub's own threads (spec-hub); a space's lists its own.
+const listed = computed(() =>
+  embedded ? chatStore.sortedHubConversations : chatStore.sortedConversations
+)
+const focusedId = computed(() =>
+  embedded ? chatStore.hubConversationId : chatStore.currentConversationId
+)
 const agentRunsStore = useAgentRunsStore()
 const worktreesStore = useWorktreesStore()
 
@@ -302,7 +309,7 @@ function setEditRef(el: HTMLInputElement | null): void {
 }
 
 async function startEdit(conversationId: string): Promise<void> {
-  const conv = chatStore.conversations.find((c) => c.id === conversationId)
+  const conv = chatStore.summaryOf(conversationId)
   if (!conv) return
   editTitle.value = conv.title
   editingId.value = conversationId

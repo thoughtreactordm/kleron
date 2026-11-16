@@ -40,24 +40,23 @@
               :card="entry.card"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="entry.card.readAt == null || undefined"
+              :data-unread="showsUnread(entry.card) || undefined"
             />
             <FamiliarProposalCard
               v-else-if="isProposalCard(entry.card)"
               :card="entry.card"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="entry.card.readAt == null || undefined"
+              :data-unread="showsUnread(entry.card) || undefined"
             />
             <!-- Your ask and its thread, with the runs it started -->
-            <!-- A pinned brief stays unread until you mark it so -->
             <FamiliarRequestCard
               v-else-if="isRequestCard(entry.card)"
               :card="entry.card"
               :runs="entry.settled"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="(entry.card.readAt == null && !entry.card.pinned) || undefined"
+              :data-unread="showsUnread(entry.card) || undefined"
             />
             <FamiliarFeedCard
               v-else
@@ -66,9 +65,7 @@
               :settled-steps="entry.settled"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="
-                (entry.card.readAt == null && entry.card.kind !== 'digest') || undefined
-              "
+              :data-unread="showsUnread(entry.card) || undefined"
             />
           </template>
 
@@ -78,7 +75,7 @@
             class="mt-4 flex items-center gap-2 text-xs text-muted"
             aria-live="polite"
           >
-            <span class="flex w-18 shrink-0 justify-center">
+            <span :class="['flex shrink-0 justify-center', compact ? 'w-8' : 'w-18']">
               <FamiliarAvatar
                 expression="working"
                 :size="22"
@@ -125,26 +122,19 @@
 /**
  * The Summary feed (spec-familiar-summary S4, S5, S7) as a conversation with
  * Familiar: main's cards, oldest first and the newest at the bottom, each
- * said in Familiar's voice. A run's pending approvals, a chain's open step
- * runs (spec-familiar-chains §4.8) and the open runs a request started
- * (spec-familiar-sidekick §4.1) follow their card as messages of their own;
- * decided approvals and settled runs fold into the card, and so does every
- * run a resume took over, into the run that took it over. Each Tell
+ * said in Familiar's voice; `familiarFeed` says which cards are messages of
+ * their own and which fold into another. Each Tell
  * Familiar… ask is one request card, its thread inside it. Messages close
  * together share one face; a day starts a new section, a New line marks
  * where you stopped reading, and a typing line says what it's working on
  * now. A card is read once half of it has been on screen; the digest only
  * when you read it.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  chainRunIds,
   isDigestCard,
-  isSettledRun,
   isSupervisorRun,
-  type FamiliarFeedCard as FeedCard,
-  type FamiliarProposal,
-  type RunState
+  type FamiliarFeedCard as FeedCard
 } from '@shared/familiar/types'
 import { swallowTransient } from '@shared/errorStrategy'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -156,28 +146,19 @@ import FamiliarProposalCard from './FamiliarProposalCard.vue'
 import FamiliarRequestCard from './FamiliarRequestCard.vue'
 import FamiliarTellBar from './FamiliarTellBar.vue'
 import { needsYou } from './familiarVoice'
+import {
+  feedEntries,
+  feedRows,
+  isProposalCard,
+  isRequestCard,
+  showsUnread,
+  type FeedRow
+} from './familiarFeed'
+import { FAMILIAR_COMPACT } from './familiarFormat'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
-interface FeedEntry {
-  card: FeedCard
-  approvals: FeedCard[]
-  /** A chain card's step runs, or the runs a request card started. */
-  steps: FeedEntry[]
-  /** Runs a resume took over, which fold into the run that took them over. */
-  earlier: FeedCard[]
-}
-
-type CardRow = {
-  type: 'card'
-  key: string
-  card: FeedCard
-  /** Decided approvals, for its Tell me more. */
-  approvals: FeedCard[]
-  /** Settled step runs, for its Tell me more. */
-  settled: FeedCard[]
-  lead: boolean
-}
+type CardRow = Omit<FeedRow, 'at'> & { type: 'card'; key: string; lead: boolean }
 
 type ThreadItem = { type: 'day'; key: string; label: string } | CardRow
 
@@ -187,7 +168,6 @@ const TYPING_DELAYS = [
   '[animation-delay:400ms]'
 ]
 
-const LIVE_STATES: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting-approval'])
 /** Messages further apart than this each get the avatar again. */
 const GROUP_GAP_MS = 20 * 60_000
 /** Within this of the bottom, new messages keep the thread scrolled down. */
@@ -196,95 +176,13 @@ const STICK_PX = 80
 const SEEN_HEIGHT_PX = 200
 
 const familiar = useFamiliarStore()
+const compact = inject(FAMILIAR_COMPACT, false)
 const { goalLabel } = useFamiliarLabels()
 const scroller = ref<HTMLElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 
-const oldestFirst = (a: FeedCard, b: FeedCard): number => a.updatedAt - b.updatedAt
-
-/** Top-level cards, each with its run's approvals and its chain's or request's runs. */
-const feed = computed<FeedEntry[]>(() => {
-  const runCardOf = new Map(
-    familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
-  )
-  const requests = new Set(familiar.cards.filter(isRequestCard).map((c) => c.id))
-  // A run card under the chain card whose chain took it, or the request that started it.
-  const parentOf = new Map<string, string>()
-  for (const card of familiar.cards) {
-    if (card.kind === 'run' && card.runId && requests.has(card.run?.requestId ?? '')) {
-      parentOf.set(card.runId, card.run!.requestId!)
-    }
-    if (card.kind !== 'chain' || !card.chain) continue
-    for (const runId of chainRunIds(card.chain.chain)) {
-      if (runCardOf.has(runId)) parentOf.set(runId, card.id)
-    }
-  }
-  // A resumed run's card folds into the card of the run that took it over, so
-  // a run stopped by approvals and resumed reads as one message.
-  const takenOverBy = (card: FeedCard): FeedCard | undefined => {
-    const rec = card.run?.recovery
-    return rec?.resolution === 'resumed' && rec.resumedBy ? runCardOf.get(rec.resumedBy) : undefined
-  }
-  const latestOf = (card: FeedCard): FeedCard => {
-    const seen = new Set([card])
-    let at = card
-    for (let next = takenOverBy(at); next && !seen.has(next); next = takenOverBy(at)) {
-      seen.add(next)
-      at = next
-    }
-    return at
-  }
-  const nested = new Map<string, FeedCard[]>()
-  const steps = new Map<string, FeedCard[]>()
-  const earlier = new Map<string, FeedCard[]>()
-  const top: FeedCard[] = []
-  for (const card of familiar.cards) {
-    const parentId = card.kind === 'run' && card.runId ? parentOf.get(card.runId) : undefined
-    const latest = card.kind === 'run' ? latestOf(card) : card
-    const runCard = card.kind === 'action' && card.approvalId && runCardOf.get(card.runId ?? '')
-    if (runCard) {
-      // An approval follows its run's card into the run that took it over, or
-      // it would fold away with it and leave its Allow nowhere.
-      const runId = latestOf(runCard).runId!
-      nested.set(runId, [...(nested.get(runId) ?? []), card])
-    } else if (latest !== card) {
-      earlier.set(latest.id, [...(earlier.get(latest.id) ?? []), card])
-    } else if (parentId) {
-      steps.set(parentId, [...(steps.get(parentId) ?? []), card])
-    } else top.push(card)
-  }
-  const entry = (card: FeedCard): FeedEntry => ({
-    card,
-    approvals: (card.kind === 'run' && card.runId ? (nested.get(card.runId) ?? []) : []).sort(
-      oldestFirst
-    ),
-    steps: (steps.get(card.id) ?? []).sort(oldestFirst).map(entry),
-    earlier: (earlier.get(card.id) ?? []).sort(oldestFirst)
-  })
-  return top.map(entry)
-})
-
-/** An entry sits where its latest news is. */
-function entryAt({ card, approvals, steps }: FeedEntry): number {
-  return Math.max(card.updatedAt, ...approvals.map((a) => a.updatedAt), ...steps.map(entryAt))
-}
-
-/** A step run stays its own message while it needs you or is going. */
-function isOpenStep({ card, approvals }: FeedEntry): boolean {
-  return (
-    card.item != null ||
-    approvals.some((a) => a.item) ||
-    (card.run != null && !isSettledRun(card.run) && LIVE_STATES.has(card.run.state))
-  )
-}
-
-const isPending = (approval: FeedCard): boolean => approval.item?.kind === 'approval'
-
-const isProposalCard = (card: FeedCard): card is FeedCard & { proposal: FamiliarProposal } =>
-  card.kind === 'proposal' && card.proposal != null
-
-/** A request's thread; a card from before requests (`steer`) reads as a single-turn one. */
-const isRequestCard = (card: FeedCard): boolean => card.kind === 'request' || card.kind === 'steer'
+/** The thread's messages, oldest first. */
+const feed = computed(() => feedRows(feedEntries(familiar.cards)))
 
 const sameCards = (a: FeedCard[], b: FeedCard[]): boolean =>
   a.length === b.length && a.every((card, i) => card === b[i])
@@ -312,7 +210,13 @@ const thread = computed<ThreadItem[]>(() => {
   let lastDay = ''
   let lastSpeaker: 'familiar' | null = null
   let lastAt = 0
-  const say = (card: FeedCard, approvals: FeedCard[] = [], settled: FeedCard[] = []): void => {
+  for (const { at, card, approvals, settled } of feed.value) {
+    const day = dayLabel(at)
+    if (day !== lastDay) {
+      out.push({ type: 'day', key: `day:${day}`, label: day })
+      lastDay = day
+      lastSpeaker = null
+    }
     const lead = lastSpeaker !== 'familiar' || Math.abs(card.updatedAt - lastAt) > GROUP_GAP_MS
     const prev = lastRows.get(card.id)
     const row =
@@ -327,32 +231,6 @@ const thread = computed<ThreadItem[]>(() => {
     out.push(row)
     lastSpeaker = 'familiar'
     lastAt = card.updatedAt
-  }
-  for (const entry of [...feed.value].sort((a, b) => entryAt(a) - entryAt(b))) {
-    const day = dayLabel(entryAt(entry))
-    if (day !== lastDay) {
-      out.push({ type: 'day', key: `day:${day}`, label: day })
-      lastDay = day
-      lastSpeaker = null
-    }
-    say(
-      entry.card,
-      entry.approvals.filter((a) => !isPending(a)),
-      [
-        ...entry.earlier,
-        // A settled step brings the runs its resumes took over along with it.
-        ...entry.steps.filter((s) => !isOpenStep(s)).flatMap((s) => [...s.earlier, s.card])
-      ]
-    )
-    for (const approval of entry.approvals.filter(isPending)) say(approval)
-    for (const step of entry.steps.filter(isOpenStep)) {
-      say(
-        step.card,
-        step.approvals.filter((a) => !isPending(a)),
-        step.earlier
-      )
-      for (const approval of step.approvals.filter(isPending)) say(approval)
-    }
   }
   lastRows = rows
   return out

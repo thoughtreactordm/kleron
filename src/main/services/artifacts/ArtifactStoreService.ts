@@ -7,9 +7,10 @@
 //   <project>/.kleron/artifacts/<ulid>-<slug>/v2.html
 //
 // Design notes:
-//  - Paths resolve against the OPEN PROJECT ROOT, never an agent cwd, so
-//    worktree agents don't scatter artifacts into their worktrees. The resolver
-//    is injected (defaults to projectState.getCurrentProjectPath).
+//  - Paths resolve per call against a PM root, never an agent cwd, so worktree
+//    agents don't scatter artifacts into their worktrees. The resolver is
+//    injected; the `artifactStoreService` singleton resolves the visible
+//    space's (getPmRoot), and bound work takes `new ArtifactStoreService(() => root)`.
 //  - Writes are atomic (tmp in the same dir, then rename) and
 //    content-signature idempotent — `.kleron` is git-tracked, so a re-ingest of
 //    unchanged bytes must not touch a single file. See [[kleron-pm-files-tracked]].
@@ -26,7 +27,7 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from '../projectState'
+import { getPmRoot } from '../projectState'
 import { KLERON_DIR } from '../../../shared/kanban'
 import {
   ARTIFACTS_DIR,
@@ -45,7 +46,7 @@ import {
 } from '../../../shared/artifacts'
 
 export class ArtifactStoreService {
-  constructor(private readonly resolveRoot: () => string | null = getCurrentProjectPath) {}
+  constructor(private readonly resolveRoot: () => string | null = getPmRoot) {}
 
   // ── Path helpers ─────────────────────────────────────────────────────────
 
@@ -366,5 +367,5 @@ export function parseVersionRef(segment: string | undefined | null): ArtifactVer
   return Number.isInteger(version) && version > 0 ? version : null
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const artifactStoreService = new ArtifactStoreService()

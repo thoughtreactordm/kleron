@@ -14,6 +14,7 @@ import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
 import { useKickoff } from './useKickoff'
+import { shownSpaceId } from './spaceScope'
 
 /** Resolve with the first parser event of one of `types` for `terminalId`. */
 export function waitForParserEvent(
@@ -110,10 +111,16 @@ export function useChatSend() {
     chatStore.setQueuePaused(target, false)
 
     // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
-    const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
-      window.api.gitHeadSha().catch(() => undefined as string | undefined),
-      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
-    ])
+    // Git answers for the shown space, so a hidden space's chat (a Hub dispatch,
+    // a queued send) takes no baseline rather than another repo's.
+    const home = target ? chatStore.spaceOfConversation(target) : null
+    const [msgBaselineSha, msgUntrackedBaseline] =
+      home && home !== shownSpaceId.value
+        ? [undefined, [] as string[]]
+        : await Promise.all([
+            window.api.gitHeadSha().catch(() => undefined as string | undefined),
+            window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+          ])
 
     const userMsg: ChatMessage = {
       id: queued.id,

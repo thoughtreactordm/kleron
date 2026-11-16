@@ -23,7 +23,8 @@ const MAX_BODY = 160
 const clip = (text: string): string =>
   text.length > MAX_BODY ? `${text.slice(0, MAX_BODY - 1).trimEnd()}…` : text
 
-function attentionLine(toolName: string): string {
+/** What a pending card asks of you, after the agent's name ("has a question"). */
+export function attentionLine(toolName: string): string {
   if (toolName === 'ExitPlanMode') return 'has a plan for you to review'
   if (toolName === 'AskUserQuestion' || /ask_user/i.test(toolName)) return 'has a question'
   return `wants to use ${toolName}`

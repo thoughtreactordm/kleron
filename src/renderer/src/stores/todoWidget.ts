@@ -1,8 +1,9 @@
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { ContextCard } from '@shared/contextCards'
 import { useContextCardsStore } from './contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { spaceSlots } from '../composables/spaceScope'
 
 export interface TodoTask {
   id: string
@@ -16,7 +17,9 @@ function normalizeTaskText(text: string): string {
 }
 
 export const useTodoWidgetStore = defineStore('todoWidget', () => {
-  const tasks = ref<TodoTask[]>([])
+  // Each live space keeps its own list (WS35-11); `tasks` is the shown space's.
+  const slots = spaceSlots(() => ({ tasks: [] as TodoTask[] }))
+  const tasks = slots.field('tasks')
 
   const sortedTasks = computed(() =>
     [...tasks.value].sort((a, b) => {
@@ -103,12 +106,9 @@ export const useTodoWidgetStore = defineStore('todoWidget', () => {
     useContextCardsStore().add(card)
   }
 
-  // PROJECT-SCOPED: the todo list tracks the current project's work. Clear it on
-  // switch so project B starts empty, matching a cold start.
-  const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    tasks.value = []
-  })
+  // SPACE-SCOPED: the todo list tracks its space's work. A new space starts
+  // empty, a switch keeps every space's list, and a space's close drops its own.
+  useProjectLifecycle().onSpaceClose((spaceId) => slots.drop(spaceId))
 
   return {
     tasks,

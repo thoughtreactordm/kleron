@@ -96,6 +96,7 @@
 import type { TabsItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
@@ -142,9 +143,12 @@ onMounted(() => {
   }
 })
 
+const grid = useSpaceGrid()
+
 onUnmounted(() => {
   disposeActiveWatch?.dispose()
-  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID) {
+  // An evicted or closing grid unmounts the panel of a space whose tabs stay.
+  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID && !grid?.tearingDown) {
     codeStore.removeInstance(instanceId.value)
   }
 })

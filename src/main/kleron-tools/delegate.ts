@@ -14,19 +14,22 @@ import {
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
-import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
+import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
 
 /**
- * Where a bound session's delegate reads and writes: confined to the session's
- * worktree, with wiki reads and the route log against its project. Empty for an
- * unbound session, so the delegate keeps defaulting to the open project.
+ * Where a session's delegate reads and writes: confined to the session's
+ * working directory (its worktree, when it has one), with wiki reads and the
+ * route log against its project. Frozen when the job is made: a queued job or
+ * a retry may run after the user switched spaces, and must still read the
+ * space it was asked from (WS35-11). Empty only with no project at all.
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
-  if (!ctx.projectRoot) return {}
-  return { cwd: ctx.cwd ?? ctx.projectRoot, projectRoot: ctx.projectRoot }
+  const root = toolRoot(ctx)
+  if (!root) return {}
+  return { cwd: ctx.cwd ?? root, projectRoot: root }
 }
 
 /** The pin for this session's call (`delegatePin.ts`). */

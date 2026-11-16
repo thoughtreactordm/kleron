@@ -22,7 +22,8 @@ import {
   gateOr,
   defineTool,
   artifactsFor,
-  toolRoot
+  toolRoot,
+  boundRoot
 } from './core'
 import { getCurrentProjectPath } from '../services/projectState'
 import { gateArtifacts, gateArtifactScreenshot } from './gate'
@@ -63,7 +64,7 @@ export const createArtifact = defineTool({
     }
     // A bound session's artifact lives in a project the window may not have
     // open, so only an unbound one routes the panel to it.
-    if (!ctx.projectRoot) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
+    if (!boundRoot(ctx)) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
     // Inline transcript reference (WS14-7). Separate from the open broadcast:
     // that one routes a panel, this one lands a persisted card in the chat the
     // tool call came from, so the artifact stays reachable after a restart.
@@ -89,7 +90,7 @@ export const createArtifact = defineTool({
         // new version was written — tell the model rather than implying a bump.
         changed: result.changed,
         channel: KLERON_OPEN_ARTIFACT_CHANNEL,
-        openRequested: !ctx.projectRoot
+        openRequested: !boundRoot(ctx)
       })
     )
   }

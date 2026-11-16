@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest'
+import { COMMAND_SHORTCUT_MAP } from '../commands'
+import { SHORTCUT_DEFAULTS } from '../shortcuts'
+import {
+  enterSpaceAction,
+  isSpacesMenuAction,
+  spacesPaletteCommands,
+  type SpacesMenuModel
+} from '../spacesMenu'
+
+describe('Spaces shortcuts', () => {
+  it('binds Go to Hub, Back to last space and the strip toggle to keys nothing else uses', () => {
+    expect(SHORTCUT_DEFAULTS['spaces.goToHub']).toBe('ctrl_alt_j')
+    expect(SHORTCUT_DEFAULTS['spaces.backToLast']).toBe('ctrl_alt_k')
+    expect(SHORTCUT_DEFAULTS['spaces.toggleStrip']).toBe('ctrl_alt_b')
+    for (const key of ['ctrl_alt_j', 'ctrl_alt_k', 'ctrl_alt_b']) {
+      expect(Object.values(SHORTCUT_DEFAULTS).filter((v) => v === key)).toHaveLength(1)
+    }
+  })
+
+  it('shows the bindings on the palette commands, Back included', () => {
+    expect(COMMAND_SHORTCUT_MAP['spaces:hub']).toBe('spaces.goToHub')
+    expect(COMMAND_SHORTCUT_MAP['spaces:back']).toBe('spaces.backToLast')
+    expect(COMMAND_SHORTCUT_MAP['spaces:toggle-strip']).toBe('spaces.toggleStrip')
+  })
+
+  it('leaves Suspend and Close bindable but unbound', () => {
+    expect(SHORTCUT_DEFAULTS['spaces.suspendSpace']).toBe('')
+    expect(SHORTCUT_DEFAULTS['spaces.closeSpace']).toBe('')
+    expect(COMMAND_SHORTCUT_MAP['spaces:suspend']).toBe('spaces.suspendSpace')
+    expect(COMMAND_SHORTCUT_MAP['spaces:close']).toBe('spaces.closeSpace')
+  })
+})
+
+describe('spacesPaletteCommands', () => {
+  const inSpace: SpacesMenuModel = {
+    count: 0,
+    sections: [
+      {
+        items: [
+          { label: 'Go to Hub', action: 'spaces:hub', kind: 'hub' },
+          { label: 'Hide Spaces Strip', action: 'spaces:toggle-strip', kind: 'strip' }
+        ]
+      },
+      {
+        label: 'Open',
+        items: [{ label: 'kleron', action: enterSpaceAction('a'), kind: 'current' }]
+      },
+      {
+        label: 'Pinned',
+        items: [
+          { label: 'oscine', action: enterSpaceAction('b'), kind: 'pinned' },
+          { label: 'nas', action: enterSpaceAction('c'), kind: 'pinned', suffix: 'SSH homelab.local' }
+        ]
+      }
+    ]
+  }
+
+  it('mirrors the menu in a space, leaving out the current space', () => {
+    expect(spacesPaletteCommands(inSpace)).toEqual([
+      { id: 'spaces:hub', label: 'Go to Hub', action: 'spaces:hub', kind: 'hub' },
+      {
+        id: 'spaces:toggle-strip',
+        label: 'Hide Spaces Strip',
+        action: 'spaces:toggle-strip',
+        kind: 'strip'
+      },
+      {
+        id: 'spaces:enter:b',
+        label: 'Switch to Space: oscine',
+        action: 'spaces:enter:b',
+        kind: 'pinned'
+      },
+      {
+        id: 'spaces:enter:c',
+        label: 'Switch to Space: nas (SSH homelab.local)',
+        action: 'spaces:enter:c',
+        kind: 'pinned'
+      }
+    ])
+  })
+
+  it('offers Suspend Space and Close Space under fixed ids, and suspended tiles to switch to', () => {
+    const model: SpacesMenuModel = {
+      count: 0,
+      sections: [
+        {
+          label: 'Suspended',
+          items: [{ label: 'site', action: enterSpaceAction('d'), kind: 'suspended' }]
+        },
+        {
+          items: [
+            { label: 'Suspend Space', action: 'spaces:suspend', kind: 'suspend' },
+            { label: 'Close Space', action: 'spaces:close', kind: 'close' }
+          ]
+        }
+      ]
+    }
+    expect(spacesPaletteCommands(model).map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: 'spaces:enter:d', label: 'Switch to Space: site' },
+      { id: 'spaces:suspend', label: 'Suspend Space' },
+      { id: 'spaces:close', label: 'Close Space' }
+    ])
+    expect(isSpacesMenuAction('spaces:suspend')).toBe(true)
+    expect(isSpacesMenuAction('spaces:close')).toBe(true)
+    expect(isSpacesMenuAction('spaces:quit')).toBe(false)
+  })
+
+  it('offers Back to <space> from the Hub under one id', () => {
+    const inHub: SpacesMenuModel = {
+      count: 0,
+      sections: [
+        {
+          items: [
+            { label: 'Back to kleron', action: 'spaces:back', kind: 'back' },
+            { label: 'Fold Spaces Column', action: 'spaces:toggle-strip', kind: 'strip' }
+          ]
+        },
+        inSpace.sections[1]
+      ]
+    }
+    expect(spacesPaletteCommands(inHub).map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: 'spaces:back', label: 'Back to kleron' },
+      { id: 'spaces:toggle-strip', label: 'Fold Spaces Column' }
+    ])
+    expect(isSpacesMenuAction('spaces:back')).toBe(true)
+  })
+})

@@ -21,6 +21,10 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_task_in_review',
   'kleron_task_blocked',
   'kleron_workspace_info',
+  // Hub chats only (gateHub): how a Hub chat finds its spaces and sends work to them.
+  'kleron_spaces_list',
+  'kleron_space_dispatch',
+  'kleron_space_result',
   'kleron_wiki_list',
   'kleron_wiki_read',
   'kleron_wiki_search',

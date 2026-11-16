@@ -1,0 +1,167 @@
+// Hub dispatch (WS35-24, spec-hub H33–H35): the window side of
+// `kleron_space_dispatch` and `kleron_space_result`.
+//
+// A dispatch wakes its space in main when it isn't live (in the background, the
+// way a lazy relaunch does, H26), then asks the main window to start the chat:
+// the window owns chat state and the send path, so the turn runs exactly as a
+// chat started in that space would. The window answers once the chat exists,
+// before the turn runs, so the tool returns at once (MCP calls die at 60s).
+import { randomUUID } from 'crypto'
+import { ipcMain } from 'electron'
+import { getMainWindow } from '../window/WindowManager'
+import { openSpaceInMain } from './projectHandlers'
+import { getSpaceEntry } from './spaceHandlers'
+import {
+  getLivePmRoots,
+  getSpacePmRoot,
+  getSpaceWorkspace,
+  isSpaceLive,
+  spaceIdForPmRoot
+} from '../services/projectState'
+import { settingsService } from '../services/SettingsService'
+import { chatDbRouter } from '../services/chatDbRouting'
+import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
+import {
+  dispatchStatusSnapshot,
+  setHubChatsBackend,
+  type DispatchedChat,
+  type HubDispatchInput,
+  type HubDispatchOutcome
+} from '../kleron-tools/hub'
+import {
+  describeClaimHolder,
+  localPath,
+  type HubDispatchReply,
+  type HubDispatchRequest,
+  type SpaceId
+} from '../../shared/spaces'
+
+/** How long the window gets to create the chat. Well inside the 60s MCP limit. */
+const REPLY_TIMEOUT_MS = 30_000
+
+/** The messages the result reads: the tail holds the last prompt and its reply. */
+const RESULT_TAIL = 24
+
+const pending = new Map<string, (reply: HubDispatchReply) => void>()
+
+/** Where a new chat in the space works: what the composer would pin there (`chat.defaultCwd`). */
+function defaultCwd(id: SpaceId): string | null {
+  const pmRoot = getSpacePmRoot(id)
+  const ws = getSpaceWorkspace(id)
+  if (!ws || settingsService.get('chat.defaultCwd') === 'pmRoot') return pmRoot
+  const repo = ws.activeRepo
+  if (repo.kind === 'worktree') return repo.path
+  return ws.folders.find((f) => f.id === repo.folderId && f.available)?.path ?? pmRoot
+}
+
+/** Make the space live in main without showing it (H33). */
+function wake(input: HubDispatchInput): { ok: true; woke: boolean } | { ok: false; error: string } {
+  const { entry } = input
+  if (isSpaceLive(entry.id)) return { ok: true, woke: false }
+  const at = localPath(entry)
+  if (!at) return { ok: false, error: `${entry.name} can't be reached from this machine.` }
+  const opened = openSpaceInMain({ kind: entry.kind, path: at, name: entry.name })
+  if (opened.ok) return { ok: true, woke: true }
+  if (opened.reason === 'claimed') {
+    return {
+      ok: false,
+      error: `${entry.name} is open in ${describeClaimHolder(opened.holder)}, so this window can't run work in it.`
+    }
+  }
+  return {
+    ok: false,
+    error:
+      `${entry.name} couldn't be opened` +
+      (opened.unavailable.length ? `: ${opened.unavailable.join(', ')} unavailable.` : '.')
+  }
+}
+
+function ask(request: HubDispatchRequest): Promise<HubDispatchReply> {
+  const win = getMainWindow()
+  if (!win || win.isDestroyed()) {
+    return Promise.resolve({
+      requestId: request.requestId,
+      ok: false,
+      error: 'The Kleron window is closed.'
+    })
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pending.delete(request.requestId)
+      resolve({
+        requestId: request.requestId,
+        ok: false,
+        error:
+          "The Kleron window didn't confirm the chat in time. It may still have started: " +
+          `look in ${request.space.name}'s chats before dispatching again.`
+      })
+    }, REPLY_TIMEOUT_MS)
+    pending.set(request.requestId, (reply) => {
+      clearTimeout(timer)
+      pending.delete(request.requestId)
+      resolve(reply)
+    })
+    win.webContents.send('hub:dispatch', request)
+  })
+}
+
+async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
+  const woken = wake(input)
+  if (!woken.ok) return woken
+  const { entry } = input
+  const pmRoot = getSpacePmRoot(entry.id)
+  const cwd = defaultCwd(entry.id)
+  const at = localPath(entry)
+  if (!pmRoot || !cwd || !at) return { ok: false, error: `${entry.name} has no folder to work in.` }
+  const reply = await ask({
+    requestId: randomUUID(),
+    spaceId: entry.id,
+    space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
+    cwd,
+    hubConversationId: input.hubConversationId,
+    prompt: input.prompt,
+    ...(input.agent ? { agent: input.agent } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    worktree: input.worktree
+  })
+  if (!reply.ok) return { ok: false, error: reply.error }
+  return {
+    ok: true,
+    chatId: reply.chatId,
+    agent: reply.agent,
+    worktree: reply.worktree,
+    woke: woken.woke
+  }
+}
+
+/** A chat from the live spaces' dbs, its own first when the router knows it. */
+function read(chatId: string): DispatchedChat | null {
+  const live = getLivePmRoots()
+  const home = chatDbRouter.homeOf(chatId)
+  const roots = home && live.includes(home) ? [home, ...live.filter((r) => r !== home)] : live
+  for (const root of roots) {
+    const conversation = getConversation(root, chatId)
+    if (!conversation) continue
+    chatDbRouter.pin(root, [chatId])
+    const spaceId = spaceIdForPmRoot(root)
+    const { messages } = getMessagesByConversation(root, chatId, { limit: RESULT_TAIL })
+    return {
+      conversation,
+      spaceId,
+      spaceName: spaceId ? (getSpaceEntry(spaceId)?.name ?? null) : null,
+      messages
+    }
+  }
+  return null
+}
+
+export function registerHubDispatchHandlers(): void {
+  setHubChatsBackend({ dispatch, read })
+  ipcMain.handle('hub:dispatch-status', (_event, chatId: unknown) =>
+    typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
+  )
+  ipcMain.on('hub:dispatch-reply', (event, reply: HubDispatchReply) => {
+    if (event.sender !== getMainWindow()?.webContents) return
+    if (reply && typeof reply.requestId === 'string') pending.get(reply.requestId)?.(reply)
+  })
+}

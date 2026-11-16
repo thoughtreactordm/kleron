@@ -50,6 +50,7 @@ import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from 
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
+import { spaceDispatch, spaceResult, spacesList } from './hub'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 import {
   familiarBrief,
@@ -79,7 +80,7 @@ import {
   familiarResult
 } from './familiar'
 
-export { toolDescription, type KleronTool, type KleronToolContext } from './core'
+export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
 export {
   kleronToolGateInput,
   exposesKleronTool,
@@ -150,6 +151,10 @@ export const KLERON_TOOLS: KleronTool[] = [
   chatSearch,
   createArtifact,
   screenshotArtifact,
+  // Hub chats only (spec-hub H31).
+  spacesList,
+  spaceDispatch,
+  spaceResult,
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,

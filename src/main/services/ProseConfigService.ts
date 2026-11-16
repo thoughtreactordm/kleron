@@ -55,7 +55,7 @@ import { listProseDocs, proseDocTitle, searchProsePins, type ProseSearchPin } fr
 import { KNOWN_FRONTMATTER_KEYS, wikiService } from './WikiService'
 import { isRealPathWithinRoot } from '../util/pathConfinement'
 import { assertMovable, describeFsError, renameEntry, statOrNull, trashPath } from './fileOps'
-import { getPmRoot, getWorkspace } from './projectState'
+import { getPmRoot, spacesWithPmRoot, workspaceForPmRoot } from './projectState'
 import { broadcast } from './windowBroadcast'
 
 /** A workspace folder this window can read, with its portable `prose.json` key. */
@@ -74,9 +74,9 @@ interface DiskRead {
   error: string | null
 }
 
-function rootBindings(): RootBinding[] {
-  const ws = getWorkspace()
-  const pm = getPmRoot()
+/** The available folders of the live space whose PM root is `pm`. */
+function rootBindings(pm: string | null): RootBinding[] {
+  const ws = pm ? workspaceForPmRoot(pm) : null
   if (!ws || !pm) return []
   return ws.folders
     .filter((f) => f.available)
@@ -87,43 +87,63 @@ function rootBindings(): RootBinding[] {
 }
 
 /**
- * Reads and writes `.kleron/prose.json` in the PM root (WS27-2): pins, favorites
+ * Per PM root, the state last broadcast and the `prose.json` problem last
+ * logged. Shared by every instance on that root, so the watcher and the
+ * visible-space singleton never send the same state twice.
+ */
+const lastBroadcast = new Map<string, string>()
+const reportedError = new Map<string, string>()
+
+/**
+ * Reads and writes `.kleron/prose.json` in a PM root (WS27-2): pins, favorites
  * and manual order for the Prose navigator, plus the local-only Recent list.
+ *
+ * The root resolves per call (WS35-10). The `proseConfigService` singleton
+ * serves the renderer's calls on the visible space (getPmRoot); each live
+ * space's `prose.json` is watched by an instance bound to its PM root
+ * (pmWatchers.ts), whose broadcasts are tagged with that root's spaces.
  *
  * The file is read fresh on every call — it is tiny, and that leaves no cache to
  * go stale under external edits. Writes are idempotent: a mutation that leaves
  * the canonical text unchanged touches nothing, so git never sees churn.
  */
 export class ProseConfigService {
-  private projectPath: string | null = null
   private watcher: FSWatcher | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
-  private lastBroadcast: string | null = null
-  private reportedError: string | null = null
   /** Latest search per window; an older one sees a newer number and stops. */
   private searchSeq = new Map<number, number>()
 
-  /** Watch the PM root's `prose.json` and replace any prior watch. */
-  start(projectPath: string): void {
+  constructor(private readonly resolveRoot: () => string | null = getPmRoot) {}
+
+  /** Watch this instance's root's `prose.json` and replace any prior watch. */
+  start(): void {
     this.stop()
-    this.projectPath = projectPath
-    this.lastBroadcast = JSON.stringify(this.getState())
+    const pm = this.requireProject()
+    lastBroadcast.set(pm, JSON.stringify(this.getState()))
     this.watcher = chokidar.watch(this.configPath(), { ignoreInitial: true })
     this.watcher.on('all', () => this.scheduleNotify())
   }
 
   stop(): void {
+    const wasWatching = this.watcher !== null
     void this.watcher?.close()
     this.watcher = null
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     this.debounceTimer = null
-    this.projectPath = null
-    this.lastBroadcast = null
-    this.reportedError = null
+    const pm = this.resolveRoot()
+    if (wasWatching && pm) {
+      lastBroadcast.delete(pm)
+      reportedError.delete(pm)
+    }
+  }
+
+  /** This call's root's folders, as `prose.json` and the renderer name them. */
+  private bindings(): RootBinding[] {
+    return rootBindings(this.resolveRoot())
   }
 
   getState(): ProseState {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const toSession = new Map(bindings.map((b) => [b.key, b.id]))
     const disk = this.read()
     const config = disk.error ? emptyProseConfig() : this.prune(disk.config, bindings)
@@ -137,7 +157,7 @@ export class ProseConfigService {
   }
 
   pin(ref: ProseRef, label?: string): ProseState {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const target = this.toDisk(ref, bindings)
     const abs = this.absPath(target, bindings)
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
@@ -155,7 +175,7 @@ export class ProseConfigService {
   }
 
   setFavorite(ref: ProseRef, favorite: boolean): ProseState {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const target = this.toDisk(ref, bindings)
     if (favorite && !fs.existsSync(this.absPath(target, bindings))) {
       throw new Error(`Can't favorite "${target.relPath}": it no longer exists.`)
@@ -164,7 +184,7 @@ export class ProseConfigService {
   }
 
   setOrder(folder: ProseRef, names: string[]): ProseState {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const target = this.toDisk(folder, bindings)
     this.absPath(target, bindings)
     return this.mutate((config) => setProseOrder(config, target, names))
@@ -173,7 +193,7 @@ export class ProseConfigService {
   /** Record a doc as just opened. Recent is local app state, never `prose.json`. */
   touchRecent(ref: ProseRef): ProseState {
     const pm = this.requireProject()
-    const target = this.toDisk(ref, rootBindings())
+    const target = this.toDisk(ref, this.bindings())
     const all = { ...(store.get('proseRecent') ?? {}) }
     all[pm] = pushProseRecent(all[pm] ?? [], target)
     store.set('proseRecent', all)
@@ -215,7 +235,7 @@ export class ProseConfigService {
    */
   move(from: ProseRef, toFolder: ProseRef, name: string, order?: string[]): ProseMoveResult {
     this.assertConfigWritable()
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const src = this.toDisk(from, bindings)
     if (!src.relPath) throw new Error("A workspace folder can't be renamed or moved from Prose.")
     const dstFolder = this.toDisk(toFolder, bindings)
@@ -248,7 +268,7 @@ export class ProseConfigService {
   /** Move a doc or folder to the OS trash and forget its pins, favorites and order. */
   async trash(ref: ProseRef): Promise<ProseEntryResult> {
     this.assertConfigWritable()
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const target = this.toDisk(ref, bindings)
     if (!target.relPath) throw new Error("A workspace folder can't be deleted from Prose.")
     const abs = this.absPath(target, bindings)
@@ -273,7 +293,7 @@ export class ProseConfigService {
     const seq = (this.searchSeq.get(windowId) ?? 0) + 1
     this.searchSeq.set(windowId, seq)
     if (!query.trim()) return []
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const pins = this.getState().config.pins.flatMap((pin): ProseSearchPin[] => {
       const root = bindings.find((b) => b.id === pin.rootId)
       if (!root) return []
@@ -288,7 +308,7 @@ export class ProseConfigService {
 
   /** The markdown docs under a folder, for a chat context card. */
   async listDocs(ref: ProseRef, limit: number): Promise<ProseDocListing> {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const abs = this.absPath(this.toDisk(ref, bindings), bindings)
     if (!statOrNull(abs)?.isDirectory()) {
       throw new Error(`"${ref.relPath || path.basename(abs)}" isn't a folder any more.`)
@@ -456,7 +476,7 @@ export class ProseConfigService {
 
   /** A doc to promote, read and split into what the wiki will keep. */
   private promoteSource(ref: ProseRef): PromoteSource {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const src = this.toDisk(ref, bindings)
     const abs = this.absPath(src, bindings)
     if (!PROSE_MARKDOWN_RE.test(abs) || !statOrNull(abs)?.isFile()) {
@@ -510,7 +530,7 @@ export class ProseConfigService {
 
   /** Absolute path for a new entry `name` inside an existing workspace folder. */
   private childPath(folder: ProseRef, name: string): string {
-    const bindings = rootBindings()
+    const bindings = this.bindings()
     const dir = this.toDisk(folder, bindings)
     const dirAbs = this.absPath(dir, bindings)
     if (!statOrNull(dirAbs)?.isDirectory()) {
@@ -543,7 +563,7 @@ export class ProseConfigService {
   }
 
   private requireProject(): string {
-    const pm = this.projectPath ?? getPmRoot()
+    const pm = this.resolveRoot()
     if (!pm) throw new Error('No project is open')
     return pm
   }
@@ -554,14 +574,14 @@ export class ProseConfigService {
       text = fs.readFileSync(this.configPath(), 'utf8')
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.reportedError = null
+        reportedError.delete(this.requireProject())
         return { config: emptyProseConfig(), text: null, error: null }
       }
       return this.malformed(null, err)
     }
     try {
       const config = parseProseConfig(text)
-      this.reportedError = null
+      reportedError.delete(this.requireProject())
       return { config, text, error: null }
     } catch (err) {
       return this.malformed(text, err)
@@ -571,9 +591,10 @@ export class ProseConfigService {
   /** Log a bad `prose.json` once per distinct problem; the renderer toasts it. */
   private malformed(text: string | null, err: unknown): DiskRead {
     const error = `.kleron/${PROSE_CONFIG_FILE} can't be read: ${err instanceof Error ? err.message : String(err)}`
-    if (error !== this.reportedError) {
+    const pm = this.requireProject()
+    if (error !== reportedError.get(pm)) {
       console.warn(`[prose] ${error}`)
-      this.reportedError = error
+      reportedError.set(pm, error)
     }
     return { config: emptyProseConfig(), text, error }
   }
@@ -612,7 +633,7 @@ export class ProseConfigService {
       throw new Error(`${disk.error}. Fix or delete the file, then try again.`)
     }
     // Pruning happens on every read but only reaches disk with a real change.
-    const base = this.prune(disk.config, rootBindings())
+    const base = this.prune(disk.config, this.bindings())
     const next = change(base)
     const text = serializeProseConfig(next)
     if (text !== serializeProseConfig(base) && text !== disk.text) {
@@ -622,7 +643,7 @@ export class ProseConfigService {
   }
 
   private storedRecent(): ProseRef[] {
-    const pm = this.projectPath ?? getPmRoot()
+    const pm = this.resolveRoot()
     return pm ? (store.get('proseRecent')?.[pm] ?? []) : []
   }
 
@@ -634,13 +655,14 @@ export class ProseConfigService {
     }, 150)
   }
 
-  /** Broadcast the current state when it differs from the last one sent. */
+  /** Broadcast the current state, tagged with its spaces, when it differs from the last one sent. */
   private notify(): ProseState {
+    const pm = this.requireProject()
     const state = this.getState()
     const signature = JSON.stringify(state)
-    if (signature !== this.lastBroadcast) {
-      this.lastBroadcast = signature
-      broadcast(PROSE_CHANGED_CHANNEL, state)
+    if (signature !== lastBroadcast.get(pm)) {
+      lastBroadcast.set(pm, signature)
+      broadcast(PROSE_CHANGED_CHANNEL, state, spacesWithPmRoot(pm))
     }
     return state
   }

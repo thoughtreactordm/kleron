@@ -382,12 +382,14 @@ export const useGitStore = defineStore('git', () => {
     }
   )
 
-  // PROJECT-SCOPED: branch/diff/log mirror the active repo. The watcher above
-  // reloads when `currentProject` flips to B, but that leaves A's branch, diff and
-  // commit log on screen until B's async refresh lands. Registering an explicit
-  // close clears them the moment teardown runs, so nothing from A flashes in B.
+  // SHOWN-SPACE CACHE: branch/diff/log mirror the shown space's active repo,
+  // and nothing in it is renderer-only, so a hidden space keeps none of it: its
+  // git events are dropped (App.vue) and showing it reloads (WS35-11). The
+  // watcher above reloads when `currentProject` flips to B, but that leaves A's
+  // branch, diff and commit log on screen until B's async refresh lands.
+  // Clearing on leave means nothing from A flashes in B.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
+  lifecycle.onSpaceLeave(() => {
     clearRepoState()
   })
 

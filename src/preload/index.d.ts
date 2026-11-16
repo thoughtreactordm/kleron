@@ -1,6 +1,22 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
+import type {
+  DispatchStatusSnapshot,
+  HubDispatchReply,
+  HubDispatchRequest,
+  LiveSpace,
+  SpaceRestoreFailure,
+  SpaceEntry,
+  SpaceId,
+  SpaceLifecycleResult,
+  SpaceOpenInput,
+  SpaceOpenResult,
+  SpaceStatusReport,
+  SpaceTag,
+  SpaceUpsert
+} from '../shared/spaces'
+import type { SpacesMenuModel } from '../shared/spacesMenu'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
@@ -12,8 +28,7 @@ import type {
   Workspace,
   ActiveRepo,
   AddFolderResult,
-  RemoveFolderResult,
-  OpenWorkspaceResult
+  RemoveFolderResult
 } from '../shared/workspace'
 import type {
   LspDiagnosticsPayload,
@@ -22,6 +37,7 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
+  LspReleasedPayload,
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
@@ -106,14 +122,18 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
-      onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      onFsChanged: (
+        callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+      ) => () => void
       // Workspace search (WS29-4)
       searchStart: (opts: SearchStartOptions) => Promise<string>
       searchCancel: (searchId: string) => Promise<void>
       onSearchResults: (callback: (event: SearchResultsEvent) => void) => () => void
       onSearchDone: (callback: (event: SearchDoneEvent) => void) => () => void
       onGitChanged: (
-        callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+        callback: (
+          payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+        ) => void
       ) => () => void
       gitStatus: () => Promise<GitStatusResult>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
@@ -225,14 +245,50 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<void>
       storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       getStartupProject: () => Promise<string | null>
-      projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       projectSpaceIcon: (dir: string) => Promise<string | null>
       getClaimedByOthers: () => Promise<string[]>
+      /** The space registry (WS35-1), most recently opened first. */
+      spacesList: () => Promise<SpaceEntry[]>
+      /** Every live space's peek status, for Hub chats' `kleron_spaces_list` (WS35-23). */
+      setSpacesStatus: (reports: SpaceStatusReport[]) => void
+      /** Record an open: bumps the matching entry's lastOpened or adds one. */
+      spacesUpsert: (input: SpaceUpsert) => Promise<SpaceEntry>
+      spacesSetPinned: (id: string, pinned: boolean) => Promise<SpaceEntry>
+      /** Pins in this order; unlisted pins follow. */
+      spacesReorderPins: (ids: string[]) => Promise<SpaceEntry[]>
+      spacesRename: (id: string, name: string) => Promise<SpaceEntry>
+      spacesRemove: (id: string) => Promise<void>
+      /** Show the space's folder (or workspace file) in the OS file manager. */
+      spacesReveal: (id: string) => Promise<void>
+      /** Main asks this window to start a Hub dispatch's chat (WS35-24). Main window only. */
+      onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
+      /** Answer a dispatch once its chat exists (or why it couldn't be made). */
+      hubDispatchReply: (reply: HubDispatchReply) => void
+      /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
+      hubDispatchStatus: (chatId: string) => Promise<DispatchStatusSnapshot | null>
+      onSpacesChanged: (callback: () => void) => () => void
+      /** The spaces live in main (WS35-9). */
+      spaceList: () => Promise<LiveSpace[]>
+      /** Claim and load a space without showing it; an already-live space comes back as is. */
+      spaceOpen: (input: SpaceOpenInput) => Promise<SpaceOpenResult>
+      /** Make a live space the visible one. Tears nothing down (H2). */
+      spaceShow: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      /** The spaces the launch couldn't bring back (H26), once: a second call gets none. */
+      spaceTakeRestoreFailures: () => Promise<SpaceRestoreFailure[]>
+      /** Leave the visible space (or only `id`, when visible) for the Hub. Keeps its claim. */
+      spaceHide: (id?: SpaceId) => Promise<SpaceLifecycleResult>
+      /** End a live space: release its claims, close its chat DBs, stop its dev servers. */
+      spaceSuspend: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      spaceClose: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      onSpaceLiveChanged: (callback: (spaces: LiveSpace[]) => void) => () => void
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
       projectInitGit: (dir: string) => Promise<void>
-      isProjectClaimed: (projectPath: string) => Promise<boolean>
+      /** The other live instance holding this project, or null (H28). */
+      projectClaimHolder: (
+        projectPath: string
+      ) => Promise<import('../shared/spaces').ClaimHolder | null>
       onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
       workspaceGet: () => Promise<Workspace | null>
@@ -243,7 +299,6 @@ declare global {
       workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
       workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
       workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>
-      workspaceOpen: (filePath: string) => Promise<OpenWorkspaceResult>
       workspaceSaveAsDialog: () => Promise<string | null>
       workspaceOpenDialog: () => Promise<string | null>
       onWorkspaceChanged: (callback: () => void) => () => void
@@ -255,6 +310,8 @@ declare global {
       respondClose: (proceed: boolean) => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
+      /** macOS: rebuild the native Spaces menu from this model (picks return via onMenuAction). */
+      setSpacesMenu: (model: SpacesMenuModel) => void
       // Settings IPC (WS-A-2)
       settingsGet: (key: string) => Promise<unknown>
       settingsGetAll: () => Promise<Record<string, unknown>>
@@ -639,6 +696,7 @@ declare global {
       onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
+      onLspReleased: (callback: (payload: LspReleasedPayload) => void) => () => void
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,
@@ -707,11 +765,17 @@ declare global {
       }) => Promise<{ ok: true; data?: unknown } | { ok: false; error: string }>
       // Chat persistence IPC (M3 — P1)
       chatCreateConversation: (
-        input: import('../shared/chatDb').CreateConversationInput
+        input: import('../shared/chatDb').CreateConversationInput,
+        /** Omitted: the open project's db (scratch when none is open). A space id: that live space's. */
+        scope?: import('../shared/chatDb').ChatCreateTarget
       ) => Promise<import('../shared/chatDb').Conversation>
       chatGetConversation: (id: string) => Promise<import('../shared/chatDb').Conversation | null>
-      chatListConversations: () => Promise<import('../shared/chatDb').Conversation[]>
-      chatListConversationSummaries: () => Promise<import('../shared/chatDb').ConversationSummary[]>
+      chatListConversations: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').Conversation[]>
+      chatListConversationSummaries: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ConversationSummary[]>
       chatUpdateConversation: (
         id: string,
         input: import('../shared/chatDb').UpdateConversationInput
@@ -729,10 +793,14 @@ declare global {
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
       chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
-      chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
-      chatPruneConversations: (maxCount: number) => Promise<number>
-      /** Move live welcome-chat conversations into the open project; returns the ids moved. */
-      chatAdoptScratchConversations: (ids: string[]) => Promise<string[]>
+      chatSearchMessages: (
+        query: string,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ChatSearchResult[]>
+      chatPruneConversations: (
+        maxCount: number,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<number>
       chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>
@@ -847,7 +915,7 @@ declare global {
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
-      onKanbanChanged: (callback: () => void) => () => void
+      onKanbanChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)
       workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
       workstreamList: () => Promise<import('../shared/kanban').Workstream[]>
@@ -864,7 +932,7 @@ declare global {
       workstreamSetProjectConfig: (
         config: import('../shared/kanban').WorkstreamConfig | null
       ) => Promise<void>
-      onWorkstreamsChanged: (callback: () => void) => () => void
+      onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)
       taskBindWorktree: (
         input: import('../shared/kanban').TaskWorktreeBindInput
@@ -889,7 +957,7 @@ declare global {
       wikiResolveLink: (target: string) => Promise<import('../shared/wiki').WikiResolveResult>
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
-      onWikiChanged: (callback: () => void) => () => void
+      onWikiChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
       proseGetConfig: () => Promise<import('../shared/prose').ProseState>
       prosePin: (
@@ -955,7 +1023,7 @@ declare global {
       proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
       proseAiCancel: (jobId: string) => Promise<boolean>
       onProseConfigChanged: (
-        callback: (state: import('../shared/prose').ProseState) => void
+        callback: (state: import('../shared/prose').ProseState, tag?: SpaceTag) => void
       ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>

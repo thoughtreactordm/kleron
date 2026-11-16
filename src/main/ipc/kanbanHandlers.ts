@@ -19,15 +19,15 @@ function afterCardWrite(card: KanbanCard): KanbanCard {
 }
 
 /**
- * Initialize the board when a project opens IF the user opted into it
- * (`kanban.enabled` + `kanban.autoInitBoard`). Called from the project-open
- * side-effects (projectHandlers, startup reopen) after the active path is set.
+ * Initialize `root`'s board when its space opens IF the user opted into it
+ * (`kanban.enabled` + `kanban.autoInitBoard`). Called when the PM watchers
+ * start on a root (pmWatchers.ts), visible or not.
  * Best-effort: a failure here must never block opening the project.
  */
-export function maybeAutoInitKanban(): void {
+export function maybeAutoInitKanban(root: string): void {
   try {
     if (settingsService.get('kanban.enabled') && settingsService.get('kanban.autoInitBoard')) {
-      kanbanService.init()
+      kanbanServiceFor(root).init()
     }
   } catch {
     // No project open, unreadable settings, or a write failure — ignore.

@@ -10,12 +10,19 @@
 import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from 'electron'
 import os from 'os'
 import type { EditCommand } from '@shared/contextMenu'
-import { getMainWindow } from '../window/WindowManager'
+import { getMainWindow, setSpacesMenu } from '../window/WindowManager'
+import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 
 export function registerWindowHandlers(): void {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  // macOS native Spaces menu (spec-hub H20): only the main window's menu bar shows it
+  ipcMain.on('menu:set-spaces', (event, model: SpacesMenuModel) => {
+    if (event.sender !== getMainWindow()?.webContents) return
+    setSpacesMenu(model)
+  })
 
   ipcMain.on('platform:windowsBuild', (event) => {
     event.returnValue =

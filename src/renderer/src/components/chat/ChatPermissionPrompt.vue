@@ -290,7 +290,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
 import ChatPlanCard from './ChatPlanCard.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
-import { permissionCardActions, type PermissionCardActions } from './permissionCard'
+import { permissionCardActions, toolResumeText, type PermissionCardActions } from './permissionCard'
 
 const props = defineProps<{
   requests: PermissionRequest[]
@@ -567,10 +567,8 @@ function optionActions(
 }
 /**
  * Allow or deny a gated tool, or pick one of its agent-supplied options
- * (`optionId`, whose kind decides `allow`). A detached allow cannot run the tool — the call
- * it would have unblocked already returned — so the agent is told to reissue
- * it. A detached deny still needs saying, or the agent is left waiting on a
- * card that has quietly disappeared.
+ * (`optionId`, whose kind decides `allow`). A detached decision is replayed
+ * as a user turn (`toolResumeText`).
  */
 async function decideTool(
   req: PermissionRequest,
@@ -582,13 +580,7 @@ async function decideTool(
     : allow
       ? await store.allowPermission(convKey.value, req.requestId)
       : await store.denyPermission(convKey.value, req.requestId)
-  if (!needsResume) return
-  emit(
-    'resume',
-    allow
-      ? `Approved \`${req.toolName}\` — your tool call had already returned by then, so run it again.`
-      : `Denied \`${req.toolName}\` — do not retry it. Continue without it or tell me what you need.`
-  )
+  if (needsResume) emit('resume', toolResumeText(req.toolName, allow))
 }
 
 async function allowAlways(req: PermissionRequest): Promise<void> {

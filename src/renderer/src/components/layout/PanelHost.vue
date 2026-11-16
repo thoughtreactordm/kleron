@@ -1,5 +1,8 @@
 <template>
-  <div class="panel-host dockview-theme-kleron">
+  <div
+    ref="hostEl"
+    class="panel-host dockview-theme-kleron"
+  >
     <DockviewVue
       class="panel-host__dock"
       :theme="kleronTheme"
@@ -70,9 +73,14 @@ export default {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, useTemplateRef } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewReadyEvent, DockviewTheme, EdgeGroupPosition } from 'dockview-core'
+import type {
+  DockviewApi,
+  DockviewReadyEvent,
+  DockviewTheme,
+  EdgeGroupPosition
+} from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
@@ -99,8 +107,31 @@ import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminal
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import { currentTheme } from '@renderer/composables/useThemeSync'
 import { panelGapPx } from '@shared/theme'
+import { SPACE_GRID, type SpaceGrid } from '@renderer/composables/spaceGrids'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { spaceVeiled } from '@renderer/composables/useSpacesStrip'
+import type { SpaceId } from '@shared/spaces'
+
+const props = defineProps<{
+  /** The space this grid shows. App.vue mounts one per warm space (spec-hub H21). */
+  spaceId: SpaceId
+}>()
 
 const layout = useLayoutStore()
+
+// The layout store flips `shown`; the panels inject this for their veil and
+// to tell a teardown from a close.
+const shown = ref(props.spaceId === shownSpaceId.value)
+const grid: SpaceGrid = {
+  spaceId: props.spaceId,
+  shown,
+  veiled: computed(() => !shown.value || spaceVeiled.value),
+  tearingDown: false
+}
+provide(SPACE_GRID, grid)
+
+/** This grid's API, once Dockview is ready. */
+let gridApi: DockviewApi | null = null
 
 // Its own computed so a theme change that leaves the gap alone does not hand
 // Dockview a new theme object and re-run its layout.
@@ -115,6 +146,15 @@ const kleronTheme = computed<DockviewTheme>(() => ({
   dndPanelOverlay: 'content'
 }))
 
+const hostEl = useTemplateRef<HTMLElement>('hostEl')
+
+/**
+ * Ends the listeners `onReady` adds outside Dockview's own disposables. Their
+ * closures hold the ready event, so one left on `document` kept the unmounted
+ * grid's whole Dockview API, panels and DOM alive (WS35-5: ~30 MB per remount).
+ */
+let readyListeners: AbortController | null = null
+
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
 function debouncedPersist(): void {
@@ -122,7 +162,8 @@ function debouncedPersist(): void {
   if (persistTimer !== null) clearTimeout(persistTimer)
   persistTimer = setTimeout(() => {
     persistTimer = null
-    layout.persistLayout()
+    // The store persists the shown grid, under the shown space.
+    if (isShownGrid()) layout.persistLayout()
   }, 500)
 }
 
@@ -205,9 +246,21 @@ function beginDrag(panelId: string | null): void {
   }
 }
 
+/**
+ * The store drives the shown grid only. A hidden grid's own Dockview events
+ * (a window resize relayouts every grid) must not write the shown one's state.
+ */
+function isShownGrid(): boolean {
+  return gridApi !== null && dockviewApi.value === gridApi
+}
+
 function onReady(event: DockviewReadyEvent): void {
-  dockviewApi.value = event.api
-  void layout.restoreLiveLayout()
+  gridApi = event.api
+  readyListeners?.abort()
+  readyListeners = new AbortController()
+  const { signal } = readyListeners
+  // Restores this grid's layout once it is the shown space's.
+  layout.attachGrid(grid, event.api, hostEl.value)
 
   event.api.onWillDragPanel((e) => {
     if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
@@ -230,7 +283,7 @@ function onReady(event: DockviewReadyEvent): void {
   // Deferred so Dockview finishes positioning before we re-check.
   let ejecting = false
   event.api.onDidAddPanel((added) => {
-    if (ejecting) return
+    if (ejecting || !isShownGrid()) return
     if (panelKind(added.id) === 'chat') {
       layout.syncChatZoneConvId(event.api, 'onDidAddPanel')
       return
@@ -262,25 +315,26 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidActivePanelChange((panel) => {
+    if (!isShownGrid()) return
     layout.setActivePanel(panel?.id ?? null)
     const convId = panel ? parsePanelId(panel.id).conversationId : undefined
     if (convId) useChatStore().setCurrentConversation(convId)
     layout.syncChatZoneConvId(event.api, 'onDidActivePanelChange')
   })
-  // Seed the initial active panel — onDidActivePanelChange only fires on change,
-  // so without this the very first active panel isn't recorded until a switch.
-  layout.setActivePanel(event.api.activePanel?.id ?? null)
+  // The store seeds the active panel and group when it shows the grid:
+  // onDidActivePanelChange only fires on change.
 
   // Tracks the last standard group so the panel-picker shortcut has a target
   // when fired from the chat zone.
-  event.api.onDidActiveGroupChange((group) => layout.noteActiveGroup(group))
-  layout.noteActiveGroup(event.api.activeGroup)
+  event.api.onDidActiveGroupChange((group) => {
+    if (isShownGrid()) layout.noteActiveGroup(group)
+  })
 
   // The chat-zone role follows Dockview's group iteration order (creation
   // order — see chatZoneGroup), so group churn is what reorders it. Trace each
   // add/remove outside dock rebuilds; the restore/preset sync covers those.
   event.api.onDidAddGroup((group) => {
-    if (isDockRebuilding()) return
+    if (isDockRebuilding() || !isShownGrid()) return
     traceChatZone({
       event: 'group:add',
       api: event.api,
@@ -290,7 +344,7 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
   event.api.onDidRemoveGroup((group) => {
-    if (isDockRebuilding()) return
+    if (isDockRebuilding() || !isShownGrid()) return
     traceChatZone({
       event: 'group:remove',
       api: event.api,
@@ -304,7 +358,10 @@ function onReady(event: DockviewReadyEvent): void {
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   // Skipped mid-rebuild: the store re-seeds the zone once the new tree is built,
   // and re-adding here would corrupt the clear in progress (see runDockRebuild).
+  // Only the shown grid closes panels: a hidden one is frozen and inert, and a
+  // grid's teardown (eviction, a space close) is not closing its panels.
   event.api.onDidRemovePanel((removed) => {
+    if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
     const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
     const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
@@ -326,7 +383,7 @@ function onReady(event: DockviewReadyEvent): void {
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
       const convId = stillExists
         ? removedConv
-        : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
+        : (chat.spaceConversationId ?? chat.sortedConversations[0]?.id)
       // Positioned through the ladder: a bare add goes to Dockview's active
       // group, which can be an edge rail. The zone role still stops following
       // the center position once the re-add lands, so record where it went.
@@ -467,6 +524,7 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidLayoutChange(() => {
+    if (!isShownGrid()) return
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
     layout.syncChatZoneConvId(event.api, 'onDidLayoutChange')
@@ -510,6 +568,7 @@ function onReady(event: DockviewReadyEvent): void {
       collapseTimer = null
     }, 600)
   }
+  signal.addEventListener('abort', cancelCollapse)
 
   document.addEventListener(
     'mousedown',
@@ -519,7 +578,7 @@ function onReady(event: DockviewReadyEvent): void {
         cancelCollapse()
       }
     },
-    true
+    { capture: true, signal }
   )
 
   document.addEventListener(
@@ -532,22 +591,53 @@ function onReady(event: DockviewReadyEvent): void {
         }
       }
     },
-    true
+    { capture: true, signal }
   )
 
-  const dockEl = document.querySelector('.panel-host')
+  // This host's own element: a document query would find whichever grid
+  // mounted first once several are kept (spec-hub H21).
+  const dockEl = hostEl.value
   if (dockEl) {
-    dockEl.addEventListener('mouseover', (ev: Event) => {
-      const target = ev.target as HTMLElement
-      const pos = edgePositionFromEl(target)
-      const isOnSash = !!target.closest('.dv-sash')
+    dockEl.addEventListener(
+      'mouseover',
+      (ev: Event) => {
+        const target = ev.target as HTMLElement
+        const pos = edgePositionFromEl(target)
+        const isOnSash = !!target.closest('.dv-sash')
 
-      if (isOnSash && hoveredEdge) {
+        if (isOnSash && hoveredEdge) {
+          cancelCollapse()
+          return
+        }
+
+        if (!pos || !autoHideEdges.value.has(pos)) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const leaving = hoveredEdge
+            hoveredEdge = null
+            scheduleCollapse(leaving)
+          } else {
+            hoveredEdge = null
+          }
+          return
+        }
+
         cancelCollapse()
-        return
-      }
+        if (pos !== hoveredEdge) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const prevApi = event.api.getEdgeGroup(hoveredEdge)
+            if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
+          }
+          hoveredEdge = pos
+          const edgeApi = event.api.getEdgeGroup(pos)
+          if (edgeApi?.isCollapsed()) edgeApi.expand()
+        }
+      },
+      { signal }
+    )
 
-      if (!pos || !autoHideEdges.value.has(pos)) {
+    dockEl.addEventListener(
+      'mouseleave',
+      () => {
         if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const leaving = hoveredEdge
           hoveredEdge = null
@@ -555,44 +645,30 @@ function onReady(event: DockviewReadyEvent): void {
         } else {
           hoveredEdge = null
         }
-        return
-      }
-
-      cancelCollapse()
-      if (pos !== hoveredEdge) {
-        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-          const prevApi = event.api.getEdgeGroup(hoveredEdge)
-          if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
-        }
-        hoveredEdge = pos
-        const edgeApi = event.api.getEdgeGroup(pos)
-        if (edgeApi?.isCollapsed()) edgeApi.expand()
-      }
-    })
-
-    dockEl.addEventListener('mouseleave', () => {
-      if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-        const leaving = hoveredEdge
-        hoveredEdge = null
-        scheduleCollapse(leaving)
-      } else {
-        hoveredEdge = null
-      }
-    })
+      },
+      { signal }
+    )
   }
 }
 
 onBeforeUnmount(() => {
+  // Before Dockview disposes the panels, so they keep their space's state.
+  grid.tearingDown = true
   if (persistTimer !== null) {
     clearTimeout(persistTimer)
-    layout.persistLayout()
+    if (isShownGrid()) layout.persistLayout()
   }
   // A drag in flight would otherwise leave document listeners and the
-  // native-view-hiding flag behind.
-  releaseDragListeners?.()
-  releaseDragListeners = null
-  isPanelDragging.value = false
-  dockviewApi.value = null
+  // native-view-hiding flag behind. Only this grid's: another may be dragging.
+  if (releaseDragListeners) {
+    releaseDragListeners()
+    releaseDragListeners = null
+    isPanelDragging.value = false
+  }
+  readyListeners?.abort()
+  readyListeners = null
+  if (gridApi) layout.detachGrid(props.spaceId, gridApi)
+  gridApi = null
 })
 </script>
 

@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import type { WikiTab, WikiMode, WikiInstance } from '../types/wiki'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { spaceSlots, type SlotKey } from '../composables/spaceScope'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { WIKI_DIR } from '@shared/wiki'
@@ -27,8 +28,16 @@ const saveHandlers = new Map<string, () => Promise<void>>()
 const draftContents = new Map<string, string>()
 
 export const useWikiStore = defineStore('wiki', () => {
-  const instances = ref<WikiInstance[]>([])
-  const activeInstanceId = ref<string>(PRIMARY_WIKI_INSTANCE_ID)
+  // Each live space keeps its own wiki tabs (with their history and unsaved
+  // drafts) and recents (WS35-11). The refs below are the shown space's. Tab
+  // ids are unique across spaces, which the registries above are keyed by.
+  const slots = spaceSlots(() => ({
+    instances: [] as WikiInstance[],
+    activeInstanceId: PRIMARY_WIKI_INSTANCE_ID as string,
+    recents: [] as string[]
+  }))
+  const instances = slots.field('instances')
+  const activeInstanceId = slots.field('activeInstanceId')
   const settingsStore = useSettingsStore()
   const appStore = useAppStore()
 
@@ -103,7 +112,7 @@ export const useWikiStore = defineStore('wiki', () => {
   )
 
   // ── Recently-visited wiki docs (per project, persisted) ────────────────────
-  const recents = ref<string[]>([])
+  const recents = slots.field('recents')
 
   function recentsKey(): string | null {
     const path = appStore.currentProject?.path
@@ -374,22 +383,37 @@ export const useWikiStore = defineStore('wiki', () => {
 
   // ── Lifecycle ───────────────────────────────────────────────────────
 
-  function clearAll(): void {
-    instances.value = []
-    activeInstanceId.value = PRIMARY_WIKI_INSTANCE_ID
-    saveHandlers.clear()
-    draftContents.clear()
+  function forgetTabs(list: WikiInstance[]): void {
+    for (const inst of list) {
+      for (const tab of inst.tabs) {
+        saveHandlers.delete(tab.id)
+        draftContents.delete(tab.id)
+      }
+    }
   }
 
+  /** Drop a closed space's wiki tabs, their drafts and its recents. */
+  function clearSpace(spaceId: SlotKey): void {
+    forgetTabs(slots.peek(spaceId)?.instances ?? [])
+    slots.drop(spaceId)
+  }
+
+  /** Close every wiki tab of the shown space. */
+  function clearAll(): void {
+    forgetTabs(instances.value)
+    instances.value = []
+    activeInstanceId.value = PRIMARY_WIKI_INSTANCE_ID
+  }
+
+  // A switch keeps every space's tabs; a space's close drops its own. The app
+  // store still knows the closing space's project, so clear only its offsets.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    // Close fires before currentProject is nulled, so this still resolves to the
-    // project being torn down — clear only its offsets, not other projects'.
-    clearWikiScroll(appStore.currentProject?.path)
-    clearAll()
-    recents.value = []
+  lifecycle.onSpaceClose((spaceId) => {
+    clearWikiScroll(appStore.projectFor(spaceId)?.path)
+    clearSpace(spaceId)
   })
-  lifecycle.onProjectOpen(() => {
+  // A space opens shown, so its recents load from the shown project's key.
+  lifecycle.onSpaceOpen(() => {
     loadRecents()
   })
   loadRecents()
@@ -439,6 +463,7 @@ export const useWikiStore = defineStore('wiki', () => {
     clearDraft,
     closeTab,
     clearAll,
+    clearSpace,
 
     // Recents
     recents,

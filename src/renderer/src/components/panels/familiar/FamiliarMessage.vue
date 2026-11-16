@@ -14,11 +14,11 @@
          article's edge. The -m-1 p-1 pair leaves room for focus rings. -->
     <div class="-m-1 flex gap-3 p-1 [contain-intrinsic-size:auto_96px] [content-visibility:auto]">
       <!-- The gutter: Familiar's face on the first of a run, the time on hover after -->
-      <div class="flex w-18 shrink-0 justify-center">
+      <div :class="['flex shrink-0 justify-center', compact ? 'w-8' : 'w-18']">
         <FamiliarAvatar
           v-if="lead"
           :expression="expression"
-          :size="72"
+          :size="compact ? 32 : 72"
           class="mt-0.5"
         />
         <span
@@ -111,13 +111,13 @@
  * PR or approval it's about, with your replies. Quieter controls sit in a
  * toolbar that shows on hover, and Details opens the deep dive.
  */
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 import { lookAccent } from './avatar/accent'
-import { COLLAPSE_BUTTON_UI } from './familiarFormat'
+import { COLLAPSE_BUTTON_UI, FAMILIAR_COMPACT } from './familiarFormat'
 import type { FamiliarExpression } from './avatar/kit'
 
 const props = withDefaults(
@@ -143,6 +143,7 @@ const props = withDefaults(
 )
 
 const familiar = useFamiliarStore()
+const compact = inject(FAMILIAR_COMPACT, false)
 const entranceClass = useMountEntrance()
 /** Details open: the toolbar's Details button toggles it from the card. */
 const open = defineModel<boolean>('open', { default: false })

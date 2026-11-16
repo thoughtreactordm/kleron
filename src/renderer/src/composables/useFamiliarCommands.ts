@@ -11,6 +11,7 @@
 import { nextTick } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
 import { useAppStore } from '@renderer/stores/app'
+import { atHub } from '@renderer/composables/hubState'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -43,6 +44,11 @@ export function openFamiliar(tab: FamiliarTab): boolean {
       ]
     })
     return false
+  }
+  // In the Hub, the right column is Familiar: the inbox there, other tabs in its slideover.
+  if (atHub.value) {
+    familiar.tab = tab
+    return true
   }
   if (!useAppStore().currentProject) {
     notifyError({

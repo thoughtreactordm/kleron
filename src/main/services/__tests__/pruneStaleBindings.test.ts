@@ -16,7 +16,10 @@ vi.mock('../../diagnostics/mainDiagnostics', () => ({
 }))
 
 const state = vi.hoisted(() => ({
+  // The visible space's PM root.
   current: null as string | null,
+  // The PM root of the live space being pruned; null once it has closed.
+  live: null as string | null,
   folders: [] as string[],
   listed: [] as string[],
   liveIds: [] as string[],
@@ -28,7 +31,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock('../projectState', () => ({
   getCurrentProjectPath: () => state.current,
-  getWorkspace: () => ({ folders: state.folders.map((path) => ({ path })) })
+  workspaceForPmRoot: (pm: string) =>
+    pm === state.live ? { folders: state.folders.map((path) => ({ path })) } : null
 }))
 
 vi.mock('../../git/WorktreeService', () => ({
@@ -90,6 +94,7 @@ describe('pruneStaleBindings', () => {
     closeChatDatabase(B)
     chat.opens = []
     state.current = A
+    state.live = A
     state.folders = [A]
     state.listed = []
     state.liveIds = []
@@ -125,6 +130,7 @@ describe('pruneStaleBindings', () => {
     state.duringForEachRef = () => {
       closeChatDatabase(A)
       state.current = B
+      state.live = B
     }
 
     await pruneStaleBindings(A)
@@ -134,8 +140,16 @@ describe('pruneStaleBindings', () => {
     expect(chat.opens).toEqual([])
   })
 
+  it('prunes a space that opened behind the visible one (WS35-10)', async () => {
+    bindTaskWorktree(A, { taskId: 'stale', worktreeId: 'wt-gone' })
+    state.current = B
+    await pruneStaleBindings(A)
+    expect(listTaskBindings(A)).toEqual([])
+  })
+
   it('does nothing for a project that is no longer open', async () => {
     state.current = B
+    state.live = B
     await pruneStaleBindings(A)
     expect(state.listed).toEqual([])
     expect(chat.opens).toEqual([])

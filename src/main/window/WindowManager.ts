@@ -19,6 +19,7 @@ import {
 } from 'electron'
 import path from 'path'
 import { menuSchema, type MenuActionId } from '@shared/menuSchema'
+import { isSpacesMenuAction, spacesMenuTitle, type SpacesMenuModel } from '@shared/spacesMenu'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
@@ -138,6 +139,44 @@ function kbdsToAccelerator(kbds: string[]): string {
     .join('+')
 }
 
+/** The renderer's Spaces menu (spec-hub H20); null until it first reports one. */
+let spacesMenu: SpacesMenuModel | null = null
+
+/**
+ * macOS: rebuild the app menu with this Spaces menu. The renderer sends a new
+ * model whenever the registry, the attention feed or Hub ↔ space changes.
+ */
+export function setSpacesMenu(model: SpacesMenuModel): void {
+  if (process.platform !== 'darwin') return
+  spacesMenu = model
+  setupApplicationMenu()
+}
+
+/** The native Spaces menu. It can't carry a badge, so the count goes in the title. */
+function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
+  return {
+    label: spacesMenuTitle(model.count),
+    submenu: model.sections.flatMap((section, i): MenuItemConstructorOptions[] => [
+      ...(i > 0 ? [{ type: 'separator' as const }] : []),
+      // A disabled item as the heading: `type: 'header'` needs macOS 14
+      ...(section.label ? [{ label: section.label, enabled: false }] : []),
+      ...section.items
+        .filter((item) => isSpacesMenuAction(item.action))
+        .map(
+          (item): MenuItemConstructorOptions => ({
+            label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
+            ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
+            // A chord has no native accelerator; the renderer still handles it.
+            ...(item.shortcut && !item.shortcut.includes(' ')
+              ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
+              : {}),
+            click: () => mainWindow?.webContents.send('menu:execute', item.action)
+          })
+        )
+    ])
+  }
+}
+
 export function setupApplicationMenu(): void {
   if (process.platform !== 'darwin') return
 
@@ -186,8 +225,17 @@ export function setupApplicationMenu(): void {
     ])
   }))
 
+  // Spaces goes after Go: custom menus on the macOS bar sit between View and Window
+  if (spacesMenu) {
+    const go = menuSchema.findIndex((group) => group.label === 'Go')
+    schemaMenus.splice(go + 1, 0, spacesNativeMenu(spacesMenu))
+  }
+
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
+
+/** Where macOS draws the traffic lights; TopMenu.vue's macOS branch pads past them. */
+const TRAFFIC_LIGHTS = { x: 52, y: 12 }
 
 /** `hidden` loads the app without showing it: a login start (D10). */
 export function createWindow(opts: { hidden?: boolean } = {}): void {
@@ -201,6 +249,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
     titleBarOverlay: titleBarOverlayOptions(chrome),
+    // H20: the lights sit to the right of the logo (TopMenu's 36px button at
+    // px-2), centred in the 35px header, so the logo keeps the corner at 26px.
+    ...(process.platform === 'darwin' ? { trafficLightPosition: TRAFFIC_LIGHTS } : {}),
     autoHideMenuBar: true,
     ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {

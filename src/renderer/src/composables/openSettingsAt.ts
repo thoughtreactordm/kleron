@@ -1,3 +1,4 @@
+import { atHub } from '@renderer/composables/hubState'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
@@ -13,8 +14,8 @@ import {
 /**
  * Open Settings at a section and/or search query, scrolled to `anchor` (an
  * element id in the section) when given. Settings live in the Dockview
- * panel when a project is open, but the panel can't mount on the welcome screen —
- * there, fall back to the right-side slideover. Until an experience mode is
+ * panel while a space is showing; in the Hub the grid is hidden (or there is
+ * none), so they open in the right-side slideover. Until an experience mode is
  * picked, both route to the onboarding wizard.
  */
 export function openSettingsAt(target: {
@@ -27,6 +28,6 @@ export function openSettingsAt(target: {
   if (target.section) settingsNavigation.requestSection(target.section)
   if (target.query) settingsNavigation.requestQuery(target.query)
   if (target.anchor) settingsNavigation.requestAnchor(target.anchor)
-  if (useAppStore().currentProject) useLayoutStore().ensurePanel('settings')
+  if (useAppStore().currentProject && !atHub.value) useLayoutStore().ensurePanel('settings')
   else settingsNavigation.open()
 }

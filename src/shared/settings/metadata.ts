@@ -30,11 +30,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Startup ──────────────────────────────────────────────────────────────
   {
     key: 'startup.reopenLastProject',
-    label: 'Reopen Last Workspace on Launch',
+    label: 'Reopen Spaces on Launch',
     valueType: 'boolean',
     default: true,
     description:
-      'Reopen the last active project on app launch, along with any extra workspace folders it had',
+      'Bring back every space that was open when Kleron quit, and show the one you were in. Off, Kleron starts at the Hub',
     group: 'general'
   },
 
@@ -824,6 +824,52 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User shortcut overrides keyed by action ID',
     group: 'shortcuts'
+  },
+
+  // ── Hub ──────────────────────────────────────────────────────────────────────
+  // Also toggled in place (the logo, the column's own button, the Spaces menu and
+  // its shortcuts); Settings → Layout lists them so search finds them.
+  {
+    key: 'hub.columnExpanded',
+    label: 'Spaces Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'In the Hub, show the Spaces column at full width. Off folds it to the strip. The logo and the Toggle Spaces Strip shortcut fold and unfold it too.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.rightColumnExpanded',
+    label: 'Right Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'In the Hub, show the right column (Needs you and Familiar). Off collapses it to Familiar’s glyph.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.stripOpen',
+    label: 'Spaces Strip Open',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Keep the Spaces strip open beside a space’s panels. The logo and the Toggle Spaces Strip shortcut open and close it too.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.warmSpaces',
+    label: 'Spaces Kept Ready',
+    valueType: 'number',
+    default: 3,
+    description:
+      'How many spaces keep their panels ready to show at once: the one on screen and the ones you were in last. Going back to one of them is instant. An older space’s panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory.',
+    group: 'layout',
+    min: 1,
+    max: 8,
+    tier: { values: { lite: 2 } } // each warm grid costs ~63 MB of renderer memory (spec-hub P2 findings)
   },
 
   // ── Layout ───────────────────────────────────────────────────────────────────

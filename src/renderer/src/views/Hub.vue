@@ -1,7 +1,7 @@
 <template>
   <!-- The Hub's centre and right columns (spec-hub H6–H8). The Spaces column
        lives in App.vue's left slot, so it can fold into the strip in place. -->
-  <div class="flex h-full min-h-0 gap-3 p-3">
+  <div class="@container flex h-full min-h-0 gap-3 p-3">
     <main class="mx-auto flex h-full min-h-0 w-full max-w-4xl min-w-0 flex-col gap-3">
       <!-- Masthead: the brand stays on the home surface after setup. The mark
            catches the light once per arrival (the header logo's sheen, as a
@@ -67,63 +67,69 @@
       </div>
     </main>
 
-    <aside class="hidden h-full min-h-0 w-85 shrink-0 flex-col gap-3 lg:flex">
-      <section
-        v-if="needsYou.length"
-        class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
+    <!-- Grows with the window: the chat keeps its reading width, and the
+         column takes the room that would otherwise sit empty beside it. It
+         collapses to Familiar's glyph (H6), and is only that below lg. Its
+         contents keep their full width (32cqw = 32% of this row) under the
+         clip while the width animates, so nothing in them reflows. -->
+    <aside
+      class="relative h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+      :class="columnOpen ? 'w-[clamp(22rem,32cqw,32rem)]' : 'w-12'"
+    >
+      <Transition
+        enter-active-class="transition delay-75 duration-150 ease-out motion-reduce:transition-none"
+        enter-from-class="translate-x-1.5 opacity-0"
+        leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+        leave-to-class="translate-x-1.5 opacity-0"
       >
-        <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
-          <UIcon
-            name="i-lucide-circle-alert"
-            class="size-4 text-warning"
-          />
-          <h2 class="flex-1 text-sm font-semibold text-highlighted">Needs you</h2>
-          <span class="type-micro text-dimmed">{{ needsYou.length }}</span>
+        <div
+          v-if="columnOpen"
+          key="column"
+          class="absolute inset-y-0 right-0 flex w-[clamp(22rem,32cqw,32rem)] flex-col gap-3"
+        >
+          <HubNeedsYou :items="needsYou" />
+          <HubFamiliar @collapse="rightExpanded = false" />
         </div>
-        <div class="flex flex-col overflow-y-auto px-1.5 pb-1.5">
-          <UButton
-            v-for="item in needsYou"
-            :key="item.key"
-            color="neutral"
-            variant="ghost"
-            class="items-start gap-2.5 px-1.5 py-1.5 text-start font-normal"
-            @click="strip.enterSpace(item.space.id)"
-          >
-            <span
-              class="flex size-6 shrink-0 items-center justify-center rounded-md bg-elevated text-[10px] text-toned"
-            >
-              <SpaceMark
-                :space="item.space"
-                size="sm"
-              />
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="line-clamp-2 text-sm text-default">{{ item.label }}</span>
-              <span class="text-xs text-muted">{{ item.space.name }} · {{ item.when }}</span>
-            </span>
-          </UButton>
-        </div>
-      </section>
-
-      <div class="min-h-0 flex-1 overflow-hidden rounded-xl border border-default bg-default">
-        <FamiliarPanel />
-      </div>
+        <HubColumnStrip
+          v-else
+          key="strip"
+          class="absolute inset-y-0 right-0"
+          :needs-you="needsYou.length"
+          @expand="expandColumn"
+        />
+      </Transition>
     </aside>
+
+    <!-- Below lg there's no room beside the chat, so the column opens over it. -->
+    <USlideover
+      v-model:open="overlayOpen"
+      inset
+      :ui="{ content: 'inset-y-[max(3.5rem,8vh)] max-w-md overflow-hidden' }"
+    >
+      <template #content>
+        <div class="flex h-full min-h-0 flex-col gap-3 p-3">
+          <HubNeedsYou :items="needsYou" />
+          <HubFamiliar @collapse="overlayOpen = false" />
+        </div>
+      </template>
+    </USlideover>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
-import FamiliarPanel from '@renderer/components/panels/FamiliarPanel.vue'
+import HubColumnStrip from '@renderer/components/hub/HubColumnStrip.vue'
+import HubFamiliar from '@renderer/components/hub/HubFamiliar.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
-import SpaceMark from '@renderer/components/hub/SpaceMark.vue'
+import HubNeedsYou from '@renderer/components/hub/HubNeedsYou.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
-import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { useNeedsYou } from '@renderer/composables/useNeedsYou'
+import { useHubLayoutSetting, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { timeAgo } from '@renderer/utils/timeAgo'
 
 // The Hub chat runs in the streamlined, project-less chrome the Welcome chat used.
 provideChatEmbed({ embedded: true })
@@ -134,22 +140,28 @@ const settingsStore = useSettingsStore()
 
 const liveCount = computed(() => strip.spaces.value.filter((s) => s.live).length)
 
-// Every unresolved item across live spaces, oldest first (the inbox is P3;
-// the proof shows it from the mock feed).
-const needsYou = computed(() =>
-  strip.spaces.value
-    .filter((s) => s.live)
-    .flatMap((space) =>
-      space.attention.map((a, i) => ({
-        key: `${space.id}:${i}`,
-        space,
-        label: a.label,
-        at: a.at,
-        when: timeAgo(a.at)
-      }))
-    )
-    .sort((a, b) => a.at - b.at)
-)
+// What waits on you in the open space; the badge and the column read one list.
+const needsYou = useNeedsYou()
+
+// The right column: open or collapsed to the glyph, kept across restarts.
+// Below lg it is always the glyph, and expanding opens it over the chat.
+const rightExpanded = useHubLayoutSetting('hub.rightColumnExpanded')
+const wide = useMediaQuery('(min-width: 64rem)')
+const columnOpen = computed(() => rightExpanded.value && wide.value)
+const overlayOpen = ref(false)
+
+function expandColumn(): void {
+  if (wide.value) rightExpanded.value = true
+  else overlayOpen.value = true
+}
+
+// Wide again: the column has room beside the chat, so the overlay steps aside.
+watch(wide, (isWide) => {
+  if (isWide && overlayOpen.value) {
+    overlayOpen.value = false
+    rightExpanded.value = true
+  }
+})
 
 // Read once per arrival: the view mounts each time you come home.
 const greeting = (() => {

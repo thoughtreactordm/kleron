@@ -142,6 +142,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   shortcuts: {},
 
   // Layout
+  'hub.columnExpanded': true,
+  'hub.rightColumnExpanded': true,
+  'hub.stripOpen': false,
+  'hub.warmSpaces': 3,
+
   'layout.activePreset': 'Orchestration',
   'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,

@@ -14,6 +14,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { isShown } from '../composables/spaceScope'
 import type {
   KanbanBoardSnapshot,
   KanbanCard,
@@ -756,7 +757,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   async function init(): Promise<void> {
     await Promise.all([load(), loadWorkstreams()])
     if (!unsubscribe) {
-      unsubscribe = window.api.onKanbanChanged(() => {
+      // A hidden space's board changes are dropped: showing it reloads.
+      unsubscribe = window.api.onKanbanChanged((tag) => {
+        if (!isShown(tag)) return
         if (debounceTimer) clearTimeout(debounceTimer)
         debounceTimer = setTimeout(() => {
           debounceTimer = null
@@ -766,8 +769,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
     // The registry is small and changes rarely; refetch wholesale on each event.
     if (!wsUnsubscribe) {
-      wsUnsubscribe = window.api.onWorkstreamsChanged(() => {
-        void loadWorkstreams()
+      wsUnsubscribe = window.api.onWorkstreamsChanged((tag) => {
+        if (isShown(tag)) void loadWorkstreams()
       })
     }
   }
@@ -786,13 +789,14 @@ export const useKanbanStore = defineStore('kanban', () => {
     return ensuring
   }
 
-  // ── project lifecycle ─────────────────────────────────────────────────────
-  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection,
+  // ── space lifecycle ───────────────────────────────────────────────────────
+  // SHOWN-SPACE CACHE: the board `snapshot`, workstream registry, selection,
   // per-column view state and exit intents are all fetched for (or scoped to)
-  // the active project over IPC. Nothing here re-fetches on its own when the
-  // project changes — the `kanban:changed` watcher only fires on on-disk edits,
-  // not on switch — so reset everything on close and re-fetch on open when the
-  // store is live.
+  // the shown space over IPC, and the board lives on disk, so a hidden space
+  // keeps none of it (WS35-11). Nothing here re-fetches on its own when the
+  // shown space changes — the `kanban:changed` watcher only fires on on-disk
+  // edits, not on a switch — so reset everything on leave and re-fetch on show
+  // when the store is live.
   /** Reset all board + view state to the cold-start baseline. */
   function resetForProjectSwitch(): void {
     snapshot.value = null
@@ -810,14 +814,14 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
+  lifecycle.onSpaceLeave(() => {
     resetForProjectSwitch()
   })
-  lifecycle.onProjectOpen(() => {
+  lifecycle.onSpaceShow((next) => {
     // Only re-fetch when the panel is actively subscribed (init() ran). An
     // un-instantiated board stays cold until something opens it, then loads B —
     // matching cold-start laziness.
-    if (unsubscribe) void Promise.all([load(), loadWorkstreams()])
+    if (next && unsubscribe) void Promise.all([load(), loadWorkstreams()])
   })
 
   /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */

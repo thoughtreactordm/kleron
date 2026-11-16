@@ -11,28 +11,59 @@ import {
   getWorkspaceRoots,
   getWorkspaceSteer,
   isPmRootAvailable,
-  openWorkspaceFile,
+  loadWorkspaceFile,
   removeFolder,
   renameFolder,
-  restoreWorkspace,
-  setSingleFolderWorkspace
+  buildRestoredWorkspace,
+  buildSingleFolderWorkspace,
+  openSpace,
+  showSpace,
+  hideSpace,
+  closeSpace,
+  getLiveRoots,
+  getVisibleSpaceId,
+  getSpaceWorkspace,
+  listLiveSpaces,
+  pmRootOfLiveRoot,
+  spaceIdForPmRoot,
+  spacesOwningRoot,
+  spacesWithPmRoot,
+  getLivePmRoots,
+  workspaceForPmRoot,
+  type ClaimFn,
+  type BuiltWorkspace
 } from './projectState'
+import type { PersistedWorkspace } from '../../shared/workspace'
+import { closeAllSpaces, showOnlyFolder, showWorkspace } from './__tests__/spaceFixtures'
 
 const ROOT = path.resolve('/work/proj')
 
-afterEach(() => setSingleFolderWorkspace(null))
+afterEach(closeAllSpaces)
+
+/** Show what a builder built, as the space:open + space:show IPC would. */
+function showBuilt(built: BuiltWorkspace): { ok: boolean; unavailable: string[] } {
+  if (built.workspace) showWorkspace(built.workspace)
+  return { ok: !!built.workspace, unavailable: built.unavailable }
+}
+const openWorkspaceFile = (file: string, claim?: ClaimFn): { ok: boolean; unavailable: string[] } =>
+  showBuilt(loadWorkspaceFile(file, claim))
+const restoreWorkspace = (
+  pm: string,
+  snapshot: PersistedWorkspace,
+  claim?: ClaimFn
+): { ok: boolean; unavailable: string[] } => showBuilt(buildRestoredWorkspace(pm, snapshot, claim))
 
 describe('projectState — single-folder workspace', () => {
   it('exposes one root through all three accessors', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(getPmRoot()).toBe(ROOT)
     expect(getActiveRepoPath()).toBe(ROOT)
     expect(getWorkspaceRoots()).toEqual([ROOT])
   })
 
   it('clears to no workspace with a null path', () => {
-    setSingleFolderWorkspace(ROOT)
-    setSingleFolderWorkspace(null)
+    showOnlyFolder(ROOT)
+    showOnlyFolder(null)
     expect(getWorkspace()).toBeNull()
     expect(getWorkspaceRoots()).toEqual([])
   })
@@ -40,12 +71,12 @@ describe('projectState — single-folder workspace', () => {
 
 describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
   it('throws when no workspace is open', () => {
-    setSingleFolderWorkspace(null)
+    showOnlyFolder(null)
     expect(() => assertWithinWorkspace(path.join(ROOT, 'a.ts'))).toThrow(/No workspace is open/)
   })
 
   it('accepts a path under the root and the root itself', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(assertWithinWorkspace(path.join(ROOT, 'src', 'a.ts'))).toBe(
       path.join(ROOT, 'src', 'a.ts')
     )
@@ -53,12 +84,12 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
   })
 
   it('resolves a relative path against the first root', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(assertWithinWorkspace('src/a.ts')).toBe(path.join(ROOT, 'src', 'a.ts'))
   })
 
   it('throws for a path under no root', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(() => assertWithinWorkspace(path.resolve('/etc/passwd'))).toThrow(
       /outside the workspace/
     )
@@ -69,7 +100,7 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
   })
 
   it('accepts a path under any root once a second folder is added', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     const other = path.resolve('/other/lib')
     const result = addFolder(other)
     expect(result.ok).toBe(true)
@@ -79,19 +110,19 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
 
 describe('workspace folder mutations', () => {
   it('rejects duplicate and nested folders', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(addFolder(ROOT)).toEqual({ ok: false, reason: 'duplicate' })
     expect(addFolder(path.join(ROOT, 'sub'))).toEqual({ ok: false, reason: 'nested' })
   })
 
   it('refuses to remove the PM root', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     const pmRootId = getWorkspace()!.pmRootId
     expect(removeFolder(pmRootId)).toEqual({ ok: false, reason: 'pm-root' })
   })
 
   it('removes a non-PM folder', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     const added = addFolder(path.resolve('/other/lib'))
     expect(added.ok).toBe(true)
     if (!added.ok) return
@@ -100,7 +131,7 @@ describe('workspace folder mutations', () => {
   })
 
   it('renames a folder, trimming and rejecting an empty name', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     const id = getWorkspace()!.pmRootId
     expect(renameFolder(id, '  Frontend  ')).toBe(true)
     expect(getWorkspace()!.folders[0].name).toBe('Frontend')
@@ -112,14 +143,14 @@ describe('workspace folder mutations', () => {
 
 describe('getWorkspaceSteer — the multi-root agent steer (WS19-15)', () => {
   it('is null with no workspace and with a single folder', () => {
-    setSingleFolderWorkspace(null)
+    showOnlyFolder(null)
     expect(getWorkspaceSteer()).toBeNull()
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     expect(getWorkspaceSteer()).toBeNull()
   })
 
   it('names every folder, marks the PM root, and points at the tool once multi-root', () => {
-    setSingleFolderWorkspace(ROOT)
+    showOnlyFolder(ROOT)
     const added = addFolder(path.resolve('/other/lib'))
     expect(added.ok).toBe(true)
     const steer = getWorkspaceSteer()
@@ -278,5 +309,187 @@ describe('restoreWorkspace — rehydrate a persisted snapshot across reboot (WS1
     )
     expect(getWorkspaceRoots()).toEqual([a])
     expect(getWorkspace()!.folders.find((f) => f.path === b)!.available).toBe(false)
+  })
+})
+
+// ── Live spaces (WS35-9) ─────────────────────────────────────────────────────
+
+describe('space contexts — several live spaces, one visible', () => {
+  const A = path.resolve('/work/a')
+  const B = path.resolve('/work/b')
+
+  function open(id: string, folder: string): void {
+    openSpace(id, 'project', buildSingleFolderWorkspace(folder)!)
+  }
+
+  it('opens spaces without showing them, and the accessors follow the visible one', () => {
+    open('a', A)
+    open('b', B)
+    expect(getVisibleSpaceId()).toBeNull()
+    expect(getPmRoot()).toBeNull()
+    expect(getWorkspaceRoots()).toEqual([])
+
+    expect(showSpace('a')).toBe(true)
+    expect(getPmRoot()).toBe(A)
+    expect(showSpace('b')).toBe(true)
+    expect(getPmRoot()).toBe(B)
+    expect(getWorkspaceRoots()).toEqual([B])
+    expect(listLiveSpaces()).toEqual([
+      { id: 'a', kind: 'project', pmRoot: A, visible: false },
+      { id: 'b', kind: 'project', pmRoot: B, visible: true }
+    ])
+  })
+
+  it('switching the visible space leaves every space and its workspace as it was', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    const wsA = getWorkspace()
+    showSpace('b')
+    showSpace('a')
+    expect(getWorkspace()).toBe(wsA)
+    expect(getSpaceWorkspace('b')!.folders.map((f) => f.path)).toEqual([B])
+    expect(getLiveRoots().sort()).toEqual([A, B].sort())
+  })
+
+  it('refuses to show an id that is not live', () => {
+    open('a', A)
+    showSpace('a')
+    expect(showSpace('nope')).toBe(false)
+    expect(getVisibleSpaceId()).toBe('a')
+  })
+
+  it('opening a live id again keeps its context', () => {
+    open('a', A)
+    showSpace('a')
+    const before = getWorkspace()
+    open('a', B)
+    expect(getWorkspace()).toBe(before)
+  })
+
+  it('hide clears the visible pointer only, and only for the visible space', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    hideSpace('b')
+    expect(getVisibleSpaceId()).toBe('a')
+    hideSpace('a')
+    expect(getVisibleSpaceId()).toBeNull()
+    expect(getLiveRoots().sort()).toEqual([A, B].sort())
+  })
+
+  it('folder mutations act on the visible space alone', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    const other = path.resolve('/work/lib')
+    expect(addFolder(other).ok).toBe(true)
+    expect(getSpaceWorkspace('a')!.folders.map((f) => f.path)).toEqual([A, other])
+    expect(getSpaceWorkspace('b')!.folders.map((f) => f.path)).toEqual([B])
+  })
+
+  it("the write boundary covers every live space, so a hidden space's files can still be saved", () => {
+    open('a', A)
+    open('b', B)
+    showSpace('b')
+    expect(assertWithinWorkspace(path.join(A, 'x.ts'))).toBe(path.join(A, 'x.ts'))
+    // Relative paths still resolve against the visible space.
+    expect(assertWithinWorkspace('x.ts')).toBe(path.join(B, 'x.ts'))
+    closeSpace('a', () => {})
+    expect(() => assertWithinWorkspace(path.join(A, 'x.ts'))).toThrow(/outside the workspace/)
+  })
+
+  it('finds the space and PM root that own a live root', () => {
+    open('a', A)
+    showSpace('a')
+    const lib = path.resolve('/work/lib')
+    addFolder(lib)
+    open('b', B)
+    expect(spaceIdForPmRoot(B)).toBe('b')
+    expect(pmRootOfLiveRoot(lib)).toBe(A)
+    expect(pmRootOfLiveRoot(path.resolve('/nowhere'))).toBeNull()
+  })
+})
+
+describe('claim lifecycle (H28) — claim on open, release on close, never on hide', () => {
+  const A = path.resolve('/work/a')
+  const B = path.resolve('/work/b')
+
+  it('claims on build and refuses a folder another instance holds', () => {
+    const claimed: string[] = []
+    expect(buildSingleFolderWorkspace(A, (p) => (claimed.push(p), true))).not.toBeNull()
+    expect(claimed).toEqual([A])
+    expect(buildSingleFolderWorkspace(B, () => false)).toBeNull()
+  })
+
+  it('show and hide never release, close releases every root of the space', () => {
+    const released: string[] = []
+    openSpace('a', 'project', buildSingleFolderWorkspace(A)!)
+    openSpace('b', 'project', buildSingleFolderWorkspace(B)!)
+    showSpace('a')
+    showSpace('b')
+    hideSpace()
+    expect(released).toEqual([])
+
+    expect(closeSpace('a', (r) => released.push(r))).toEqual([A])
+    expect(released).toEqual([A])
+    expect(listLiveSpaces().map((s) => s.id)).toEqual(['b'])
+    expect(closeSpace('a', (r) => released.push(r))).toBeNull()
+  })
+
+  it('closing the visible space leaves none visible', () => {
+    openSpace('a', 'project', buildSingleFolderWorkspace(A)!)
+    showSpace('a')
+    closeSpace('a', () => {})
+    expect(getVisibleSpaceId()).toBeNull()
+    expect(getPmRoot()).toBeNull()
+  })
+
+  it('keeps the claim on a folder another live space still holds', () => {
+    const released: string[] = []
+    openSpace('a', 'project', buildSingleFolderWorkspace(A)!)
+    showSpace('a')
+    addFolder(B)
+    openSpace('b', 'project', buildSingleFolderWorkspace(B)!)
+
+    expect(closeSpace('a', (r) => released.push(r))).toEqual([A])
+    expect(released).toEqual([A])
+    expect(closeSpace('b', (r) => released.push(r))).toEqual([B])
+    expect(released).toEqual([A, B])
+  })
+})
+
+describe('space tags and PM roots for background work (WS35-10)', () => {
+  const P = path.resolve('/work/p')
+  const Q = path.resolve('/work/q')
+
+  it('tags a shared folder with every live space that owns it', () => {
+    openSpace('a', 'project', buildSingleFolderWorkspace(P)!)
+    showSpace('a')
+    addFolder(Q)
+    openSpace('b', 'project', buildSingleFolderWorkspace(Q)!)
+
+    expect(spacesOwningRoot(P)).toEqual({ spaceIds: ['a'] })
+    expect(spacesOwningRoot(Q)).toEqual({ spaceIds: ['a', 'b'] })
+    expect(spacesWithPmRoot(Q)).toEqual({ spaceIds: ['b'] })
+    expect(spacesWithPmRoot('/nowhere')).toEqual({ spaceIds: [] })
+  })
+
+  it('lists every live PM root this window owns, hidden ones included', () => {
+    openSpace('a', 'project', buildSingleFolderWorkspace(P)!)
+    openSpace('b', 'project', buildSingleFolderWorkspace(Q)!)
+    showSpace('a')
+    hideSpace()
+    expect(getLivePmRoots().sort()).toEqual([P, Q].sort())
+    expect(workspaceForPmRoot(Q)?.folders[0].path).toBe(Q)
+    expect(workspaceForPmRoot('/nowhere')).toBeNull()
+  })
+
+  it('leaves out a PM root claimed by another window', () => {
+    const claimedPm = path.resolve('/work/claimed')
+    const ws = buildSingleFolderWorkspace(claimedPm)!
+    ws.folders[0].available = false
+    openSpace('c', 'workspace', ws)
+    expect(getLivePmRoots()).toEqual([])
   })
 })

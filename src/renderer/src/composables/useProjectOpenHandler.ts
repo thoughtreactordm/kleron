@@ -5,7 +5,7 @@
 // (`kleron:open-project` { path, name }, fired by the kleron_open_project /
 // kleron_create_project tools) into the renderer's canonical project-open flow
 // so the agent-driven open behaves exactly like a user picking the folder:
-// projectSetPath, recent-projects bookkeeping, and the project lifecycle hooks
+// space:open, recent-projects bookkeeping, and the space lifecycle hooks
 // all run through useAppStore.openProject.
 //
 // The preload bridge method `onKleronOpenProject` mirrors the
@@ -14,21 +14,15 @@
 // ---------------------------------------------------------------------------
 
 import { useAppStore } from '../stores/app'
+import { notifyClaimRefused } from '../utils/notifyClaimRefused'
 
 export function useProjectOpenHandler(): void {
   const appStore = useAppStore()
 
   window.api.onKleronOpenProject(({ path, name }) => {
     if (!path) return
-    void appStore.openProject({ path, name: name || path }).then((ok) => {
-      if (!ok) {
-        useToast().add({
-          title: 'Already open',
-          description: 'That project is open in another Kleron window.',
-          color: 'warning',
-          icon: 'i-lucide-lock'
-        })
-      }
+    void appStore.openProject({ path, name: name || path }).then((opened) => {
+      if (!opened.ok) notifyClaimRefused(name || path, opened.holder)
     })
   })
 }

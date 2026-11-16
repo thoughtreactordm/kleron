@@ -358,8 +358,15 @@ export function useKickoff() {
     terminalId: string
     fafo: boolean
   }): Promise<string> {
-    const project = appStore.currentProject
-    if (!project) return ''
+    // The chat's own space's project: a hidden space's chat (a Hub dispatch,
+    // a queued send) isn't the shown one's.
+    const home = chatStore.spaceOfConversation(opts.conversationId)
+    const project = (home && appStore.projectFor(home)) || appStore.currentProject
+    // No project, or a Hub chat (spec-hub): no worktree, and only a cwd the user
+    // picked, else main's '' → home.
+    if (!project || chatStore.inHub(opts.conversationId)) {
+      return chatStore.cwdFor(opts.conversationId) ?? ''
+    }
     // The conversation's pinned working directory (WS19-14) — stable under a
     // Picker switch — is the base cwd and the repo any isolation worktree is cut
     // from. Falls back to the project root for legacy/unpinned conversations.
@@ -422,14 +429,17 @@ export function useKickoff() {
     const effort = chatStore.boundedEffort(agent, opts.effort)
     const fafo = (opts.fafo ?? false) && chatStore.fafoAllowed
 
-    // Chat can run project-less from the welcome screen — it falls back to the
-    // home directory with no worktree (see cwd handling below).
-    const project = appStore.currentProject
+    // Chat can run project-less: with no project open, or from the Hub chat even
+    // with one open (spec-hub). It falls back to the home directory with no
+    // worktree (see cwd handling below).
+    const project = chatStore.inHub(chatStore.currentConversationId)
+      ? null
+      : appStore.currentProject
 
     // The conversation's pinned working directory (WS19-14): a persisted pin for
     // an existing conversation, else the active-repo default for a fresh draft
     // (ensureConversation pins it identically below). Stable under a Picker
-    // switch. Empty when project-less (welcome chat) — main resolves '' to home.
+    // switch. Empty when project-less (the Hub chat) — main resolves '' to home.
     const cwd = chatStore.cwdFor(chatStore.currentConversationId) ?? ''
 
     // ── Stream-session branch (C1, builds on B6) ────────────────────

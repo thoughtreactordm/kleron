@@ -1,11 +1,12 @@
 <template>
   <!-- The Hub's Spaces column, full width (spec-hub H3–H6). Folded, it is the
-       Spaces strip: App.vue swaps one for the other in the same slot. -->
+       Spaces strip: App.vue swaps one for the other in the same slot. Every row
+       is a registry entry (WS35-1), keyed by space id. -->
   <nav
     aria-label="Spaces"
-    class="flex w-75 flex-col gap-4 py-3 ps-3 pe-1"
+    class="flex w-75 flex-col gap-4 px-1 py-3"
   >
-    <header class="flex items-center gap-2 pe-2">
+    <header class="flex items-center gap-2 px-2">
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Spaces</h2>
       <UFieldGroup size="xs">
         <UButton
@@ -30,79 +31,204 @@
       </UFieldGroup>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pe-2">
+    <!-- Padded inside the scroller, which clips sideways too, so a card's
+         ring and the focus rings aren't cut off at its edges. -->
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
+      <!-- Active: open spaces as cards (H5). Like the strip's tiles, hovering
+           or focusing one hangs its peek off it as a tab and sheet (H7), and a
+           click goes to it. -->
       <section
         v-if="active.length"
         class="flex flex-col gap-1.5"
       >
         <p class="type-section-label text-muted">Active</p>
-        <UButton
-          v-for="space in active"
-          :key="space.id"
-          color="neutral"
-          variant="ghost"
-          class="flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 text-start transition-colors hover:bg-elevated/60"
-          :class="cardClass(space)"
-          :aria-current="space.id === lastSpaceId ? 'true' : undefined"
-          @click="emit('enter', space.id)"
+        <UContextMenu
+          v-for="row in active"
+          :key="row.entry.id"
+          :items="menuItems(row)"
+          :content="{ onCloseAutoFocus: keepEditFocus }"
         >
-          <!-- 1: mark, name, status -->
-          <span class="flex items-center gap-2">
-            <SpaceMark
-              :space="space"
-              size="sm"
-              class="text-xs text-toned"
-            />
-            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-highlighted">
-              {{ space.name }}
-            </span>
-            <span
-              v-if="space.id === lastSpaceId"
-              class="type-micro tracking-wider text-primary uppercase"
-              >Last</span
+          <div class="group relative">
+            <SpacePeekPopover
+              :space="row.space"
+              :current="row.entry.id === liveId"
+              :here="false"
+              hint="Click the card to switch"
+              :disabled="renamingId === row.entry.id"
+              @open="open(row)"
+              @toggle-pin="strip.togglePin(row.entry.id)"
+              @suspend="strip.suspend(row.entry.id)"
+              @close="strip.close(row.entry.id)"
             >
-            <span
-              class="size-2 shrink-0 rounded-full"
-              :class="dotClass(space)"
-              aria-hidden="true"
-            />
-          </span>
-          <!-- 2: where it runs, which branch -->
-          <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-            <UIcon
-              :name="locationIcon(space.location)"
-              class="size-3.5 shrink-0"
-            />
-            <span class="shrink-0">{{ space.location }}</span>
-            <template v-if="space.branch">
-              <UIcon
-                name="i-lucide-git-branch"
-                class="ms-1 size-3.5 shrink-0"
+              <template #default="{ triggerRef, tabClass, open: peeking }">
+                <!-- A div while renaming: an input can't sit inside a button.
+                     While its peek is open the card is a tab, whose ring
+                     stands in for its border. -->
+                <UButton
+                  :ref="triggerRef"
+                  :as="renamingId === row.entry.id ? 'div' : 'button'"
+                  color="neutral"
+                  variant="ghost"
+                  class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  :class="[
+                    peeking
+                      ? 'border-transparent'
+                      : row.space.attention.length
+                        ? 'border-warning/40'
+                        : 'border-default',
+                    tabClass
+                  ]"
+                  :aria-current="row.entry.id === liveId ? 'true' : undefined"
+                  @click="open(row)"
+                >
+                  <!-- 1: mark, name, status -->
+                  <span class="flex items-center gap-2">
+                    <SpaceMark
+                      :space="row.space"
+                      size="sm"
+                      class="text-xs text-toned"
+                    />
+                    <UInput
+                      v-if="renamingId === row.entry.id"
+                      v-model="renameDraft"
+                      size="xs"
+                      autofocus
+                      class="min-w-0 flex-1"
+                      aria-label="Space name"
+                      @click.stop
+                      @keydown.stop
+                      @keydown.enter="commitRename"
+                      @keydown.escape="cancelRename"
+                      @blur="commitRename"
+                    />
+                    <!-- Last rides with the name, so the pin and the dot keep
+                     the same trailing slots on every card. -->
+                    <span
+                      v-else
+                      class="flex min-w-0 flex-1 items-center gap-2"
+                    >
+                      <span class="truncate text-sm font-semibold text-highlighted">
+                        {{ row.entry.name }}
+                      </span>
+                      <span
+                        v-if="row.entry.id === liveId"
+                        class="type-micro shrink-0 tracking-wider text-primary uppercase"
+                        >Last</span
+                      >
+                    </span>
+                    <UIcon
+                      v-if="row.entry.pinned"
+                      name="i-lucide-pin"
+                      class="size-3.5 shrink-0 text-muted"
+                      aria-label="Pinned"
+                    />
+                    <span
+                      class="size-2 shrink-0 rounded-full"
+                      :class="dotClass(row.space)"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <!-- 2: where it runs, which branch -->
+                  <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    <UIcon
+                      :name="locationIcon(row.space.location)"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span class="shrink-0">{{ row.space.location }}</span>
+                    <template v-if="row.space.branch">
+                      <UIcon
+                        name="i-lucide-git-branch"
+                        class="ms-1 size-3.5 shrink-0"
+                      />
+                      <span class="truncate font-mono">{{ row.space.branch }}</span>
+                    </template>
+                  </span>
+                  <!-- 3: what's running, or what it needs from you -->
+                  <span
+                    class="flex min-w-0 items-center gap-1.5 text-xs"
+                    :class="row.space.attention.length ? 'text-warning' : 'text-toned'"
+                  >
+                    <UIcon
+                      v-if="row.space.attention.length"
+                      name="i-lucide-circle-alert"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span class="truncate">{{ activity(row.space) }}</span>
+                  </span>
+                </UButton>
+              </template>
+            </SpacePeekPopover>
+            <UDropdownMenu
+              :items="menuItems(row)"
+              :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
+              size="sm"
+            >
+              <UButton
+                icon="i-lucide-ellipsis"
+                :aria-label="`Actions for ${row.entry.name}`"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                class="absolute end-1.5 bottom-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
               />
-              <span class="truncate font-mono">{{ space.branch }}</span>
-            </template>
-          </span>
-          <!-- 3: what's running, or what it needs from you -->
-          <span
-            class="flex min-w-0 items-center gap-1.5 text-xs"
-            :class="space.attention.length ? 'text-warning' : 'text-toned'"
-          >
-            <UIcon
-              v-if="space.attention.length"
-              name="i-lucide-circle-alert"
-              class="size-3.5 shrink-0"
-            />
-            <span class="truncate">{{ activity(space) }}</span>
-          </span>
-        </UButton>
+            </UDropdownMenu>
+          </div>
+        </UContextMenu>
       </section>
 
+      <!-- Pinned but not open: their order is the strip's slot order (H19). -->
+      <section
+        v-if="pinned.length"
+        class="flex flex-col gap-1.5"
+      >
+        <p class="type-section-label text-muted">Pinned</p>
+        <div
+          class="flex flex-col"
+          role="list"
+        >
+          <UContextMenu
+            v-for="row in pinned"
+            :key="row.entry.id"
+            :items="menuItems(row)"
+            :content="{ onCloseAutoFocus: keepEditFocus }"
+          >
+            <div
+              role="listitem"
+              class="group relative rounded-md"
+              :class="[
+                dropTargetId === row.entry.id && 'ring-1 ring-primary',
+                renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
+              ]"
+              :draggable="renamingId !== row.entry.id"
+              @dragstart="onDragStart($event, row.entry.id)"
+              @dragover="onDragOver($event, row.entry.id)"
+              @dragleave="dropTargetId = null"
+              @drop="onDrop($event, row.entry.id)"
+              @dragend="endDrag"
+            >
+              <SpaceRow
+                v-model:draft="renameDraft"
+                :row="row"
+                :renaming="renamingId === row.entry.id"
+                :items="menuItems(row)"
+                :keep-focus="keepEditFocus"
+                @open="open(row)"
+                @commit="commitRename"
+                @cancel="cancelRename"
+              />
+            </div>
+          </UContextMenu>
+        </div>
+      </section>
+
+      <!-- Inactive: everything else in the registry (H4: no cap). -->
       <section class="flex flex-col gap-1.5">
         <div class="flex items-center gap-2">
           <p class="type-section-label flex-1 text-muted">Inactive</p>
           <span class="type-micro text-dimmed">{{ inactive.length }}</span>
         </div>
         <UInput
+          v-if="inactive.length"
           v-model="filter"
           icon="i-lucide-search"
           placeholder="Filter"
@@ -111,45 +237,56 @@
           class="mb-0.5"
         />
         <div class="flex flex-col">
-          <UButton
-            v-for="entry in filteredInactive"
-            :key="entry.key"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            class="gap-2 font-normal text-toned"
-            @click="openInactive(entry)"
+          <UContextMenu
+            v-for="row in filteredInactive"
+            :key="row.entry.id"
+            :items="menuItems(row)"
+            :content="{ onCloseAutoFocus: keepEditFocus }"
           >
-            <SpaceMark
-              :space="entry.space"
-              size="sm"
-              class="text-[10px] text-dimmed"
-            />
-            <span class="min-w-0 flex-1 truncate text-start">{{ entry.space.name }}</span>
-            <span class="shrink-0 text-xs text-dimmed">{{ entry.when }}</span>
-          </UButton>
+            <div class="group relative">
+              <SpaceRow
+                v-model:draft="renameDraft"
+                :row="row"
+                :renaming="renamingId === row.entry.id"
+                :items="menuItems(row)"
+                :keep-focus="keepEditFocus"
+                @open="open(row)"
+                @commit="commitRename"
+                @cancel="cancelRename"
+              />
+            </div>
+          </UContextMenu>
           <p
-            v-if="!filteredInactive.length"
+            v-if="filter && !filteredInactive.length"
             class="px-2.5 py-1.5 text-xs text-dimmed"
           >
-            {{ filter ? 'No matches' : 'Nothing here yet' }}
+            No matches
           </p>
+          <UEmpty
+            v-if="!inactive.length"
+            icon="i-lucide-folder-open"
+            :title="rows.length ? 'No other spaces' : 'No spaces yet'"
+            :description="
+              rows.length
+                ? 'Open another folder to add it here.'
+                : 'Open a folder to make it a space. It stays here until you remove it.'
+            "
+            variant="naked"
+            size="sm"
+            :actions="emptyActions"
+          />
         </div>
       </section>
     </div>
-
-    <footer class="flex items-center pe-2">
-      <SpacesProofMenu />
-    </footer>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { basename } from 'path-browserify'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import { computed, ref } from 'vue'
+import type { ButtonProps, ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import SpaceMark from './SpaceMark.vue'
-import SpacesProofMenu from './SpacesProofMenu.vue'
+import SpacePeekPopover from './SpacePeekPopover.vue'
+import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
 import {
@@ -162,134 +299,287 @@ import {
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
+import { fileManagerName } from '@renderer/composables/useExplorerFileOps'
+import { dropPin, movePin, pinnedIds } from '@shared/spaces'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import type { RecentProject } from '@renderer/types'
 
-defineProps<{
-  /** The space the Hub was entered from, marked so the way back is obvious. */
-  lastSpaceId: string | null
-}>()
 const emit = defineEmits<{ enter: [id: string] }>()
 
-const appStore = useAppStore()
 const strip = useSpacesStrip()
+const registry = strip.registry
+const appStore = useAppStore()
 const dialog = useDialog()
 
-// Live spaces are cards (H5), pinned ones first as in the strip.
+/** The space behind the Hub: the last one shown. */
+const liveId = registry.liveId
+
+// --- rows --------------------------------------------------------------------
+
+// The same spaces as the strip, each with its registry entry.
+const rows = computed<SpaceRowData[]>(() => {
+  const entries = new Map(registry.entries.value.map((e) => [e.id, e]))
+  return strip.spaces.value.flatMap((space) => {
+    const entry = entries.get(space.id)
+    const when = space.suspended ? 'Suspended' : timeAgo(space.lastOpened)
+    return entry ? [{ entry, space, when }] : []
+  })
+})
+
+// Live spaces are cards (H5), pinned ones first as in the strip. A suspended
+// space isn't live: it is listed with the rest (H24), only the strip keeps it.
 const active = computed(() => {
-  const { pinned, others } = orderStrip(strip.spaces.value)
-  return [...pinned.filter((s) => s.live), ...others]
+  const byId = new Map(rows.value.map((r) => [r.entry.id, r]))
+  const { pinned, others } = orderStrip(rows.value.map((r) => r.space))
+  return [...pinned, ...others].filter((s) => s.live).map((s) => byId.get(s.id)!)
 })
 
-// --- Inactive: closed mock spaces plus the real recent projects -------------
+const pinned = computed(() => {
+  const order = pinnedIds(registry.entries.value)
+  return rows.value
+    .filter((r) => r.entry.pinned && !r.space.live)
+    .sort((a, b) => order.indexOf(a.entry.id) - order.indexOf(b.entry.id))
+})
 
-interface InactiveEntry {
-  key: string
-  space: StripSpace
-  when: string
-  /** a real folder to open; mock entries have none */
-  path?: string
-}
+const inactive = computed(() => rows.value.filter((r) => !r.space.live && !r.entry.pinned))
 
-const recents = ref<RecentProject[]>([])
 const filter = ref('')
-
-onMounted(async () => {
-  try {
-    const raw = await window.api.storeGet('recentProjects')
-    recents.value = (Array.isArray(raw) ? raw : []).filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-  } catch {
-    recents.value = [] // the list is a convenience; an empty one is fine
-  }
-})
-
-const inactive = computed<InactiveEntry[]>(() => {
-  const liveNames = new Set(active.value.map((s) => s.name))
-  const mocks = strip.spaces.value
-    .filter((s) => !s.live)
-    .map((s) => ({ key: s.id, space: s, when: timeAgo(s.lastOpened) }))
-  const real = recents.value
-    .filter((r) => !liveNames.has(r.name) && !mocks.some((m) => m.space.name === r.name))
-    .map((r) => ({
-      key: r.path,
-      path: r.path,
-      when: timeAgo(r.lastOpened),
-      space: {
-        id: r.path,
-        name: r.name,
-        location: 'Local',
-        branch: null,
-        pinned: false,
-        live: false,
-        openedAt: 0,
-        lastOpened: new Date(r.lastOpened).getTime(),
-        attention: [],
-        agents: [],
-        devServers: [],
-        board: null
-      } satisfies StripSpace
-    }))
-  return [...mocks, ...real]
-})
-
 const filteredInactive = computed(() => {
   const q = filter.value.trim().toLowerCase()
-  return q ? inactive.value.filter((e) => e.space.name.toLowerCase().includes(q)) : inactive.value
+  return q ? inactive.value.filter((r) => r.entry.name.toLowerCase().includes(q)) : inactive.value
 })
 
-async function openPath(path: string): Promise<void> {
-  try {
-    const ok = await appStore.openProject({ path, name: basename(path) })
-    if (!ok) {
-      notifyError({
-        title: 'Already open',
-        description: 'That project is open in another Kleron window. Switch to that window.'
-      })
-      return
-    }
-    strip.enterSpace('current-project')
-  } catch (err) {
-    notifyError({ title: `Couldn't open ${basename(path)}`, error: err })
-  }
-}
+// --- opening -------------------------------------------------------------------
 
-function openInactive(entry: InactiveEntry): void {
-  if (entry.path) void openPath(entry.path)
-  else emit('enter', entry.space.id)
+async function open(row: SpaceRowData): Promise<void> {
+  if (renamingId.value === row.entry.id) return
+  // A live space is entered like a strip tile: shown warm, or rebuilt under the veil (H22).
+  if (row.space.live) return emit('enter', row.entry.id)
+  if (await registry.open(row.entry)) emit('enter', row.entry.id)
 }
 
 async function openFolder(): Promise<void> {
   const project = await dialog.openFolder()
-  if (project) await openPath(project.path)
+  if (!project) return
+  try {
+    const opened = await appStore.openProject(project)
+    if (!opened.ok) {
+      notifyClaimRefused(project.name, opened.holder)
+      return
+    }
+    // Not the open project when onboarding stopped the open to ask for a mode
+    // first, or the user cancelled at the unsaved-editors prompt.
+    if (liveId.value && appStore.currentProject?.path === project.path) emit('enter', liveId.value)
+  } catch (err) {
+    notifyError({ title: `Couldn't open ${project.name}`, error: err })
+  }
 }
 
-const newItems = computed<DropdownMenuItem[][]>(() => [
-  [
-    { label: 'New project', icon: 'i-lucide-folder-plus', onSelect: () => void openFolder() },
-    { label: 'Open folder…', icon: 'i-lucide-folder-open', onSelect: () => void openFolder() },
-    ...(workspacesEnabled()
-      ? [
-          {
-            label: 'Open workspace…',
-            icon: 'i-lucide-columns-2',
-            onSelect: () => void openWorkspaceFromDialog()
-          }
-        ]
-      : [])
-  ],
-  [{ label: 'Add Detached Space…', icon: 'i-lucide-server', disabled: true }]
+const newItems = computed<DropdownMenuItem[]>(() => [
+  { label: 'New project', icon: 'i-lucide-folder-plus', onSelect: () => void openFolder() },
+  { label: 'Open folder…', icon: 'i-lucide-folder-open', onSelect: () => void openFolder() },
+  ...(workspacesEnabled()
+    ? [
+        {
+          label: 'Open workspace…',
+          icon: 'i-lucide-columns-2',
+          onSelect: () => void openWorkspaceFromDialog()
+        }
+      ]
+    : [])
 ])
 
-// --- card look -----------------------------------------------------------
+const emptyActions = computed<ButtonProps[]>(() => [
+  {
+    label: 'Open folder',
+    icon: 'i-lucide-folder-open',
+    size: 'xs',
+    color: 'neutral',
+    variant: 'subtle',
+    onClick: () => void openFolder()
+  },
+  ...(workspacesEnabled()
+    ? [
+        {
+          label: 'Open workspace',
+          icon: 'i-lucide-columns-2',
+          size: 'xs' as const,
+          color: 'neutral' as const,
+          variant: 'ghost' as const,
+          onClick: () => void openWorkspaceFromDialog()
+        }
+      ]
+    : [])
+])
 
-/** Same material as a spaced panel card; amber tint when it needs you (no stripes). */
-function cardClass(space: StripSpace): string {
-  if (space.attention.length) return 'border-warning/40'
-  return 'border-default'
+// --- per-space actions -------------------------------------------------------
+
+function menuItems(row: SpaceRowData): ContextMenuItem[][] {
+  const { entry } = row
+  const live = row.space.live
+  const order = pinnedIds(registry.entries.value)
+  const slot = order.indexOf(entry.id)
+  const pinItems: ContextMenuItem[] = entry.pinned
+    ? [
+        {
+          label: 'Unpin',
+          icon: 'i-lucide-pin-off',
+          onSelect: () => void registry.setPinned(entry.id, false)
+        },
+        ...(slot > 0
+          ? [
+              {
+                label: 'Move up',
+                icon: 'i-lucide-arrow-up',
+                onSelect: () => reorder(movePin(registry.entries.value, entry.id, order[slot - 1]))
+              }
+            ]
+          : []),
+        ...(slot < order.length - 1
+          ? [
+              {
+                label: 'Move down',
+                icon: 'i-lucide-arrow-down',
+                onSelect: () =>
+                  reorder(movePin(registry.entries.value, entry.id, order[slot + 2] ?? null))
+              }
+            ]
+          : [])
+      ]
+    : [
+        {
+          label: 'Pin',
+          icon: 'i-lucide-pin',
+          onSelect: () => void registry.setPinned(entry.id, true)
+        }
+      ]
+  return [
+    [
+      {
+        label: live ? 'Go to space' : row.space.suspended ? 'Resume' : 'Open',
+        icon: 'i-lucide-arrow-right',
+        onSelect: () => void open(row)
+      }
+    ],
+    // H24: Suspend keeps the strip tile, Close drops it here. Each reports its own failures.
+    ...(live
+      ? [
+          [
+            {
+              label: 'Suspend',
+              description: 'Stops it and keeps its tile in the strip.',
+              icon: 'i-lucide-pause',
+              onSelect: () => void strip.suspend(entry.id)
+            },
+            {
+              label: 'Close',
+              description: 'Stops it.',
+              icon: 'i-lucide-power',
+              onSelect: () => void strip.close(entry.id)
+            }
+          ]
+        ]
+      : row.space.suspended
+        ? [
+            [
+              {
+                label: 'Close',
+                description: 'Drops its tile from the strip.',
+                icon: 'i-lucide-power',
+                onSelect: () => void strip.close(entry.id)
+              }
+            ]
+          ]
+        : []),
+    [...pinItems, { label: 'Rename…', icon: 'i-lucide-pencil', onSelect: () => startRename(row) }],
+    [
+      {
+        label: `Reveal in ${fileManagerName()}`,
+        icon: 'i-lucide-folder-search',
+        onSelect: () => void registry.reveal(entry.id)
+      }
+    ],
+    // The open space would come straight back on its next open, so it can't be removed.
+    ...(live
+      ? []
+      : [
+          [
+            {
+              label: 'Remove from Spaces',
+              description: 'Its files are untouched.',
+              icon: 'i-lucide-list-x',
+              onSelect: () => void registry.remove(entry.id)
+            }
+          ]
+        ])
+  ]
 }
+
+function reorder(ids: string[]): void {
+  void registry.reorderPins(ids)
+}
+
+// --- rename --------------------------------------------------------------------
+
+const renamingId = ref<string | null>(null)
+const renameDraft = ref('')
+
+function startRename(row: SpaceRowData): void {
+  renamingId.value = row.entry.id
+  renameDraft.value = row.entry.name
+}
+
+function cancelRename(): void {
+  renamingId.value = null
+}
+
+function commitRename(): void {
+  const id = renamingId.value
+  if (!id) return
+  renamingId.value = null
+  const name = renameDraft.value.trim()
+  const current = registry.entries.value.find((e) => e.id === id)?.name
+  if (name && name !== current) void registry.rename(id, name)
+}
+
+/** Keep focus in the rename input when the menu that started it closes. */
+function keepEditFocus(e: Event): void {
+  if (renamingId.value) e.preventDefault()
+}
+
+// --- drag to reorder pins ----------------------------------------------------
+
+const PIN_MIME = 'application/x-kleron-space-pin'
+const dragId = ref<string | null>(null)
+const dropTargetId = ref<string | null>(null)
+
+function onDragStart(e: DragEvent, id: string): void {
+  dragId.value = id
+  e.dataTransfer?.setData(PIN_MIME, id)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+function onDragOver(e: DragEvent, id: string): void {
+  if (!dragId.value || dragId.value === id) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dropTargetId.value = id
+}
+
+function onDrop(e: DragEvent, targetId: string): void {
+  e.preventDefault()
+  const id = dragId.value
+  endDrag()
+  if (id && id !== targetId) reorder(dropPin(registry.entries.value, id, targetId))
+}
+
+function endDrag(): void {
+  dragId.value = null
+  dropTargetId.value = null
+}
+
+// --- card look -----------------------------------------------------------
 
 function dotClass(space: StripSpace): string {
   const status = spaceStatus(space)

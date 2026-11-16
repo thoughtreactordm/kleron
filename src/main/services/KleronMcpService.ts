@@ -28,6 +28,7 @@ import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
+  chatToolScope,
   clearKleronToolConversation,
   kleronToolGateInput,
   exposesKleronTool,
@@ -89,6 +90,13 @@ export interface McpSessionBinding {
   configFilePath?: string
   /** The PM root this session's tools act on; unset → the window's open project (WS31-5). */
   projectRoot?: string
+  /**
+   * A chat's own space, pinned at issue (WS35-9): its tools act on it while
+   * another space is visible. Unset for a Hub chat and a bound run.
+   */
+  spaceRoot?: string
+  /** A Hub-scope chat (spec-hub H30), decided at issue with `spaceRoot`. */
+  hub: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
@@ -192,6 +200,12 @@ export class KleronMcpService {
       transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
+      // Every brand's chat session comes through here, so this is the one pin.
+      ...chatToolScope({
+        conversationId: opts.conversationId,
+        projectRoot: opts.projectRoot,
+        familiar: !!opts.toolProfile
+      }),
       cwd: opts.cwd,
       toolProfile: opts.toolProfile,
       buffer: [],
@@ -536,6 +550,7 @@ export class KleronMcpService {
       transport: binding.transport,
       planFlow: adapter.capabilities.planFlow,
       taskSource: adapter.capabilities.taskSource,
+      hub: binding.hub,
       ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)
@@ -564,6 +579,8 @@ export class KleronMcpService {
       conversationId: binding.conversationId,
       brand: binding.brand,
       projectRoot: binding.projectRoot,
+      spaceRoot: binding.spaceRoot,
+      hub: binding.hub,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
       // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).

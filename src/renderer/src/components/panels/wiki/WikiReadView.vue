@@ -56,6 +56,7 @@ import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.
 import DocToc from '../_shared/DocToc.vue'
 import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
+import { onlyShown } from '@renderer/composables/spaceScope'
 
 const props = withDefaults(
   defineProps<{
@@ -126,7 +127,7 @@ void loadDoc()
 
 watch(currentPath, () => void loadDoc())
 
-const offWiki = window.api.onWikiChanged(() => void loadDoc())
+const offWiki = window.api.onWikiChanged(onlyShown(() => void loadDoc()))
 
 // ── Scroll position memory ──────────────────────────────────────────────────
 // The reader is remounted per doc (keyed in WikiPanel), so this instance owns a

@@ -204,6 +204,8 @@ export interface PermissionRequest {
   options?: PermissionOption[]
   /** Kleron's command policy already refused this request — shown as denied, never allowable. */
   policyDenied?: { reason: string }
+  /** Epoch ms the renderer queued it; the Hub's Needs you sorts by it. */
+  receivedAt?: number
 }
 
 export interface StreamEvent {

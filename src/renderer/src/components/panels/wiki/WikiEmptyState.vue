@@ -57,6 +57,7 @@ import { useWikiStore } from '@renderer/stores/wiki'
 import { useAppStore } from '@renderer/stores/app'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
+import { onlyShown } from '@renderer/composables/spaceScope'
 
 /** How many recent entries to surface in the empty state. */
 const MAX_SHOWN = 8
@@ -119,7 +120,7 @@ let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
   void loadDocs()
-  unsubscribe = window.api.onWikiChanged(() => void loadDocs())
+  unsubscribe = window.api.onWikiChanged(onlyShown(() => void loadDocs()))
 })
 
 onUnmounted(() => {

@@ -25,6 +25,8 @@ import { createToolTally, tallyToolEvent, type ToolTally } from '@shared/agents/
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId } from '../composables/spaceScope'
+import type { SpaceId } from '@shared/spaces'
 import { displayableModel } from '../composables/useSubagentStatus'
 import { notifyError } from '../utils/notifyError'
 import { useChatStore } from './chat'
@@ -576,6 +578,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     const prevById = new Map(prev?.map((g) => [g.conversationId, g]))
     const byConv = new Map<string, AgentRun[]>()
     for (const run of runs.value) {
+      // The ledger spans every live space (WS35-11); the panel shows the shown
+      // space's runs (and the Hub's, which belong to no space).
+      const home = chatStore.spaceOfConversation(run.conversationId)
+      if (home && home !== shownSpaceId.value) continue
       const list = byConv.get(run.conversationId)
       if (list) list.push(run)
       else byConv.set(run.conversationId, [run])
@@ -844,7 +850,18 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     churnTimers.clear()
   }
 
-  /** Drop all in-memory run metrics (e.g. on project close). */
+  /**
+   * Drop a closed space's run metrics. The ledger is keyed by conversation, so
+   * every other live space's runs (and the Hub's) stay.
+   */
+  function clearSpace(spaceId: SpaceId): void {
+    const convIds = new Set([...metrics.keys()].map((key) => parseKey(key).convId))
+    for (const convId of convIds) {
+      if (chatStore.spaceOfConversation(convId) === spaceId) dropConversation(convId)
+    }
+  }
+
+  /** Drop all in-memory run metrics. */
   function clear(): void {
     if (persistTimer) {
       clearTimeout(persistTimer)
@@ -879,7 +896,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     flushPersist,
     init,
     destroy,
-    clear
+    clear,
+    clearSpace
   }
 })
 
@@ -900,11 +918,13 @@ async function clearStaleTimelineKey(projectPath: string): Promise<void> {
 }
 
 // Project lifecycle: clear in-memory metrics on close; load persisted runs on open.
+// A switch keeps every space's runs; a space's close drops its own. Its open
+// merges its persisted runs into the ledger.
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  useAgentRunsStore().clear()
+lifecycle.onSpaceClose((spaceId) => {
+  useAgentRunsStore().clearSpace(spaceId)
 })
-lifecycle.onProjectOpen(async (project) => {
+lifecycle.onSpaceOpen(async (project) => {
   await clearStaleTimelineKey(project.path)
   await useAgentRunsStore().loadPersisted()
 })

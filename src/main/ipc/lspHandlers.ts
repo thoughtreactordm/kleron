@@ -6,7 +6,7 @@
 // `lsp:status`    invoke  — snapshot of every live session, for a fresh renderer
 // `lsp:languages` invoke  — language ids some server claims, so the renderer
 //                           knows which files are worth opening a document for
-// `lsp:diagnostics` / `lsp:serverStatus` — pushed to the window
+// `lsp:diagnostics` / `lsp:serverStatus` / `lsp:released` — pushed to the window
 //
 // Notifications are `send`/`on` rather than `handle`/`invoke` on purpose: a
 // debounced `didChange` fires on the typing path and has no answer to wait for,
@@ -128,6 +128,11 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
 
   languageServerManager.onStatus((status) => {
     push('lsp:serverStatus', status)
+  })
+
+  // A space hidden past its grace gave up its servers (WS35-14).
+  languageServerManager.onReleased((payload) => {
+    push('lsp:released', payload)
   })
 
   ipcMain.handle('lsp:request', async (_event, envelope: LspRequestEnvelope) =>

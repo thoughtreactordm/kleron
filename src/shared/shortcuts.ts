@@ -99,6 +99,11 @@ export type ShortcutAction =
   | 'familiar.openInbox'
   | 'familiar.tell'
   | 'familiar.handSelection'
+  | 'spaces.goToHub'
+  | 'spaces.backToLast'
+  | 'spaces.toggleStrip'
+  | 'spaces.suspendSpace'
+  | 'spaces.closeSpace'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -230,5 +235,18 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Ctrl+Shift+I is insights.toggle; nothing else binds Ctrl+Alt+Shift+I.
   'familiar.tell': 'ctrl_alt_shift_i',
   // spec-familiar-sidekick §4.2: Pin Current Selection's key with Alt, for Familiar.
-  'familiar.handSelection': 'ctrl_alt_shift_.'
+  'familiar.handSelection': 'ctrl_alt_shift_.',
+  // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
+  // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
+  // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform
+  // or by the CodeMirror and TipTap keymaps.
+  'spaces.goToHub': 'ctrl_alt_j',
+  // WS35-17: K sits beside J. In a space it toggles between the two most
+  // recently shown spaces; from the Hub it returns to the space behind it.
+  'spaces.backToLast': 'ctrl_alt_k',
+  'spaces.toggleStrip': 'ctrl_alt_b',
+  // WS35-15: bindable but unbound by default. Both end a space, so they get no
+  // key until the shortcut audit gives them one an accidental press can't hit.
+  'spaces.suspendSpace': '',
+  'spaces.closeSpace': ''
 }

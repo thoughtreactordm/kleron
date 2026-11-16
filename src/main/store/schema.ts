@@ -2,7 +2,12 @@ import { z } from 'zod'
 import type { ProseRef } from '../../shared/prose'
 import type { FieldSchemas } from './JsonFileStore'
 import type { PersistedWorkspace } from '../../shared/workspace'
+import type { PersistedLiveSpaces, SpaceEntry } from '../../shared/spaces'
 
+/**
+ * Legacy: read once by the space registry's migration (WS35-1), then left in
+ * place for one release. Nothing else reads or writes it.
+ */
 export interface RecentProject {
   path: string // absolute path
   name: string // directory basename
@@ -20,7 +25,7 @@ export interface AppSettings {
   editor: EditorSettings
 }
 
-/** A recently-opened `.kleron-workspace.json`. `path` is the workspace file. */
+/** Legacy, like {@link RecentProject}. `path` is the `.kleron-workspace.json` file. */
 export interface RecentWorkspace {
   path: string // absolute path to the .kleron-workspace.json file
   name: string // display name (the file's parent directory basename)
@@ -28,9 +33,16 @@ export interface RecentWorkspace {
 }
 
 export interface AppStore {
-  recentProjects: RecentProject[] // max 10, most recent first
-  recentWorkspaces: RecentWorkspace[] // max 10, most recent first
+  recentProjects: RecentProject[] // legacy (WS35-1): migration input only
+  recentWorkspaces: RecentWorkspace[] // legacy (WS35-1): migration input only
+  // The space registry (spec-hub H4): uncapped, owned by spaceRegistry.ts.
+  spaces: SpaceEntry[]
+  // The legacy lists were migrated into `spaces`; a removed space stays removed.
+  spacesMigrated: boolean
   activeProject: string | null // absolute path of last open project
+  // The live spaces and the visible one, for the next launch (WS35-18, H26).
+  // Null until main first writes it; then the legacy `activeProject` is ignored at boot.
+  liveSpaces: PersistedLiveSpaces | null
   // Per-machine multi-folder workspace snapshots, keyed by PM-root abs path.
   // Restored on the next open of that PM root so folders survive a reboot.
   workspaces: Record<string, PersistedWorkspace>
@@ -42,6 +54,21 @@ export interface AppStore {
 
 const recentEntry = z.looseObject({ path: z.string(), name: z.string(), lastOpened: z.string() })
 
+const spaceEntry = z.looseObject({
+  id: z.string().min(1),
+  kind: z.enum(['project', 'workspace']),
+  name: z.string(),
+  location: z.discriminatedUnion('type', [
+    z.looseObject({ type: z.literal('local'), path: z.string() }),
+    z.looseObject({ type: z.literal('ssh'), host: z.string(), path: z.string() }),
+    z.looseObject({ type: z.literal('devcontainer'), path: z.string() })
+  ]),
+  pinned: z.boolean(),
+  pinOrder: z.number().optional(),
+  suspended: z.boolean().optional(),
+  lastOpened: z.string()
+})
+
 /**
  * Validation for the typed `AppStore` keys (WS16-23, replacing electron-store's
  * ajv option). Loose objects so a field added later, or an older build's
@@ -50,7 +77,12 @@ const recentEntry = z.looseObject({ path: z.string(), name: z.string(), lastOpen
 export const appStoreFields: FieldSchemas<AppStore> = {
   recentProjects: z.array(recentEntry),
   recentWorkspaces: z.array(recentEntry),
+  spaces: z.array(spaceEntry),
+  spacesMigrated: z.boolean(),
   activeProject: z.string().nullable(),
+  liveSpaces: z
+    .looseObject({ ids: z.array(z.string()), visible: z.string().nullable() })
+    .nullable(),
   workspaces: z.record(
     z.string(),
     z.looseObject({
@@ -73,9 +105,9 @@ export const appStoreFields: FieldSchemas<AppStore> = {
   })
 }
 
+// Not the space registry or the legacy recents keys: the renderer reaches the
+// registry only through the typed `spaces:*` IPC (spaceHandlers.ts).
 export const ALLOWED_STORE_KEYS = new Set([
-  'recentProjects',
-  'recentWorkspaces',
   'activeProject',
   'chat.lastConversationId',
   'worktrees.records',
@@ -88,7 +120,10 @@ export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
 export const defaults: AppStore = {
   recentProjects: [],
   recentWorkspaces: [],
+  spaces: [],
+  spacesMigrated: false,
   activeProject: null,
+  liveSpaces: null,
   workspaces: {},
   proseRecent: {},
   settings: {

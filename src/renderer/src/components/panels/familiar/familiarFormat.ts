@@ -30,6 +30,7 @@ import {
   type RunActivityEvent,
   type RunTrigger
 } from '@shared/familiar/types'
+import type { InjectionKey } from 'vue'
 import type { ChatMessagePart } from '@renderer/types'
 
 export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
@@ -48,6 +49,12 @@ export interface FamiliarFact {
 export const COLLAPSE_BUTTON_UI = {
   trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
 } as const
+
+/**
+ * A narrow host (the Hub's right column) provides `true`: messages wear a
+ * small face in a slim gutter instead of the panel's 72px one.
+ */
+export const FAMILIAR_COMPACT: InjectionKey<boolean> = Symbol('familiarCompact')
 
 /**
  * What you asked on a request card, in full: its first owner update, or on a

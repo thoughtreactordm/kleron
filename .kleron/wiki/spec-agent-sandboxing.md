@@ -7,6 +7,7 @@ updated: '2026-10-31T04:22:19.274Z'
 
 Workstream: proposed, not created. Card ids below are placeholders (`SBX-n`). The probe (SBX-1) is on the board as a triage suggestion.
 Status: **draft 2026-10-31**, from a Q&A in chat. Not yet reviewed. Only SBX-1 is cut.
+**2026-11-16:** [[spec-hub]] H40 supersedes Layer B's `ExecutionTarget` (§5.1, S4). Execution targets become a `SpaceHost` per space, whose spawn wraps docker, `sbx` or a devcontainer. SSH is covered by Detached Spaces (spec-hub H38), which answers open question 3. Layer A is unaffected.
 
 ## 1. Why
 

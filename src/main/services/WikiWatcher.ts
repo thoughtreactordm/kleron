@@ -1,9 +1,9 @@
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { WIKI_CHANGED_CHANNEL, WIKI_DIR } from '../../shared/wiki'
-import { kanbanWatcher } from './KanbanWatcher'
-import { wikiService, type WikiService } from './WikiService'
+import type { WikiService } from './WikiService'
 import { broadcast } from './windowBroadcast'
+import { spacesWithPmRoot } from './projectState'
 
 type PendingFileAction = 'index' | 'remove'
 type WikiIndexService = Pick<
@@ -17,14 +17,22 @@ interface WikiFsWatcher {
 }
 
 interface WikiWatcherDependencies {
+  /** Bound to the root this watcher is started on. */
   service: WikiIndexService
+  /** Defaults to a `wiki:changed` broadcast tagged with the root's spaces. */
   notifyChanged: () => void
+  /** The same root's board changes (its KanbanWatcher). */
   subscribeKanbanChanged: (listener: () => void) => () => void
   watch: (target: string) => WikiFsWatcher
   debounceMs: number
 }
 
-/** Keeps WikiService's in-memory index synchronized with external vault edits. */
+type RequiredDependencies = 'service' | 'subscribeKanbanChanged'
+
+/**
+ * Keeps WikiService's in-memory index for one PM root synchronized with
+ * external vault edits. One instance per watched root (pmWatchers.ts, WS35-10).
+ */
 export class WikiWatcher {
   private readonly service: WikiIndexService
   private readonly notifyChanged: () => void
@@ -38,12 +46,19 @@ export class WikiWatcher {
   private readonly pendingFiles = new Map<string, PendingFileAction>()
   private cardsDirty = false
   private active = false
+  private root: string | null = null
 
-  constructor(dependencies: Partial<WikiWatcherDependencies> = {}) {
-    this.service = dependencies.service ?? wikiService
-    this.notifyChanged = dependencies.notifyChanged ?? (() => broadcast(WIKI_CHANGED_CHANNEL))
-    this.subscribeKanbanChanged =
-      dependencies.subscribeKanbanChanged ?? ((listener) => kanbanWatcher.onChanged(listener))
+  constructor(
+    dependencies: Pick<WikiWatcherDependencies, RequiredDependencies> &
+      Partial<Omit<WikiWatcherDependencies, RequiredDependencies>>
+  ) {
+    this.service = dependencies.service
+    this.notifyChanged =
+      dependencies.notifyChanged ??
+      (() => {
+        if (this.root) broadcast(WIKI_CHANGED_CHANNEL, spacesWithPmRoot(this.root))
+      })
+    this.subscribeKanbanChanged = dependencies.subscribeKanbanChanged
     this.watch =
       dependencies.watch ??
       ((target) =>
@@ -54,10 +69,11 @@ export class WikiWatcher {
     this.debounceMs = dependencies.debounceMs ?? 150
   }
 
-  /** Watch the active project's vault and replace any prior watch. */
+  /** Watch `projectPath`'s vault and replace any prior watch. */
   start(projectPath: string): void {
     this.stop()
     this.active = true
+    this.root = projectPath
     this.service.invalidate()
     this.service.getIndex()
 
@@ -85,6 +101,7 @@ export class WikiWatcher {
     this.cardsDirty = false
     if (this.active) this.service.invalidate()
     this.active = false
+    this.root = null
   }
 
   private queueFile(filePath: string, action: PendingFileAction): void {
@@ -114,6 +131,3 @@ export class WikiWatcher {
     if (files.length > 0 || reindexCards) this.notifyChanged()
   }
 }
-
-/** Shared singleton, re-pointed on project switch. */
-export const wikiWatcher = new WikiWatcher()

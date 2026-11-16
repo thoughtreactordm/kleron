@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
+import { openSpace, setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
 import type { ConversationSummary } from '@shared/chatDb'
@@ -226,6 +226,7 @@ describe('chat store — Fresh (start new chat)', () => {
 
   beforeEach(() => {
     h = setupHarness()
+    openSpace()
     chat = useChatStore()
   })
 

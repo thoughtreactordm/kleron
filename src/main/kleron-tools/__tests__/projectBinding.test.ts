@@ -76,12 +76,12 @@ vi.mock('../../services/artifacts/artifactScreenshot', () => ({
   }
 }))
 
-import { setSingleFolderWorkspace } from '../../services/projectState'
+import { showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import { KanbanService, kanbanService } from '../../services/KanbanService'
 import { WikiService, wikiService } from '../../services/WikiService'
 import { getBindingForConversation } from '../../services/TaskWorktreeService'
 import { TASK_BINDINGS_CHANGED_CHANNEL } from '../../../shared/kanban'
-import type { KleronToolContext, KleronTool } from '../core'
+import { boundRoot, toolRoot, type KleronToolContext, type KleronTool } from '../core'
 import { KLERON_TOOLS } from '../index'
 import { exposesKleronTool, toolProfileGate, type KleronToolGateInput } from '../gate'
 import { nudgeBlocks } from '../conversation'
@@ -115,14 +115,16 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 beforeEach(() => {
-  setSingleFolderWorkspace(A)
+  showOnlyFolder(A)
   broadcasts.length = 0
   chat.searchedPaths.length = 0
   delegateStart.mockClear()
 })
 
 /** A fresh conversation's context; `projectRoot` binds it, its absence leaves it on the window. */
-function ctx(binding: { projectRoot?: string; cwd?: string } = {}): KleronToolContext {
+function ctx(
+  binding: { projectRoot?: string; spaceRoot?: string; cwd?: string } = {}
+): KleronToolContext {
   return {
     conversationId: `conv-${++seq}`,
     brand: 'claude',
@@ -158,6 +160,29 @@ describe('bound board writes', () => {
     expect(boardB().getCard(card.taskId)?.status).toBe('in-review')
     expect(kanbanService.getCard(card.taskId)).toBeNull()
     expect(titles(kanbanService)).toEqual(before)
+  })
+})
+
+describe('a chat pinned to its space (WS35-9)', () => {
+  it('acts on the visible space, unbound, while its own space is on screen', async () => {
+    const c = ctx({ spaceRoot: A })
+    expect(boundRoot(c)).toBeUndefined()
+    const card = await call(kanbanCreateCard, { title: 'Visible chat card', status: 'todo' }, c)
+    expect(kanbanService.getCard(card.taskId)).not.toBeNull()
+  })
+
+  it('writes its own board while another space is visible', async () => {
+    const c = ctx({ spaceRoot: B }) // B's chat; A is the visible space
+    expect(boundRoot(c)).toBe(B)
+    expect(toolRoot(c)).toBe(B)
+    const before = titles(kanbanService)
+    const card = await call(kanbanCreateCard, { title: 'Hidden chat card', status: 'todo' }, c)
+    expect(boardB().getCard(card.taskId)?.title).toBe('Hidden chat card')
+    expect(titles(kanbanService)).toEqual(before)
+  })
+
+  it("a run's projectRoot still wins over a space pin", () => {
+    expect(boundRoot(ctx({ projectRoot: B, spaceRoot: A }))).toBe(B)
   })
 })
 
@@ -222,7 +247,7 @@ describe('bound nudge', () => {
   })
 })
 
-describe('bound delegate', () => {
+describe('delegate roots', () => {
   it("starts the job confined to the session's cwd and logged against its project", async () => {
     const worktree = join(B, '.worktrees', 'run-1')
     await call(
@@ -236,12 +261,24 @@ describe('bound delegate', () => {
     )
   })
 
-  it('leaves an unbound job on the open project', async () => {
-    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, ctx({ cwd: '/elsewhere' }))
+  it("freezes a visible-space chat's job on its space, so a later switch can't move it", async () => {
+    // The chat's own space is on screen, so nothing binds it (WS35-9)...
+    const c = ctx({ spaceRoot: A })
+    expect(boundRoot(c)).toBeUndefined()
+    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, c)
+    // ...but the job carries A anyway. A queued job or a retry runs later, and
+    // its files, wiki reads and cost log must not follow the user to B.
+    showOnlyFolder(B)
+    expect(delegateStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: A, projectRoot: A }))
+  })
 
-    const params = delegateStart.mock.calls[0][0]
-    expect(params.cwd).toBeUndefined()
-    expect(params.projectRoot).toBeUndefined()
+  it("keeps an unbound session's worktree as the job's cwd", async () => {
+    const worktree = join(A, '.worktrees', 'chat-1')
+    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, ctx({ cwd: worktree }))
+
+    expect(delegateStart).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: worktree, projectRoot: A })
+    )
   })
 })
 

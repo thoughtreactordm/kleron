@@ -542,3 +542,31 @@ describe('resolveKleronWidget: Familiar hand-offs', () => {
     ).toBeNull()
   })
 })
+
+describe('resolveKleronWidget: Hub dispatch (WS35-25)', () => {
+  it('shows the chat a dispatch started, with its space and prompt', () => {
+    const out = JSON.stringify({ chatId: 'c1', space: 'Alpha', spaceId: 's1', agent: 'Claude' })
+    expect(
+      resolveKleronWidget(
+        'mcp__kleron__kleron_space_dispatch',
+        { space: 'alpha', prompt: 'Fix the test' },
+        out
+      )
+    ).toEqual({
+      kind: 'dispatch',
+      chatId: 'c1',
+      spaceId: 's1',
+      space: 'Alpha',
+      prompt: 'Fix the test'
+    })
+    // A result from before the space id was returned still resolves, by name.
+    expect(
+      resolveKleronWidget(
+        'kleron_space_dispatch',
+        { space: 'Alpha' },
+        JSON.stringify({ chatId: 'c1' })
+      )
+    ).toEqual({ kind: 'dispatch', chatId: 'c1', space: 'Alpha' })
+    expect(resolveKleronWidget('kleron_space_dispatch', {}, 'not json')).toBeNull()
+  })
+})
