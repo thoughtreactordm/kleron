@@ -265,7 +265,7 @@
       "description": "The Hub replaces the Welcome page as Kleron's home. From it you launch and watch Spaces (projects, workspaces, and later Detached Spaces on SSH hosts and devcontainers), talk to a Hub chat that can act across them, and work with Familiar. A persistent space registry replaces the capped recents lists. The Kleron logo becomes the Hub button: clicking it opens a thin Spaces strip on the left edge (live and pinned spaces; hovering a tile previews it, clicking switches), and the strip's Hub button routes home. Leaving a space keeps it running.\n\nTarget: 0.28.0. Branching: 0-28-0/integration is cut from experiment/ui-2-0 after the 0.27.5 integration lands on main and main is merged back into experiment/ui-2-0. Don't start cards before that branch exists. Card branches are ws35/<slug>, cut from and merged locally into 0-28-0/integration.\n\nPhases: P1 surface, registry and strip (label p1, cut). P2 live spaces (several spaces loaded at once; cards wait on the WS35 spike for open question 1). P3 cross-space tools, Needs-you inbox, logo attention dot and strip sort. P4 Detached Spaces (SSH, then devcontainer). P2 to P4 are cut after P1 lands. Spec: [[spec-hub]].",
       "color": "sky",
       "order": 34,
-      "cardCounter": 20,
+      "cardCounter": 26,
       "dependsOn": [
         "WS9",
         "WS34"
