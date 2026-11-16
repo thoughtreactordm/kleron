@@ -6,13 +6,15 @@ import { ipcMain, shell } from 'electron'
 import { store } from '../store'
 import { createSpaceRegistry } from '../services/spaceRegistry'
 import { broadcast } from '../services/windowBroadcast'
-import { setSpaceEntriesSource } from '../kleron-tools/spaces'
+import { getMainWindow } from '../window/WindowManager'
+import { setSpaceEntriesSource, setSpaceStatusReports } from '../kleron-tools/spaces'
 import {
   localPath,
   sameLocation,
   type PersistedLiveSpaces,
   type SpaceEntry,
   type SpaceId,
+  type SpaceStatusReport,
   type SpaceUpsert
 } from '../../shared/spaces'
 
@@ -90,6 +92,12 @@ export function registerSpaceHandlers(): void {
   }
 
   ipcMain.handle('spaces:list', () => registry.list())
+  // The live spaces' status, for `kleron_spaces_list` (WS35-23). The Hub lives
+  // in the main window only, so only its report counts.
+  ipcMain.on('spaces:set-status', (event, reports: SpaceStatusReport[]) => {
+    if (event.sender !== getMainWindow()?.webContents) return
+    if (Array.isArray(reports)) setSpaceStatusReports(reports)
+  })
   ipcMain.handle('spaces:upsert', (_event, input: SpaceUpsert) => changed(registry.upsert(input)))
   ipcMain.handle('spaces:setPinned', (_event, id: string, pinned: boolean) =>
     changed(registry.setPinned(id, pinned))

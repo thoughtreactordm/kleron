@@ -9,6 +9,7 @@ import type {
   SpaceLifecycleResult,
   SpaceOpenInput,
   SpaceOpenResult,
+  SpaceStatusReport,
   SpaceTag,
   SpaceUpsert
 } from '../shared/spaces'
@@ -245,6 +246,8 @@ declare global {
       getClaimedByOthers: () => Promise<string[]>
       /** The space registry (WS35-1), most recently opened first. */
       spacesList: () => Promise<SpaceEntry[]>
+      /** Every live space's peek status, for Hub chats' `kleron_spaces_list` (WS35-23). */
+      setSpacesStatus: (reports: SpaceStatusReport[]) => void
       /** Record an open: bumps the matching entry's lastOpened or adds one. */
       spacesUpsert: (input: SpaceUpsert) => Promise<SpaceEntry>
       spacesSetPinned: (id: string, pinned: boolean) => Promise<SpaceEntry>

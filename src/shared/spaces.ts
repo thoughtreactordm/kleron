@@ -122,6 +122,51 @@ export type SpaceOpenResult =
 /** `space:show` / `hide` / `suspend` / `close`. `unknown`: no live space has that id. */
 export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown' }
 
+// ── Status (H7 peek, H19 sort, WS35-23 `kleron_spaces_list`) ─────────────────
+
+/** A live space at a glance: something waits on you, an agent or dev server runs, or neither. */
+export type SpaceStatus = 'running' | 'idle' | 'needs-you'
+
+export type SpaceAttentionKind = 'permission' | 'ask_user' | 'approval' | 'unreachable'
+
+/** A board's To Do, In Progress and In Review counts. */
+export interface BoardCounts {
+  todo: number
+  doing: number
+  review: number
+}
+
+/** A board's counts, from `getBoard`'s snapshot; null without a board. */
+export function countBoard(snapshot: { cards: { status: string }[] } | null): BoardCounts | null {
+  if (!snapshot) return null
+  const count = (status: string): number => snapshot.cards.filter((c) => c.status === status).length
+  return { todo: count('todo'), doing: count('in-progress'), review: count('in-review') }
+}
+
+/**
+ * What the main window knows of a live space that main doesn't: the peek's
+ * status, attention items, running chats and dev servers. The window pushes the
+ * set on every change (`spaces:set-status`), so `kleron_spaces_list` reads it
+ * without a round trip.
+ */
+export interface SpaceStatusReport {
+  id: SpaceId
+  status: SpaceStatus
+  /** Oldest first. */
+  attention: {
+    kind: SpaceAttentionKind
+    label: string
+    /** epoch ms */
+    createdAt: number
+    /** Where it was raised: the chat's title, or the familiar's name. */
+    context: string
+    conversationId?: string
+  }[]
+  /** Chats with a turn running: the chat's title and what it is doing now. */
+  agents: { name: string; step: string }[]
+  devServers: string[]
+}
+
 /**
  * The live set main keeps for the next launch (H26): every live space, and the
  * visible one. Rewritten on every lifecycle change.

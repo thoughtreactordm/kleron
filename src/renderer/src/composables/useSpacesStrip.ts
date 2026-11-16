@@ -25,8 +25,17 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
-import { liveSpaceId, localPath, type SpaceEntry, type SpaceId } from '@shared/spaces'
-import type { KanbanBoardSnapshot } from '@shared/kanban'
+import {
+  countBoard,
+  liveSpaceId,
+  localPath,
+  type BoardCounts,
+  type SpaceAttentionKind,
+  type SpaceEntry,
+  type SpaceId,
+  type SpaceStatus,
+  type SpaceStatusReport
+} from '@shared/spaces'
 import { swallowTransient } from '@shared/errorStrategy'
 import {
   enterSpaceAction,
@@ -48,10 +57,10 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useNeedsYouBySpace } from '@renderer/composables/useNeedsYou'
 import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 
-export type SpaceStatus = 'running' | 'idle' | 'needs-you'
+export { countBoard, type BoardCounts, type SpaceStatus } from '@shared/spaces'
 
 export interface SpaceAttention {
-  kind: 'permission' | 'ask_user' | 'approval' | 'unreachable'
+  kind: SpaceAttentionKind
   label: string
   /** epoch ms the item was raised; the oldest unresolved one drives the sort */
   createdAt: number
@@ -65,12 +74,6 @@ export function attentionIcon(kind: SpaceAttention['kind']): string {
     approval: 'i-lucide-stamp',
     unreachable: 'i-lucide-unplug'
   }[kind]
-}
-
-export interface BoardCounts {
-  todo: number
-  doing: number
-  review: number
 }
 
 export interface StripSpace {
@@ -297,13 +300,6 @@ function wireRegistry(): void {
 const boards = reactive(new Map<SpaceId, BoardCounts | null>())
 let boardsWired = false
 
-/** The board's To Do, In Progress and In Review counts; null without a board. */
-export function countBoard(snapshot: KanbanBoardSnapshot | null): BoardCounts | null {
-  if (!snapshot) return null
-  const count = (status: string): number => snapshot.cards.filter((c) => c.status === status).length
-  return { todo: count('todo'), doing: count('in-progress'), review: count('in-review') }
-}
-
 async function loadBoard(id: SpaceId): Promise<void> {
   const root = useAppStore().projectFor(id)?.path
   if (!root) return
@@ -500,6 +496,8 @@ export interface SpacesStripApi {
   suspend: (id: string) => Promise<void>
   /** Close a space: it stops and drops to the Hub's Inactive list. A suspended one just drops. */
   close: (id: string) => Promise<void>
+  /** Every live space's peek status, for main's `kleron_spaces_list` (App.vue pushes it). */
+  statusReports: ComputedRef<SpaceStatusReport[]>
   /** The Spaces menu, for the menu bar and the macOS native menu. */
   menu: ComputedRef<SpacesMenuModel>
   /** Run a Spaces menu pick, from either menu. */
@@ -553,6 +551,27 @@ export function useSpacesStrip(): SpacesStripApi {
   )
 
   const currentId = computed(() => registry.liveId.value)
+
+  // The peek's own data, with each item's chat, for the Hub's agents.
+  const statusReports = computed<SpaceStatusReport[]>(() =>
+    spaces.value
+      .filter((s) => s.live)
+      .map((s) => ({
+        id: s.id,
+        status: spaceStatus(s),
+        attention: (needsYou.value.get(s.id) ?? []).map((item) => ({
+          kind: item.kind,
+          label: item.label,
+          createdAt: item.createdAt,
+          context: item.context,
+          ...(item.target.kind === 'conversation'
+            ? { conversationId: item.target.conversationId }
+            : {})
+        })),
+        agents: s.agents,
+        devServers: s.devServers
+      }))
+  )
 
   /** The logo dot: another live space needs you (the visible one's prompts are on screen). */
   const attentionElsewhere = computed(() =>
@@ -781,6 +800,7 @@ export function useSpacesStrip(): SpacesStripApi {
     togglePin,
     suspend: (id) => end('suspend', id),
     close: (id) => end('close', id),
+    statusReports,
     menu,
     runMenuAction
   }
