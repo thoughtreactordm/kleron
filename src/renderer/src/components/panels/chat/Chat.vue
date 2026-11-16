@@ -64,7 +64,10 @@
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
-        <div ref="scrollContentRef">
+        <div
+          ref="scrollContentRef"
+          :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
+        >
           <!-- WS20-9: only the tail window is mounted; older pages load on
                demand, anchored so the viewport doesn't jump. -->
           <div
@@ -136,32 +139,10 @@
                   />
                 </div>
               </div>
-              <div
+              <HubChatWelcome
                 v-else-if="embedded"
-                class="flex flex-col items-center justify-center gap-5 py-8 text-center"
-              >
-                <div>
-                  <p class="text-lg font-medium text-highlighted">
-                    What would you like to do today?
-                  </p>
-                  <p class="mx-auto mt-1.5 max-w-md text-sm text-muted">
-                    Think through a problem, draft a plan, or sketch an idea — then open a project
-                    whenever you're ready to build.
-                  </p>
-                </div>
-                <div class="flex flex-wrap items-center justify-center gap-2">
-                  <UButton
-                    v-for="s in welcomeSuggestions"
-                    :key="s.label"
-                    :label="s.label"
-                    :icon="s.icon"
-                    color="neutral"
-                    variant="soft"
-                    size="sm"
-                    @click="applySuggestion(s.prompt)"
-                  />
-                </div>
-              </div>
+                @pick="applySuggestion"
+              />
               <div
                 v-else
                 class="flex flex-1 flex-col items-center justify-center py-16 text-center"
@@ -561,6 +542,7 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
+import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
 import type { AgentConfig, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
@@ -708,32 +690,12 @@ if (import.meta.env.DEV) {
 // one's. Provided once here; injected where it's needed.
 provideChatConversation(effectiveConvId)
 
-// Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
-const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
-  {
-    label: 'Plan a project',
-    icon: 'i-lucide-map',
-    prompt:
-      'Help me plan a new project. Ask me about the idea, then propose a structure and a first set of milestones.'
-  },
-  {
-    label: 'Brainstorm ideas',
-    icon: 'i-lucide-lightbulb',
-    prompt:
-      'Brainstorm some app or project ideas with me. Start by asking what I’m interested in building.'
-  },
-  {
-    label: 'Draft a spec',
-    icon: 'i-lucide-file-text',
-    prompt: 'Help me write a spec for a feature. Walk me through the key decisions one at a time.'
-  },
-  {
-    label: 'Explain something',
-    icon: 'i-lucide-graduation-cap',
-    prompt: 'Explain a concept to me clearly, with examples. Ask me what topic first.'
-  }
-]
+// The Hub chat's empty state fills the thread so it can sit against the composer.
+const showHubWelcome = computed(
+  () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
+)
 
+// A Hub starter (WS35-26) fills the composer; the user can edit before sending.
 function applySuggestion(prompt: string): void {
   input.value = prompt
 }
