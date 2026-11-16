@@ -1,11 +1,11 @@
 ---
 title: 'Spec: The Hub'
 created: '2026-11-12T05:08:00.708Z'
-updated: '2026-11-15T20:00:00.000Z'
+updated: '2026-11-16T12:00:00.000Z'
 ---
 # Spec: The Hub
 
-**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof). 2026-11-14: the WS35-5 spike reported (see P2 findings). The P2 questions were settled as H21 to H29. The P2 cards are cut as WS35-9 to WS35-19. 2026-11-15: P3 settled as H30 to H37, cut as WS35-21 to WS35-26.
+**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof). 2026-11-14: the WS35-5 spike reported (see P2 findings). The P2 questions were settled as H21 to H29. The P2 cards are cut as WS35-9 to WS35-19. 2026-11-15: P3 settled as H30 to H37, cut as WS35-21 to WS35-26. 2026-11-16: Detached Spaces settled as H38 to H48 and split into P4 (SSH core) and P5 (devcontainer, Kiro and HTTP-agentic, Familiar). P4 opens with a spike (WS35-27); its other cards are cut from the spike's findings.
 **Source:** design walkthrough with the project owner (decisions below are the owner's answers unless marked *proposed*).
 
 ## Summary
@@ -75,6 +75,17 @@ A **Space** is anything you can open:
 | H35 | **A dispatch is a new chat in the space, marked as started from the Hub.** It uses the space's default agent unless the Hub chat names a brand and model, and runs without a worktree unless asked. The dispatch tool returns at once with the chat id (MCP calls die at 60s). A dispatch card in the Hub thread tracks it live (running, needs you, done or failed) with an Open button. The agent reads the outcome through the result tool when asked; nothing injects a turn into the Hub chat. (Decided 2026-11-15.) |
 | H36 | **The inbox answers what it can and links to the rest.** Permission prompts and Familiar approvals get Allow and Deny right in the Needs-you inbox. `ask_user` questions and plan approvals open their space, since they need the thread's context. (Decided 2026-11-15.) |
 | H37 | **The Hub chat's empty state shows off the cross-space tools.** The greeting reflects the moment (time of day, spaces restored at launch, how many items need you). The starters are built from the registry and the attention feed, and each leads into a Hub tool: "Catch me up on {space}", "What's blocking {needs-you space}?", "Summarise every board", "Send a task to {space}". Before a mode is picked it offers help choosing one, and with no spaces it offers to set up the first project. The starters ask questions; they don't duplicate the Spaces column or the inbox as navigation. (Decided 2026-11-15.) |
+| H38 | **An SSH space is served by a Kleron helper on the host.** On connect, Kleron runs the system `ssh` binary (so `~/.ssh/config`, the agent, ProxyJump and Tailscale SSH work unchanged) and talks to a helper over that one stdio channel with JSON-RPC. The helper serves files, watch events, search, git, process spawns, terminals and port tunnels. No ControlMaster, since Windows' OpenSSH lacks it. Plain per-operation `ssh` commands and SFTP through `ssh2` were considered and rejected: watching and search need something resident on the host, and `ssh2` would reimplement the user's SSH config. (Decided 2026-11-16.) |
+| H39 | **The helper runs on the host's own Node.** It is one bundled JS file run with the host's `node` (20 or later), uploaded to `~/.kleron-server/<version>/` when the host's copy doesn't match. It reuses main's own watch, search, git and pty code, and its protocol types live in `src/shared/`. A preflight explains what to install when Node is missing. A static Rust helper was weighed: no host dependency and a smaller footprint, but a second toolchain, a cross-compile matrix and protocol types kept in two languages. The protocol is the contract, so a native helper can replace this one later if missing Node turns out to be common. (Decided 2026-11-16.) |
+| H40 | **One `SpaceHost` per space.** Each space context (P2-a) owns a `SpaceHost` with fs, spawn, pty, watch, search and tunnel operations. `LocalHost` wraps today's calls, and `SshHost` talks to the helper. Call sites move onto it one surface at a time. This supersedes [[spec-agent-sandboxing]]'s per-folder `ExecutionTarget`: its Layer B becomes a `SpaceHost` whose spawn wraps docker or `sbx`. (Decided 2026-11-16.) |
+| H41 | **`SpaceHost` is transport, not policy.** Permission prompts, `toolGate`, gate hooks and Kleron tool gating sit above it, unchanged, and don't know whether a space is local. Remote work gets no gate of its own that could drift from the local one. The helper also enforces its own boundary on the host: a fixed set of operations (no eval), and file operations refused outside the space root and `~/.kleron-server`. A bug in main's path checks then can't reach the rest of the host. (Decided 2026-11-16.) |
+| H42 | **A devcontainer space keeps its files local and runs its processes inside.** Explorer, Editor, Git, Wiki, Kanban, watch and search use the local folder through `LocalHost`. Agents, terminals, dev servers and language servers run in the container through `devcontainer up` and `devcontainer exec`, with paths mapped at that boundary only (the container often mounts the folder at `/workspaces/<name>`). This is the one exception to same-path mounts. (Decided 2026-11-16; lands in P5.) |
+| H43 | **A dropped host retries quietly, then says so.** Kleron reconnects with backoff. After about 30 seconds unreachable, the tile and card show `unreachable` and the Needs-you inbox gets a notice with Retry and Suspend. Panels go read-only while the host is gone, and unsaved editor buffers are kept. Extends H13: remote processes still stop on disconnect (the helper kills its children when its stdin closes), and turns are marked interrupted. (Decided 2026-11-16.) |
+| H44 | **Agent CLIs on a host are the user's to install and sign in.** Kleron forwards no credentials or API keys (sandboxing S7). A preflight checks each brand's CLI and sign-in on the host, and a failure names the command to run, with a button that opens a Kleron terminal on that host. (Decided 2026-11-16.) |
+| H45 | **Every port forward rides the helper channel.** The Kleron MCP server is reverse-tunnelled, so a remote agent sees `127.0.0.1:<port>` and the token auth is unchanged. A dev server's port is forwarded the other way once Preview finds its URL in the remote output, and Preview loads the local end. One channel per host; no extra `ssh -R`/`-L` processes. The spike confirms HMR websockets survive it. (Decided 2026-11-16.) |
+| H46 | **P4 is the SSH core; P5 finishes Detached Spaces.** P4: the spike, `SpaceHost` and the helper, files, git, watch, search and terminals, Claude, Codex and Cursor, language servers on the host, Preview over a tunnel, reconnect (H43) and the Add Detached Space flow. P5: devcontainer (H42), Kiro and HTTP-agentic client tools run through the host, and Familiar in Detached Spaces (gate hooks run on the host with its Node, from H39). Antigravity stays local-only (host language server). (Decided 2026-11-16.) |
+| H47 | *Proposed:* **A Detached Space's chat DB stays on this machine,** under `userData` and keyed by space id. `.kleron/` stays in the remote folder, so it remains git-tracked there. (Open question 5.) |
+| H48 | *Proposed:* **Adding a Detached Space picks from your SSH config.** The New split-button's Add Detached Space lists the `Host` entries in `~/.ssh/config` (plus a free-text host), connects, and browses the remote folders through the helper. Delegate file tools in a Detached Space read through its `SpaceHost` too. |
 
 ## Navigation: the logo and the Spaces strip
 
@@ -280,13 +291,32 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 P3-a, P3-e and the greeting half of P3-f can start in parallel. P3-b and P3-c both touch the Kleron tool registry, so they run one after the other.
 
-**P4: Detached Spaces.** SSH first, then devcontainer. Builds on [[spec-agent-sandboxing]]'s `resolveSpawnTarget` for agents and terminals, and adds a file/git/watch/search provider that runs through the same channel. MCP reachability via `ssh -R`; dev-server preview via a forwarded port.
+**P4: Detached Spaces, SSH core.** Settled 2026-11-16 as H38 to H48. A `SpaceHost` per space (H40), with `LocalHost` first and then `SshHost` over the helper (H38, H39). Files, git, watch, search, terminals, Claude, Codex and Cursor, language servers on the host, and Preview over a tunnel (H45) all reach the host through it. It also brings reconnect and the `unreachable` notice (H43), agent preflight (H44) and the Add Detached Space flow (H48). Unreachable notices from P3 land here.
+
+**Where P4 starts.** Found by a main-process survey on 2026-11-16, before the spike:
+
+- **No seam exists yet.** About 15 main modules call `fs` directly: `fileOps.ts`, `filesystemHandlers.ts`, the Kanban, Wiki and Workstream services (about 30 sync sites with their own tmp-and-rename writes), artifacts, formatter, LSP and the preview config detection. `pathConfinement`/`assertWithinWorkspace` is the only shared piece.
+- **Process spawns are split.** There are about 25 `spawn`/`execFile` sites. `resolveSpawnTarget` (`src/main/platform/executable.ts`) only fixes Windows shims, and Claude (`ClaudeStreamSession.ts`), the HTTP-agentic and Kiro shell tools and the gate hook spawn directly.
+- **Some pieces are close to seams already.** Git mostly runs through `createGit` (`git/gitService.ts`), with `WorktreeService.runGit` as a second path. Terminals live in `TerminalManager`, plus Preview's own `pty.spawn`. LSP has one `createTransport({ command, cwd })`. Search is one ripgrep class, plus `proseSearch`'s in-process walk.
+- **Watching and Preview assume local.** The watchers are four chokidar classes plus one `fs.watch`. Preview scrapes a `localhost` URL from its pty output.
+- **The registry already models SSH.** `ssh` and `devcontainer` locations exist in `store/schema.ts` and `shared/spaces.ts`. Hub tools return `null` for them today.
+
+### P4 cards
+
+| # | Card | Depends on |
+| --- | --- | --- |
+| P4-0 (WS35-27) | **Spike: the SSH helper channel.** A throwaway helper over `ssh` stdio, run against a LAN host and a Tailscale host. Measure: connect and upload time; round trips for readdir, readFile and stat on a large repo; chokidar events relayed; ripgrep streaming; a pty over the channel (resize, signals, Ctrl+C); the MCP reverse tunnel with Claude, Codex and Cursor configs; a forwarded Vite dev server in Preview, HMR included; children killed when the channel drops; Windows `ssh.exe`. Report findings here and cut P4-a onward. | none |
+
+Provisional, cut after the spike: `SpaceHost` + `LocalHost` with call sites moved surface by surface; the helper and `SshHost`; Explorer, Editor and Git over the host; watchers and PM services over the host; search; terminals; agent spawns (Claude onto the seam) with preflight; MCP and Preview tunnels; language servers on the host; reconnect and `unreachable`; Add Detached Space.
+
+**P5: Detached Spaces, the rest.** Devcontainer spaces (H42) through a `DevcontainerHost`. Kiro's and HTTP-agentic's client tools run through the space's host, so those brands stop refusing Detached Spaces (sandboxing S5). Familiar in Detached Spaces: the gate hooks run on the host with the helper's Node, and their callback goes through the MCP tunnel (H45). Cut after P4 lands.
 
 ## Conflicts with existing drafts
 
-- **Sandboxing S2 (same-path mounts)** is superseded for Detached Spaces by H12.
+- **Sandboxing S2 (same-path mounts)** is superseded for Detached Spaces by H12. Devcontainers map paths at the exec boundary (H42).
 - **Sandboxing S3 (attach only)** holds for SSH. Devcontainer is the one case where Kleron starts the target (`devcontainer up`).
-- **Sandboxing S6 (Familiar stays local)** means Familiar cannot act inside a Detached Space in the first pass. See open question 4.
+- **Sandboxing S4 and §5.1 (`ExecutionTarget` in `resolveSpawnTarget`)** are superseded by `SpaceHost` (H40). Layer B becomes a `SpaceHost`.
+- **Sandboxing S6 (Familiar stays local)** holds through P4. Familiar reaches Detached Spaces in P5, once the gate hooks run on the host (H46).
 
 ## Non-goals
 
@@ -301,8 +331,8 @@ P3-a, P3-e and the greeting half of P3-f can start in parallel. P3-b and P3-c bo
 1. **Renderer state for a backgrounded space.** *Resolved 2026-11-14 as H21 and H22,* from the WS35-5 findings: store state is kept for every live space, a warm set keeps its grids mounted, and a cold return is veiled and prewarmed on hover.
 2. **Hub chat storage.** *Resolved (WS35-2):* the scratch DB is the Hub's own chat DB, whether or not a space is open. Conversations are no longer adopted into a space when it opens; an explicit "Move to space" comes later. Hub chats pin no project cwd and never cut a worktree.
 3. **Dispatch approval.** *Resolved 2026-11-15 as H34:* never. The dispatched chat's own permission prompts reach the inbox.
-4. **Familiar and Detached Spaces.** Blocked by S6 until the gate works on a target, or allowed for SSH hosts earlier?
-5. **Where a Detached Space's chat DB lives.** *Proposed:* local, under `userData`, keyed by space id. `.kleron/` stays in the remote folder so it remains git-tracked.
+4. **Familiar and Detached Spaces.** *Resolved 2026-11-16 as H46:* allowed in P5, once the gate hooks run on the host.
+5. **Where a Detached Space's chat DB lives.** *Proposed as H47:* local, under `userData`, keyed by space id. `.kleron/` stays in the remote folder so it remains git-tracked.
 6. **Resource limits.** *Resolved as H27:* no cap and no idle auto-suspend. Kleron limits its own cost through the warm set (H21) and language servers (H23).
 7. **Cross-instance claims.** *Resolved as H28:* one claim per live space, released on Suspend or Close, never on hide. A second instance writing the same `.kleron/` files and branches would collide. Only one instance runs per userData, so in practice this is the dev build against the packaged one.
 8. **Idle but open.** *Resolved as H29:* an idle space stays live until it is closed.
