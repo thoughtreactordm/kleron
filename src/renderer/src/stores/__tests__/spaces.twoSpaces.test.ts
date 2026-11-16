@@ -467,7 +467,7 @@ describe('two live spaces side by side', () => {
       const term = streamTerminal(conv)
       chat.startAgentMessage(term, 'Claude')
       // The harness's summaries are titled with their ids.
-      expect(tile(P).agents).toEqual([{ name: conv, step: 'Working' }])
+      expect(tile(P).agents).toEqual([{ name: conv, step: 'Working', conversationId: conv }])
       h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'hmm' }))
       await flushFrame()
       expect(tile(P).agents.map((a) => a.step)).toEqual(['Thinking'])

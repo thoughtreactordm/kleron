@@ -162,10 +162,51 @@ export interface SpaceStatusReport {
     context: string
     conversationId?: string
   }[]
-  /** Chats with a turn running: the chat's title and what it is doing now. */
-  agents: { name: string; step: string }[]
+  /** Chats with a turn running: the chat's title, what it is doing now, and its id. */
+  agents: { name: string; step: string; conversationId?: string }[]
   devServers: string[]
 }
+
+// ── Hub dispatch (WS35-24, spec-hub H33–H35) ────────────────────────────────
+
+/** A dispatched chat as `kleron_space_result` reports it (H35). */
+export type DispatchStatus = 'running' | 'needs-you' | 'done' | 'failed'
+
+/**
+ * Main asks the main window to start a dispatched chat (`hub:dispatch`). Main
+ * has already made the space live; the window adopts it if it's new to it,
+ * creates the chat in the space's db and sends the prompt. It answers with
+ * `hub:dispatch-reply` as soon as the chat exists, before the turn runs.
+ */
+export interface HubDispatchRequest {
+  requestId: string
+  spaceId: SpaceId
+  /** How the window adopts a space main just woke: what `space:open` took, and its PM root. */
+  space: { kind: SpaceKind; path: string; name: string; pmRoot: string }
+  /** The chat's working directory: the space's default, as a new chat there would pin it. */
+  cwd: string
+  /** The Hub chat dispatching, recorded as the chat's origin. */
+  hubConversationId: string
+  prompt: string
+  /** A brand to use instead of the space's default agent. */
+  agent?: string
+  /** A model id (or the agent's id) to use instead of the default. */
+  model?: string
+  /** Run in an isolated worktree instead of the live branch. */
+  worktree: boolean
+}
+
+export type HubDispatchReply = { requestId: string } & (
+  | {
+      ok: true
+      chatId: string
+      /** The agent it runs, by label. */
+      agent: string
+      /** Whether it runs in a worktree (true when the mode forces isolation). */
+      worktree: boolean
+    }
+  | { ok: false; error: string }
+)
 
 /**
  * The live set main keeps for the next launch (H26): every live space, and the

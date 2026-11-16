@@ -358,7 +358,10 @@ export function useKickoff() {
     terminalId: string
     fafo: boolean
   }): Promise<string> {
-    const project = appStore.currentProject
+    // The chat's own space's project: a hidden space's chat (a Hub dispatch,
+    // a queued send) isn't the shown one's.
+    const home = chatStore.spaceOfConversation(opts.conversationId)
+    const project = (home && appStore.projectFor(home)) || appStore.currentProject
     // No project, or a Hub chat (spec-hub): no worktree, and only a cwd the user
     // picked, else main's '' → home.
     if (!project || chatStore.inHub(opts.conversationId)) {

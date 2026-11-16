@@ -11,6 +11,7 @@ import type {
   ChatMessagesPage,
   ChatMessagesPageOptions,
   Conversation,
+  ConversationOrigin,
   ConversationSummary,
   ChatSearchResult,
   SearchMessagesOptions,
@@ -199,6 +200,7 @@ interface ConversationRow {
   titleManuallySet: number
   composerSelection: string | null
   cwd: string | null
+  origin: string | null
   // Denormalized summary fields (012) — maintained by createMessage/deleteMessage.
   lastMessagePreview: string | null
   messageCount: number
@@ -217,6 +219,18 @@ function parseComposerSelection(raw: string | null): PersistedComposerSelection 
   }
 }
 
+function parseOrigin(raw: string | null): ConversationOrigin | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<ConversationOrigin>
+    return parsed.kind === 'hub' && typeof parsed.conversationId === 'string'
+      ? { kind: 'hub', conversationId: parsed.conversationId }
+      : null
+  } catch {
+    return null
+  }
+}
+
 function rowToConversation(row: ConversationRow): Conversation {
   return {
     id: row.id,
@@ -228,7 +242,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null,
     titleManuallySet: row.titleManuallySet === 1,
     composerSelection: parseComposerSelection(row.composerSelection),
-    cwd: row.cwd ?? null
+    cwd: row.cwd ?? null,
+    origin: parseOrigin(row.origin)
   }
 }
 
@@ -240,8 +255,8 @@ export function createConversation(
   const now = Date.now()
 
   db.prepare(
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd)`
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd, origin)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd, @origin)`
   ).run({
     id: input.id,
     title: input.title,
@@ -252,7 +267,8 @@ export function createConversation(
     sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
     titleManuallySet: 0,
     composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
-    cwd: input.cwd ?? null
+    cwd: input.cwd ?? null,
+    origin: input.origin ? JSON.stringify(input.origin) : null
   })
 
   return {
@@ -265,7 +281,8 @@ export function createConversation(
     sessionIds: input.sessionIds ?? null,
     titleManuallySet: false,
     composerSelection: input.composerSelection ?? null,
-    cwd: input.cwd ?? null
+    cwd: input.cwd ?? null,
+    origin: input.origin ?? null
   }
 }
 
@@ -304,7 +321,8 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
     updatedAt: row.updatedAt,
     messageCount: row.messageCount,
     lastMessagePreview: row.lastMessagePreview,
-    titleManuallySet: row.titleManuallySet === 1
+    titleManuallySet: row.titleManuallySet === 1,
+    origin: parseOrigin(row.origin)
   }))
 }
 
