@@ -1,7 +1,7 @@
 ---
 taskId: 01M7GVAHDS4B16EC9GXANP0AAZ
 title: Hub dispatch and result tools
-status: todo
+status: in-review
 priority: high
 labels:
   - p3
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-24
 dependsOn:
   - 01M7GVA39QG2Z7FQ7NSGEG8J74
-order: 77
+order: 26
 created: '2026-11-16T00:15:15.895Z'
-updated: '2026-11-16T00:15:15.895Z'
+updated: '2026-11-16T01:30:27.958Z'
 ---
 P3-c in [[spec-hub]] (H33, H34, H35). Modelled on `kleron_familiar_handoff` / `_result` (`RunEngine.chatHandoff`).
 

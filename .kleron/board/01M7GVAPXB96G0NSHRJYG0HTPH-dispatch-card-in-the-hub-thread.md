@@ -1,7 +1,7 @@
 ---
 taskId: 01M7GVAPXB96G0NSHRJYG0HTPH
 title: Dispatch card in the Hub thread
-status: todo
+status: in-review
 priority: medium
 labels:
   - p3
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-25
 dependsOn:
   - 01M7GVAHDS4B16EC9GXANP0AAZ
-order: 78
+order: 27
 created: '2026-11-16T00:15:21.513Z'
-updated: '2026-11-16T00:15:21.513Z'
+updated: '2026-11-16T01:44:56.510Z'
 ---
 P3-d in [[spec-hub]] (H35).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M7GVAVBHBPN89M5S3DFFW81J
 title: 'Hub chat empty state: live greeting and tool starters'
-status: todo
+status: in-review
 priority: medium
 labels:
   - p3
@@ -10,9 +10,9 @@ workstreamId: WS35-26
 dependsOn:
   - 01M7GVACD4W442RGJT5DBEMNMQ
   - 01M7GVAHDS4B16EC9GXANP0AAZ
-order: 79
+order: 28
 created: '2026-11-16T00:15:26.063Z'
-updated: '2026-11-16T00:15:26.063Z'
+updated: '2026-11-16T02:02:26.593Z'
 ---
 P3-f in [[spec-hub]] (H37). Replaces the static "What would you like to do today?" block and the hardcoded `welcomeSuggestions` in `Chat.vue` (embedded branch).
 
