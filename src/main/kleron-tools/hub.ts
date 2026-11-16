@@ -17,8 +17,10 @@ import { getSpaceWorkspace, isSpaceLive } from '../services/projectState'
 import { kanbanServiceFor } from '../services/KanbanService'
 import {
   countBoard,
+  dispatchOutcome,
   type BoardCounts,
   type DispatchStatus,
+  type DispatchStatusSnapshot,
   type SpaceEntry,
   type SpaceId,
   type SpaceStatusReport
@@ -208,9 +210,8 @@ export function dispatchReport(
   const running = report?.agents.find((a) => a.conversationId === id)
   if (running) return { status: 'running', detail: running.step || undefined }
 
-  const lastPrompt = chat.messages.map((m) => m.role).lastIndexOf('user')
-  const reply = [...chat.messages.slice(lastPrompt + 1)].reverse().find((m) => m.role === 'agent')
-  if (!reply) {
+  const outcome = dispatchOutcome(chat.messages)
+  if (!outcome) {
     const starting =
       chat.spaceId !== null && now - chat.conversation.updatedAt < DISPATCH_START_GRACE_MS
     return starting
@@ -223,12 +224,12 @@ export function dispatchReport(
               : "The chat never replied: its agent didn't start, or the turn was cut off."
         }
   }
+  const { content } = outcome.reply
   const text =
-    reply.content.length > DISPATCH_REPLY_MAX
-      ? `${reply.content.slice(0, DISPATCH_REPLY_MAX)}\n\n[… cut at ${DISPATCH_REPLY_MAX} characters; open the chat for the rest]`
-      : reply.content
-  const last = reply.parts?.[reply.parts.length - 1]
-  if (last?.type === 'error') return { status: 'failed', error: last.text, reply: text }
+    content.length > DISPATCH_REPLY_MAX
+      ? `${content.slice(0, DISPATCH_REPLY_MAX)}\n\n[… cut at ${DISPATCH_REPLY_MAX} characters; open the chat for the rest]`
+      : content
+  if (outcome.status === 'failed') return { status: 'failed', error: outcome.error, reply: text }
   return { status: 'done', reply: text }
 }
 
@@ -289,6 +290,7 @@ export const spaceDispatch = defineTool({
         JSON.stringify({
           chatId: outcome.chatId,
           space: resolved.entry.name,
+          spaceId: resolved.entry.id,
           agent: outcome.agent,
           worktree: outcome.worktree,
           ...(outcome.woke ? { woke: true } : {}),
@@ -324,14 +326,30 @@ export const spaceResult = defineTool({
     if (chat.conversation.origin?.kind !== 'hub') {
       return textResult(`"${chatId}" wasn't dispatched from the Hub.`, true)
     }
-    const report = chat.spaceId ? spaceStatusReport(chat.spaceId) : null
+    const report = chatReport(chat)
     return textResult(
       JSON.stringify({
         chatId,
         title: chat.conversation.title,
         ...(chat.spaceName ? { space: chat.spaceName } : {}),
-        ...dispatchReport(chat, report)
+        ...report
       })
     )
   }
 })
+
+function chatReport(chat: DispatchedChat): DispatchReport {
+  return dispatchReport(chat, chat.spaceId ? spaceStatusReport(chat.spaceId) : null)
+}
+
+/**
+ * The Hub's dispatch card asks this (`hub:dispatch-status`) when the chat's turn
+ * isn't in the window's memory: after a relaunch, or once it was evicted. Null
+ * when no live space has the chat, or it wasn't dispatched from the Hub.
+ */
+export function dispatchStatusSnapshot(chatId: string): DispatchStatusSnapshot | null {
+  const chat = backend?.read(chatId)
+  if (!chat || chat.conversation.origin?.kind !== 'hub') return null
+  const { status, error } = chatReport(chat)
+  return { status, spaceId: chat.spaceId, ...(error ? { error } : {}) }
+}

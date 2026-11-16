@@ -67,6 +67,7 @@ import { setSpaceEntriesSource, setSpaceStatusReports } from '../spaces'
 import {
   DISPATCH_START_GRACE_MS,
   dispatchReport,
+  dispatchStatusSnapshot,
   setHubChatsBackend,
   spaceDispatch,
   spaceResult,
@@ -186,6 +187,7 @@ describe('kleron_space_dispatch (WS35-24)', () => {
     expect(JSON.parse(out.content)).toMatchObject({
       chatId: 'chat-1',
       space: 'Alpha',
+      spaceId: alphaId,
       agent: 'Claude Sonnet',
       worktree: false
     })
@@ -318,5 +320,23 @@ describe('kleron_space_result (WS35-24)', () => {
     expect(own.content).toContain("wasn't dispatched from the Hub")
     const missing = await spaceResult.handler({ chatId: 'nope' }, hubCtx)
     expect(missing.isError).toBe(true)
+  })
+
+  it("gives the dispatch card main's read of a chat (WS35-25)", () => {
+    chats.set(
+      'chat-1',
+      chat('chat-1', [
+        { role: 'user', content: 'p' },
+        { role: 'agent', content: 'x', parts: [{ type: 'error', text: 'Boom' }] }
+      ])
+    )
+    expect(dispatchStatusSnapshot('chat-1')).toEqual({
+      status: 'failed',
+      spaceId: 'space-alpha',
+      error: 'Boom'
+    })
+    chats.set('chat-2', chat('chat-2', [], { origin: null }))
+    expect(dispatchStatusSnapshot('chat-2')).toBeNull()
+    expect(dispatchStatusSnapshot('nope')).toBeNull()
   })
 })

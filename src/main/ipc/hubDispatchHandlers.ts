@@ -22,6 +22,7 @@ import { settingsService } from '../services/SettingsService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
 import {
+  dispatchStatusSnapshot,
   setHubChatsBackend,
   type DispatchedChat,
   type HubDispatchInput,
@@ -156,6 +157,9 @@ function read(chatId: string): DispatchedChat | null {
 
 export function registerHubDispatchHandlers(): void {
   setHubChatsBackend({ dispatch, read })
+  ipcMain.handle('hub:dispatch-status', (_event, chatId: unknown) =>
+    typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
+  )
   ipcMain.on('hub:dispatch-reply', (event, reply: HubDispatchReply) => {
     if (event.sender !== getMainWindow()?.webContents) return
     if (reply && typeof reply.requestId === 'string') pending.get(reply.requestId)?.(reply)

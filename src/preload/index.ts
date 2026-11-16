@@ -397,6 +397,10 @@ const api = {
   },
   hubDispatchReply: (reply: import('../shared/spaces').HubDispatchReply): void =>
     ipcRenderer.send('hub:dispatch-reply', reply),
+  hubDispatchStatus: (chatId: string) =>
+    ipcRenderer.invoke('hub:dispatch-status', chatId) as Promise<
+      import('../shared/spaces').DispatchStatusSnapshot | null
+    >,
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

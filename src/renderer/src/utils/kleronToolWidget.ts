@@ -184,6 +184,16 @@ export type WidgetSpec =
       /** What the chat handed over, for while the feed loads (or once the card is gone). */
       ask?: string
     }
+  | {
+      kind: 'dispatch'
+      /** The chat `kleron_space_dispatch` started in the space. */
+      chatId: string
+      /** Its space; results from before WS35-25 carry only the name. */
+      spaceId?: string
+      space?: string
+      /** The prompt it was sent. */
+      prompt?: string
+    }
 
 /** Ops whose result is (or names) one kanban card. */
 const SINGLE_CARD_OPS = new Set([
@@ -552,6 +562,25 @@ function resolveFamiliarRequest(
   return { kind: 'familiar-request', requestId, ...(ask ? { ask } : {}) }
 }
 
+/** `space_dispatch`: the chat it started, whose state the widget reads live. */
+function resolveDispatch(
+  payload: unknown,
+  toolInput: Record<string, unknown> | undefined
+): WidgetSpec | null {
+  const chatId = isObject(payload) ? str(payload.chatId) : undefined
+  if (!isObject(payload) || !chatId) return null
+  const spaceId = str(payload.spaceId)
+  const space = str(payload.space) ?? str(toolInput?.space)
+  const prompt = str(toolInput?.prompt)
+  return {
+    kind: 'dispatch',
+    chatId,
+    ...(spaceId ? { spaceId } : {}),
+    ...(space ? { space } : {}),
+    ...(prompt ? { prompt } : {})
+  }
+}
+
 function resolveSettings(payload: unknown): WidgetSpec | null {
   if (!isObject(payload) || !isObject(payload.applied)) return null
   const changes = Object.entries(payload.applied).map(([key, value]) => ({ key, value }))
@@ -617,6 +646,7 @@ export function resolveKleronWidget(
   if (op === 'familiar_handoff' || op === 'familiar_result') {
     return resolveFamiliarRequest(parsed, toolInput)
   }
+  if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
   if (!SINGLE_CARD_OPS.has(op)) return null
 
   const payload = isObject(parsed) ? parsed : null
