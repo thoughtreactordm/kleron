@@ -22,6 +22,7 @@ import {
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 import { spacesPaletteCommands } from '@shared/spacesMenu'
+import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
 import type { SpaceEntry } from '@shared/spaces'
 
@@ -255,12 +256,29 @@ describe('two live spaces side by side', () => {
     await app.openProject(Q)
     expect(strip.attentionElsewhere.value).toBe(true)
 
-    await chat.respondToPermission('conv-p', { requestId: 'perm-p', behavior: 'allow' })
+    // WS35-22 (H36): the Hub's list carries every live space's prompt, a
+    // permission with Allow and Deny inline. Allowing it from there clears it.
+    const hubList = scope.run(() => useNeedsYou())!
+    expect(hubList.value.map((i) => [i.spaceId, i.id, i.actions])).toEqual([
+      [ID_P, 'perm-p', ['allow', 'deny']]
+    ])
+    expect(await chat.decidePermission('conv-p', 'perm-p', true)).toBe('delivered')
+    expect(hubList.value).toEqual([])
     expect(spaceStatus(tile(ID_P))).not.toBe('needs-you')
     expect(strip.attentionElsewhere.value).toBe(false)
     expect(strip.attentionCount.value).toBe(0)
     expect(order()).toEqual([ID_Q, ID_P])
     expect(strip.menu.value.count).toBe(0)
+
+    // A question needs its thread: listed, with no inline answers.
+    chat.ingestPermissionRequest(streamTerminal('conv-p'), {
+      requestId: 'ask-p',
+      toolName: 'AskUserQuestion',
+      toolInput: { questions: [{ question: 'Which branch?', options: [] }] }
+    })
+    expect(hubList.value.map((i) => [i.kind, i.label, i.actions])).toEqual([
+      ['ask_user', 'Which branch?', []]
+    ])
   })
 
   // WS35-15 (H24, H25): Suspend and Close end a space; a busy one asks first.

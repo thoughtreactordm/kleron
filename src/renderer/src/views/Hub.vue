@@ -141,7 +141,7 @@ const settingsStore = useSettingsStore()
 const liveCount = computed(() => strip.spaces.value.filter((s) => s.live).length)
 
 // What waits on you in the open space; the badge and the column read one list.
-const needsYou = useNeedsYou(strip.registry.liveId)
+const needsYou = useNeedsYou()
 
 // The right column: open or collapsed to the glyph, kept across restarts.
 // Below lg it is always the glyph, and expanding opens it over the chat.
