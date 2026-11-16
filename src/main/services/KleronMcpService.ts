@@ -28,6 +28,7 @@ import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
+  chatToolScope,
   clearKleronToolConversation,
   kleronToolGateInput,
   exposesKleronTool,
@@ -39,7 +40,6 @@ import {
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
 import type { KleronToolProfile } from '../../shared/familiar/types'
-import { chatDbRouter } from './chatDbRouting'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**
@@ -95,6 +95,8 @@ export interface McpSessionBinding {
    * another space is visible. Unset for a Hub chat and a bound run.
    */
   spaceRoot?: string
+  /** A Hub-scope chat (spec-hub H30), decided at issue with `spaceRoot`. */
+  hub: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
@@ -199,7 +201,11 @@ export class KleronMcpService {
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
       // Every brand's chat session comes through here, so this is the one pin.
-      spaceRoot: opts.projectRoot ? undefined : chatDbRouter.spaceRootOf(opts.conversationId),
+      ...chatToolScope({
+        conversationId: opts.conversationId,
+        projectRoot: opts.projectRoot,
+        familiar: !!opts.toolProfile
+      }),
       cwd: opts.cwd,
       toolProfile: opts.toolProfile,
       buffer: [],
@@ -544,6 +550,7 @@ export class KleronMcpService {
       transport: binding.transport,
       planFlow: adapter.capabilities.planFlow,
       taskSource: adapter.capabilities.taskSource,
+      hub: binding.hub,
       ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)
@@ -573,6 +580,7 @@ export class KleronMcpService {
       brand: binding.brand,
       projectRoot: binding.projectRoot,
       spaceRoot: binding.spaceRoot,
+      hub: binding.hub,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
       // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).

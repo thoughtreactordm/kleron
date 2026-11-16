@@ -6,6 +6,7 @@ import { ipcMain, shell } from 'electron'
 import { store } from '../store'
 import { createSpaceRegistry } from '../services/spaceRegistry'
 import { broadcast } from '../services/windowBroadcast'
+import { setSpaceEntriesSource } from '../kleron-tools/spaces'
 import {
   localPath,
   sameLocation,
@@ -79,6 +80,8 @@ export function setSpaceSuspended(id: SpaceId, suspended: boolean): void {
 }
 
 export function registerSpaceHandlers(): void {
+  // Hub-chat tools name their space through the registry (spec-hub H30).
+  setSpaceEntriesSource(() => registry.list())
   // Migrate the old recents lists at startup, before any window asks.
   try {
     registry.migrate()

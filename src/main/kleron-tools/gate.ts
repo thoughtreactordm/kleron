@@ -66,6 +66,11 @@ export interface KleronToolGateInput {
    * with only the chain tools (`kleron_familiar_chain_*`). Implies `personal`.
    */
   coordinator?: boolean
+  /**
+   * A Hub-scope chat (spec-hub H30): it gets the cross-space tools (`gateHub`)
+   * and names a space on every space-scoped call. Never set with `familiar`.
+   */
+  hub?: boolean
 }
 
 export function safeBool(
@@ -94,6 +99,7 @@ export function kleronToolGateInput(opts: {
   personal?: boolean
   supervisor?: boolean
   coordinator?: boolean
+  hub?: boolean
 }): KleronToolGateInput {
   return {
     ...opts,
@@ -193,6 +199,11 @@ export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
 /** A chat's bridge to Familiar (`kleron_familiar_handoff`, `_result`): chats only, while it's on. */
 export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
   gateWindow(g) && !!g.familiarEnabled
+/**
+ * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only,
+ * never Familiar (H31). No mode gates them, so they ship in every mode (H14).
+ */
+export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamiliar(g)
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal access. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled

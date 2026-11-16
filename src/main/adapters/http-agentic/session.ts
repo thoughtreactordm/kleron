@@ -44,6 +44,7 @@ import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTools'
 import {
+  chatToolScope,
   clearKleronToolConversation,
   dispatchKleronTool,
   exposesKleronTool,
@@ -59,7 +60,6 @@ import { closeOpenToolCalls, flattenToolHistory, type ChatMessage, type ToolCall
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
-import { chatDbRouter } from '../../services/chatDbRouting'
 
 interface HttpSessionEntry {
   conversationId: string
@@ -69,6 +69,8 @@ interface HttpSessionEntry {
   projectRoot: string | undefined
   /** The chat's own space, pinned at start (WS35-9; see `KleronToolContext.spaceRoot`). */
   spaceRoot: string | undefined
+  /** A Hub-scope chat (spec-hub H30; see `KleronToolContext.hub`). */
+  hub: boolean
   brand: AgentBrand
   model: string
   agentLabel: string
@@ -180,7 +182,12 @@ export class HttpAgenticSession {
     const { capabilities, contextLength } = await resolveModelCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile)
+    const scope = chatToolScope({
+      conversationId,
+      projectRoot: opts.projectRoot,
+      familiar: !!opts.toolProfile
+    })
+    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile, scope.hub)
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -193,7 +200,8 @@ export class HttpAgenticSession {
       terminalId,
       cwd,
       projectRoot: opts.projectRoot,
-      spaceRoot: opts.projectRoot ? undefined : chatDbRouter.spaceRootOf(conversationId),
+      spaceRoot: scope.spaceRoot,
+      hub: scope.hub,
       brand,
       model,
       agentLabel: opts.agentLabel ?? brand,
@@ -261,7 +269,8 @@ export class HttpAgenticSession {
 
   private kleronGateFor(
     capabilities: AdapterCapabilities,
-    profile: KleronToolProfile | undefined
+    profile: KleronToolProfile | undefined,
+    hub: boolean
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -269,6 +278,7 @@ export class HttpAgenticSession {
           transport: 'stream-session',
           planFlow: capabilities.planFlow,
           taskSource: capabilities.taskSource,
+          hub,
           ...toolProfileGate(profile)
         })
       : null
@@ -573,7 +583,7 @@ export class HttpAgenticSession {
 
   /** Recompute the gate from current settings and swap in the matching system prompt. */
   private refreshKleronGate(entry: HttpSessionEntry): void {
-    entry.kleronGate = this.kleronGateFor(entry.capabilities, entry.toolProfile)
+    entry.kleronGate = this.kleronGateFor(entry.capabilities, entry.toolProfile, entry.hub)
     const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }
@@ -739,6 +749,7 @@ export class HttpAgenticSession {
       brand: entry.brand,
       projectRoot: entry.projectRoot,
       spaceRoot: entry.spaceRoot,
+      hub: entry.hub,
       cwd: entry.cwd,
       emit: (partial) => this.emit(entry, partial),
       // A gated run's tool gate already decided the call (`runTool`).

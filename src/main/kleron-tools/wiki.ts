@@ -14,6 +14,7 @@ export const wikiList = defineTool({
   description:
     'List all wiki documents in the `.kleron/wiki/` vault. Returns an empty array when no vault exists yet.',
   inputSchema: {},
+  hubScope: 'read',
   gate: gateWiki,
   async handler(_args, ctx) {
     try {
@@ -31,6 +32,7 @@ export const wikiRead = defineTool({
   inputSchema: {
     name: z.string().describe('Vault-relative document name, e.g. "architecture" or "notes/setup"')
   },
+  hubScope: 'read',
   gate: gateWiki,
   async handler({ name }, ctx) {
     try {
@@ -48,6 +50,7 @@ export const wikiSearch = defineTool({
   inputSchema: {
     query: z.string().describe('Search query')
   },
+  hubScope: 'read',
   gate: gateWiki,
   async handler({ query }, ctx) {
     try {
@@ -70,6 +73,7 @@ export const wikiCreate = defineTool({
       .describe('Explicit vault-relative name/slug. Derived from title when omitted.'),
     body: z.string().optional().describe('Initial markdown body')
   },
+  hubScope: 'write',
   gate: gateWiki,
   async handler({ title, name, body }, ctx) {
     const gate = await gateOr(
@@ -98,6 +102,7 @@ export const wikiUpdate = defineTool({
     title: z.string().optional().describe('New document title'),
     body: z.string().optional().describe('Replacement markdown body')
   },
+  hubScope: 'write',
   gate: gateWiki,
   async handler({ name, title, body }, ctx) {
     const gate = await gateOr(
@@ -124,6 +129,7 @@ export const openDoc = defineTool({
   inputSchema: {
     path: z.string().describe('Vault-relative document name to open in the UI')
   },
+  hubScope: 'refuse',
   gate: gateOpenDoc,
   async handler({ path: docPath }, ctx) {
     const gate = await gateOr(
