@@ -366,6 +366,8 @@ const api = {
   // Space registry (WS35-1): typed, never raw storeGet/storeSet.
   spacesList: () =>
     ipcRenderer.invoke('spaces:list') as Promise<import('../shared/spaces').SpaceEntry[]>,
+  setSpacesStatus: (reports: import('../shared/spaces').SpaceStatusReport[]): void =>
+    ipcRenderer.send('spaces:set-status', reports),
   spacesUpsert: (input: import('../shared/spaces').SpaceUpsert) =>
     ipcRenderer.invoke('spaces:upsert', input) as Promise<import('../shared/spaces').SpaceEntry>,
   spacesSetPinned: (id: string, pinned: boolean) =>

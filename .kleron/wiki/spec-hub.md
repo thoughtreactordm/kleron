@@ -1,11 +1,11 @@
 ---
 title: 'Spec: The Hub'
 created: '2026-11-12T05:08:00.708Z'
-updated: '2026-11-14T19:45:00.000Z'
+updated: '2026-11-15T20:00:00.000Z'
 ---
 # Spec: The Hub
 
-**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof). 2026-11-14: the WS35-5 spike reported (see P2 findings). The P2 questions were settled as H21 to H29. The P2 cards are cut as WS35-9 to WS35-19.
+**Status:** first-pass draft, 2026-11-12. Navigation section added the same day. Workstream **WS35**, target 0.28.0. P1 cards cut (8 cards, label `p1`, one of them a spike); P2 to P4 are cut after P1 lands and the WS35 spike reports. 2026-11-13: P1 cards rescoped against the strip and Hub proofs (see Hub proof). 2026-11-14: the WS35-5 spike reported (see P2 findings). The P2 questions were settled as H21 to H29. The P2 cards are cut as WS35-9 to WS35-19. 2026-11-15: P3 settled as H30 to H37, cut as WS35-21 to WS35-26.
 **Source:** design walkthrough with the project owner (decisions below are the owner's answers unless marked *proposed*).
 
 ## Summary
@@ -67,6 +67,14 @@ A **Space** is anything you can open:
 | H27 | **No cap and no idle auto-suspend on live spaces.** They are the user's running work (H2). Kleron limits only its own cost, through the warm set (H21) and language servers (H23). Revisit after real use. (Open question 6.) |
 | H28 | **One claim per live space.** It is taken on open and released on Suspend or Close, never on hide. The refusal names the holder (the packaged build or a dev build, with its pid). (Open question 7.) |
 | H29 | **An idle space stays live until it is closed.** It shows as an idle card and tile. (Open question 8.) |
+| H30 | **Hub-chat tools always name their space.** A Hub chat has no `spaceRoot`, so today `toolRoot` falls back to whichever space was last visible. In a Hub chat, every space-scoped tool (board, wiki, workstreams) takes a `space` argument, and a call without one fails with the list of spaces. The argument accepts a space id or name, resolved through the registry; an ambiguous name fails with the matches. Space chats keep their pinned root and ignore the argument. (Decided 2026-11-15.) |
+| H31 | **Cross-space tools are Hub-only and ungated by mode.** A `gateHub` predicate exposes the list, dispatch and result tools to Hub-scope chats only. Familiar does not get them (H8). They ship in every experience mode (H14). |
+| H32 | **Small PM writes mean cards and wiki pages.** From the Hub the chat may create, update and move cards and create and update wiki pages, always in a named space. No deletes. Anything that edits code or runs commands is dispatched (H9). |
+| H33 | **Reads reach any registered space; dispatch wakes a space.** Board and wiki reads work on live and inactive spaces alike, straight from their `.kleron/` files. A dispatch into a space that isn't live makes it live in the background, without switching to it, the way a lazy relaunch does (H26). (Decided 2026-11-15.) |
+| H34 | **A dispatch needs no approval of its own.** The dispatched chat runs under the target space's normal permission mode, and its own prompts reach the Needs-you inbox like any other chat's. (Open question 3; decided 2026-11-15.) |
+| H35 | **A dispatch is a new chat in the space, marked as started from the Hub.** It uses the space's default agent unless the Hub chat names a brand and model, and runs without a worktree unless asked. The dispatch tool returns at once with the chat id (MCP calls die at 60s). A dispatch card in the Hub thread tracks it live (running, needs you, done or failed) with an Open button. The agent reads the outcome through the result tool when asked; nothing injects a turn into the Hub chat. (Decided 2026-11-15.) |
+| H36 | **The inbox answers what it can and links to the rest.** Permission prompts and Familiar approvals get Allow and Deny right in the Needs-you inbox. `ask_user` questions and plan approvals open their space, since they need the thread's context. (Decided 2026-11-15.) |
+| H37 | **The Hub chat's empty state shows off the cross-space tools.** The greeting reflects the moment (time of day, spaces restored at launch, how many items need you). The starters are built from the registry and the attention feed, and each leads into a Hub tool: "Catch me up on {space}", "What's blocking {needs-you space}?", "Summarise every board", "Send a task to {space}". Before a mode is picked it offers help choosing one, and with no spaces it offers to set up the first project. The starters ask questions; they don't duplicate the Spaces column or the inbox as navigation. (Decided 2026-11-15.) |
 
 ## Navigation: the logo and the Spaces strip
 
@@ -257,7 +265,20 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 **P2: Live spaces.** Main-process state becomes per space: `projectState.ts` holds a map of space contexts plus a "visible" pointer; each live space keeps its chat DB, watchers, dev servers and claims. `project:setPath` becomes show/hide rather than teardown. Suspend and Close are added. Native views (Preview, Artifacts) hide when their space is not visible. The renderer keeps every live space's store state and a warm set of mounted grids (H21, H22). Language servers follow the visible space (H23). Suspend and Close follow H24 and H25, a relaunch follows H26, and background prompts light the tile, the logo and the strip order (P2-h). The cards are WS35-9 to WS35-19 (see P2 findings). 0.28.0 ships with P2. The peek ships here, as a hover popover on both the Hub's live cards and the strip's tiles, along with multiple live tiles and Back to last space.
 
-**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention signal, the `needs-you` tile dot and the H19 sort come alive here, on the same feed (the code already exists from the proof). Until then unpinned live tiles fall back to the order they were opened in.
+**P3: Cross-space tools and inbox.** Hub-only MCP tools, modelled on `kleron_familiar_handoff`/`_result`: list spaces and status, read a named space's board and wiki (existing tools gain an optional space argument resolved through `toolRoot`), dispatch a chat into a space, read its result. The Needs-you inbox aggregates permission prompts, `ask_user`, Familiar approvals and unreachable notices from every live space, fed by the same events as the WS34 `attention` notification. The logo's attention signal, the `needs-you` tile dot and the H19 sort come alive here, on the same feed (the code already exists from the proof). Until then unpinned live tiles fall back to the order they were opened in. Settled 2026-11-15 as H30 to H37. Unreachable notices need Detached Spaces, so they land with P4.
+
+### P3 cards (cut 2026-11-15 as WS35-21 to WS35-26)
+
+| # | Card | Depends on |
+| --- | --- | --- |
+| P3-a (WS35-21) | **Space argument and `gateHub`** (H30, H31, H32). A registry resolver (id or name, ambiguous fails), an optional `space` argument on the board, wiki and workstream tools resolved through `toolRoot`, and per-root services for inactive spaces (H33 reads). Hub chats fail without a space instead of falling back to `getPmRoot()`. No deletes from the Hub. | none |
+| P3-b (WS35-23) | **`kleron_spaces_list`.** Every registered space with its runtime state (live, inactive, suspended), status (running, idle, needs you), pending attention items, board counts and branch, from the peek's data sources. | P3-a |
+| P3-c (WS35-24) | **Dispatch and result** (H33, H34, H35). Main can create a conversation in a named space, waking it in the background if it isn't live, marked as started from the Hub. `kleron_space_dispatch` returns the chat id at once; `kleron_space_result` reports status and the final reply. | P3-a |
+| P3-d (WS35-25) | **Dispatch card in the Hub thread** (H35). Live status and an Open button, driven by the dispatched chat's turn and attention state. | P3-c |
+| P3-e (WS35-22) | **Inbox inline actions** (H36). Allow and Deny on permission prompts and Familiar approvals from every live space. `ask_user` and plan approvals open their space. Check that the existing `useNeedsYou` feed covers every live space, not only the visible one. | none |
+| P3-f (WS35-26) | **Hub chat empty state** (H37). A greeting tied to the moment, and starters built from the registry and attention feed. Fallbacks for no mode and no spaces. | P3-b, P3-c |
+
+P3-a, P3-e and the greeting half of P3-f can start in parallel. P3-b and P3-c both touch the Kleron tool registry, so they run one after the other.
 
 **P4: Detached Spaces.** SSH first, then devcontainer. Builds on [[spec-agent-sandboxing]]'s `resolveSpawnTarget` for agents and terminals, and adds a file/git/watch/search provider that runs through the same channel. MCP reachability via `ssh -R`; dev-server preview via a forwarded port.
 
@@ -279,7 +300,7 @@ Runtime state is derived, never stored: `live` (loaded in main; shown as a card)
 
 1. **Renderer state for a backgrounded space.** *Resolved 2026-11-14 as H21 and H22,* from the WS35-5 findings: store state is kept for every live space, a warm set keeps its grids mounted, and a cold return is veiled and prewarmed on hover.
 2. **Hub chat storage.** *Resolved (WS35-2):* the scratch DB is the Hub's own chat DB, whether or not a space is open. Conversations are no longer adopted into a space when it opens; an explicit "Move to space" comes later. Hub chats pin no project cwd and never cut a worktree.
-3. **Dispatch approval.** Does a Hub-chat dispatch into a space need user approval each time, per space, or never?
+3. **Dispatch approval.** *Resolved 2026-11-15 as H34:* never. The dispatched chat's own permission prompts reach the inbox.
 4. **Familiar and Detached Spaces.** Blocked by S6 until the gate works on a target, or allowed for SSH hosts earlier?
 5. **Where a Detached Space's chat DB lives.** *Proposed:* local, under `userData`, keyed by space id. `.kleron/` stays in the remote folder so it remains git-tracked.
 6. **Resource limits.** *Resolved as H27:* no cap and no idle auto-suspend. Kleron limits its own cost through the warm set (H21) and language servers (H23).

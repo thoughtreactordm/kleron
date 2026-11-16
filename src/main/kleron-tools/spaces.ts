@@ -8,7 +8,12 @@
 import fs from 'fs'
 import path from 'path'
 import { getSpaceWorkspace, isSpaceLive } from '../services/projectState'
-import { resolveSpaceQuery, type SpaceEntry } from '../../shared/spaces'
+import {
+  resolveSpaceQuery,
+  type SpaceEntry,
+  type SpaceId,
+  type SpaceStatusReport
+} from '../../shared/spaces'
 import type { WorkspaceFile } from '../../shared/workspace'
 
 let spaceEntries: () => SpaceEntry[] = () => []
@@ -16,6 +21,25 @@ let spaceEntries: () => SpaceEntry[] = () => []
 /** Point the resolver at the registry. `ipc/spaceHandlers.ts` calls it once. */
 export function setSpaceEntriesSource(source: () => SpaceEntry[]): void {
   spaceEntries = source
+}
+
+/** Every registered space, most recently opened first. */
+export function listSpaceEntries(): SpaceEntry[] {
+  return spaceEntries()
+}
+
+// The main window's last word on each live space's status (H7's peek data),
+// pushed on every change over `spaces:set-status`.
+let statusReports = new Map<SpaceId, SpaceStatusReport>()
+
+/** Replace the live spaces' status reports. `ipc/spaceHandlers.ts` feeds it. */
+export function setSpaceStatusReports(reports: readonly SpaceStatusReport[]): void {
+  statusReports = new Map(reports.map((r) => [r.id, r]))
+}
+
+/** A live space's status report, or null when the window hasn't sent one. */
+export function spaceStatusReport(id: SpaceId): SpaceStatusReport | null {
+  return statusReports.get(id) ?? null
 }
 
 /** A registered space's PM root, live or not, or null when it can't be found on this machine. */

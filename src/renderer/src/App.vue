@@ -336,6 +336,14 @@ watch(
   { immediate: true }
 )
 
+// Hub chats' `kleron_spaces_list` reads each live space's status from main
+// (WS35-23). Compared as JSON: the strip rebuilds on changes the report doesn't carry.
+watch(
+  () => JSON.stringify(spacesStrip.statusReports.value),
+  (reports) => window.api.setSpacesStatus(JSON.parse(reports)),
+  { immediate: true }
+)
+
 // Whether the grid leaves room for the strip: taken as the strip opens (both
 // animate together; at startup too, since `hub.stripOpen` is remembered),
 // given back only after the strip's fade-out ends.
