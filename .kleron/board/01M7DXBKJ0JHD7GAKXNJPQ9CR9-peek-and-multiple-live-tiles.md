@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXBKJ0JHD7GAKXNJPQ9CR9
 title: Peek and multiple live tiles
-status: in-review
+status: done
 priority: medium
 labels:
   - p2
@@ -10,9 +10,9 @@ workstreamId: WS35-17
 dependsOn:
   - 01M7DXACSVNAFSAXHPC31YGZ52
   - 01M7DXB8XZGBR98476R0RGYKHC
-order: 20
+order: 16
 created: '2026-11-14T20:53:04.702Z'
-updated: '2026-11-15T01:14:53.584Z'
+updated: '2026-11-17T18:09:52.029Z'
 ---
 Spec: [[spec-hub]] (H5, H7, H16, H17; P2, card P2-i).
 

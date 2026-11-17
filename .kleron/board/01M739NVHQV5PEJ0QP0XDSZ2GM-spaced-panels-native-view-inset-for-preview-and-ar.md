@@ -1,7 +1,7 @@
 ---
 taskId: 01M739NVHQV5PEJ0QP0XDSZ2GM
 title: 'Spaced panels: native view inset for Preview and Artifact'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -12,7 +12,7 @@ dependsOn:
   - 01M739N78T11BR2AA61SZFQ9HJ
 order: 4
 created: '2026-11-10T17:56:44.726Z'
-updated: '2026-11-10T22:25:26.195Z'
+updated: '2026-11-17T18:09:33.013Z'
 ---
 Spec: [[spec-spaced-panels]], §5.7, §6 unit 7. S14.
 

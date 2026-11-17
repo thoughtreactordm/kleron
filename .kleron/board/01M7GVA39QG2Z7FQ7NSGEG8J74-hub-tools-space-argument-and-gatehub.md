@@ -1,15 +1,15 @@
 ---
 taskId: 01M7GVA39QG2Z7FQ7NSGEG8J74
 title: 'Hub tools: space argument and gateHub'
-status: in-review
+status: done
 priority: high
 labels:
   - p3
 workstream: WS35
 workstreamId: WS35-21
-order: 23
+order: 19
 created: '2026-11-16T00:15:01.429Z'
-updated: '2026-11-16T00:27:42.767Z'
+updated: '2026-11-17T18:09:52.124Z'
 ---
 P3-a in [[spec-hub]] (H30, H31, H32, H33 reads).
 

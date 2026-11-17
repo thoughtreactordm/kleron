@@ -1,7 +1,7 @@
 ---
 taskId: 01M739N78T11BR2AA61SZFQ9HJ
 title: 'Spaced panels: surface.canvas + shape.panelGap tokens'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -10,7 +10,7 @@ workstream: WS9
 workstreamId: WS9-30
 order: 1
 created: '2026-11-10T17:56:23.961Z'
-updated: '2026-11-10T18:41:19.713Z'
+updated: '2026-11-17T18:09:28.657Z'
 ---
 Spec: [[spec-spaced-panels]], §5.1, §5.2, §6 unit 2. S2, S6, S10, S16. Builds on [[spec-theme-token-layer]].
 

@@ -1,15 +1,15 @@
 ---
 taskId: 01M7GVA760F29EX3XARVCHPRKW
 title: 'Hub inbox: inline Allow and Deny'
-status: in-review
+status: done
 priority: medium
 labels:
   - p3
 workstream: WS35
 workstreamId: WS35-22
-order: 24
+order: 20
 created: '2026-11-16T00:15:05.406Z'
-updated: '2026-11-16T00:56:19.903Z'
+updated: '2026-11-17T18:09:52.158Z'
 ---
 P3-e in [[spec-hub]] (H36).
 

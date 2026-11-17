@@ -1,15 +1,15 @@
 ---
 taskId: 01M7DX9XGQD99CAX7GDXYD6V0M
 title: 'Main: per-space contexts in projectState'
-status: in-review
+status: done
 priority: high
 labels:
   - p2
 workstream: WS35
 workstreamId: WS35-9
-order: 12
+order: 8
 created: '2026-11-14T20:52:09.365Z'
-updated: '2026-11-14T21:25:53.171Z'
+updated: '2026-11-17T18:09:51.737Z'
 ---
 Spec: [[spec-hub]] (P2, H2, H21, H28; P2 findings, card P2-a).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M739NFXT1GYH9E1T9XW7QZK6
 title: 'Spaced panels: Dockview gap, cards and canvas strip'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -13,7 +13,7 @@ dependsOn:
   - 01M739N78T11BR2AA61SZFQ9HJ
 order: 2
 created: '2026-11-10T17:56:32.825Z'
-updated: '2026-11-10T18:46:23.686Z'
+updated: '2026-11-17T18:09:30.183Z'
 ---
 Spec: [[spec-spaced-panels]], §5.3, §6 unit 3. S3, S4, S5, S12, S13, S15, S16. Read the spike findings section first.
 

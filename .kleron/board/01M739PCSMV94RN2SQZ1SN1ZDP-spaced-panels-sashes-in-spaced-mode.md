@@ -1,7 +1,7 @@
 ---
 taskId: 01M739PCSMV94RN2SQZ1SN1ZDP
 title: 'Spaced panels: sashes in spaced mode'
-status: in-review
+status: done
 priority: low
 labels:
   - spaced-panels
@@ -12,7 +12,7 @@ dependsOn:
   - 01M739P8BFQ53CMSRA1DE60GTA
 order: 6
 created: '2026-11-10T17:57:02.386Z'
-updated: '2026-11-10T23:30:40.598Z'
+updated: '2026-11-17T18:09:36.543Z'
 ---
 Spec: [[spec-spaced-panels]], §5.5, §6 unit 5.
 

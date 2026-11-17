@@ -1,7 +1,7 @@
 ---
 taskId: 01M739P8BFQ53CMSRA1DE60GTA
 title: 'Spaced panels: strip line and scoop flares (top tabs)'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -12,7 +12,7 @@ dependsOn:
   - 01M739NFXT1GYH9E1T9XW7QZK6
 order: 5
 created: '2026-11-10T17:56:57.838Z'
-updated: '2026-11-10T22:33:02.424Z'
+updated: '2026-11-17T18:09:34.381Z'
 ---
 Spec: [[spec-spaced-panels]], §5.4, §6 unit 4. S7, S8, S9. Read the spike findings first: the wrapper backgrounds, the 1px shift and GPU flares.
 

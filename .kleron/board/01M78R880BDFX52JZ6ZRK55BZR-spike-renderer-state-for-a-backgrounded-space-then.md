@@ -1,16 +1,16 @@
 ---
 taskId: 01M78R880BDFX52JZ6ZRK55BZR
 title: 'Spike: renderer state for a backgrounded space, then plan P2'
-status: in-review
+status: done
 priority: medium
 labels:
   - p1
   - spike
 workstream: WS35
 workstreamId: WS35-5
-order: 0
+order: 1
 created: '2026-11-12T20:47:39.529Z'
-updated: '2026-11-14T20:53:31.568Z'
+updated: '2026-11-17T18:09:51.509Z'
 ---
 Spec: [[spec-hub]] (H2, P2, open questions 1, 6 and 7).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M739PT2KMM2Y7AE99882P56T
 title: 'Spaced panels: panel interior normalisation (last)'
-status: in-review
+status: done
 priority: low
 labels:
   - spaced-panels
@@ -16,9 +16,9 @@ dependsOn:
   - 01M739NNCVSJ5PVJ1QWSAF8RXE
   - 01M739NVHQV5PEJ0QP0XDSZ2GM
   - 01M739P0AFKS1FQF3VWKWSZ22Q
-order: 9
+order: 3
 created: '2026-11-10T17:57:15.986Z'
-updated: '2026-11-11T04:39:46.746Z'
+updated: '2026-11-17T18:09:38.971Z'
 ---
 Spec: [[spec-spaced-panels]], §5.8, §6 unit 10. **The last card in the set.** Start it only after every other spaced-panels card has merged into `experiment/ui-2-0`.
 

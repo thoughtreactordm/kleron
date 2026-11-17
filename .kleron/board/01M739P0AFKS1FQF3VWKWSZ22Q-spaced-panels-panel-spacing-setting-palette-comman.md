@@ -1,7 +1,7 @@
 ---
 taskId: 01M739P0AFKS1FQF3VWKWSZ22Q
 title: 'Spaced panels: Panel spacing setting, palette commands, docs'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -10,9 +10,9 @@ workstream: WS9
 workstreamId: WS9-34
 dependsOn:
   - 01M739N78T11BR2AA61SZFQ9HJ
-order: 8
+order: 3
 created: '2026-11-10T17:56:49.614Z'
-updated: '2026-11-11T03:59:32.273Z'
+updated: '2026-11-17T18:09:38.323Z'
 ---
 Spec: [[spec-spaced-panels]], §5.9, §6 unit 9. S2, S20.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M739N0Y6QNHAS1BB31ZMF1S3
 title: 'Spaced panels: spike (findings only)'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -11,7 +11,7 @@ workstream: WS9
 workstreamId: WS9-29
 order: 0
 created: '2026-11-10T17:56:17.477Z'
-updated: '2026-11-10T18:14:28.914Z'
+updated: '2026-11-17T18:09:26.188Z'
 ---
 Spec: [[spec-spaced-panels]], §6 unit 1, S19.
 

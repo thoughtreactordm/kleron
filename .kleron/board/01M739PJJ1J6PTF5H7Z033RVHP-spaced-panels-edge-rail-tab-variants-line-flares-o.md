@@ -1,7 +1,7 @@
 ---
 taskId: 01M739PJJ1J6PTF5H7Z033RVHP
 title: 'Spaced panels: edge-rail tab variants (line + flares on left/right/bottom)'
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -10,9 +10,9 @@ workstream: WS9
 workstreamId: WS9-37
 dependsOn:
   - 01M739PCSMV94RN2SQZ1SN1ZDP
-order: 7
+order: 4
 created: '2026-11-10T17:57:08.287Z'
-updated: '2026-11-11T02:38:00.096Z'
+updated: '2026-11-17T18:09:37.421Z'
 ---
 Spec: [[spec-spaced-panels]], §5.4, §6 unit 8. S8, S9, S15.
 

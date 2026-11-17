@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXBF3TFC7TAEGQHSGXWSS1
 title: Background attention signal for live spaces
-status: in-review
+status: done
 priority: medium
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-16
 dependsOn:
   - 01M7DXACSVNAFSAXHPC31YGZ52
-order: 19
+order: 15
 created: '2026-11-14T20:53:00.152Z'
-updated: '2026-11-15T00:54:18.250Z'
+updated: '2026-11-17T18:09:51.995Z'
 ---
 Spec: [[spec-hub]] (H19, Navigation "Attention on the logo"; P2 findings, card P2-h). Pulled forward from P3 on 2026-11-14.
 

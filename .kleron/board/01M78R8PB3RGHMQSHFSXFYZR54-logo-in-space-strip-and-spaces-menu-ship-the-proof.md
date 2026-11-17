@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R8PB3RGHMQSHFSXFYZR54
 title: 'Logo, in-space strip and Spaces menu: ship the proof'
-status: in-review
+status: done
 priority: high
 labels:
   - p1
@@ -11,7 +11,7 @@ dependsOn:
   - 01M78R8EYN1M42W9V9YAYM6F7A
 order: 5
 created: '2026-11-12T20:47:54.209Z'
-updated: '2026-11-14T07:43:42.205Z'
+updated: '2026-11-17T18:09:51.635Z'
 ---
 Spec: [[spec-hub]] (H15 to H18, H20, Navigation: Attention on the logo, Spaces menu).
 

@@ -3,7 +3,7 @@ taskId: 01M739NNCVSJ5PVJ1QWSAF8RXE
 title: >-
   Spaced panels: shell chrome on canvas (TopMenu, BottomBar, windowChrome,
   pop-outs)
-status: in-review
+status: done
 priority: medium
 labels:
   - spaced-panels
@@ -14,7 +14,7 @@ dependsOn:
   - 01M739N78T11BR2AA61SZFQ9HJ
 order: 3
 created: '2026-11-10T17:56:38.425Z'
-updated: '2026-11-10T22:12:53.459Z'
+updated: '2026-11-17T18:09:31.425Z'
 ---
 Spec: [[spec-spaced-panels]], §5.6, §6 unit 6. S11, S20.
 

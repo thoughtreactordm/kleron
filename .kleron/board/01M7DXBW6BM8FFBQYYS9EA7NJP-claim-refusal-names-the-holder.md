@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXBW6BM8FFBQYYS9EA7NJP
 title: Claim refusal names the holder
-status: in-review
+status: done
 priority: low
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-19
 dependsOn:
   - 01M7DX9XGQD99CAX7GDXYD6V0M
-order: 22
+order: 18
 created: '2026-11-14T20:53:13.545Z'
-updated: '2026-11-15T19:48:30.129Z'
+updated: '2026-11-17T18:09:52.095Z'
 ---
 Spec: [[spec-hub]] (H28; P2, card P2-k).
 

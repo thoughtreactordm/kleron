@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R8EYN1M42W9V9YAYM6F7A
 title: Hub side columns collapse to strips
-status: in-review
+status: done
 priority: medium
 labels:
   - p1
@@ -10,9 +10,9 @@ workstreamId: WS35-6
 dependsOn:
   - 01M78R7WM1T4PR46WW1VA2YBWP
   - 01M78R81N38GZK7XBX3TJQ4346
-order: 11
+order: 7
 created: '2026-11-12T20:47:46.643Z'
-updated: '2026-11-14T06:58:10.520Z'
+updated: '2026-11-17T18:09:51.700Z'
 ---
 Spec: [[spec-hub]] (H6, H16, H18, H19, Navigation). Mockup: `docs/plans/hub-layouts/proposal-b-chat-first.html` (collapsed wings).
 

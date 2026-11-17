@@ -1,7 +1,7 @@
 ---
 taskId: 01M7GVACD4W442RGJT5DBEMNMQ
 title: kleron_spaces_list Hub tool
-status: in-review
+status: done
 priority: medium
 labels:
   - p3
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-23
 dependsOn:
   - 01M7GVA39QG2Z7FQ7NSGEG8J74
-order: 25
+order: 21
 created: '2026-11-16T00:15:10.753Z'
-updated: '2026-11-16T01:08:52.379Z'
+updated: '2026-11-17T18:09:52.191Z'
 ---
 P3-b in [[spec-hub]].
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M78R81N38GZK7XBX3TJQ4346
 title: 'Hub right column: Needs-you component on real attention items'
-status: in-review
+status: done
 priority: medium
 labels:
   - p1
@@ -9,9 +9,9 @@ workstream: WS35
 workstreamId: WS35-4
 dependsOn:
   - 01M78R7N2280FYERKW5A04XJ0S
-order: 10
+order: 6
 created: '2026-11-12T20:47:33.026Z'
-updated: '2026-11-14T05:22:51.226Z'
+updated: '2026-11-17T18:09:51.668Z'
 ---
 Spec: [[spec-hub]] (H7, Layout). Mockups: `docs/plans/hub-layouts/` (E's inbox).
 

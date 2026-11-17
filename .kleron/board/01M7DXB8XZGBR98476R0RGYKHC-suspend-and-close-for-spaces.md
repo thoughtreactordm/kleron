@@ -1,7 +1,7 @@
 ---
 taskId: 01M7DXB8XZGBR98476R0RGYKHC
 title: Suspend and Close for spaces
-status: in-review
+status: done
 priority: high
 labels:
   - p2
@@ -10,9 +10,9 @@ workstreamId: WS35-15
 dependsOn:
   - 01M7DXA6YPKNA1A7WED5S9NRKT
   - 01M7DXACSVNAFSAXHPC31YGZ52
-order: 18
+order: 14
 created: '2026-11-14T20:52:53.821Z'
-updated: '2026-11-15T00:34:46.379Z'
+updated: '2026-11-17T18:09:51.960Z'
 ---
 Spec: [[spec-hub]] (H2, H24, H25, H29; P2 findings, card P2-g).
 
