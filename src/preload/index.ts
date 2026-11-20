@@ -1160,9 +1160,14 @@ const api = {
   // Formatter config IPC
   formatterResolveConfig: () =>
     ipcRenderer.invoke('formatter:resolveConfig') as Promise<{
-      prettier: Record<string, unknown> | null
       biome: Record<string, unknown> | null
     }>,
+  formatterPrettierFormat: (source: string, filePath: string) =>
+    ipcRenderer.invoke('formatter:prettier-format', { source, filePath }) as Promise<
+      | { ok: true; code: string }
+      | { ok: false; error: string }
+      | { fallback: true; config: Record<string, unknown> | null }
+    >,
   formatterBiomeFormat: (source: string, languageId: string, filePath?: string) =>
     ipcRenderer.invoke('formatter:biome-format', { source, languageId, filePath }) as Promise<
       { ok: true; code: string } | { ok: false; error: string }

@@ -6,8 +6,8 @@
  * their own changesets, so there is no provider to register with the editor
  * and no disposable to track.
  *
- * `activate()` selects the backend and pushes the project's resolved config
- * into it; the backends themselves are imported dynamically so neither
+ * `activate()` selects the backend; Biome gets the project's config then,
+ * Prettier per file at format time (see `prettierFormatter`). The backends themselves are imported dynamically so neither
  * Prettier's plugins nor the Biome bridge load until something formats.
  */
 
@@ -17,37 +17,16 @@ import { useSettingsStore } from '@renderer/stores/settings'
 
 let activeFormatter: 'prettier' | 'biome' = 'prettier'
 
-async function loadProjectConfig(): Promise<{
-  prettier: Record<string, unknown> | null
-  biome: Record<string, unknown> | null
-}> {
-  try {
-    return await window.api.formatterResolveConfig()
-  } catch {
-    return { prettier: null, biome: null }
-  }
-}
-
 async function activate(formatter: 'prettier' | 'biome'): Promise<void> {
-  console.log(`[formatting] Activating formatter: ${formatter}`)
   activeFormatter = formatter
-
-  const config = await loadProjectConfig()
-
-  if (formatter === 'biome') {
-    try {
-      const { applyProjectConfig } = await import('./biomeFormatter')
-      if (config.biome) {
-        applyProjectConfig(config.biome)
-      }
-    } catch (err) {
-      console.error('[formatting] Failed to activate Biome:', err)
-    }
-  } else {
-    const { applyProjectConfig } = await import('./prettierFormatter')
-    if (config.prettier) {
-      applyProjectConfig(config.prettier)
-    }
+  // Prettier resolves its config per file, in main; Biome takes the project's up front.
+  if (formatter !== 'biome') return
+  try {
+    const config = await window.api.formatterResolveConfig()
+    const { applyProjectConfig } = await import('./biomeFormatter')
+    if (config.biome) applyProjectConfig(config.biome)
+  } catch (err) {
+    console.error('[formatting] Failed to activate Biome:', err)
   }
 }
 
@@ -75,7 +54,7 @@ export async function formatCode(
       return await biome.formatCode(source, languageId, filePath)
     }
     const prettier = await import('./prettierFormatter')
-    return await prettier.formatCode(source, languageId)
+    return await prettier.formatCode(source, languageId, filePath)
   } catch (err) {
     console.warn('[formatting] formatCode failed:', err)
     return source

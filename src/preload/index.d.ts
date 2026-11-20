@@ -671,9 +671,17 @@ declare global {
       ) => () => void
       // Formatter config IPC
       formatterResolveConfig: () => Promise<{
-        prettier: Record<string, unknown> | null
         biome: Record<string, unknown> | null
       }>
+      /** Format as the file's own project Prettier would; `fallback` when it has none. */
+      formatterPrettierFormat: (
+        source: string,
+        filePath: string
+      ) => Promise<
+        | { ok: true; code: string }
+        | { ok: false; error: string }
+        | { fallback: true; config: Record<string, unknown> | null }
+      >
       formatterBiomeFormat: (
         source: string,
         languageId: string,

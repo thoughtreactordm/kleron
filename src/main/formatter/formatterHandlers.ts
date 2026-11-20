@@ -1,7 +1,8 @@
 // =============================================================================
-// Formatter IPC — formatter:resolveConfig (reads project Prettier/Biome config),
-// formatter:biome-format (delegates to the Biome worker thread) and rust:format
-// (shells out to rustfmt).
+// Formatter IPC — formatter:prettier-format (the file's own project Prettier,
+// see prettierProject.ts), formatter:resolveConfig (reads the project's Biome
+// config), formatter:biome-format (delegates to the Biome worker thread) and
+// rust:format (shells out to rustfmt).
 // =============================================================================
 // The first two were extracted verbatim from src/main/index.ts; channel strings,
 // argument shapes and return shapes are unchanged.
@@ -17,50 +18,21 @@ import fs from 'fs'
 import path from 'path'
 import { getCurrentProjectPath } from '../services/projectState'
 import { formatRust } from '../services/RustFormatService'
+import { formatWithProjectPrettier } from './prettierProject'
 import { isBiomeInitialized, initBiome, formatWithBiome, biomeExtMap } from './biomeWorker'
 
 export function registerFormatterHandlers(): void {
+  ipcMain.handle(
+    'formatter:prettier-format',
+    (_event, { source, filePath }: { source: string; filePath: string }) =>
+      formatWithProjectPrettier(source, filePath)
+  )
+
   ipcMain.handle('formatter:resolveConfig', async () => {
     const currentProjectPath = getCurrentProjectPath()
-    if (!currentProjectPath) return { prettier: null, biome: null }
+    if (!currentProjectPath) return { biome: null }
 
-    const result: {
-      prettier: Record<string, unknown> | null
-      biome: Record<string, unknown> | null
-    } = {
-      prettier: null,
-      biome: null
-    }
-
-    // Try reading Prettier config (.prettierrc, .prettierrc.json, .prettierrc.yaml, .prettierrc.yml)
-    const prettierNames = ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml']
-    for (const name of prettierNames) {
-      const configPath = path.join(currentProjectPath, name)
-      try {
-        const raw = fs.readFileSync(configPath, 'utf-8')
-        if (name.endsWith('.yaml') || name.endsWith('.yml')) {
-          // Simple YAML key: value parsing for common Prettier options
-          const parsed: Record<string, unknown> = {}
-          for (const line of raw.split('\n')) {
-            const match = line.match(/^(\w+):\s*(.+)$/)
-            if (match) {
-              const [, key, val] = match
-              const trimmed = val.trim()
-              if (trimmed === 'true') parsed[key] = true
-              else if (trimmed === 'false') parsed[key] = false
-              else if (/^\d+$/.test(trimmed)) parsed[key] = Number(trimmed)
-              else parsed[key] = trimmed
-            }
-          }
-          result.prettier = parsed
-        } else {
-          result.prettier = JSON.parse(raw)
-        }
-        break
-      } catch {
-        // File doesn't exist or parse error — try next
-      }
-    }
+    const result: { biome: Record<string, unknown> | null } = { biome: null }
 
     // Try reading Biome config (biome.json, biome.jsonc)
     const biomeNames = ['biome.json', 'biome.jsonc']
