@@ -106,10 +106,17 @@ Every DONE `PLANNER_RESPONSE` step in the recorded fixtures carries
 `metadata.modelUsage`, one per model call:
 
 ```json
-{"model":"MODEL_PLACEHOLDER_M318","inputTokens":"4718","outputTokens":"553",
- "thinkingOutputTokens":"407","responseOutputTokens":"146","cacheReadTokens":"12195",
- "apiProvider":"API_PROVIDER_GOOGLE_GEMINI","messageId":"bot-<uuid>",
- "responseHeader":{"sessionID":"..."}}
+{
+  "model": "MODEL_PLACEHOLDER_M318",
+  "inputTokens": "4718",
+  "outputTokens": "553",
+  "thinkingOutputTokens": "407",
+  "responseOutputTokens": "146",
+  "cacheReadTokens": "12195",
+  "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+  "messageId": "bot-<uuid>",
+  "responseHeader": { "sessionID": "..." }
+}
 ```
 
 - **Counts are int64, so they arrive as decimal strings.** Proto3 drops a zero,
@@ -184,12 +191,12 @@ Answering it via `HandleCascadeUserInteraction`:
   `combinedOutput`) and the turn completed normally with the model narrating
   the result.
 - **Deny**: request `{trajectoryId, stepIndex, permission: {allow: false,
-  userDenyInstruction: "The user declined this command."}}` → `200 {}` → the
+userDenyInstruction: "The user declined this command."}}` → `200 {}` → the
   tool call resolved as a `tool_error` whose message embeds the deny
   instruction verbatim (`"permission check failed for command ...: user
-  denied permission to run command: ... The following instruction was
-  provided by the user as an alternative: The user declined this
-  command."`), and the turn completed normally (NOT cancelled) with the model
+denied permission to run command: ... The following instruction was
+provided by the user as an alternative: The user declined this
+command."`), and the turn completed normally (NOT cancelled) with the model
   acknowledging the denial and asking how to proceed.
 
 Both confirm `trajectoryId`/`stepIndex` resolution in
@@ -234,17 +241,17 @@ are real, copied verbatim modulo redaction):
 
 - A `run_command` result (step 34) that ends with
   `"Tool is running as a background task with task id:
-  2367b7e9-01a0-4efb-95d3-ff7b9bce14fa/task-34\nTask Description: npm run
-  typecheck\nTask logs are available at: file:///...\nYOU MUST TAKE ONE OF
-  ..."` -- the launch-to-background boilerplate `detectBackgroundTaskLaunch`
+2367b7e9-01a0-4efb-95d3-ff7b9bce14fa/task-34\nTask Description: npm run
+typecheck\nTask logs are available at: file:///...\nYOU MUST TAKE ONE OF
+..."` -- the launch-to-background boilerplate `detectBackgroundTaskLaunch`
   regexes for.
 - An `invoke_subagent` tool call (step 35) with args
   `{"Subagents":[{"Role":"DRY & Pattern Reviewer","Model":"...","Prompt":
-  "..."},{...}]}` (PascalCase keys, as observed). Its result (step 36) is
+"..."},{...}]}` (PascalCase keys, as observed). Its result (step 36) is
   GENERIC text: `"Created the following subagents:\n{\n
-  \"conversationId\": \"eb356078-...\",\n  \"logAbsoluteUri\": \"file:///
-  .../transcript.jsonl\",\n  \"workspaceUris\": [...]\n}\n{\n
-  \"conversationId\": \"e5e997a8-...\", ...}"` -- one JSON blob per spawned
+\"conversationId\": \"eb356078-...\",\n  \"logAbsoluteUri\": \"file:///
+.../transcript.jsonl\",\n  \"workspaceUris\": [...]\n}\n{\n
+\"conversationId\": \"e5e997a8-...\", ...}"` -- one JSON blob per spawned
   child, concatenated rather than array-wrapped. Through the OLD protocol
   code this came out as `{}` on the `tool_result` event, because
   `extractResultPayload` had no case for the typed step type
@@ -252,17 +259,17 @@ are real, copied verbatim modulo redaction):
   which finds nothing under `step.generic` on a typed step.
 - A SYSTEM_MESSAGE (step 37) arriving MID-turn, while the model was still
   working: `"...<SYSTEM_MESSAGE>\n[Message] timestamp=2026-09-17T04:42:19Z
-  sender=2367b7e9-.../task-34 priority=MESSAGE_PRIORITY_HIGH content=Task id
-  \"…/task-34\" finished with result:\n\nThe command exited with code
-  0.\n…\n</SYSTEM_MESSAGE>"`.
+sender=2367b7e9-.../task-34 priority=MESSAGE_PRIORITY_HIGH content=Task id
+\"…/task-34\" finished with result:\n\nThe command exited with code
+0.\n…\n</SYSTEM_MESSAGE>"`.
 - A `schedule {DurationSeconds: 60, ...}` tool call (step 73) whose launch
   result (step 74) reads `"Tool is running as a background task with task
-  id: <cascadeId>/task-74\nTask Description: Timer: 60s, Prompt: Check in on
-  subagents…"`, followed by a terminal `PLANNER_RESPONSE` ("Subagents are
+id: <cascadeId>/task-74\nTask Description: Timer: 60s, Prompt: Check in on
+subagents…"`, followed by a terminal `PLANNER_RESPONSE` ("Subagents are
   active. Waiting…", step 75) -- the exact step Kleron used to end the turn
   on.
 - 60s later (step 76), a SYSTEM_MESSAGE `sender=<cascadeId>/task-74 …
-  content=Check in on subagents if neither has responded yet` resumes the
+content=Check in on subagents if neither has responded yet` resumes the
   model with NO new user message -- proof the server re-invokes on its own.
 - Step 81's SYSTEM_MESSAGE has `sender=e5e997a8-...` -- a CHILD cascade id,
   not the top-level cascade's own id -- carrying that child's full report via
@@ -356,6 +363,7 @@ WS21-14), against a Kleron-owned standalone hub on Windows, model
 row they both ran.
 
 **MCP attachment timing.**
+
 - The language server connects to a turn's MCP servers about **14 ms** after
   `SendUserCascadeMessage` (`server/discover`, `initialize`,
   `notifications/initialized`, `tools/list`). The first `PLANNER_RESPONSE`
@@ -391,6 +399,7 @@ row they both ran.
   (`User-Agent: Go-http-client/1.1`).
 
 **More `[LIVE 2026-09-25]` findings (battery run 2).**
+
 - **Appended system prompt holds on every turn (H1):** a canary instruction
   was obeyed on turns 1, 2 and 3.
 - **Background:** a quoted launch banner in ordinary `run_command` output
@@ -424,9 +433,10 @@ row they both ran.
   not been reproduced outside the delegate runner.
 
 **Tracked workspaces.**
+
 - The server tracks at most **10** workspaces per process. The 11th
   `AddTrackedWorkspace` returns HTTP 429 `resource_exhausted: too many tracked
-  workspaces`, and it does not recover with time.
+workspaces`, and it does not recover with time.
 - `RemoveTrackedWorkspace` takes the same body as `AddTrackedWorkspace`
   (`{ workspace: <forward-slash path> }`) and frees a slot.
   `GetWorkspaceInfos {}` lists what is tracked
@@ -436,6 +446,7 @@ row they both ran.
   (`AntigravityCascadeClient.sweepStaleWorkspaces`).
 
 **Native file writes are fenced by the HOME directory, not the workspace.**
+
 - Under `'ask'`, `write_to_file` and `replace_file_content` to any path under
   the user's home directory land with **no permission prompt**, even outside
   the tracked workspace. A relative path is rejected ("must be an absolute
@@ -450,8 +461,9 @@ row they both ran.
   created and edited files.
 
 **Dead ends (descriptor-only; do not retry):**
+
 - `outside_workspace_file_access_policy` (`FILE_ACCESS_POLICY_{ALWAYS_ASK,
-  DENY,NOT_ENFORCED}`) belongs to `AdminControls.AgentControls` /
+DENY,NOT_ENFORCED}`) belongs to `AdminControls.AgentControls` /
   `FetchAdminControlsResponse`, which is enterprise admin control fetched from
   Google. `overrideOutsideWorkspaceFileAccessPolicy` is a Go method, not a wire
   field. Injecting either at `toolConfig`, `plannerConfig` or `cascadeConfig` is
@@ -487,13 +499,13 @@ against the IDE hub (`owned: false`) by `__live__/schemaRpcs.live.ts` and
 - **E4 stopping cancels the step but not the process.** With a `run_command`
   step RUNNING (`ping -n 90`), both `ForceStopCascadeTree {conversationId}`
   (returns `{stoppedConversationIds}`) and `CancelCascadeInvocation
-  {killBackgroundTasks: true}` moved the step to CANCELED within ~5s, and in
+{killBackgroundTasks: true}` moved the step to CANCELED within ~5s, and in
   both cases **the ping process kept running**. After either stop the same
   cascade took the next turn normally. Stop now calls both (WS21-26); the
   orphaned process is WS21-37.
 - **E5 `GetServerConfiguration {}`** returns `{config: {antigravityHub,
-  appDataDir, configDir, maxNumTrackedWorkspaces, sidecars, standalone,
-  subclientType}}`. The IDE hub reported `standalone: true`,
+appDataDir, configDir, maxNumTrackedWorkspaces, sidecars, standalone,
+subclientType}}`. The IDE hub reported `standalone: true`,
   `antigravityHub: true`, `maxNumTrackedWorkspaces: 10`. The contract check
   reads this (WS21-27).
 - **E6 `metadata.stepGenerationVersion` is not set** on WAITING steps (the
@@ -501,7 +513,7 @@ against the IDE hub (`owned: false`) by `__live__/schemaRpcs.live.ts` and
   `finishedGeneratingAt`, `generatorModel`, ... but not this one). The
   WS21-25 guard ignores it when absent.
 - **E7 turn diffs and revert previews work.** `GetTurnDiff {conversationId,
-  stepIndex}` returned `fileDiffs` keyed by file URI with `additions` and
+stepIndex}` returned `fileDiffs` keyed by file URI with `additions` and
   `modifiedContents`, plus `totalAdditions` and `turnEndIndexExclusive`.
   `GetRevertPreview {cascadeId, stepIndex}` returned `codeEditPreviews` with
   per-file diffs. `RevertToCascadeStep` was not called here; E7b did, see
@@ -532,13 +544,14 @@ E2c, E2d); the 10-workspace cap (K2); and E1–E8 above, with the contract
 check reporting 2.19.1 healthy.
 
 **New on 2.19.1.**
+
 - **An orphaned command's completion is now reported.** F1: after
   `CancelCascadeInvocation` the `ping -n 30` kept running (as in E4), and
   when it finished the server appended a `CORTEX_STEP_TYPE_SYSTEM_MESSAGE`
   with `systemMessage.eventType: "task_notification"`, `agentMessage.sender`
   `<cascadeId>/task-N`, `priority: MESSAGE_PRIORITY_HIGH`, and content
   `Task id "<cascadeId>/task-N" finished with result:\n\nThe command exited
-  with code 0.\nOutput:\n...`. It sat after the turn's final
+with code 0.\nOutput:\n...`. It sat after the turn's final
   `PLANNER_RESPONSE` with no planner step following it. Not seen on
   2026-09-25. It never reaches the chat: a new turn sets its cursor past
   every step already on the trajectory (`run()` counts them before sending),
@@ -549,16 +562,17 @@ check reporting 2.19.1 healthy.
   has a task id for the process it left running.
 - **The denied-command error grew an instruction to the model.** Both E3
   denials read `permission check failed for command "<cmd>": user denied
-  permission to run command:\n<cmd>\nDo not attempt to circumvent this denial
-  by rephrasing the command, using alternative tools/scripts (e.g. python,
-  sh, curl), or accessing the same target resource. Proceed without
-  performing this action.` Nothing in Kleron matches on that text.
+permission to run command:\n<cmd>\nDo not attempt to circumvent this denial
+by rephrasing the command, using alternative tools/scripts (e.g. python,
+sh, curl), or accessing the same target resource. Proceed without
+performing this action.` Nothing in Kleron matches on that text.
 - **A one-off `ERROR_MESSAGE` step in G1**, between the child's report and
   the parent's final `PLANNER_RESPONSE`, on the first run only; absent on the
   rerun, and the protocol emitted no error event for it (so not
   `shouldShowUser`). Its content was not captured; the probe now keeps it.
 
 **Model behaviour, single samples — not protocol changes.**
+
 - Exploration now favours `run_command` over `list_dir` / `find` (seen in
   A1b, A4, A5, A6, C1). Under `'ask'` each one is a permission prompt, so a
   handler that denies them all makes the model thrash: A1b's turn 1 ended at
@@ -968,11 +982,11 @@ refuses presets is asked once per incarnation and the turn runs as before.
 `__live__/permissionPreset.live.ts` (P1) runs one edit and one `node -v`
 per mode through the protocol stack on `gemini-3.8-flash-high`:
 
-| Mode | Before: attempts, time | After: attempts, time |
-| --- | --- | --- |
-| `'ask'` | 3 (2 sandbox failures), 36.4 s | 1, 13 to 17 s, one prompt |
-| `'auto-allow'` | 3 (2 sandbox failures), 35.2 s | 1, 7 to 13 s |
-| `'deny-all'` | not measured | 1, refused, handler never asked |
+| Mode           | Before: attempts, time         | After: attempts, time           |
+| -------------- | ------------------------------ | ------------------------------- |
+| `'ask'`        | 3 (2 sandbox failures), 36.4 s | 1, 13 to 17 s, one prompt       |
+| `'auto-allow'` | 3 (2 sandbox failures), 35.2 s | 1, 7 to 13 s                    |
+| `'deny-all'`   | not measured                   | 1, refused, handler never asked |
 
 The edit raised no prompt under `REQUEST_REVIEW` in any run.
 

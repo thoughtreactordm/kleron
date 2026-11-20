@@ -56,13 +56,20 @@ function section(title, { ok, status, out }) {
 
 // -EncodedCommand (UTF-16LE base64) sidesteps Windows argv quoting entirely.
 const ps = (script) =>
-  run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')])
+  run('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-EncodedCommand',
+    Buffer.from(script, 'utf16le').toString('base64')
+  ])
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // --- per-OS hooks --------------------------------------------------------
 
 function platformInfo() {
-  log(`platform=${process.platform} release=${release()} arch=${arch()} electron=${process.versions.electron}`)
+  log(
+    `platform=${process.platform} release=${release()} arch=${arch()} electron=${process.versions.electron}`
+  )
   log(`onBattery=${powerMonitor.isOnBatteryPower()} idle=${powerMonitor.getSystemIdleState(60)}`)
   if (process.platform === 'darwin') {
     section('sw_vers', run('sw_vers', []))
@@ -71,10 +78,16 @@ function platformInfo() {
     section('pmset -g sched', run('pmset', ['-g', 'sched']))
   } else if (process.platform === 'win32') {
     section('powercfg /a (sleep states; S0 = Modern Standby)', run('powercfg', ['/a']))
-    section('allow wake timers (RTCWAKE, AC/DC index)', run('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'RTCWAKE']))
+    section(
+      'allow wake timers (RTCWAKE, AC/DC index)',
+      run('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'RTCWAKE'])
+    )
   } else {
     section('mem_sleep', run('cat', ['/sys/power/mem_sleep']))
-    section('user manager CAP_WAKE_ALARM (bit 35 of CapEff)', run('sh', ['-c', 'grep CapEff /proc/$(pgrep -u "$USER" -x systemd | head -1)/status']))
+    section(
+      'user manager CAP_WAKE_ALARM (bit 35 of CapEff)',
+      run('sh', ['-c', 'grep CapEff /proc/$(pgrep -u "$USER" -x systemd | head -1)/status'])
+    )
   }
 }
 
@@ -92,32 +105,53 @@ function armWake(at) {
     const p = (n) => String(n).padStart(2, '0')
     const stamp = `${p(at.getMonth() + 1)}/${p(at.getDate())}/${String(at.getFullYear()).slice(2)} ${p(at.getHours())}:${p(at.getMinutes())}:${p(at.getSeconds())}`
     results.push(['pmset schedule wake (no sudo)', run('pmset', ['schedule', 'wake', stamp])])
-    log(`macOS needs root for pmset schedule; enter your sudo password if asked (wake at ${stamp}).`)
-    results.push(['sudo pmset schedule wake', run('sudo', ['pmset', 'schedule', 'wake', stamp], { interactive: true })])
+    log(
+      `macOS needs root for pmset schedule; enter your sudo password if asked (wake at ${stamp}).`
+    )
+    results.push([
+      'sudo pmset schedule wake',
+      run('sudo', ['pmset', 'schedule', 'wake', stamp], { interactive: true })
+    ])
     results.push(['pmset -g sched', run('pmset', ['-g', 'sched'])])
-    return { results, cleanup: () => run('sudo', ['-n', 'pmset', 'schedule', 'cancel', 'wake', stamp]) }
+    return {
+      results,
+      cleanup: () => run('sudo', ['-n', 'pmset', 'schedule', 'cancel', 'wake', stamp])
+    }
   }
   if (process.platform === 'win32') {
     // Per-user task, limited run level, interactive logon: everything a non-admin may create.
     const iso = at.toISOString()
     const action = `Add-Content -Path '${MARKER}' -Value (Get-Date -Format o)`
-    results.push(['Register-ScheduledTask -WakeToRun (no admin)', ps([
-      `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command ${action.replace(/"/g, '\\"')}"`,
-      `$t = New-ScheduledTaskTrigger -Once -At ([datetime]::Parse('${iso}').ToLocalTime())`,
-      `$s = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable`,
-      `$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Limited`,
-      `Register-ScheduledTask -TaskName '${TASK}' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-String`
-    ].join('; '))])
+    results.push([
+      'Register-ScheduledTask -WakeToRun (no admin)',
+      ps(
+        [
+          `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command ${action.replace(/"/g, '\\"')}"`,
+          `$t = New-ScheduledTaskTrigger -Once -At ([datetime]::Parse('${iso}').ToLocalTime())`,
+          `$s = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable`,
+          `$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Limited`,
+          `Register-ScheduledTask -TaskName '${TASK}' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-String`
+        ].join('; ')
+      )
+    ])
     results.push(['schtasks /query', run('schtasks', ['/query', '/tn', TASK, '/v', '/fo', 'list'])])
     results.push(['powercfg /waketimers', run('powercfg', ['/waketimers'])])
     return { results, cleanup: () => run('schtasks', ['/delete', '/tn', TASK, '/f']) }
   }
   const stamp = at.toLocaleString('sv-SE') // "YYYY-MM-DD HH:mm:ss", local
-  results.push(['systemd-run --user WakeSystem=true', run('systemd-run', [
-    '--user', '--unit=kleron-wake-probe', `--on-calendar=${stamp}`,
-    '--timer-property=WakeSystem=true', '--timer-property=AccuracySec=1s',
-    'sh', '-c', `date -Is >> ${MARKER}`
-  ])])
+  results.push([
+    'systemd-run --user WakeSystem=true',
+    run('systemd-run', [
+      '--user',
+      '--unit=kleron-wake-probe',
+      `--on-calendar=${stamp}`,
+      '--timer-property=WakeSystem=true',
+      '--timer-property=AccuracySec=1s',
+      'sh',
+      '-c',
+      `date -Is >> ${MARKER}`
+    ])
+  ])
   return { results, cleanup: () => run('systemctl', ['--user', 'stop', 'kleron-wake-probe.timer']) }
 }
 
@@ -157,7 +191,15 @@ async function wake() {
   rmSync(MARKER, { force: true })
   let suspendedAt = null
   let resumedAt = null
-  for (const ev of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'shutdown', 'on-ac', 'on-battery']) {
+  for (const ev of [
+    'suspend',
+    'resume',
+    'lock-screen',
+    'unlock-screen',
+    'shutdown',
+    'on-ac',
+    'on-battery'
+  ]) {
     powerMonitor.on(ev, () => {
       if (ev === 'suspend') suspendedAt = new Date()
       if (ev === 'resume') resumedAt = new Date()
@@ -168,11 +210,19 @@ async function wake() {
   const at = new Date(Date.now() + WAKE_AFTER_S * 1000)
   const { results, cleanup } = armWake(at)
   for (const [title, r] of results) section(title, r)
-  log(`>>> Wake armed for ${at.toISOString()}. PUT THE MACHINE TO SLEEP NOW (or close the lid) and don't touch it until well after that.`)
+  log(
+    `>>> Wake armed for ${at.toISOString()}. PUT THE MACHINE TO SLEEP NOW (or close the lid) and don't touch it until well after that.`
+  )
 
   // Timer drift: a one-shot due after the wake time, and a 10 s interval that reports gaps.
   const dueMs = (WAKE_AFTER_S + 30) * 1000
-  setTimeout(() => log(`setTimeout(${dueMs / 1000}s) fired; wall drift ${((Date.now() - t0 - dueMs) / 1000).toFixed(1)}s`), dueMs)
+  setTimeout(
+    () =>
+      log(
+        `setTimeout(${dueMs / 1000}s) fired; wall drift ${((Date.now() - t0 - dueMs) / 1000).toFixed(1)}s`
+      ),
+    dueMs
+  )
   let last = Date.now()
   setInterval(() => {
     const now = Date.now()
@@ -188,8 +238,12 @@ async function wake() {
   const lateBy = resumedAt ? ((resumedAt - at) / 1000).toFixed(1) : null
   log('--- summary ---')
   log(`scheduled wake ${at.toISOString()}`)
-  log(`suspend ${suspendedAt?.toISOString() ?? 'never seen'}, resume ${resumedAt?.toISOString() ?? 'never seen'}`)
-  log(`resume minus scheduled: ${lateBy ?? 'n/a'}s (within ~60s means the timer woke it; much later means you did)`)
+  log(
+    `suspend ${suspendedAt?.toISOString() ?? 'never seen'}, resume ${resumedAt?.toISOString() ?? 'never seen'}`
+  )
+  log(
+    `resume minus scheduled: ${lateBy ?? 'n/a'}s (within ~60s means the timer woke it; much later means you did)`
+  )
   log(`OS task/timer marker: ${marker ?? 'did not run'}`)
   section('cleanup', cleanup())
 }

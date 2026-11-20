@@ -315,7 +315,9 @@ describe('escaping and clipping (§4)', () => {
   })
 
   it('formatText keeps markdown and code but makes links and mentions inert', () => {
-    expect(formatText('**Done** and *tidy*\n- one\n- two')).toBe('**Done** and *tidy*\n- one\n- two')
+    expect(formatText('**Done** and *tidy*\n- one\n- two')).toBe(
+      '**Done** and *tidy*\n- one\n- two'
+    )
     expect(formatText('see [the PR](https://evil.example/x) now')).toBe(
       'see the PR (<https://evil.example/x>) now'
     )

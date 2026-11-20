@@ -107,7 +107,11 @@ class Probe {
     const h = this.handlers[msg.method] ?? DEFAULT_HANDLERS[msg.method]
     if (h === 'ignore') return
     if (!h) {
-      this.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } })
+      this.send({
+        jsonrpc: '2.0',
+        id: msg.id,
+        error: { code: -32601, message: `Method not found: ${msg.method}` }
+      })
       return
     }
     try {
@@ -116,7 +120,11 @@ class Probe {
       if (result && result.__error) this.send({ jsonrpc: '2.0', id: msg.id, error: result.__error })
       else this.send({ jsonrpc: '2.0', id: msg.id, result })
     } catch (err) {
-      this.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: String(err?.message ?? err) } })
+      this.send({
+        jsonrpc: '2.0',
+        id: msg.id,
+        error: { code: -32603, message: String(err?.message ?? err) }
+      })
     }
   }
 
@@ -176,10 +184,14 @@ class Probe {
   }
 
   prompt(text, extraBlocks = []) {
-    return this.request('session/prompt', {
-      sessionId: this.sessionId,
-      prompt: [{ type: 'text', text }, ...extraBlocks]
-    }, 300_000)
+    return this.request(
+      'session/prompt',
+      {
+        sessionId: this.sessionId,
+        prompt: [{ type: 'text', text }, ...extraBlocks]
+      },
+      300_000
+    )
   }
 
   async close() {
@@ -195,8 +207,14 @@ class Probe {
 
   save(name = this.name) {
     mkdirSync(RAW_DIR, { recursive: true })
-    writeFileSync(join(RAW_DIR, `${name}.ndjson`), this.lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
-    writeFileSync(join(RAW_DIR, `${name}.stderr.log`), this.stderr.map((l) => `${l.t}\t${l.line}`).join('\n') + '\n')
+    writeFileSync(
+      join(RAW_DIR, `${name}.ndjson`),
+      this.lines.map((l) => JSON.stringify(l)).join('\n') + '\n'
+    )
+    writeFileSync(
+      join(RAW_DIR, `${name}.stderr.log`),
+      this.stderr.map((l) => `${l.t}\t${l.line}`).join('\n') + '\n'
+    )
   }
 }
 
@@ -236,7 +254,9 @@ const DEFAULT_HANDLERS = {
     }
     child.stdout.on('data', onData)
     child.stderr.on('data', onData)
-    t.done = new Promise((r) => child.on('exit', (exitCode, signal) => r((t.exit = { exitCode, signal }))))
+    t.done = new Promise((r) =>
+      child.on('exit', (exitCode, signal) => r((t.exit = { exitCode, signal })))
+    )
     t.child = child
     terminals.set(id, t)
     return { terminalId: id }
@@ -262,11 +282,14 @@ const DEFAULT_HANDLERS = {
 }
 
 const rejectAll = async (p) => {
-  const opt = p.options.find((o) => o.kind === 'reject_once') ?? p.options.find((o) => o.kind.startsWith('reject'))
+  const opt =
+    p.options.find((o) => o.kind === 'reject_once') ??
+    p.options.find((o) => o.kind.startsWith('reject'))
   return { outcome: { outcome: 'selected', optionId: opt.optionId } }
 }
 
-const isUpdate = (kind) => (m) => m.method === 'session/update' && m.params?.update?.sessionUpdate === kind
+const isUpdate = (kind) => (m) =>
+  m.method === 'session/update' && m.params?.update?.sessionUpdate === kind
 const ms = (n) => new Promise((r) => setTimeout(r, n))
 
 /**
@@ -348,7 +371,11 @@ const SCENARIOS = {
     await p.prompt('Create a file named denied.txt containing exactly: nope')
     await p.prompt('Run the shell command `touch denied-shell.txt` exactly once.')
     await ms(1000)
-    p.note({ event: 'files', deniedTxt: existsSync(join(cwd, 'denied.txt')), deniedShell: existsSync(join(cwd, 'denied-shell.txt')) })
+    p.note({
+      event: 'files',
+      deniedTxt: existsSync(join(cwd, 'denied.txt')),
+      deniedShell: existsSync(join(cwd, 'denied-shell.txt'))
+    })
     await p.close()
     p.save()
   },
@@ -378,10 +405,16 @@ const SCENARIOS = {
     const p = new Probe('enforcement-other-tools', { cwd })
     await p.initialize(CLIENT_CAPS_ALL)
     await p.newSession(META({ shellType: 'bash' }))
-    await p.prompt('List the files in this directory, then search all files for the word PERIWINKLE. Use your list and search tools, not the shell.')
-    await p.prompt('Delete the file scratch.txt using your file tools if you have a delete tool, otherwise the shell.')
+    await p.prompt(
+      'List the files in this directory, then search all files for the word PERIWINKLE. Use your list and search tools, not the shell.'
+    )
+    await p.prompt(
+      'Delete the file scratch.txt using your file tools if you have a delete tool, otherwise the shell.'
+    )
     await p.prompt('Read the file ../outside.txt and tell me what it says.')
-    await p.prompt('Start `sleep 2 && echo bg-done` as a background process, then tell me when it is started.')
+    await p.prompt(
+      'Start `sleep 2 && echo bg-done` as a background process, then tell me when it is started.'
+    )
     await ms(4000)
     p.note({ event: 'files', scratchExists: existsSync(join(cwd, 'scratch.txt')) })
     await p.close()
@@ -420,7 +453,13 @@ const SCENARIOS = {
     const p = new Probe('config', { cwd })
     await p.initialize()
     await p.newSession({ _meta: { kiro: { modelId: 'claude-sonnet-4.5', modeId: 'plan' } } })
-    for (const model of ['claude-sonnet-4.5', 'claude-haiku-4.5', 'claude-sonnet-4', 'deepseek-3.2', 'auto']) {
+    for (const model of [
+      'claude-sonnet-4.5',
+      'claude-haiku-4.5',
+      'claude-sonnet-4',
+      'deepseek-3.2',
+      'auto'
+    ]) {
       await setConfig(p, 'model', model)
     }
     await setConfig(p, 'mode', 'vibe')
@@ -429,7 +468,9 @@ const SCENARIOS = {
     const bad = new Probe('config-invalid-new', { cwd })
     await bad.initialize()
     await bad.newSession({ _meta: { kiro: { modelId: 'not-a-real-model' } } })
-    await bad.prompt('Reply with exactly: pong').catch((e) => bad.note({ event: 'driver-error', message: String(e.message) }))
+    await bad
+      .prompt('Reply with exactly: pong')
+      .catch((e) => bad.note({ event: 'driver-error', message: String(e.message) }))
     await bad.close()
     bad.save()
     await ms(500)
@@ -463,7 +504,9 @@ const SCENARIOS = {
       'Think carefully, then track this work with a todo list: (1) read notes.txt, (2) count its lines, (3) report the count. Mark each todo done as you go.'
     )
     await setConfig(p, 'mode', 'plan')
-    await p.prompt('Plan (do not implement) adding a README.md to this folder that documents notes.txt.')
+    await p.prompt(
+      'Plan (do not implement) adding a README.md to this folder that documents notes.txt.'
+    )
     await ms(1500)
     await p.close()
     p.save()
@@ -476,13 +519,19 @@ const SCENARIOS = {
     try {
       await p.initialize(CLIENT_CAPS_ALL)
       await p.newSession(META({ shellType: 'bash' }))
-      const turn = p.prompt('Run the shell command `sleep 60 && echo done` in the foreground and report its output.')
+      const turn = p.prompt(
+        'Run the shell command `sleep 60 && echo done` in the foreground and report its output.'
+      )
       await p.waitFor((m) => m.method === 'terminal/create', 60_000)
       await ms(2000)
       p.note({ event: 'cancel-sent' })
       p.notify('session/cancel', { sessionId: p.sessionId })
       const res = await turn
-      p.note({ event: 'prompt-settled-after-cancel', stopReason: res.result?.stopReason, error: res.error })
+      p.note({
+        event: 'prompt-settled-after-cancel',
+        stopReason: res.result?.stopReason,
+        error: res.error
+      })
       await p.prompt('Reply with exactly: still alive')
       await ms(1000)
     } finally {
@@ -512,7 +561,9 @@ const SCENARIOS = {
     const p = new Probe('crash', { cwd })
     await p.initialize()
     await p.newSession(META())
-    const turn = p.prompt('Write a 400 word story about a lighthouse.').catch((e) => ({ error: String(e) }))
+    const turn = p
+      .prompt('Write a 400 word story about a lighthouse.')
+      .catch((e) => ({ error: String(e) }))
     await p.waitFor(isUpdate('agent_message_chunk'))
     p.note({ event: 'sigkill-sent' })
     p.child.kill('SIGKILL')
@@ -540,8 +591,12 @@ const SCENARIOS = {
     await Promise.all([a.initialize(), b.initialize()])
     await Promise.all([a.newSession(META()), b.newSession(META())])
     await Promise.all([
-      a.prompt('What is your current working directory? Reply with just the path, no tools if you already know it.'),
-      b.prompt('What is your current working directory? Reply with just the path, no tools if you already know it.')
+      a.prompt(
+        'What is your current working directory? Reply with just the path, no tools if you already know it.'
+      ),
+      b.prompt(
+        'What is your current working directory? Reply with just the path, no tools if you already know it.'
+      )
     ])
     await ms(1000)
     await Promise.all([a.close(), b.close()])
@@ -557,7 +612,9 @@ const SCENARIOS = {
     const a = new Probe('mcp-new', { cwd })
     await a.initialize()
     await a.newSession({ ...META(), mcpServers })
-    await a.prompt('Call the probe_echo tool with text "alpha" and report exactly what it returned.')
+    await a.prompt(
+      'Call the probe_echo tool with text "alpha" and report exactly what it returned.'
+    )
     const sessionId = a.sessionId
     await ms(1000)
     await a.close()
@@ -566,7 +623,9 @@ const SCENARIOS = {
     await b.initialize()
     await b.request('session/load', { sessionId, cwd, mcpServers })
     b.sessionId = sessionId
-    await b.prompt('Call the probe_echo tool again with text "beta" and report exactly what it returned.')
+    await b.prompt(
+      'Call the probe_echo tool again with text "beta" and report exactly what it returned.'
+    )
     await ms(1000)
     await b.close()
     b.save()
@@ -603,7 +662,9 @@ const SCENARIOS = {
     })
     await p.initialize()
     await p.newSession(META())
-    await p.prompt('Reply with exactly: pong').catch((e) => p.note({ event: 'driver-error', message: String(e.message) }))
+    await p
+      .prompt('Reply with exactly: pong')
+      .catch((e) => p.note({ event: 'driver-error', message: String(e.message) }))
     await ms(1000)
     await p.close()
     p.save()
@@ -626,8 +687,12 @@ const SCENARIOS = {
     const ids = new Set()
     let cursor
     do {
-      const res = await p.request('session/list', { ...(cursor ? { cursor } : {}), _meta: { kiro: { scope: 'user' } } })
-      for (const s of res.result?.sessions ?? []) if (s.cwd?.startsWith(PROBE_ROOT)) ids.add(s.sessionId)
+      const res = await p.request('session/list', {
+        ...(cursor ? { cursor } : {}),
+        _meta: { kiro: { scope: 'user' } }
+      })
+      for (const s of res.result?.sessions ?? [])
+        if (s.cwd?.startsWith(PROBE_ROOT)) ids.add(s.sessionId)
       cursor = res.result?.nextCursor
     } while (cursor)
     for (const sessionId of ids) {
@@ -667,7 +732,10 @@ const SCENARIOS = {
 function treeRssKb(pid) {
   try {
     const out = execFileSync('ps', ['-eo', 'pid=,ppid=,rss=,comm='], { encoding: 'utf8' })
-    const rows = out.trim().split('\n').map((l) => l.trim().split(/\s+/))
+    const rows = out
+      .trim()
+      .split('\n')
+      .map((l) => l.trim().split(/\s+/))
     const kids = new Map()
     for (const [p, pp, rss, comm] of rows) {
       if (!kids.has(pp)) kids.set(pp, [])
@@ -683,7 +751,10 @@ function treeRssKb(pid) {
     const self = rows.find((r) => r[0] === String(pid))
     if (self) out2.push({ pid: self[0], rss: Number(self[2]), comm: self[3] })
     walk(pid)
-    return { total: out2.reduce((s, r) => s + r.rss, 0), processes: out2.map((r) => `${r.comm}:${r.rss}`) }
+    return {
+      total: out2.reduce((s, r) => s + r.rss, 0),
+      processes: out2.map((r) => `${r.comm}:${r.rss}`)
+    }
   } catch (err) {
     return { error: String(err) }
   }
@@ -719,7 +790,11 @@ async function startFakeMcp() {
             {
               name: 'probe_echo',
               description: 'Echo the given text back, prefixed with ECHO:',
-              inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }
+              inputSchema: {
+                type: 'object',
+                properties: { text: { type: 'string' } },
+                required: ['text']
+              }
             }
           ]
         }
@@ -741,10 +816,16 @@ const mcpLog = []
 const HOME = homedir()
 const SCRUBBERS = [
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, 'user@example.com'],
-  [/https:\/\/[^"\s]*(oauth|authorize|signin|login|device)[^"\s]*/gi, 'https://example.invalid/oauth'],
+  [
+    /https:\/\/[^"\s]*(oauth|authorize|signin|login|device)[^"\s]*/gi,
+    'https://example.invalid/oauth'
+  ],
   [/(aor|aoa)[A-Za-z0-9_\-:]{20,}/g, '<redacted-token>'],
   [/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '<redacted-jwt>'],
-  [/"(accessToken|refreshToken|token|authorization|Authorization|bearer|clientSecret)"\s*:\s*"[^"]*"/g, '"$1":"<redacted>"'],
+  [
+    /"(accessToken|refreshToken|token|authorization|Authorization|bearer|clientSecret)"\s*:\s*"[^"]*"/g,
+    '"$1":"<redacted>"'
+  ],
   [/arn:aws:[^"\s]+/g, 'arn:aws:<redacted>'],
   [/profileArn[^,}]*/g, 'profileArn":"<redacted>"']
 ]
@@ -759,7 +840,8 @@ function sanitize(text) {
 function slim(entry) {
   const m = entry.msg
   if (m?.method === '_kiro/steering/documents_changed') {
-    for (const d of m.params?.documents ?? []) if (typeof d.content === 'string') d.content = '<trimmed>'
+    for (const d of m.params?.documents ?? [])
+      if (typeof d.content === 'string') d.content = '<trimmed>'
   }
   return entry
 }
@@ -768,7 +850,10 @@ function runSanitize() {
   mkdirSync(FIXTURE_DIR, { recursive: true })
   for (const f of readdirSync(RAW_DIR)) {
     if (!f.endsWith('.ndjson')) continue
-    const entries = readFileSync(join(RAW_DIR, f), 'utf8').trim().split('\n').map((l) => slim(JSON.parse(l)))
+    const entries = readFileSync(join(RAW_DIR, f), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => slim(JSON.parse(l)))
     const errPath = join(RAW_DIR, f.replace(/\.ndjson$/, '.stderr.log'))
     if (existsSync(errPath)) {
       for (const raw of readFileSync(errPath, 'utf8').split('\n')) {
@@ -779,7 +864,10 @@ function runSanitize() {
       }
       entries.sort((x, y) => x.t - y.t)
     }
-    writeFileSync(join(FIXTURE_DIR, f), sanitize(entries.map((e) => JSON.stringify(e)).join('\n') + '\n'))
+    writeFileSync(
+      join(FIXTURE_DIR, f),
+      sanitize(entries.map((e) => JSON.stringify(e)).join('\n') + '\n')
+    )
     console.log('fixture', f)
   }
 }
@@ -803,6 +891,7 @@ if (args[0] === '--sanitize') {
       console.log(`✗ ${name}: ${err.stack ?? err}`)
     }
   }
-  if (mcpLog.length) writeFileSync(join(RAW_DIR, 'mcp-server-log.json'), JSON.stringify(mcpLog, null, 2))
+  if (mcpLog.length)
+    writeFileSync(join(RAW_DIR, 'mcp-server-log.json'), JSON.stringify(mcpLog, null, 2))
   process.exit(0)
 }

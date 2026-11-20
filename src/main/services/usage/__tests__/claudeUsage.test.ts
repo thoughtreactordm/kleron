@@ -352,7 +352,9 @@ describe('createClaudeUsageFetcher', () => {
   describe('expired access token', () => {
     const readersWith = (oauth: Record<string, unknown>): typeof readers => ({
       readFile: async () =>
-        JSON.stringify({ claudeAiOauth: { accessToken: 'tok', subscriptionType: 'pro', ...oauth } }),
+        JSON.stringify({
+          claudeAiOauth: { accessToken: 'tok', subscriptionType: 'pro', ...oauth }
+        }),
       readKeychain: async () => ''
     })
 

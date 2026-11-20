@@ -3,12 +3,7 @@
 // login item, and the quit prompt. Electron-bound; index.ts installs it once,
 // after settings load and before the window is created.
 
-import {
-  app,
-  dialog,
-  type MenuItemConstructorOptions,
-  type MessageBoxOptions
-} from 'electron'
+import { app, dialog, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
 import { FAMILIAR_IPC, type FamiliarLoginItem } from '../../shared/familiar/types'
 import { describeSlot } from '../../shared/familiar/wallClock'

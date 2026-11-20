@@ -81,8 +81,10 @@ export function formatText(text: string): string {
         : part
             .replace(/<(?!https?:\/\/)/g, '\\<')
             .replace(/@/g, '@​')
-            .replace(/\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)\n]*\)/g, (_, label: string, url: string) =>
-              label.trim() && label.trim() !== url ? `${label} (<${url}>)` : `<${url}>`
+            .replace(
+              /\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)\n]*\)/g,
+              (_, label: string, url: string) =>
+                label.trim() && label.trim() !== url ? `${label} (<${url}>)` : `<${url}>`
             )
     )
     .join('')
