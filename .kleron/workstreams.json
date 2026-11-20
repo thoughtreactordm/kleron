@@ -270,6 +270,18 @@
         "WS9",
         "WS34"
       ]
+    },
+    {
+      "tag": "WS36",
+      "name": "Wiki absorbs Prose",
+      "description": "Fold the Prose panel's useful UX into the Wiki panel, then delete Prose. The vault (.kleron/wiki) stays the linked world. A non-linked Pinned section covers folders outside it, with no wikilinks or backlinks. Renaming changes only the title, so navigation works by title: a new wiki-title resolve tier, and title labels in the tree, tabs and completion. P1 navigation (WS36-1..8): wiki.json store, navigator rail, inline search, title navigation, file actions, Pinned, typed properties, chrome and small fixes. P2 editing (9..13): autosave and disk alerts, image paste, AI selection actions, edit outline, and the TipTap WYSIWYG editor with wikilink support (its own card). P3 (14..15): re-route .md opens, Move to Wiki, remove Prose. Spec: [[spec-wiki-absorbs-prose]].",
+      "color": "blue",
+      "order": 35,
+      "cardCounter": 15,
+      "dependsOn": [
+        "WS27",
+        "WS29"
+      ]
     }
   ],
   "config": {
