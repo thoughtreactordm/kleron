@@ -5,7 +5,7 @@ updated: '2026-11-17T17:32:57.050Z'
 ---
 # Spec: Widget and panel SDK — hardening and inspector foundations
 
-Workstream: **WS3 Panel Widgets API** (continuation). Status: draft 2026-11-17, cards not cut. Current state checked against `0-28-0/integration` at `9536d7f0`.
+Workstream: **WS3 Panel Widgets API** (continuation). Status: draft 2026-11-17, cards cut 2026-11-20 (WS3-12..22, §5). Current state checked against `0-28-0/integration` at `9536d7f0`.
 
 Related:
 - [[direction-positioning-and-design]] §4 — the design direction this implements
@@ -191,21 +191,31 @@ New members, all requiring `apiVersion: 2`:
 
 ## 5. Phases
 
-| Phase | Scope | Notes |
+| Phase | Scope | Cards |
 |---|---|---|
-| P0 | Probe: `model.json` format against two sample projects (a web app's JSON data plus a front-matter story vault); confirm `UForm` coverage of JSON Schema; size the SQLite read path | Card 1 |
-| P1 | Hardening and consent: §4.5 plus W5 | Independent and small; can land first |
-| P2 | Project engine plus inspectors plus agent tools: §4.1–4.3 (table and form first) | Dogfood on the scratch project |
-| P3 | SDK v2: model access, selection, params and multi-instance, `kleron.space`; project-local widgets with trust (W4) | Depends on P1 and P2 |
-| P4 | Creation UX: promote artifact, eject, templates, UI kit, typed SDK, dev-loop tools | Depends on P3 |
-| P5 | Second-domain validation: a writing/worldbuilding vault with characters, places and a timeline; tree and timeline views; tier review (W11) | Proves the model generalizes |
+| P0 | Probe: `model.json` format against two sample projects (a web app's JSON data plus a front-matter story vault); confirm `UForm` coverage of JSON Schema; size the SQLite read path | WS3-12 |
+| P1 | Hardening and consent: §4.5 plus W5. Independent and small; can land first | WS3-13, WS3-14 |
+| P2 | Project engine plus inspectors plus agent tools: §4.1–4.3 (table and form first) | WS3-15 → WS3-16, WS3-17 |
+| P3 | SDK v2: model access, selection, params and multi-instance, `kleron.space`; project-local widgets with trust (W4) | WS3-18 → WS3-20 |
+| P4 | Creation UX: authoring kit (typed SDK, mock host, UI kit, dev-loop tools), then promote artifact, eject, templates | WS3-21 → WS3-22 |
+| P5 | Second-domain validation: a writing/worldbuilding vault with characters, places and a timeline; tree and timeline views; tier review (W11) | WS3-19 |
 
-Serialization: P2 and P3 both touch `src/shared` types, the IPC handlers and `KLERON_TOOLS`. Run their cards serially, not in parallel worktrees.
+Dependencies (as cut):
+- WS3-15 needs WS3-12.
+- WS3-16 and WS3-17 need WS3-15.
+- WS3-18 needs WS3-14 and WS3-16.
+- WS3-19 needs WS3-16.
+- WS3-20 and WS3-21 need WS3-18.
+- WS3-22 needs WS3-20 and WS3-21.
+
+WS3-12, WS3-13 and WS3-14 can start in parallel.
+
+Serialization: P2 and P3 both touch `src/shared` types, the IPC handlers and `KLERON_TOOLS`. Run their cards serially, not in parallel worktrees. WS3-16 and WS3-17 both register in shared files (`PANEL_METADATA`, `KLERON_TOOLS`, context card types) but don't overlap; still prefer serial.
 
 ## 6. Open questions
 
 1. Is `.kleron/model.json` the right home, or should types be declared next to their data (`*.schema.json` siblings discovered by convention)? (Lean: an explicit `model.json`, with convention as a later convenience.)
 2. **Zod:** a build-time emitter in `@kleron/vite-plugin-source-map` (or a sibling plugin) that writes JSON Schema for exported zod schemas, keeping W9 intact. Worth it in P2, or wait for demand?
-3. **SQLite writes:** allow them at all in v1, or keep read-only until there's a migration story?
+3. **SQLite writes:** allow them at all in v1, or keep read-only until there's a migration story? **Defaulted 2026-11-20: read-only in v1** (WS3-15 rejects SQLite writes). Revisit after P2 if there's demand.
 4. Should the inspector accept other entity sources besides `model.json` types (Kanban cards, wiki docs) so they share one selection and context path?
 5. **Naming:** "project engine" in the UI, or keep it internal and just say "Inspector"?
