@@ -1,0 +1,4 @@
+/* The app's stylesheet, plus the mock folder as a Tailwind source:
+   Tailwind skips gitignored paths unless they are named explicitly. */
+@import '../../../src/renderer/src/assets/main.css';
+@source '../';

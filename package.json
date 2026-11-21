@@ -27,6 +27,7 @@
     "check:asar": "electron scripts/check-asar-lock.cjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
+    "mock": "node scripts/mocks/build.mjs",
     "dev:inspect": "electron-vite dev --inspect",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",
