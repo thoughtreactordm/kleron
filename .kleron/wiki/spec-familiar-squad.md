@@ -379,14 +379,23 @@ See [[explore-familiar-rethink]] §3 for the survey.
 
 ## 12. Phases
 
-1. **P1: Core.**
-   - Domain files and the squad host, with the caps.
-   - Jobs on Hub dispatch, with R17 names and an unattended mode.
-   - The pre-push hook and the self-modification gate.
-   - `kleron_squad_ask` and the §6.2 detectors.
-   - Agent To Do, Jev routing with the ask-once fallback, and the card lifecycle.
-   - Strip tiles, threads and Needs you items.
-   - Vivi and Cid with their shipped playbooks.
+1. **P1: Core** (cut 2026-11-21 as WS37-1 to WS37-16). P1 triggers are `agent-todo`, `schedule` and messages; the event triggers come in P3.
+   - WS37-1: Squad foundation: Familiar files, shared types and squad settings
+   - WS37-2: Squad host: jobs on Hub dispatch, caps and portable job state
+   - WS37-3: Hard lines: pre-push hook and the self-modification gate
+   - WS37-4: Hand-backs: kleron_squad_ask and the merge, post, spend and delete detectors
+   - WS37-5: Agent To Do column and Jev routing with the ask-once fallback
+   - WS37-6: Card lifecycle: PR to In Review, merge to Done, stuck after three tries
+   - WS37-7: Hand-offs between Familiars: file into Agent To Do, depth of one
+   - WS37-8: Familiar threads in the Hub: @name, routed messages, job lines and steering
+   - WS37-9: Familiar tiles in the Spaces strip with the hover peek
+   - WS37-10: Click popover: a Familiar''s thread without leaving your space
+   - WS37-11: Squad asks in Needs you, grouped by Familiar
+   - WS37-12: Squad box in the Hub and pausing the squad or one Familiar
+   - WS37-13: Job chats: job header, job brief and Take over into your own chat
+   - WS37-14: >-
+   - WS37-15: >-
+   - WS37-16: P1 acceptance: a week with Vivi and Cid
 2. **P2: Memory and reach.**
    - Schema-fied memory.
    - The shared allowance and its Hub readout.
