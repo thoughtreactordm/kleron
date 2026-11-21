@@ -389,12 +389,12 @@ See [[explore-familiar-rethink]] §3 for the survey.
    - WS37-7: Hand-offs between Familiars: file into Agent To Do, depth of one
    - WS37-8: Familiar threads in the Hub: @name, routed messages, job lines and steering
    - WS37-9: Familiar tiles in the Spaces strip with the hover peek
-   - WS37-10: Click popover: a Familiar''s thread without leaving your space
+   - WS37-10: Click popover: a Familiar's thread without leaving your space
    - WS37-11: Squad asks in Needs you, grouped by Familiar
    - WS37-12: Squad box in the Hub and pausing the squad or one Familiar
    - WS37-13: Job chats: job header, job brief and Take over into your own chat
-   - WS37-14: >-
-   - WS37-15: >-
+   - WS37-14: First run and the squad list: onboarding step, Activate Familiars, Squad settings tab
+   - WS37-15: Switch Familiar over to the squad: settings migration, old panel and approvals retired
    - WS37-16: P1 acceptance: a week with Vivi and Cid
 2. **P2: Memory and reach.**
    - Schema-fied memory.
