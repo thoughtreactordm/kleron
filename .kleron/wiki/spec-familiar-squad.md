@@ -1,0 +1,409 @@
+---
+title: 'Spec: Familiar Squad'
+created: '2026-11-21T15:00:00.000Z'
+updated: '2026-11-21T15:00:00.000Z'
+---
+# Spec: Familiar Squad
+
+**Status:** first-pass draft, 2026-11-21. Workstream **WS37**, depends on WS35 (the Hub). UX is still open: design mocks come next, and cards are cut only after they settle. Every section marked **UX: mock pending** waits on them.
+**Source:** design interview with the project owner, recorded in [[explore-familiar-rethink]]. Decisions below are the owner's answers unless marked *proposed*.
+**Supersedes:** [[spec-familiar]], [[spec-familiar-sidekick]], [[spec-familiar-p3]], [[spec-familiar-chains]], [[spec-familiar-summary]], [[spec-familiar-hardening]]. Parts of [[spec-familiar-connectors]] and [[spec-familiar-avatar]] carry over, as noted.
+
+## Summary
+
+Familiar becomes a small **squad**: a few autonomous Familiars. Each one owns a **domain**: an outcome such as "main stays green" or "the board stays honest". Familiars notice work, do it unattended in a worktree through ordinary Hub-dispatched chats, open a PR, and report. They come back to you only for the few things that are yours to decide.
+
+The squad is bounded by hard caps so it never turns into a fleet. Guardrails live in the environment (hooks, worktrees, PR review), not in a per-action approval system. Accesses, directives, filing, tiers, grants, MCP trust and approval resume loops are all gone.
+
+Two Familiars ship switched on:
+- **Vivi**, an orange soft frog with a yellow accent: the Development domain.
+- **Cid**, a slate soft owl with no accent: the Project management domain.
+
+Familiars are never gendered: use the name, or "it".
+
+**Terminology (Owner):**
+- **Familiar:** one domain's agent: Vivi or Cid. Capitalised, plural "Familiars". Not "animal", "bot" or "agent".
+- **The squad:** your Familiars together.
+- **The species** (frog, owl) is only the avatar.
+
+## Why
+
+The first Familiar was designed as a guarded worker: every action classed, tiered and approved. It was meant to be an autonomous agent acting on your behalf. Leading with heavy guardrails produced most of its 46k lines and most of its UI.
+
+The rest of the industry converged on a simpler loop:
+1. A trigger starts an agent run in an isolated environment.
+2. The run ends in a PR or a message.
+3. Memory improves the next run.
+
+The landscape is in [[explore-familiar-rethink]] §1.
+
+## Decisions
+
+| # | Decision |
+|---|---|
+| R1 | The top-level unit is a **responsibility**, called a **domain**: an outcome a Familiar owns, not a role. |
+| R2 | No simulated company, job titles, org chart or hierarchy. |
+| R3 | Hard lines: a Familiar **never pushes to main** and **never modifies itself** (§6). |
+| R4 | The main guardrail is against **ballooning**, in the spirit of the 80% quota reserve. |
+| R5 | The board gains an **Agent To Do** column. To Do is the human's; Agent To Do is the squad's slush pile. A card shows the avatar of the Familiar working it. |
+| R6 | No up-front routing config: no rules, match lists or per-domain filters. |
+| R7 | Hard caps, all **defaults the user can raise**, with no ceilings (amended 2026-11-21: "use at your own risk"; arbitrary limits drive people away): **10 domains** switched on; **2 working** at once; nothing new starts past the **80% quota reserve**; **one job per domain** at a time. |
+| R8 | Each domain is **its own Familiar**, with its own name, avatar and memory. Peers only: only you create them, and they never spawn others or direct each other. |
+| R9 | The app routes, not a persona: **Jev**'s typed choice picks the domain from each domain's outcome line, and the reason shows on the card. Dragging a card onto an avatar overrides the pick. |
+| R10 | When Jev isn't confident, the inbox **asks once**, offering the top two domains. The card waits, and your answer feeds routing memory. |
+| R11 | Defaults ship. You add a domain by **describing it in a sentence**: a Familiar drafts the file and you accept it. Domains can be switched off and removed. |
+| R12 | In the Hub, `@name` talks to one Familiar. An unaddressed message is routed like a card, and the reply names the Familiar that answered. |
+| R13 | Jobs run **unattended in an isolated worktree**, with no prompts mid-job. Hooks enforce the hard lines. Everything else runs and is reported. |
+| R14 | Four things always wait for you: **merging any PR**, **posting as you**, **spending money** beyond subscriptions and the reserve, and **deleting** (remote branches, cards, docs, files outside the worktree). |
+| R15 | Closing the window keeps the squad working from the tray; quitting parks its jobs. Job state is **portable**, so a job can later be **handed to a Detached Space** (spec-hub P4/P5). |
+| R16 | A **new, small core** on Hub dispatch. The reusable engines are ported. The old engine is deleted at parity. |
+| R17 | Branch `<familiar>/<ws>-<n>-<slug>` (e.g. `vivi/ws9-4-dock-tabs`); worktree folder `vivi-ws9-4-dock-tabs`. A Familiar may push only its own `<familiar>/*` branches. A collision takes a `-2` suffix. No UUIDs. |
+| R18 | Switched on by default: **Development** (Vivi) and **Project management** (Cid). App QA and design, and Docs and releases, ship switched off. |
+| R19 | Each Familiar keeps its own notes, and all share one "about you" scope. Memory is **schema-fied**: a Familiar never combs one big file (§9). Repo conventions become proposed `AGENTS.md`/`CLAUDE.md` edits. |
+| R20 | ntfy carries "needs you" and done pings. Discord is for `@`-messaging a Familiar and answering its asks, and each Familiar posts as itself. |
+| R21 | Domain files live in `~/.kleron/familiars/<familiar>.md`, outside every repo. Anything squad-related in a project's `.kleron/` is gitignored by default for new projects. |
+| R22 | There is no separate brief engine: the brief is Cid's morning pass. |
+| R23 | Asks join the Hub's **Needs you**; there is no separate Familiar inbox. Finished work *is* the job chats: "recent work" lists them with their outcome, with no separate feed store. |
+| R24 | Familiars are tiles in the **Spaces strip**, in its bottom section (where the Familiar button is today), kept apart from spaces. |
+| R25 | Each Familiar has **one ongoing Hub thread**. It compacts itself to stay bounded. Each job is its own chat, linked from the thread. |
+| R26 | **One shared allowance** for the whole squad, on top of the reserve. |
+| R27 | A card's lifecycle: the Familiar opens a PR and the card moves to **In Review**. Your merge moves it to **Done**. A stuck job returns the card to Agent To Do and puts it in Needs you. |
+| R28 | Build the core directly, with no prototype phase. |
+| R29 | Vivi is an orange soft frog with a yellow (amber) accent: the Development Familiar. Cid is a **slate** soft owl with no accent: the Project management Familiar (U5). |
+| R30 | Jobs without a card (a CI failure, a PR comment, the morning pass) appear only in the Familiar's thread and job chats, never on the board. |
+| R31 | A new workstream, WS37. The open WS31 cards were deleted on 2026-11-21. `ws31/policy-review` (WS31-100) is abandoned. |
+| R32 | **Owner:** Familiars coordinate through **shared work, not messages**. A Familiar that finds work in another domain files a card into **Agent To Do**, with context in the body and a "Filed by <Familiar> · from <card or job>" line linking its job chat. Routing (R9) sends it on as usual, and a free Familiar picks it up at once. A Familiar never picks the recipient, starts another's job, or shares a job: whoever checks out a card owns it. |
+| R33 | **Owner:** hand-off **depth of one**. A card filed from a job that itself came from a hand-off can't be handed off again without you. That attempt becomes an ask in Needs you. There is no per-job cap on cards filed. |
+| R34 | **Owner:** no Familiar-to-Familiar questions mid-job. A Familiar reads shared state instead: the board, the wiki, PRs, and other Familiars' job chats and checkpoints. When the answer isn't there, it asks you in Needs you. The receiving job of a hand-off gets the originating job's checkpoint summary in its prompt. |
+| R35 | **Owner:** **Professor** returns as a **built-in Familiar domain**, off by default. Its outcome is "you stay fluent in your own codebase", and its output is for **you**, not for agents' context (the old Professor's failure). Two outputs: **What changed and why** digests, which pull decisions and their reasons out of merged PRs, job chats and spec decision tables, and spaced **quizzes** in its thread, drawn from real decisions. It writes only to its thread (and wiki digests). It never touches code or agent memory. Its output is capped (one digest a week, a few questions a day). |
+| R36 | **Owner:** Professor's Familiar is **Rydia**, an emerald fox. Quizzes come in **both** formats: multiple choice (with the reason and the source) and open questions Rydia grades. Wrong answers come back sooner (spaced review). Digests go to **both** places: a short version in Rydia's thread and the full one as a weekly wiki doc. |
+
+### UX decisions (mock rounds)
+
+Mocks are built from real Nuxt UI and the app theme (`.claude/mocks/squad`), in the artifact "Familiar Squad — mock 1".
+
+| # | Decision |
+|---|---|
+| U1 | **Owner:** hovering a Familiar's strip tile opens its **peek**, mimicking a space's peek, in `SpacePeek`'s layout: status, asks, the running job, next up, a three-up tally, then actions. A click opens its **thread**. Build: generalise `SpacePeekPopover` (tab-join included) to take any peek body, rather than copying it. |
+| U2 | **Owner:** squad asks in Needs you are **grouped by Familiar**, in a collapsible group per Familiar. The Familiar groups come first, and items within a group run oldest to newest. Routing asks (the app asking, R9) follow in their own section, also oldest to newest. Your own chats' prompts keep today's flat rows. |
+| U3 | **Owner:** keep the **Squad box** in the Hub's right column. It holds a roster line per Familiar (what each is doing), the next scheduled thing, the allowance and quota meters, and a **Pause squad** switch (running jobs park, nothing new starts). No tallies: those stay in the peek (U1). |
+| U4 | **Owner:** Agent To Do cards reuse `KanbanCard`'s existing Familiar assignee chip ("Vivi · next up"), with the routing reason in its tooltip. |
+| U5 | **Owner:** Cid's fur is **slate**, which keeps it clear of the theme's amber primary. |
+| U6 | A Familiar tile matches a space tile: `UChip` with a success dot while working and a warning count when it needs you. Waiting is dimmed and asleep. No custom rings. |
+| U7 | **Owner:** the squad list (switch on and off, add, edit, remove) opens from the Squad box's settings cog **and** from a Squad tab in Settings. |
+| U8 | **Owner:** the off-by-default built-ins are **Eiko**, a purple (violet) rabbit for App QA and design, and **Cecil**, a white cat for Docs and releases. The palette has no white yet (§10). |
+| U9 | **Owner:** built-in Familiars are **removable** like any other. Kleron can restore a built-in from the squad list's menu. |
+| U10 | **Owner:** the first-run card **replaces the onboarding wizard's Familiar step**. If Familiars are off, the Hub's Squad box shows **Activate Familiars**, which opens the same flow as a modal. There is no "Familiar is now a squad" migration text: the old Familiar had one user. |
+| U11 | **Owner:** old Familiar data is **dropped**: notes, directives, policies and run history. New Familiars start fresh, with no habits carried over. |
+| U12 | **Owner:** "Not now" leaves the Familiars off, with Activate Familiars in the Squad box. |
+| U13 | **Owner:** the old Familiar panel is **removed**. **Clicking** a Familiar's tile opens an **expanded popover** anchored to the tile, so you stay in your space. It holds the Familiar's thread, a composer, its controls, and jumps to its thread in the Hub or to a job chat. Hover still shows the peek (U1). |
+| U14 | **Owner:** **Take over** stops the Familiar, moves the card to In Progress under you, keeps the worktree, and turns the job chat into **your ordinary chat** in that space, so you carry on there. |
+| U15 | **Owner:** you can steer a running job from its job chat **and** from the Familiar's thread. |
+| U16 | **Owner:** the collapsed **job brief** stays. It must carry relevant context, and it is hidden by default. |
+| U17 | **Owner:** a job goes **stuck after 3 failed tries**. The ways out are Give a hint and retry, Take over (U14), and Move the card to To Do. |
+| U18 | **Owner:** a squad pause shows as a pause button above the Familiar tiles in the strip; click it to resume. A single Familiar can also be paused from its peek or popover. Pausing parks a running job **at its next step**. When the allowance is spent, **each job** that would spend raises its own "Allow once" ask. |
+| U19 | **Owner:** the **app** drafts a new Familiar's file from your sentence, and no Familiar shapes its peers. *Proposed*, on the owner's "is a cheap model right?": the draft goes through Smart Routing as a `writing` task under the default routing profile, rather than a fixed cheap model. Routing profiles are already your option, so there is no new setting. |
+| U20 | **Owner:** Cecil uses **pastel stone** fur until the avatar kit gets a white. |
+| U21 | **Owner:** the click popover (U13) closes on **Escape or a click outside**, like other popovers. Its header holds Pause, Domain file, and Open thread in the Hub; job lines hold Open job. |
+
+## 1. Concepts
+
+- **Squad:** the set of Familiars switched on, at most `squad.maxDomains` (default 10, R7).
+- **Familiar / domain:** one markdown file (§2), made of an identity, an outcome line, triggers and a playbook. The Familiar *is* the domain; there is no separate "role" object.
+- **Job:** one goal a Familiar works until it ends.
+  - A job is one dispatched chat in a space, running in its own worktree.
+  - A card job ends in a PR (or stuck).
+  - A non-card job (R30) ends in a report in the thread, or a PR when it changed code.
+  - Jobs are internal: you see them as chats, not as a separate list.
+- **Thread:** the Familiar's one ongoing Hub conversation (R25). You talk to it there, and it reports there.
+- **Hand-off:** a card one Familiar files for another domain, routed like any card (R32–R34). It is the only way Familiars coordinate.
+- **Ask:** something only you can do, which lands in Needs you (R14, R10). An ask never blocks a running job mid-flight: the job hands the ask back and either finishes the rest or parks (§6.3).
+
+## 2. Domain files
+
+Path: `~/.kleron/familiars/<familiar-id>.md` (R21). Kleron seeds Vivi and Cid on first run, plus the two switched-off domains (R18).
+
+```md
+---
+id: vivi
+name: Vivi
+avatar: { species: frog, color: orange, accent: yellow }
+outcome: Keeps main green and your open PRs moving.   # Jev routes on this line
+on: true
+triggers:
+  - agent-todo          # takes cards routed from Agent To Do
+  - ci-failed           # a failing check on main or on its own branches
+  - pr-activity         # review comments, failing checks, conflicts on open PRs
+  - schedule: 'mon 09:00'   # weekly dependency and branch hygiene
+agent: null             # optional brand/model; null uses the routing default
+---
+# Playbook
+
+How Vivi works its domain, in plain prose: what "green" means here, what to try
+first, when to hand back.
+```
+
+- **Triggers** come from a small built-in vocabulary (*proposed*): `agent-todo`, `ci-failed`, `pr-activity`, `issue-opened`, `release-tag`, `board-change`, and `schedule: '<days> <HH:MM>'`. No filters or match rules (R6).
+- **Familiars never write these files** (R3). They propose a diff that you accept: in the thread, or in Needs you for a new domain (R11).
+- Removing a file removes the domain. Switching one on past the cap is refused with "switch one off first" (R7).
+- Shipped defaults and their playbooks:
+  - **Vivi** (Development): keep main green, mind your open PRs, weekly dependency and branch hygiene, and work Agent To Do cards that are code.
+  - **Cid** (Project management):
+    - a morning pass across live spaces, which is the brief (R22);
+    - keep the board honest: cards whose PRs merged, stale In Progress, missing acceptance criteria;
+    - turn a ready spec into draft cards for you to accept;
+    - work Agent To Do cards that are PM work.
+  - **Off by default:**
+    - App QA and design: Preview smoke after changes, token and contrast drift.
+    - Docs and releases: docs follow code, release notes on a tag.
+    - Their Familiars are TBD.
+
+## 3. The board
+
+- **Agent To Do** is a new column (`agent-todo`) between To Do and In Progress (R5). It is added for new projects, and once to existing boards.
+- **Routing (R9, R10):**
+  - When a card enters Agent To Do, Jev gets the card (title, body, labels, workstream) and every switched-on Familiar's `outcome` line.
+  - It returns `{ familiar, confidence, reason }`.
+  - Above the threshold, the card is claimed: the avatar and reason show on it.
+  - Below the threshold, Needs you gets one ask offering the top two Familiars.
+  - Dragging a card onto a Familiar's strip tile (or onto its avatar on the card) assigns it directly.
+- **Pickup:** a claimed card waits in Agent To Do until its Familiar is free (R7). It then moves to In Progress with the avatar.
+- **Lifecycle (R27):**
+  - The PR opens → In Review.
+  - Your merge → Done, picked up by the existing GitHub poll.
+  - Stuck → back to Agent To Do with a note on the card, and an ask in Needs you.
+- Non-card jobs never touch the board (R30).
+- **UX: mock pending:** the column, a claimed card, a routing ask, drag-to-avatar.
+
+## 4. Jobs
+
+- **Start:** a trigger fires for a Familiar. The squad host checks the caps (R7, R26).
+  - It then calls Hub dispatch (`kleron_space_dispatch` internals) for the target space, with `worktree: true` and an unattended permission mode (R13).
+  - The prompt is assembled from the playbook, the card or event, and the matching memory (§9).
+- **Names (R17):**
+  - branch `<familiar>/<ws>-<n>-<slug>` for card jobs;
+  - `<familiar>/<slug>` for event jobs (e.g. `vivi/fix-ci-lint-2026-11-21`);
+  - the worktree folder mirrors the branch with `/` as `-`.
+- **State:** a `Job` record (§10) holds the Familiar, space, card, branch, worktree, chat id, state and a checkpoint. It is enough to resume after a quit, and to hand off to a Detached Space later (R15).
+- **End:**
+  - The job reads its outcome from the chat (the existing `dispatchOutcome`).
+  - It posts one line to the Familiar's thread, linking the job chat and any PR.
+  - It updates the card (R27) and writes memory (§9).
+- **Steer and take over:** a job is an ordinary chat. You can open it, type into it, or stop it like any chat.
+- **Parked:**
+  - On quit: jobs park and resume on the next launch.
+  - Over the quota reserve or the allowance: they wait, with the reason on the Familiar's tile.
+
+## 5. Caps (R4, R7, R26)
+
+| Cap | Default | Enforced at |
+|---|---|---|
+| Domains switched on | 10, raisable (R7) | switching a domain on, accepting a new one |
+| Jobs running at once | 2, raisable (R7) | job start (queue) |
+| Jobs per Familiar | 1 | job start |
+| Quota reserve | 80% of any subscription window | job start (existing `providerUsage`) |
+| Shared allowance | `$` per week, API-billed brands only | job start, and charging during a job |
+| Thread size | compacted past a token budget | thread append (R25) |
+| Memory entries per Familiar | 50 | memory write (§9) |
+
+The caps are settings with defaults and no ceilings (R7). Raising them is the user's call on their attention, quota and machine. The settings description says so plainly.
+
+## 6. Guardrails
+
+### 6.1 Hard lines (R3), enforced where an agent can't argue
+
+| Line | Enforcement |
+|---|---|
+| Never push to main | A git `pre-push` hook installed in every squad worktree refuses any ref outside `refs/heads/<familiar>/*`, and any force-push or `--delete`. Git hooks fail **closed**: a non-zero exit stops the push. Recommend GitHub branch protection on main as well. |
+| Never modify itself | The per-run shell hooks (`cli-per-run-shell-hooks`) and the file-write gate refuse writes under `~/.kleron/familiars/`, Kleron's `userData` (settings, DBs) and its install directory. |
+
+These per-run hooks **fail open** on timeout. The pre-push hook is therefore the load-bearing control for main. The self-modification paths are also kept out of the worktree's reach by process cwd and OS permissions (*proposed*: run the agent with those paths read-only where the platform allows it).
+
+### 6.2 Waits for you (R14)
+
+A command in one of these classes is refused in the job with a message telling the agent to hand it back with `kleron_squad_ask`. The job then carries on with the rest of its work. The ask lands in Needs you, and **you** do the action (one click runs it from the host) or dismiss it.
+
+| Class | Detected by | Ask shows |
+|---|---|---|
+| Merge any PR | `gh pr merge`, `git merge` into a non-Familiar branch, then push | Covered by R27: the PR is in In Review; no separate ask |
+| Posting as you | `gh pr comment`, `gh issue create/comment`, connector sends, email | The draft text, with **Send** |
+| Spending money | Paid API calls past the subscription and reserve; the allowance hit | Why, and **Allow once** or **Raise allowance** |
+| Deleting | `git push --delete`, card or doc deletes, `rm` outside the worktree | What would go, with **Delete** |
+
+The existing git and shell parsers (`policy/git.ts`, `policy/shell.ts`) do the detection. No tiers, classes table, grants or MCP trust.
+
+### 6.3 Everything else
+
+It runs, and it is visible afterwards:
+- the job chat;
+- the audit log (`audit.ts`);
+- the thread line;
+- for card jobs, the PR.
+
+## 7. The Hub and the strip
+
+- **Strip (R24):** the Familiars sit as tiles in the bottom section of the Spaces strip, apart from spaces.
+  - A tile shows the avatar, plus a state: idle, working (with the job's short title), waiting (cap or quota), or needs you (badge).
+  - Clicking a tile opens the Familiar's thread.
+  - A tile is a drop target for cards (R9).
+- **Thread (R25):**
+  - Each Familiar has one Hub chat, kept in the Hub's chat DB with `origin: { kind: 'squad', familiar }`.
+  - You talk to it there. Its job starts, ends and asks appear there as compact lines linking the job chats.
+  - `@name` in the main Hub chat routes there (R12).
+  - "Recent work" is a filtered view of its job chats (R23).
+- **Needs you (R23):** squad asks join the existing cross-space list. Inline actions are Send, Delete, Allow once, pick a Familiar, Open job.
+- **Brief (R22):** Cid's morning pass posts to Cid's thread, and the Hub can pin today's.
+- **UX: mock pending:** strip tiles and their states, the thread, a job line, the ask cards in Needs you, the Hub with the squad present.
+
+## 8. Off-desk (R20)
+
+- **ntfy:** needs-you and done pings, through WS34's notification layer.
+- **Discord:** the existing transport (`connectors/discord/gateway.ts`, `rest.ts`).
+  - `@vivi …` in the paired channel routes to Vivi's thread.
+  - Asks post with buttons.
+  - Each Familiar posts as itself, via a channel webhook with a per-Familiar name and avatar (*proposed*).
+
+## 9. Memory (R19)
+
+Memory is small typed entries, stored per Familiar plus a shared "about you" scope, in `~/.kleron/familiars/memory/` (*proposed*).
+
+```ts
+interface MemoryEntry {
+  id: string
+  type: 'preference' | 'convention' | 'fact' | 'lesson'
+  scope: { kind: 'you' } | { kind: 'space'; spaceId: string } | { kind: 'familiar'; familiar: string }
+  keys?: string[]        // paths, workstream tags, labels
+  summary: string        // one line
+  body?: string          // short, capped
+  usedAt?: number
+  createdAt: number
+}
+```
+
+- **Load:**
+  - A job gets the entries whose scope matches its Familiar and space, plus "you". Of those, it keeps the ones whose keys overlap the card's workstream, labels or touched paths.
+  - Over a small budget, it sees summaries only and pulls bodies by tool.
+  - Nothing is combed in bulk.
+- **Write:**
+  - At a job's end, the Familiar adds or updates entries.
+  - At the cap it must merge or retire one first, and entries unused for N jobs are offered for retirement.
+  - "About you" entries are proposed, and you accept them (R3).
+- **Harness memory:** `CLAUDE.md`, `AGENTS.md`, Claude auto memory and Codex memories still load in every job chat, through its CLI. The squad never copies repo conventions into its own memory. It proposes an edit to those files instead.
+
+## 10. Data shapes (draft)
+
+```ts
+type FamiliarId = string                       // file stem: 'vivi'
+
+interface Familiar {
+  id: FamiliarId
+  name: string
+  avatar: { species: string; color: string; accent?: string }
+  outcome: string
+  on: boolean
+  triggers: SquadTrigger[]
+  agent?: string | null
+  playbook: string                           // markdown body
+}
+
+type SquadTrigger =
+  | 'agent-todo' | 'ci-failed' | 'pr-activity' | 'issue-opened' | 'release-tag' | 'board-change'
+  | { schedule: string }
+
+type JobState = 'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked'
+
+interface Job {
+  id: string
+  familiar: FamiliarId
+  spaceId: string
+  cardId?: string
+  trigger: SquadTrigger | 'message'
+  branch: string
+  worktree: string | null
+  chatId: string | null
+  state: JobState
+  waitReason?: string
+  checkpoint?: { summary: string; at: number }   // portable for hand-off (R15)
+  prUrl?: string
+  costUsd: number
+  createdAt: number
+  endedAt?: number
+}
+
+type SquadAsk =
+  | { kind: 'route'; cardId: string; options: [FamiliarId, FamiliarId] }
+  | { kind: 'post'; jobId: string; target: string; draft: string }
+  | { kind: 'delete'; jobId: string; what: string }
+  | { kind: 'spend'; jobId: string; why: string; usd?: number }
+  | { kind: 'stuck'; jobId: string; note: string }
+  | { kind: 'domain'; draft: Familiar }          // a new domain to accept (R11)
+  | { kind: 'memory'; entry: MemoryEntry }     // an "about you" entry to accept
+```
+
+**Settings:**
+- the `familiar.squad.*` keys: `maxDomains`, `maxConcurrent`, `allowanceUsdPerWeek`, `quotaReserve`, `routingConfidence`;
+- tier metadata per WS24. *Proposed:* minTier `advanced`, as Familiar today.
+
+### 10.1 Today's `familiar.*` settings (*proposed*, U7)
+
+| Fate | Keys |
+|---|---|
+| **Keep** | `enabled` (the squad's master switch), `closeToTray`, `keepAwake`, `startAtLogin`, `githubToken`, `linkPreviews.enabled`, `desktopNotifications`, `push.enabled/server/topic/token`, `connector.enabled/provider/discord.token/telegram.token`, `catalogRefresh.enabled`, `events.dailyCap` |
+| **Convert** | `maxConcurrentRuns` → `squad.maxConcurrent`; `defaultDailyCapUsd` → `squad.allowanceUsdPerWeek`; `runTimeoutMinutes` → `squad.jobTimeoutMinutes`; `chain.retries` → `squad.maxTries` (3, U17); `chain.checkTimeoutMinutes` → `squad.checkTimeoutMinutes`; `brief.time/weekdays` → the schedule trigger in `cid.md`; `push.approval/brief/finished/parked` and `connector.approval/brief/finished/parked` → one event set (needs you, brief, done, stuck); `connector.allowApprove` → answering asks from Discord |
+| **Drop** | `name`, `role` (each Familiar's file has its own), `approvalExpiryHours`, `maxApprovalResumes`, `filing.timeoutMs`, `chain.maxCoordinatorTurns`, `summary.hostFallback`, `summary.quietMinutes`, `timeline.liveDefault`, `brief.enabled` (Cid's switch replaces it), `connector.detail` |
+
+## 11. Code reuse (R16)
+
+See [[explore-familiar-rethink]] §3 for the survey.
+
+- **Ported:**
+  - the scheduler, `github.ts` and `worktree.ts`;
+  - `policy/git.ts` and `policy/shell.ts`, now as detectors for §6.2;
+  - the Discord gateway and REST client;
+  - `events/ghInbound.ts`, `events/release.ts`, and the CI poll core;
+  - ntfy push, attachments, link previews, `audit.ts`, and the upkeep runners as playbook tools;
+  - the avatar system ([[spec-familiar-avatar]]) and close-to-tray uptime.
+- **Built on:**
+  - Hub dispatch and result;
+  - Needs you;
+  - chat permission modes and worktree isolation;
+  - per-run shell hooks;
+  - Jev (the delegate router's typed decision);
+  - `providerUsage` for the reserve.
+- **Deleted at parity (P3):**
+  - accesses, directives and filing;
+  - tiers, grants, MCP trust and the approvals layer;
+  - proposals, chains (coordinator, supervisor, land), and `cards.ts`;
+  - the brief engine;
+  - the Familiar panel's Policy, Directives and Runs tabs, and `familiar.db`'s concept tables.
+
+## 12. Phases
+
+1. **P1: Core.**
+   - Domain files and the squad host, with the caps.
+   - Jobs on Hub dispatch, with R17 names and an unattended mode.
+   - The pre-push hook and the self-modification gate.
+   - `kleron_squad_ask` and the §6.2 detectors.
+   - Agent To Do, Jev routing with the ask-once fallback, and the card lifecycle.
+   - Strip tiles, threads and Needs you items.
+   - Vivi and Cid with their shipped playbooks.
+2. **P2: Memory and reach.**
+   - Schema-fied memory.
+   - The shared allowance and its Hub readout.
+   - ntfy pings, and Discord with per-Familiar identity.
+   - Cid's morning pass as the brief.
+3. **P3: Port and retire.**
+   - The event triggers (`ci-failed`, `pr-activity`, `issue-opened`, `release-tag`).
+   - The off-by-default domains, and drafting a domain from a sentence (R11).
+   - Delete the old engine and UI, and migrate or drop `familiar.db`.
+4. **P4: Hand-off.** Move a parked job to a Detached Space when the desktop quits (R15). This depends on spec-hub P4.
+
+## Open questions
+
+1. **UX:** mocks for §3 and §7 before any card is cut.
+2. The Jev confidence threshold, and how a routing answer is stored as memory.
+3. The thread's compaction mechanism and token budget.
+4. ~~Existing users' Familiar data~~: dropped (U11).
+5. ~~The Familiars for the two off-by-default domains.~~ Settled as Eiko and Cecil (U8).
+6. Discord per-Familiar identity: channel webhooks, or one bot with an embed per Familiar?
+7. Release line: which version WS37 targets, and whether its P1 replaces the old Familiar behind a flag until P3.
