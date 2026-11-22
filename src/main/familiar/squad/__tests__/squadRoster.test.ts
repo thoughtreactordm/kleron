@@ -121,6 +121,16 @@ describe('SquadRoster', () => {
     ])
   })
 
+  it('adds a new Familiar from its file, and never over one that exists (R11)', async () => {
+    await roster.start()
+    const pip =
+      '---\nid: pip\nname: Pip\navatar: { species: bear, color: teal }\noutcome: Docs.\non: true\n---\n# Playbook\n'
+    const squad = await roster.add('pip', pip)
+    expect(squad.familiars.find((f) => f.id === 'pip')).toMatchObject({ name: 'Pip', on: true })
+    await expect(roster.add('pip', pip)).rejects.toThrow(/already in the squad/)
+    await expect(roster.add('bad', '---\nname: Bad\n---\n')).rejects.toThrow(/wouldn't load/)
+  })
+
   it('restores a built-in switched as asked', async () => {
     await roster.start()
     await roster.remove('vivi')

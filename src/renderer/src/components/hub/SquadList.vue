@@ -1,6 +1,6 @@
 <template>
-  <!-- The squad list (spec-familiar-squad U7, U9): switch each Familiar on and
-       off, open its thread or domain file, change its look, reset or remove it.
+  <!-- The squad list (spec-familiar-squad U7, U9, R11): add a Familiar, switch
+       each on and off, open its thread or domain file, change its look, reset or remove it.
        It reads the familiars folder even while the squad is off. -->
   <UCard
     variant="outline"
@@ -18,6 +18,14 @@
           class="type-micro text-dimmed"
           >{{ onCount }} of {{ cap }} on</span
         >
+        <UButton
+          label="New Familiar"
+          icon="i-lucide-plus"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          @click="newOpen = true"
+        />
         <UDropdownMenu :items="headerMenu">
           <UButton
             icon="i-lucide-ellipsis"
@@ -47,8 +55,8 @@
       No Familiars in the squad.
       {{
         list.removedBuiltIns.length
-          ? 'Restore the built-ins from the menu above.'
-          : 'Add a domain file to the familiars folder.'
+          ? 'Add one with New Familiar, or restore the built-ins from the menu.'
+          : 'Add one with New Familiar.'
       }}
     </p>
     <ul
@@ -138,6 +146,8 @@
       </li>
     </ul>
 
+    <SquadNewFamiliarModal v-model:open="newOpen" />
+
     <UModal
       v-model:open="lookOpen"
       :title="lookFor ? `Change ${lookFor.name}'s look` : 'Change look'"
@@ -194,6 +204,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
+import SquadNewFamiliarModal from './SquadNewFamiliarModal.vue'
 
 const squad = useSquadStatusStore()
 const settings = useSettingsStore()
@@ -237,6 +248,8 @@ function leaveSettings(): void {
   settingsNavigation.close()
 }
 
+const newOpen = ref(false)
+
 const lookOpen = ref(false)
 const lookFor = ref<SquadListEntry | null>(null)
 function changeLook(f: SquadListEntry): void {
@@ -246,7 +259,7 @@ function changeLook(f: SquadListEntry): void {
 function saveLook(look: FamiliarLook): Promise<void> {
   const f = lookFor.value
   if (!f) return Promise.resolve()
-  // The squad's tone is always soft (R29): the file keeps the animal, fur and accent.
+  // The picker keeps the look's tone (R29, U20): the file keeps the animal, fur, accent and tone.
   return squad.setLook(f.id, {
     species: look.species,
     color: look.color,
@@ -378,6 +391,7 @@ function brokenMenu(b: SquadList['broken'][number]): DropdownMenuItem[][] {
 const headerMenu = computed((): DropdownMenuItem[] => {
   const removed = list.value?.removedBuiltIns ?? []
   return [
+    { label: 'New Familiar…', icon: 'i-lucide-plus', onSelect: () => (newOpen.value = true) },
     {
       label: 'Restore removed built-ins',
       icon: 'i-lucide-rotate-ccw',

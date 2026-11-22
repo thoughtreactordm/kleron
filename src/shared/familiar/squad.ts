@@ -70,6 +70,11 @@ export interface Familiar {
   code?: false
 }
 
+/** A new Familiar's drafted or edited file, checked (R11): what it makes, or why it won't load. */
+export type FamiliarDraftCheck =
+  | { ok: true; file: string; familiar: Familiar }
+  | { ok: false; file: string; error: string }
+
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */
 export interface BrokenFamiliar {
   /** The file stem. */
