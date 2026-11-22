@@ -400,6 +400,21 @@ describe('ending a job', () => {
     expect(job(j.id).state).toBe('done')
   })
 
+  it('a turn cut off by a dead CLI says why once, not again from its reply (WS37-17)', async () => {
+    h.caps.maxTries = 2
+    const j = await queue()
+    const died = "The agent's process was killed (SIGKILL) before it finished this turn."
+    h.chats.set('chat-1', {
+      report: { status: 'failed', error: died },
+      costUsd: 0,
+      lastReply: `I'll run the tests now.\n\n${died}`
+    })
+    await h.host.pump()
+    expect(job(j.id).checkpoint?.summary).toBe(
+      `The last attempt failed: ${died}\n\nI'll run the tests now.`
+    )
+  })
+
   it('a failed turn retries in the same worktree, told why, until the tries run out', async () => {
     h.caps.maxTries = 2
     const j = await queue()

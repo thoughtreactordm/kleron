@@ -426,3 +426,82 @@ describe('ClaudeStreamSession interrupted turn', () => {
     expect(turnEvents()).toEqual(['turn:start'])
   })
 })
+
+// WS37-17: a CLI that dies with work unfinished (killed, crashed) must read as
+// a failed turn, not a clean session end, or a squad job whose CLI died is
+// taken as done with its half-written reply.
+describe('ClaudeStreamSession process death', () => {
+  const errorText = (): string | undefined =>
+    parserEvents().find((e) => e.type === 'agent:error')?.message
+  const ended = (): string[] =>
+    parserEvents()
+      .map((e) => e.type)
+      .filter((t) => t === 'agent:error' || t === 'agent:complete')
+
+  it('reports a turn whose CLI was killed mid-way as an error, naming the signal', () => {
+    service.sendUser(CONV, 'run sleep 120')
+    emit(INIT)
+    emit(assistantText("I'll run sleep 120 now."))
+    proc().emit('exit', null, 'SIGKILL')
+    proc().emit('close')
+
+    expect(ended()).toEqual(['agent:error'])
+    expect(errorText()).toBe(
+      "The agent's process was killed (SIGKILL) before it finished this turn."
+    )
+  })
+
+  it('reports a session parked on a background task whose CLI died as an error', () => {
+    service.sendUser(CONV, 'sleep in the background')
+    emit(INIT)
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 't1',
+      task_type: 'local_bash',
+      description: 'sleep 120',
+      tool_use_id: 'tu1'
+    })
+    emit(assistantText("It's running in the background; I'll reply when it's done."))
+    emit(RESULT)
+    proc().emit('exit', 137, null)
+    proc().emit('close')
+
+    expect(ended()).toEqual(['agent:error'])
+    expect(errorText()).toMatch(/exited with code 137/)
+  })
+
+  it('ends cleanly when the CLI exits after its turn finished', () => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit(assistantText('hi'))
+    emit(RESULT)
+    proc().emit('exit', null, 'SIGKILL')
+    proc().emit('close')
+
+    expect(ended()).toEqual(['agent:complete'])
+  })
+
+  it('ends cleanly when Kleron stops the session mid-turn', () => {
+    service.sendUser(CONV, 'run sleep 120')
+    emit(INIT)
+    service.stop(CONV)
+    proc().emit('exit', null, 'SIGTERM')
+    proc().emit('close')
+
+    expect(ended()).toEqual(['agent:complete'])
+  })
+
+  it('treats a death after the next message as a death again, after a Stop', () => {
+    service.sendUser(CONV, 'first')
+    emit(INIT)
+    service.interrupt(CONV)
+    emit(RESULT_INTERRUPTED)
+    service.sendUser(CONV, 'second')
+    emit(INIT)
+    proc().emit('exit', null, 'SIGKILL')
+    proc().emit('close')
+
+    expect(ended()).toEqual(['agent:error'])
+  })
+})

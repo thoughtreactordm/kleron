@@ -641,11 +641,19 @@ export const useChatStore = defineStore('chat', () => {
     const turns: { id: string; title: string; step: string }[] = []
     for (const [key, state] of convStates) {
       if (convSpace.get(key) !== spaceId) continue
-      if (state.activeTerminalId === null && state.streamingTurnTerminalId === null) continue
+      // A turn parked on background tasks isn't over: the CLI resumes it when
+      // they finish, so a squad job or a dispatch waiting on it is still running.
+      const parked = state.backgroundWaitTasks.length
+      if (state.activeTerminalId === null && state.streamingTurnTerminalId === null && !parked) {
+        continue
+      }
       turns.push({
         id: key,
         title: summaryOf(key)?.title || 'Untitled chat',
-        step: turnStep(state.messages)
+        step:
+          state.activeTerminalId === null && state.streamingTurnTerminalId === null
+            ? `Waiting on ${parked === 1 ? 'a background task' : `${parked} background tasks`}`
+            : turnStep(state.messages)
       })
     }
     return turns

@@ -195,6 +195,7 @@ first, when to hand back.
 - **Stuck:** after `familiar.squad.maxTries` failed attempts, or a start that can't happen (space gone, held by another instance), the host files a `stuck` ask (`raisedBy: 'host'`) and then ends the job `stuck`.
   - The card moves back to Agent To Do under a new route state, `stuck`, which is open and so holds the card against being routed again.
   - The "note on the card" is the chip's tooltip: the route reason (the three ways out) above the last error. Nothing is written into the card file.
+  - **A CLI that dies counts as a failed try (WS37-17).** A Claude session that exits without Kleron asking it to (no stop, idle timeout, park or Stop), while a turn is open or background tasks are pending, reports `agent:error` naming the signal or exit code. A chat parked on background tasks counts as running in its space, so its parked reply isn't read as the job's result.
 - **The ways out:**
   - `SquadHost.retryJob(jobId, hint)` is **Give a hint and retry**. The job queues again with fresh tries, and its stuck asks close. The hint is stored on the job (`hint`) and told to every later attempt. The route goes back to `claimed`, and the card moves to In Progress again once the job runs. Pickup now waits for a retried job to leave `queued`.
   - `SquadRouting.moveStuckToTodo(jobId)` is **Move to To Do**. The route closes, the stuck asks close as done, and the card's chip goes.
