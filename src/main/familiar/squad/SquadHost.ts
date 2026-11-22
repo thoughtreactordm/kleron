@@ -26,13 +26,18 @@ import {
   type SquadAskState,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
-import type { SquadAskView, SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
+import type {
+  SquadAskView,
+  SquadFamiliarStatus,
+  SquadSummary
+} from '../../../shared/familiar/squadThread'
+import { systemTimeZone } from '../../../shared/familiar/wallClock'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
-import { askViews, familiarStatuses } from './squadStatus'
+import { askViews, familiarStatuses, squadSummary, subscriptionBrands } from './squadStatus'
 
 /** The caps a start checks (§5). Defaults with no ceilings (R7). */
 export interface SquadCaps {
@@ -163,6 +168,13 @@ export function weekStart(now: number): number {
   const d = new Date(now)
   d.setHours(0, 0, 0, 0)
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d.getTime()
+}
+
+/** Monday 00:00 local time of the week after `now`'s: where this week's allowance resets. */
+export function nextWeekStart(now: number): number {
+  const d = new Date(weekStart(now))
+  d.setDate(d.getDate() + 7)
   return d.getTime()
 }
 
@@ -457,6 +469,44 @@ export class SquadHost {
       asks: this.asks(),
       pauses: this.deps.store.pauses(),
       now: this.now()
+    })
+  }
+
+  /**
+   * The Hub's Squad box (U3, U18): the pause, this week's allowance, the
+   * busiest subscription window and the next schedule. An unreadable meter
+   * leaves the quota out, as it doesn't hold work either.
+   */
+  async summary(familiars: readonly Familiar[]): Promise<SquadSummary> {
+    const now = this.now()
+    const caps = this.deps.caps()
+    const brandOf = (f: Familiar): string | null => this.brandFor(f)
+    const usage = new Map<string, ProviderUsageSnapshot | null>()
+    await Promise.all(
+      subscriptionBrands(familiars, brandOf).map(async (brand) => {
+        try {
+          usage.set(brand, (await this.deps.usage?.get(brand as AgentBrand)) ?? null)
+        } catch (err) {
+          console.warn(`[squad] reading the ${brand} quota failed:`, err)
+        }
+      })
+    )
+    const since = weekStart(now)
+    return squadSummary({
+      familiars,
+      jobs: this.deps.store.listJobs(),
+      pauses: this.deps.store.pauses(),
+      pausedSince: this.deps.store.pausedAt(),
+      allowance: {
+        spentUsd: this.deps.store.paidSpendSince(since),
+        capUsd: caps.allowanceUsdPerWeek,
+        resetsAt: nextWeekStart(now)
+      },
+      quotaReserve: caps.quotaReserve,
+      brandOf,
+      usage,
+      timezone: systemTimeZone(),
+      now
     })
   }
 

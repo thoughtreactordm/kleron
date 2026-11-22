@@ -46,6 +46,35 @@ export interface SquadFamiliarStatus {
   lastFinishedAt: number | null
 }
 
+// ── The Squad box (§7: U3, U18; §5: R7, R26) ─────────────────────────────────
+
+/** The Hub's Squad box, from main on `squad:summary`. The roster lines read `squad:status`. */
+export interface SquadSummary {
+  /** The squad-wide pause (U18); null while the squad runs. */
+  paused: { since: number; parked: number } | null
+  /** This week's shared allowance (R26): paid spend since Monday 00:00. */
+  allowance: {
+    spentUsd: number
+    capUsd: number
+    resetsAt: number
+    /** Jobs on a per-use brand that wait while it is spent. */
+    holding: number
+  }
+  /** The busiest subscription window the squad runs on (R7); null when none reads. */
+  quota: {
+    brand: string
+    label: string
+    percentUsed: number
+    resetsAt: number | null
+    /** 0–100: no new job starts from here. */
+    reservePercent: number
+    /** Familiars whose next job waits on this window. */
+    waiting: FamiliarId[]
+  } | null
+  /** The next schedule trigger of a switched-on Familiar. */
+  next: { familiar: FamiliarId; at: number } | null
+}
+
 // ── Needs you (§7: R23, U2) ──────────────────────────────────────────────────
 
 /**

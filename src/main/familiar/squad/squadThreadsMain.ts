@@ -23,6 +23,7 @@ import {
   type SquadAskView,
   type SquadDeliverRequest,
   type SquadFamiliarStatus,
+  type SquadSummary,
   type SquadMessageRoute,
   type SquadRosterEntry,
   type SquadRouteOutcome
@@ -176,7 +177,13 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
     const deps = get()
     return deps ? deps.host.askViews(deps.roster.squad.familiars) : []
   })
-  ipcMain.handle('squad:pause', (_e, input: { familiar: FamiliarId; paused: boolean }) => {
+  // The Hub's Squad box (U3, U18).
+  ipcMain.handle('squad:summary', async (): Promise<SquadSummary | null> => {
+    const deps = get()
+    return deps ? deps.host.summary(deps.roster.squad.familiars) : null
+  })
+  // No `familiar`: the whole squad (U18).
+  ipcMain.handle('squad:pause', (_e, input: { familiar?: FamiliarId; paused: boolean }) => {
     const { host } = need()
     if (input.paused) host.pause(input.familiar)
     else host.resume(input.familiar)

@@ -69,7 +69,7 @@
 
     <!-- Grows with the window: the chat keeps its reading width, and the
          column takes the room that would otherwise sit empty beside it. It
-         collapses to Familiar's glyph (H6), and is only that below lg. Its
+         collapses to the glyph (H6), and is only that below lg. Its
          contents keep their full width (32cqw = 32% of this row) under the
          clip while the width animates, so nothing in them reflows. -->
     <aside
@@ -88,7 +88,7 @@
           class="absolute inset-y-0 right-0 flex w-[clamp(22rem,32cqw,32rem)] flex-col gap-3"
         >
           <HubNeedsYou :items="needsYou" />
-          <HubFamiliar @collapse="rightExpanded = false" />
+          <HubSquadBox @collapse="rightExpanded = false" />
         </div>
         <HubColumnStrip
           v-else
@@ -109,7 +109,7 @@
       <template #content>
         <div class="flex h-full min-h-0 flex-col gap-3 p-3">
           <HubNeedsYou :items="needsYou" />
-          <HubFamiliar @collapse="overlayOpen = false" />
+          <HubSquadBox @collapse="overlayOpen = false" />
         </div>
       </template>
     </USlideover>
@@ -122,9 +122,9 @@ import { useMediaQuery } from '@vueuse/core'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import HubColumnStrip from '@renderer/components/hub/HubColumnStrip.vue'
-import HubFamiliar from '@renderer/components/hub/HubFamiliar.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
 import HubNeedsYou from '@renderer/components/hub/HubNeedsYou.vue'
+import HubSquadBox from '@renderer/components/hub/HubSquadBox.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useHubLayoutSetting, useSpacesStrip } from '@renderer/composables/useSpacesStrip'

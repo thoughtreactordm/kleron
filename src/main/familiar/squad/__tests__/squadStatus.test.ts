@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Familiar, Job, SquadAskRecord } from '../../../../shared/familiar/squad'
-import type { SquadFamiliarStatus } from '../../../../shared/familiar/squadThread'
-import { askViews, familiarStatuses, type SquadStatusInput } from '../squadStatus'
+import type { SquadFamiliarStatus, SquadSummary } from '../../../../shared/familiar/squadThread'
+import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
+import {
+  askViews,
+  familiarStatuses,
+  squadSummary,
+  type SquadStatusInput,
+  type SquadSummaryInput
+} from '../squadStatus'
 
 const NOW = new Date(2026, 10, 22, 15, 0).getTime()
 const YESTERDAY = NOW - 24 * 60 * 60_000
@@ -185,5 +192,99 @@ describe('askViews (WS37-11)', () => {
     expect(view.job).toBeNull()
     expect(view.familiar?.name).toBe('vivi')
     expect(view.error).toBe('gh failed')
+  })
+})
+
+describe('squadSummary', () => {
+  const usage = (
+    percentUsed: number,
+    resetsAt: number | null = NOW + 3_600_000
+  ): ProviderUsageSnapshot =>
+    ({
+      brand: 'claude',
+      windows: [
+        { id: 'five_hour', label: 'Session', subtitle: '5-hour window', percentUsed, resetsAt },
+        { id: 'seven_day', label: 'Weekly', percentUsed: 10, resetsAt: NOW + 86_400_000 }
+      ]
+    }) as unknown as ProviderUsageSnapshot
+
+  const summarize = (patch: Partial<SquadSummaryInput>): SquadSummary =>
+    squadSummary({
+      familiars: [fam('vivi'), fam('cid')],
+      jobs: [],
+      pauses: { squad: false, familiars: new Set() },
+      pausedSince: null,
+      allowance: { spentUsd: 1, capUsd: 5, resetsAt: NOW + 86_400_000 },
+      quotaReserve: 0.8,
+      brandOf: () => 'claude',
+      usage: new Map([['claude', usage(41)]]),
+      timezone: 'UTC',
+      now: NOW,
+      ...patch
+    })
+
+  it('reads the busiest live window, and no one waits under the reserve', () => {
+    expect(summarize({}).quota).toEqual({
+      brand: 'claude',
+      label: '5-hour window',
+      percentUsed: 41,
+      resetsAt: NOW + 3_600_000,
+      reservePercent: 80,
+      waiting: []
+    })
+  })
+
+  it('names who waits once the window passes the reserve', () => {
+    const s = summarize({
+      usage: new Map([['claude', usage(82)]]),
+      jobs: [job({ familiar: 'vivi', state: 'queued' })]
+    })
+    expect(s.quota?.waiting).toEqual(['vivi'])
+  })
+
+  it('a window past its reset holds no one', () => {
+    expect(summarize({ usage: new Map([['claude', usage(90, NOW - 1)]]) }).quota?.percentUsed).toBe(
+      10
+    )
+  })
+
+  it('a Familiar on the default brand reads the meter but is not held by it', () => {
+    const s = summarize({
+      brandOf: () => null,
+      usage: new Map([['claude', usage(90)]]),
+      jobs: [job({ familiar: 'vivi', state: 'queued' })]
+    })
+    expect(s.quota).toMatchObject({ brand: 'claude', percentUsed: 90, waiting: [] })
+  })
+
+  it('counts paid jobs the spent allowance holds', () => {
+    const s = summarize({
+      brandOf: (f) => (f.id === 'cid' ? 'openrouter' : 'claude'),
+      allowance: { spentUsd: 5, capUsd: 5, resetsAt: NOW + 1 },
+      jobs: [
+        job({ familiar: 'cid', state: 'queued' }),
+        job({ familiar: 'cid', state: 'parked', parkedBy: 'allowance' }),
+        job({ familiar: 'cid', state: 'queued', spendAllowed: true }),
+        job({ familiar: 'vivi', state: 'queued' })
+      ]
+    })
+    expect(s.allowance.holding).toBe(2)
+  })
+
+  it('reports the squad pause with what it parked', () => {
+    const s = summarize({
+      pauses: { squad: true, familiars: new Set() },
+      pausedSince: NOW - 60_000,
+      jobs: [job({ state: 'parked', parkedBy: 'pause' }), job({ state: 'queued' })]
+    })
+    expect(s.paused).toEqual({ since: NOW - 60_000, parked: 1 })
+    expect(summarize({}).paused).toBeNull()
+  })
+
+  it('finds the next schedule of a switched-on Familiar', () => {
+    const cid = { ...fam('cid'), triggers: [{ schedule: 'daily 09:00' }] }
+    const off = { ...fam('off', false), triggers: [{ schedule: 'daily 16:00' }] }
+    const s = summarize({ familiars: [fam('vivi'), cid, off], now: Date.UTC(2026, 10, 22, 15) })
+    expect(s.next).toEqual({ familiar: 'cid', at: Date.UTC(2026, 10, 23, 9) })
   })
 })

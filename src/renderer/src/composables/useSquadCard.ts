@@ -6,6 +6,7 @@ import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import type { FamiliarLook } from '@renderer/components/panels/familiar/avatar/expression'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import type { JobState, SquadCardView, SquadFamiliarRef } from '@shared/familiar/squad'
+import type { SquadFamiliarState } from '@shared/familiar/squadThread'
 import { useSquadBoardStore } from '../stores/squadBoard'
 
 export interface SquadChip {
@@ -23,6 +24,14 @@ export interface SquadChip {
 }
 
 const looks = new Map<string, FamiliarLook>()
+
+/** A Familiar's face for its state: its strip tile and its Squad box line (U6). */
+export function squadExpression(state: SquadFamiliarState, done = false): FamiliarExpression {
+  if (state === 'needs-you') return 'needs'
+  if (done) return 'done'
+  if (state === 'working') return 'working'
+  return state === 'waiting' || state === 'paused' || state === 'off' ? 'asleep' : 'idle'
+}
 
 /**
  * The avatar look a Familiar file names. The squad's tone is always soft (R29).

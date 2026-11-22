@@ -2,15 +2,24 @@
 // show (spec-familiar-squad §7: R24, U1, U6), read from the host's jobs, asks
 // and pauses. Pure, so it is tested without electron.
 
-import type {
-  Familiar,
-  FamiliarId,
-  Job,
-  SquadAsk,
-  SquadAskRecord,
-  SquadFamiliarRef
+import type { AgentBrand } from '../../../shared/adapters/types'
+import {
+  API_BILLED_BRANDS,
+  parseSquadSchedule,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type SquadAsk,
+  type SquadAskRecord,
+  type SquadFamiliarRef
 } from '../../../shared/familiar/squad'
-import type { SquadAskView, SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
+import type {
+  SquadAskView,
+  SquadFamiliarStatus,
+  SquadSummary
+} from '../../../shared/familiar/squadThread'
+import { nextWallSlot } from '../../../shared/familiar/wallClock'
+import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import { askNote } from './squadThreads'
 
 export interface SquadStatusInput {
@@ -135,4 +144,98 @@ export function askViews(input: {
         createdAt: rec.createdAt
       }
     })
+}
+
+export interface SquadSummaryInput {
+  familiars: readonly Familiar[]
+  /** Every job, oldest first. */
+  jobs: readonly Job[]
+  pauses: { squad: boolean; familiars: ReadonlySet<string> }
+  /** When the squad was paused; null while it runs. */
+  pausedSince: number | null
+  allowance: { spentUsd: number; capUsd: number; resetsAt: number }
+  /** 0–1, as the setting holds it. */
+  quotaReserve: number
+  /** The brand each Familiar's next job runs on; null when it runs on the chat default. */
+  brandOf(familiar: Familiar): string | null
+  /** The subscription meters read, by brand. */
+  usage: ReadonlyMap<string, ProviderUsageSnapshot | null>
+  timezone: string
+  now: number
+}
+
+/** An unnamed agent runs on the chat's default, which is Claude unless you set another. */
+export const DEFAULT_JOB_BRAND = 'claude'
+
+/** The subscription brands the switched-on Familiars run on: the quota meter reads these. */
+export function subscriptionBrands(
+  familiars: readonly Familiar[],
+  brandOf: (f: Familiar) => string | null
+): string[] {
+  const brands = familiars
+    .filter((f) => f.on)
+    .map((f) => brandOf(f) ?? DEFAULT_JOB_BRAND)
+    .filter((b) => !API_BILLED_BRANDS.has(b as AgentBrand))
+  return [...new Set(brands)]
+}
+
+/** The Hub's Squad box (U3, U18): the pause, the allowance, the busiest window, the next schedule. */
+export function squadSummary(input: SquadSummaryInput): SquadSummary {
+  const on = input.familiars.filter((f) => f.on)
+  const brandOf = (f: Familiar): string => input.brandOf(f) ?? DEFAULT_JOB_BRAND
+  const pending = input.jobs.filter((j) => j.state === 'queued' || j.state === 'parked')
+  const pendingFor = (f: Familiar): boolean => pending.some((j) => j.familiar === f.id)
+
+  const parked = pending.filter((j) => j.parkedBy === 'pause').length
+  const paused = input.pauses.squad ? { since: input.pausedSince ?? input.now, parked } : null
+
+  const { spentUsd, capUsd, resetsAt } = input.allowance
+  const holding =
+    spentUsd >= capUsd
+      ? pending.filter((j) => {
+          const f = on.find((x) => x.id === j.familiar)
+          return !!f && !j.spendAllowed && API_BILLED_BRANDS.has(brandOf(f) as AgentBrand)
+        }).length
+      : 0
+
+  // The busiest live window across the brands the squad runs on: the one that holds work first.
+  let quota: SquadSummary['quota'] = null
+  for (const brand of subscriptionBrands(on, input.brandOf)) {
+    for (const w of input.usage.get(brand)?.windows ?? []) {
+      if (w.resetsAt !== null && w.resetsAt <= input.now) continue
+      if (quota && quota.percentUsed >= w.percentUsed) continue
+      quota = {
+        brand,
+        label: w.subtitle ?? w.label,
+        percentUsed: w.percentUsed,
+        resetsAt: w.resetsAt,
+        reservePercent: Math.round(input.quotaReserve * 100),
+        waiting: []
+      }
+    }
+  }
+  if (quota && quota.percentUsed >= quota.reservePercent) {
+    const brand = quota.brand
+    // The host holds only a Familiar whose brand it knows, so the default brand holds no one.
+    quota.waiting = on
+      .filter((f) => input.brandOf(f) === brand && pendingFor(f))
+      .filter((f) => !input.pauses.squad && !input.pauses.familiars.has(f.id))
+      .map((f) => f.id)
+  }
+
+  let next: SquadSummary['next'] = null
+  for (const f of on) {
+    for (const t of f.triggers) {
+      if (typeof t !== 'object') continue
+      const rule = parseSquadSchedule(t.schedule)
+      if (!rule) continue
+      const at = nextWallSlot(
+        { timezone: input.timezone, weekdays: rule.weekdays, times: [rule.time] },
+        input.now
+      )
+      if (at !== null && (!next || at < next.at)) next = { familiar: f.id, at }
+    }
+  }
+
+  return { paused, allowance: { spentUsd, capUsd, resetsAt, holding }, quota, next }
 }

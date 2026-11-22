@@ -25,6 +25,22 @@
         aria-label="Familiars"
         role="group"
       >
+        <!-- A squad pause shows here; clicking it resumes (U18). -->
+        <UTooltip
+          v-if="squadStatus.summary?.paused"
+          text="Squad paused · click to resume"
+          :content="{ side: 'right' }"
+        >
+          <UButton
+            icon="i-lucide-pause"
+            size="xs"
+            color="warning"
+            variant="soft"
+            aria-label="Resume squad"
+            :loading="resuming"
+            @click="resume"
+          />
+        </UTooltip>
         <FamiliarTile
           v-for="familiar in threads.roster.value"
           :key="familiar.id"
@@ -36,13 +52,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import SpacesStrip from './SpacesStrip.vue'
 import FamiliarTile from './FamiliarTile.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
 
 // The strip on the shared Spaces state: in a space, and as the Hub's folded column.
 const strip = useSpacesStrip()
@@ -58,4 +75,16 @@ watch(
   },
   { immediate: true }
 )
+
+const resuming = ref(false)
+async function resume(): Promise<void> {
+  resuming.value = true
+  try {
+    await squadStatus.setSquadPaused(false)
+  } catch (error) {
+    notifyError({ title: "Couldn't resume the squad", error })
+  } finally {
+    resuming.value = false
+  }
+}
 </script>
