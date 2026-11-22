@@ -1,5 +1,6 @@
 // A Familiar's status badge and its header actions, shared by the strip peek
-// (WS37-9, spec-familiar-squad U1) and the thread popover (WS37-10, U13).
+// (WS37-9, spec-familiar-squad U1) and the thread popover (WS37-10, U13); the
+// domain file opener is the squad list's too (U7).
 import { computed, type ComputedRef } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import { useEditorPanel } from './useEditorPanel'
@@ -26,21 +27,16 @@ export interface FamiliarControls {
   switchOnOff: ComputedRef<FamiliarAction>
 }
 
-export function useFamiliarControls(
-  familiar: () => SquadRosterEntry,
-  status: () => SquadFamiliarStatus | undefined,
-  /** Its latest job just finished (the tile's happy face). */
-  done: () => boolean
-): FamiliarControls {
+/**
+ * Open a Familiar's domain file in Kleron's editor (the peek, the thread
+ * popover and the squad list). The editor is a space's panel, so from the Hub
+ * this enters the space behind it first. Throws with why.
+ */
+export function useOpenDomainFile(): (id: string) => Promise<void> {
   const squad = useSquadStatusStore()
   const editor = useEditorPanel()
   const strip = useSpacesStrip()
-
-  /**
-   * Open its domain file in Kleron's editor. The editor is a space's panel, so
-   * from the Hub this enters the space behind it first.
-   */
-  async function openDomainFile(id: string): Promise<void> {
+  return async (id) => {
     const file = await squad.domainFile(id)
     if (strip.atHub.value) {
       const space = strip.currentId.value
@@ -50,6 +46,16 @@ export function useFamiliarControls(
     }
     await editor.openFile(file, { pin: true })
   }
+}
+
+export function useFamiliarControls(
+  familiar: () => SquadRosterEntry,
+  status: () => SquadFamiliarStatus | undefined,
+  /** Its latest job just finished (the tile's happy face). */
+  done: () => boolean
+): FamiliarControls {
+  const squad = useSquadStatusStore()
+  const openDomainFile = useOpenDomainFile()
 
   function action(
     what: string,

@@ -4,6 +4,7 @@
 
 import type { AgentBrand } from '../adapters/types'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, Weekday } from './types'
+import { describeCadence } from './wallClock'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
 export type FamiliarId = string
@@ -72,6 +73,23 @@ export interface SquadSnapshot {
   /** Built-ins that were seeded once and whose file is gone: the squad list offers to restore them (U9). */
   removedBuiltIns: FamiliarId[]
 }
+
+/** A Familiar in the squad list (U7): its file as loaded, and whether Kleron ships it (U9). */
+export interface SquadListEntry extends Familiar {
+  builtIn: boolean
+}
+
+/** The squad list and the first-run card (U7, U10), read from main whether or not the squad is on. */
+export interface SquadList {
+  familiars: SquadListEntry[]
+  /** Files that didn't load; a built-in's can be reset to the shipped file. */
+  broken: (BrokenFamiliar & { builtIn: boolean })[]
+  /** Removed built-ins the list can restore (U9), with their shipped names. */
+  removedBuiltIns: { id: FamiliarId; name: string }[]
+}
+
+/** Why a switch-on is refused at the domain cap (R7). The squad list shows it on the disabled switch. */
+export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settings'
 
 /**
  * `taken-over`: you took the job over (U14). It ended there, and its chat,
@@ -186,6 +204,17 @@ export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: st
 export const BRANCH_PROTECTION_NOTE =
   "Familiars can't push to main: a git hook in each of their worktrees refuses it. " +
   'For a second lock, turn on branch protection for main on GitHub (Settings → Branches).'
+
+/** First-run copy (U10): the two hard lines (§6.1)… */
+export const SQUAD_NEVERS = ['Push to main', 'Change their own rules or Kleron’s settings'] as const
+
+/** …and the four hand-backs (§6.2, R14). */
+export const SQUAD_WAITS_FOR_YOU = [
+  'Merge any PR',
+  'Post as you (comments, issues, messages)',
+  'Spend money past the allowance',
+  'Delete branches, cards or docs'
+] as const
 
 /** A worktree's folder mirrors its branch, with `/` as `-`. */
 export function worktreeDirFor(branch: string): string {
@@ -380,6 +409,23 @@ const SCHEDULE = /^(\S+)\s+([01]\d|2[0-3]):([0-5]\d)$/
 const dayIndex = (name: string): Weekday | null => {
   const i = (DAY_NAMES as readonly string[]).indexOf(name)
   return i === -1 ? null : (i as Weekday)
+}
+
+const EVENT_TRIGGER_WORDS: Record<SquadEventTrigger, string> = {
+  'agent-todo': 'Agent To Do cards',
+  'ci-failed': 'CI failures',
+  'pr-activity': 'PR activity',
+  'issue-opened': 'New issues',
+  'release-tag': 'Release tags',
+  'board-change': 'Board changes'
+}
+
+/** What a trigger watches, in words: `Agent To Do cards`, `Every Mon at 09:00: Monday hygiene`. */
+export function describeSquadTrigger(trigger: SquadTrigger): string {
+  if (typeof trigger === 'string') return EVENT_TRIGGER_WORDS[trigger]
+  const parsed = parseSquadSchedule(trigger.schedule)
+  const when = parsed ? describeCadence(parsed.weekdays, [parsed.time]) : trigger.schedule
+  return trigger.section ? `${when}: ${trigger.section}` : when
 }
 
 /** A schedule in one spelling, `mon 09:00`: the same schedule written another way is the same trigger. */

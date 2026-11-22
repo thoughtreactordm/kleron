@@ -3,11 +3,12 @@
 // together and refetched on `squad:changed`, so the tile counts and the list
 // agree. The Hub's Squad box (U3, U18) reads its summary in the same refresh.
 // The peek's actions (Pause, Domain file, Switch off), the squad pause and the
-// asks' answers go back through here.
+// asks' answers go back through here. So does the squad list (U7, U9): it reads
+// the familiars folder even while the squad is off, for the first-run card (U10).
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import type { FamiliarId } from '@shared/familiar/squad'
+import type { FamiliarId, SquadAvatar, SquadList } from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useSettingsStore } from './settings'
@@ -21,21 +22,31 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const asks = ref<SquadAskView[]>([])
   /** The Squad box's pause, meters and next schedule; null while the squad is off. */
   const summary = ref<SquadSummary | null>(null)
+  /** The squad list: every domain file, on or off; null until first read. */
+  const list = ref<SquadList | null>(null)
   let started = false
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | null = null
 
   async function refresh(): Promise<void> {
     const n = ++seq
-    const [list, open, sum] = await Promise.all([
+    const [all, open, sum, squadList] = await Promise.all([
       window.api.squadStatus().catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status')),
       window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks')),
-      window.api.squadSummary().catch(swallowTransient(null, 'squad summary'))
+      window.api.squadSummary().catch(swallowTransient(null, 'squad summary')),
+      window.api.squadList().catch(swallowTransient(list.value, 'squad list'))
     ])
     if (n !== seq) return
-    statuses.value = new Map(list.map((s) => [s.familiar, s]))
+    statuses.value = new Map(all.map((s) => [s.familiar, s]))
     asks.value = open
     summary.value = sum
+    list.value = squadList
+  }
+
+  /** Take the list a write answered with, then refetch the rest. */
+  async function afterListWrite(write: Promise<SquadList>): Promise<void> {
+    list.value = await write
+    await refresh()
   }
 
   function refreshSoon(): void {
@@ -80,10 +91,29 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     await refresh()
   }
 
-  /** Switch a Familiar on or off (R11). Throws with why. */
-  async function setOn(familiar: FamiliarId, on: boolean): Promise<void> {
-    await window.api.squadSetOn({ familiar, on })
-    await refresh()
+  /** Switch a Familiar on or off (R11). Refused past the domain cap (R7). Throws with why. */
+  function setOn(familiar: FamiliarId, on: boolean): Promise<void> {
+    return afterListWrite(window.api.squadSetOn({ familiar, on }))
+  }
+
+  /** Change a Familiar's look (its domain file's `avatar:`). Throws with why. */
+  function setLook(familiar: FamiliarId, avatar: SquadAvatar): Promise<void> {
+    return afterListWrite(window.api.squadSetLook({ familiar, avatar }))
+  }
+
+  /** Put a built-in's shipped file back (U9). Throws with why. */
+  function resetBuiltIn(familiar: FamiliarId): Promise<void> {
+    return afterListWrite(window.api.squadResetBuiltIn({ familiar }))
+  }
+
+  /** Remove a domain: its file goes. Throws with why. */
+  function remove(familiar: FamiliarId): Promise<void> {
+    return afterListWrite(window.api.squadRemove({ familiar }))
+  }
+
+  /** Bring every removed built-in back (U9). Throws with why. */
+  function restoreBuiltIns(): Promise<void> {
+    return afterListWrite(window.api.squadRestoreBuiltIns())
   }
 
   /** A Familiar's domain file's path, for the editor. Throws with why. */
@@ -144,11 +174,16 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     statuses,
     asks,
     summary,
+    list,
     ensureLoaded,
     statusFor,
     setPaused,
     setSquadPaused,
     setOn,
+    setLook,
+    resetBuiltIn,
+    remove,
+    restoreBuiltIns,
     domainFile,
     actOnAsk,
     retryJob,

@@ -95,4 +95,61 @@ describe('SquadRoster', () => {
     const squad = await roster.start()
     expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
   })
+
+  it('prepares the folder without watching it, for the squad list while the squad is off', async () => {
+    const squad = await roster.prepare()
+    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
+    expect(roster.list().familiars.map((f) => [f.id, f.builtIn])).toEqual([
+      ['vivi', true],
+      ['cid', true]
+    ])
+  })
+
+  it('lists removed built-ins with their names, and broken files marked built-in or not', async () => {
+    await roster.start()
+    fs.writeFileSync(path.join(dir, 'cid.md'), 'no frontmatter')
+    fs.writeFileSync(path.join(dir, 'pip.md'), 'no frontmatter either')
+    await roster.remove('vivi')
+    const list = roster.list()
+    expect(list.removedBuiltIns).toEqual([{ id: 'vivi', name: 'Vivi' }])
+    expect(list.broken.map((b) => [b.id, b.builtIn])).toEqual([
+      ['cid', true],
+      ['pip', false]
+    ])
+  })
+
+  it('restores a built-in switched as asked', async () => {
+    await roster.start()
+    await roster.remove('vivi')
+    const squad = await roster.restoreBuiltIn('vivi', false)
+    expect(squad.familiars.find((f) => f.id === 'vivi')?.on).toBe(false)
+  })
+
+  it('resets a built-in to the shipped file and keeps its switch', async () => {
+    await roster.start()
+    const file = path.join(dir, 'vivi.md')
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, 'utf8').replace('on: true', 'on: false').replace('Vivi looks', 'Edited')
+    )
+    await roster.reload()
+    const squad = await roster.resetBuiltIn('vivi')
+    const vivi = squad.familiars.find((f) => f.id === 'vivi')
+    expect(vivi?.on).toBe(false)
+    expect(vivi?.playbook).toContain('Vivi looks after Development')
+    await expect(roster.resetBuiltIn('pip')).rejects.toThrow(/isn't a built-in/)
+  })
+
+  it('changes a look in the file, and refuses an edit that would not load', async () => {
+    await roster.start()
+    const squad = await roster.setAvatar('cid', { species: 'cat', color: 'rose', accent: 'lime' })
+    expect(squad.familiars.find((f) => f.id === 'cid')?.avatar).toEqual({
+      species: 'cat',
+      color: 'rose',
+      accent: 'lime'
+    })
+    await expect(
+      roster.setAvatar('cid', { species: 'dragon' as never, color: 'rose' })
+    ).rejects.toThrow(/wouldn't load/)
+  })
 })

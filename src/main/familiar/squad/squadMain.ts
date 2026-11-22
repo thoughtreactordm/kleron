@@ -11,10 +11,14 @@ import path from 'path'
 import { createRequire } from 'module'
 import type Database from 'better-sqlite3'
 import {
+  DOMAIN_CAP_HINT,
+  OPEN_JOB_STATES,
   SQUAD_CHANGED_CHANNEL,
   type FamiliarId,
   type Job,
-  type JobPrState
+  type JobPrState,
+  type SquadAvatar,
+  type SquadList
 } from '../../../shared/familiar/squad'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { SpaceTag } from '../../../shared/spaces'
@@ -445,6 +449,80 @@ function apply(): void {
   allowance = next
 }
 
+/** The roster the squad list reads while the squad is off (U7, U10). Never watched. */
+let coldRoster: SquadRoster | null = null
+
+/** The running squad's roster, or the folder read fresh while the squad is off. */
+async function listRoster(): Promise<SquadRoster> {
+  if (running) {
+    // Right after a switch-on, the running roster may not have loaded yet.
+    if (!running.roster.squad.familiars.length) await running.roster.reload()
+    return running.roster
+  }
+  coldRoster ??= new SquadRoster(familiarsDir())
+  await coldRoster.prepare()
+  return coldRoster
+}
+
+/** How many more Familiars may switch on before the domain cap (R7), not counting `except`. */
+function roomUnderCap(roster: SquadRoster, except?: FamiliarId): number {
+  const on = roster.squad.familiars.filter((f) => f.on && f.id !== except).length
+  return settingsService.get('familiar.squad.maxDomains') - on
+}
+
+/**
+ * Run a squad list write and answer with the list after it. The running
+ * roster tells the windows itself, as it does on a hand edit; a cold one can't.
+ */
+async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Promise<SquadList> {
+  const roster = await listRoster()
+  await write(roster)
+  if (!running) broadcast(SQUAD_CHANGED_CHANNEL)
+  return roster.list()
+}
+
+/** The squad list (U7, U9) and the first-run card (U10): they work whether or not the squad is on. */
+function installListIpc(): void {
+  ipcMain.handle('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
+  ipcMain.handle('squad:set-on', (_e, input: { familiar: FamiliarId; on: boolean }) =>
+    listWrite(async (roster) => {
+      if (input.on && roomUnderCap(roster, input.familiar) <= 0) {
+        const cap = settingsService.get('familiar.squad.maxDomains')
+        throw new Error(`The squad is at its cap of ${cap} switched on. ${DOMAIN_CAP_HINT}.`)
+      }
+      await roster.setOn(input.familiar, input.on)
+    })
+  )
+  ipcMain.handle('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
+    listWrite((roster) => roster.setAvatar(input.familiar, input.avatar))
+  )
+  ipcMain.handle('squad:reset-built-in', (_e, input: { familiar: FamiliarId }) =>
+    listWrite((roster) => roster.resetBuiltIn(input.familiar))
+  )
+  ipcMain.handle('squad:remove', (_e, input: { familiar: FamiliarId }) =>
+    listWrite(async (roster) => {
+      const open = running?.host
+        .jobsOf(input.familiar)
+        .find((j) => OPEN_JOB_STATES.includes(j.state))
+      if (open) throw new Error(`It has a job open (${open.title}). Stop the job first.`)
+      await roster.remove(input.familiar)
+    })
+  )
+  // Each comes back on as shipped while there's room under the cap, else off.
+  ipcMain.handle('squad:restore-built-ins', () =>
+    listWrite(async (roster) => {
+      for (const id of roster.squad.removedBuiltIns) {
+        await roster.restoreBuiltIn(id, roomUnderCap(roster) > 0)
+      }
+    })
+  )
+  // Outside every repo (R21): the editor opens it through the app root installSquad allows.
+  ipcMain.handle(
+    'squad:domain-file',
+    async (_e, familiar: FamiliarId): Promise<string> => (await listRoster()).fileFor(familiar)
+  )
+}
+
 /** Follow `familiar.enabled` from now on (call once, after settings load). */
 export function installSquad(): void {
   if (unsubscribe) return
@@ -501,6 +579,7 @@ export function installSquad(): void {
   })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
+  installListIpc()
   // A test seam for starting a job by hand, as a harness needs (a long job on cue).
   // The app's own starts are cards, thread messages and schedules (WS37-18).
   if (!app.isPackaged) {

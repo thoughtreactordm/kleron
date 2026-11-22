@@ -168,7 +168,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       agent: f.agent ?? null
     }))
   )
-  // The strip's tiles and peeks (R24, U1), and the peek's actions: Pause, Domain file, Switch off.
+  // The strip's tiles and peeks (R24, U1), and the peek's Pause.
   ipcMain.handle('squad:status', (): SquadFamiliarStatus[] => {
     const deps = get()
     return deps ? deps.host.statuses(deps.roster.squad.familiars) : []
@@ -189,13 +189,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
     if (input.paused) host.pause(input.familiar)
     else host.resume(input.familiar)
   })
-  ipcMain.handle('squad:set-on', async (_e, input: { familiar: FamiliarId; on: boolean }) => {
-    await need().roster.setOn(input.familiar, input.on)
-  })
-  // Outside every repo (R21): the editor opens it through the app root squadMain allows.
-  ipcMain.handle('squad:domain-file', (_e, familiar: FamiliarId): string =>
-    need().roster.fileFor(familiar)
-  )
+  // Switching on and off and the domain file are the squad list's, in squadMain (U7).
   // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
   ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
   ipcMain.handle(

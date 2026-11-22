@@ -73,20 +73,34 @@ function triggers(v: unknown): SquadTrigger[] {
 }
 
 /**
- * `raw` with its frontmatter's `on:` set, leaving every other line (and its
- * comments) as you wrote it. Throws when the file has no frontmatter.
+ * `raw` with one top-level frontmatter key set to `value` (YAML, on one line),
+ * leaving every other line (and its comments) as you wrote it. A block value
+ * under the key (its indented lines) is replaced too. Throws when the file
+ * has no frontmatter.
  */
-export function withOn(raw: string, on: boolean): string {
+function withKey(raw: string, key: string, value: string): string {
   const open = raw.match(/^---\r?\n/)
   const close = open && /\r?\n---(\r?\n|$)/.exec(raw.slice(open[0].length - 1))
   if (!open || !close) throw new Error('the file has no frontmatter')
   const end = open[0].length - 1 + close.index
   const body = raw.slice(open[0].length, Math.max(open[0].length, end))
-  const line = `on: ${on}`
-  const head = /^on:.*$/m.test(body)
-    ? open[0] + body.replace(/^on:.*$/m, line)
+  const line = `${key}: ${value}`
+  const existing = new RegExp(`^${key}:.*(?:\\r?\\n[ \\t]+.*)*$`, 'm')
+  const head = existing.test(body)
+    ? open[0] + body.replace(existing, line)
     : `${raw.slice(0, end)}\n${line}`
   return head + raw.slice(end)
+}
+
+/** `raw` with its frontmatter's `on:` set. Throws when the file has no frontmatter. */
+export function withOn(raw: string, on: boolean): string {
+  return withKey(raw, 'on', String(on))
+}
+
+/** `raw` with its frontmatter's `avatar:` set (Change look). Throws when the file has no frontmatter. */
+export function withAvatar(raw: string, look: SquadAvatar): string {
+  const accent = look.accent ? `, accent: ${look.accent}` : ''
+  return withKey(raw, 'avatar', `{ species: ${look.species}, color: ${look.color}${accent} }`)
 }
 
 /** Parse the file whose stem is `id`. */

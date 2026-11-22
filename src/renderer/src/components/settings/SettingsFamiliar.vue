@@ -66,7 +66,12 @@
         description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and accent: the eyes on a cat or fox, another part on the rest. The menu under the preview shows it in each mood."
         class="scroll-mt-4"
       >
-        <FamiliarAvatarPicker />
+        <FamiliarAvatarPicker
+          :look="familiarStore.look"
+          :save="familiarStore.saveAvatar"
+          :disabled="!familiarStore.running"
+          disabled-hint="Turn Familiar on to change its look."
+        />
       </UFormField>
 
       <UFormField
@@ -691,9 +696,12 @@ import {
 import { parseWallTime } from '@shared/familiar/wallClock'
 import type { SettingsSchema } from '@shared/settings/schema'
 import FamiliarAvatarPicker from '../panels/familiar/avatar/FamiliarAvatarPicker.vue'
+import { useFamiliarStore } from '@renderer/stores/familiar'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+
+const familiarStore = useFamiliarStore()
 
 type FamiliarTextKey = 'familiar.name' | 'familiar.role'
 type FamiliarNumberKey =
