@@ -58,21 +58,27 @@ function defaultCwd(id: SpaceId): string | null {
 }
 
 /** Make the space live in main without showing it (H33). */
-function wake(input: HubDispatchInput): { ok: true; woke: boolean } | { ok: false; error: string } {
+function wake(
+  input: HubDispatchInput
+): { ok: true; woke: boolean } | { ok: false; error: string; lasting: true } {
   const { entry } = input
   if (isSpaceLive(entry.id)) return { ok: true, woke: false }
   const at = localPath(entry)
-  if (!at) return { ok: false, error: `${entry.name} can't be reached from this machine.` }
+  if (!at) {
+    return { ok: false, lasting: true, error: `${entry.name} can't be reached from this machine.` }
+  }
   const opened = openSpaceInMain({ kind: entry.kind, path: at, name: entry.name })
   if (opened.ok) return { ok: true, woke: true }
   if (opened.reason === 'claimed') {
     return {
       ok: false,
+      lasting: true,
       error: `${entry.name} is open in ${describeClaimHolder(opened.holder)}, so this window can't run work in it.`
     }
   }
   return {
     ok: false,
+    lasting: true,
     error:
       `${entry.name} couldn't be opened` +
       (opened.unavailable.length ? `: ${opened.unavailable.join(', ')} unavailable.` : '.')
@@ -115,7 +121,9 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   const pmRoot = getSpacePmRoot(entry.id)
   const cwd = defaultCwd(entry.id)
   const at = localPath(entry)
-  if (!pmRoot || !cwd || !at) return { ok: false, error: `${entry.name} has no folder to work in.` }
+  if (!pmRoot || !cwd || !at) {
+    return { ok: false, lasting: true, error: `${entry.name} has no folder to work in.` }
+  }
   let prepared: PreparedWorktree | undefined
   if (typeof input.worktree === 'object') {
     try {

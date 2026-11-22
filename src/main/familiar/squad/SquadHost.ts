@@ -492,7 +492,14 @@ export class SquadHost {
         worktree: { branch: job.branch, ...(job.worktree ? { path: job.worktree } : {}) }
       })
       if (!outcome.ok) {
-        this.update(job.id, { waitReason: `Couldn't start: ${outcome.error}` })
+        // A space another instance holds, or one that can't be reached, stays
+        // that way: stuck for you, rather than starting the moment it frees up.
+        this.update(
+          job.id,
+          outcome.lasting
+            ? { state: 'stuck', waitReason: outcome.error, endedAt: this.now() }
+            : { waitReason: `Couldn't start: ${outcome.error}` }
+        )
         return
       }
       const ranOn = outcome.brand ?? brand ?? null

@@ -229,6 +229,21 @@ describe('starting a job', () => {
     )
   })
 
+  it('sticks a job whose space another instance holds, instead of retrying it', async () => {
+    h.dispatchResult = () => ({
+      ok: false,
+      lasting: true,
+      error: "kleron is open in the packaged Kleron (pid 1), so this window can't run work in it."
+    })
+    const j = await queue()
+    expect(j).toMatchObject({ state: 'stuck', endedAt: NOW })
+    expect(j.waitReason).toMatch(/open in the packaged Kleron/)
+    h.dispatchResult = harness().dispatchResult
+    await h.host.pump()
+    expect(job(j.id).state).toBe('stuck')
+    expect(h.dispatched).toHaveLength(1)
+  })
+
   it('keeps a failed dispatch queued with why, and retries on the next pump', async () => {
     h.dispatchResult = () => ({ ok: false, error: 'The Kleron window is closed.' })
     const j = await queue()

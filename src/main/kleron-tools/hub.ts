@@ -175,7 +175,15 @@ export type HubDispatchOutcome =
       prepared?: PreparedWorktree
       woke: boolean
     }
-  | { ok: false; error: string }
+  | {
+      ok: false
+      error: string
+      /**
+       * The space can't take work from this window (another instance holds it,
+       * or its folder can't be reached): retrying won't help until you act.
+       */
+      lasting?: boolean
+    }
 
 /** A dispatched chat as its space's chat.db holds it. */
 export interface DispatchedChat {
