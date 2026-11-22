@@ -770,6 +770,12 @@ export const workstreamCreate = defineTool({
       .array(z.string())
       .optional()
       .describe('Workstream tags this workstream depends on'),
+    integrationBranch: z
+      .string()
+      .optional()
+      .describe(
+        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+      ),
     humanInstructed: z
       .boolean()
       .optional()
@@ -779,7 +785,10 @@ export const workstreamCreate = defineTool({
   },
   hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ name, tag, description, color, dependsOn, humanInstructed }, ctx) {
+  async handler(
+    { name, tag, description, color, dependsOn, integrationBranch, humanInstructed },
+    ctx
+  ) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_create',
@@ -791,7 +800,14 @@ export const workstreamCreate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the workstream', gate.message)
     try {
-      const ws = workstreamsFor(ctx).createWorkstream({ name, tag, description, color, dependsOn })
+      const ws = workstreamsFor(ctx).createWorkstream({
+        name,
+        tag,
+        description,
+        color,
+        dependsOn,
+        integrationBranch
+      })
       return textResult(JSON.stringify(ws))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -811,11 +827,17 @@ export const workstreamUpdate = defineTool({
     dependsOn: z
       .array(z.string())
       .optional()
-      .describe('Replace the workstream tags this workstream depends on')
+      .describe('Replace the workstream tags this workstream depends on'),
+    integrationBranch: z
+      .string()
+      .optional()
+      .describe(
+        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+      )
   },
   hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ tag, name, description, color, order, dependsOn }, ctx) {
+  async handler({ tag, name, description, color, order, dependsOn, integrationBranch }, ctx) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_update',
@@ -830,7 +852,8 @@ export const workstreamUpdate = defineTool({
         ...(description !== undefined ? { description } : {}),
         ...(color !== undefined ? { color } : {}),
         ...(order !== undefined ? { order } : {}),
-        ...(dependsOn !== undefined ? { dependsOn } : {})
+        ...(dependsOn !== undefined ? { dependsOn } : {}),
+        ...(integrationBranch !== undefined ? { integrationBranch } : {})
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {

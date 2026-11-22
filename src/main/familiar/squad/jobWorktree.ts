@@ -19,8 +19,18 @@ const WORKTREES_DIR = path.join('.claude', 'worktrees')
 /** The highest suffix tried before giving up: a sign something else is wrong. */
 const MAX_SUFFIX = 50
 
+/** A job's base branch isn't in the repo: retrying won't make it appear. */
+export class MissingBaseError extends Error {
+  constructor(repo: string, base: string) {
+    super(
+      `${base} isn't a local branch in ${path.basename(repo)}. Create it, or fix the workstream's integration branch, then retry.`
+    )
+    this.name = 'MissingBaseError'
+  }
+}
+
 /**
- * Cut a worktree for `branch` from the repo's HEAD, or, given the `path` a
+ * Cut a worktree for `branch` from `base` (a local branch, else the repo's HEAD), or, given the `path` a
  * parked job left, pick that one back up (re-adding it when only the branch
  * survived). Either way its squad hooks are (re)installed first, and a
  * worktree they can't go in is an error.
@@ -28,10 +38,11 @@ const MAX_SUFFIX = 50
 export async function prepareJobWorktree(
   repo: string,
   branch: string,
-  existing?: string
+  existing?: string,
+  base?: string
 ): Promise<PreparedWorktree> {
   const familiar = familiarOfBranch(branch)
-  const prepared = await cutOrReuse(repo, branch, existing)
+  const prepared = await cutOrReuse(repo, branch, existing, base)
   await installSquadHooks(prepared.path, familiar)
   return prepared
 }
@@ -39,7 +50,8 @@ export async function prepareJobWorktree(
 async function cutOrReuse(
   repo: string,
   branch: string,
-  existing?: string
+  existing: string | undefined,
+  base: string | undefined
 ): Promise<PreparedWorktree> {
   const git = createGit(repo)
   if (existing) {
@@ -53,6 +65,7 @@ async function cutOrReuse(
     // Both gone: start over under the same name.
   }
 
+  if (base && !(await branchExists(repo, base))) throw new MissingBaseError(repo, base)
   // Worktrees need a commit to branch from.
   try {
     await git.revparse(['--verify', 'HEAD'])
@@ -67,7 +80,7 @@ async function cutOrReuse(
     const id = worktreeDirFor(name)
     const dir = path.join(repo, WORKTREES_DIR, id)
     if (fs.existsSync(dir) || (await branchExists(repo, name))) continue
-    await git.raw(['worktree', 'add', '-b', name, dir])
+    await git.raw(['worktree', 'add', '-b', name, dir, ...(base ? [`refs/heads/${base}`] : [])])
     return { id, branch: name, path: dir }
   }
   throw new Error(`Every name from ${branch} to ${branch}-${MAX_SUFFIX} is taken.`)

@@ -32,6 +32,8 @@ interface JobRow {
   title: string
   brief: string
   branch: string
+  base: string | null
+  landed_on: string | null
   worktree: string | null
   chat_id: string | null
   state: string
@@ -73,6 +75,8 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   title: 'title',
   brief: 'brief',
   branch: 'branch',
+  base: 'base',
+  landedOn: 'landed_on',
   worktree: 'worktree',
   chatId: 'chat_id',
   state: 'state',
@@ -135,6 +139,8 @@ function rowToJob(row: JobRow): Job {
   if (row.parked_by) job.parkedBy = row.parked_by as JobParkedBy
   const checkpoint = parseJson<Job['checkpoint']>(row.checkpoint)
   if (checkpoint) job.checkpoint = checkpoint
+  if (row.base) job.base = row.base
+  if (row.landed_on) job.landedOn = row.landed_on
   if (row.hint) job.hint = row.hint
   if (row.pr_url) job.prUrl = row.pr_url
   if (row.pr_state) job.prState = row.pr_state as JobPrState

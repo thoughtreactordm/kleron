@@ -367,6 +367,8 @@ export class SquadRouting {
   jobChanged(job: Job, from: JobState): void {
     if (this.disposed || !job.cardId) return
     if (job.state === 'in-review') this.follow(job, IN_REVIEW_STATUS)
+    // Landed on its workstream's integration branch: that merge is the card's.
+    else if (job.state === 'done' && job.landedOn) this.follow(job, DONE_STATUS)
     // Finished with no PR (a board job, or a push that failed): the work waits on your check.
     else if (job.state === 'done' && from === 'running' && !job.prUrl) {
       this.follow(job, IN_REVIEW_STATUS)

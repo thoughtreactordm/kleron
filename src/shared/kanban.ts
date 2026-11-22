@@ -308,6 +308,11 @@ export interface Workstream {
   cardCounter: number
   /** Workstream tags this workstream depends on (many). */
   dependsOn?: string[]
+  /**
+   * The local branch this workstream's card work lands on (e.g. `ws37/integration`).
+   * Squad jobs on its cards branch from it and fast-forward it when they finish.
+   */
+  integrationBranch?: string
 }
 
 /**
@@ -347,6 +352,7 @@ export interface WorkstreamCreate {
   description?: string
   color?: string
   dependsOn?: string[]
+  integrationBranch?: string
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -356,6 +362,8 @@ export interface WorkstreamUpdate {
   color?: string
   order?: number
   dependsOn?: string[]
+  /** An empty string clears it. */
+  integrationBranch?: string
 }
 
 /**

@@ -39,6 +39,7 @@ import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
+import type { LandResult } from './landJob'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 import { askViews, familiarStatuses, squadSummary, subscriptionBrands } from './squadStatus'
@@ -60,6 +61,8 @@ export interface SquadCard {
   ref?: string
   /** The workstream tag, e.g. `WS9`: a card the job files joins it by default. */
   workstream?: string
+  /** The workstream's integration branch: the job is cut from it and lands on it. */
+  integrationBranch?: string
   title: string
   body: string
 }
@@ -107,6 +110,11 @@ export interface SquadHostDeps {
   endChat?(chatId: string): void
   /** Hand a job's worktree to you: its squad hooks come out (Take over, U14). */
   releaseWorktree?(worktree: string): Promise<void>
+  /**
+   * Fast-forward a finished job's base to its branch (`landJob.ts`). Without
+   * it, a job with a base ends in review for you to merge.
+   */
+  land?(job: Job & { base: string; worktree: string }): Promise<LandResult>
   /** Subscription meters (`providerUsage`) for the quota reserve. */
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
@@ -219,6 +227,8 @@ export class SquadHost {
   private readonly unseen = new Map<string, number>()
   /** When each in-review job's PR was last checked. */
   private readonly prChecked = new Map<string, number>()
+  /** Finished jobs whose branch is landing on their base right now. */
+  private readonly landing = new Set<string>()
   private reviewing: Promise<void> | null = null
 
   constructor(private readonly deps: SquadHostDeps) {}
@@ -384,6 +394,7 @@ export class SquadHost {
     let title: string
     let ref: string | undefined
     let branchTitle: string | undefined
+    let base: string | undefined
     let trigger: Job['trigger'] = 'message'
     if (input.cardId) {
       const card = this.deps.card(input.spaceId, input.cardId)
@@ -394,10 +405,12 @@ export class SquadHost {
         ref: card.ref,
         title: card.title,
         body: card.body,
-        ...(origin ? { origin } : {})
+        ...(origin ? { origin } : {}),
+        ...(card.integrationBranch ? { base: card.integrationBranch } : {})
       }
       title = card.title
       ref = card.ref
+      base = card.integrationBranch
       trigger = 'agent-todo'
     } else if (input.message?.trim()) {
       const text = input.message.trim()
@@ -429,6 +442,7 @@ export class SquadHost {
       title,
       brief: jobBrief(familiar, subject),
       branch: jobBranch(familiar.id, branchTitle ?? title, ref),
+      ...(base ? { base } : {}),
       worktree: null,
       chatId: null,
       state: 'queued',
@@ -918,7 +932,7 @@ export class SquadHost {
 
   private pollRunning(): void {
     for (const job of this.deps.store.listJobs(['running'])) {
-      if (!job.chatId) continue
+      if (!job.chatId || this.landing.has(job.id)) continue
       const chat = this.deps.readChat(job.chatId)
       if (!chat) {
         // A chat a beat old, or in a space mid-switch, can be briefly unreadable.
@@ -951,6 +965,12 @@ export class SquadHost {
         continue
       }
       if (report.status === 'done') {
+        const { land } = this.deps
+        if (job.base && job.worktree && land) {
+          this.landing.add(job.id)
+          void this.land(land, { ...job, base: job.base, worktree: job.worktree }, progress)
+          continue
+        }
         const prUrl = findPrUrl(report.reply ?? chat.lastReply ?? '')
         this.update(job.id, {
           ...progress,
@@ -991,6 +1011,44 @@ export class SquadHost {
         })
       }
     }
+  }
+
+  /**
+   * Land a finished job on its base. Landed (or with nothing to land), it is
+   * done; refused (a conflict, a change of yours in the way), it is stuck with
+   * why, and a retry with a hint gives it the chance to fix that.
+   */
+  private async land(
+    land: NonNullable<SquadHostDeps['land']>,
+    job: Job & { base: string; worktree: string },
+    progress: JobPatch
+  ): Promise<void> {
+    let result: LandResult
+    try {
+      result = await land(job)
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      result = {
+        ok: false,
+        reason: `Landing on ${job.base} failed`,
+        note: `"${job.title}" finished, but landing it on ${job.base} failed: ${why}`
+      }
+    } finally {
+      this.landing.delete(job.id)
+    }
+    // It may have moved on (taken over, stopped) while git ran.
+    if (this.deps.store.getJob(job.id)?.state !== 'running') return
+    if (!result.ok) {
+      this.stick(job, result.reason, `"${job.title}": ${result.note}`, progress)
+      return
+    }
+    this.update(job.id, {
+      ...progress,
+      state: 'done',
+      ...(result.moved ? { landedOn: job.base } : {}),
+      waitReason: null,
+      endedAt: this.now()
+    })
   }
 
   /**
@@ -1173,7 +1231,11 @@ export class SquadHost {
         ...(brand ? { agent: brand } : {}),
         ...(model ? { model } : {}),
         permissionMode: UNATTENDED,
-        worktree: { branch: job.branch, ...(job.worktree ? { path: job.worktree } : {}) }
+        worktree: {
+          branch: job.branch,
+          ...(job.worktree ? { path: job.worktree } : {}),
+          ...(job.base ? { base: job.base } : {})
+        }
       })
       if (!outcome.ok) {
         // A space another instance holds, or one that can't be reached, stays

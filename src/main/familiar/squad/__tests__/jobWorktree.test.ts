@@ -5,7 +5,7 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { jobBranch, squadSlug, worktreeDirFor } from '../../../../shared/familiar/squad'
 import { listWorktrees } from '../../../git/WorktreeService'
-import { prepareJobWorktree } from '../jobWorktree'
+import { MissingBaseError, prepareJobWorktree } from '../jobWorktree'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -95,5 +95,40 @@ describe('prepareJobWorktree (real repo)', () => {
     } finally {
       fs.rmSync(empty, { recursive: true, force: true })
     }
+  })
+})
+
+describe('prepareJobWorktree from a base (real repo)', () => {
+  let repo: string
+
+  beforeEach(() => {
+    repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'squad-base-')))
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, 'config', 'user.email', 'test@example.com')
+    git(repo, 'config', 'user.name', 'Test')
+    fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'init')
+  })
+
+  afterEach(() => {
+    fs.rmSync(repo, { recursive: true, force: true })
+  })
+
+  it('cuts from the base, not whatever the main checkout is on', async () => {
+    git(repo, 'switch', '-q', '-c', 'ws9/integration')
+    fs.writeFileSync(path.join(repo, 'ws9.txt'), 'integration work\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'ws9 work')
+    git(repo, 'switch', '-q', 'main')
+
+    const cut = await prepareJobWorktree(repo, 'vivi/ws9-4-tabs', undefined, 'ws9/integration')
+    expect(git(cut.path, 'log', '-1', '--format=%s')).toBe('ws9 work')
+  })
+
+  it('refuses a base that is not a local branch', async () => {
+    await expect(
+      prepareJobWorktree(repo, 'vivi/ws9-4-tabs', undefined, 'ws9/integration')
+    ).rejects.toThrow(MissingBaseError)
   })
 })

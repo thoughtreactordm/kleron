@@ -29,6 +29,7 @@ import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
 import { kanbanServiceFor } from '../../services/KanbanService'
+import { workstreamService } from '../../services/WorkstreamService'
 import { allowAppRoot } from '../../services/projectState'
 import { WikiService } from '../../services/WikiService'
 import { getConversationCostUsd } from '../../services/ChatDatabase'
@@ -61,6 +62,7 @@ import { SquadSchedules } from './squadSchedules'
 import { SquadStore } from './SquadStore'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
+import { landOnBase } from './landJob'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
@@ -108,7 +110,19 @@ function readCard(spaceId: string, cardId: string): SquadCard | null {
   if (!pmRoot) return null
   const card = kanbanServiceFor(pmRoot).getCard(cardId)
   if (!card) return null
-  return toSquadCard(card)
+  return { ...toSquadCard(card), ...integrationOf(pmRoot, card.workstream) }
+}
+
+/** The card's workstream integration branch, where its job lands. Unreadable reads as none. */
+function integrationOf(pmRoot: string, tag: string | undefined): { integrationBranch?: string } {
+  if (!tag) return {}
+  try {
+    const ws = workstreamService.forRoot(pmRoot).getWorkstream(tag)
+    return ws?.integrationBranch ? { integrationBranch: ws.integrationBranch } : {}
+  } catch (err) {
+    console.warn(`[squad] reading workstream ${tag} failed:`, err)
+    return {}
+  }
 }
 
 function toSquadCard(card: KanbanCard): SquadCard {
@@ -341,6 +355,7 @@ function startSquad(): Running {
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     endChat: (chatId) => agentSessionService.stop(chatId),
     releaseWorktree: releaseSquadHooks,
+    land: (job) => landOnBase(job.worktree, job.branch, job.base),
     usage: getProviderUsageService(),
     act: askActions,
     prState: readPrState,

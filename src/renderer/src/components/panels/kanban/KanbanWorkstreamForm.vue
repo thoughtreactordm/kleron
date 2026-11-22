@@ -94,6 +94,17 @@
         </template>
       </USelectMenu>
     </UFormField>
+    <UFormField
+      label="Integration branch"
+      description="Familiars branch this workstream's cards from it and fast-forward it when they finish."
+    >
+      <UInput
+        v-model="form.integrationBranch"
+        icon="i-lucide-git-merge"
+        placeholder="e.g. ws37/integration (optional)"
+        class="w-full"
+      />
+    </UFormField>
     <div class="flex items-center justify-end gap-2">
       <UButton
         variant="ghost"
@@ -144,7 +155,8 @@ const form = reactive<{
   description: string
   color: string
   dependsOn: string[]
-}>({ name: '', tag: '', description: '', color: '', dependsOn: [] })
+  integrationBranch: string
+}>({ name: '', tag: '', description: '', color: '', dependsOn: [], integrationBranch: '' })
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const pluralLower = computed(() => pluralizeTypeName(typeName.value).toLowerCase())
@@ -176,6 +188,7 @@ function fill(ws: Workstream | null): void {
     form.description = ws.description ?? ''
     form.color = ws.color ?? ''
     form.dependsOn = [...(ws.dependsOn ?? [])]
+    form.integrationBranch = ws.integrationBranch ?? ''
     return
   }
   form.name = ''
@@ -183,6 +196,7 @@ function fill(ws: Workstream | null): void {
   form.description = ''
   form.color = ''
   form.dependsOn = []
+  form.integrationBranch = ''
 }
 
 watch(
@@ -204,14 +218,16 @@ async function submitForm(): Promise<void> {
             tag: form.tag.trim() || undefined,
             description: form.description.trim() || undefined,
             color: form.color || undefined,
-            dependsOn
+            dependsOn,
+            integrationBranch: form.integrationBranch.trim() || undefined
           })
         : props.workstream
           ? await window.api.workstreamUpdate(props.workstream.tag, {
               name,
               description: form.description.trim(),
               color: form.color,
-              dependsOn
+              dependsOn,
+              integrationBranch: form.integrationBranch.trim()
             })
           : null
     if (!saved) return

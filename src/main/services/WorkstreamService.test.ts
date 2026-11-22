@@ -199,6 +199,18 @@ describe('WorkstreamService', () => {
       })
     })
 
+    it('keeps an integration branch through disk, and an empty one clears it', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'A', integrationBranch: ' ws1/integration ' })
+      expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)?.integrationBranch).toBe(
+        'ws1/integration'
+      )
+      svc.updateWorkstream(ws.tag, { integrationBranch: '0-28-0/integration' })
+      expect(svc.getWorkstream(ws.tag)?.integrationBranch).toBe('0-28-0/integration')
+      svc.updateWorkstream(ws.tag, { integrationBranch: '' })
+      expect(svc.getWorkstream(ws.tag)).not.toHaveProperty('integrationBranch')
+    })
+
     it('assigns ascending order to new workstreams', () => {
       const svc = make({ numberingModel: 'integer' })
       expect(svc.createWorkstream({ name: 'A' }).order).toBe(0)

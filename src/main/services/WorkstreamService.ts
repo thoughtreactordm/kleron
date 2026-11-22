@@ -124,6 +124,9 @@ export class WorkstreamService {
         cardCounter: typeof w.cardCounter === 'number' && w.cardCounter >= 0 ? w.cardCounter : 0,
         ...(Array.isArray(w.dependsOn)
           ? { dependsOn: w.dependsOn.filter((d) => typeof d === 'string') }
+          : {}),
+        ...(typeof w.integrationBranch === 'string' && w.integrationBranch.trim()
+          ? { integrationBranch: w.integrationBranch.trim() }
           : {})
       }))
       .sort((a, b) => a.order - b.order)
@@ -231,7 +234,10 @@ export class WorkstreamService {
       ...(input.color?.trim() ? { color: input.color.trim() } : {}),
       order,
       cardCounter: 0,
-      ...(dependsOn ? { dependsOn } : {})
+      ...(dependsOn ? { dependsOn } : {}),
+      ...(input.integrationBranch?.trim()
+        ? { integrationBranch: input.integrationBranch.trim() }
+        : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -264,6 +270,11 @@ export class WorkstreamService {
       const dependsOn = normalizeTags(patch.dependsOn)
       if (dependsOn) ws.dependsOn = dependsOn
       else delete ws.dependsOn
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'integrationBranch')) {
+      const branch = patch.integrationBranch?.trim()
+      if (branch) ws.integrationBranch = branch
+      else delete ws.integrationBranch
     }
 
     this.writeStore(store)

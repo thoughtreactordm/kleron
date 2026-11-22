@@ -150,6 +150,13 @@ export interface Job {
   brief: string
   /** The branch it works on (R17). Until it starts, the name it will ask for. */
   branch: string
+  /**
+   * The local branch it is cut from and lands on: its card's workstream
+   * integration branch. Without one, it branches from HEAD and opens a PR.
+   */
+  base?: string
+  /** The branch it fast-forwarded when it finished: set once its work is on `base`. */
+  landedOn?: string
   worktree: string | null
   chatId: string | null
   state: JobState

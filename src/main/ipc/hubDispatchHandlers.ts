@@ -22,7 +22,7 @@ import { settingsService } from '../services/SettingsService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
 import { errMessage } from '../kleron-tools/core'
-import { prepareJobWorktree } from '../familiar/squad/jobWorktree'
+import { MissingBaseError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
@@ -127,9 +127,15 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   let prepared: PreparedWorktree | undefined
   if (typeof input.worktree === 'object') {
     try {
-      prepared = await prepareJobWorktree(cwd, input.worktree.branch, input.worktree.path)
+      const { branch, path, base } = input.worktree
+      prepared = await prepareJobWorktree(cwd, branch, path, base)
     } catch (err) {
-      return { ok: false, error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}` }
+      return {
+        ok: false,
+        error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}`,
+        // A base that isn't there won't appear by retrying: it waits for you.
+        ...(err instanceof MissingBaseError ? { lasting: true as const } : {})
+      }
     }
   }
   const reply = await ask({

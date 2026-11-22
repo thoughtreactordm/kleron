@@ -15,7 +15,15 @@ export interface JobOrigin {
 
 /** What the job is about: a board card, a message to the Familiar, or a schedule slot. */
 export type JobSubject =
-  | { kind: 'card'; ref?: string; title: string; body: string; origin?: JobOrigin }
+  | {
+      kind: 'card'
+      ref?: string
+      title: string
+      body: string
+      origin?: JobOrigin
+      /** The workstream's integration branch: the job is cut from it and lands on it. */
+      base?: string
+    }
   | { kind: 'message'; text: string }
   | { kind: 'schedule'; schedule: string; section?: string; space: string }
 
@@ -53,9 +61,18 @@ function originSection(origin: JobOrigin): string[] {
   ]
 }
 
-function codeRules(familiar: Familiar): string[] {
+function codeRules(familiar: Familiar, base?: string): string[] {
+  const unattended =
+    '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.'
+  if (base) {
+    return [
+      unattended,
+      `- Your branch was cut from \`${base}\`, this workstream's integration branch, and your work lands there. Commit it on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron fast-forwards \`${base}\` to your branch.`,
+      '- Leave nothing uncommitted: work left out of a commit is left behind.'
+    ]
+  }
   return [
-    '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.',
+    unattended,
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
     '- When the work changes code, open a pull request and put its link in your last message.'
   ]
@@ -70,6 +87,10 @@ const READ_ONLY_RULES = [
 
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
+  const base = subject.kind === 'card' ? subject.base : undefined
+  const merging = base
+    ? `Merging anywhere but \`${base}\` is theirs too.`
+    : 'Merging is theirs too, and your pull request already asks for it.'
   const task =
     subject.kind === 'card'
       ? [
@@ -94,9 +115,9 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '',
     '## How this job runs',
     '',
-    ...(familiar.code === false ? READ_ONLY_RULES : codeRules(familiar)),
+    ...(familiar.code === false ? READ_ONLY_RULES : codeRules(familiar, base)),
     "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
-    "- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with `kleron_squad_ask` and carry on. Merging is theirs too, and your pull request already asks for it.",
+    `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`,
     ...(familiar.code === false
       ? []
       : ["- End with a short report: what you did, and what's left."])

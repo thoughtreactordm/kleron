@@ -77,6 +77,7 @@ The landscape is in [[explore-familiar-rethink]] §1.
 | R34 | **Owner:** no Familiar-to-Familiar questions mid-job. A Familiar reads shared state instead: the board, the wiki, PRs, and other Familiars' job chats and checkpoints. When the answer isn't there, it asks you in Needs you. The receiving job of a hand-off gets the originating job's checkpoint summary in its prompt. |
 | R35 | **Owner:** **Professor** returns as a **built-in Familiar domain**, off by default. Its outcome is "you stay fluent in your own codebase", and its output is for **you**, not for agents' context (the old Professor's failure). Two outputs: **What changed and why** digests, which pull decisions and their reasons out of merged PRs, job chats and spec decision tables, and spaced **quizzes** in its thread, drawn from real decisions. It writes only to its thread (and wiki digests). It never touches code or agent memory. Its output is capped (one digest a week, a few questions a day). |
 | R36 | **Owner:** Professor's Familiar is **Rydia**, an emerald fox. Quizzes come in **both** formats: multiple choice (with the reason and the source) and open questions Rydia grades. Wrong answers come back sooner (spaced review). Digests go to **both** places: a short version in Rydia's thread and the full one as a weekly wiki doc. |
+| R37 | **Owner (2026-11-22):** a card job lands on its **workstream's integration branch**. A workstream may name one (`integrationBranch`, e.g. `ws37/integration`). Its card jobs branch from it, not from whatever the main checkout has out, commit locally without pushing or opening a PR, and Kleron **fast-forwards** the branch when they finish. That narrows R14 for these jobs: the local merge into the integration branch is the Familiar's, and every other merge stays yours. Familiars never cut integration-to-version or version-to-`main` PRs. A card whose workstream names no branch keeps the PR flow. |
 
 ### UX decisions (mock rounds)
 
@@ -218,6 +219,11 @@ first, when to hand back.
   - The job reads its outcome from the chat (the existing `dispatchOutcome`).
   - It posts one line to the Familiar's thread, linking the job chat and any PR.
   - It updates the card (R27) and writes memory (§9).
+- **As built, landing (R37):**
+  - **Base:** `readCard` resolves the card's workstream `integrationBranch`, and `startJob` stores it as `job.base` (squad 007). Dispatch cuts the worktree from `refs/heads/<base>`. A base that isn't a local branch fails the dispatch as lasting (`MissingBaseError`), so the job is stuck with why, not retried.
+  - **Brief:** with a base, the code rules say "commit on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests". Without one, the PR rules stand.
+  - **Landing (`landJob.ts`):** when the chat reports done, `SquadHost` lands the job off the pump, one landing at a time. Tracked changes left uncommitted hold it. A job with no commits of its own is done with nothing landed. If the base moved on since the cut, the job's commits are rebased onto it first, and a conflict aborts the rebase. The base is then fast-forwarded: with `merge --ff-only` in the worktree that has it checked out (git refuses rather than touch a change of yours there), else with a compare-and-swap `update-ref`. No merge commits.
+  - **After:** landed, the job is `done` with `landedOn`, its card goes to **Done**, and the thread line reads "Landed on <base>". Refused, it is stuck with the reason, and Give a hint and retry reruns it in the same worktree, so the Familiar can rebase and resolve the conflict itself.
 - **Steer and take over:** a job is an ordinary chat. You can open it, type into it, or stop it like any chat.
 - **Parked:**
   - On quit: jobs park and resume on the next launch.

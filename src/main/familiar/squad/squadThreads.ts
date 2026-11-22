@@ -78,7 +78,7 @@ const RECENT_TITLE_CHARS = 80
 function recentLine(job: Job): string {
   const title =
     job.title.length > RECENT_TITLE_CHARS ? `${job.title.slice(0, RECENT_TITLE_CHARS)}…` : job.title
-  const pr = job.prUrl ? ` · ${job.prUrl}` : ''
+  const pr = job.prUrl ? ` · ${job.prUrl}` : job.landedOn ? ` · landed on ${job.landedOn}` : ''
   return `- ${title} · ${job.state}${pr}`
 }
 

@@ -162,6 +162,8 @@ export interface NamedWorktree {
   branch: string
   /** The folder a parked job left, to pick back up. */
   path?: string
+  /** The local branch to cut it from. Without it, the repo's HEAD. */
+  base?: string
 }
 
 export type HubDispatchOutcome =

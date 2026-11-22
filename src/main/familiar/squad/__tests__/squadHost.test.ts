@@ -24,6 +24,7 @@ import {
   type SquadHostDeps
 } from '../SquadHost'
 import { SquadStore } from '../SquadStore'
+import type { LandResult } from '../landJob'
 
 const squadSql = import.meta.glob('../sql/*.sql', {
   query: '?raw',
@@ -97,6 +98,11 @@ interface Harness {
   /** Every state change, as `from>to`. */
   transitions: string[]
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
+  /** card-1's workstream integration branch. */
+  cardBase?: string
+  /** What landing a finished job answers; unset, the host has no `land`. */
+  landResult?: LandResult
+  landed: { branch: string; base: string; worktree: string }[]
   make(): SquadHost
 }
 
@@ -126,6 +132,7 @@ function harness(db = openDb()): Harness {
     prs: new Map(),
     prReads: 0,
     transitions: [],
+    landed: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
       const branch = wt?.branch ?? 'none'
@@ -148,8 +155,19 @@ function harness(db = openDb()): Harness {
         space: (id) => (id === SPACE.id ? SPACE : null),
         card: (_space, cardId) =>
           cardId === 'card-1'
-            ? { id: 'card-1', ref: 'WS9-4', title: 'Dock tabs', body: 'Make the tabs dock.' }
+            ? {
+                id: 'card-1',
+                ref: 'WS9-4',
+                title: 'Dock tabs',
+                body: 'Make the tabs dock.',
+                ...(self.cardBase ? { integrationBranch: self.cardBase } : {})
+              }
             : null,
+        land: async (j) => {
+          self.landed.push({ branch: j.branch, base: j.base, worktree: j.worktree })
+          if (!self.landResult) throw new Error('no landResult set')
+          return self.landResult
+        },
         dispatch: async (input) => {
           self.dispatched.push(input)
           return self.dispatchResult(input)
@@ -918,5 +936,74 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
     const waiting = await queue('cid')
     expect(waiting.state).toBe('queued')
     await expect(h.host.takeOver(waiting.id)).rejects.toThrow(/hasn't started/)
+  })
+})
+
+describe('landing on the workstream integration branch', () => {
+  async function finishCardJob(): Promise<Job> {
+    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    await h.host.pump()
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: 'Docked the tabs.' },
+      costUsd: 0.1,
+      lastReply: 'Docked the tabs.'
+    })
+    await h.host.pump()
+    // The landing runs off the pump: let it settle.
+    await vi.waitFor(() => expect(['running']).not.toContain(job(j.id).state))
+    return job(j.id)
+  }
+
+  it('cuts the worktree from the base and tells the job not to open a PR', async () => {
+    h.cardBase = 'ws9/integration'
+    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    expect(j.base).toBe('ws9/integration')
+    expect(j.brief).toMatch(/cut from `ws9\/integration`/)
+    expect(j.brief).toMatch(/don't open a pull request/)
+    expect(j.brief).not.toMatch(/open a pull request and put its link/)
+    await h.host.pump()
+    expect(h.dispatched[0].worktree).toMatchObject({ branch: j.branch, base: 'ws9/integration' })
+  })
+
+  it('without a base, a card job keeps the PR flow', async () => {
+    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    expect(j.base).toBeUndefined()
+    expect(j.brief).toMatch(/open a pull request and put its link/)
+    await h.host.pump()
+    expect(h.dispatched[0].worktree).not.toHaveProperty('base')
+  })
+
+  it('a landed job is done, landed on its base', async () => {
+    h.cardBase = 'ws9/integration'
+    h.landResult = { ok: true, moved: true }
+    const done = await finishCardJob()
+    expect(h.landed).toEqual([
+      { branch: done.branch, base: 'ws9/integration', worktree: done.worktree }
+    ])
+    expect(done).toMatchObject({ state: 'done', landedOn: 'ws9/integration', costUsd: 0.1 })
+    expect(done.prUrl).toBeUndefined()
+  })
+
+  it('a job with nothing to land is done without landing', async () => {
+    h.cardBase = 'ws9/integration'
+    h.landResult = { ok: true, moved: false }
+    const done = await finishCardJob()
+    expect(done.state).toBe('done')
+    expect(done.landedOn).toBeUndefined()
+  })
+
+  it('a refused landing is stuck with why, and a hint retries it in the same worktree', async () => {
+    h.cardBase = 'ws9/integration'
+    h.landResult = { ok: false, reason: 'It conflicts with ws9/integration', note: 'Rebase it.' }
+    const stuck = await finishCardJob()
+    expect(stuck).toMatchObject({ state: 'stuck', waitReason: 'It conflicts with ws9/integration' })
+    expect(h.store.openAsksFor(stuck.id, 'stuck')).toHaveLength(1)
+
+    h.host.retryJob(stuck.id, 'Rebase onto ws9/integration and fix the conflict.')
+    await h.host.pump()
+    expect(h.dispatched.at(-1)?.worktree).toMatchObject({
+      path: stuck.worktree,
+      base: 'ws9/integration'
+    })
   })
 })
