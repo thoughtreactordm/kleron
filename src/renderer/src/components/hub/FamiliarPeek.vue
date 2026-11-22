@@ -119,12 +119,9 @@ import { computed } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSquadStatusStore } from '@renderer/stores/squadStatus'
-import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   familiar: SquadRosterEntry
@@ -135,42 +132,12 @@ const props = defineProps<{
 }>()
 
 const chat = useChatStore()
-const squad = useSquadStatusStore()
-const editor = useEditorPanel()
-const strip = useSpacesStrip()
-
-/**
- * Open its domain file in Kleron's editor. The editor is a space's panel, so
- * from the Hub this enters the space behind it first.
- */
-async function openDomainFile(id: string): Promise<void> {
-  const file = await squad.domainFile(id)
-  if (strip.atHub.value) {
-    const space = strip.currentId.value
-    if (!space) throw new Error('Open a space first: the editor lives in a space.')
-    // enterSpace reports its own failures.
-    if (!(await strip.enterSpace(space))) return
-  }
-  await editor.openFile(file, { pin: true })
-}
-
-const badge = computed((): { label: string; color: 'success' | 'warning' | 'neutral' } => {
-  if (props.done) return { label: 'Just finished', color: 'success' }
-  switch (props.status?.state) {
-    case 'working':
-      return { label: 'Working', color: 'success' }
-    case 'needs-you':
-      return { label: 'Needs you', color: 'warning' }
-    case 'waiting':
-      return { label: 'Waiting', color: 'neutral' }
-    case 'paused':
-      return { label: 'Paused', color: 'neutral' }
-    case 'off':
-      return { label: 'Switched off', color: 'neutral' }
-    default:
-      return { label: 'Idle', color: 'neutral' }
-  }
-})
+const controls = useFamiliarControls(
+  () => props.familiar,
+  () => props.status,
+  () => props.done
+)
+const badge = controls.badge
 
 /** Why it isn't moving: switched off, paused, or held by a cap. */
 const banner = computed((): { icon: string; text: string } | null => {
@@ -200,40 +167,9 @@ const tally = computed(() => {
   ]
 })
 
-async function run(what: string, action: () => Promise<void>): Promise<void> {
-  try {
-    await action()
-  } catch (error) {
-    notifyError({ title: `Couldn't ${what} ${props.familiar.name}`, error })
-  }
-}
-
-const actions = computed(() => {
-  const id = props.familiar.id
-  const paused = !!props.status?.paused
-  return [
-    ...(props.familiar.on
-      ? [
-          {
-            label: paused ? 'Resume' : 'Pause',
-            icon: paused ? 'i-lucide-play' : 'i-lucide-pause',
-            run: () => run(paused ? 'resume' : 'pause', () => squad.setPaused(id, !paused))
-          }
-        ]
-      : []),
-    {
-      label: 'Domain file',
-      icon: 'i-lucide-file-pen',
-      run: () => run('open the domain file of', () => openDomainFile(id))
-    },
-    {
-      label: props.familiar.on ? 'Switch off' : 'Switch on',
-      icon: 'i-lucide-power',
-      run: () =>
-        run(props.familiar.on ? 'switch off' : 'switch on', () =>
-          squad.setOn(id, !props.familiar.on)
-        )
-    }
-  ]
-})
+const actions = computed(() => [
+  ...(controls.pause.value ? [controls.pause.value] : []),
+  controls.domainFile.value,
+  controls.switchOnOff.value
+])
 </script>
