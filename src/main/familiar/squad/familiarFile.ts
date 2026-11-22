@@ -5,7 +5,8 @@
 import {
   FAMILIAR_EYE_COLORS,
   FAMILIAR_FUR_COLORS,
-  FAMILIAR_SPECIES_IDS
+  FAMILIAR_SPECIES_IDS,
+  FAMILIAR_TONES
 } from '../../../shared/familiar/types'
 import {
   FAMILIAR_ID_PATTERN,
@@ -44,6 +45,10 @@ function avatar(v: unknown): SquadAvatar {
   }
   if (a.accent !== undefined && a.accent !== null) {
     look.accent = oneOf(FAMILIAR_EYE_COLORS, a.accent, 'avatar.accent')
+  }
+  // Soft is the squad's tone (R29); a file names another only to need it (U20).
+  if (a.tone !== undefined && a.tone !== null && a.tone !== 'soft') {
+    look.tone = oneOf(FAMILIAR_TONES, a.tone, 'avatar.tone')
   }
   return look
 }
@@ -100,7 +105,12 @@ export function withOn(raw: string, on: boolean): string {
 /** `raw` with its frontmatter's `avatar:` set (Change look). Throws when the file has no frontmatter. */
 export function withAvatar(raw: string, look: SquadAvatar): string {
   const accent = look.accent ? `, accent: ${look.accent}` : ''
-  return withKey(raw, 'avatar', `{ species: ${look.species}, color: ${look.color}${accent} }`)
+  const tone = look.tone && look.tone !== 'soft' ? `, tone: ${look.tone}` : ''
+  return withKey(
+    raw,
+    'avatar',
+    `{ species: ${look.species}, color: ${look.color}${accent}${tone} }`
+  )
 }
 
 /** Parse the file whose stem is `id`. */

@@ -1,7 +1,7 @@
 // familiar/squad/squadMain.ts — runs the squad while `familiar.enabled`, the
 // squad's master switch (spec-familiar-squad §10.1): the SquadRoster on
 // `~/.kleron/familiars/` (R21), and the SquadHost on `userData/familiar/squad.db`.
-// Turning Familiar on for the first time is when Vivi and Cid appear.
+// Turning Familiar on for the first time is when the built-ins appear.
 
 import { app, ipcMain, powerMonitor } from 'electron'
 import { execFile } from 'child_process'

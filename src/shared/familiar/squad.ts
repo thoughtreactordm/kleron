@@ -3,7 +3,13 @@
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
-import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, Weekday } from './types'
+import type {
+  FamiliarEyeColor,
+  FamiliarFurColor,
+  FamiliarSpeciesId,
+  FamiliarTone,
+  Weekday
+} from './types'
 import { describeCadence } from './wallClock'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
@@ -12,11 +18,12 @@ export type FamiliarId = string
 /** Lowercase letters, digits and dashes, starting with a letter or digit. */
 export const FAMILIAR_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-/** How a Familiar looks. The tone is always soft (R29). */
+/** How a Familiar looks. The tone is soft (R29) unless its file names another (U20). */
 export interface SquadAvatar {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
   accent?: FamiliarEyeColor
+  tone?: FamiliarTone
 }
 
 /** The event triggers (§2). P1 runs only `agent-todo` and `schedule`; the rest wait for P3. */

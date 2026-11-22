@@ -247,7 +247,12 @@ function saveLook(look: FamiliarLook): Promise<void> {
   const f = lookFor.value
   if (!f) return Promise.resolve()
   // The squad's tone is always soft (R29): the file keeps the animal, fur and accent.
-  return squad.setLook(f.id, { species: look.species, color: look.color, accent: look.eye })
+  return squad.setLook(f.id, {
+    species: look.species,
+    color: look.color,
+    accent: look.eye,
+    tone: look.tone
+  })
 }
 
 interface Confirming {

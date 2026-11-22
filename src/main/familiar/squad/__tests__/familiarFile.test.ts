@@ -80,11 +80,12 @@ describe('parseFamiliarFile', () => {
     }
   })
 
-  it('parses both built-ins as switched on, with P1 triggers only', () => {
+  it('parses every built-in, Vivi and Cid on and the rest off, with P1 triggers only', () => {
+    const on = ['vivi', 'cid']
     for (const builtIn of BUILT_IN_FAMILIARS) {
       const result = parseFamiliarFile(builtIn.id, builtIn.file)
       if (!result.ok) throw new Error(`${builtIn.id}: ${result.error}`)
-      expect(result.familiar.on).toBe(true)
+      expect(result.familiar.on).toBe(on.includes(builtIn.id))
       expect(result.familiar.playbook).toMatch(/^# Playbook/)
       for (const t of result.familiar.triggers) {
         expect(t === 'agent-todo' || typeof t === 'object').toBe(true)
@@ -181,5 +182,25 @@ describe('describeSquadTrigger', () => {
       'Every Mon at 09:00: Monday hygiene'
     )
     expect(describeSquadTrigger({ schedule: 'weekdays 08:00' })).toBe('Every weekday at 08:00')
+  })
+})
+
+describe('a look with a tone', () => {
+  it('keeps a tone other than soft, and writes it back with Change look', () => {
+    const raw = file(
+      'name: Pip\noutcome: Docs.\navatar: { species: cat, color: stone, tone: pastel }'
+    )
+    const parsed = parseFamiliarFile('pip', raw)
+    expect(parsed.ok && parsed.familiar.avatar).toEqual({
+      species: 'cat',
+      color: 'stone',
+      tone: 'pastel'
+    })
+    expect(withAvatar(raw, { species: 'fox', color: 'teal', tone: 'soft' })).toContain(
+      'avatar: { species: fox, color: teal }'
+    )
+    expect(withAvatar(raw, { species: 'fox', color: 'teal', tone: 'rich' })).toContain(
+      'avatar: { species: fox, color: teal, tone: rich }'
+    )
   })
 })
