@@ -51,7 +51,7 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
-import { squadAsk } from './squad'
+import { squadAsk, squadFileCard } from './squad'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 import {
   familiarBrief,
@@ -158,6 +158,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   spaceResult,
   // Squad jobs only (spec-familiar-squad §6.2).
   squadAsk,
+  squadFileCard,
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,

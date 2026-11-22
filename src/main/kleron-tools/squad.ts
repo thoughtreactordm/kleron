@@ -1,4 +1,7 @@
-// squad.ts — a squad job's hand-back tool (spec-familiar-squad §6.2, R14).
+// squad.ts — a squad job's own tools (spec-familiar-squad): the hand-back
+// (§6.2, R14) and filing a hand-off card for another domain (R32, R33).
+//
+// The hand-back:
 // Merging, posting as you, deleting and spending past the allowance are
 // refused on the job's tool gate (`familiar/squad/handBacks.ts`), which tells
 // the agent to file them here. The ask lands in Needs you and the job carries
@@ -13,7 +16,8 @@ import {
   type Job,
   type SquadAskRecord
 } from '../../shared/familiar/squad'
-import type { JobAskInput } from '../familiar/squad/SquadHost'
+import { AGENT_TODO_STATUS } from '../../shared/kanban'
+import type { HandoffInput, HandoffOutcome, JobAskInput } from '../familiar/squad/SquadHost'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { defineTool, errMessage, textResult } from './core'
 import { gateSquadJob } from './gate'
@@ -22,12 +26,23 @@ import { gateSquadJob } from './gate'
 export interface SquadAsksBackend {
   jobFor(where: { chatId?: string; worktree?: string }): Job | null
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
+  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
 }
 
 let backend: SquadAsksBackend | null = null
 
 export function setSquadAsksBackend(next: SquadAsksBackend | null): void {
   backend = next
+}
+
+/** The squad job a call runs in, or why there is none (`off`: the squad; `notJob`: this chat). */
+function callerJob(
+  ctx: { cwd?: string; conversationId?: string },
+  why: { off: string; notJob: string }
+): Job | { error: string } {
+  if (!backend) return { error: why.off }
+  const worktree = squadWorktreeOf(ctx.cwd)?.root
+  return backend.jobFor({ chatId: ctx.conversationId, worktree }) ?? { error: why.notJob }
 }
 
 export const squadAsk = defineTool({
@@ -54,20 +69,11 @@ export const squadAsk = defineTool({
   hubScope: 'refuse',
   gate: gateSquadJob,
   async handler(args, ctx) {
-    if (!backend) {
-      return textResult(
-        'The squad is off, so this ask was not filed. Say what you needed in your final report.',
-        true
-      )
-    }
-    const worktree = squadWorktreeOf(ctx.cwd)?.root
-    const job = backend.jobFor({ chatId: ctx.conversationId, worktree })
-    if (!job) {
-      return textResult(
-        'This chat is not a squad job, so there is no one to hand this to. Ask the user here.',
-        true
-      )
-    }
+    const job = callerJob(ctx, {
+      off: 'The squad is off, so this ask was not filed. Say what you needed in your final report.',
+      notJob: 'This chat is not a squad job, so there is no one to hand this to. Ask the user here.'
+    })
+    if ('error' in job) return textResult(job.error, true)
     let input: JobAskInput
     switch (args.kind) {
       case 'post':
@@ -84,13 +90,75 @@ export const squadAsk = defineTool({
         break
     }
     try {
-      const rec = backend.fileAsk(job.id, input)
+      const rec = backend!.fileAsk(job.id, input)
       return textResult(
         `Filed for the owner (ask ${rec.id}): it is in Needs you, and they act on it. ` +
           "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
       )
     } catch (err) {
       return textResult(`The ask was not filed: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const squadFileCard = defineTool({
+  name: 'kleron_squad_file_card',
+  description:
+    'File work you found for another domain as a card in Agent To Do, then carry on with ' +
+    'your own job: this never waits. Familiars share work, not messages: routing picks who ' +
+    'takes the card, so never name a Familiar, and never ask one a question. Put everything ' +
+    'the receiving job needs in the body: what you found, where, and what done looks like. It ' +
+    "also gets your job's latest progress. Use this, not kleron_kanban_create_card, for any " +
+    'card meant for Agent To Do. A job that itself came from a hand-off files into Needs you ' +
+    'instead, for the owner to OK.',
+  inputSchema: {
+    title: z.string().min(1).describe('The card title: the work, in a few words'),
+    body: z
+      .string()
+      .describe('Markdown: what you found, where, and what done looks like for the receiving job'),
+    workstream: z
+      .string()
+      .optional()
+      .describe("Workstream tag; defaults to your card's workstream"),
+    labels: z.array(z.string()).optional().describe('Labels for the card')
+  },
+  hubScope: 'refuse',
+  gate: gateSquadJob,
+  async handler(args, ctx) {
+    const job = callerJob(ctx, {
+      off: 'The squad is off, so nothing was filed. Say what you found in your final report.',
+      notJob:
+        'This chat is not a squad job. Create the card with kleron_kanban_create_card instead.'
+    })
+    if ('error' in job) return textResult(job.error, true)
+    try {
+      const out = backend!.fileHandoff(job.id, {
+        title: args.title,
+        body: args.body,
+        ...(args.workstream ? { workstream: args.workstream } : {}),
+        ...(args.labels ? { labels: args.labels } : {})
+      })
+      if ('asked' in out) {
+        return textResult(
+          `Not filed yet: your job came from a hand-off, and hand-offs go one deep. The card ` +
+            `waits in Needs you (ask ${out.asked.id}) for the owner to OK. Don't file it another ` +
+            'way. Carry on with the rest of the job, and list it in your final report.'
+        )
+      }
+      return textResult(
+        JSON.stringify({
+          taskId: out.card.id,
+          ...(out.card.ref ? { ref: out.card.ref } : {}),
+          title: out.card.title,
+          spaceId: out.filed.spaceId,
+          status: AGENT_TODO_STATUS,
+          note:
+            'Filed into Agent To Do. Routing picks who takes it. Carry on with your own job, ' +
+            'and mention the card in your final report.'
+        })
+      )
+    } catch (err) {
+      return textResult(`The card was not filed: ${errMessage(err)}`, true)
     }
   }
 })

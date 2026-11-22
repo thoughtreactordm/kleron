@@ -12,7 +12,9 @@ import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
   API_BILLED_BRANDS,
+  HANDOFF_MAX_DEPTH,
   jobBranch,
+  type CardHandoff,
   type Familiar,
   type FamiliarId,
   type Job,
@@ -26,7 +28,7 @@ import {
 } from '../../../shared/familiar/squad'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
-import { jobBrief, jobPrompt, type JobSubject } from './jobBrief'
+import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 
@@ -45,9 +47,24 @@ export interface SquadCard {
   id: string
   /** The workstream id, e.g. `WS9-4`: it names the branch (R17). */
   ref?: string
+  /** The workstream tag, e.g. `WS9`: a card the job files joins it by default. */
+  workstream?: string
   title: string
   body: string
 }
+
+/** A card a job files into Agent To Do for another domain (R32). No recipient: routing picks. */
+export interface HandoffInput {
+  title: string
+  /** The context the receiving job needs. */
+  body: string
+  /** Defaults to the workstream of the card the job works. */
+  workstream?: string
+  labels?: string[]
+}
+
+/** A filed hand-off, or the ask it became past the depth (R33). */
+export type HandoffOutcome = { filed: CardHandoff; card: SquadCard } | { asked: SquadAskRecord }
 
 /** A job chat's state, read from its space's chat db and the window's status report. */
 export interface JobChatState {
@@ -64,6 +81,8 @@ export interface SquadHostDeps {
   caps(): SquadCaps
   space(spaceId: string): SpaceEntry | null
   card(spaceId: string, cardId: string): SquadCard | null
+  /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
+  fileCard?(spaceId: string, input: HandoffInput): SquadCard
   /** Hub dispatch (`HubChatsBackend.dispatch`). */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
   /** Null when no live space holds the chat. */
@@ -263,7 +282,14 @@ export class SquadHost {
     if (input.cardId) {
       const card = this.deps.card(input.spaceId, input.cardId)
       if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
-      subject = { kind: 'card', ref: card.ref, title: card.title, body: card.body }
+      const origin = this.originOf(input.spaceId, input.cardId)
+      subject = {
+        kind: 'card',
+        ref: card.ref,
+        title: card.title,
+        body: card.body,
+        ...(origin ? { origin } : {})
+      }
       title = card.title
       ref = card.ref
     } else {
@@ -306,6 +332,106 @@ export class SquadHost {
     this.deps.store.deleteJob(id)
     this.deps.onChange?.()
     return true
+  }
+
+  // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────
+
+  /**
+   * The job that filed `cardId`, as the receiving brief tells it (R34). Its
+   * checkpoint is read now, so a pickup gets where it has got to since filing.
+   */
+  private originOf(spaceId: string, cardId: string): JobOrigin | null {
+    const h = this.deps.store.handoffForCard(spaceId, cardId)
+    if (!h) return null
+    const summary = this.deps.store.getJob(h.fromJobId)?.checkpoint?.summary ?? h.summary
+    return {
+      by: this.nameOf(h.familiar),
+      from: h.from,
+      depth: h.depth,
+      ...(summary ? { summary } : {})
+    }
+  }
+
+  /** How "Filed by Vivi · from …" names a job: its card's workstream id, else its title. */
+  private fromLabel(job: Job): string {
+    const ref = job.cardId ? this.deps.card(job.spaceId, job.cardId)?.ref : undefined
+    return ref ?? `"${job.title}"`
+  }
+
+  /**
+   * File cross-domain work from `jobId` into Agent To Do (R32). Routing sends
+   * it on like any card. A job that itself came from a hand-off can't hand off
+   * again: the card waits in Needs you for your OK instead (R33).
+   */
+  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome {
+    const job = this.deps.store.getJob(jobId)
+    if (!job) throw new Error(`No squad job "${jobId}".`)
+    const title = input.title.trim()
+    if (!title) throw new Error('A card needs a title.')
+    const card: HandoffInput = {
+      title,
+      body: input.body.trim(),
+      ...(input.labels?.length ? { labels: input.labels } : {})
+    }
+    const workstream =
+      input.workstream?.trim() ||
+      (job.cardId ? this.deps.card(job.spaceId, job.cardId)?.workstream : undefined)
+    if (workstream) card.workstream = workstream
+
+    const depth = this.depthFrom(job)
+    if (depth > HANDOFF_MAX_DEPTH) {
+      const rec: SquadAskRecord = {
+        id: ulid(),
+        ask: {
+          kind: 'handoff',
+          jobId,
+          title,
+          body: card.body,
+          ...(workstream ? { workstream } : {}),
+          from: this.fromLabel(job)
+        },
+        familiar: job.familiar,
+        raisedBy: 'host',
+        state: 'open',
+        createdAt: this.now()
+      }
+      this.deps.store.insertAsk(rec)
+      this.deps.onChange?.()
+      return { asked: rec }
+    }
+    return this.file(job, card, depth)
+  }
+
+  /** The depth a card filed from `job` has: one past the hand-off its own card came from. */
+  private depthFrom(job: Job): number {
+    const origin = job.cardId ? this.deps.store.handoffForCard(job.spaceId, job.cardId) : null
+    return (origin?.depth ?? 0) + 1
+  }
+
+  private file(job: Job, input: HandoffInput, depth: number): HandoffOutcome {
+    if (!this.deps.fileCard) throw new Error("Kleron can't file cards from here.")
+    // Where the job has got to, fresh: the receiving brief carries it (R34).
+    const chat = job.chatId ? this.deps.readChat(job.chatId) : null
+    const progress = chat ? this.progress(job, chat) : {}
+    const current = Object.keys(progress).length ? (this.update(job.id, progress) ?? job) : job
+    const card = this.deps.fileCard(job.spaceId, input)
+    const summary = current.checkpoint?.summary
+    const filed: CardHandoff = {
+      id: ulid(),
+      spaceId: job.spaceId,
+      cardId: card.id,
+      familiar: job.familiar,
+      fromJobId: job.id,
+      ...(job.cardId ? { fromCardId: job.cardId } : {}),
+      from: this.fromLabel(job),
+      ...(job.chatId ? { chatId: job.chatId } : {}),
+      ...(summary ? { summary } : {}),
+      depth,
+      createdAt: this.now()
+    }
+    this.deps.store.insertHandoff(filed)
+    this.deps.onChange?.()
+    return { filed, card }
   }
 
   /** Pause the squad (no `familiar`) or one Familiar: running jobs park, nothing new starts (U18). */
@@ -454,6 +580,18 @@ export class SquadHost {
         void this.pump()
         return
       case 'stuck':
+        return
+      case 'handoff':
+        // Your OK files it past the depth (R33).
+        this.file(
+          job!,
+          {
+            title: ask.title,
+            body: ask.body,
+            ...(ask.workstream ? { workstream: ask.workstream } : {})
+          },
+          this.depthFrom(job!)
+        )
         return
       case 'route':
         // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.

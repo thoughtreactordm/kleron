@@ -25,8 +25,9 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_spaces_list',
   'kleron_space_dispatch',
   'kleron_space_result',
-  // Squad jobs only (gateSquadJob): the gate's hand-backs tell the agent to call it.
+  // Squad jobs only (gateSquadJob): hand-backs, and hand-off cards for another domain.
   'kleron_squad_ask',
+  'kleron_squad_file_card',
   'kleron_wiki_list',
   'kleron_wiki_read',
   'kleron_wiki_search',

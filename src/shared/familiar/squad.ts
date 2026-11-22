@@ -191,6 +191,18 @@ export type SquadAsk =
   | { kind: 'delete'; jobId: string; what: string; target: string }
   | { kind: 'spend'; jobId: string; why: string; usd?: number }
   | { kind: 'stuck'; jobId: string; note: string }
+  /**
+   * A card a job tried to file past the hand-off depth (R33): it files into
+   * Agent To Do on your OK. `from` is what the job came from, for the row.
+   */
+  | {
+      kind: 'handoff'
+      jobId: string
+      title: string
+      body: string
+      workstream?: string
+      from: string
+    }
   /** A new domain to accept (R11). */
   | { kind: 'domain'; draft: Familiar }
   | { kind: 'memory'; entry: SquadMemoryEntry }
@@ -281,6 +293,36 @@ export interface CardRoute {
   updatedAt: number
 }
 
+// ── Hand-offs (R32–R34) ──────────────────────────────────────────────────────
+
+/**
+ * How deep hand-offs go on their own (R33). A card filed from a job that came
+ * from a hand-off waits for your OK instead.
+ */
+export const HANDOFF_MAX_DEPTH = 1
+
+/** A card one Familiar's job filed into Agent To Do for another domain (R32). */
+export interface CardHandoff {
+  id: string
+  spaceId: string
+  /** The filed card. */
+  cardId: string
+  /** The Familiar whose job filed it. */
+  familiar: FamiliarId
+  fromJobId: string
+  /** The card that job worked, if any. */
+  fromCardId?: string
+  /** What it came from, as "Filed by Vivi · from WS9-4" shows it: the card's id or title, or the job's. */
+  from: string
+  /** The filing job's chat, which the line links to. */
+  chatId?: string
+  /** The filing job's checkpoint summary when it filed (R34). */
+  summary?: string
+  /** 1 for a hand-off from a job that came from none; more only when you OK'd one past the depth. */
+  depth: number
+  createdAt: number
+}
+
 /** A Familiar as a card chip shows it. */
 export interface SquadFamiliarRef {
   id: FamiliarId
@@ -297,6 +339,8 @@ export interface SquadCardView {
   /** The two a route ask offers. */
   options?: [SquadFamiliarRef, SquadFamiliarRef]
   job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt'>
+  /** A hand-off's provenance (R32): "Filed by Vivi · from WS9-4", linking the job chat. */
+  filedBy?: { familiar: SquadFamiliarRef; from: string; chatId?: string }
 }
 
 /** The main → renderer push when routes or jobs change. Carries no payload: refetch. */

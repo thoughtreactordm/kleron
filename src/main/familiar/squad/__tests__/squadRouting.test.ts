@@ -120,6 +120,7 @@ beforeEach(() => {
     clock: Date.parse('2026-11-21T10:00:00Z')
   } as unknown as Harness
   let chatN = 0
+  let filedN = 0
   self.host = new SquadHost({
     store: self.store,
     squad: () => self.squad,
@@ -127,7 +128,36 @@ beforeEach(() => {
     space: (id) => (id === SPACE ? ENTRY : null),
     card: (_s, id) => {
       const c = self.cards.find((x) => x.id === id)
-      return c ? { id: c.id, title: c.title, body: c.body } : null
+      if (!c) return null
+      return {
+        id: c.id,
+        title: c.title,
+        body: c.body,
+        ...(c.ref ? { ref: c.ref } : {}),
+        ...(c.workstream ? { workstream: c.workstream } : {})
+      }
+    },
+    // A hand-off lands in Agent To Do; a workstream gives it the next id, from 8.
+    fileCard: (_s, input) => {
+      const n = ++filedN
+      const ref = input.workstream ? `${input.workstream}-${7 + n}` : undefined
+      const filed: RoutingCard = {
+        id: `filed-${n}`,
+        status: 'agent-todo',
+        title: input.title,
+        body: input.body,
+        labels: input.labels ?? [],
+        ...(input.workstream ? { workstream: input.workstream } : {}),
+        ...(ref ? { ref } : {})
+      }
+      self.cards.push(filed)
+      return {
+        id: filed.id,
+        title: filed.title,
+        body: filed.body,
+        ...(ref ? { ref } : {}),
+        ...(input.workstream ? { workstream: input.workstream } : {})
+      }
     },
     dispatch: async () =>
       self.dispatchOk
@@ -584,5 +614,106 @@ describe('the card follows its job (R27, U17)', () => {
     h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listJobs()).toHaveLength(1)
+  })
+})
+
+describe('hand-offs between Familiars (R32–R34)', () => {
+  /** Route `id` with Jev's `pick`, then run its job in `chat`. */
+  async function working(id: string, pick: Record<string, number>, chat: string): Promise<Job> {
+    h.jev = async () => jevSays(pick)
+    h.routing.sweep([SPACE])
+    await settle()
+    const jobId = routeOf(id)!.jobId!
+    h.store.updateJob(jobId, { state: 'running', startedAt: h.clock, chatId: chat })
+    h.routing.sweep([SPACE])
+    return h.store.getJob(jobId)!
+  }
+
+  it('a Vivi job files a card that routes to Cid, with provenance and the origin summary', async () => {
+    h.cards.push(
+      card('c1', 'agent-todo', { title: 'Dock tab overflow', ref: 'WS9-4', workstream: 'WS9' })
+    )
+    const vivi = await working('c1', { Vivi: 0.9, Cid: 0.1 }, 'chat-1')
+    h.chats.set('chat-1', {
+      report: { status: 'running' },
+      costUsd: 0,
+      lastReply: 'Overflow scrolls now. The acceptance criteria never said what wraps.'
+    })
+
+    const out = h.host.fileHandoff(vivi.id, {
+      title: 'Acceptance criteria for dock tab overflow',
+      body: 'Say what wraps and what scrolls.'
+    })
+    expect('filed' in out && out.card).toMatchObject({ id: 'filed-1', ref: 'WS9-8' })
+    // It joined the origin card's workstream, and the filing job's checkpoint is fresh.
+    expect(h.cards.find((c) => c.id === 'filed-1')).toMatchObject({
+      status: 'agent-todo',
+      workstream: 'WS9'
+    })
+    expect(h.store.getJob(vivi.id)?.checkpoint?.summary).toMatch(/never said what wraps/)
+
+    // Routed like any card: Jev, not Vivi, picks Cid.
+    const cid = await working('filed-1', { Cid: 0.9, Vivi: 0.1 }, 'chat-2')
+    expect(routeOf('filed-1')).toMatchObject({ familiar: 'cid', by: 'jev' })
+    expect(viewOf('filed-1')?.filedBy).toEqual({
+      familiar: { id: 'vivi', name: 'Vivi', avatar: { species: 'frog', color: 'orange' } },
+      from: 'WS9-4',
+      chatId: 'chat-1'
+    })
+    expect(cid.brief).toContain('## Where this card came from')
+    expect(cid.brief).toContain('Vivi filed it while working WS9-4. Where that job had got to:')
+    expect(cid.brief).toContain('The acceptance criteria never said what wraps.')
+    expect(cid.brief).toContain('hand-offs go one deep')
+  })
+
+  it('a second-level hand-off becomes an ask, and files on your OK', async () => {
+    h.cards.push(card('c1', 'agent-todo', { ref: 'WS9-4', workstream: 'WS9' }))
+    const vivi = await working('c1', { Vivi: 0.9, Cid: 0.1 }, 'chat-1')
+    h.host.fileHandoff(vivi.id, { title: 'Criteria', body: 'Write them.' })
+    const cid = await working('filed-1', { Cid: 0.9, Vivi: 0.1 }, 'chat-2')
+
+    const out = h.host.fileHandoff(cid.id, { title: 'Back to code', body: 'One more fix.' })
+    expect('asked' in out && out.asked).toMatchObject({
+      familiar: 'cid',
+      state: 'open',
+      ask: {
+        kind: 'handoff',
+        jobId: cid.id,
+        title: 'Back to code',
+        from: 'WS9-8',
+        workstream: 'WS9'
+      }
+    })
+    // Nothing reached the board.
+    expect(h.cards.map((c) => c.id)).toEqual(['c1', 'filed-1'])
+
+    const ask = 'asked' in out ? out.asked : null
+    await h.host.actOnAsk(ask!.id, 'do')
+    expect(h.store.getAsk(ask!.id)?.state).toBe('done')
+    expect(h.store.handoffForCard(SPACE, 'filed-2')).toMatchObject({
+      familiar: 'cid',
+      from: 'WS9-8',
+      depth: 2
+    })
+    expect(h.cards.find((c) => c.id === 'filed-2')?.status).toBe('agent-todo')
+  })
+
+  it("a message job's hand-off names the job, and an untouched card shows no provenance", async () => {
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(viewOf('c1')?.filedBy).toBeUndefined()
+
+    const job = h.host.startJob({
+      familiar: 'vivi',
+      spaceId: SPACE,
+      message: 'Look at the flaky test'
+    })
+    const out = h.host.fileHandoff(job.id, { title: 'Triage the flake', body: '' })
+    expect('filed' in out && out.filed).toMatchObject({
+      from: '"Look at the flaky test"',
+      depth: 1
+    })
+    expect(() => h.host.fileHandoff(job.id, { title: '  ', body: 'x' })).toThrow(/needs a title/)
   })
 })

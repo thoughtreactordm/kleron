@@ -47,6 +47,10 @@
     v-else-if="spec.kind === 'dispatch'"
     :spec="spec"
   />
+  <KleronHandoffWidget
+    v-else-if="spec.kind === 'handoff'"
+    :spec="spec"
+  />
   <!-- A progress note only needs its full text; the header has its opening. -->
   <p
     v-else-if="spec.kind === 'progress'"
@@ -74,6 +78,7 @@ import KleronWorkspaceWidget from './KleronWorkspaceWidget.vue'
 import KleronSettingsWidget from './KleronSettingsWidget.vue'
 import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
 import KleronDispatchWidget from './KleronDispatchWidget.vue'
+import KleronHandoffWidget from './KleronHandoffWidget.vue'
 
 defineProps<{
   spec: WidgetSpec

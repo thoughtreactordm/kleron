@@ -30,7 +30,7 @@ import type { Familiar } from '../../../shared/familiar/squad'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { KleronToolContext } from '../core'
 import { exposesKleronTool, kleronToolGateInput } from '../gate'
-import { setSquadAsksBackend, squadAsk } from '../squad'
+import { setSquadAsksBackend, squadAsk, squadFileCard } from '../squad'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import type { FamiliarDb } from '../../familiar/store'
 import { SquadHost } from '../../familiar/squad/SquadHost'
@@ -75,9 +75,11 @@ const WORKTREE = '/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test'
 
 let host: SquadHost
 let posted: { target: PostTarget; draft: string }[]
+let filedCards: { title: string; body: string; workstream?: string }[]
 
 beforeEach(() => {
   posted = []
+  filedCards = []
   host = new SquadHost({
     store: openStore(),
     squad: () => ({ familiars: [VIVI], broken: [], removedBuiltIns: [] }),
@@ -90,6 +92,10 @@ beforeEach(() => {
     }),
     space: (id) => (id === SPACE.id ? SPACE : null),
     card: () => null,
+    fileCard: (_space, input) => {
+      filedCards.push(input)
+      return { id: `card-${filedCards.length}`, title: input.title, body: input.body }
+    },
     dispatch: async () => ({
       ok: true,
       chatId: 'chat-1',
@@ -195,5 +201,62 @@ describe('kleron_squad_ask', () => {
       ctx('chat-1')
     )
     expect(bad).toMatchObject({ isError: true, content: expect.stringMatching(/was not filed/) })
+  })
+})
+
+describe('kleron_squad_file_card', () => {
+  it('is exposed to squad jobs only', () => {
+    const input = kleronToolGateInput({
+      nativeInteractionTools: true,
+      transport: 'stream-session',
+      planFlow: 'native',
+      taskSource: 'native-task-tools'
+    })
+    expect(exposesKleronTool(squadFileCard, input)).toBe(false)
+    expect(exposesKleronTool(squadFileCard, { ...input, squadJob: true })).toBe(true)
+  })
+
+  it("redirects a plain card write into Agent To Do, then files it with the job's provenance", async () => {
+    const lines = { familiar: 'vivi', worktree: WORKTREE, protectedPaths: [] }
+    for (const [tool, input] of [
+      ['kleron_kanban_create_card', { title: 'Criteria', status: 'agent-todo' }],
+      ['kleron_kanban_move_card', { taskId: 'x', status: 'agent-todo' }]
+    ] as const) {
+      const refused = hardLineVerdict({ tool: `mcp__kleron__${tool}`, input, cwd: WORKTREE }, lines)
+      expect(refused.allow).toBe(false)
+      expect(refused.reason).toMatch(/file it with kleron_squad_file_card/)
+    }
+    // Other columns are the job's to use.
+    expect(
+      hardLineVerdict(
+        {
+          tool: 'mcp__kleron__kleron_kanban_create_card',
+          input: { title: 'Note', status: 'todo' },
+          cwd: WORKTREE
+        },
+        lines
+      ).allow
+    ).toBe(true)
+
+    host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Fix the flaky test' })
+    await host.pump()
+    const res = await squadFileCard.handler(
+      { title: 'Criteria for the flake', body: 'What counts as fixed.' },
+      ctx('chat-1')
+    )
+    expect(res.isError).toBe(false)
+    expect(JSON.parse(res.content as string)).toMatchObject({
+      taskId: 'card-1',
+      title: 'Criteria for the flake',
+      spaceId: SPACE.id,
+      status: 'agent-todo'
+    })
+    expect(filedCards).toEqual([{ title: 'Criteria for the flake', body: 'What counts as fixed.' }])
+
+    const stray = await squadFileCard.handler({ title: 'x', body: 'y' }, ctx('not-a-job'))
+    expect(stray).toMatchObject({
+      isError: true,
+      content: expect.stringMatching(/not a squad job/)
+    })
   })
 })
