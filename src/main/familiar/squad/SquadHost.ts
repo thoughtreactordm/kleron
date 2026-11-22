@@ -788,11 +788,11 @@ export class SquadHost {
       // Failed: another attempt in the same worktree, told why, until the tries run out.
       const error = report.error || 'The turn failed'
       const tries = job.tries + 1
+      // The reply usually carries the error too (the chat's error card): say it once.
+      const reply = chat.lastReply?.replace(error, '').trim()
       const checkpoint = {
         summary: truncate(
-          [`The last attempt failed: ${error}`, chat.lastReply?.trim()]
-            .filter(Boolean)
-            .join('\n\n'),
+          [`The last attempt failed: ${error}`, reply].filter(Boolean).join('\n\n'),
           CHECKPOINT_MAX
         ),
         at: this.now()
