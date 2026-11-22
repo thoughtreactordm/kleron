@@ -112,6 +112,22 @@ export class SquadRoster {
     return next
   }
 
+  /** Add a new domain (R11): write its file. Refuses while a file of that name exists. */
+  async add(id: FamiliarId, raw: string): Promise<SquadSnapshot> {
+    const parsed = parseFamiliarFile(id, raw)
+    if (!parsed.ok) throw new Error(`${id}.md wouldn't load: ${parsed.error}`)
+    await fs.mkdir(this.dir, { recursive: true })
+    try {
+      await fs.writeFile(this.fileFor(id), raw, { flag: 'wx' })
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new Error(`${id}.md is already in the squad`)
+      }
+      throw err
+    }
+    return this.reload()
+  }
+
   /** Remove a domain by deleting its file. A built-in can come back with `restoreBuiltIn`. */
   async remove(id: FamiliarId): Promise<SquadSnapshot> {
     await fs.rm(this.fileFor(id), { force: true })

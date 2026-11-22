@@ -339,6 +339,16 @@ declare global {
       }) => Promise<import('../shared/familiar/squad').SquadList>
       /** Bring every removed built-in back (U9): on while there's room under the cap, else off. */
       squadRestoreBuiltIns: () => Promise<import('../shared/familiar/squad').SquadList>
+      /** Draft a new Familiar's domain file from a sentence (R11, U19). Throws when no model can. */
+      squadDraftFamiliar: (
+        sentence: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Check an edited draft the way the roster will load it. */
+      squadCheckFamiliar: (
+        file: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Add a new Familiar from its file: on while there's room under the cap, else off. */
+      squadAddFamiliar: (file: string) => Promise<import('../shared/familiar/squad').SquadList>
       /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
       squadDomainFile: (familiar: string) => Promise<string>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */

@@ -488,6 +488,18 @@ const api = {
     ipcRenderer.invoke('squad:restore-built-ins') as Promise<
       import('../shared/familiar/squad').SquadList
     >,
+  squadDraftFamiliar: (sentence: string) =>
+    ipcRenderer.invoke('squad:draft-familiar', sentence) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadCheckFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:check-familiar', file) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadAddFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:add-familiar', file) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
   squadDomainFile: (familiar: string) =>
     ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
   squadJobs: (familiar: string) =>

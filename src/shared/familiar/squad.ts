@@ -3,7 +3,13 @@
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
-import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, Weekday } from './types'
+import type {
+  FamiliarEyeColor,
+  FamiliarFurColor,
+  FamiliarSpeciesId,
+  FamiliarTone,
+  Weekday
+} from './types'
 import { describeCadence } from './wallClock'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
@@ -12,11 +18,12 @@ export type FamiliarId = string
 /** Lowercase letters, digits and dashes, starting with a letter or digit. */
 export const FAMILIAR_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-/** How a Familiar looks. The tone is always soft (R29). */
+/** How a Familiar looks. The tone is soft (R29) unless its file names another (U20). */
 export interface SquadAvatar {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
   accent?: FamiliarEyeColor
+  tone?: FamiliarTone
 }
 
 /** The event triggers (§2). P1 runs only `agent-todo` and `schedule`; the rest wait for P3. */
@@ -60,7 +67,17 @@ export interface Familiar {
   agent: string | null
   /** The markdown body below the frontmatter. */
   playbook: string
+  /**
+   * `false`: its jobs only read, and write to the wiki and the board (R35's
+   * Professor). Absent means it may change code.
+   */
+  code?: false
 }
+
+/** A new Familiar's drafted or edited file, checked (R11): what it makes, or why it won't load. */
+export type FamiliarDraftCheck =
+  | { ok: true; file: string; familiar: Familiar }
+  | { ok: false; file: string; error: string }
 
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */
 export interface BrokenFamiliar {

@@ -136,7 +136,13 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       const firstStart = from === 'queued' || before.startedAt === undefined
       const event = jobLineEvent(job.state, from, firstStart)
       if (!event) return
-      const note = event === 'stuck' ? job.waitReason : undefined
+      const note =
+        event === 'stuck'
+          ? job.waitReason
+          : // A job with no card has nowhere else to show what it found (R30).
+            event === 'done' && !job.cardId
+            ? job.checkpoint?.summary
+            : undefined
       broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
     },
     onAsk(rec, job) {

@@ -53,6 +53,21 @@ function originSection(origin: JobOrigin): string[] {
   ]
 }
 
+function codeRules(familiar: Familiar): string[] {
+  return [
+    '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.',
+    `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
+    '- When the work changes code, open a pull request and put its link in your last message.'
+  ]
+}
+
+/** A Familiar whose file says `code: false` (R35): it reads, and reports. */
+const READ_ONLY_RULES = [
+  '- You run unattended. Nobody answers questions mid-job: decide, or stop and say what you need.',
+  '- You never change code or files: Kleron refuses every write. Read the repo, its history and pull requests, the board and the wiki. Write only wiki docs, with the Kleron wiki tools, when your playbook says to.',
+  '- Your last message is what the owner sees in your thread when the job ends, so put your result there, ready to read: not a report of what you did.'
+]
+
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const task =
@@ -79,12 +94,12 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '',
     '## How this job runs',
     '',
-    '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.',
-    `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
-    '- When the work changes code, open a pull request and put its link in your last message.',
+    ...(familiar.code === false ? READ_ONLY_RULES : codeRules(familiar)),
     "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
     "- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with `kleron_squad_ask` and carry on. Merging is theirs too, and your pull request already asks for it.",
-    "- End with a short report: what you did, and what's left."
+    ...(familiar.code === false
+      ? []
+      : ["- End with a short report: what you did, and what's left."])
   ].join('\n')
 }
 

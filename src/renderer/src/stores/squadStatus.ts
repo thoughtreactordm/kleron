@@ -111,6 +111,11 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return afterListWrite(window.api.squadRemove({ familiar }))
   }
 
+  /** Add a new Familiar from its checked file (R11). Throws with why. */
+  function addFamiliar(file: string): Promise<void> {
+    return afterListWrite(window.api.squadAddFamiliar(file))
+  }
+
   /** Bring every removed built-in back (U9). Throws with why. */
   function restoreBuiltIns(): Promise<void> {
     return afterListWrite(window.api.squadRestoreBuiltIns())
@@ -183,6 +188,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     setLook,
     resetBuiltIn,
     remove,
+    addFamiliar,
     restoreBuiltIns,
     domainFile,
     actOnAsk,

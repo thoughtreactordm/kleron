@@ -153,36 +153,46 @@ function writingDelegate(input: unknown): boolean {
 }
 
 /**
- * Decide one call of a thread session: reads pass, writes are refused. The
- * Kleron tools pass (the board and wiki are not code), but for settings,
- * dispatching to a space, and delegates that write files.
+ * Decide one call of a session that only reads: reads pass, writes are
+ * refused with `refuse(what)`. The Kleron tools pass (the board and wiki are
+ * not code), but for settings, dispatching to a space, and delegates that
+ * write files. A thread runs under it, and so does a `code: false` job.
  */
-export function threadVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
+export function readOnlyVerdict(
+  call: ToolGateCall,
+  refuse: (what: string) => ToolGateVerdict
+): ToolGateVerdict {
   const kleron = kleronTool(call)
   if (kleron) {
     const why = REFUSED_KLERON[kleron]
-    if (why) return refuse(name, why)
+    if (why) return refuse(why)
     if (kleron === 'kleron_delegate' && writingDelegate(call.input)) {
-      return refuse(name, 'a delegate with write access writes files')
+      return refuse('a delegate with write access writes files')
     }
     return ALLOW
   }
   const tool = call.tool.toLowerCase()
-  if (WRITE_TOOLS.has(tool) || tool === 'apply_patch')
-    return refuse(name, `${call.tool} writes files`)
+  if (WRITE_TOOLS.has(tool) || tool === 'apply_patch') return refuse(`${call.tool} writes files`)
   if (!SHELL_TOOLS.has(tool)) return ALLOW
   const command = shellCommand(call.input)
-  if (command === undefined) return refuse(name, 'the shell command could not be read')
-  return shellReadVerdict(command, name)
+  if (command === undefined) return refuse('the shell command could not be read')
+  return shellReadVerdict(command, refuse)
+}
+
+/** Decide one call of a thread session: {@link readOnlyVerdict}, refused as the thread's. */
+export function threadVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
+  return readOnlyVerdict(call, (what) => refuse(name, what))
 }
 
 /** A shell command passes only when every part of it just reads. */
-function shellReadVerdict(command: string, name: string): ToolGateVerdict {
+function shellReadVerdict(
+  command: string,
+  refuse: (what: string) => ToolGateVerdict
+): ToolGateVerdict {
   const parsed = parseShell(command)
-  if (parsed.opaque)
-    return refuse(name, `\`${clip(command)}\` could not be read (${parsed.opaque})`)
+  if (parsed.opaque) return refuse(`\`${clip(command)}\` could not be read (${parsed.opaque})`)
   for (const seg of parsed.segments) {
-    if (seg.redirects.length) return refuse(name, `\`${clip(seg.raw)}\` writes to a file`)
+    if (seg.redirects.length) return refuse(`\`${clip(seg.raw)}\` writes to a file`)
     const words = stripPrefixes(seg.words)
     if (!words.length) continue
     const program = programName(words[0])
@@ -191,7 +201,7 @@ function shellReadVerdict(command: string, name: string): ToolGateVerdict {
     if (program === 'git' && classifyGit(args, {}).class === 'read') continue
     if (program === 'gh' && classifyGh(args, {}).class === 'read') continue
     if (isReader(program, args)) continue
-    return refuse(name, `\`${clip(seg.raw)}\` may change something`)
+    return refuse(`\`${clip(seg.raw)}\` may change something`)
   }
   return ALLOW
 }

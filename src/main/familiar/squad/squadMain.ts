@@ -1,7 +1,7 @@
 // familiar/squad/squadMain.ts — runs the squad while `familiar.enabled`, the
 // squad's master switch (spec-familiar-squad §10.1): the SquadRoster on
 // `~/.kleron/familiars/` (R21), and the SquadHost on `userData/familiar/squad.db`.
-// Turning Familiar on for the first time is when Vivi and Cid appear.
+// Turning Familiar on for the first time is when the built-ins appear.
 
 import { app, ipcMain, powerMonitor } from 'electron'
 import { execFile } from 'child_process'
@@ -14,6 +14,7 @@ import {
   DOMAIN_CAP_HINT,
   OPEN_JOB_STATES,
   SQUAD_CHANGED_CHANNEL,
+  type FamiliarDraftCheck,
   type FamiliarId,
   type Job,
   type JobPrState,
@@ -23,6 +24,8 @@ import {
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
+import { hostCompletion } from '../../services/delegate'
+import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
 import { kanbanServiceFor } from '../../services/KanbanService'
@@ -49,12 +52,14 @@ import {
   type SquadAskActions,
   type SquadCard
 } from './SquadHost'
-import { CID_BRIEF_SECTION } from './builtIns'
+import { BUILT_IN_FAMILIARS, CID_BRIEF_SECTION } from './builtIns'
+import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
+import { withOn } from './familiarFile'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore } from './SquadStore'
-import { familiarsDir, setSquadSpendCheck } from './squadGate'
+import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
@@ -402,6 +407,10 @@ function startSquad(): Running {
   host.start()
   setSquadAsksBackend(host)
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
+  // Read live, so an edit to `code:` applies to the next session (R35).
+  setSquadReadOnlyCheck(
+    (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
+  )
   return {
     roster,
     host,
@@ -419,6 +428,7 @@ function startSquad(): Running {
       offRoster()
       setSquadAsksBackend(null)
       setSquadSpendCheck(null)
+      setSquadReadOnlyCheck(null)
       roster.stop()
       db.close()
       changed()
@@ -483,6 +493,41 @@ async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Prom
   return roster.list()
 }
 
+/** What a new Familiar's draft must fit around (R11). */
+function draftContext(roster: SquadRoster): DraftContext {
+  return {
+    familiars: roster.squad.familiars,
+    reserved: BUILT_IN_FAMILIARS.map((b) => b.id)
+  }
+}
+
+const DRAFT_OWNER = `${DETACHED_TASK_OWNER_PREFIX}squad-draft`
+const DRAFT_TIMEOUT_SECONDS = 180
+
+/**
+ * Draft a domain file from your sentence (R11, U19): one tool-less `writing`
+ * completion under the default routing profile, checked as the roster loads it.
+ */
+async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
+  if (!sentence.trim()) throw new Error('Describe the domain in a sentence first.')
+  const roster = await listRoster()
+  const scratch = path.join(app.getPath('userData'), 'familiar', 'squad-scratch')
+  fs.mkdirSync(scratch, { recursive: true })
+  const done = await hostCompletion({
+    owner: DRAFT_OWNER,
+    prompt: draftPrompt(sentence, draftContext(roster)),
+    cwd: scratch,
+    hints: { taskClass: 'writing' },
+    timeoutSeconds: DRAFT_TIMEOUT_SECONDS
+  })
+  if (!done) {
+    throw new Error(
+      'No model could draft it. Check Smart Routing has a model for writing, or try again.'
+    )
+  }
+  return checkDraft(fileFromReply(done.text), draftContext(roster))
+}
+
 /** The squad list (U7, U9) and the first-run card (U10): they work whether or not the squad is on. */
 function installListIpc(): void {
   ipcMain.handle('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
@@ -516,6 +561,22 @@ function installListIpc(): void {
       for (const id of roster.squad.removedBuiltIns) {
         await roster.restoreBuiltIn(id, roomUnderCap(roster) > 0)
       }
+    })
+  )
+  // New Familiar from a sentence (R11, U19): draft, check your edits, add.
+  ipcMain.handle('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
+  ipcMain.handle(
+    'squad:check-familiar',
+    async (_e, file: string): Promise<FamiliarDraftCheck> =>
+      checkDraft(file, draftContext(await listRoster()))
+  )
+  // On while there's room under the cap (R7), else off.
+  ipcMain.handle('squad:add-familiar', (_e, file: string) =>
+    listWrite(async (roster) => {
+      const check = checkDraft(file, draftContext(roster))
+      if (!check.ok) throw new Error(`It won't load: ${check.error}.`)
+      const on = roomUnderCap(roster) > 0
+      await roster.add(check.familiar.id, withOn(file, on))
     })
   )
   // Outside every repo (R21): the editor opens it through the app root installSquad allows.

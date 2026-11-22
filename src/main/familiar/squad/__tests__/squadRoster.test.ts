@@ -19,13 +19,19 @@ afterEach(() => {
 
 const ids = (list: { id: string }[]): string[] => list.map((f) => f.id)
 
+const ALL = ['vivi', 'cid', 'eiko', 'cecil', 'rydia']
+const ALL_BUT_VIVI = ALL.slice(1)
+
 describe('SquadRoster', () => {
-  it('seeds Vivi and Cid on first start, both on', async () => {
+  it('seeds the built-ins on first start: Vivi and Cid on, Eiko, Cecil and Rydia off (R18, U8, R35)', async () => {
     const squad = await roster.start()
-    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
-    expect(squad.familiars.every((f) => f.on)).toBe(true)
+    expect(ids(squad.familiars)).toEqual(ALL)
+    expect(squad.familiars.map((f) => f.on)).toEqual([true, true, false, false, false])
     expect(squad.familiars[0].avatar).toEqual({ species: 'frog', color: 'orange', accent: 'amber' })
     expect(squad.familiars[1].avatar).toEqual({ species: 'owl', color: 'slate' })
+    expect(squad.familiars[2].avatar).toEqual({ species: 'rabbit', color: 'violet' })
+    // Pastel stone until the avatar kit has a white (U20).
+    expect(squad.familiars[3].avatar).toEqual({ species: 'cat', color: 'stone', tone: 'pastel' })
     expect(squad.broken).toEqual([])
     expect(squad.removedBuiltIns).toEqual([])
   })
@@ -41,18 +47,18 @@ describe('SquadRoster', () => {
   it('remembers a removed built-in, does not reseed it, and can restore it', async () => {
     await roster.start()
     let squad = await roster.remove('vivi')
-    expect(ids(squad.familiars)).toEqual(['cid'])
+    expect(ids(squad.familiars)).toEqual(ALL_BUT_VIVI)
     expect(squad.removedBuiltIns).toEqual(['vivi'])
 
     // A later launch leaves it removed.
     roster.stop()
     roster = new SquadRoster(dir)
     squad = await roster.start()
-    expect(ids(squad.familiars)).toEqual(['cid'])
+    expect(ids(squad.familiars)).toEqual(ALL_BUT_VIVI)
     expect(squad.removedBuiltIns).toEqual(['vivi'])
 
     squad = await roster.restoreBuiltIn('vivi')
-    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
+    expect(ids(squad.familiars)).toEqual(ALL)
     expect(squad.removedBuiltIns).toEqual([])
     await expect(roster.restoreBuiltIn('vivi')).rejects.toThrow(/already in the squad/)
     await expect(roster.restoreBuiltIn('pip')).rejects.toThrow(/isn't a built-in/)
@@ -62,7 +68,7 @@ describe('SquadRoster', () => {
     await roster.start()
     fs.writeFileSync(path.join(dir, 'pip.md'), '---\nname: Pip\n---\n')
     const squad = await roster.reload()
-    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
+    expect(ids(squad.familiars)).toEqual(ALL)
     expect(squad.broken).toEqual([
       { id: 'pip', file: path.join(dir, 'pip.md'), error: expect.stringMatching(/avatar/) }
     ])
@@ -93,16 +99,13 @@ describe('SquadRoster', () => {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, '.seeded.json'), '{ nope')
     const squad = await roster.start()
-    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
+    expect(ids(squad.familiars)).toEqual(ALL)
   })
 
   it('prepares the folder without watching it, for the squad list while the squad is off', async () => {
     const squad = await roster.prepare()
-    expect(ids(squad.familiars)).toEqual(['vivi', 'cid'])
-    expect(roster.list().familiars.map((f) => [f.id, f.builtIn])).toEqual([
-      ['vivi', true],
-      ['cid', true]
-    ])
+    expect(ids(squad.familiars)).toEqual(ALL)
+    expect(roster.list().familiars.every((f) => f.builtIn)).toBe(true)
   })
 
   it('lists removed built-ins with their names, and broken files marked built-in or not', async () => {
@@ -116,6 +119,16 @@ describe('SquadRoster', () => {
       ['cid', true],
       ['pip', false]
     ])
+  })
+
+  it('adds a new Familiar from its file, and never over one that exists (R11)', async () => {
+    await roster.start()
+    const pip =
+      '---\nid: pip\nname: Pip\navatar: { species: bear, color: teal }\noutcome: Docs.\non: true\n---\n# Playbook\n'
+    const squad = await roster.add('pip', pip)
+    expect(squad.familiars.find((f) => f.id === 'pip')).toMatchObject({ name: 'Pip', on: true })
+    await expect(roster.add('pip', pip)).rejects.toThrow(/already in the squad/)
+    await expect(roster.add('bad', '---\nname: Bad\n---\n')).rejects.toThrow(/wouldn't load/)
   })
 
   it('restores a built-in switched as asked', async () => {

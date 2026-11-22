@@ -34,20 +34,22 @@ export function squadExpression(state: SquadFamiliarState, done = false): Famili
 }
 
 /**
- * The avatar look a Familiar file names. The squad's tone is always soft (R29).
+ * The avatar look a Familiar file names. The squad's tone is soft (R29) unless
+ * the file names another (U20).
  * One object per look: the avatar rebuilds its SVG on a new one, and a rebuild
  * under the pointer between pointerdown and pointerup eats the click.
  */
 export function squadLook(f: SquadFamiliarRef): FamiliarLook {
   const eye = f.avatar.accent ?? 'ink'
-  const key = `${f.avatar.species}:${f.avatar.color}:${eye}`
+  const tone = f.avatar.tone ?? 'soft'
+  const key = `${f.avatar.species}:${f.avatar.color}:${eye}:${tone}`
   let look = looks.get(key)
   if (!look) {
     const fresh: FamiliarLook = {
       species: f.avatar.species,
       color: f.avatar.color,
       eye,
-      tone: 'soft'
+      tone
     }
     look = Object.freeze(fresh)
     looks.set(key, look)
