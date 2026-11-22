@@ -806,4 +806,59 @@ describe('helpers', () => {
   })
 })
 
+describe('schedule slots (WS37-18)', () => {
+  const MONDAY = { schedule: 'mon 09:00', section: 'Monday hygiene' }
+  const SLOT = Date.parse('2026-11-23T09:00:00')
+
+  const slot = (trigger: { schedule: string; section?: string } = MONDAY): Job =>
+    h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
+
+  it('works the named playbook section in the space, on a dated branch', async () => {
+    const j = slot()
+    expect(j.trigger).toEqual(MONDAY)
+    expect(j.title).toBe('Monday hygiene')
+    expect(j.branch).toBe('vivi/monday-hygiene-2026-11-23')
+    await h.host.pump()
+    const prompt = h.dispatched[0].prompt
+    expect(prompt).toContain('## Scheduled: Monday hygiene (mon 09:00)')
+    expect(prompt).toContain('the "Monday hygiene" part of your playbook')
+    expect(prompt).toContain('covers the space Kleron only')
+  })
+
+  it('without a section, asks for the scheduled work its playbook describes', () => {
+    const j = slot({ schedule: 'mon 09:00' })
+    expect(j.title).toBe('Scheduled pass (mon 09:00)')
+    expect(j.brief).toContain('Do what your playbook says for this schedule.')
+  })
+
+  it("folds a slot into the schedule's job in the space that hasn't ended", async () => {
+    const first = slot()
+    expect(slot({ schedule: 'Mon  09:00', section: 'Monday hygiene' }).id).toBe(first.id)
+    await h.host.pump()
+    expect(slot().id).toBe(first.id)
+    h.chats.set(job(first.id).chatId!, {
+      report: { status: 'done', reply: 'All green.' },
+      costUsd: 0,
+      lastReply: null
+    })
+    await h.host.pump()
+    expect(job(first.id).state).toBe('done')
+    expect(slot().id).not.toBe(first.id)
+  })
+
+  it('parks while the squad is paused and runs once on resume', async () => {
+    h.host.pause()
+    const a = slot()
+    await h.host.pump()
+    expect(job(a.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+    // A later slot during the same pause is the same job.
+    expect(slot().id).toBe(a.id)
+    h.host.resume()
+    await h.host.pump()
+    expect(job(a.id).state).toBe('running')
+    expect(h.dispatched).toHaveLength(1)
+    expect(h.store.listJobs()).toHaveLength(1)
+  })
+})
+
 vi.setConfig({ testTimeout: 10_000 })

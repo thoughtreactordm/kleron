@@ -1,6 +1,7 @@
 // familiar/squad/SquadStore.ts — the squad's job records and pauses, in
-// `userData/familiar/squad.db` (spec-familiar-squad §4, §10). Apart from the
-// old `familiar.db` so the old engine can be deleted without touching it (R16).
+// `userData/familiar/squad.db` (spec-familiar-squad §4, §10), and the schedule
+// triggers' last slots. Apart from the old `familiar.db` so the old engine can
+// be deleted without touching it (R16).
 // Electron-free: tests run it on node:sqlite.
 
 import type {
@@ -18,6 +19,8 @@ import type {
   SquadAskState,
   SquadTrigger
 } from '../../../shared/familiar/squad'
+import type { ScheduleStateStore } from '../scheduler'
+import { scheduleStateTable } from '../scheduleStateTable'
 import type { FamiliarDb } from '../store'
 
 interface JobRow {
@@ -261,7 +264,12 @@ function rowToHandoff(row: HandoffRow): CardHandoff {
 const SQUAD = '*'
 
 export class SquadStore {
-  constructor(private readonly db: FamiliarDb) {}
+  /** Each schedule trigger's last slot, for the scheduler (WS37-18). */
+  readonly schedules: ScheduleStateStore
+
+  constructor(private readonly db: FamiliarDb) {
+    this.schedules = scheduleStateTable(db, 'squad_schedules')
+  }
 
   insertJob(job: Job): void {
     const keys = Object.keys(COLUMNS) as (keyof Omit<Job, 'id'>)[]

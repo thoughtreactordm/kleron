@@ -13,7 +13,9 @@ import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
   API_BILLED_BRANDS,
   HANDOFF_MAX_DEPTH,
+  OPEN_JOB_STATES,
   jobBranch,
+  scheduleKey,
   type CardHandoff,
   type Familiar,
   type FamiliarId,
@@ -24,6 +26,7 @@ import {
   type SquadAsk,
   type SquadAskRecord,
   type SquadAskState,
+  type SquadScheduleTrigger,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
 import type {
@@ -31,7 +34,7 @@ import type {
   SquadFamiliarStatus,
   SquadSummary
 } from '../../../shared/familiar/squadThread'
-import { systemTimeZone } from '../../../shared/familiar/wallClock'
+import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
@@ -108,8 +111,11 @@ export interface SquadHostDeps {
   now?: () => number
   /** Called after any job or pause changes. */
   onChange?: () => void
-  /** Called when a job moves to another state, with the one it left: card jobs move their card (R27). */
-  onJobState?: (job: Job, from: JobState) => void
+  /**
+   * Called when a job moves to another state, with the one it left and the job
+   * as it was: card jobs move their card (R27), and the thread gets a line.
+   */
+  onJobState?: (job: Job, from: JobState, before: Job) => void
   /** Called when a job's ask lands in Needs you: the Familiar's thread gets a line (R25). */
   onAsk?: (rec: SquadAskRecord, job: Job) => void
 }
@@ -135,9 +141,11 @@ export type AskAction = 'do' | 'dismiss'
 export interface StartJobInput {
   familiar: FamiliarId
   spaceId: string
-  /** A card job. Without it, `message` is the job. */
+  /** A card job. Without it, `message` is the job, or else `schedule`. */
   cardId?: string
   message?: string
+  /** A schedule slot (WS37-18): the trigger that fired, and the slot it fired for. */
+  schedule?: { trigger: SquadScheduleTrigger; slot: number }
 }
 
 /** How often running jobs are read and waiting ones retried. */
@@ -212,12 +220,12 @@ export class SquadHost {
   }
 
   private update(id: string, patch: JobPatch): Job | null {
-    const from = patch.state ? this.deps.store.getJob(id)?.state : undefined
+    const before = patch.state ? this.deps.store.getJob(id) : null
     const job = this.deps.store.updateJob(id, patch)
     this.deps.onChange?.()
-    if (job && from && from !== job.state) {
+    if (job && before && before.state !== job.state) {
       try {
-        this.deps.onJobState?.(job, from)
+        this.deps.onJobState?.(job, before.state, before)
       } catch (err) {
         console.warn(`[squad] following job ${id} to ${job.state} failed:`, err)
       }
@@ -287,14 +295,21 @@ export class SquadHost {
     for (const job of this.deps.store.listJobs(['running'])) this.park(job, 'quit', why)
   }
 
-  /** Queue a job for a Familiar. It starts on the next pump that the caps allow. */
+  /**
+   * Queue a job for a Familiar. It starts on the next pump that the caps allow.
+   * A schedule slot whose last job in the space hasn't ended folds into it, so
+   * slots a pause held run once on resume, not once each.
+   */
   startJob(input: StartJobInput): Job {
     const familiar = this.deps.squad().familiars.find((f) => f.id === input.familiar)
     if (!familiar) throw new Error(`No Familiar "${input.familiar}" in the squad.`)
-    if (!this.deps.space(input.spaceId)) throw new Error(`No space "${input.spaceId}".`)
+    const space = this.deps.space(input.spaceId)
+    if (!space) throw new Error(`No space "${input.spaceId}".`)
     let subject: JobSubject
     let title: string
     let ref: string | undefined
+    let branchTitle: string | undefined
+    let trigger: Job['trigger'] = 'message'
     if (input.cardId) {
       const card = this.deps.card(input.spaceId, input.cardId)
       if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
@@ -308,21 +323,37 @@ export class SquadHost {
       }
       title = card.title
       ref = card.ref
-    } else {
-      const text = input.message?.trim()
-      if (!text) throw new Error('A job needs a card or a message.')
+      trigger = 'agent-todo'
+    } else if (input.message?.trim()) {
+      const text = input.message.trim()
       subject = { kind: 'message', text }
       title = truncate(text.split('\n')[0], 80)
+    } else if (input.schedule) {
+      const { trigger: fired, slot } = input.schedule
+      const waiting = this.openScheduleJob(familiar.id, input.spaceId, fired.schedule)
+      if (waiting) return waiting
+      subject = {
+        kind: 'schedule',
+        schedule: fired.schedule,
+        space: space.name,
+        ...(fired.section ? { section: fired.section } : {})
+      }
+      title = fired.section ?? `Scheduled pass (${fired.schedule})`
+      // Dated, so each slot's job gets its own branch (§4).
+      branchTitle = `${title} ${localDay(new Date(slot))}`
+      trigger = fired
+    } else {
+      throw new Error('A job needs a card or a message.')
     }
     const job: Job = {
       id: ulid(),
       familiar: familiar.id,
       spaceId: input.spaceId,
       ...(input.cardId ? { cardId: input.cardId } : {}),
-      trigger: input.cardId ? 'agent-todo' : 'message',
+      trigger,
       title,
       brief: jobBrief(familiar, subject),
-      branch: jobBranch(familiar.id, title, ref),
+      branch: jobBranch(familiar.id, branchTitle ?? title, ref),
       worktree: null,
       chatId: null,
       state: 'queued',
@@ -336,6 +367,22 @@ export class SquadHost {
     this.deps.onChange?.()
     void this.pump()
     return job
+  }
+
+  /** The Familiar's job for `schedule` in the space that hasn't ended yet. */
+  private openScheduleJob(familiar: FamiliarId, spaceId: string, schedule: string): Job | null {
+    const key = scheduleKey(schedule)
+    return (
+      this.deps.store
+        .listJobs(OPEN_JOB_STATES)
+        .find(
+          (j) =>
+            j.familiar === familiar &&
+            j.spaceId === spaceId &&
+            typeof j.trigger === 'object' &&
+            scheduleKey(j.trigger.schedule) === key
+        ) ?? null
+    )
   }
 
   /**

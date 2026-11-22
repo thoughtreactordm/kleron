@@ -50,7 +50,7 @@ export interface ThreadDeps {
 
 /** The squad's thread side, while it runs: what the host calls on a job's change. */
 export interface RunningThreads {
-  onJobState(job: Job, from: JobState): void
+  onJobState(job: Job, from: JobState, before: Job): void
   onAsk(rec: SquadAskRecord, job: Job): void
   close(): void
 }
@@ -132,8 +132,9 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
     }
   })
   return {
-    onJobState(job, from) {
-      const event = jobLineEvent(job.state, from)
+    onJobState(job, from, before) {
+      const firstStart = from === 'queued' || before.startedAt === undefined
+      const event = jobLineEvent(job.state, from, firstStart)
       if (!event) return
       const note = event === 'stuck' ? job.waitReason : undefined
       broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))

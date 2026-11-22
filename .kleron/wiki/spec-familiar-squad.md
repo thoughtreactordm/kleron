@@ -144,6 +144,7 @@ first, when to hand back.
 ```
 
 - **Triggers** come from a small built-in vocabulary (*proposed*): `agent-todo`, `ci-failed`, `pr-activity`, `issue-opened`, `release-tag`, `board-change`, and `schedule: '<days> <HH:MM>'`. No filters or match rules (R6).
+  - A schedule may name the playbook section its slot's job works, on the next line: `section: Monday hygiene` (WS37-18). Without one, the job is told to do what the playbook says for that schedule.
 - **Familiars never write these files** (R3). They propose a diff that you accept: in the thread, or in Needs you for a new domain (R11).
 - Removing a file removes the domain. Switching one on past the cap is refused with "switch one off first" (R7).
 - Shipped defaults and their playbooks:
@@ -221,6 +222,13 @@ first, when to hand back.
 - **Parked:**
   - On quit: jobs park and resume on the next launch.
   - Over the quota reserve or the allowance: they wait, with the reason on the Familiar's tile.
+- **As built (WS37-18), schedule jobs:**
+  - **Firing:** each switched-on Familiar's `schedule:` is a source on the ported scheduler (`scheduler.ts`), run by `squadSchedules.ts`. Its state is one `squad_schedules` row per Familiar and schedule in `squad.db`, the same shape as the old `schedule_state`, through the shared `scheduleStateTable`. Slots are compared with that row, not with timer time, so a slot fires once across restarts and sleep. The scheduler ticks on the pump's beat (15 s) and on the OS `resume` / `unlock-screen`. It reads slots with `nextWallSlot` in the system zone, the same math as the Squad box's "Next".
+  - **Which space (decided):** a slot queues **one job per live space**, through `SquadHost.startJob` with `trigger` set to the schedule. Each job covers its own space only. That matches Vivi's per-repo hygiene. For P1, Cid's morning pass is one pass per space, and the single cross-space brief comes with P2's "morning pass as the brief". A slot with no space open records an error and is not retried. Closed spaces are left alone, like Agent To Do.
+  - **Missed slots (decided):** a slot missed while Kleron was quit or asleep runs **once, on launch or wake: the most recent one**, however many passed. A slot missed while Familiar was off, or while that Familiar was switched off, is skipped. These are the ported scheduler's own rules (spec-familiar §13 Q2).
+  - **Pause and caps:** a paused squad or Familiar doesn't stop the slot firing. Its job parks (`parkedBy: 'pause'`) and runs on resume. A slot whose earlier job in that space hasn't ended (queued, running or parked) folds into it, so a long pause runs each schedule once, not once per slot. Caps, quota and allowance hold it like any job.
+  - **The job:** its title is the section's name (else `Scheduled pass (<schedule>)`), and its branch is dated (`vivi/monday-hygiene-2026-11-23`). Its brief names the section and the space. A job a pause held before it ever ran still posts its "started" line on resume (`jobLineEvent`'s `firstStart`).
+  - `squad:dev-start-job` stays as a harness seam for starting a job on cue. The app's own starts are cards, thread messages and schedules.
 
 ## 5. Caps (R4, R7, R26)
 
@@ -309,7 +317,7 @@ It runs, and it is visible afterwards:
   - **Banner (U18):** the box shows one reason at a time: your pause first, then a spent allowance with jobs waiting (with **Raise**, the same `RaiseAllowancePopover` as Needs you's spend ask), then the Familiars a window past the reserve holds. The peek keeps its per-Familiar wait banner.
   - **Pause:** `squad:pause` with no `familiar` pauses the whole squad. A squad pause puts a pause button above the strip's Familiar tiles, and clicking it resumes. Pauses live in `squad_pauses`, so they persist across restarts; `SquadStore.pausedAt` reads the time. Per-Familiar pause stays in the peek and popover (`useFamiliarControls`).
   - **Off (U12):** with `familiar.enabled` off, the box shows **Activate Familiars**. Until WS37-14's first-run modal exists, it switches the squad on directly.
-  - **Gap:** nothing fires `schedule` triggers yet; that is WS37-18. The box shows the next one as configured.
+  - **Next:** the next schedule slot, which WS37-18's scheduler fires (§4).
 - **Brief (R22):** Cid's morning pass posts to Cid's thread, and the Hub can pin today's.
 - **UX: mock pending:** strip tiles and their states, the thread, a job line, the ask cards in Needs you, the Hub with the squad present.
 
@@ -366,7 +374,7 @@ interface Familiar {
 
 type SquadTrigger =
   | 'agent-todo' | 'ci-failed' | 'pr-activity' | 'issue-opened' | 'release-tag' | 'board-change'
-  | { schedule: string }
+  | { schedule: string; section?: string }
 
 type JobState = 'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked'
 

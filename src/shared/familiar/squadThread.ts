@@ -129,12 +129,17 @@ export interface SquadJobLine {
 }
 
 /** The line a job's state change posts, or null for one the thread doesn't hear about. */
-export function jobLineEvent(to: JobState, from: JobState): SquadJobLineEvent | null {
+export function jobLineEvent(
+  to: JobState,
+  from: JobState,
+  firstStart = from === 'queued'
+): SquadJobLineEvent | null {
   if (to === from) return null
   switch (to) {
-    // A resume after a quit or pause is the same job carrying on.
+    // A resume after a quit or pause is the same job carrying on. One a pause
+    // held before it ever ran (a schedule slot) is starting.
     case 'running':
-      return from === 'queued' ? 'started' : null
+      return firstStart ? 'started' : null
     case 'in-review':
       return 'in-review'
     case 'done':
