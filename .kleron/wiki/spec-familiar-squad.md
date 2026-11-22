@@ -320,12 +320,28 @@ It runs, and it is visible afterwards:
   - A raise pumps the squad at once, and a job that launches answers its host-raised spend ask.
   - The dev seams `squad:dev-asks`, `squad:dev-act-ask`, `squad:dev-retry-job` and `squad:dev-stuck-to-todo` became `squad:asks`, `squad:act-ask`, `squad:retry-job` and `squad:stuck-to-todo`.
 - **As built (WS37-12):**
-  - **The Squad box** (`hub/HubSquadBox.vue`) replaced `HubFamiliar` under Needs you, so the old Familiar inbox is gone from the Hub. It shows a line per switched-on Familiar (avatar, name, the job's title, needs-you count, paused, the wait reason, or idle with its next-up count), the next schedule, the allowance meter, the quota meter, and Pause squad / Resume squad. Its cog opens Settings at Familiar until the Squad tab lands (WS37-14), and it carries the column's collapse button.
+  - **The Squad box** (`hub/HubSquadBox.vue`) replaced `HubFamiliar` under Needs you, so the old Familiar inbox is gone from the Hub. It shows a line per switched-on Familiar (avatar, name, the job's title, needs-you count, paused, the wait reason, or idle with its next-up count), the next schedule, the allowance meter, the quota meter, and Pause squad / Resume squad. Its cog opens the Squad settings tab (WS37-14), and it carries the column's collapse button.
   - **Data:** `squad:summary` serves a `SquadSummary`, built by the pure `squadSummary` in `squadStatus.ts`. It holds the squad pause (since when, and how many jobs it parked), this week's paid spend against `allowanceUsdPerWeek` (resetting Monday 00:00) with the per-use jobs that wait on it, the busiest live window across the subscription brands the switched-on Familiars run on, and the next schedule trigger. A Familiar with no `agent` reads Claude's meter, but the host doesn't hold it on quota, so it's never listed as waiting. The `squadStatus` store fetches the summary in the same refresh as the statuses and asks, and refetches it on `usage:update` and on an allowance or reserve change.
   - **Banner (U18):** the box shows one reason at a time: your pause first, then a spent allowance with jobs waiting (with **Raise**, the same `RaiseAllowancePopover` as Needs you's spend ask), then the Familiars a window past the reserve holds. The peek keeps its per-Familiar wait banner.
   - **Pause:** `squad:pause` with no `familiar` pauses the whole squad. A squad pause puts a pause button above the strip's Familiar tiles, and clicking it resumes. Pauses live in `squad_pauses`, so they persist across restarts; `SquadStore.pausedAt` reads the time. Per-Familiar pause stays in the peek and popover (`useFamiliarControls`).
-  - **Off (U12):** with `familiar.enabled` off, the box shows **Activate Familiars**. Until WS37-14's first-run modal exists, it switches the squad on directly.
+  - **Off (U12):** with `familiar.enabled` off, the box shows **Activate Familiars**, which opens the first-run card as a modal (WS37-14).
   - **Next:** the next schedule slot, which WS37-18's scheduler fires (§4).
+- **As built (WS37-14):**
+  - **First run (U10, U12):** `hub/SquadMeet.vue` is the "Meet your squad" body. Each Familiar has a switch, its outcome, and what it watches (`describeSquadTrigger`). Under them are the never and waits-for-you lines (`SQUAD_NEVERS`, `SQUAD_WAITS_FOR_YOU`), the weekly allowance and `BRANCH_PROTECTION_NOTE`. Picks stay in `useSquadDraft` until **Start the squad**. Start writes switch-offs first, then switch-ons, then the allowance, then `familiar.enabled`. **Not now** writes nothing.
+    - The onboarding wizard had no Familiar step left to replace, so the card is a new **Squad** step after Agents. Its Next and Skip read Start the squad and Not now. It shows only when the picked mode is Advanced, since `familiar.enabled` is `{ min: 'advanced' }`.
+    - The Squad box's **Activate Familiars** opens the same body in `hub/SquadActivateModal.vue`.
+  - **The squad list (U7, U9):** `hub/SquadList.vue` lives in the new **Squad** settings tab (`SettingsSquad.vue`, section `squad`), and the Squad box's cog opens that tab, now even while the squad is off.
+    - Each row has the switch, a Built in badge, and a menu: Open thread (disabled while the squad is off), Edit domain file (`useOpenDomainFile`, shared with the peek), Change look, Reset to built-in, Remove. Reset and Remove ask first.
+    - The header menu's **Restore removed built-ins** restores them all, each on while there's room under the cap, else off.
+    - Files that don't load are listed with why, and a built-in's can be reset.
+    - **Change look** reuses `FamiliarAvatarPicker`, now props-driven (`look`, `save`, `tones`). It hides Tone for the squad (R29) and writes the file's `avatar:`.
+  - **Reads while off:** the list goes through `squad:list` and the write channels (`squad:set-on`, `set-look`, `reset-built-in`, `remove`, `restore-built-ins`, `domain-file`, all moved to `installListIpc` in `squadMain`). They use the running roster, or a cold `SquadRoster.prepare()` (seed and load, never watched) while the squad is off. A cold write broadcasts `squad:changed` itself.
+    - `SquadRoster` gained `resetBuiltIn` (keeps the switch), `setAvatar`, `list()`, and an `on` argument on `restoreBuiltIn`.
+    - Its frontmatter rewrites go through one `withKey`, which replaces a block value's indented lines too, and they refuse an edit that wouldn't load.
+    - The list lives in the `squadStatus` store (`list`), refetched with the statuses.
+  - **Caps (R7):** main refuses a switch-on past `maxDomains` with "Switch one off first, or raise the cap in Settings" (`DOMAIN_CAP_HINT`). The list and the first-run card disable the switch with the same hint.
+    - Remove is refused while the Familiar has an open job.
+    - Every `familiar.squad.*` key moved to the `squad` group, unhidden, in the Squad tab. The caps' descriptions call them defaults you can raise at your own risk.
 - **Brief (R22):** Cid's morning pass posts to Cid's thread, and the Hub can pin today's.
 - **UX: mock pending:** strip tiles and their states, the thread, a job line, the ask cards in Needs you, the Hub with the squad present.
 
