@@ -65,6 +65,8 @@ export interface SquadSnapshot {
 
 export type JobState = 'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked'
 
+export type JobPrState = 'open' | 'merged' | 'closed'
+
 /** What parked a job, which decides what picks it back up. */
 export type JobParkedBy =
   /** Kleron quit mid-job: it resumes on the next launch. */
@@ -95,7 +97,11 @@ export interface Job {
   parkedBy?: JobParkedBy
   /** Portable for hand-off (R15). */
   checkpoint?: { summary: string; at: number }
+  /** Your hint from Give a hint and retry (U17): every later attempt is told it. */
+  hint?: string
   prUrl?: string
+  /** Where the PR stands, from the GitHub poll: its merge ends the job and moves the card to Done (R27). */
+  prState?: JobPrState
   /** The brand it ran on, once known. */
   brand?: string
   costUsd: number
@@ -226,16 +232,25 @@ export interface SquadAskRecord {
  * Where an Agent To Do card is in routing. `routing`: Jev is deciding.
  * `asked`: a route ask waits for you. `unrouted`: nobody can take it yet, or
  * you dismissed the ask. `claimed`: a Familiar has it queued. `picked`: its job
- * started and the card moved on. `cancelled`: it left the column first.
+ * started and the card moved on. `stuck`: its job ran out of tries and the card
+ * came back, waiting on you (U17). `cancelled`: it left the column first.
  */
-export type CardRouteState = 'routing' | 'asked' | 'unrouted' | 'claimed' | 'picked' | 'cancelled'
+export type CardRouteState =
+  | 'routing'
+  | 'asked'
+  | 'unrouted'
+  | 'claimed'
+  | 'picked'
+  | 'stuck'
+  | 'cancelled'
 
 /** States that still hold the card: it isn't routed again while one is open. */
 export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [
   'routing',
   'asked',
   'unrouted',
-  'claimed'
+  'claimed',
+  'stuck'
 ]
 
 /** Who picked the Familiar: Jev, you (the ask or a drag), or the only Familiar taking cards. */

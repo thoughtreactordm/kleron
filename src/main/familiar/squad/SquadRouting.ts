@@ -3,6 +3,8 @@
 // choice over each switched-on Familiar's outcome line claims it, or one route
 // ask offers you the top two. A claimed card is a queued job: when the host
 // starts it, the card moves to In Progress. No rules or match config (R6).
+// After that the card follows its job (R27, U17): `jobChanged` moves it to In
+// Review, Done, or back to Agent To Do when the job is stuck.
 //
 // Level-triggered: `sweep` compares a space's board with its open routes, so a
 // quit mid-route, a card dragged out, or a board edit from git all settle the
@@ -23,12 +25,13 @@ import {
   type Familiar,
   type FamiliarId,
   type Job,
+  type JobState,
   type SquadAskRecord,
   type SquadCardView,
   type SquadFamiliarRef,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
-import { AGENT_TODO_STATUS } from '../../../shared/kanban'
+import { AGENT_TODO_STATUS, DONE_STATUS } from '../../../shared/kanban'
 import {
   DECISION_STATE_TOKEN_BUDGET,
   estimateTokens,
@@ -40,6 +43,12 @@ import type { RoutePatch, SquadStore } from './SquadStore'
 
 /** Where a claimed card goes when its job starts (§3 Pickup). */
 export const PICKED_UP_STATUS = 'in-progress'
+
+/** Where a card goes when its job's PR opens (R27). Your merge then moves it to Done. */
+export const IN_REVIEW_STATUS = 'in-review'
+
+/** Where Move to To Do sends a stuck card (U17): off the squad's column, back to you. */
+export const TODO_STATUS = 'todo'
 
 /** A board card as routing reads it. */
 export interface RoutingCard {
@@ -223,8 +232,9 @@ export class SquadRouting {
       const card = byId.get(route.cardId)
       const job = route.jobId ? this.deps.store.getJob(route.jobId) : null
 
-      // Pickup: its job started, so the card moves on with the avatar (§3).
-      if (route.state === 'claimed' && job?.startedAt !== undefined) {
+      // Pickup: its job started, so the card moves on with the avatar (§3). A
+      // hinted retry has started before: it waits until it runs again.
+      if (route.state === 'claimed' && job?.startedAt !== undefined && job.state !== 'queued') {
         if (card?.status === AGENT_TODO_STATUS) this.pickUp(spaceId, card.id)
         // `cards` was read before the move: don't route it again below.
         held.add(route.cardId)
@@ -293,14 +303,117 @@ export class SquadRouting {
     }
   }
 
-  /** Close an open route: withdraw its unstarted job and its open ask. */
+  /**
+   * Close an open route: withdraw its unstarted job and its open ask. A stuck
+   * card you moved out of the column has had its answer, so its ask is done.
+   */
   private cancel(route: CardRoute, job: Job | null): void {
     if (job) this.deps.host.withdrawJob(job.id)
     if (route.askId) {
       const ask = this.deps.store.getAsk(route.askId)
-      if (ask?.state === 'open') this.deps.store.setAskState(ask.id, 'dismissed', this.now())
+      if (ask?.state === 'open') {
+        this.deps.store.setAskState(
+          ask.id,
+          route.state === 'stuck' ? 'done' : 'dismissed',
+          this.now()
+        )
+      }
     }
     this.update(route.id, { state: 'cancelled' })
+  }
+
+  // ── The card follows its job (R27, U17) ───────────────────────────────────
+
+  /**
+   * A job moved to another state. The PR opens: its card goes to In Review.
+   * Your merge: Done. Stuck: back to Agent To Do, held there with a note while
+   * the stuck ask waits in Needs you. A hinted retry claims it again. Jobs
+   * without a card never touch the board (R30).
+   */
+  jobChanged(job: Job, from: JobState): void {
+    if (this.disposed || !job.cardId) return
+    if (job.state === 'in-review') this.follow(job, IN_REVIEW_STATUS)
+    else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
+    else if (job.state === 'stuck') this.holdStuck(job)
+    else if (from === 'stuck' && job.state === 'queued') {
+      const route = this.routeOfJob(job, ['stuck'])
+      if (route) {
+        this.update(route.id, { state: 'claimed', askId: null, reason: 'Retrying with your hint' })
+        this.changed()
+      }
+    }
+  }
+
+  /** `job`'s newest route, in one of `states` (any when omitted). */
+  private routeOfJob(job: Job, states?: readonly CardRoute['state'][]): CardRoute | null {
+    return (
+      this.deps.store
+        .listRoutes(states, job.spaceId)
+        .filter((r) => r.jobId === job.id)
+        .pop() ?? null
+    )
+  }
+
+  private follow(job: Job, status: string): void {
+    try {
+      this.deps.moveCard(job.spaceId, job.cardId!, status)
+    } catch (err) {
+      // A board without that column keeps the card where it is.
+      console.warn(`[squad] could not move card ${job.cardId} to ${status}:`, err)
+    }
+  }
+
+  /** Hold a stuck job's card in Agent To Do, so it isn't routed again, then move it there. */
+  private holdStuck(job: Job): void {
+    const name = this.familiar(job.familiar)?.name ?? job.familiar
+    const ask = this.deps.store.openAsksFor(job.id, 'stuck').pop()
+    const reason = `${name} is stuck and waiting on you: give a hint and retry, take over, or move the card to To Do.`
+    const route = this.routeOfJob(job)
+    if (route) {
+      this.update(route.id, {
+        state: 'stuck',
+        familiar: job.familiar,
+        askId: ask?.id ?? null,
+        reason
+      })
+    } else {
+      // A job started without routing (the dev seam): a route of its own holds the card.
+      const at = this.now()
+      this.deps.store.insertRoute({
+        id: ulid(),
+        spaceId: job.spaceId,
+        cardId: job.cardId!,
+        title: job.title,
+        state: 'stuck',
+        familiar: job.familiar,
+        ...(ask ? { askId: ask.id } : {}),
+        reason,
+        jobId: job.id,
+        createdAt: at,
+        updatedAt: at
+      })
+    }
+    this.changed()
+    this.follow(job, AGENT_TODO_STATUS)
+  }
+
+  /**
+   * Move to To Do (U17): the stuck card goes back to you, off the squad's
+   * column, and its stuck asks close. The job and its worktree are kept.
+   */
+  moveStuckToTodo(jobId: string): void {
+    const job = this.deps.store.getJob(jobId)
+    if (!job) throw new Error(`No squad job "${jobId}".`)
+    if (job.state !== 'stuck') throw new Error(`"${job.title}" isn't stuck: it is ${job.state}.`)
+    if (!job.cardId) throw new Error(`"${job.title}" has no card to move.`)
+    for (const ask of this.deps.store.openAsksFor(jobId, 'stuck')) {
+      this.deps.store.setAskState(ask.id, 'done', this.now())
+    }
+    const route = this.routeOfJob(job, ['stuck'])
+    // Closed before the move, so the sweep it sets off finds nothing to settle.
+    if (route) this.update(route.id, { state: 'cancelled' })
+    this.changed()
+    this.deps.moveCard(job.spaceId, job.cardId, TODO_STATUS)
   }
 
   /** Jev's pick (R9), or the ask (R10). Re-checks the route after Jev answers. */
@@ -529,7 +642,9 @@ export class SquadRouting {
       const routeOpen = !!route && OPEN_ROUTE_STATES.includes(route.state)
       // A route that's still asking outranks an older job on the same card.
       const job = jobs.get(cardId)
-      const jobCurrent = job && (!routeOpen || route!.jobId === job.id) ? job : undefined
+      // A stuck job shows only while its route holds the card: moved out, the card is yours.
+      const holds = routeOpen && route!.jobId === job?.id
+      const jobCurrent = job && (routeOpen ? holds : job.state !== 'stuck') ? job : undefined
       const familiar = ref(jobCurrent?.familiar ?? route?.familiar)
       const options = route?.state === 'asked' && route.options ? route.options.map(ref) : []
       out.push({
@@ -544,7 +659,9 @@ export class SquadRouting {
               }
             }
           : {}),
-        ...(familiar && (routeOpen ? route!.state === 'claimed' : true) ? { familiar } : {}),
+        ...(familiar && (routeOpen ? route!.state === 'claimed' || route!.state === 'stuck' : true)
+          ? { familiar }
+          : {}),
         ...(options.length === 2 && options[0] && options[1]
           ? { options: [options[0], options[1]] as [SquadFamiliarRef, SquadFamiliarRef] }
           : {}),

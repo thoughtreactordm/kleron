@@ -10,7 +10,12 @@ import os from 'os'
 import path from 'path'
 import { createRequire } from 'module'
 import type Database from 'better-sqlite3'
-import { SQUAD_CHANGED_CHANNEL, type FamiliarId, type Job } from '../../../shared/familiar/squad'
+import {
+  SQUAD_CHANGED_CHANNEL,
+  type FamiliarId,
+  type Job,
+  type JobPrState
+} from '../../../shared/familiar/squad'
 import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
 import type { SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
@@ -172,6 +177,19 @@ function git(args: string[], cwd: string): Promise<void> {
   })
 }
 
+/** Where a job's PR stands, from `gh pr view` (R27). Throws when gh can't say. */
+async function readPrState(job: Job): Promise<JobPrState | null> {
+  if (!job.prUrl) return null
+  const out = await runGh(
+    ['pr', 'view', job.prUrl, '--json', 'state', '--jq', '.state'],
+    jobCheckout(job)
+  )
+  const state = out.trim().toUpperCase()
+  if (state === 'MERGED') return 'merged'
+  if (state === 'CLOSED') return 'closed'
+  return state === 'OPEN' ? 'open' : null
+}
+
 /** What Send and Delete run, as you, from the host (§6.2). */
 const askActions: SquadAskActions = {
   async post(job, target, draft) {
@@ -260,7 +278,10 @@ function startSquad(): Running {
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     usage: getProviderUsageService(),
     act: askActions,
-    onChange: reconcileSoon
+    prState: readPrState,
+    onChange: reconcileSoon,
+    // Card jobs move their card (R27). Routing is built just below; no job changes before start().
+    onJobState: (job, from) => routing.jobChanged(job, from)
   })
   const routing = new SquadRouting({
     store,
@@ -372,6 +393,17 @@ export function installSquad(): void {
       const host = running?.host
       if (!host) throw new Error('The squad is off: turn on Familiar first.')
       return host.actOnAsk(input.id, input.action)
+    })
+    // A stuck job's ways out (U17) until Needs you and the job chat show them (WS37-11, WS37-13).
+    ipcMain.handle('squad:dev-retry-job', (_e, input: { jobId: string; hint: string }) => {
+      const host = running?.host
+      if (!host) throw new Error('The squad is off: turn on Familiar first.')
+      return host.retryJob(input.jobId, input.hint)
+    })
+    ipcMain.handle('squad:dev-stuck-to-todo', (_e, input: { jobId: string }) => {
+      const routing = running?.routing
+      if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+      routing.moveStuckToTodo(input.jobId)
     })
   }
 }

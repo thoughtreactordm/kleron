@@ -10,6 +10,7 @@ import type {
   FamiliarId,
   Job,
   JobParkedBy,
+  JobPrState,
   JobState,
   SquadAsk,
   SquadAskRecord,
@@ -33,7 +34,9 @@ interface JobRow {
   wait_reason: string | null
   parked_by: string | null
   checkpoint: string | null
+  hint: string | null
   pr_url: string | null
+  pr_state: string | null
   brand: string | null
   cost_usd: number
   cost_base_usd: number
@@ -72,7 +75,9 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   waitReason: 'wait_reason',
   parkedBy: 'parked_by',
   checkpoint: 'checkpoint',
+  hint: 'hint',
   prUrl: 'pr_url',
+  prState: 'pr_state',
   brand: 'brand',
   costUsd: 'cost_usd',
   costBaseUsd: 'cost_base_usd',
@@ -126,7 +131,9 @@ function rowToJob(row: JobRow): Job {
   if (row.parked_by) job.parkedBy = row.parked_by as JobParkedBy
   const checkpoint = parseJson<Job['checkpoint']>(row.checkpoint)
   if (checkpoint) job.checkpoint = checkpoint
+  if (row.hint) job.hint = row.hint
   if (row.pr_url) job.prUrl = row.pr_url
+  if (row.pr_state) job.prState = row.pr_state as JobPrState
   if (row.brand) job.brand = row.brand
   if (row.spend_allowed === 1) job.spendAllowed = true
   if (row.started_at !== null) job.startedAt = row.started_at
@@ -329,6 +336,13 @@ export class SquadStore {
     return !!this.db
       .prepare('SELECT 1 FROM squad_asks WHERE job_id = ? AND kind = ? AND raised_by = ? LIMIT 1')
       .get(jobId, kind, by)
+  }
+
+  /** The open asks of `kind` that `jobId` has, whoever raised them, oldest first. */
+  openAsksFor(jobId: string, kind: SquadAsk['kind']): SquadAskRecord[] {
+    return this.listAsks(['open']).filter(
+      (a) => 'jobId' in a.ask && a.ask.jobId === jobId && a.ask.kind === kind
+    )
   }
 
   /** Close an ask, or record why acting on it failed (it stays open). */
