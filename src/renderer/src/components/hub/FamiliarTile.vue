@@ -6,7 +6,7 @@
        thread: over your space in a popover (U13), or in the Hub when you're
        there. A dropped card is handed to it (R9). -->
   <UChip
-    :show="!open && (state === 'working' || state === 'needs-you')"
+    :show="!sheetOpen && (state === 'working' || state === 'needs-you')"
     :text="state === 'needs-you' ? askCount : undefined"
     :color="state === 'needs-you' ? 'warning' : 'success'"
     :size="state === 'needs-you' ? 'xl' : 'sm'"
@@ -15,19 +15,20 @@
     :ui="{ base: 'ring-0' }"
   >
     <PeekPopover
-      :disabled="over || threadOpen"
+      v-model:pinned="threadOpen"
+      :disabled="over"
       @peek="onPeek"
     >
       <template #default="{ triggerRef, tabClass }">
         <UButton
-          :ref="(el) => setTile(el, triggerRef)"
+          :ref="triggerRef"
           :aria-label="label"
           color="neutral"
           variant="ghost"
           class="size-10 justify-center rounded-lg p-0 transition-[box-shadow,background-color,opacity]"
           :class="[
             tabClass,
-            asleep && !open && 'opacity-50',
+            asleep && !sheetOpen && 'opacity-50',
             over && 'bg-primary/10 ring-2 ring-primary/50'
           ]"
           @click="onClick"
@@ -37,7 +38,7 @@
           @drop="onDrop"
         >
           <FamiliarAvatar
-            :look="squadLook(familiar)"
+            :look="look"
             :expression="expression"
             :size="30"
             :badge="false"
@@ -53,20 +54,8 @@
           :done="done"
         />
       </template>
-    </PeekPopover>
 
-    <UPopover
-      v-model:open="threadOpen"
-      :reference="tile ?? undefined"
-      :content="{
-        side: 'right',
-        align: 'start',
-        sideOffset: 8,
-        onPointerDownOutside: keepOnTileClick,
-        onFocusOutside: keepOnTileClick
-      }"
-    >
-      <template #content>
+      <template #pinned>
         <FamiliarThreadPopover
           v-if="threadId"
           :familiar="familiar"
@@ -77,12 +66,12 @@
           @close="threadOpen = false"
         />
       </template>
-    </UPopover>
+    </PeekPopover>
   </UChip>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { KANBAN_CARD_MIME, type KanbanCardDragPayload } from '@shared/kanban'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
@@ -109,12 +98,16 @@ const squadStatus = useSquadStatusStore()
 const squadBoard = useSquadBoardStore()
 
 const status = computed(() => squadStatus.statusFor(props.familiar.id))
+// One object per Familiar: the avatar rebuilds its SVG on a new look, and a
+// rebuild under the pointer between pointerdown and pointerup eats the click.
+const look = computed(() => squadLook(props.familiar))
 const state = computed(() => (props.familiar.on ? (status.value?.state ?? 'idle') : 'off'))
 const askCount = computed(() => {
   const n = status.value?.asks.length ?? 0
   return n > 9 ? '9+' : n
 })
 
+/** The hover peek is open. */
 const open = ref(false)
 function onPeek(value: boolean): void {
   open.value = value
@@ -165,15 +158,9 @@ const label = computed(() => {
 
 // ── Click: its thread (U13, U21) ─────────────────────────────────────────────
 
-type ElRef = Element | ComponentPublicInstance | null
-const tile = ref<HTMLElement | null>(null)
-function setTile(el: ElRef, triggerRef: (el: ElRef) => void): void {
-  triggerRef(el)
-  tile.value =
-    el instanceof HTMLElement ? el : ((el as ComponentPublicInstance | null)?.$el ?? null)
-}
-
 const threadOpen = ref(false)
+/** Either sheet hangs off the tile, which turns into its tab. */
+const sheetOpen = computed(() => open.value || threadOpen.value)
 const threadId = ref<string | null>(null)
 
 async function onClick(): Promise<void> {
@@ -193,12 +180,6 @@ async function onClick(): Promise<void> {
   } catch (error) {
     notifyError({ title: `Couldn't open ${props.familiar.name}'s thread`, error })
   }
-}
-
-/** A click on the tile toggles the popover itself, rather than dismissing it first. */
-function keepOnTileClick(e: Event): void {
-  const target = (e as CustomEvent<{ originalEvent: Event }>).detail?.originalEvent?.target
-  if (target instanceof Node && tile.value?.contains(target)) e.preventDefault()
 }
 
 // Going to the Hub or another space leaves it behind (Open thread in the Hub, Open job).
