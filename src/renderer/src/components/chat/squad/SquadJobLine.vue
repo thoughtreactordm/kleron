@@ -93,6 +93,12 @@ const LOOK: Record<
     iconClass: 'text-muted',
     badge: 'Steered',
     color: 'neutral'
+  },
+  'taken-over': {
+    icon: 'i-lucide-hand',
+    iconClass: 'text-muted',
+    badge: 'You took over',
+    color: 'neutral'
   }
 }
 

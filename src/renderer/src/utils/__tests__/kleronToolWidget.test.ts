@@ -590,4 +590,23 @@ describe('resolveKleronWidget: squad hand-off (WS37-7)', () => {
       resolveKleronWidget('kleron_squad_file_card', {}, 'Not filed yet: hand-offs go one deep.')
     ).toBeNull()
   })
+
+  it('shows a hand-back the job filed into Needs you, and nothing when it failed (WS37-13)', () => {
+    const filed =
+      'Filed for the owner (ask 01ABC): it is in Needs you, and they act on it. ' +
+      "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
+    expect(
+      resolveKleronWidget(
+        'mcp__kleron__kleron_squad_ask',
+        { kind: 'post', target: 'pr 409', draft: 'LGTM' },
+        filed
+      )
+    ).toEqual({ kind: 'handback', askId: '01ABC', askKind: 'post', subject: 'pr 409' })
+    expect(
+      resolveKleronWidget('kleron_squad_ask', { kind: 'spend', why: 'A long eval' }, filed)
+    ).toEqual({ kind: 'handback', askId: '01ABC', askKind: 'spend', subject: 'A long eval' })
+    expect(
+      resolveKleronWidget('kleron_squad_ask', { kind: 'post' }, 'The ask was not filed: …')
+    ).toBeNull()
+  })
 })

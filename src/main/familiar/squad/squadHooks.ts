@@ -212,6 +212,28 @@ export async function installSquadHooks(worktree: string, familiar: FamiliarId):
 }
 
 /**
+ * Hand a squad worktree back to you (Take over, U14): git runs the hooks it
+ * had before again, and the squad's folder goes, so `squadWorktreeOf` no
+ * longer sees it and no session there is gated as the Familiar. A worktree
+ * without squad hooks is left alone.
+ */
+export async function releaseSquadHooks(worktree: string): Promise<void> {
+  const gitDir = path.resolve(worktree, await revParse(worktree, '--git-dir'))
+  const commonDir = path.resolve(worktree, await revParse(worktree, '--git-common-dir'))
+  const hooksDir = path.join(gitDir, HOOKS_DIR)
+  const marker = readMarker(hooksDir)
+  if (!marker) return
+  const git = simpleGit(worktree, { unsafe: { allowUnsafeHooksPath: true } })
+  if (path.resolve(marker.chain) === path.join(commonDir, 'hooks')) {
+    // The repo's own hooks: no worktree setting needed. Exit 5 is "not set".
+    await git.raw(['config', '--worktree', '--unset-all', 'core.hooksPath']).catch(() => {})
+  } else {
+    await git.raw(['config', '--worktree', 'core.hooksPath', marker.chain])
+  }
+  fs.rmSync(hooksDir, { recursive: true, force: true })
+}
+
+/**
  * The squad worktree `cwd` is in, or null. Reads the files `installSquadHooks`
  * wrote, so it works for worktrees from before a restart. Synchronous and
  * spawns nothing, because every session start asks.

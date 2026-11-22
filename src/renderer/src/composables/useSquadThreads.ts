@@ -63,6 +63,8 @@ export function jobLineText(line: SquadJobLine, name: string): string {
       return `${name} needs you: ${line.note ?? line.title}`
     case 'steered':
       return `You steered ${line.title}: ${line.note ?? ''}`
+    case 'taken-over':
+      return `You took over from ${name}: ${line.title}`
   }
 }
 

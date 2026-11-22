@@ -51,6 +51,10 @@
     v-else-if="spec.kind === 'handoff'"
     :spec="spec"
   />
+  <KleronHandbackWidget
+    v-else-if="spec.kind === 'handback'"
+    :spec="spec"
+  />
   <SquadRouteCard
     v-else-if="spec.kind === 'squad-route'"
     :text="spec.text"
@@ -84,6 +88,7 @@ import KleronSettingsWidget from './KleronSettingsWidget.vue'
 import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
 import KleronDispatchWidget from './KleronDispatchWidget.vue'
 import KleronHandoffWidget from './KleronHandoffWidget.vue'
+import KleronHandbackWidget from './KleronHandbackWidget.vue'
 import SquadRouteCard from '../squad/SquadRouteCard.vue'
 
 defineProps<{

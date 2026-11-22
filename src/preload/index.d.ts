@@ -304,6 +304,12 @@ declare global {
       squadRetryJob: (input: { jobId: string; hint: string }) => Promise<void>
       /** Move a stuck job's card to To Do (U17). */
       squadStuckToTodo: (input: { jobId: string }) => Promise<void>
+      /** One squad job, for its chat's header (WS37-13); null when it's gone. */
+      squadJob: (jobId: string) => Promise<import('../shared/familiar/squad').Job | null>
+      /** Stop a job: its turn stops and it ends stuck, with the ways out (WS37-13). */
+      squadStopJob: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
+      /** Take a job over (U14): the Familiar stops and the chat, card and worktree are yours. */
+      squadTakeOver: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
       /** The Hub's Squad box: pause, allowance, busiest window, next schedule (U3); null while off. */
       squadSummary: () => Promise<import('../shared/familiar/squadThread').SquadSummary | null>
       /**

@@ -25,12 +25,20 @@
     <p class="text-sm text-muted">{{ displayTextOf(msg) }}</p>
   </div>
 
+  <!-- A squad job's brief, folded (WS37-13, U16) -->
+  <SquadJobBrief
+    v-else-if="jobChat && isJobBrief(msg)"
+    :msg="msg"
+    :on-markdown-click="onMarkdownClick"
+  />
+
   <!-- User message -->
   <UserMessage
     v-else-if="msg.role === 'user'"
     :data-message-id="msg.id"
     :msg="msg"
     :cancelled="stopMark === 'cancelled'"
+    :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
     :on-markdown-click="onMarkdownClick"
   />
 
@@ -84,6 +92,8 @@ import AgentMessage from './AgentMessage.vue'
 import ChatFileReference from './ChatFileReference.vue'
 import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
+import SquadJobBrief from './squad/SquadJobBrief.vue'
+import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
 const props = defineProps<{
   msg: ChatMessage
@@ -112,6 +122,9 @@ const emit = defineEmits<{
 // Owned here so user, agent-text, and fallback markdown all funnel into one
 // overlay instance.
 const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, closePreview } = useFileRefPreview()
+
+/** The squad job this chat belongs to, if any (WS37-13). */
+const jobChat = useSquadJobChat()
 </script>
 
 <!--

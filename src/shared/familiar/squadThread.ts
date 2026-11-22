@@ -108,9 +108,17 @@ export interface SquadAskView {
  * - `done`: it ended (or its PR merged);
  * - `stuck`: it ran out of tries and waits for you;
  * - `asked`: it handed something back (Needs you);
- * - `steered`: you sent it a message from the thread.
+ * - `steered`: you sent it a message from the thread;
+ * - `taken-over`: you took the job over (U14), and its chat is yours.
  */
-export type SquadJobLineEvent = 'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered'
+export type SquadJobLineEvent =
+  | 'started'
+  | 'in-review'
+  | 'done'
+  | 'stuck'
+  | 'asked'
+  | 'steered'
+  | 'taken-over'
 
 /** One job line, as stored in the thread's `squad-job-line` message part. */
 export interface SquadJobLine {
@@ -146,6 +154,8 @@ export function jobLineEvent(
       return 'done'
     case 'stuck':
       return 'stuck'
+    case 'taken-over':
+      return 'taken-over'
     default:
       return null
   }

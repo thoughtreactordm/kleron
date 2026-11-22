@@ -73,7 +73,18 @@ export interface SquadSnapshot {
   removedBuiltIns: FamiliarId[]
 }
 
-export type JobState = 'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked'
+/**
+ * `taken-over`: you took the job over (U14). It ended there, and its chat,
+ * worktree and branch are yours: the squad never touches them again.
+ */
+export type JobState =
+  | 'queued'
+  | 'running'
+  | 'in-review'
+  | 'stuck'
+  | 'done'
+  | 'parked'
+  | 'taken-over'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 
@@ -137,6 +148,9 @@ export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
 
 /** States a job can still move out of on its own. */
 export const OPEN_JOB_STATES: readonly JobState[] = ['queued', 'running', 'parked']
+
+/** States you can take a job over from (U14): it hasn't ended, or it is stuck waiting on you. */
+export const TAKE_OVER_STATES: readonly JobState[] = [...OPEN_JOB_STATES, 'stuck']
 
 // ── Names (R17) ──────────────────────────────────────────────────────────────
 

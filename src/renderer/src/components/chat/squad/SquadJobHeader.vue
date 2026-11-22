@@ -1,0 +1,177 @@
+<template>
+  <!-- After Take over (U14): the chat is yours, and the header gives way to a note. -->
+  <div
+    v-if="jc.takenOver.value"
+    class="type-supporting flex items-center gap-2 border-b border-default px-4 py-2 text-muted"
+  >
+    <FamiliarAvatar
+      v-if="look"
+      :look="look"
+      expression="idle"
+      :size="16"
+      :badge="false"
+    />
+    <span class="min-w-0 flex-1">
+      You took over from {{ jc.name.value }}{{ tookOverAt ? ` at ${tookOverAt}` : '' }}.
+      {{ job?.cardId ? 'The card is In Progress under you, and the' : 'The' }} worktree and branch
+      stay.
+    </span>
+    <span
+      v-if="job?.branch"
+      class="type-micro shrink-0 font-mono text-muted"
+      >{{ job.branch }}</span
+    >
+  </div>
+
+  <header
+    v-else-if="job"
+    class="flex items-center gap-2.5 border-b border-default px-4 py-2"
+  >
+    <FamiliarAvatar
+      v-if="look"
+      :look="look"
+      :expression="expression"
+      :size="26"
+      :badge="false"
+    />
+    <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 items-center gap-2">
+        <span class="truncate text-sm font-semibold text-highlighted">{{ job.title }}</span>
+        <UBadge
+          :label="state.label"
+          :color="state.color"
+          variant="subtle"
+          size="sm"
+          class="shrink-0"
+        />
+      </div>
+      <div class="type-micro flex min-w-0 items-center gap-1.5 text-muted">
+        <span class="shrink-0">{{ jc.name.value }}'s job in {{ spaceName }}</span>
+        <span class="text-dimmed">·</span>
+        <UIcon
+          name="i-lucide-git-branch"
+          class="size-3 shrink-0"
+        />
+        <span class="truncate font-mono">{{ job.branch }}</span>
+        <span class="text-dimmed">·</span>
+        <span class="shrink-0">worktree · unattended</span>
+      </div>
+    </div>
+    <UButton
+      v-if="jc.canTakeOver.value"
+      label="Take over"
+      icon="i-lucide-hand"
+      size="xs"
+      color="neutral"
+      variant="soft"
+      :loading="busy === 'take'"
+      :disabled="!!busy"
+      @click="takeOver"
+    />
+    <UTooltip
+      v-if="jc.canStop.value"
+      text="Stop the job"
+    >
+      <UButton
+        icon="i-lucide-square"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        aria-label="Stop the job"
+        :loading="busy === 'stop'"
+        :disabled="!!busy"
+        @click="stop"
+      />
+    </UTooltip>
+    <UTooltip
+      v-if="job.cardId"
+      text="Open card"
+    >
+      <UButton
+        icon="i-lucide-square-kanban"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        aria-label="Open card"
+        @click="jc.openCard()"
+      />
+    </UTooltip>
+  </header>
+</template>
+
+<script setup lang="ts">
+/**
+ * The top of a squad job's chat (WS37-13, spec-familiar-squad §4; mock
+ * `scripts/mocks/squad2` tab C): whose job it is, where it runs, and Take
+ * over, Stop and Open card. After Take over it is a one-line note.
+ */
+import { computed } from 'vue'
+import { useTimestamp } from '@vueuse/core'
+import type { JobState } from '@shared/familiar/squad'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import { formatMs } from '@renderer/components/agents/runFormat'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { useBusyAction } from '@renderer/composables/useBusyAction'
+import type { SquadJobChat } from '@renderer/composables/useSquadJobChat'
+
+const props = defineProps<{ jobChat: SquadJobChat }>()
+
+const jc = props.jobChat
+const job = computed(() => jc.job.value)
+const strip = useSpacesStrip()
+const { busy, run } = useBusyAction()
+
+// A computed look: a new object each render rebuilds the SVG and eats clicks.
+const look = computed(() => (jc.familiar.value ? squadLook(jc.familiar.value) : null))
+
+const spaceName = computed(
+  () => strip.registry.entries.value.find((e) => e.id === job.value?.spaceId)?.name ?? 'this space'
+)
+
+const now = useTimestamp({ interval: 30_000 })
+
+type BadgeColor = 'neutral' | 'success' | 'warning' | 'error' | 'info'
+
+const STATE: Record<
+  JobState,
+  { label: string; color: BadgeColor; expression: FamiliarExpression }
+> = {
+  queued: { label: 'Queued', color: 'neutral', expression: 'idle' },
+  running: { label: 'Running', color: 'success', expression: 'working' },
+  parked: { label: 'Parked', color: 'warning', expression: 'asleep' },
+  stuck: { label: 'Stuck', color: 'warning', expression: 'failed' },
+  'in-review': { label: 'In review', color: 'info', expression: 'done' },
+  done: { label: 'Done', color: 'neutral', expression: 'done' },
+  'taken-over': { label: 'Yours', color: 'neutral', expression: 'idle' }
+}
+
+const state = computed(() => {
+  const j = job.value!
+  const base = STATE[j.state]
+  // An earlier attempt's chat: the job carried on in a newer one.
+  if (!jc.current.value && j.state !== 'done') {
+    return { ...base, label: 'Earlier attempt', color: 'neutral' as const }
+  }
+  if (j.state === 'running' && j.startedAt) {
+    return { ...base, label: `Running · ${formatMs(now.value - j.startedAt)}` }
+  }
+  return base
+})
+
+const expression = computed(() => STATE[job.value!.state].expression)
+
+const tookOverAt = computed(() => {
+  const at = job.value?.endedAt
+  return at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
+})
+
+function takeOver(): Promise<boolean> {
+  return run('take', "Couldn't take the job over", () => jc.takeOver())
+}
+
+function stop(): Promise<boolean> {
+  return run('stop', "Couldn't stop the job", () => jc.stop())
+}
+</script>

@@ -204,6 +204,14 @@ export type WidgetSpec =
       title: string
     }
   | {
+      kind: 'handback'
+      /** The ask `kleron_squad_ask` filed into Needs you (§6.2, R14). */
+      askId: string
+      askKind: 'post' | 'delete' | 'spend' | 'stuck'
+      /** Where it posts, what it deletes, or why it spends: the line's subject. */
+      subject?: string
+    }
+  | {
       kind: 'squad-route'
       /** A message `kleron_squad_message` passed to the squad, and where it went (R12). */
       text: string
@@ -606,6 +614,33 @@ function resolveHandoff(payload: unknown): WidgetSpec | null {
   return { kind: 'handoff', taskId, title, ...(ref ? { ref } : {}) }
 }
 
+const ASK_FILED = /^Filed for the owner \(ask ([^)\s]+)\)/
+const HANDBACK_KINDS = new Set(['post', 'delete', 'spend', 'stuck'])
+
+/** `squad_ask`: the hand-back it filed, which the line follows into Needs you (WS37-13). */
+function resolveHandback(
+  text: string,
+  toolInput: Record<string, unknown> | undefined
+): WidgetSpec | null {
+  const askId = ASK_FILED.exec(text.trim())?.[1]
+  const askKind = str(toolInput?.kind)
+  if (!askId || !askKind || !HANDBACK_KINDS.has(askKind)) return null
+  const subject =
+    askKind === 'post'
+      ? str(toolInput?.target)
+      : askKind === 'delete'
+        ? (str(toolInput?.what) ?? str(toolInput?.target))
+        : askKind === 'spend'
+          ? str(toolInput?.why)
+          : str(toolInput?.note)
+  return {
+    kind: 'handback',
+    askId,
+    askKind: askKind as 'post' | 'delete' | 'spend' | 'stuck',
+    ...(subject ? { subject } : {})
+  }
+}
+
 function resolveSquadRoute(payload: unknown): WidgetSpec | null {
   if (!isObject(payload) || !isObject(payload.outcome)) return null
   const text = str(payload.text)
@@ -693,6 +728,7 @@ export function resolveKleronWidget(
   if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
   if (op === 'squad_file_card') return resolveHandoff(parsed)
   if (op === 'squad_message') return resolveSquadRoute(parsed)
+  if (op === 'squad_ask') return resolveHandback(text, toolInput)
   if (!SINGLE_CARD_OPS.has(op)) return null
 
   const payload = isObject(parsed) ? parsed : null

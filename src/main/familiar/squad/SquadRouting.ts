@@ -73,6 +73,8 @@ export interface SquadRoutingDeps {
   board(spaceId: string): RoutingCard[] | null
   /** Move a card to a column on the space's board. */
   moveCard(spaceId: string, cardId: string, status: string): void
+  /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does: a taken-over job's card is yours (U14). */
+  claimCard?(spaceId: string, cardId: string, chatId: string): void
   /** Jev (DecisionService.decide). Without it every card with a choice to make asks you. */
   decide?(req: DecisionRequest): Promise<DecisionResult>
   now?: () => number
@@ -370,6 +372,7 @@ export class SquadRouting {
       this.follow(job, IN_REVIEW_STATUS)
     } else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
     else if (job.state === 'stuck') this.holdStuck(job)
+    else if (job.state === 'taken-over') this.handOver(job)
     else if (from === 'stuck' && job.state === 'queued') {
       const route = this.routeOfJob(job, ['stuck'])
       if (route) {
@@ -430,6 +433,27 @@ export class SquadRouting {
     }
     this.changed()
     this.follow(job, AGENT_TODO_STATUS)
+  }
+
+  /**
+   * Take over (U14): the card leaves the squad for you. A stuck route stops
+   * holding it, it moves to In Progress, and it is checked out to the chat you
+   * carry on in.
+   */
+  private handOver(job: Job): void {
+    const route = this.routeOfJob(job, OPEN_ROUTE_STATES)
+    // Closed before the move, so the sweep it sets off finds nothing to settle.
+    if (route) {
+      this.update(route.id, { state: 'cancelled' })
+      this.changed()
+    }
+    this.follow(job, PICKED_UP_STATUS)
+    if (!job.chatId || !this.deps.claimCard) return
+    try {
+      this.deps.claimCard(job.spaceId, job.cardId!, job.chatId)
+    } catch (err) {
+      console.warn(`[squad] could not check card ${job.cardId} out to its chat:`, err)
+    }
   }
 
   /**

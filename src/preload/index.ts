@@ -447,6 +447,15 @@ const api = {
     ipcRenderer.invoke('squad:retry-job', input) as Promise<void>,
   squadStuckToTodo: (input: { jobId: string }) =>
     ipcRenderer.invoke('squad:stuck-to-todo', input) as Promise<void>,
+  // The job chat (WS37-13): its header's job, Stop, and Take over (U14).
+  squadJob: (jobId: string) =>
+    ipcRenderer.invoke('squad:job', jobId) as Promise<
+      import('../shared/familiar/squad').Job | null
+    >,
+  squadStopJob: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stop-job', input) as Promise<import('../shared/familiar/squad').Job>,
+  squadTakeOver: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:take-over', input) as Promise<import('../shared/familiar/squad').Job>,
   squadSummary: () =>
     ipcRenderer.invoke('squad:summary') as Promise<
       import('../shared/familiar/squadThread').SquadSummary | null

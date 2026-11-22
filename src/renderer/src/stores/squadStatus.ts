@@ -11,6 +11,7 @@ import type { FamiliarId } from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useSettingsStore } from './settings'
+import { useChatStore } from './chat'
 
 const REFRESH_DEBOUNCE_MS = 150
 
@@ -112,6 +113,33 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     await refresh()
   }
 
+  /** Stop a job (WS37-13): it ends stuck, with the ways out. Throws with why. */
+  async function stopJob(jobId: string): Promise<void> {
+    try {
+      await window.api.squadStopJob({ jobId })
+    } finally {
+      await refresh()
+    }
+  }
+
+  /**
+   * Take a job over (U14): main stops the Familiar and hands you the card and
+   * the worktree; the chat leaves the job's unattended mode for yours. Throws with why.
+   */
+  async function takeOver(jobId: string): Promise<void> {
+    try {
+      const job = await window.api.squadTakeOver({ jobId })
+      if (job.chatId) {
+        const settings = useSettingsStore()
+        useChatStore().setPermissionModeFor(job.chatId, settings.get('chat.permissionMode'), {
+          sticky: false
+        })
+      }
+    } finally {
+      await refresh()
+    }
+  }
+
   return {
     statuses,
     asks,
@@ -125,6 +153,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     actOnAsk,
     retryJob,
     moveStuckToTodo,
+    stopJob,
+    takeOver,
     refresh
   }
 })

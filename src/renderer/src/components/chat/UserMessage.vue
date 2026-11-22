@@ -111,6 +111,18 @@
         v-html="userHtml"
       />
 
+      <!-- A squad job's chat: the Familiar read this (WS37-13, U15). -->
+      <p
+        v-if="steeredBy"
+        class="type-supporting mt-1.5 flex items-center justify-end gap-1.5 text-muted"
+      >
+        <UIcon
+          name="i-lucide-corner-down-right"
+          class="size-3.5"
+        />
+        {{ steeredBy }} read this at its next step.
+      </p>
+
       <!-- The user stopped the turn before the agent replied. -->
       <div
         v-if="cancelled"
@@ -142,6 +154,8 @@ const props = defineProps<{
   msg: ChatMessage
   /** The user stopped the turn before the agent produced anything. */
   cancelled?: boolean
+  /** In a squad job's chat, the Familiar the message steered (U15). */
+  steeredBy?: string
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()

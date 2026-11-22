@@ -59,6 +59,12 @@
         v-if="threadFamiliar && !popover"
         :familiar="threadFamiliar"
       />
+      <!-- A squad job's chat says whose job it is (WS37-13). -->
+      <SquadJobHeader
+        v-else-if="jobChat"
+        :key="jobChat.jobId"
+        :job-chat="jobChat"
+      />
 
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
@@ -195,6 +201,12 @@
               />
             </template>
           </UChatMessages>
+          <!-- A stuck job ends with its ways out (WS37-13, U17). -->
+          <SquadJobStuck
+            v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
+            :job="jobChat.job.value"
+            :familiar="jobChat.familiar.value"
+          />
           <!-- D2: Replay status indicator -->
           <div
             v-if="chatStore.isReplayingHistory"
@@ -565,6 +577,9 @@ import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSe
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
+import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
+import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
+import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -660,6 +675,9 @@ const effectiveConvId = computed(
     props.conversationId ??
     (embedded ? chatStore.hubConversationId : chatStore.currentConversationId)
 )
+
+/** The squad job this chat is, if it is one (WS37-13): its header, brief and stuck ending. */
+const jobChat = provideSquadJobChat(effectiveConvId)
 
 /**
  * The key this panel's composer reads/writes. A real conversation once one
@@ -799,6 +817,10 @@ const promptPlaceholder = computed(() => {
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
+  }
+  // Typing into a running job steers it (U15): it lands at the turn's end.
+  if (jobChat.value?.running.value) {
+    return `Steer ${jobChat.value.name.value}… it reads this at its next step`
   }
   if (convIsStreaming.value) return 'Type to queue a message for the next turn...'
   if (convCardCount.value > 0 && !input.value.trim()) {
@@ -1589,6 +1611,13 @@ async function onNewChat(): Promise<void> {
 }
 
 function onStopTurn(): void {
+  // A running job's stop is the job's (WS37-13): it ends stuck, not "done" with
+  // half the work, so the card isn't sent to review.
+  const job = jobChat.value
+  if (job?.running.value) {
+    job.stop().catch((err) => notifyError({ title: "Couldn't stop the job", error: err }))
+    return
+  }
   // The store hands the prompt back to an empty composer (never over text the
   // user is already typing) and marks the cancelled or stopped turn.
   chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
