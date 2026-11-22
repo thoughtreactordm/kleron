@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest'
+import { parseSquadSchedule } from '../../../../shared/familiar/squad'
+import { BUILT_IN_FAMILIARS } from '../builtIns'
+import { parseFamiliarFile } from '../familiarFile'
+
+const file = (frontmatter: string, body = '# Playbook\n\nDo the work.\n'): string =>
+  `---\n${frontmatter}\n---\n${body}`
+
+const VALID = [
+  'name: Pip',
+  'avatar: { species: fox, color: teal, accent: lime }',
+  'outcome: Keeps the docs true.',
+  'on: true',
+  'triggers:',
+  '  - agent-todo',
+  "  - schedule: 'fri 16:00'",
+  'agent: claude:sonnet'
+].join('\n')
+
+const errorOf = (raw: string, id = 'pip'): string => {
+  const result = parseFamiliarFile(id, raw)
+  if (result.ok) throw new Error('expected the file to be broken')
+  return result.error
+}
+
+describe('parseFamiliarFile', () => {
+  it('reads the frontmatter and the playbook body', () => {
+    const result = parseFamiliarFile('pip', file(VALID))
+    expect(result).toEqual({
+      ok: true,
+      familiar: {
+        id: 'pip',
+        name: 'Pip',
+        avatar: { species: 'fox', color: 'teal', accent: 'lime' },
+        outcome: 'Keeps the docs true.',
+        on: true,
+        triggers: ['agent-todo', { schedule: 'fri 16:00' }],
+        agent: 'claude:sonnet',
+        playbook: '# Playbook\n\nDo the work.'
+      }
+    })
+  })
+
+  it('defaults on, triggers, agent and accent when they are left out', () => {
+    const result = parseFamiliarFile(
+      'pip',
+      file('name: Pip\navatar: { species: owl, color: slate }\noutcome: Tidy.')
+    )
+    expect(result.ok && result.familiar).toMatchObject({
+      on: false,
+      triggers: [],
+      agent: null,
+      avatar: { species: 'owl', color: 'slate' }
+    })
+  })
+
+  it('parses both built-ins as switched on, with P1 triggers only', () => {
+    for (const builtIn of BUILT_IN_FAMILIARS) {
+      const result = parseFamiliarFile(builtIn.id, builtIn.file)
+      if (!result.ok) throw new Error(`${builtIn.id}: ${result.error}`)
+      expect(result.familiar.on).toBe(true)
+      expect(result.familiar.playbook).toMatch(/^# Playbook/)
+      for (const t of result.familiar.triggers) {
+        expect(t === 'agent-todo' || typeof t === 'object').toBe(true)
+      }
+    }
+  })
+
+  it('reports what is wrong instead of throwing', () => {
+    expect(errorOf('# Just a playbook\n')).toMatch(/no frontmatter/)
+    expect(errorOf(file('name: [unclosed'))).toMatch(/valid YAML/)
+    expect(errorOf(file(VALID.replace('name: Pip', 'name: ""')))).toMatch(/name is required/)
+    expect(errorOf(file(VALID.replace('fox', 'dragon')))).toMatch(/avatar.species/)
+    expect(errorOf(file(VALID.replace('accent: lime', 'accent: yellow')))).toMatch(/avatar.accent/)
+    expect(errorOf(file(VALID.replace('agent-todo', 'on-a-whim')))).toMatch(/trigger/)
+    expect(errorOf(file(VALID.replace('fri 16:00', 'fridays at four')))).toMatch(/schedule/)
+    expect(errorOf(file(VALID.replace('on: true', 'on: yes please')))).toMatch(/on must be/)
+    expect(errorOf(file(`id: someone-else\n${VALID}`))).toMatch(/doesn't match/)
+    expect(errorOf(file(VALID), 'Not A Stem')).toMatch(/file name/)
+  })
+})
+
+describe('parseSquadSchedule', () => {
+  it('reads days and a time', () => {
+    expect(parseSquadSchedule('mon 09:00')).toEqual({ weekdays: [1], time: '09:00' })
+    expect(parseSquadSchedule('mon-fri 08:30')).toEqual({
+      weekdays: [1, 2, 3, 4, 5],
+      time: '08:30'
+    })
+    expect(parseSquadSchedule('weekdays 08:00')?.weekdays).toEqual([1, 2, 3, 4, 5])
+    expect(parseSquadSchedule('daily 23:59')?.weekdays).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(parseSquadSchedule('fri-mon 07:00')?.weekdays).toEqual([0, 1, 5, 6])
+    expect(parseSquadSchedule('Tue,THU 12:00')?.weekdays).toEqual([2, 4])
+  })
+
+  it('rejects anything else', () => {
+    for (const bad of [
+      'mon',
+      '09:00',
+      'mon 9:00',
+      'mon 24:00',
+      'funday 09:00',
+      'mon-tue-wed 09:00'
+    ]) {
+      expect(parseSquadSchedule(bad)).toBeNull()
+    }
+  })
+})

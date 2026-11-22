@@ -2693,6 +2693,107 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
+  // Squad caps (WS37, spec-familiar-squad §5): defaults with no ceilings (R7).
+  {
+    key: 'familiar.squad.maxDomains',
+    label: 'Domains Switched On',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    step: 1,
+    description:
+      'The most Familiars switched on at once. Switching on one more is refused until you switch one off. There is no ceiling: raising it is your call on your attention, quota and machine.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.maxConcurrent',
+    label: 'Jobs at Once',
+    valueType: 'number',
+    default: 2,
+    min: 1,
+    step: 1,
+    description:
+      'The most jobs the squad works at once. Others wait in the queue, and each Familiar works one job at a time. There is no ceiling: raising it is your call on your attention, quota and machine.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.allowanceUsdPerWeek',
+    label: 'Weekly Allowance (USD)',
+    valueType: 'number',
+    default: 5,
+    min: 0,
+    step: 1,
+    description:
+      'What the whole squad may spend each week on API-billed brands. Subscription brands are held by the quota reserve instead. There is no ceiling: raising it is your call.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.quotaReserve',
+    label: 'Quota Reserve',
+    valueType: 'number',
+    default: 0.8,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    description:
+      'No new job starts once any subscription window is this full, so the rest stays yours. 0.8 means 80%.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.maxTries',
+    label: 'Tries per Job',
+    valueType: 'number',
+    default: 3,
+    min: 1,
+    step: 1,
+    description:
+      'How many attempts a job gets, each told why the last one failed. After that it is stuck and waits for you.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.jobTimeoutMinutes',
+    label: 'Job Time Limit (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    step: 1,
+    description:
+      'Wall-clock limit for one attempt at a job. An attempt that hits it counts as a try.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.routingConfidence',
+    label: 'Routing Confidence',
+    valueType: 'number',
+    default: 0.7,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    description:
+      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits.',
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
   {
     key: 'familiar.closeToTray',
     label: 'Close to Tray',

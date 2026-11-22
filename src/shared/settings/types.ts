@@ -793,6 +793,21 @@ export interface SettingsSchema {
   'familiar.chain.retries': number
   /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
   'familiar.chain.maxCoordinatorTurns': number
+  // Familiar squad (WS37, spec-familiar-squad §5): defaults with no ceilings (R7)
+  /** Most domains switched on at once */
+  'familiar.squad.maxDomains': number
+  /** Most jobs running at once across the squad */
+  'familiar.squad.maxConcurrent': number
+  /** Shared weekly spend for API-billed brands, in USD */
+  'familiar.squad.allowanceUsdPerWeek': number
+  /** Nothing new starts once a subscription window is this full (0–1) */
+  'familiar.squad.quotaReserve': number
+  /** Attempts a job gets before it is stuck */
+  'familiar.squad.maxTries': number
+  /** Wall-clock limit per job, in minutes */
+  'familiar.squad.jobTimeoutMinutes': number
+  /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
+  'familiar.squad.routingConfidence': number
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
