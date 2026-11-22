@@ -1,9 +1,10 @@
 // familiar/squad/squadGate.ts — the hard-lines gate for a session that starts
-// in a squad worktree (spec-familiar-squad §6.1). Resolves the paths a
-// Familiar never writes, which need Electron, and leaves the deciding to
-// `hardLines.ts`.
+// in a squad worktree (spec-familiar-squad §6.1, §6.2). Resolves the paths a
+// Familiar never writes, which need Electron, the worktree's branch and the
+// job's allowance, and leaves the deciding to `hardLines.ts`.
 
 import { app } from 'electron'
+import fs from 'fs'
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import { TOOL_GATE_BRANDS, type ToolGate } from '../../../shared/permissions'
@@ -40,6 +41,23 @@ export function squadProtectedPaths(wt: SquadWorktree): string[] {
   ]
 }
 
+/** The branch checked out in a worktree, from its HEAD; undefined when detached or unreadable. */
+function headBranch(gitDir: string): string | undefined {
+  try {
+    const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8')
+    return /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim()
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether the job in a worktree may spend now. Set while the squad runs (`squadMain.ts`). */
+let spendCheck: ((worktree: string) => boolean) | null = null
+
+export function setSquadSpendCheck(check: ((worktree: string) => boolean) | null): void {
+  spendCheck = check
+}
+
 /**
  * The gate for a session starting in `cwd`, or undefined outside a squad
  * worktree. Throws for a brand whose tool calls can't be gated, so a job
@@ -55,7 +73,13 @@ export function squadToolGateFor(cwd: string | undefined, brand: AgentBrand): To
     )
   }
   return hardLinesGate(
-    { familiar: wt.familiar, worktree: wt.root, protectedPaths: squadProtectedPaths(wt) },
+    {
+      familiar: wt.familiar,
+      worktree: wt.root,
+      protectedPaths: squadProtectedPaths(wt),
+      branch: () => headBranch(wt.gitDir),
+      canSpend: () => spendCheck?.(wt.root) ?? true
+    },
     brand
   )
 }

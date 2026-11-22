@@ -9,6 +9,7 @@ import { exposesRoutePreviewTool } from './delegatorToolPolicy'
 import type { AdapterCapabilities } from '../../shared/adapters/types'
 import type { KleronToolProfile } from '../../shared/familiar/types'
 import type { KleronTool } from './core'
+import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 
 // ── Gating ───────────────────────────────────────────────────────────────────
 
@@ -71,6 +72,11 @@ export interface KleronToolGateInput {
    * and names a space on every space-scoped call. Never set with `familiar`.
    */
   hub?: boolean
+  /**
+   * The session runs in a squad worktree (spec-familiar-squad §6): a
+   * Familiar's job, under its hard lines. It gets `kleron_squad_ask`.
+   */
+  squadJob?: boolean
 }
 
 export function safeBool(
@@ -100,9 +106,13 @@ export function kleronToolGateInput(opts: {
   supervisor?: boolean
   coordinator?: boolean
   hub?: boolean
+  /** The session's working directory: a squad worktree makes it a squad job. */
+  cwd?: string
 }): KleronToolGateInput {
+  const { cwd, ...rest } = opts
   return {
-    ...opts,
+    ...rest,
+    squadJob: !!squadWorktreeOf(cwd),
     modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
     kanbanEnabled: safeBool('kanban.enabled', true),
@@ -204,6 +214,8 @@ export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
  * never Familiar (H31). No mode gates them, so they ship in every mode (H14).
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamiliar(g)
+/** A squad job's hand-backs (`kleron_squad_ask`): sessions in a squad worktree only. */
+export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal access. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled

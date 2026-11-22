@@ -6,6 +6,7 @@
 // Apart from the old RunEngine, which it neither uses nor grows. Electron-free:
 // the window, chat dbs and provider meters come in through `SquadHostDeps`.
 
+import path from 'path'
 import { ulid } from 'ulid'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
@@ -16,11 +17,15 @@ import {
   type FamiliarId,
   type Job,
   type JobParkedBy,
+  type SquadAsk,
+  type SquadAskRecord,
+  type SquadAskState,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobSubject } from './jobBrief'
+import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 
 /** The caps a start checks (§5). Defaults with no ceilings (R7). */
@@ -65,10 +70,30 @@ export interface SquadHostDeps {
   stopChat(chatId: string): void
   /** Subscription meters (`providerUsage`) for the quota reserve. */
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
+  act?: SquadAskActions
   now?: () => number
   /** Called after any job or pause changes. */
   onChange?: () => void
 }
+
+/** The host actions behind an ask's buttons, run in the job's space. */
+export interface SquadAskActions {
+  /** Send: post `draft` to `target` as you. */
+  post(job: Job, target: PostTarget, draft: string): Promise<void>
+  /** Delete: remove what the ask names. */
+  remove(job: Job, target: DeleteTarget): Promise<void>
+}
+
+/** A job's hand-back, as `kleron_squad_ask` takes it (§6.2). */
+export type JobAskInput =
+  | { kind: 'post'; target: string; draft: string }
+  | { kind: 'delete'; what: string; target: string }
+  | { kind: 'spend'; why: string; usd?: number }
+  | { kind: 'stuck'; note: string }
+
+/** A click on an ask: its action (Send, Delete, Allow once, or OK for a stuck note), or Dismiss. */
+export type AskAction = 'do' | 'dismiss'
 
 export interface StartJobInput {
   familiar: FamiliarId
@@ -118,8 +143,10 @@ export function parseFamiliarAgent(agent: string | null): { brand?: string; mode
 const truncate = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
 
-/** Why a job can't start now: it waits queued, or parks when paused. */
-type Block = { reason: string; park?: JobParkedBy }
+/** Why a job can't start now: it waits queued, or parks when paused. `spend`: the allowance holds it. */
+type Block = { reason: string; park?: JobParkedBy; spend?: boolean }
+
+const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
 export class SquadHost {
   private timer: ReturnType<typeof setInterval> | null = null
@@ -227,6 +254,180 @@ export class SquadHost {
     void this.pump()
   }
 
+  // ── Asks (§6.2, R14) ──────────────────────────────────────────────────────
+
+  /** The job a session belongs to: by its chat, else by its worktree. The newest wins. */
+  jobFor(where: { chatId?: string; worktree?: string }): Job | null {
+    const jobs = this.deps.store.listJobs().reverse()
+    const { chatId, worktree } = where
+    return (
+      (chatId && jobs.find((j) => j.chatId === chatId)) ||
+      (worktree && jobs.find((j) => j.worktree && samePath(j.worktree, worktree))) ||
+      null
+    )
+  }
+
+  /**
+   * File a hand-back from `jobId`. It lands in Needs you, and the job carries on
+   * (R13). Throws with what to fix when the ask can't be read.
+   */
+  fileAsk(
+    jobId: string,
+    input: JobAskInput,
+    raisedBy: SquadAskRecord['raisedBy'] = 'job'
+  ): SquadAskRecord {
+    const job = this.deps.store.getJob(jobId)
+    if (!job) throw new Error(`No squad job "${jobId}".`)
+    const ask = this.askOf(jobId, input)
+    const rec: SquadAskRecord = {
+      id: ulid(),
+      ask,
+      familiar: job.familiar,
+      raisedBy,
+      state: 'open',
+      createdAt: this.now()
+    }
+    this.deps.store.insertAsk(rec)
+    this.deps.onChange?.()
+    return rec
+  }
+
+  private askOf(jobId: string, input: JobAskInput): SquadAsk {
+    const need = (text: string | undefined, what: string): string => {
+      const t = text?.trim()
+      if (!t) throw new Error(`A ${input.kind} ask needs ${what}.`)
+      return t
+    }
+    switch (input.kind) {
+      case 'post':
+        return {
+          kind: 'post',
+          jobId,
+          target: need(input.target, 'a target'),
+          draft: need(input.draft, 'the draft to post')
+        }
+      case 'delete': {
+        const target = need(input.target, 'a target')
+        const parsed = parseDeleteTarget(target)
+        if ('error' in parsed) throw new Error(parsed.error)
+        return { kind: 'delete', jobId, what: need(input.what, 'what would go'), target }
+      }
+      case 'spend':
+        return {
+          kind: 'spend',
+          jobId,
+          why: need(input.why, 'why'),
+          ...(typeof input.usd === 'number' && input.usd >= 0 ? { usd: input.usd } : {})
+        }
+      case 'stuck':
+        return { kind: 'stuck', jobId, note: need(input.note, 'a note') }
+    }
+  }
+
+  /** Asks in `states`, oldest first: the open ones by default. */
+  asks(states: readonly SquadAskState[] = ['open']): SquadAskRecord[] {
+    return this.deps.store.listAsks(states)
+  }
+
+  /**
+   * A click on an ask (§6.2). `do` runs its action from the host: Send posts
+   * the draft, Delete deletes, Allow once lets that one job spend past the
+   * allowance (U18), and a stuck note is just read. `dismiss` drops it. A failed
+   * action keeps the ask open with the error on it, and throws.
+   */
+  async actOnAsk(id: string, action: AskAction): Promise<SquadAskRecord> {
+    const rec = this.deps.store.getAsk(id)
+    if (!rec) throw new Error(`No squad ask "${id}".`)
+    if (rec.state !== 'open') throw new Error(`That ask is already ${rec.state}.`)
+    const close = (state: SquadAskState): SquadAskRecord => {
+      const out = this.deps.store.setAskState(id, state, this.now()) ?? rec
+      this.deps.onChange?.()
+      return out
+    }
+    if (action === 'dismiss') return close('dismissed')
+    try {
+      await this.runAsk(rec.ask)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.deps.store.setAskState(id, 'open', this.now(), message)
+      this.deps.onChange?.()
+      throw err
+    }
+    return close('done')
+  }
+
+  private async runAsk(ask: SquadAsk): Promise<void> {
+    const job = 'jobId' in ask ? this.deps.store.getJob(ask.jobId) : null
+    if ('jobId' in ask && !job) throw new Error('The job that asked is gone.')
+    switch (ask.kind) {
+      case 'post': {
+        const target = parsePostTarget(ask.target)
+        if (target.kind === 'by-hand') {
+          throw new Error(
+            `Kleron can't send to "${target.text}". Copy the draft, send it yourself, then dismiss this.`
+          )
+        }
+        if (!this.deps.act) throw new Error("Kleron can't send from here.")
+        await this.deps.act.post(job!, target, ask.draft)
+        return
+      }
+      case 'delete': {
+        const target = parseDeleteTarget(ask.target)
+        if ('error' in target) throw new Error(target.error)
+        if (!this.deps.act) throw new Error("Kleron can't delete from here.")
+        await this.deps.act.remove(job!, target)
+        return
+      }
+      case 'spend':
+        this.update(job!.id, { spendAllowed: true })
+        void this.pump()
+        return
+      case 'stuck':
+        return
+      default:
+        throw new Error(`A ${ask.kind} ask isn't answered from here yet.`)
+    }
+  }
+
+  /** This week's allowance, when it is spent; null while some is left. */
+  private allowanceSpent(): { spent: number; cap: number } | null {
+    const cap = this.deps.caps().allowanceUsdPerWeek
+    const spent = this.deps.store.paidSpendSince(weekStart(this.now()))
+    return spent >= cap ? { spent, cap } : null
+  }
+
+  private spentReason(over: { spent: number; cap: number }): string {
+    return `This week's $${over.cap} allowance is spent ($${over.spent.toFixed(2)})`
+  }
+
+  /**
+   * Whether the job in `worktree` may make a paid call now: some allowance is
+   * left, or you allowed it once. A session that isn't a job may.
+   */
+  canSpend(worktree: string): boolean {
+    const job = this.jobFor({ worktree })
+    return !job || !!job.spendAllowed || !this.allowanceSpent()
+  }
+
+  /** A job the allowance holds raises its own spend ask, once (U18). */
+  private raiseSpendAsk(job: Job, reason: string): void {
+    if (this.deps.store.hasAsk(job.id, 'spend', 'host')) return
+    const runsOn = job.brand ?? this.brandForId(job.familiar)
+    this.fileAsk(
+      job.id,
+      {
+        kind: 'spend',
+        why: `${reason}. "${job.title}" runs on ${runsOn ?? 'a brand'} that bills per use.`
+      },
+      'host'
+    )
+  }
+
+  private brandForId(id: FamiliarId): string | null {
+    const familiar = this.deps.squad().familiars.find((f) => f.id === id)
+    return familiar ? this.brandFor(familiar) : null
+  }
+
   /** Read running jobs, then start what the caps allow. Calls during a pass run one more pass. */
   pump(): Promise<void> {
     if (this.pumping) {
@@ -307,7 +508,14 @@ export class SquadHost {
       if (report.status === 'running' || report.status === 'needs-you') {
         const waiting = report.status === 'needs-you' ? (report.detail ?? 'Needs you') : null
         if (waiting !== (job.waitReason ?? null)) progress.waitReason = waiting
-        if (Object.keys(progress).length) this.update(job.id, progress)
+        const current = Object.keys(progress).length ? this.update(job.id, progress) : job
+        // A paid job that spends the allowance mid-job waits for you (§5, U18).
+        const over = current?.paid && !current.spendAllowed ? this.allowanceSpent() : null
+        if (current && over) {
+          const reason = this.spentReason(over)
+          this.park(current, 'allowance', reason)
+          this.raiseSpendAsk(current, reason)
+        }
         continue
       }
       if (report.status === 'done') {
@@ -363,6 +571,7 @@ export class SquadHost {
         (j) =>
           j.state === 'queued' ||
           j.parkedBy === 'quit' ||
+          j.parkedBy === 'allowance' ||
           (j.parkedBy === 'pause' && !paused.squad && !paused.familiars.has(j.familiar))
       )
   }
@@ -371,6 +580,7 @@ export class SquadHost {
     // One at a time, each awaited: a start is recorded before the next job's caps are read.
     for (const job of this.waiting()) {
       const block = await this.blockFor(job)
+      if (block?.spend) this.raiseSpendAsk(job, block.reason)
       if (block) {
         const state = block.park ? 'parked' : job.state
         if (block.reason !== job.waitReason || state !== job.state) {
@@ -419,12 +629,9 @@ export class SquadHost {
 
     const brand = this.brandFor(familiar)
     if (brand && API_BILLED_BRANDS.has(brand as AgentBrand)) {
-      const spent = this.deps.store.paidSpendSince(weekStart(this.now()))
-      if (spent >= caps.allowanceUsdPerWeek) {
-        return {
-          reason: `This week's $${caps.allowanceUsdPerWeek} allowance is spent ($${spent.toFixed(2)})`
-        }
-      }
+      // Allow once lets this one job past it (U18).
+      const over = job.spendAllowed ? null : this.allowanceSpent()
+      if (over) return { reason: this.spentReason(over), spend: true }
     } else if (brand) {
       const quota = await this.quotaBlock(brand as AgentBrand, caps.quotaReserve)
       if (quota) return { reason: quota }

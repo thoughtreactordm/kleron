@@ -8,6 +8,9 @@ import type {
   Job,
   JobParkedBy,
   JobState,
+  SquadAsk,
+  SquadAskRecord,
+  SquadAskState,
   SquadTrigger
 } from '../../../shared/familiar/squad'
 import type { FamiliarDb } from '../store'
@@ -32,10 +35,24 @@ interface JobRow {
   cost_usd: number
   cost_base_usd: number
   paid: number
+  spend_allowed: number
   tries: number
   created_at: number
   started_at: number | null
   ended_at: number | null
+}
+
+interface AskRow {
+  id: string
+  job_id: string | null
+  familiar: string | null
+  kind: string
+  ask: string
+  raised_by: string
+  state: string
+  error: string | null
+  created_at: number
+  resolved_at: number | null
 }
 
 const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
@@ -57,6 +74,7 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   costUsd: 'cost_usd',
   costBaseUsd: 'cost_base_usd',
   paid: 'paid',
+  spendAllowed: 'spend_allowed',
   tries: 'tries',
   createdAt: 'created_at',
   startedAt: 'started_at',
@@ -65,6 +83,8 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
 
 /** A field as SQLite stores it: JSON for objects, 0/1 for booleans, null for absent. */
 function toColumn(key: keyof Omit<Job, 'id'>, value: unknown): unknown {
+  // Optional, and stored NOT NULL.
+  if (key === 'spendAllowed') return value ? 1 : 0
   if (value === undefined || value === null) return null
   if (key === 'trigger' || key === 'checkpoint') return JSON.stringify(value)
   if (typeof value === 'boolean') return value ? 1 : 0
@@ -105,9 +125,27 @@ function rowToJob(row: JobRow): Job {
   if (checkpoint) job.checkpoint = checkpoint
   if (row.pr_url) job.prUrl = row.pr_url
   if (row.brand) job.brand = row.brand
+  if (row.spend_allowed === 1) job.spendAllowed = true
   if (row.started_at !== null) job.startedAt = row.started_at
   if (row.ended_at !== null) job.endedAt = row.ended_at
   return job
+}
+
+/** A stored ask; null when its JSON no longer reads. */
+function rowToAsk(row: AskRow): SquadAskRecord | null {
+  const ask = parseJson<SquadAsk>(row.ask)
+  if (!ask) return null
+  const rec: SquadAskRecord = {
+    id: row.id,
+    ask,
+    familiar: row.familiar,
+    raisedBy: row.raised_by === 'host' ? 'host' : 'job',
+    state: row.state as SquadAskState,
+    createdAt: row.created_at
+  }
+  if (row.error) rec.error = row.error
+  if (row.resolved_at !== null) rec.resolvedAt = row.resolved_at
+  return rec
 }
 
 /** An update: `null` clears an optional field. */
@@ -171,6 +209,67 @@ export class SquadStore {
       )
       .get(since) as { spent: number } | undefined
     return row?.spent ?? 0
+  }
+
+  // ── Asks (§6.2, R14) ──────────────────────────────────────────────────────
+
+  insertAsk(rec: SquadAskRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO squad_asks (id, job_id, familiar, kind, ask, raised_by, state, error, created_at, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rec.id,
+        'jobId' in rec.ask ? rec.ask.jobId : null,
+        rec.familiar,
+        rec.ask.kind,
+        JSON.stringify(rec.ask),
+        rec.raisedBy,
+        rec.state,
+        rec.error ?? null,
+        rec.createdAt,
+        rec.resolvedAt ?? null
+      )
+  }
+
+  getAsk(id: string): SquadAskRecord | null {
+    const row = this.db.prepare('SELECT * FROM squad_asks WHERE id = ?').get(id) as
+      | AskRow
+      | undefined
+    return row ? rowToAsk(row) : null
+  }
+
+  /** Asks in `states` (all when omitted), oldest first. */
+  listAsks(states?: readonly SquadAskState[]): SquadAskRecord[] {
+    const rows = (
+      states
+        ? this.db
+            .prepare(
+              `SELECT * FROM squad_asks WHERE state IN (${states.map(() => '?').join(', ')}) ORDER BY created_at, id`
+            )
+            .all(...states)
+        : this.db.prepare('SELECT * FROM squad_asks ORDER BY created_at, id').all()
+    ) as AskRow[]
+    return rows.flatMap((row) => {
+      const rec = rowToAsk(row)
+      return rec ? [rec] : []
+    })
+  }
+
+  /** Whether `jobId` ever had an ask of `kind` raised by `by`, whatever came of it. */
+  hasAsk(jobId: string, kind: SquadAsk['kind'], by: SquadAskRecord['raisedBy']): boolean {
+    return !!this.db
+      .prepare('SELECT 1 FROM squad_asks WHERE job_id = ? AND kind = ? AND raised_by = ? LIMIT 1')
+      .get(jobId, kind, by)
+  }
+
+  /** Close an ask, or record why acting on it failed (it stays open). */
+  setAskState(id: string, state: SquadAskState, at: number, error?: string): SquadAskRecord | null {
+    this.db
+      .prepare('UPDATE squad_asks SET state = ?, error = ?, resolved_at = ? WHERE id = ?')
+      .run(state, error ?? null, state === 'open' ? null : at, id)
+    return this.getAsk(id)
   }
 
   // ── Pauses (U18) ──────────────────────────────────────────────────────────

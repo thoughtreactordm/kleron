@@ -35,6 +35,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.',
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
     '- When the work changes code, open a pull request and put its link in your last message.',
+    "- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with `kleron_squad_ask` and carry on. Merging is theirs too, and your pull request already asks for it.",
     "- End with a short report: what you did, and what's left."
   ].join('\n')
 }
