@@ -165,7 +165,7 @@ beforeEach(() => {
         ok: true,
         chatId: 'chat-1',
         agent: 'Claude Sonnet',
-        worktree: input.worktree,
+        worktree: input.worktree !== false,
         woke: input.entry.id === 'space-gamma'
       }
     },
@@ -192,7 +192,7 @@ describe('kleron_space_dispatch (WS35-24)', () => {
       worktree: false
     })
     expect(dispatched[0]).toMatchObject({
-      hubConversationId: 'hub-conv',
+      origin: { kind: 'hub', conversationId: 'hub-conv' },
       prompt: 'Fix the test',
       worktree: false
     })

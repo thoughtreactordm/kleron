@@ -401,6 +401,16 @@ const api = {
     ipcRenderer.invoke('hub:dispatch-status', chatId) as Promise<
       import('../shared/spaces').DispatchStatusSnapshot | null
     >,
+  // Squad (WS37-2): start a job by hand. Dev builds only; packaged builds reject it.
+  squadDevStartJob: (input: {
+    familiar: string
+    space: string
+    cardId?: string
+    message?: string
+  }) =>
+    ipcRenderer.invoke('squad:dev-start-job', input) as Promise<
+      import('../shared/familiar/squad').Job
+    >,
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

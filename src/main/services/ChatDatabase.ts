@@ -222,10 +222,18 @@ function parseComposerSelection(raw: string | null): PersistedComposerSelection 
 function parseOrigin(raw: string | null): ConversationOrigin | null {
   if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as Partial<ConversationOrigin>
-    return parsed.kind === 'hub' && typeof parsed.conversationId === 'string'
-      ? { kind: 'hub', conversationId: parsed.conversationId }
-      : null
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (parsed.kind === 'hub' && typeof parsed.conversationId === 'string') {
+      return { kind: 'hub', conversationId: parsed.conversationId }
+    }
+    if (
+      parsed.kind === 'squad-job' &&
+      typeof parsed.familiar === 'string' &&
+      typeof parsed.jobId === 'string'
+    ) {
+      return { kind: 'squad-job', familiar: parsed.familiar, jobId: parsed.jobId }
+    }
+    return null
   } catch {
     return null
   }
@@ -906,6 +914,15 @@ export function deleteAgentRun(projectPath: string, conversationId: string, mode
     conversationId,
     model
   )
+}
+
+/** What a conversation has cost so far, across every model it ran on (USD). */
+export function getConversationCostUsd(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  const row = db
+    .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM agent_runs WHERE conversation_id = ?')
+    .get(conversationId) as { cost: number } | undefined
+  return row?.cost ?? 0
 }
 
 /** All persisted run aggregates for the project, newest activity first. */

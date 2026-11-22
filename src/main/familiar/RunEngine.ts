@@ -16,6 +16,7 @@
 // Electron-free: everything with a side effect outside the store is a dep, so
 // vitest drives the whole lifecycle with a fake executor and fake git.
 
+import { API_BILLED_BRANDS } from '../../shared/familiar/squad'
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
@@ -551,11 +552,7 @@ const FILING_BY_WORDS: Readonly<Record<RequestFiling['by'], string>> = {
 export const QUOTA_RESERVE_PERCENT = 80
 
 /** Brands billed per call, which the access's daily $ cap covers (§13 Q1). */
-const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
-  'openrouter',
-  'vercel-gateway',
-  'kimi'
-])
+const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = API_BILLED_BRANDS
 
 /** A Familiar run's session ids: `exec-local-agent:<runId>:<n>`. */
 const SESSION_PREFIX = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`

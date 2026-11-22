@@ -21,6 +21,8 @@ import {
 import { settingsService } from '../services/SettingsService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
+import { errMessage } from '../kleron-tools/core'
+import { prepareJobWorktree } from '../familiar/squad/jobWorktree'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
@@ -32,6 +34,7 @@ import {
   describeClaimHolder,
   localPath,
   type HubDispatchReply,
+  type PreparedWorktree,
   type HubDispatchRequest,
   type SpaceId
 } from '../../shared/spaces'
@@ -113,23 +116,35 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   const cwd = defaultCwd(entry.id)
   const at = localPath(entry)
   if (!pmRoot || !cwd || !at) return { ok: false, error: `${entry.name} has no folder to work in.` }
+  let prepared: PreparedWorktree | undefined
+  if (typeof input.worktree === 'object') {
+    try {
+      prepared = await prepareJobWorktree(cwd, input.worktree.branch, input.worktree.path)
+    } catch (err) {
+      return { ok: false, error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}` }
+    }
+  }
   const reply = await ask({
     requestId: randomUUID(),
     spaceId: entry.id,
     space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
     cwd,
-    hubConversationId: input.hubConversationId,
+    origin: input.origin,
     prompt: input.prompt,
+    ...(input.title ? { title: input.title } : {}),
     ...(input.agent ? { agent: input.agent } : {}),
     ...(input.model ? { model: input.model } : {}),
-    worktree: input.worktree
+    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    worktree: prepared ?? input.worktree === true
   })
   if (!reply.ok) return { ok: false, error: reply.error }
   return {
     ok: true,
     chatId: reply.chatId,
     agent: reply.agent,
+    ...(reply.brand ? { brand: reply.brand } : {}),
     worktree: reply.worktree,
+    ...(prepared ? { prepared } : {}),
     woke: woken.woke
   }
 }

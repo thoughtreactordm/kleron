@@ -2,6 +2,7 @@
 // §10): a Familiar is one domain, loaded from `~/.kleron/familiars/<id>.md` (§2,
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
+import type { AgentBrand } from '../adapters/types'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, Weekday } from './types'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
@@ -64,23 +65,88 @@ export interface SquadSnapshot {
 
 export type JobState = 'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked'
 
+/** What parked a job, which decides what picks it back up. */
+export type JobParkedBy =
+  /** Kleron quit mid-job: it resumes on the next launch. */
+  | 'quit'
+  /** The squad or its Familiar was paused: it resumes on unpause (U18). */
+  | 'pause'
+  /** Its chat went away (the space closed): it waits for you. */
+  | 'lost'
+
 export interface Job {
   id: string
   familiar: FamiliarId
   spaceId: string
   cardId?: string
   trigger: SquadTrigger | 'message'
+  /** Short, for the chat title and the tile: the card's title or the message's first line. */
+  title: string
+  /** The prompt the job was given (U16): the playbook, then the card or message. */
+  brief: string
+  /** The branch it works on (R17). Until it starts, the name it will ask for. */
   branch: string
   worktree: string | null
   chatId: string | null
   state: JobState
   waitReason?: string
+  parkedBy?: JobParkedBy
   /** Portable for hand-off (R15). */
   checkpoint?: { summary: string; at: number }
   prUrl?: string
+  /** The brand it ran on, once known. */
+  brand?: string
   costUsd: number
+  /** What the job's earlier chats spent, before a resume opened a new one. */
+  costBaseUsd: number
+  /** Billed per use (counts against the allowance), not against a subscription. */
+  paid: boolean
+  /** Attempts whose turn failed. Past `familiar.squad.maxTries` the job is stuck. */
+  tries: number
   createdAt: number
+  startedAt?: number
   endedAt?: number
+}
+
+/** Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window. */
+export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
+  'openrouter',
+  'vercel-gateway',
+  'kimi'
+])
+
+/** States a job can still move out of on its own. */
+export const OPEN_JOB_STATES: readonly JobState[] = ['queued', 'running', 'parked']
+
+// ── Names (R17) ──────────────────────────────────────────────────────────────
+
+/** Lowercase words joined by dashes, at most `max` characters, cut at a word. */
+export function squadSlug(text: string, max = 40): string {
+  const slug = text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (slug.length <= max) return slug || 'job'
+  const cut = slug.slice(0, max + 1)
+  const atWord = cut.lastIndexOf('-')
+  return (atWord > 0 ? cut.slice(0, atWord) : slug.slice(0, max)) || 'job'
+}
+
+/**
+ * A job's branch: `<familiar>/<ws>-<n>-<slug>` for a card with a workstream id
+ * (`vivi/ws9-4-dock-tabs`), else `<familiar>/<slug>`.
+ */
+export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: string): string {
+  const ref = workstreamId ? squadSlug(workstreamId, 20) : ''
+  const slug = squadSlug(title)
+  return `${familiar}/${ref ? `${ref}-${slug}` : slug}`
+}
+
+/** A worktree's folder mirrors its branch, with `/` as `-`. */
+export function worktreeDirFor(branch: string): string {
+  return branch.replace(/\//g, '-')
 }
 
 /** An "about you" or per-Familiar memory entry to accept (§9). Its full shape lands with memory. */

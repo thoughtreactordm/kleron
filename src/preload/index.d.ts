@@ -266,6 +266,13 @@ declare global {
       hubDispatchReply: (reply: HubDispatchReply) => void
       /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
       hubDispatchStatus: (chatId: string) => Promise<DispatchStatusSnapshot | null>
+      /** Start a squad job by hand (WS37-2). Dev builds only. `space` is an id or name. */
+      squadDevStartJob: (input: {
+        familiar: string
+        space: string
+        cardId?: string
+        message?: string
+      }) => Promise<import('../shared/familiar/squad').Job>
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

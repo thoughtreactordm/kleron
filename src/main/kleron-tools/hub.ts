@@ -21,11 +21,13 @@ import {
   type BoardCounts,
   type DispatchStatus,
   type DispatchStatusSnapshot,
+  type PreparedWorktree,
   type SpaceEntry,
   type SpaceId,
   type SpaceStatusReport
 } from '../../shared/spaces'
-import type { Conversation } from '../../shared/chatDb'
+import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
+import type { PermissionMode } from '../../shared/adapters/types'
 import type { ChatMessagePart, ChatMessageRole } from '../../renderer/src/types/chat'
 import { defineTool, errMessage, textResult } from './core'
 import { gateHub } from './gate'
@@ -137,16 +139,42 @@ export const spacesList = defineTool({
 // ── Dispatch and result (WS35-24) ───────────────────────────────────────────
 
 export interface HubDispatchInput {
-  hubConversationId: string
+  /** Who dispatched it: a Hub chat, or a Familiar's job. */
+  origin: ConversationOrigin
   entry: SpaceEntry
   prompt: string
+  /** The chat's title. Defaults to the prompt's first line. */
+  title?: string
   agent?: string
   model?: string
-  worktree: boolean
+  /** This chat's permission mode. Omitted, the space's own. */
+  permissionMode?: PermissionMode
+  /**
+   * `true` cuts the usual throwaway worktree when the turn starts. A named one
+   * is cut now, in the space's repo: a taken branch takes `-2`, `-3`… With
+   * `path`, the worktree a parked job left is reused.
+   */
+  worktree: boolean | NamedWorktree
+}
+
+/** A worktree named for its branch (spec-familiar-squad R17). */
+export interface NamedWorktree {
+  branch: string
+  /** The folder a parked job left, to pick back up. */
+  path?: string
 }
 
 export type HubDispatchOutcome =
-  | { ok: true; chatId: string; agent: string; worktree: boolean; woke: boolean }
+  | {
+      ok: true
+      chatId: string
+      agent: string
+      brand?: string
+      worktree: boolean
+      /** The named worktree it runs in, as cut. */
+      prepared?: PreparedWorktree
+      woke: boolean
+    }
   | { ok: false; error: string }
 
 /** A dispatched chat as its space's chat.db holds it. */
@@ -171,6 +199,11 @@ let backend: HubChatsBackend | null = null
 /** Point the dispatch tools at the window. `ipc/hubDispatchHandlers.ts` calls it once. */
 export function setHubChatsBackend(next: HubChatsBackend | null): void {
   backend = next
+}
+
+/** The window side, for the squad host's jobs (spec-familiar-squad §4). Null until the window is wired. */
+export function getHubChatsBackend(): HubChatsBackend | null {
+  return backend
 }
 
 /**
@@ -278,7 +311,7 @@ export const spaceDispatch = defineTool({
     if ('error' in resolved) return textResult(resolved.error, true)
     try {
       const outcome = await backend.dispatch({
-        hubConversationId: ctx.conversationId,
+        origin: { kind: 'hub', conversationId: ctx.conversationId },
         entry: resolved.entry,
         prompt,
         agent,

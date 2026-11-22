@@ -24,15 +24,19 @@ export interface Conversation {
 }
 
 /**
- * A conversation started from outside its space: a Hub chat's dispatch
- * (`kleron_space_dispatch`, spec-hub H35). Names the Hub chat, so the result
- * finds its way back.
+ * A conversation started from outside its space:
+ * - `hub`: a Hub chat's dispatch (`kleron_space_dispatch`, spec-hub H35). Names
+ *   the Hub chat, so the result finds its way back.
+ * - `squad-job`: a Familiar's job (spec-familiar-squad §4). Names the Familiar
+ *   and the job, so the job chat can show whose work it is.
  */
-export interface ConversationOrigin {
-  kind: 'hub'
-  /** The Hub chat that dispatched it. */
-  conversationId: string
-}
+export type ConversationOrigin =
+  | {
+      kind: 'hub'
+      /** The Hub chat that dispatched it. */
+      conversationId: string
+    }
+  | { kind: 'squad-job'; familiar: string; jobId: string }
 
 /**
  * Which chat db a list or create call means. `space` is the open project's (the

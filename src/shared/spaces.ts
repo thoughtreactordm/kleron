@@ -8,6 +8,9 @@
  * up from the local path on demand.
  */
 
+import type { PermissionMode } from './adapters/types'
+import type { ConversationOrigin } from './chatDb'
+
 export type SpaceKind = 'project' | 'workspace'
 
 /** P1 creates only `local`; the other variants are reserved for P4 so it doesn't reshape this. */
@@ -185,15 +188,29 @@ export interface HubDispatchRequest {
   space: { kind: SpaceKind; path: string; name: string; pmRoot: string }
   /** The chat's working directory: the space's default, as a new chat there would pin it. */
   cwd: string
-  /** The Hub chat dispatching, recorded as the chat's origin. */
-  hubConversationId: string
+  /** Who dispatched it, recorded on the chat: a Hub chat, or a Familiar's job. */
+  origin: ConversationOrigin
   prompt: string
+  /** The chat's title. Defaults to the prompt's first line. */
+  title?: string
   /** A brand to use instead of the space's default agent. */
   agent?: string
   /** A model id (or the agent's id) to use instead of the default. */
   model?: string
-  /** Run in an isolated worktree instead of the live branch. */
-  worktree: boolean
+  /** This chat's permission mode, without changing the sticky default. Omitted, the space's own. */
+  permissionMode?: PermissionMode
+  /**
+   * Run in an isolated worktree instead of the live branch. A prepared worktree
+   * is one main already cut (a squad job's named branch): the chat adopts it.
+   */
+  worktree: boolean | PreparedWorktree
+}
+
+/** A worktree main cut for a dispatched chat. `id` is the folder name. */
+export interface PreparedWorktree {
+  id: string
+  branch: string
+  path: string
 }
 
 /**
@@ -232,6 +249,8 @@ export type HubDispatchReply = { requestId: string } & (
       chatId: string
       /** The agent it runs, by label. */
       agent: string
+      /** That agent's brand, e.g. `claude`. */
+      brand?: string
       /** Whether it runs in a worktree (true when the mode forces isolation). */
       worktree: boolean
     }

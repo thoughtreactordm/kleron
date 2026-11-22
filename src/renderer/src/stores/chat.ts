@@ -1388,12 +1388,17 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Set a specific conversation's permission mode (mirrors the focused setter). */
-  function setPermissionModeFor(convId: string | null, requested: PermissionMode): void {
+  function setPermissionModeFor(
+    convId: string | null,
+    requested: PermissionMode,
+    opts: { sticky?: boolean } = {}
+  ): void {
     const convKey = keyFor(convId)
     const mode = boundPermissionMode(convKey, requested)
     permissionModes.set(convKey, mode)
-    // Persist as the sticky default so the choice survives app restarts.
-    void settingsStore.set('chat.permissionMode', mode)
+    // Persist as the sticky default so the choice survives app restarts. A
+    // squad job's unattended mode is its own, not the user's new default.
+    if (opts.sticky !== false) void settingsStore.set('chat.permissionMode', mode)
     syncPermissionMode(convKey)
     // Short-circuit: switching to Auto mid-turn should also clear any card
     // already on screen, not just future requests. Questions / plan exits still

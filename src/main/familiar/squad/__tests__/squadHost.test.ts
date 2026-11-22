@@ -1,0 +1,480 @@
+import { DatabaseSync } from 'node:sqlite'
+import type Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Familiar, Job, SquadSnapshot } from '../../../../shared/familiar/squad'
+import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
+import type { SpaceEntry } from '../../../../shared/spaces'
+import type { HubDispatchInput, HubDispatchOutcome } from '../../../kleron-tools/hub'
+import { applyMigrations } from '../../../services/migrations/MigrationRunner'
+import type { FamiliarDb } from '../../store'
+import {
+  LOST_AFTER_MS,
+  SquadHost,
+  findPrUrl,
+  weekStart,
+  type JobChatState,
+  type SquadCaps,
+  type SquadHostDeps
+} from '../SquadHost'
+import { SquadStore } from '../SquadStore'
+
+const squadSql = import.meta.glob('../sql/*.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
+
+/** The real squad SQL on node:sqlite (better-sqlite3 is built for Electron's ABI). */
+function openDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:')
+  const shim = {
+    exec: (sql: string) => db.exec(sql),
+    prepare: (sql: string) => db.prepare(sql),
+    transaction: (fn: () => void) => () => {
+      db.exec('BEGIN')
+      try {
+        fn()
+        db.exec('COMMIT')
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+    }
+  }
+  applyMigrations(shim as unknown as Database.Database, squadSql)
+  return db
+}
+
+function familiar(id: string, over: Partial<Familiar> = {}): Familiar {
+  return {
+    id,
+    name: id[0].toUpperCase() + id.slice(1),
+    avatar: { species: 'frog', color: 'orange' },
+    outcome: `${id} keeps things moving.`,
+    on: true,
+    triggers: ['agent-todo'],
+    agent: null,
+    playbook: `# Playbook\n\n${id} works carefully.`,
+    ...over
+  }
+}
+
+const SPACE: SpaceEntry = {
+  id: 'space-1',
+  name: 'Kleron',
+  kind: 'project',
+  location: { type: 'local', path: '/projects/kleron' }
+} as SpaceEntry
+
+const NOW = Date.parse('2026-11-21T10:00:00Z')
+let clock = NOW
+
+interface Harness {
+  db: DatabaseSync
+  store: SquadStore
+  host: SquadHost
+  squad: SquadSnapshot
+  caps: SquadCaps
+  dispatched: HubDispatchInput[]
+  chats: Map<string, JobChatState>
+  stopped: string[]
+  usage: Map<string, ProviderUsageSnapshot>
+  dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
+  make(): SquadHost
+}
+
+let h: Harness
+
+function harness(db = openDb()): Harness {
+  let chatN = 0
+  const self: Harness = {
+    db,
+    store: new SquadStore(db as unknown as FamiliarDb),
+    host: null as unknown as SquadHost,
+    squad: { familiars: [familiar('vivi'), familiar('cid')], broken: [], removedBuiltIns: [] },
+    caps: {
+      maxDomains: 10,
+      maxConcurrent: 2,
+      allowanceUsdPerWeek: 5,
+      quotaReserve: 0.8,
+      maxTries: 3
+    },
+    dispatched: [],
+    chats: new Map(),
+    stopped: [],
+    usage: new Map(),
+    dispatchResult: (input) => {
+      const wt = typeof input.worktree === 'object' ? input.worktree : null
+      const branch = wt?.branch ?? 'none'
+      const id = branch.replace(/\//g, '-')
+      return {
+        ok: true,
+        chatId: `chat-${++chatN}`,
+        agent: 'Claude Sonnet',
+        brand: 'claude',
+        worktree: true,
+        prepared: { id, branch, path: wt?.path ?? `/projects/kleron/.claude/worktrees/${id}` },
+        woke: false
+      }
+    },
+    make() {
+      const deps: SquadHostDeps = {
+        store: self.store,
+        squad: () => self.squad,
+        caps: () => self.caps,
+        space: (id) => (id === SPACE.id ? SPACE : null),
+        card: (_space, cardId) =>
+          cardId === 'card-1'
+            ? { id: 'card-1', ref: 'WS9-4', title: 'Dock tabs', body: 'Make the tabs dock.' }
+            : null,
+        dispatch: async (input) => {
+          self.dispatched.push(input)
+          return self.dispatchResult(input)
+        },
+        readChat: (id) => self.chats.get(id) ?? null,
+        stopChat: (id) => self.stopped.push(id),
+        usage: { get: async (brand) => self.usage.get(brand) ?? null },
+        now: () => clock
+      }
+      return new SquadHost(deps)
+    }
+  }
+  self.host = self.make()
+  return self
+}
+
+const running = (over: Partial<JobChatState> = {}): JobChatState => ({
+  report: { status: 'running', detail: 'Editing files' },
+  costUsd: 0,
+  lastReply: null,
+  ...over
+})
+
+const job = (id: string): Job => h.store.getJob(id)!
+
+/** Queue a message job and let the pump settle. */
+async function queue(familiarId = 'vivi', message = 'Fix the flaky test'): Promise<Job> {
+  const j = h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
+  await h.host.pump()
+  return job(j.id)
+}
+
+beforeEach(() => {
+  clock = NOW
+  h = harness()
+})
+
+afterEach(() => {
+  h.host.dispose('off')
+})
+
+describe('starting a job', () => {
+  it('dispatches an unattended chat in a named worktree, marked as the job', async () => {
+    const j = await queue()
+    expect(j.state).toBe('running')
+    expect(j.chatId).toBe('chat-1')
+    expect(j.branch).toBe('vivi/fix-the-flaky-test')
+    expect(j.worktree).toBe('/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test')
+    expect(j.brand).toBe('claude')
+    expect(j.paid).toBe(false)
+    expect(h.dispatched[0]).toMatchObject({
+      origin: { kind: 'squad-job', familiar: 'vivi', jobId: j.id },
+      entry: SPACE,
+      title: 'Vivi: Fix the flaky test',
+      permissionMode: 'auto',
+      worktree: { branch: 'vivi/fix-the-flaky-test' }
+    })
+  })
+
+  it('puts the playbook, then the card, in the job brief', async () => {
+    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    expect(j.branch).toBe('vivi/ws9-4-dock-tabs')
+    expect(j.trigger).toBe('agent-todo')
+    await h.host.pump()
+    const prompt = h.dispatched[0].prompt
+    expect(prompt.indexOf('vivi works carefully')).toBeLessThan(prompt.indexOf('WS9-4: Dock tabs'))
+    expect(prompt).toContain('Make the tabs dock.')
+    expect(prompt).toContain('Push only your own `vivi/*` branches')
+  })
+
+  it("takes the branch dispatch actually cut (a collision's -2)", async () => {
+    const base = h.dispatchResult
+    h.dispatchResult = (input) => {
+      const out = base(input)
+      return out.ok && out.prepared
+        ? { ...out, prepared: { ...out.prepared, branch: `${out.prepared.branch}-2` } }
+        : out
+    }
+    expect((await queue()).branch).toBe('vivi/fix-the-flaky-test-2')
+  })
+
+  it("passes the Familiar's own agent as brand and model", async () => {
+    h.squad.familiars[0] = familiar('vivi', { agent: 'openai:gpt-5.3-codex' })
+    await queue()
+    expect(h.dispatched[0]).toMatchObject({ agent: 'openai', model: 'gpt-5.3-codex' })
+  })
+
+  it('refuses an unknown Familiar, space or card, and an empty message', () => {
+    expect(() => h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })).toThrow(
+      /No Familiar/
+    )
+    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: 'gone', message: 'x' })).toThrow(
+      /No space/
+    )
+    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'x' })).toThrow(
+      /No card/
+    )
+    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: ' ' })).toThrow(
+      /card or a message/
+    )
+  })
+
+  it('keeps a failed dispatch queued with why, and retries on the next pump', async () => {
+    h.dispatchResult = () => ({ ok: false, error: 'The Kleron window is closed.' })
+    const j = await queue()
+    expect(j.state).toBe('queued')
+    expect(j.waitReason).toBe("Couldn't start: The Kleron window is closed.")
+    h.dispatchResult = harness().dispatchResult
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+  })
+})
+
+describe('caps (§5): each one holds the job with a reason', () => {
+  it('a Familiar switched off', async () => {
+    h.squad.familiars[0] = familiar('vivi', { on: false })
+    const j = await queue()
+    expect(j).toMatchObject({ state: 'queued', waitReason: 'Vivi is switched off' })
+    expect(h.dispatched).toHaveLength(0)
+  })
+
+  it('domains switched on', async () => {
+    h.caps.maxDomains = 1
+    const j = await queue('cid')
+    expect(j.waitReason).toBe('Over the 1-domain cap: switch a Familiar off first')
+  })
+
+  it('one job per Familiar', async () => {
+    h.chats.set('chat-1', running())
+    await queue()
+    const second = await queue('vivi', 'Another thing')
+    expect(second).toMatchObject({ state: 'queued', waitReason: 'Vivi is already working a job' })
+  })
+
+  it('jobs running at once', async () => {
+    h.caps.maxConcurrent = 1
+    h.chats.set('chat-1', running())
+    await queue('vivi')
+    const second = await queue('cid')
+    expect(second.waitReason).toBe('1 jobs are already running (the cap)')
+  })
+
+  it('the quota reserve on the agent’s subscription window', async () => {
+    h.squad.familiars[0] = familiar('vivi', { agent: 'claude' })
+    h.usage.set('claude', {
+      windows: [
+        {
+          id: '5h',
+          label: '5-hour',
+          percentUsed: 85,
+          resetsAt: NOW + 3_600_000,
+          windowMinutes: 300
+        }
+      ]
+    } as ProviderUsageSnapshot)
+    const j = await queue()
+    expect(j.waitReason).toBe(
+      'Waiting for claude quota: 5-hour is at 85% (the reserve starts at 80%)'
+    )
+    // A window past its reset no longer holds work.
+    h.usage.set('claude', {
+      windows: [
+        { id: '5h', label: '5-hour', percentUsed: 85, resetsAt: NOW - 1, windowMinutes: 300 }
+      ]
+    } as ProviderUsageSnapshot)
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+  })
+
+  it('the shared weekly allowance, for API-billed brands', async () => {
+    h.squad.familiars[1] = familiar('cid', { agent: 'openrouter:some-model' })
+    h.dispatchResult = (input) =>
+      ({
+        ...(harness().dispatchResult(input) as object),
+        brand: 'openrouter'
+      }) as HubDispatchOutcome
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    const first = await queue('cid')
+    expect(first.paid).toBe(true)
+    await h.host.pump()
+    expect(job(first.id).costUsd).toBe(6)
+
+    h.squad.familiars[0] = familiar('vivi', { agent: 'openrouter:some-model' })
+    const second = await queue('vivi')
+    expect(second.waitReason).toBe("This week's $5 allowance is spent ($6.00)")
+  })
+
+  it('a pause parks the job instead of queueing it', async () => {
+    h.host.pause('vivi')
+    const j = await queue()
+    expect(j).toMatchObject({ state: 'parked', parkedBy: 'pause', waitReason: 'Vivi is paused' })
+    const other = await queue('cid')
+    expect(other.state).toBe('running')
+  })
+})
+
+describe('ending a job', () => {
+  it('reads the outcome: a PR link means in review, with the cost', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', {
+      report: {
+        status: 'done',
+        reply: 'Fixed it. https://github.com/acme/app/pull/12 is up for review.'
+      },
+      costUsd: 0.42,
+      lastReply: 'Fixed it.'
+    })
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({
+      state: 'in-review',
+      prUrl: 'https://github.com/acme/app/pull/12',
+      costUsd: 0.42,
+      endedAt: NOW
+    })
+  })
+
+  it('without a PR it is done', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: 'Nothing to change.' },
+      costUsd: 0,
+      lastReply: null
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('done')
+  })
+
+  it('a failed turn retries in the same worktree, told why, until the tries run out', async () => {
+    h.caps.maxTries = 2
+    const j = await queue()
+    h.chats.set('chat-1', {
+      report: { status: 'failed', error: 'Lint failed' },
+      costUsd: 0.1,
+      lastReply: 'I ran lint.'
+    })
+    await h.host.pump()
+    let now = job(j.id)
+    expect(now).toMatchObject({ state: 'running', tries: 1, chatId: 'chat-2' })
+    const retry = h.dispatched[1]
+    expect(retry.worktree).toEqual({ branch: j.branch, path: j.worktree })
+    expect(retry.prompt).toContain('Picking back up')
+    expect(retry.prompt).toContain('The last attempt failed: Lint failed')
+
+    h.chats.set('chat-2', {
+      report: { status: 'failed', error: 'Lint failed again' },
+      costUsd: 0.2,
+      lastReply: null
+    })
+    await h.host.pump()
+    now = job(j.id)
+    expect(now).toMatchObject({ state: 'stuck', tries: 2, waitReason: 'Lint failed again' })
+    // The second chat's cost adds to the first's.
+    expect(now.costUsd).toBeCloseTo(0.3)
+  })
+
+  it('parks a job whose chat stays unreadable and leaves it for you', async () => {
+    const j = await queue()
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+    clock += LOST_AFTER_MS
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'lost' })
+    await h.host.pump()
+    expect(h.dispatched).toHaveLength(1)
+  })
+})
+
+describe('park and resume', () => {
+  it('a quit parks running jobs at their checkpoint, and the next launch resumes them', async () => {
+    const j = await queue()
+    h.chats.set(
+      'chat-1',
+      running({ costUsd: 0.25, lastReply: 'Found the race in the retry loop.' })
+    )
+    h.host.dispose('quit')
+    expect(h.stopped).toEqual(['chat-1'])
+    expect(job(j.id)).toMatchObject({
+      state: 'parked',
+      parkedBy: 'quit',
+      waitReason: 'Kleron quit mid-job',
+      checkpoint: { summary: 'Found the race in the retry loop.', at: NOW },
+      costUsd: 0.25
+    })
+
+    // Relaunch: a new host on the same db.
+    h.host = h.make()
+    h.host.start()
+    await h.host.pump()
+    const resumed = job(j.id)
+    expect(resumed).toMatchObject({ state: 'running', chatId: 'chat-2', costBaseUsd: 0.25 })
+    const prompt = h.dispatched[1].prompt
+    expect(prompt).toContain('Picking back up')
+    expect(prompt).toContain('Found the race in the retry loop.')
+    expect(h.dispatched[1].worktree).toEqual({ branch: j.branch, path: j.worktree })
+  })
+
+  it('a job still running at launch was cut off by a crash, and resumes too', async () => {
+    const j = await queue()
+    h.host = h.make()
+    h.host.start()
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'quit' })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+  })
+
+  it('pausing parks a running job and stops its chat; unpausing resumes it', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', running())
+    h.host.pause()
+    expect(h.stopped).toEqual(['chat-1'])
+    expect(job(j.id)).toMatchObject({
+      state: 'parked',
+      parkedBy: 'pause',
+      waitReason: 'The squad is paused'
+    })
+    await h.host.pump()
+    expect(h.dispatched).toHaveLength(1)
+
+    h.host.resume()
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'running', chatId: 'chat-2' })
+  })
+
+  it('a Familiar pause leaves the others running', async () => {
+    const v = await queue('vivi')
+    const c = await queue('cid')
+    h.chats.set('chat-1', running())
+    h.chats.set('chat-2', running())
+    h.host.pause('vivi')
+    expect(job(v.id).state).toBe('parked')
+    expect(job(c.id).state).toBe('running')
+  })
+})
+
+describe('helpers', () => {
+  it('finds the last PR link', () => {
+    expect(
+      findPrUrl('see https://github.com/a/b/pull/1 then https://github.com/a/b/pull/22.')
+    ).toBe('https://github.com/a/b/pull/22')
+    expect(findPrUrl('no link')).toBeNull()
+  })
+
+  it('starts the allowance week on Monday at midnight', () => {
+    const start = new Date(weekStart(Date.parse('2026-11-21T10:00:00')))
+    expect(start.getDay()).toBe(1)
+    expect([start.getHours(), start.getMinutes()]).toEqual([0, 0])
+    expect(start.getDate()).toBe(16)
+  })
+})
+
+vi.setConfig({ testTimeout: 10_000 })

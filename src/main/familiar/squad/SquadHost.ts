@@ -1,0 +1,518 @@
+// familiar/squad/SquadHost.ts — the squad's small core (spec-familiar-squad §4,
+// §5, R16). A job is one Hub-dispatched chat in a space, in its own named
+// worktree, running unattended. The host checks the caps before each start,
+// watches running jobs to their outcome, and parks and resumes them.
+//
+// Apart from the old RunEngine, which it neither uses nor grows. Electron-free:
+// the window, chat dbs and provider meters come in through `SquadHostDeps`.
+
+import { ulid } from 'ulid'
+import type { AgentBrand } from '../../../shared/adapters/types'
+import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
+import {
+  API_BILLED_BRANDS,
+  jobBranch,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type JobParkedBy,
+  type SquadSnapshot
+} from '../../../shared/familiar/squad'
+import type { SpaceEntry } from '../../../shared/spaces'
+import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
+import { jobBrief, jobPrompt, type JobSubject } from './jobBrief'
+import type { JobPatch, SquadStore } from './SquadStore'
+
+/** The caps a start checks (§5). Defaults with no ceilings (R7). */
+export interface SquadCaps {
+  maxDomains: number
+  maxConcurrent: number
+  allowanceUsdPerWeek: number
+  /** 0–1: no new job starts once a subscription window is this full. */
+  quotaReserve: number
+  maxTries: number
+}
+
+/** A board card as a job reads it. */
+export interface SquadCard {
+  id: string
+  /** The workstream id, e.g. `WS9-4`: it names the branch (R17). */
+  ref?: string
+  title: string
+  body: string
+}
+
+/** A job chat's state, read from its space's chat db and the window's status report. */
+export interface JobChatState {
+  report: DispatchReport
+  /** What the chat has cost so far. */
+  costUsd: number
+  /** The latest agent message, for the checkpoint. */
+  lastReply: string | null
+}
+
+export interface SquadHostDeps {
+  store: SquadStore
+  squad(): SquadSnapshot
+  caps(): SquadCaps
+  space(spaceId: string): SpaceEntry | null
+  card(spaceId: string, cardId: string): SquadCard | null
+  /** Hub dispatch (`HubChatsBackend.dispatch`). */
+  dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
+  /** Null when no live space holds the chat. */
+  readChat(chatId: string): JobChatState | null
+  /** Stop the chat's running turn. */
+  stopChat(chatId: string): void
+  /** Subscription meters (`providerUsage`) for the quota reserve. */
+  usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  now?: () => number
+  /** Called after any job or pause changes. */
+  onChange?: () => void
+}
+
+export interface StartJobInput {
+  familiar: FamiliarId
+  spaceId: string
+  /** A card job. Without it, `message` is the job. */
+  cardId?: string
+  message?: string
+}
+
+/** How often running jobs are read and waiting ones retried. */
+export const SQUAD_PUMP_MS = 15_000
+
+/** How long a running job's chat may stay unreadable before the job parks as lost. */
+export const LOST_AFTER_MS = 2 * 60_000
+
+/** The checkpoint keeps this much of the latest reply. */
+const CHECKPOINT_MAX = 2_000
+
+/** The unattended mode jobs run in (R13): no prompts mid-job; hooks hold the hard lines. */
+const UNATTENDED = 'auto' as const
+
+const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
+
+/** The last pull request link in `text`. */
+export function findPrUrl(text: string): string | null {
+  const all = text.match(PR_URL)
+  return all ? all[all.length - 1] : null
+}
+
+/** Monday 00:00 local time of the week holding `now`: where the weekly allowance resets. */
+export function weekStart(now: number): number {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d.getTime()
+}
+
+/** A Familiar's `agent` as a brand and model: `claude:sonnet`, or just `claude`. */
+export function parseFamiliarAgent(agent: string | null): { brand?: string; model?: string } {
+  const text = agent?.trim()
+  if (!text) return {}
+  const at = text.indexOf(':')
+  if (at === -1) return { brand: text }
+  return { brand: text.slice(0, at), model: text.slice(at + 1) || undefined }
+}
+
+const truncate = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text
+
+/** Why a job can't start now: it waits queued, or parks when paused. */
+type Block = { reason: string; park?: JobParkedBy }
+
+export class SquadHost {
+  private timer: ReturnType<typeof setInterval> | null = null
+  private pumping: Promise<void> | null = null
+  private again = false
+  /** When each running job's chat was first found unreadable. */
+  private readonly unseen = new Map<string, number>()
+
+  constructor(private readonly deps: SquadHostDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private update(id: string, patch: JobPatch): Job | null {
+    const job = this.deps.store.updateJob(id, patch)
+    this.deps.onChange?.()
+    return job
+  }
+
+  /**
+   * Begin pumping. A job still `running` was cut off by a crash: it parks like
+   * a quit, so it resumes with the rest.
+   */
+  start(): void {
+    for (const job of this.deps.store.listJobs(['running'])) {
+      this.update(job.id, {
+        state: 'parked',
+        parkedBy: 'quit',
+        waitReason: 'Kleron stopped mid-job'
+      })
+    }
+    if (!this.timer) this.timer = setInterval(() => void this.pump(), SQUAD_PUMP_MS)
+  }
+
+  /**
+   * Stop pumping. `quit` and `off` park running jobs at their checkpoint and stop
+   * their chats; they resume when the squad next starts (R15).
+   */
+  dispose(reason: 'quit' | 'off'): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    const why = reason === 'quit' ? 'Kleron quit mid-job' : 'Familiar was switched off mid-job'
+    for (const job of this.deps.store.listJobs(['running'])) this.park(job, 'quit', why)
+  }
+
+  /** Queue a job for a Familiar. It starts on the next pump that the caps allow. */
+  startJob(input: StartJobInput): Job {
+    const familiar = this.deps.squad().familiars.find((f) => f.id === input.familiar)
+    if (!familiar) throw new Error(`No Familiar "${input.familiar}" in the squad.`)
+    if (!this.deps.space(input.spaceId)) throw new Error(`No space "${input.spaceId}".`)
+    let subject: JobSubject
+    let title: string
+    let ref: string | undefined
+    if (input.cardId) {
+      const card = this.deps.card(input.spaceId, input.cardId)
+      if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
+      subject = { kind: 'card', ref: card.ref, title: card.title, body: card.body }
+      title = card.title
+      ref = card.ref
+    } else {
+      const text = input.message?.trim()
+      if (!text) throw new Error('A job needs a card or a message.')
+      subject = { kind: 'message', text }
+      title = truncate(text.split('\n')[0], 80)
+    }
+    const job: Job = {
+      id: ulid(),
+      familiar: familiar.id,
+      spaceId: input.spaceId,
+      ...(input.cardId ? { cardId: input.cardId } : {}),
+      trigger: input.cardId ? 'agent-todo' : 'message',
+      title,
+      brief: jobBrief(familiar, subject),
+      branch: jobBranch(familiar.id, title, ref),
+      worktree: null,
+      chatId: null,
+      state: 'queued',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      createdAt: this.now()
+    }
+    this.deps.store.insertJob(job)
+    this.deps.onChange?.()
+    void this.pump()
+    return job
+  }
+
+  /** Pause the squad (no `familiar`) or one Familiar: running jobs park, nothing new starts (U18). */
+  pause(familiar?: FamiliarId): void {
+    this.deps.store.setPaused(true, familiar, this.now())
+    const why = familiar ? `${this.nameOf(familiar)} is paused` : 'The squad is paused'
+    for (const job of this.deps.store.listJobs(['running'])) {
+      if (!familiar || job.familiar === familiar) this.park(job, 'pause', why)
+    }
+    this.deps.onChange?.()
+  }
+
+  /** Undo `pause`. Jobs it parked resume on the next pump. */
+  resume(familiar?: FamiliarId): void {
+    this.deps.store.setPaused(false, familiar)
+    this.deps.onChange?.()
+    void this.pump()
+  }
+
+  /** Read running jobs, then start what the caps allow. Calls during a pass run one more pass. */
+  pump(): Promise<void> {
+    if (this.pumping) {
+      this.again = true
+      return this.pumping
+    }
+    this.pumping = (async () => {
+      try {
+        do {
+          this.again = false
+          this.pollRunning()
+          await this.startWaiting()
+        } while (this.again)
+      } catch (err) {
+        console.warn('[squad] pump failed:', err)
+      } finally {
+        this.pumping = null
+      }
+    })()
+    return this.pumping
+  }
+
+  private nameOf(id: FamiliarId): string {
+    return this.deps.squad().familiars.find((f) => f.id === id)?.name ?? id
+  }
+
+  /** Park a running job: stop its chat and keep where it got to. */
+  private park(job: Job, by: JobParkedBy, why: string): void {
+    const chat = job.chatId ? this.deps.readChat(job.chatId) : null
+    if (job.chatId) {
+      try {
+        this.deps.stopChat(job.chatId)
+      } catch (err) {
+        console.warn('[squad] could not stop a job chat:', err)
+      }
+    }
+    this.update(job.id, {
+      state: 'parked',
+      parkedBy: by,
+      waitReason: why,
+      ...(chat ? this.progress(job, chat) : {})
+    })
+  }
+
+  /** Cost and checkpoint from the chat's latest state. */
+  private progress(job: Job, chat: JobChatState): JobPatch {
+    const patch: JobPatch = {}
+    const cost = job.costBaseUsd + chat.costUsd
+    if (cost !== job.costUsd) patch.costUsd = cost
+    const summary = chat.lastReply ? truncate(chat.lastReply.trim(), CHECKPOINT_MAX) : null
+    if (summary && summary !== job.checkpoint?.summary) {
+      patch.checkpoint = { summary, at: this.now() }
+    }
+    return patch
+  }
+
+  private pollRunning(): void {
+    for (const job of this.deps.store.listJobs(['running'])) {
+      if (!job.chatId) continue
+      const chat = this.deps.readChat(job.chatId)
+      if (!chat) {
+        // A chat a beat old, or in a space mid-switch, can be briefly unreadable.
+        const since = this.unseen.get(job.id) ?? this.now()
+        this.unseen.set(job.id, since)
+        if (this.now() - since >= LOST_AFTER_MS) {
+          this.unseen.delete(job.id)
+          this.update(job.id, {
+            state: 'parked',
+            parkedBy: 'lost',
+            waitReason: "Its chat can't be read: its space was closed"
+          })
+        }
+        continue
+      }
+      this.unseen.delete(job.id)
+      const progress = this.progress(job, chat)
+      const { report } = chat
+      if (report.status === 'running' || report.status === 'needs-you') {
+        const waiting = report.status === 'needs-you' ? (report.detail ?? 'Needs you') : null
+        if (waiting !== (job.waitReason ?? null)) progress.waitReason = waiting
+        if (Object.keys(progress).length) this.update(job.id, progress)
+        continue
+      }
+      if (report.status === 'done') {
+        const prUrl = findPrUrl(report.reply ?? chat.lastReply ?? '')
+        this.update(job.id, {
+          ...progress,
+          state: prUrl ? 'in-review' : 'done',
+          prUrl,
+          waitReason: null,
+          endedAt: this.now()
+        })
+        continue
+      }
+      // Failed: another attempt in the same worktree, told why, until the tries run out.
+      const error = report.error || 'The turn failed'
+      const tries = job.tries + 1
+      const checkpoint = {
+        summary: truncate(
+          [`The last attempt failed: ${error}`, chat.lastReply?.trim()]
+            .filter(Boolean)
+            .join('\n\n'),
+          CHECKPOINT_MAX
+        ),
+        at: this.now()
+      }
+      if (tries < this.deps.caps().maxTries) {
+        this.update(job.id, {
+          ...progress,
+          checkpoint,
+          tries,
+          state: 'queued',
+          waitReason: `Retrying after a failed attempt: ${error}`
+        })
+      } else {
+        this.update(job.id, {
+          ...progress,
+          checkpoint,
+          tries,
+          state: 'stuck',
+          waitReason: error,
+          endedAt: this.now()
+        })
+      }
+    }
+  }
+
+  /** Jobs that may start now, oldest first: queued ones, and parked ones nothing holds. */
+  private waiting(): Job[] {
+    const paused = this.deps.store.pauses()
+    return this.deps.store
+      .listJobs(['queued', 'parked'])
+      .filter(
+        (j) =>
+          j.state === 'queued' ||
+          j.parkedBy === 'quit' ||
+          (j.parkedBy === 'pause' && !paused.squad && !paused.familiars.has(j.familiar))
+      )
+  }
+
+  private async startWaiting(): Promise<void> {
+    // One at a time, each awaited: a start is recorded before the next job's caps are read.
+    for (const job of this.waiting()) {
+      const block = await this.blockFor(job)
+      if (block) {
+        const state = block.park ? 'parked' : job.state
+        if (block.reason !== job.waitReason || state !== job.state) {
+          this.update(job.id, {
+            state,
+            waitReason: block.reason,
+            ...(block.park ? { parkedBy: block.park } : {})
+          })
+        }
+        continue
+      }
+      await this.launch(job)
+    }
+  }
+
+  /** The first cap that holds `job`, or null when it may start (§5, R7, R26). */
+  private async blockFor(job: Job): Promise<Block | null> {
+    const squad = this.deps.squad()
+    const familiar = squad.familiars.find((f) => f.id === job.familiar)
+    if (!familiar) {
+      return { reason: `${job.familiar} isn't in the squad: its file is missing or broken` }
+    }
+    if (!familiar.on) return { reason: `${familiar.name} is switched off` }
+
+    const paused = this.deps.store.pauses()
+    if (paused.squad) return { reason: 'The squad is paused', park: 'pause' }
+    if (paused.familiars.has(familiar.id)) {
+      return { reason: `${familiar.name} is paused`, park: 'pause' }
+    }
+
+    const caps = this.deps.caps()
+    const on = squad.familiars.filter((f) => f.on)
+    if (on.indexOf(familiar) >= caps.maxDomains) {
+      return {
+        reason: `Over the ${caps.maxDomains}-domain cap: switch a Familiar off first`
+      }
+    }
+
+    const running = this.deps.store.listJobs(['running'])
+    if (running.some((j) => j.familiar === familiar.id)) {
+      return { reason: `${familiar.name} is already working a job` }
+    }
+    if (running.length >= caps.maxConcurrent) {
+      return { reason: `${caps.maxConcurrent} jobs are already running (the cap)` }
+    }
+
+    const brand = this.brandFor(familiar)
+    if (brand && API_BILLED_BRANDS.has(brand as AgentBrand)) {
+      const spent = this.deps.store.paidSpendSince(weekStart(this.now()))
+      if (spent >= caps.allowanceUsdPerWeek) {
+        return {
+          reason: `This week's $${caps.allowanceUsdPerWeek} allowance is spent ($${spent.toFixed(2)})`
+        }
+      }
+    } else if (brand) {
+      const quota = await this.quotaBlock(brand as AgentBrand, caps.quotaReserve)
+      if (quota) return { reason: quota }
+    }
+    return null
+  }
+
+  /**
+   * The brand a Familiar's next job runs on: the one its file names, else the
+   * one its last job ran on. Unknown before its first job on the space default.
+   */
+  private brandFor(familiar: Familiar): string | null {
+    const named = parseFamiliarAgent(familiar.agent).brand
+    if (named) return named
+    const last = this.deps.store
+      .listJobs()
+      .filter((j) => j.familiar === familiar.id && j.brand)
+      .pop()
+    return last?.brand ?? null
+  }
+
+  /** Wait while a subscription window is past the reserve. An unreadable meter doesn't hold work. */
+  private async quotaBlock(brand: AgentBrand, reserve: number): Promise<string | null> {
+    if (!this.deps.usage) return null
+    let snapshot: ProviderUsageSnapshot | null
+    try {
+      snapshot = await this.deps.usage.get(brand)
+    } catch (err) {
+      console.warn('[squad] quota reading failed; starting without the reserve check', err)
+      return null
+    }
+    const at = reserve * 100
+    const now = this.now()
+    const hot = snapshot?.windows.find(
+      (w) => w.percentUsed >= at && (w.resetsAt === null || w.resetsAt > now)
+    )
+    return hot
+      ? `Waiting for ${brand} quota: ${hot.label} is at ${Math.round(hot.percentUsed)}% ` +
+          `(the reserve starts at ${Math.round(at)}%)`
+      : null
+  }
+
+  private async launch(job: Job): Promise<void> {
+    const familiar = this.deps.squad().familiars.find((f) => f.id === job.familiar)
+    const entry = this.deps.space(job.spaceId)
+    if (!familiar) return
+    if (!entry) {
+      this.update(job.id, {
+        state: 'stuck',
+        waitReason: 'Its space is gone from the registry',
+        endedAt: this.now()
+      })
+      return
+    }
+    try {
+      const { brand, model } = parseFamiliarAgent(familiar.agent)
+      const outcome = await this.deps.dispatch({
+        origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
+        entry,
+        prompt: jobPrompt(job),
+        title: `${familiar.name}: ${job.title}`,
+        ...(brand ? { agent: brand } : {}),
+        ...(model ? { model } : {}),
+        permissionMode: UNATTENDED,
+        worktree: { branch: job.branch, ...(job.worktree ? { path: job.worktree } : {}) }
+      })
+      if (!outcome.ok) {
+        this.update(job.id, { waitReason: `Couldn't start: ${outcome.error}` })
+        return
+      }
+      const ranOn = outcome.brand ?? brand ?? null
+      this.update(job.id, {
+        state: 'running',
+        chatId: outcome.chatId,
+        branch: outcome.prepared?.branch ?? job.branch,
+        worktree: outcome.prepared?.path ?? job.worktree,
+        brand: ranOn,
+        paid: !!ranOn && API_BILLED_BRANDS.has(ranOn as AgentBrand),
+        // A new chat's cost starts at zero: carry what the earlier ones spent.
+        costBaseUsd: job.costUsd,
+        startedAt: job.startedAt ?? this.now(),
+        waitReason: null,
+        parkedBy: null
+      })
+    } catch (err) {
+      this.update(job.id, {
+        waitReason: `Couldn't start: ${err instanceof Error ? err.message : String(err)}`
+      })
+    }
+  }
+}

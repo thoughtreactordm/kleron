@@ -73,15 +73,25 @@ export function useHubDispatch(): void {
       { kind: space.kind, path: space.path },
       { path: space.pmRoot, name: space.name }
     )
-    const id = await chat.createConversation(request.prompt.split('\n')[0], {
+    const id = await chat.createConversation(request.title ?? request.prompt.split('\n')[0], {
       cwd: request.cwd,
       ...(picked.agent ? { agentId: picked.agent.id } : {}),
       spaceId,
-      origin: { kind: 'hub', conversationId: request.hubConversationId }
+      origin: request.origin
     })
     // A mode that forces isolation runs it in a worktree whatever was asked.
-    const worktree = request.worktree || !chat.fafoAllowed
+    const worktree = !!request.worktree || !chat.fafoAllowed
     chat.setFafoFor(id, !worktree)
+    // A worktree main already cut (a squad job's named branch): the turn runs
+    // there instead of cutting its own. Git lists it, so the space's worktree
+    // list picks it up the next time that space hydrates.
+    if (typeof request.worktree === 'object') {
+      const agentId = chat.agentConfigFor(id)?.id ?? picked.agent?.id ?? ''
+      chat.bindChatWorktree(request.worktree.id, request.worktree.path, agentId, id)
+    }
+    if (request.permissionMode) {
+      chat.setPermissionModeFor(id, request.permissionMode, { sticky: false })
+    }
 
     const queued: QueuedChatMessage = {
       id: crypto.randomUUID(),
@@ -93,8 +103,10 @@ export function useHubDispatch(): void {
     sendMessage(id, queued).catch((err) =>
       notifyError({ title: `Couldn't start the chat the Hub sent to ${space.name}`, error: err })
     )
-    const agent = chat.agentConfigFor(id)?.label ?? picked.agent?.label ?? 'the default agent'
-    return { requestId, ok: true, chatId: id, agent, worktree }
+    const config = chat.agentConfigFor(id) ?? picked.agent
+    const agent = config?.label ?? 'the default agent'
+    const brand = config ? (config.brand ?? 'claude') : undefined
+    return { requestId, ok: true, chatId: id, agent, ...(brand ? { brand } : {}), worktree }
   }
 
   window.api.onHubDispatch((request) => {

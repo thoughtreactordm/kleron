@@ -23,7 +23,7 @@ function request(extra: Partial<HubDispatchRequest> = {}): HubDispatchRequest {
     spaceId: ID_B,
     space: { kind: 'project', path: '/projects/b', name: 'b', pmRoot: '/projects/b' },
     cwd: '/projects/b',
-    hubConversationId: 'hub-conv',
+    origin: { kind: 'hub', conversationId: 'hub-conv' },
     prompt: 'Fix the flaky test\nIt fails on CI.',
     worktree: false,
     ...extra
@@ -94,6 +94,43 @@ describe('Hub dispatch in the window', () => {
       'Fix the flaky test\nIt fails on CI.',
       undefined
     )
+  })
+
+  it("runs a squad job in main's prepared worktree, unattended, without changing the default mode", async () => {
+    const wt = {
+      id: 'vivi-fix-the-flaky-test',
+      branch: 'vivi/fix-the-flaky-test',
+      path: '/projects/b/.claude/worktrees/vivi-fix-the-flaky-test'
+    }
+    dispatch(
+      request({
+        origin: { kind: 'squad-job', familiar: 'vivi', jobId: 'job-1' },
+        title: 'Vivi: Fix the flaky test',
+        permissionMode: 'auto',
+        worktree: wt
+      })
+    )
+    const answer = await reply()
+    expect(answer).toMatchObject({ ok: true, worktree: true, brand: 'claude' })
+    const chatId = (answer as { chatId: string }).chatId
+    const chat = useChatStore()
+
+    expect(h.api.chatCreateConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Vivi: Fix the flaky test',
+        origin: { kind: 'squad-job', familiar: 'vivi', jobId: 'job-1' }
+      }),
+      { spaceId: ID_B }
+    )
+    expect(chat.permissionModeFor(chatId)).toBe('auto')
+    expect(useSettingsStore().get('chat.permissionMode')).not.toBe('auto')
+
+    // The turn runs in the worktree main cut, not a fresh one of its own.
+    await vi.waitFor(() => expect(h.api.claudeStreamStart).toHaveBeenCalled())
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: chatId, cwd: wt.path })
+    )
+    expect(h.api.worktreeCreate).not.toHaveBeenCalled()
   })
 
   it('refuses a model nobody here runs, naming the ones that do', async () => {
