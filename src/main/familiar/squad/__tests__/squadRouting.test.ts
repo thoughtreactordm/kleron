@@ -71,6 +71,7 @@ interface Harness {
   caps: SquadCaps & { routingConfidence: number }
   cards: RoutingCard[]
   moves: { cardId: string; status: string }[]
+  claims: { cardId: string; chatId: string }[]
   asked: DecisionRequest[]
   jev: (req: DecisionRequest) => Promise<DecisionResult>
   /** Off by default: jobs are moved by hand. On, dispatch starts a chat. */
@@ -112,6 +113,7 @@ beforeEach(() => {
     },
     cards: [] as RoutingCard[],
     moves: [] as { cardId: string; status: string }[],
+    claims: [] as { cardId: string; chatId: string }[],
     asked: [] as DecisionRequest[],
     jev: async () => jevSays({ Vivi: 0.9, Cid: 0.1 }),
     dispatchOk: false,
@@ -189,6 +191,7 @@ beforeEach(() => {
       const c = self.cards.find((x) => x.id === cardId)
       if (c) c.status = status
     },
+    claimCard: (_s, cardId, chatId) => self.claims.push({ cardId, chatId }),
     decide: (req) => {
       self.asked.push(req)
       return self.jev(req)
@@ -548,6 +551,21 @@ describe('the card follows its job (R27, U17)', () => {
     expect(routeOf('c1')?.state).toBe('cancelled')
     expect(viewOf('c1')?.familiar).toBeUndefined()
     expect(viewOf('c1')?.job).toBeUndefined()
+  })
+
+  it('Take over moves a stuck card to In Progress, checked out to the job chat (U14)', async () => {
+    const job = await pickedUp()
+    const stuck = become(job, { state: 'stuck', chatId: 'chat-9' })
+    expect(routeOf('c1')?.state).toBe('stuck')
+    h.moves.length = 0
+    become(stuck, { state: 'taken-over' })
+
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
+    expect(h.claims).toEqual([{ cardId: 'c1', chatId: 'chat-9' }])
+    expect(routeOf('c1')?.state).toBe('cancelled')
+    // It isn't routed again, and the board shows no squad chip's route on it.
+    h.routing.sweep([SPACE])
+    expect(h.moves).toHaveLength(1)
   })
 
   it('dragging a stuck card out of the column counts as your answer', async () => {

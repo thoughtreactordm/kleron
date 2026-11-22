@@ -64,7 +64,8 @@ const JOB_CHIP: Record<
   parked: { label: 'parked', color: 'warning', expression: 'asleep' },
   stuck: { label: 'stuck', color: 'error', expression: 'failed' },
   'in-review': { label: 'in review', color: 'info', expression: 'done' },
-  done: { label: 'done', color: 'neutral', expression: 'done' }
+  done: { label: 'done', color: 'neutral', expression: 'done' },
+  'taken-over': { label: 'yours now', color: 'neutral', expression: 'idle' }
 }
 
 const PR_NUMBER = /\/pull\/(\d+)/
@@ -109,6 +110,8 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
   if (!f) return null
 
   const job = view.job
+  // Taken over (U14): the card is yours now, checked out to the chat.
+  if (job?.state === 'taken-over') return null
   const meta = JOB_CHIP[job?.state ?? 'queued']
   let label = meta.label
   const pr = job?.prUrl ? PR_NUMBER.exec(job.prUrl)?.[1] : undefined

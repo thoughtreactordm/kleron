@@ -4,7 +4,12 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { prepareJobWorktree } from '../jobWorktree'
-import { familiarOfBranch, installSquadHooks, squadWorktreeOf } from '../squadHooks'
+import {
+  familiarOfBranch,
+  installSquadHooks,
+  releaseSquadHooks,
+  squadWorktreeOf
+} from '../squadHooks'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -120,6 +125,17 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
     await installSquadHooks(wt, 'vivi')
     expect(git(wt, 'rev-parse', '--git-path', 'hooks')).toBe(before)
     expect(squadWorktreeOf(wt)?.chain).toBe(path.join(repo, '.git', 'hooks'))
+  })
+
+  it('Take over hands the worktree back: the original hooks run, and main can be pushed (U14)', async () => {
+    const before = path.join(repo, '.git', 'hooks')
+    await releaseSquadHooks(wt)
+    expect(squadWorktreeOf(wt)).toBeNull()
+    expect(git(wt, 'rev-parse', '--git-path', 'hooks')).toBe(before)
+    expect(push(wt, 'origin', 'HEAD:main')).toMatchObject({ ok: true })
+    // Again is a no-op.
+    await releaseSquadHooks(wt)
+    expect(squadWorktreeOf(wt)).toBeNull()
   })
 
   it('finds the squad worktree from any folder in it, and nothing in the main checkout', () => {

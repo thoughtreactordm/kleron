@@ -14,6 +14,7 @@ import {
   API_BILLED_BRANDS,
   HANDOFF_MAX_DEPTH,
   OPEN_JOB_STATES,
+  TAKE_OVER_STATES,
   jobBranch,
   scheduleKey,
   type CardHandoff,
@@ -99,6 +100,13 @@ export interface SquadHostDeps {
   readChat(chatId: string): JobChatState | null
   /** Stop the chat's running turn. */
   stopChat(chatId: string): void
+  /**
+   * End the chat's agent session, so its next message starts one fresh: out of
+   * the unattended mode and the squad's gate (Take over, U14).
+   */
+  endChat?(chatId: string): void
+  /** Hand a job's worktree to you: its squad hooks come out (Take over, U14). */
+  releaseWorktree?(worktree: string): Promise<void>
   /** Subscription meters (`providerUsage`) for the quota reserve. */
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
@@ -266,6 +274,73 @@ export class SquadHost {
       endedAt: null
     })!
     void this.pump()
+    return out
+  }
+
+  /**
+   * Stop (the job chat's header, or its composer's stop): the turn stops and
+   * the job ends stuck, so its card isn't sent to review half done. The ways
+   * out are the stuck ones (U17): a hint and retry, Take over, or To Do.
+   */
+  stopJob(id: string): Job {
+    const job = this.deps.store.getJob(id)
+    if (!job) throw new Error(`No squad job "${id}".`)
+    if (!OPEN_JOB_STATES.includes(job.state)) {
+      throw new Error(`"${job.title}" isn't running: it is ${job.state}.`)
+    }
+    const chat = job.chatId && job.state === 'running' ? this.deps.readChat(job.chatId) : null
+    // Stuck first, so the stopped turn's outcome isn't read as the job's.
+    this.stick(job, 'You stopped it', `You stopped "${job.title}".`, {
+      ...(chat ? this.progress(job, chat) : {}),
+      parkedBy: null
+    })
+    if (job.chatId && job.state === 'running') {
+      try {
+        this.deps.stopChat(job.chatId)
+      } catch (err) {
+        console.warn('[squad] could not stop a job chat:', err)
+      }
+    }
+    return this.deps.store.getJob(id)!
+  }
+
+  /**
+   * Take over (U14): the Familiar stops for good and the job chat becomes
+   * yours. Its worktree and branch stay, without the squad's hooks, and the
+   * chat's next message starts a fresh session outside the unattended mode.
+   * The card follows (`onJobState`): In Progress, checked out to the chat.
+   */
+  async takeOver(id: string): Promise<Job> {
+    const job = this.deps.store.getJob(id)
+    if (!job) throw new Error(`No squad job "${id}".`)
+    if (!TAKE_OVER_STATES.includes(job.state)) {
+      throw new Error(`"${job.title}" can't be taken over: it is ${job.state}.`)
+    }
+    if (!job.chatId) {
+      throw new Error(`"${job.title}" hasn't started, so there is no chat to take over yet.`)
+    }
+    const chat = job.state === 'running' ? this.deps.readChat(job.chatId) : null
+    const out = this.update(id, {
+      ...(chat ? this.progress(job, chat) : {}),
+      state: 'taken-over',
+      waitReason: null,
+      parkedBy: null,
+      endedAt: this.now()
+    })!
+    // What it asked of you on its own behalf ends with it; what it drafted for you stays.
+    for (const kind of ['stuck', 'spend'] as const) {
+      for (const ask of this.deps.store.openAsksFor(id, kind)) {
+        this.deps.store.setAskState(ask.id, 'done', this.now())
+      }
+    }
+    this.deps.onChange?.()
+    try {
+      this.deps.stopChat(job.chatId)
+      this.deps.endChat?.(job.chatId)
+    } catch (err) {
+      console.warn('[squad] could not end a job chat:', err)
+    }
+    if (job.worktree) await this.deps.releaseWorktree?.(job.worktree)
     return out
   }
 
@@ -614,6 +689,11 @@ export class SquadHost {
     } catch (err) {
       console.warn(`[squad] reporting ask ${rec.id} failed:`, err)
     }
+  }
+
+  /** One job, or null when there is none by that id. */
+  job(id: string): Job | null {
+    return this.deps.store.getJob(id)
   }
 
   /** A Familiar's jobs, newest first: its "recent work" is these chats and their outcomes (R23). */

@@ -85,6 +85,9 @@ interface Harness {
   dispatched: HubDispatchInput[]
   chats: Map<string, JobChatState>
   stopped: string[]
+  /** Chats whose session Take over ended, and worktrees it handed back. */
+  ended: string[]
+  released: string[]
   usage: Map<string, ProviderUsageSnapshot>
   /** What Send and Delete ran. */
   acted: { kind: 'post' | 'remove'; jobId: string; target: unknown; draft?: string }[]
@@ -116,6 +119,8 @@ function harness(db = openDb()): Harness {
     dispatched: [],
     chats: new Map(),
     stopped: [],
+    ended: [],
+    released: [],
     usage: new Map(),
     acted: [],
     prs: new Map(),
@@ -151,6 +156,10 @@ function harness(db = openDb()): Harness {
         },
         readChat: (id) => self.chats.get(id) ?? null,
         stopChat: (id) => self.stopped.push(id),
+        endChat: (id) => self.ended.push(id),
+        releaseWorktree: async (wt) => {
+          self.released.push(wt)
+        },
         usage: { get: async (brand) => self.usage.get(brand) ?? null },
         act: {
           post: async (j, target, draft) => {
@@ -862,3 +871,52 @@ describe('schedule slots (WS37-18)', () => {
 })
 
 vi.setConfig({ testTimeout: 10_000 })
+
+describe('the job chat: Stop and Take over (WS37-13)', () => {
+  it('Stop ends a running job stuck, with its stuck ask, and stops the turn', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', running({ costUsd: 0.4, lastReply: 'Half way there' }))
+    const stopped = h.host.stopJob(j.id)
+    expect(stopped).toMatchObject({ state: 'stuck', waitReason: 'You stopped it', costUsd: 0.4 })
+    expect(stopped.checkpoint?.summary).toBe('Half way there')
+    expect(h.stopped).toEqual(['chat-1'])
+    expect(h.host.asks()[0]).toMatchObject({ ask: { kind: 'stuck', jobId: j.id } })
+    expect(h.transitions.at(-1)).toBe('running>stuck')
+    // The stopped turn's "done" doesn't end it: it isn't running any more.
+    h.chats.set('chat-1', { report: { status: 'done' }, costUsd: 0.4, lastReply: null })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('stuck')
+    expect(() => h.host.stopJob(j.id)).toThrow(/isn't running/)
+  })
+
+  it('Take over ends the job for good: the chat session ends and the worktree is handed back', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', running({ costUsd: 0.2 }))
+    const out = await h.host.takeOver(j.id)
+    expect(out).toMatchObject({ state: 'taken-over', costUsd: 0.2, endedAt: NOW })
+    expect(out.waitReason).toBeUndefined()
+    expect(h.stopped).toEqual(['chat-1'])
+    expect(h.ended).toEqual(['chat-1'])
+    expect(h.released).toEqual([j.worktree])
+    expect(h.transitions.at(-1)).toBe('running>taken-over')
+    // The squad never picks it up again.
+    await h.host.pump()
+    expect(job(j.id).state).toBe('taken-over')
+    expect(h.dispatched).toHaveLength(1)
+    await expect(h.host.takeOver(j.id)).rejects.toThrow(/can't be taken over/)
+  })
+
+  it('Take over from stuck closes the stuck ask; a job with no chat yet refuses', async () => {
+    const j = await queue()
+    h.host.stopJob(j.id)
+    expect(h.host.asks()).toHaveLength(1)
+    await h.host.takeOver(j.id)
+    expect(h.host.asks()).toEqual([])
+    expect(h.transitions.at(-1)).toBe('stuck>taken-over')
+
+    h.caps.maxConcurrent = 0
+    const waiting = await queue('cid')
+    expect(waiting.state).toBe('queued')
+    await expect(h.host.takeOver(waiting.id)).rejects.toThrow(/hasn't started/)
+  })
+})

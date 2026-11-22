@@ -50,7 +50,9 @@ import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore } from './SquadStore'
 import { familiarsDir, setSquadSpendCheck } from './squadGate'
-import { squadWorktreeOf } from './squadHooks'
+import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
+import { assignTaskToConversation } from '../../services/TaskWorktreeService'
+import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 
 const nodeRequire = createRequire(__filename)
@@ -151,6 +153,16 @@ function moveBoardCard(spaceId: string, cardId: string, status: string): void {
   const svc = spaceBoard(spaceId)
   if (!svc) throw new Error("That space's board can't be read.")
   svc.moveCard(cardId, status)
+}
+
+/** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
+function claimBoardCard(spaceId: string, cardId: string, chatId: string): void {
+  const entry = getSpaceEntry(spaceId)
+  const pmRoot = entry ? spacePmRoot(entry) : null
+  if (!pmRoot) throw new Error("That space's board can't be read.")
+  assignTaskToConversation(pmRoot, { taskId: cardId, conversationId: chatId, reassign: true })
+  // The card-bound task tools resolve it from this chat now.
+  boundTaskIdCache.set(chatId, cardId)
 }
 
 /** Live spaces: where a card can enter Agent To Do. */
@@ -316,6 +328,8 @@ function startSquad(): Running {
     },
     readChat: readJobChat,
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
+    endChat: (chatId) => agentSessionService.stop(chatId),
+    releaseWorktree: releaseSquadHooks,
     usage: getProviderUsageService(),
     act: askActions,
     prState: readPrState,
@@ -338,6 +352,7 @@ function startSquad(): Running {
     }),
     board: readBoard,
     moveCard: moveBoardCard,
+    claimCard: claimBoardCard,
     decide: (req) => getDecisionService().decide(req),
     onChange: changed
   })
@@ -471,6 +486,18 @@ export function installSquad(): void {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.moveStuckToTodo(input.jobId)
+  })
+  // The job chat (WS37-13): its header reads the job, and Stop and Take over (U14) end it.
+  ipcMain.handle('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
+  ipcMain.handle('squad:stop-job', (_e, input: { jobId: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.stopJob(input.jobId)
+  })
+  ipcMain.handle('squad:take-over', (_e, input: { jobId: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.takeOver(input.jobId)
   })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)

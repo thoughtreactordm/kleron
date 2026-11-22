@@ -50,18 +50,6 @@
         class="truncate font-mono text-xs text-muted"
         >{{ ask.ask.target }}</span
       >
-      <UTextarea
-        v-if="hinting"
-        v-model="hint"
-        autoresize
-        autofocus
-        :rows="2"
-        :maxrows="6"
-        size="sm"
-        class="me-1.5"
-        placeholder="What should it try differently?"
-        aria-label="Your hint"
-      />
       <p
         v-if="ask.error"
         class="text-xs text-error"
@@ -189,61 +177,26 @@
         </template>
 
         <!-- U17's ways out, once the job really is stuck; a running job's own
-             note is just read. Take over comes with job chats (WS37-13). -->
-        <template v-else-if="ask.ask.kind === 'stuck' && ask.job?.state === 'stuck'">
-          <template v-if="hinting">
+             note is just read. -->
+        <SquadStuckActions
+          v-else-if="ask.ask.kind === 'stuck' && ask.job?.state === 'stuck'"
+          :job="ask.job"
+          class="me-1.5 basis-full"
+          @took-over="openJob"
+        >
+          <template #default="{ busy: stuckBusy }">
             <UButton
-              icon="i-lucide-rotate-ccw"
-              label="Retry"
-              size="xs"
-              color="primary"
-              variant="soft"
-              :loading="busy === 'retry'"
-              :disabled="!!busy || !hint.trim()"
-              @click="retry"
-            />
-            <UButton
-              label="Cancel"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :disabled="!!busy"
-              @click="hinting = false"
-            />
-          </template>
-          <template v-else>
-            <UButton
-              icon="i-lucide-lightbulb"
-              label="Give a hint and retry"
-              size="xs"
-              color="primary"
-              variant="soft"
-              :disabled="!!busy"
-              @click="hinting = true"
-            />
-            <UButton
-              v-if="ask.job?.cardId"
-              icon="i-lucide-undo-2"
-              label="Move to To Do"
-              size="xs"
-              color="neutral"
-              variant="soft"
-              :loading="busy === 'todo'"
-              :disabled="!!busy"
-              @click="moveToTodo"
-            />
-            <UButton
-              v-else
+              v-if="!ask.job.cardId"
               label="Dismiss"
               size="xs"
               color="neutral"
               variant="ghost"
               :loading="busy === 'do'"
-              :disabled="!!busy"
+              :disabled="!!busy || stuckBusy"
               @click="act('do')"
             />
           </template>
-        </template>
+        </SquadStuckActions>
 
         <UButton
           v-else-if="ask.ask.kind === 'stuck'"
@@ -300,8 +253,10 @@ import type { SquadFamiliarRef } from '@shared/familiar/squad'
 import type { SquadAskView } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
+import SquadStuckActions from '@renderer/components/chat/squad/SquadStuckActions.vue'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { useBusyAction } from '@renderer/composables/useBusyAction'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -330,20 +285,7 @@ const quote = computed(() => {
 })
 
 /** The button whose action is running. */
-const busy = ref<string | null>(null)
-
-async function run(key: string, title: string, fn: () => Promise<void>): Promise<boolean> {
-  busy.value = key
-  try {
-    await fn()
-    return true
-  } catch (error) {
-    notifyError({ title, error })
-    return false
-  } finally {
-    busy.value = null
-  }
-}
+const { busy, run } = useBusyAction()
 
 function openJob(): Promise<void> | undefined {
   const job = props.ask.job
@@ -404,26 +346,6 @@ async function send(): Promise<void> {
     busy.value = null
   }
 }
-
-// ── stuck: Give a hint and retry, Move to To Do (U17) ────────────────────────
-
-const hinting = ref(false)
-const hint = ref('')
-
-async function retry(): Promise<void> {
-  const job = props.ask.job
-  if (!job) return
-  const ok = await run('retry', "Couldn't retry the job", () => squad.retryJob(job.id, hint.value))
-  if (ok) hinting.value = false
-}
-
-function moveToTodo(): Promise<boolean> | undefined {
-  const job = props.ask.job
-  if (!job) return
-  return run('todo', "Couldn't move the card to To Do", () => squad.moveStuckToTodo(job.id))
-}
-
-// ── route: one button per Familiar offered (R10) ─────────────────────────────
 
 function pick(f: SquadFamiliarRef): Promise<boolean> {
   return run(f.id, `Couldn't hand it to ${f.name}`, async () => {

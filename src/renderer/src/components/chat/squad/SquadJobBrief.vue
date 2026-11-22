@@ -1,0 +1,67 @@
+<template>
+  <!-- The job brief (U16): the prompt the attempt started on, folded away. -->
+  <div
+    :data-message-id="msg.id"
+    class="chat-msg-root py-1"
+  >
+    <UCollapsible v-model:open="open">
+      <UButton
+        :label="label"
+        icon="i-lucide-file-text"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :trailing-icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        class="text-muted"
+      />
+      <template #content>
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+        <div
+          class="chat-markdown type-supporting mt-1 rounded-md bg-elevated p-2.5 text-muted"
+          @click="onMarkdownClick"
+          v-html="html"
+        />
+      </template>
+    </UCollapsible>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * A squad job's brief (WS37-13, U16; mock `scripts/mocks/squad2` tab C): the
+ * playbook, the card or message, and where a resumed attempt picks back up.
+ * Collapsed by default, with a label naming what it carries.
+ */
+import { computed, ref } from 'vue'
+import { renderMarkdown } from '@renderer/utils/markdown'
+import type { ChatMessage } from '@renderer/types'
+
+const props = defineProps<{
+  msg: ChatMessage
+  onMarkdownClick: (event: MouseEvent) => void
+}>()
+
+const open = ref(false)
+
+/** The brief's sections (`jobBrief.ts`), by heading, as the label names them. */
+const SECTIONS: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^## Playbook$/m, () => 'playbook'],
+  [/^## The card( [^:\n]+)?:/m, (m) => `card${m[1] ?? ''}`],
+  [/^## The message$/m, () => 'message'],
+  [/^## Scheduled: (.+?) \(/m, (m) => m[1]],
+  [/^## Where this card came from$/m, () => 'hand-off'],
+  [/^## Picking back up$/m, () => 'where it got to'],
+  [/^It got stuck, and the user's hint/m, () => 'your hint']
+]
+
+const label = computed(() => {
+  const text = props.msg.content
+  const parts = SECTIONS.flatMap(([re, name]) => {
+    const m = re.exec(text)
+    return m ? [name(m)] : []
+  })
+  return parts.length ? `Job brief: ${parts.join(', ')}` : 'Job brief'
+})
+
+const html = computed(() => (open.value ? renderMarkdown(props.msg.content) : ''))
+</script>
