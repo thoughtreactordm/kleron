@@ -601,10 +601,12 @@ export class AgentParser {
    *
    * - **one-shot**: If no `result` event was received (e.g. Cursor agents),
    *   emit a final cost/complete/handoff based on accumulated usage.
-   * - **stream-session**: Always emit `agent:complete` — this is the true
-   *   session-end event. Per-turn completions are handled by `turn:end`.
+   * - **stream-session**: Emit `agent:complete` — this is the true
+   *   session-end event. Per-turn completions are handled by `turn:end`. A
+   *   session that died mid-turn (`diedMidTurn`) or exited non-zero with
+   *   stderr emits `agent:error` instead, so the turn reads as failed.
    */
-  finalize(exitCode?: number): void {
+  finalize(exitCode?: number, diedMidTurn?: string): void {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
 
@@ -628,6 +630,9 @@ export class AgentParser {
       }
       if (isErrorExit && hasStderr) {
         this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError(), costPayload)])
+      } else if (diedMidTurn) {
+        const why = hasStderr ? `${diedMidTurn} ${this.extractMeaningfulError()}` : diedMidTurn
+        this.emitEvents([this.makeEvent('agent:error', why, costPayload)])
       } else {
         this.emitEvents([this.makeEvent('agent:complete', 'Agent session ended', costPayload)])
       }
@@ -2154,7 +2159,7 @@ import { CodexParser } from './CodexParserService'
 interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
-  finalize(exitCode?: number): void
+  finalize(exitCode?: number, diedMidTurn?: string): void
   completeStaleTurn?(): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
@@ -2241,10 +2246,11 @@ export class StreamParserService {
     )
   }
 
-  detach(tabId: string, exitCode?: number): void {
+  /** `diedMidTurn`: why the turn failed, when the process ended before its `result`. */
+  detach(tabId: string, exitCode?: number, diedMidTurn?: string): void {
     const parser = this.parsers.get(tabId)
     if (parser) {
-      parser.finalize(exitCode)
+      parser.finalize(exitCode, diedMidTurn)
       this.parsers.delete(tabId)
     }
   }
