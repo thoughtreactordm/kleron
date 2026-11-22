@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseSquadSchedule } from '../../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS } from '../builtIns'
-import { parseFamiliarFile } from '../familiarFile'
+import { parseFamiliarFile, withOn } from '../familiarFile'
 
 const file = (frontmatter: string, body = '# Playbook\n\nDo the work.\n'): string =>
   `---\n${frontmatter}\n---\n${body}`
@@ -104,5 +104,29 @@ describe('parseSquadSchedule', () => {
     ]) {
       expect(parseSquadSchedule(bad)).toBeNull()
     }
+  })
+})
+
+describe('withOn', () => {
+  it('flips an existing on: line and keeps the rest as written', () => {
+    const raw = file('name: Pip # the fox\non: true\noutcome: Docs.')
+    const next = withOn(raw, false)
+    expect(next).toBe(file('name: Pip # the fox\non: false\noutcome: Docs.'))
+    expect(withOn(next, true)).toBe(raw)
+  })
+
+  it('adds on: when the file has none, and leaves the playbook alone', () => {
+    const raw = file('name: Pip', 'on: not frontmatter\n')
+    expect(withOn(raw, true)).toBe(file('name: Pip\non: true', 'on: not frontmatter\n'))
+  })
+
+  it('refuses a file with no frontmatter', () => {
+    expect(() => withOn('# Just a playbook\n', true)).toThrow(/no frontmatter/)
+  })
+
+  it('round-trips through the parser', () => {
+    const raw = file(VALID)
+    const parsed = parseFamiliarFile('pip', withOn(raw, false))
+    expect(parsed.ok && parsed.familiar.on).toBe(false)
   })
 })

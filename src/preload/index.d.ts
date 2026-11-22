@@ -287,6 +287,14 @@ declare global {
       onSquadChanged: (callback: () => void) => () => void
       /** The squad's Familiars, for their Hub threads (WS37-8). Empty while the squad is off. */
       squadRoster: () => Promise<import('../shared/familiar/squadThread').SquadRosterEntry[]>
+      /** Each Familiar's strip tile and peek (WS37-9, R24, U1). Empty while the squad is off. */
+      squadStatus: () => Promise<import('../shared/familiar/squadThread').SquadFamiliarStatus[]>
+      /** Pause or resume one Familiar: its running job parks, nothing new starts (U18). */
+      squadPause: (input: { familiar: string; paused: boolean }) => Promise<void>
+      /** Switch a Familiar's domain on or off (R11). */
+      squadSetOn: (input: { familiar: string; on: boolean }) => Promise<void>
+      /** Open a Familiar's domain file in the system editor (it lives outside every repo, R21). */
+      squadOpenDomainFile: (familiar: string) => Promise<void>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
       squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
       /** Who an unaddressed message to the squad goes to (R12). */

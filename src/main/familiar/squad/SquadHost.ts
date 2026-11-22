@@ -26,11 +26,13 @@ import {
   type SquadAskState,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
+import type { SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
+import { familiarStatuses } from './squadStatus'
 
 /** The caps a start checks (§5). Defaults with no ceilings (R7). */
 export interface SquadCaps {
@@ -445,6 +447,17 @@ export class SquadHost {
       if (!familiar || job.familiar === familiar) this.park(job, 'pause', why)
     }
     this.deps.onChange?.()
+  }
+
+  /** Each Familiar's strip tile and peek (R24, U1). */
+  statuses(familiars: readonly Familiar[]): SquadFamiliarStatus[] {
+    return familiarStatuses({
+      familiars,
+      jobs: this.deps.store.listJobs(),
+      asks: this.asks(),
+      pauses: this.deps.store.pauses(),
+      now: this.now()
+    })
   }
 
   /** Undo `pause`. Jobs it parked resume on the next pump. */

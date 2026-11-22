@@ -17,6 +17,35 @@ export interface SquadRosterEntry extends SquadFamiliarRef {
   agent: string | null
 }
 
+// ── Strip tiles and peeks (§7: R24, U1, U6) ──────────────────────────────────
+
+/**
+ * What a Familiar's strip tile shows. Needs you outranks working, and working
+ * outranks a pause (a paused Familiar's job parks at its next step).
+ */
+export type SquadFamiliarState = 'off' | 'idle' | 'working' | 'needs-you' | 'waiting' | 'paused'
+
+/** A Familiar's tile and peek, from main on `squad:status`. */
+export interface SquadFamiliarStatus {
+  familiar: FamiliarId
+  state: SquadFamiliarState
+  /** Its open asks, oldest first. */
+  asks: { id: string; label: string; createdAt: number }[]
+  /** The running job. */
+  job: Pick<Job, 'id' | 'title' | 'spaceId' | 'chatId' | 'startedAt'> | null
+  /** Titles of its queued and parked jobs, next first (at most 2). */
+  nextUp: string[]
+  tally: { doneToday: number; inReview: number; nextUp: number }
+  /** Why its next job can't start yet (a cap, the quota, the allowance, a pause). */
+  waitReason: string | null
+  /** This Familiar is paused (not the whole squad). */
+  paused: boolean
+  /** The whole squad is paused. */
+  squadPaused: boolean
+  /** When its latest job finished (opened a PR or ended), for the tile's happy face. */
+  lastFinishedAt: number | null
+}
+
 // ── Job lines ────────────────────────────────────────────────────────────────
 
 /**

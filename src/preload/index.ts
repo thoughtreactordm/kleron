@@ -432,6 +432,16 @@ const api = {
     ipcRenderer.invoke('squad:roster') as Promise<
       import('../shared/familiar/squadThread').SquadRosterEntry[]
     >,
+  squadStatus: () =>
+    ipcRenderer.invoke('squad:status') as Promise<
+      import('../shared/familiar/squadThread').SquadFamiliarStatus[]
+    >,
+  squadPause: (input: { familiar: string; paused: boolean }) =>
+    ipcRenderer.invoke('squad:pause', input) as Promise<void>,
+  squadSetOn: (input: { familiar: string; on: boolean }) =>
+    ipcRenderer.invoke('squad:set-on', input) as Promise<void>,
+  squadOpenDomainFile: (familiar: string) =>
+    ipcRenderer.invoke('squad:open-domain-file', familiar) as Promise<void>,
   squadJobs: (familiar: string) =>
     ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
   squadRouteMessage: (text: string) =>

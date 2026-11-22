@@ -11,30 +11,51 @@
     @suspend="strip.suspend"
     @close-space="strip.close"
   >
-    <!-- In a space, Familiar stays one drop away. The Hub has it in its right column. -->
+    <!-- The squad's tiles, apart from the spaces (spec-familiar-squad R24). -->
     <template
-      v-if="!strip.atHub.value && hand.available.value"
+      v-if="squadOn && threads.roster.value.length"
       #bottom
     >
-      <FamiliarGlyphButton
-        :tooltip="`${familiar.name}: drop something here to hand it over`"
-        side="right"
-        @click="openFamiliarInbox"
+      <div
+        class="my-0.5 w-5 border-t border-default"
+        aria-hidden="true"
       />
+      <div
+        class="flex flex-col items-center gap-1.5"
+        aria-label="Familiars"
+        role="group"
+      >
+        <FamiliarTile
+          v-for="familiar in threads.roster.value"
+          :key="familiar.id"
+          :familiar="familiar"
+        />
+      </div>
     </template>
   </SpacesStrip>
 </template>
 
 <script setup lang="ts">
+import { computed, watch } from 'vue'
 import SpacesStrip from './SpacesStrip.vue'
-import FamiliarGlyphButton from './FamiliarGlyphButton.vue'
+import FamiliarTile from './FamiliarTile.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
-import { openFamiliarInbox } from '@renderer/composables/useFamiliarCommands'
-import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 
 // The strip on the shared Spaces state: in a space, and as the Hub's folded column.
 const strip = useSpacesStrip()
-const hand = useHandToFamiliar()
-const familiar = useFamiliarStore()
+const threads = useSquadThreads()
+const settings = useSettingsStore()
+const squadStatus = useSquadStatusStore()
+
+const squadOn = computed(() => !!settings.get('familiar.enabled'))
+watch(
+  squadOn,
+  (on) => {
+    if (on) squadStatus.ensureLoaded()
+  },
+  { immediate: true }
+)
 </script>

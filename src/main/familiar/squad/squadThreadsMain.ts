@@ -4,7 +4,7 @@
 // squad, posts job lines to the window, and serves the renderer's thread store
 // (`stores/squadThreads.ts`), which owns the threads' messages.
 
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type {
@@ -21,6 +21,7 @@ import {
   jobLineEvent,
   type SquadDeliverReply,
   type SquadDeliverRequest,
+  type SquadFamiliarStatus,
   type SquadMessageRoute,
   type SquadRosterEntry,
   type SquadRouteOutcome
@@ -164,6 +165,24 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       agent: f.agent ?? null
     }))
   )
+  // The strip's tiles and peeks (R24, U1), and the peek's actions: Pause, Domain file, Switch off.
+  ipcMain.handle('squad:status', (): SquadFamiliarStatus[] => {
+    const deps = get()
+    return deps ? deps.host.statuses(deps.roster.squad.familiars) : []
+  })
+  ipcMain.handle('squad:pause', (_e, input: { familiar: FamiliarId; paused: boolean }) => {
+    const { host } = need()
+    if (input.paused) host.pause(input.familiar)
+    else host.resume(input.familiar)
+  })
+  ipcMain.handle('squad:set-on', async (_e, input: { familiar: FamiliarId; on: boolean }) => {
+    await need().roster.setOn(input.familiar, input.on)
+  })
+  ipcMain.handle('squad:open-domain-file', async (_e, familiar: FamiliarId) => {
+    // Outside every repo (R21), so the workspace-bound editor can't open it.
+    const error = await shell.openPath(need().roster.fileFor(familiar))
+    if (error) throw new Error(error)
+  })
   // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
   ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
   ipcMain.handle(
