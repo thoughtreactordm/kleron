@@ -309,7 +309,7 @@ It runs, and it is visible afterwards:
   - **Banner (U18):** the box shows one reason at a time: your pause first, then a spent allowance with jobs waiting (with **Raise**, the same `RaiseAllowancePopover` as Needs you's spend ask), then the Familiars a window past the reserve holds. The peek keeps its per-Familiar wait banner.
   - **Pause:** `squad:pause` with no `familiar` pauses the whole squad. A squad pause puts a pause button above the strip's Familiar tiles, and clicking it resumes. Pauses live in `squad_pauses`, so they persist across restarts; `SquadStore.pausedAt` reads the time. Per-Familiar pause stays in the peek and popover (`useFamiliarControls`).
   - **Off (U12):** with `familiar.enabled` off, the box shows **Activate Familiars**. Until WS37-14's first-run modal exists, it switches the squad on directly.
-  - **Gap:** nothing fires `schedule` triggers yet; no P1 card covers it. The box shows the next one as configured.
+  - **Gap:** nothing fires `schedule` triggers yet; that is WS37-18. The box shows the next one as configured.
 - **Brief (R22):** Cid's morning pass posts to Cid's thread, and the Hub can pin today's.
 - **UX: mock pending:** strip tiles and their states, the thread, a job line, the ask cards in Needs you, the Hub with the squad present.
 
