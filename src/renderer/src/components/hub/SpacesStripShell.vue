@@ -13,7 +13,7 @@
   >
     <!-- The squad's tiles, apart from the spaces (spec-familiar-squad R24). -->
     <template
-      v-if="squadOn && threads.roster.value.length"
+      v-if="squadOn && onFamiliars.length"
       #bottom
     >
       <div
@@ -42,7 +42,7 @@
           />
         </UTooltip>
         <FamiliarTile
-          v-for="familiar in threads.roster.value"
+          v-for="familiar in onFamiliars"
           :key="familiar.id"
           :familiar="familiar"
         />
@@ -68,6 +68,8 @@ const settings = useSettingsStore()
 const squadStatus = useSquadStatusStore()
 
 const squadOn = computed(() => !!settings.get('familiar.enabled'))
+// Only switched-on Familiars get a tile; the roster also lists the off ones.
+const onFamiliars = computed(() => threads.roster.value.filter((f) => f.on))
 watch(
   squadOn,
   (on) => {
