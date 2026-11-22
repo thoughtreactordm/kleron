@@ -21,6 +21,10 @@
       </div>
       <p class="type-supporting truncate text-muted">{{ familiar.outcome }}</p>
     </div>
+    <SquadSpaceChip
+      v-if="job?.chatId"
+      :space-id="job.spaceId"
+    />
     <UButton
       v-if="job?.chatId"
       label="Open job chat"
@@ -47,6 +51,7 @@ import { swallowTransient } from '@shared/errorStrategy'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import SquadSpaceChip from './SquadSpaceChip.vue'
 
 const props = defineProps<{ familiar: SquadRosterEntry }>()
 

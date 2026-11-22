@@ -15,6 +15,10 @@
         >· {{ line.branch }}</span
       >
     </span>
+    <SquadSpaceChip
+      v-if="line.spaceId"
+      :space-id="line.spaceId"
+    />
     <ULink
       v-if="line.prUrl"
       :href="line.prUrl"
@@ -52,6 +56,7 @@
 import { computed } from 'vue'
 import type { SquadJobLine, SquadJobLineEvent } from '@shared/familiar/squadThread'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import SquadSpaceChip from './SquadSpaceChip.vue'
 
 const props = defineProps<{ line: SquadJobLine }>()
 
