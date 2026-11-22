@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { familiarTrayKey, useContextCardsStore } from '../contextCards'
+import { useContextCardsStore } from '../contextCards'
 import { useChatStore } from '../chat'
 import type { ContextCard } from '@shared/contextCards'
 
 // ---------------------------------------------------------------------------
-// SK10 — pin trays keyed by tray, shared by chat and Tell Familiar….
+// SK10 — pin trays keyed by tray: one per conversation, apart from the focused chat's.
 // ---------------------------------------------------------------------------
 
 function makeCard(id: string, type: ContextCard['type'] = 'file'): ContextCard {
@@ -29,14 +29,14 @@ describe('contextCards — trays (SK10)', () => {
     store = useContextCardsStore()
   })
 
-  it("keeps Familiar's tray apart from the focused chat's", () => {
-    const tray = familiarTrayKey()
+  it("keeps another tray apart from the focused chat's", () => {
+    const tray = 'conv-other'
     store.add(makeCard('chat-pin'))
-    store.add(makeCard('familiar-pin'), tray)
+    store.add(makeCard('other-pin'), tray)
 
     expect(store.pinnedCards.map((c) => c.id)).toEqual(['chat-pin'])
-    expect(store.pinnedCardsFor(tray).map((c) => c.id)).toEqual(['familiar-pin'])
-    expect(store.serialize(undefined, tray)).toContain('--- file: familiar-pin ---')
+    expect(store.pinnedCardsFor(tray).map((c) => c.id)).toEqual(['other-pin'])
+    expect(store.serialize(undefined, tray)).toContain('--- file: other-pin ---')
     expect(store.serialize(undefined, tray)).not.toContain('chat-pin')
 
     store.clearAll(tray)
@@ -65,7 +65,7 @@ describe('contextCards — trays (SK10)', () => {
   })
 
   it('serializes images as files every brand can read', () => {
-    const tray = familiarTrayKey()
+    const tray = 'conv-other'
     store.add({ ...makeCard('shot.png', 'image'), content: 'data:image/png;base64,AA' }, tray)
     const text = store.serialize(
       { imageMode: 'file', imagePaths: { 'shot.png': '/attach/shot.png' } },

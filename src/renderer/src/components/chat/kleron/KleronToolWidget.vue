@@ -39,10 +39,6 @@
     v-else-if="spec.kind === 'settings'"
     :spec="spec"
   />
-  <KleronFamiliarRequestWidget
-    v-else-if="spec.kind === 'familiar-request'"
-    :spec="spec"
-  />
   <KleronDispatchWidget
     v-else-if="spec.kind === 'dispatch'"
     :spec="spec"
@@ -85,7 +81,6 @@ import KleronNetworkWidget from './KleronNetworkWidget.vue'
 import KleronChatHitsWidget from './KleronChatHitsWidget.vue'
 import KleronWorkspaceWidget from './KleronWorkspaceWidget.vue'
 import KleronSettingsWidget from './KleronSettingsWidget.vue'
-import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
 import KleronDispatchWidget from './KleronDispatchWidget.vue'
 import KleronHandoffWidget from './KleronHandoffWidget.vue'
 import KleronHandbackWidget from './KleronHandbackWidget.vue'

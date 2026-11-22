@@ -1,16 +1,24 @@
 <template>
-  <!-- The Hub's right column, collapsed (spec-hub H6): Familiar's glyph (an
-       unread badge and a drop target), and a Needs you mark while anything
-       waits. Transparent with no border of its own, like the Spaces strip (H18). -->
+  <!-- The Hub's right column, collapsed (spec-hub H6): a button that opens the
+       squad, and a Needs you mark while anything waits. Transparent with no
+       border of its own, like the Spaces strip (H18). -->
   <nav
-    :aria-label="`${familiar.name} and Needs you`"
+    aria-label="Familiars and Needs you"
     class="flex w-12 flex-col items-center gap-1.5 bg-transparent pt-1"
   >
-    <FamiliarGlyphButton
-      :tooltip="`Show ${familiar.name}`"
-      side="left"
-      @click="emit('expand')"
-    />
+    <UTooltip
+      text="Show Familiars"
+      :content="{ side: 'left' }"
+    >
+      <UButton
+        icon="i-lucide-paw-print"
+        aria-label="Show Familiars"
+        color="neutral"
+        variant="ghost"
+        class="size-10 justify-center rounded-lg p-0"
+        @click="emit('expand')"
+      />
+    </UTooltip>
 
     <UTooltip
       v-if="needsYou"
@@ -37,11 +45,6 @@
 </template>
 
 <script setup lang="ts">
-import { useFamiliarStore } from '@renderer/stores/familiar'
-import FamiliarGlyphButton from './FamiliarGlyphButton.vue'
-
 defineProps<{ needsYou: number }>()
 const emit = defineEmits<{ expand: [] }>()
-
-const familiar = useFamiliarStore()
 </script>

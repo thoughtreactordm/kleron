@@ -20,7 +20,7 @@ import type {
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
-import { parseFamiliarFile, withAvatar, withOn } from './familiarFile'
+import { parseFamiliarFile, withAvatar, withOn, withSectionSchedule } from './familiarFile'
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
@@ -153,6 +153,11 @@ export class SquadRoster {
   /** Switch a domain on or off (R11) by rewriting its frontmatter's `on:`. */
   setOn(id: FamiliarId, on: boolean): Promise<SquadSnapshot> {
     return this.rewrite(id, (raw) => withOn(raw, on))
+  }
+
+  /** Set when the schedule trigger that works playbook `section` fires. */
+  setSectionSchedule(id: FamiliarId, section: string, schedule: string): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withSectionSchedule(raw, section, schedule))
   }
 
   /** Change a Familiar's look by rewriting its frontmatter's `avatar:`. */

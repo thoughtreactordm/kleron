@@ -49,6 +49,9 @@ Once a week:
 - The work would touch something outside the card.
 `
 
+/** Cid's morning pass: the old Familiar's brief, whose schedule moves here (spec-familiar-squad §10.1). */
+export const CID_BRIEF_SECTION = 'Morning pass'
+
 const CID = `---
 id: cid
 name: Cid

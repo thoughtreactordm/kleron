@@ -58,67 +58,11 @@
             <p class="text-xs text-muted">{{ workstreamColorName(workstream.color) }}</p>
           </div>
           <UBadge
-            v-if="ownership"
-            :label="`Owned by ${familiar.name}`"
-            icon="i-lucide-cat"
-            color="primary"
-            variant="subtle"
-            size="sm"
-            class="shrink-0"
-          />
-          <UBadge
             :color="workstreamBadgeColor(workstream.color)"
             variant="subtle"
             :label="workstream.tag"
             class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium"
           />
-        </div>
-
-        <div
-          v-if="familiarVisible"
-          class="space-y-1.5"
-        >
-          <p class="type-section-label text-muted">{{ familiar.name }}</p>
-          <template v-if="ownership">
-            <p class="text-sm text-default">{{ ownershipLine }}</p>
-            <div class="flex flex-wrap gap-2">
-              <UButton
-                label="Show chain"
-                icon="i-lucide-link"
-                color="neutral"
-                variant="outline"
-                size="xs"
-                @click="openFamiliarChains()"
-              />
-              <UButton
-                :label="`Release from ${familiar.name}`"
-                icon="i-lucide-hand"
-                color="neutral"
-                variant="outline"
-                size="xs"
-                :loading="familiarActions.isBusy(`ownership:${ownership.id}`)"
-                @click="familiarActions.releaseWorkstream(ownership)"
-              />
-            </div>
-          </template>
-          <template v-else>
-            <p class="text-sm text-muted">
-              {{ familiar.name }} can own this {{ singularLower }}: it works the open cards in
-              dependency order on one phase branch, then asks to open one PR.
-            </p>
-            <UTooltip
-              :text="familiar.assignBlock ?? ''"
-              :disabled="!familiar.assignBlock"
-            >
-              <UButton
-                :label="`Assign to ${familiar.name}…`"
-                icon="i-lucide-cat"
-                size="xs"
-                :disabled="!!familiar.assignBlock"
-                @click="familiarActions.assignWorkstream(workstream.tag)"
-              />
-            </UTooltip>
-          </template>
         </div>
 
         <div class="space-y-1.5">
@@ -209,11 +153,6 @@ import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workst
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { workstreamColorName } from '@renderer/utils/workstreamLabel'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
-import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { openFamiliarChains } from '@renderer/composables/useFamiliarCommands'
-import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
-import { chainBadge } from '../familiar/familiarFormat'
 import KanbanWorkstreamForm from './KanbanWorkstreamForm.vue'
 
 const props = defineProps<{
@@ -231,9 +170,6 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
-const familiar = useFamiliarStore()
-const familiarActions = useFamiliarActions()
-const { visible: familiarVisible, ownership: ownershipOf } = useWorkstreamFamiliar()
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const singularLower = computed(() => typeName.value.toLowerCase())
@@ -280,20 +216,6 @@ const statusCounts = computed(() => {
 })
 
 const cardTotal = computed(() => statusCounts.value.reduce((sum, row) => sum + row.count, 0))
-
-const ownership = computed(() => (props.tag ? ownershipOf(props.tag) : undefined))
-
-/** "Under Kleron · familiar/ws31-2, running", from the ownership's latest chain. */
-const ownershipLine = computed(() => {
-  const owned = ownership.value
-  if (!owned) return ''
-  const access =
-    familiar.accesses.find((a) => a.id === owned.accessId)?.name ?? 'its project access'
-  const chain = familiar.chains.find((c) => c.ownershipId === owned.id)
-  if (!chain) return `Under ${access}. Nothing has started yet.`
-  const state = chainBadge(chain).label
-  return `Under ${access} · ${chain.phaseBranch}, ${state.toLowerCase()}.`
-})
 
 watch(
   () => [props.mode, props.tag, kanban.workstreamSnapshot] as const,

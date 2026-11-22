@@ -49,6 +49,7 @@ import {
   type SquadAskActions,
   type SquadCard
 } from './SquadHost'
+import { CID_BRIEF_SECTION } from './builtIns'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
@@ -524,12 +525,30 @@ function installListIpc(): void {
 }
 
 /** Follow `familiar.enabled` from now on (call once, after settings load). */
+/**
+ * The old Familiar's brief schedule becomes Cid's morning pass (spec-familiar-squad
+ * §10.1). Runs once, on the launch that migrated settings.json; a Cid file you've
+ * already reworded keeps its own schedule.
+ */
+async function carryBriefSchedule(): Promise<void> {
+  const schedule = settingsService.takeLegacyBriefSchedule()
+  if (!schedule) return
+  try {
+    const roster = await listRoster()
+    if (!roster.squad.familiars.some((f) => f.id === 'cid')) return
+    await roster.setSectionSchedule('cid', CID_BRIEF_SECTION, schedule)
+  } catch (err) {
+    console.warn("[squad] couldn't move the brief's schedule into cid.md:", err)
+  }
+}
+
 export function installSquad(): void {
   if (unsubscribe) return
   // The domain files live outside every repo (R21), and Kleron's editor opens them.
   allowAppRoot(familiarsDir())
   unsubscribe = settingsService.onChange(apply)
   apply()
+  void carryBriefSchedule()
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
   ipcMain.handle('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   ipcMain.handle(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { describeSquadTrigger, parseSquadSchedule } from '../../../../shared/familiar/squad'
-import { BUILT_IN_FAMILIARS } from '../builtIns'
-import { parseFamiliarFile, withAvatar, withOn } from '../familiarFile'
+import { BUILT_IN_FAMILIARS, builtInFile, CID_BRIEF_SECTION } from '../builtIns'
+import { parseFamiliarFile, withAvatar, withOn, withSectionSchedule } from '../familiarFile'
 
 const file = (frontmatter: string, body = '# Playbook\n\nDo the work.\n'): string =>
   `---\n${frontmatter}\n---\n${body}`
@@ -181,5 +181,24 @@ describe('describeSquadTrigger', () => {
       'Every Mon at 09:00: Monday hygiene'
     )
     expect(describeSquadTrigger({ schedule: 'weekdays 08:00' })).toBe('Every weekday at 08:00')
+  })
+})
+
+describe('withSectionSchedule', () => {
+  const cid = builtInFile('cid')!
+
+  it('moves the trigger that works the section, and nothing else', () => {
+    const next = withSectionSchedule(cid, CID_BRIEF_SECTION, 'mon,wed 07:30')
+    const parsed = parseFamiliarFile('cid', next)
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.familiar.triggers).toEqual([
+      'agent-todo',
+      { schedule: 'mon,wed 07:30', section: CID_BRIEF_SECTION }
+    ])
+    expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(cid)
+  })
+
+  it('leaves a file with no such trigger as it was', () => {
+    expect(withSectionSchedule(cid, 'Monday hygiene', 'daily 06:00')).toBe(cid)
   })
 })

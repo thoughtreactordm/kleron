@@ -151,6 +151,89 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
 }
 
 /**
+ * The old Familiar's limits the squad has one of (spec-familiar-squad §10.1),
+ * each with how its value converts. Its other keys leave with it: the
+ * unrecognised-key sweep drops them, as U11 drops its data.
+ */
+const RETIRED_FAMILIAR_LIMITS: ReadonlyArray<
+  [from: string, to: string, convert: (n: number) => number]
+> = [
+  ['familiar.maxConcurrentRuns', 'familiar.squad.maxConcurrent', (n) => n],
+  // Per access per day became the whole squad's per week.
+  ['familiar.defaultDailyCapUsd', 'familiar.squad.allowanceUsdPerWeek', (n) => n * 7],
+  ['familiar.runTimeoutMinutes', 'familiar.squad.jobTimeoutMinutes', (n) => n],
+  // Retries counted the attempts after the first; tries count them all.
+  ['familiar.chain.retries', 'familiar.squad.maxTries', (n) => n + 1]
+]
+
+/** The old chat app event switches, each as the squad event it became. */
+const RETIRED_CONNECTOR_EVENTS = {
+  'familiar.connector.approval': 'needs-you',
+  'familiar.connector.brief': 'brief',
+  'familiar.connector.finished': 'done',
+  'familiar.connector.parked': 'stuck'
+} as const
+
+/**
+ * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
+ * chat app's event switches into the squad's keys, in place. Only where the
+ * squad's key is unset, so a value picked since is kept. The brief's schedule
+ * moves into Cid's file instead, from main (`legacyBriefSchedule`).
+ */
+function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
+  let changed = false
+  for (const [from, to, convert] of RETIRED_FAMILIAR_LIMITS) {
+    const value = raw[from]
+    if (typeof value === 'number' && Number.isFinite(value) && raw[to] === undefined) {
+      raw[to] = convert(value)
+      changed = true
+    }
+  }
+
+  const switches = Object.entries(RETIRED_CONNECTOR_EVENTS)
+  if (switches.some(([key]) => key in raw) && raw['familiar.connector.events'] === undefined) {
+    // An absent switch was at its old default, on.
+    raw['familiar.connector.events'] = switches
+      .filter(([key]) => raw[key] !== false)
+      .map(([, event]) => event)
+    changed = true
+  }
+  const allowApprove = raw['familiar.connector.allowApprove']
+  if (typeof allowApprove === 'boolean' && raw['familiar.connector.answerAsks'] === undefined) {
+    raw['familiar.connector.answerAsks'] = allowApprove
+    changed = true
+  }
+  return changed
+}
+
+const BRIEF_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+
+/**
+ * The old brief's schedule as a squad schedule trigger (`weekdays 08:00`,
+ * `mon,wed 07:30`), when settings.json holds one that isn't the old default.
+ * The default is what Cid's morning pass ships with, so it needs no rewrite.
+ * Read before `migrateStoredSettings`, which drops the brief's keys.
+ */
+export function legacyBriefSchedule(raw: Record<string, unknown>): string | null {
+  const time = raw['familiar.brief.time']
+  const days = raw['familiar.brief.weekdays']
+  if (time === undefined && days === undefined) return null
+  const at = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '08:00'
+  const picked = Array.isArray(days)
+    ? BRIEF_DAYS.filter((d) => days.includes(d))
+    : BRIEF_DAYS.slice(0, 5)
+  if (picked.length === 0) return null
+  const spelled =
+    picked.length === 7
+      ? 'daily'
+      : picked.join(',') === 'mon,tue,wed,thu,fri'
+        ? 'weekdays'
+        : picked.join(',')
+  const schedule = `${spelled} ${at}`
+  return schedule === 'weekdays 08:00' ? null : schedule
+}
+
+/**
  * Fold a pre-WS15-9 settings.json into the current schema, in place: drop keys
  * the CodeMirror editor cannot honour, merge `autoClosingBrackets`/`Quotes`
  * into `autoClosingPairs`, and coerce the enums that became booleans.
@@ -261,6 +344,8 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     delete raw[from]
     changed = true
   }
+
+  if (migrateRetiredFamiliar(raw)) changed = true
 
   // WS29-1: the Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']

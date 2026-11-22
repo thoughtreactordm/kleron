@@ -2562,136 +2562,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Familiar (WS31) ────────────────────────────────────────────────────────
   {
     key: 'familiar.enabled',
-    label: 'Enable Familiar',
+    label: 'Enable Familiars',
     valueType: 'boolean',
     default: false,
     description:
-      'Run Familiar, the always-on agent that works your directives in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps its store.',
+      'Run the squad: Familiars that each own a domain, work its Agent To Do cards and schedules in their own worktrees, and ask before anything outward. Turning it off stops their jobs and keeps your picks.',
     group: 'familiar',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
-  },
-  {
-    key: 'familiar.name',
-    label: 'Familiar Name',
-    valueType: 'string',
-    default: '',
-    description: 'The name you gave your Familiar. It shows on its runs, chips and notices.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.role',
-    label: 'Familiar Role',
-    valueType: 'string',
-    default: '',
-    description:
-      "One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.maxConcurrentRuns',
-    label: 'Concurrent Runs',
-    valueType: 'number',
-    default: 2,
-    min: 1,
-    max: 8,
-    step: 1,
-    description:
-      'The most runs Familiar works at once across all project accesses. A project still gets one writer at a time.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.defaultDailyCapUsd',
-    label: 'Default Daily Cap (USD)',
-    valueType: 'number',
-    default: 1,
-    min: 0,
-    max: 100,
-    step: 0.5,
-    description:
-      'Paid HTTP spend each project access may draw per day unless its allowance says otherwise. Going over asks you first.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.runTimeoutMinutes',
-    label: 'Run Time Limit (minutes)',
-    valueType: 'number',
-    default: 10,
-    min: 1,
-    max: 120,
-    step: 1,
-    description:
-      'Wall-clock limit for one run unless its project access says otherwise. A run that hits it gets one safe retry.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.approvalExpiryHours',
-    label: 'Approval Expiry (hours)',
-    valueType: 'number',
-    default: 48,
-    min: 1,
-    max: 336,
-    step: 1,
-    description:
-      'How long an approval waits for you. After that it expires, and the run it belongs to stays waiting until you resume or discard it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.maxApprovalResumes',
-    label: 'Approval Resumes in a Row',
-    valueType: 'number',
-    default: 3,
-    min: 1,
-    max: 20,
-    step: 1,
-    description:
-      'How many times in a row approving a run may resume it on its own. A run that asks for approval again on every resume parks after this, keeping what you approved, until you resume it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.chain.checkTimeoutMinutes',
-    label: 'Check Time Limit (minutes)',
-    valueType: 'number',
-    default: 15,
-    min: 1,
-    max: 120,
-    step: 1,
-    description:
-      "How long each of a project access's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.chain.retries',
-    label: 'Step Retries',
-    valueType: 'number',
-    default: 1,
-    min: 0,
-    max: 3,
-    step: 1,
-    description:
-      'How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.chain.maxCoordinatorTurns',
-    label: 'Coordinator Turns per Landing',
-    valueType: 'number',
-    default: 3,
-    min: 0,
-    max: 10,
-    step: 1,
-    description:
-      'How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
   },
   // Squad caps (WS37, spec-familiar-squad §5): defaults with no ceilings (R7).
   {
@@ -2819,35 +2696,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Stop the machine idling to sleep while it is plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works; missed schedules catch up when it wakes.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.enabled',
-    label: 'Daily Brief',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Write one page each morning on what Familiar did, what waits on you, and what it found. It stays in Familiar and is never written to a repo unless you export it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.time',
-    label: 'Brief Time',
-    valueType: 'string',
-    default: '08:00',
-    description:
-      'When the brief is written, as HH:MM in 24-hour time in the system timezone. A missed brief is written once when the machine wakes or Kleron starts.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.weekdays',
-    label: 'Brief Days',
-    valueType: 'string[]',
-    default: ['mon', 'tue', 'wed', 'thu', 'fri'],
-    description: 'Days the brief is written: mon, tue, wed, thu, fri, sat, sun.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2858,6 +2708,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, directives or cards use is retired or its price moves 20% or more. It never changes your settings.",
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2868,52 +2720,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Fetch the title and thumbnail of the links on Familiar's cards, once per link. Off, a link stays a plain row and nothing is fetched.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.timeline.liveDefault',
-    label: 'Live Run Timeline',
-    valueType: 'boolean',
-    default: true,
-    description:
-      "A running run's timeline adds new events as they happen. Turn this off to start each timeline paused, with new events counted until you show them.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.summary.hostFallback',
-    label: 'Fallback Summaries',
-    valueType: 'boolean',
-    default: true,
-    description:
-      "When a run's agent doesn't explain itself, a cheap model writes its card or an approval's why from the run's recent activity. Spend counts against the daily cap.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.summary.quietMinutes',
-    label: 'Quiet Run Summary',
-    valueType: 'number',
-    default: 15,
-    min: 5,
-    max: 240,
-    step: 5,
-    description:
-      'Minutes a working run may go without a report before a fallback summary is written for it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.filing.timeoutMs',
-    label: 'Filing Wait',
-    valueType: 'number',
-    default: 8000,
-    min: 1000,
-    max: 30000,
-    step: 500,
-    description:
-      'Milliseconds Familiar waits for Jev to file a request under one of your directives before the default directive takes it.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2927,6 +2735,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     description:
       'Requests one event source (such as CI failures) may open per project access per day. Past it, the rest fold into one "N more" request.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
@@ -2948,6 +2758,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2958,63 +2770,32 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'discord',
     description: 'Which chat app the connector talks to.',
     enum: ['discord', 'telegram'],
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.connector.detail',
-    label: 'Chat App Detail',
-    valueType: 'string',
-    default: 'summaries',
+    key: 'familiar.connector.events',
+    label: 'Chat App: Post',
+    valueType: 'string[]',
+    default: ['needs-you', 'brief', 'done', 'stuck'],
     description:
-      'How much of a notice reaches the chat app: short summaries, or titles and counts only like push.',
-    enum: ['summaries', 'counts'],
+      'Which squad events reach the chat app: needs-you, brief, done, stuck. Needs you and stuck mention you.',
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.connector.allowApprove',
-    label: 'Chat App: Allow Approve',
+    key: 'familiar.connector.answerAsks',
+    label: 'Chat App: Answer Asks',
     valueType: 'boolean',
     default: true,
     description:
-      'Let Approve and Deny buttons in the chat app decide approvals. Off, they only link back to Kleron.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.approval',
-    label: 'Chat App: Approval Needed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when Familiar needs your approval, and mention you.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.parked',
-    label: 'Chat App: Run Parked or Failed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when a run or a chain parks, or a run fails, and mention you.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.finished',
-    label: 'Chat App: Request Finished',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when every run under a request has finished.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.brief',
-    label: 'Chat App: Brief Ready',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when the scheduled brief is written.',
+      "Let the chat app's buttons answer what the squad asks you. Off, they only link back to Kleron.",
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -3024,6 +2805,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled

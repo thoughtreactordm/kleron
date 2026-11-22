@@ -30,6 +30,10 @@ export const SQUAD_EVENT_TRIGGERS = [
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 
+/** What the squad tells you about, on the chat app and phone (spec-familiar-squad §10.1). */
+export const SQUAD_CONNECTOR_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
+export type SquadConnectorEvent = (typeof SQUAD_CONNECTOR_EVENTS)[number]
+
 /**
  * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on
  * this machine's clock. `section` names the playbook's `##` section the slot's

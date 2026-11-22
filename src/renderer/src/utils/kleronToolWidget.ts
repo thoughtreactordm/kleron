@@ -179,13 +179,6 @@ export type WidgetSpec =
       note?: string
     }
   | {
-      kind: 'familiar-request'
-      /** The request's feed card id (`request:<runId>`). */
-      requestId: string
-      /** What the chat handed over, for while the feed loads (or once the card is gone). */
-      ask?: string
-    }
-  | {
       kind: 'dispatch'
       /** The chat `kleron_space_dispatch` started in the space. */
       chatId: string
@@ -574,17 +567,6 @@ function resolveProgress(toolInput: Record<string, unknown> | undefined): Widget
   return message && message.length > PROGRESS_SUMMARY_CHARS ? { kind: 'progress', message } : null
 }
 
-/** `familiar_handoff` / `familiar_result`: the request, which the widget reads live from the feed. */
-function resolveFamiliarRequest(
-  payload: unknown,
-  toolInput: Record<string, unknown> | undefined
-): WidgetSpec | null {
-  const requestId = (isObject(payload) && str(payload.requestId)) || str(toolInput?.requestId)
-  if (!requestId) return null
-  const ask = str(toolInput?.text)
-  return { kind: 'familiar-request', requestId, ...(ask ? { ask } : {}) }
-}
-
 /** `space_dispatch`: the chat it started, whose state the widget reads live. */
 function resolveDispatch(
   payload: unknown,
@@ -722,9 +704,6 @@ export function resolveKleronWidget(
   if (op === 'workspace_info') return resolveWorkspace(parsed)
   if (op === 'report_progress') return resolveProgress(toolInput)
   if (op === 'change_settings') return resolveSettings(parsed)
-  if (op === 'familiar_handoff' || op === 'familiar_result') {
-    return resolveFamiliarRequest(parsed, toolInput)
-  }
   if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
   if (op === 'squad_file_card') return resolveHandoff(parsed)
   if (op === 'squad_message') return resolveSquadRoute(parsed)
