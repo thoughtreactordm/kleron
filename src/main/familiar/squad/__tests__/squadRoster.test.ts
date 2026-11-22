@@ -19,14 +19,14 @@ afterEach(() => {
 
 const ids = (list: { id: string }[]): string[] => list.map((f) => f.id)
 
-const ALL = ['vivi', 'cid', 'eiko', 'cecil']
+const ALL = ['vivi', 'cid', 'eiko', 'cecil', 'rydia']
 const ALL_BUT_VIVI = ALL.slice(1)
 
 describe('SquadRoster', () => {
-  it('seeds the built-ins on first start: Vivi and Cid on, Eiko and Cecil off (R18, U8)', async () => {
+  it('seeds the built-ins on first start: Vivi and Cid on, Eiko, Cecil and Rydia off (R18, U8, R35)', async () => {
     const squad = await roster.start()
     expect(ids(squad.familiars)).toEqual(ALL)
-    expect(squad.familiars.map((f) => f.on)).toEqual([true, true, false, false])
+    expect(squad.familiars.map((f) => f.on)).toEqual([true, true, false, false, false])
     expect(squad.familiars[0].avatar).toEqual({ species: 'frog', color: 'orange', accent: 'amber' })
     expect(squad.familiars[1].avatar).toEqual({ species: 'owl', color: 'slate' })
     expect(squad.familiars[2].avatar).toEqual({ species: 'rabbit', color: 'violet' })

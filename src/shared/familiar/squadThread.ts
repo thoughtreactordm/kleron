@@ -131,7 +131,10 @@ export interface SquadJobLine {
   chatId?: string
   branch?: string
   prUrl?: string
-  /** `asked`: what it handed back; `stuck`: why; `steered`: what you said. */
+  /**
+   * `asked`: what it handed back; `stuck`: why; `steered`: what you said;
+   * `done`, for a job with no card: its result (R30).
+   */
   note?: string
   at: number
 }

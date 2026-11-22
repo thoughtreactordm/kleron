@@ -22,6 +22,13 @@
         class="shrink-0"
       />
     </div>
+    <!-- eslint-disable vue/no-v-html -- renderMarkdown, as the thread renders a reply -->
+    <div
+      v-if="resultHtml"
+      class="chat-markdown ms-6 max-w-none text-sm text-default"
+      v-html="resultHtml"
+    />
+    <!-- eslint-enable vue/no-v-html -->
     <div
       v-if="hasDetails"
       class="ms-6 flex min-w-0 items-center gap-2"
@@ -67,6 +74,7 @@
 import { computed } from 'vue'
 import type { SquadJobLine, SquadJobLineEvent } from '@shared/familiar/squadThread'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { renderMarkdown } from '@renderer/utils/markdown'
 import SquadSpaceChip from './SquadSpaceChip.vue'
 
 const props = defineProps<{ line: SquadJobLine }>()
@@ -119,6 +127,11 @@ const LOOK: Record<
 }
 
 const look = computed(() => LOOK[props.line.event])
+
+/** What a job with no card found, in the thread where you read it (R30). */
+const resultHtml = computed(() =>
+  props.line.event === 'done' && props.line.note ? renderMarkdown(props.line.note) : ''
+)
 
 /** The branch says where a job works: worth showing when it starts. */
 const showBranch = computed(() => props.line.event === 'started')

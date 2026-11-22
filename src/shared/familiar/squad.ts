@@ -63,6 +63,11 @@ export interface Familiar {
   agent: string | null
   /** The markdown body below the frontmatter. */
   playbook: string
+  /**
+   * `false`: its jobs only read, and write to the wiki and the board (R35's
+   * Professor). Absent means it may change code.
+   */
+  code?: false
 }
 
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */

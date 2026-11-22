@@ -8,8 +8,10 @@ import fs from 'fs'
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import { TOOL_GATE_BRANDS, type ToolGate } from '../../../shared/permissions'
-import { hardLinesGate } from './hardLines'
+import { createToolGate, ledgerFor } from '../../services/toolGate'
+import { hardLineVerdict, hardLinesGate, type HardLines } from './hardLines'
 import { squadWorktreeOf, type SquadWorktree } from './squadHooks'
+import { readOnlyVerdict } from './squadThreads'
 
 /** `~/.kleron/familiars`, outside every repo. */
 export function familiarsDir(): string {
@@ -59,6 +61,16 @@ export function setSquadSpendCheck(check: ((worktree: string) => boolean) | null
 }
 
 /**
+ * Whether a Familiar's jobs only read (`code: false` in its file, R35). Set
+ * while the squad runs (`squadMain.ts`), from its roster.
+ */
+let readOnlyCheck: ((familiar: string) => boolean) | null = null
+
+export function setSquadReadOnlyCheck(check: ((familiar: string) => boolean) | null): void {
+  readOnlyCheck = check
+}
+
+/**
  * The gate for a session starting in `cwd`, or undefined outside a squad
  * worktree. Throws for a brand whose tool calls can't be gated, so a job
  * never runs there without its hard lines.
@@ -72,14 +84,33 @@ export function squadToolGateFor(cwd: string | undefined, brand: AgentBrand): To
         "against the squad's hard lines. Pick another agent for this Familiar."
     )
   }
-  return hardLinesGate(
-    {
-      familiar: wt.familiar,
-      worktree: wt.root,
-      protectedPaths: squadProtectedPaths(wt),
-      branch: () => headBranch(wt.gitDir),
-      canSpend: () => spendCheck?.(wt.root) ?? true
+  const lines: HardLines = {
+    familiar: wt.familiar,
+    worktree: wt.root,
+    protectedPaths: squadProtectedPaths(wt),
+    branch: () => headBranch(wt.gitDir),
+    canSpend: () => spendCheck?.(wt.root) ?? true
+  }
+  if (!readOnlyCheck?.(wt.familiar)) return hardLinesGate(lines, brand)
+  // A Familiar that doesn't change code: the hard lines, then nothing that writes.
+  return createToolGate(
+    (call) => {
+      const verdict = hardLineVerdict(call, lines)
+      return verdict.allow
+        ? readOnlyVerdict(call, (what) => codeRefusal(wt.familiar, what))
+        : verdict
     },
+    ledgerFor(brand),
     brand
   )
+}
+
+function codeRefusal(familiar: string, what: string): { allow: false; reason: string } {
+  return {
+    allow: false,
+    reason:
+      `Refused: ${familiar} doesn't change code or files (its domain file says \`code: false\`), ` +
+      `and ${what}. Read freely. Put what you found in your last message, in a wiki doc, or on ` +
+      'a card, and carry on.'
+  }
 }

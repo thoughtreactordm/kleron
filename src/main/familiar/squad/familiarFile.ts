@@ -128,6 +128,9 @@ export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
     if (data.agent !== undefined && data.agent !== null && typeof data.agent !== 'string') {
       fail('agent must be a brand/model id or null')
     }
+    if (data.code !== undefined && typeof data.code !== 'boolean') {
+      fail('code must be true or false')
+    }
     const agent = typeof data.agent === 'string' && data.agent.trim() ? data.agent.trim() : null
     return {
       ok: true,
@@ -139,7 +142,8 @@ export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
         on: data.on === true,
         triggers: triggers(data.triggers),
         agent,
-        playbook: content.trim()
+        playbook: content.trim(),
+        ...(data.code === false ? { code: false as const } : {})
       }
     }
   } catch (err) {

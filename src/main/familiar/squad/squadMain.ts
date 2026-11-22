@@ -53,7 +53,7 @@ import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore } from './SquadStore'
-import { familiarsDir, setSquadSpendCheck } from './squadGate'
+import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
@@ -400,6 +400,10 @@ function startSquad(): Running {
   host.start()
   setSquadAsksBackend(host)
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
+  // Read live, so an edit to `code:` applies to the next session (R35).
+  setSquadReadOnlyCheck(
+    (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
+  )
   return {
     roster,
     host,
@@ -417,6 +421,7 @@ function startSquad(): Running {
       offRoster()
       setSquadAsksBackend(null)
       setSquadSpendCheck(null)
+      setSquadReadOnlyCheck(null)
       roster.stop()
       db.close()
       changed()
