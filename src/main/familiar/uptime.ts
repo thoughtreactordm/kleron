@@ -12,19 +12,14 @@ import { settingsService } from '../services/SettingsService'
 import { showOsNotification } from '../services/notifications/os'
 import { onBroadcast } from '../services/windowBroadcast'
 import { guardedQuit, setQuitPrompt } from '../window/closeGuard'
-import {
-  getMainWindow,
-  installWindowLifecycle,
-  refreshTray,
-  showAndRun
-} from '../window/WindowManager'
+import { getMainWindow, installWindowLifecycle, refreshTray } from '../window/WindowManager'
 import type { FamiliarHost } from './FamiliarHost'
 import { getFamiliarHost, parkRunsOnQuit } from './familiarHostMain'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
 
-const familiarName = (): string => settingsService.get('familiar.name') || 'Familiar'
+const familiarName = (): string => 'Familiar'
 
 /** Closing the window hides it, and closing every window doesn't quit. */
 export function familiarKeepsAppRunning(): boolean {
@@ -102,17 +97,13 @@ function trayAction(what: string, run: (host: FamiliarHost) => unknown): void {
   }
 }
 
-function trayItems(badge: number): MenuItemConstructorOptions[] | null {
+function trayItems(): MenuItemConstructorOptions[] | null {
   const host = getFamiliarHost()
   if (!host) return null
   const name = familiarName()
   const active = host.store.listAccesses({ status: 'active' }).length
   const paused = host.store.listAccesses({ status: 'paused' }).length
   const items: MenuItemConstructorOptions[] = [
-    {
-      label: badge > 0 ? `Open inbox (${badge})` : 'Open inbox',
-      click: () => showAndRun('familiar:open-inbox')
-    },
     ...nextRunItem(host),
     active > 0 || paused === 0
       ? {

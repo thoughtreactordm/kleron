@@ -5,6 +5,7 @@ import { EventEmitter } from 'events'
 import {
   isExperienceMode,
   MODE_SETTING_KEYS,
+  legacyBriefSchedule,
   migrateStoredSettings,
   parseExperienceMode,
   resolveDefault,
@@ -91,6 +92,9 @@ export class SettingsService extends EventEmitter {
   /** Read settings.json from disk and merge with defaults. */
   load(): void {
     const raw = readJsonFile(this.filePath)
+    // Read before the migration drops the old brief's keys; the squad moves it into Cid's file.
+    // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
+    this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
     const migrated = migrateStoredSettings(raw)
     this.userOverrides = raw as Partial<SettingsSchema>
 
@@ -103,6 +107,18 @@ export class SettingsService extends EventEmitter {
       console.log('[SettingsService] Migrated settings.json to the current editor schema')
       this.persist()
     }
+  }
+
+  private legacyBrief: string | null = null
+
+  /**
+   * The old Familiar's brief schedule found on load (WS37-15), once: the squad
+   * writes it into Cid's file, and settings.json no longer holds it.
+   */
+  takeLegacyBriefSchedule(): string | null {
+    const schedule = this.legacyBrief
+    this.legacyBrief = null
+    return schedule
   }
 
   /** The experience mode, read from the overrides — it has no mode layer of its own. */

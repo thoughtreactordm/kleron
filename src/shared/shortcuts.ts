@@ -96,9 +96,6 @@ export type ShortcutAction =
   | 'wiki.forward'
   | 'artifacts.openLatest'
   | 'artifacts.refine'
-  | 'familiar.openInbox'
-  | 'familiar.tell'
-  | 'familiar.handSelection'
   | 'spaces.goToHub'
   | 'spaces.backToLast'
   | 'spaces.toggleStrip'
@@ -228,14 +225,6 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': '',
   'artifacts.refine': '',
-  // Familiar (WS31-13): "I" for inbox. Nothing else binds Ctrl+Alt+I, the
-  // CodeMirror keymap included.
-  'familiar.openInbox': 'ctrl_alt_i',
-  // WS31-37: Tell Familiar…, the inbox's prompt bar, so Shift on the inbox key.
-  // Ctrl+Shift+I is insights.toggle; nothing else binds Ctrl+Alt+Shift+I.
-  'familiar.tell': 'ctrl_alt_shift_i',
-  // spec-familiar-sidekick §4.2: Pin Current Selection's key with Alt, for Familiar.
-  'familiar.handSelection': 'ctrl_alt_shift_.',
   // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
   // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
   // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform

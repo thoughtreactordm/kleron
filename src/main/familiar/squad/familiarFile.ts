@@ -103,6 +103,20 @@ export function withAvatar(raw: string, look: SquadAvatar): string {
   return withKey(raw, 'avatar', `{ species: ${look.species}, color: ${look.color}${accent} }`)
 }
 
+/**
+ * `raw` with the schedule of the trigger that works playbook `section` set, as
+ * the shipped files write it (`- schedule: '…'` then `section: …`). Unchanged
+ * when no trigger works that section, so an edited file is left as you wrote it.
+ */
+export function withSectionSchedule(raw: string, section: string, schedule: string): string {
+  const name = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const trigger = new RegExp(
+    `^([ \\t]*-[ \\t]*schedule:[ \\t]*).*?(\\r?\\n[ \\t]+section:[ \\t]*(['"]?)${name}\\3[ \\t]*)$`,
+    'm'
+  )
+  return raw.replace(trigger, (_m, head: string, tail: string) => `${head}'${schedule}'${tail}`)
+}
+
 /** Parse the file whose stem is `id`. */
 export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
   try {

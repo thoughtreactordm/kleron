@@ -51,4 +51,4 @@ export { ANSI_PALETTES, resolveAnsiPalette, type AnsiPalette } from './ansiPalet
 
 export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'
 
-export { migrateStoredSettings } from './migrate'
+export { legacyBriefSchedule, migrateStoredSettings } from './migrate'

@@ -98,7 +98,6 @@ import {
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { copyToClipboard, readFromClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
@@ -114,7 +113,6 @@ const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const workspaceStore = useWorkspaceStore()
 const contextCardsStore = useContextCardsStore()
-const hand = useHandToFamiliar()
 const containerRef = ref<HTMLElement | null>(null)
 const hasSelection = ref(false)
 
@@ -548,7 +546,6 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
         icon: 'i-lucide-pin',
         onSelect: pinSelectionToChat
       },
-      ...hand.menuItem(selectionCard),
       {
         label: 'Copy',
         icon: 'i-lucide-copy',

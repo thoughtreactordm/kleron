@@ -92,17 +92,11 @@
               />
             </LazyTooltip>
             <LazyTooltip
-              v-else-if="worktreeBadge && !showFamiliarChip"
+              v-else-if="worktreeBadge"
               :active="armed"
               :text="worktreeBadge.label"
             >
-              <FamiliarAvatar
-                v-if="cw.isFamiliar.value"
-                :expression="familiarExpression"
-                :size="16"
-              />
               <UIcon
-                v-else
                 :name="worktreeBadge.icon"
                 :class="[
                   'size-3.5 shrink-0 mt-px',
@@ -204,28 +198,6 @@
                 </template>
               </UBadge>
             </LazyTooltip>
-          </div>
-
-          <!-- Familiar assignee chip (WS31-12): "<name> · <run state>" -->
-          <div
-            v-else-if="showFamiliarChip && worktreeBadge"
-            class="flex mt-1.5"
-          >
-            <UBadge
-              :label="worktreeBadge.label"
-              :color="worktreeBadge.color"
-              variant="soft"
-              size="sm"
-              class="max-w-full"
-              :ui="{ label: 'truncate' }"
-            >
-              <template #leading>
-                <FamiliarAvatar
-                  :expression="familiarExpression"
-                  :size="16"
-                />
-              </template>
-            </UBadge>
           </div>
 
           <p
@@ -391,7 +363,6 @@ import KanbanCardPopover from './KanbanCardPopover.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
-import { runExpression } from '@renderer/components/panels/familiar/avatar/expression'
 import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -516,13 +487,8 @@ const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
-// Compact cards keep the one-line layout: Familiar shows as the title-row icon.
-const showFamiliarChip = computed(() => cw.isFamiliar.value && props.density !== 'compact')
-// Familiar's face carries the run state, so its working peek replaces the spinner.
-const familiarExpression = computed(() => runExpression(cw.familiarRun.value))
 
 // ── The squad's chip (WS37-5) ───────────────────────────────────────────────
-// It takes the chip's place from the old Familiar's run badge when both exist.
 const squad = useSquadCard(toRef(() => props.card.taskId))
 const squadBoard = useSquadBoardStore()
 

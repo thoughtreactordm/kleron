@@ -3,7 +3,7 @@ taskId: 01M808FYA3TV50SNCFJHVM5BZR
 title: >-
   Switch Familiar over to the squad: settings migration, old panel and approvals
   retired
-status: todo
+status: in-progress
 priority: medium
 labels:
   - familiar
@@ -17,9 +17,9 @@ dependsOn:
   - 01M808ENCZDPW0WMM9W4ZXY931
   - 01M808FPPQCVPRM2J7ZY42MGG5
 effort: high
-order: 100
+order: 0
 created: '2026-11-21T23:54:00.896Z'
-updated: '2026-11-21T23:54:04.494Z'
+updated: '2026-11-22T20:18:58.690Z'
 ---
 [[spec-familiar-squad]] §10.1, §11 (U11, U13, R16).
 

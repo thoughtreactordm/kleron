@@ -155,8 +155,8 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-cat',
     category: 'Agents',
     description:
-      'The always-on agent that works your directives in the background: its name, role and default limits.',
-    keywords: 'familiar autonomous background agent directive access runs inbox'
+      'Run the Familiar squad, and how Kleron keeps it working: the tray, start at login, and its GitHub token.',
+    keywords: 'familiar familiars squad autonomous background agent tray login github token'
   },
   {
     id: 'squad',

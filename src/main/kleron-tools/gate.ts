@@ -216,9 +216,12 @@ export const gateFamiliarState = (g: KleronToolGateInput): boolean =>
   isFamiliar(g) && !g.coordinator
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
-/** A chat's bridge to Familiar (`kleron_familiar_handoff`, `_result`): chats only, while it's on. */
-export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
-  gateWindow(g) && !!g.familiarEnabled
+/**
+ * A chat's bridge to the old Familiar (`kleron_familiar_handoff`, `_result`). Off:
+ * that engine no longer starts (WS37-15), and a plain Hub chat passes work to the
+ * squad with `kleron_squad_message`. The tools go with the engine at parity (P3).
+ */
+export const gateChatFamiliar = (): boolean => false
 /**
  * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only,
  * never Familiar (H31). No mode gates them, so they ship in every mode (H14).

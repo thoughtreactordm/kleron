@@ -49,6 +49,7 @@ import {
   type SquadAskActions,
   type SquadCard
 } from './SquadHost'
+import { CID_BRIEF_SECTION } from './builtIns'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
@@ -290,6 +291,7 @@ function startSquad(): Running {
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
       // Spaces reopen at launch before this, so a slot missed while quit has where to run.
       syncSchedules()
+      void carryBriefSchedule(roster)
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb)
@@ -524,12 +526,31 @@ function installListIpc(): void {
 }
 
 /** Follow `familiar.enabled` from now on (call once, after settings load). */
+/**
+ * The old Familiar's brief schedule becomes Cid's morning pass (spec-familiar-squad
+ * §10.1). Runs once, on the launch that migrated settings.json; a Cid file you've
+ * already reworded keeps its own schedule. Called once the roster has loaded:
+ * the running one's first load, or the cold one while the squad is off.
+ */
+async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Promise<void> {
+  const schedule = settingsService.takeLegacyBriefSchedule()
+  if (!schedule) return
+  try {
+    const roster = await from
+    if (!roster.squad.familiars.some((f) => f.id === 'cid')) return
+    await roster.setSectionSchedule('cid', CID_BRIEF_SECTION, schedule)
+  } catch (err) {
+    console.warn("[squad] couldn't move the brief's schedule into cid.md:", err)
+  }
+}
+
 export function installSquad(): void {
   if (unsubscribe) return
   // The domain files live outside every repo (R21), and Kleron's editor opens them.
   allowAppRoot(familiarsDir())
   unsubscribe = settingsService.onChange(apply)
   apply()
+  if (!running) void carryBriefSchedule(listRoster())
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
   ipcMain.handle('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   ipcMain.handle(

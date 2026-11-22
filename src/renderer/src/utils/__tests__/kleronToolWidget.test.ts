@@ -522,27 +522,6 @@ describe('resolveKleronWidget: workspace, progress, settings', () => {
   })
 })
 
-describe('resolveKleronWidget: Familiar hand-offs', () => {
-  it('shows the request a hand-off opened, and the one a result read', () => {
-    const handoff = JSON.stringify({ requestId: 'request:r1', note: 'Familiar has it.' })
-    expect(
-      resolveKleronWidget(
-        'mcp__kleron__kleron_familiar_handoff',
-        { text: 'Research CRDTs' },
-        handoff
-      )
-    ).toEqual({ kind: 'familiar-request', requestId: 'request:r1', ask: 'Research CRDTs' })
-    const result = JSON.stringify({ requestId: 'request:r1', state: 'done', headline: 'Found it' })
-    expect(resolveKleronWidget('kleron_familiar_result', { requestId: 'r1' }, result)).toEqual({
-      kind: 'familiar-request',
-      requestId: 'request:r1'
-    })
-    expect(
-      resolveKleronWidget('kleron_familiar_handoff', { text: 'x' }, 'Familiar is not running')
-    ).toBeNull()
-  })
-})
-
 describe('resolveKleronWidget: Hub dispatch (WS35-25)', () => {
   it('shows the chat a dispatch started, with its space and prompt', () => {
     const out = JSON.stringify({ chatId: 'c1', space: 'Alpha', spaceId: 's1', agent: 'Claude' })
