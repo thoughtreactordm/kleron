@@ -126,7 +126,8 @@ beforeEach(() => {
     host: self.host,
     squad: () => self.squad,
     caps: () => self.caps,
-    board: (id) => (id === SPACE ? self.cards : null),
+    // A snapshot, like the real board: a move during a sweep does not change what it read.
+    board: (id) => (id === SPACE ? self.cards.map((c) => ({ ...c })) : null),
     moveCard: (_s, cardId, status) => {
       self.moves.push({ cardId, status })
       const c = self.cards.find((x) => x.id === cardId)
@@ -314,6 +315,10 @@ describe('pickup and leaving the column', () => {
 
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
     expect(routeOf('c1')?.state).toBe('picked')
+    // The sweep that moved it doesn't route it again from its stale read.
+    await settle()
+    expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
+    expect(h.store.listAsks()).toEqual([])
     expect(viewOf('c1')).toMatchObject({ familiar: { id: 'vivi' }, job: { state: 'running' } })
   })
 

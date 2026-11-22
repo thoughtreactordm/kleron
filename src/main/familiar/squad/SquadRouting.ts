@@ -226,6 +226,8 @@ export class SquadRouting {
       // Pickup: its job started, so the card moves on with the avatar (§3).
       if (route.state === 'claimed' && job?.startedAt !== undefined) {
         if (card?.status === AGENT_TODO_STATUS) this.pickUp(spaceId, card.id)
+        // `cards` was read before the move: don't route it again below.
+        held.add(route.cardId)
         this.update(route.id, { state: 'picked' })
         touched = true
         continue
