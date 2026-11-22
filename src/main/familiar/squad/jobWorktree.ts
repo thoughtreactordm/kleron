@@ -1,7 +1,8 @@
 // familiar/squad/jobWorktree.ts — a job's worktree, named for its branch
 // (spec-familiar-squad R17): `vivi/ws9-4-dock-tabs` lives in
 // `<repo>/.claude/worktrees/vivi-ws9-4-dock-tabs`. A taken name takes `-2`,
-// `-3`… No UUIDs. Electron-free.
+// `-3`… No UUIDs. Every worktree it hands out carries the squad's pre-push
+// hook (`squadHooks.ts`, R3). Electron-free.
 
 import fs from 'fs'
 import path from 'path'
@@ -10,6 +11,7 @@ import { ensureGitignore } from '../../git/WorktreeService'
 import { worktreeDirFor } from '../../../shared/familiar/squad'
 import type { PreparedWorktree } from '../../../shared/spaces'
 import { branchExists } from '../worktree'
+import { familiarOfBranch, installSquadHooks } from './squadHooks'
 
 /** Where agent worktrees live, under the repo. */
 const WORKTREES_DIR = path.join('.claude', 'worktrees')
@@ -20,9 +22,21 @@ const MAX_SUFFIX = 50
 /**
  * Cut a worktree for `branch` from the repo's HEAD, or, given the `path` a
  * parked job left, pick that one back up (re-adding it when only the branch
- * survived).
+ * survived). Either way its squad hooks are (re)installed first, and a
+ * worktree they can't go in is an error.
  */
 export async function prepareJobWorktree(
+  repo: string,
+  branch: string,
+  existing?: string
+): Promise<PreparedWorktree> {
+  const familiar = familiarOfBranch(branch)
+  const prepared = await cutOrReuse(repo, branch, existing)
+  await installSquadHooks(prepared.path, familiar)
+  return prepared
+}
+
+async function cutOrReuse(
   repo: string,
   branch: string,
   existing?: string

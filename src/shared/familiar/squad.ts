@@ -144,6 +144,15 @@ export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: st
   return `${familiar}/${ref ? `${ref}-${slug}` : slug}`
 }
 
+/**
+ * First-run copy (WS37-14) next to the hard lines (§6.1). The squad's pre-push
+ * hook guards main on this machine, but an agent can skip a local hook, and
+ * branch protection is what the remote enforces.
+ */
+export const BRANCH_PROTECTION_NOTE =
+  "Familiars can't push to main: a git hook in each of their worktrees refuses it. " +
+  'For a second lock, turn on branch protection for main on GitHub (Settings → Branches).'
+
 /** A worktree's folder mirrors its branch, with `/` as `-`. */
 export function worktreeDirFor(branch: string): string {
   return branch.replace(/\//g, '-')

@@ -34,6 +34,7 @@ import { delegateJobService } from './delegate'
 import { settingsService } from './SettingsService'
 import { DELEGATE_STOP_POLICIES, type DelegateStopPolicy } from '@shared/settings/types'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
+import { squadToolGateFor } from '../familiar/squad/squadGate'
 import {
   STREAM_TERMINAL_PREFIX,
   type ActiveTurnSnapshot,
@@ -133,11 +134,15 @@ export class AgentSessionService {
     if (opts.toolGate && !TOOL_GATE_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route tool calls through a gate`)
     }
+    // A session in a squad worktree (a Familiar's job, or you typing into one)
+    // runs under the squad's hard lines (spec-familiar-squad §6.1). A session
+    // that brings its own gate keeps it.
+    const toolGate = opts.toolGate ?? squadToolGateFor(opts.cwd, brand)
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
-    return impl.start(opts)
+    return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {

@@ -22,6 +22,7 @@ import type { FamiliarDb } from '../store'
 import { SquadHost, type JobChatState, type SquadCard } from './SquadHost'
 import { SquadRoster } from './SquadRoster'
 import { SquadStore } from './SquadStore'
+import { familiarsDir } from './squadGate'
 
 const nodeRequire = createRequire(__filename)
 
@@ -39,11 +40,6 @@ interface Running {
 
 let running: Running | null = null
 let unsubscribe: (() => void) | null = null
-
-/** `~/.kleron/familiars`, outside every repo. */
-export function familiarsDir(): string {
-  return path.join(app.getPath('home'), '.kleron', 'familiars')
-}
 
 function openSquadDb(): Database.Database {
   const file = path.join(app.getPath('userData'), 'familiar', 'squad.db')
