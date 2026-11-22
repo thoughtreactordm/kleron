@@ -166,6 +166,13 @@ const RETIRED_FAMILIAR_LIMITS: ReadonlyArray<
   ['familiar.chain.retries', 'familiar.squad.maxTries', (n) => n + 1]
 ]
 
+/** The old Familiar's shortcut actions, gone with its panel. */
+const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
+  'familiar.openInbox',
+  'familiar.tell',
+  'familiar.handSelection'
+])
+
 /** The old chat app event switches, each as the squad event it became. */
 const RETIRED_CONNECTOR_EVENTS = {
   'familiar.connector.approval': 'needs-you',
@@ -417,12 +424,11 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
     changed = true
   }
-  // The Ouro checkpoint shortcuts left with Ouro.
+  // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it (WS37-15).
   const current = raw['shortcuts'] as Record<string, unknown> | undefined
-  if (current && Object.keys(current).some((id) => id.startsWith('ouro.'))) {
-    raw['shortcuts'] = Object.fromEntries(
-      Object.entries(current).filter(([id]) => !id.startsWith('ouro.'))
-    )
+  const retired = (id: string): boolean => id.startsWith('ouro.') || RETIRED_SHORTCUTS.has(id)
+  if (current && Object.keys(current).some(retired)) {
+    raw['shortcuts'] = Object.fromEntries(Object.entries(current).filter(([id]) => !retired(id)))
     changed = true
   }
 

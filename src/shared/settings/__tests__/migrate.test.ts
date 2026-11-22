@@ -586,6 +586,14 @@ describe('migrateStoredSettings — the old Familiar', () => {
     })
   })
 
+  it("drops its shortcut overrides and keeps everyone else's", () => {
+    const raw: Record<string, unknown> = {
+      shortcuts: { 'familiar.openInbox': 'ctrl_alt_o', 'agents.toggle': 'ctrl_alt_a' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw.shortcuts).toEqual({ 'agents.toggle': 'ctrl_alt_a' })
+  })
+
   it('keeps a squad value picked since', () => {
     const raw: Record<string, unknown> = {
       'familiar.maxConcurrentRuns': 4,

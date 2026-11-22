@@ -291,6 +291,7 @@ function startSquad(): Running {
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
       // Spaces reopen at launch before this, so a slot missed while quit has where to run.
       syncSchedules()
+      void carryBriefSchedule(roster)
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb)
@@ -528,13 +529,14 @@ function installListIpc(): void {
 /**
  * The old Familiar's brief schedule becomes Cid's morning pass (spec-familiar-squad
  * §10.1). Runs once, on the launch that migrated settings.json; a Cid file you've
- * already reworded keeps its own schedule.
+ * already reworded keeps its own schedule. Called once the roster has loaded:
+ * the running one's first load, or the cold one while the squad is off.
  */
-async function carryBriefSchedule(): Promise<void> {
+async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Promise<void> {
   const schedule = settingsService.takeLegacyBriefSchedule()
   if (!schedule) return
   try {
-    const roster = await listRoster()
+    const roster = await from
     if (!roster.squad.familiars.some((f) => f.id === 'cid')) return
     await roster.setSectionSchedule('cid', CID_BRIEF_SECTION, schedule)
   } catch (err) {
@@ -548,7 +550,7 @@ export function installSquad(): void {
   allowAppRoot(familiarsDir())
   unsubscribe = settingsService.onChange(apply)
   apply()
-  void carryBriefSchedule()
+  if (!running) void carryBriefSchedule(listRoster())
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
   ipcMain.handle('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   ipcMain.handle(
