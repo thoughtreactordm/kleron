@@ -1,0 +1,199 @@
+import { DatabaseSync } from 'node:sqlite'
+import { tmpdir } from 'os'
+import type Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// WS37-4 end to end: a job that tries `gh pr comment` is handed back, files a
+// `post` ask with its draft through `kleron_squad_ask`, keeps running, and a
+// click on Send posts the comment.
+
+vi.mock('electron', () => ({
+  app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },
+  BrowserWindow: { getAllWindows: () => [] }
+}))
+vi.mock('../../services/windowBroadcast', () => ({
+  broadcast: () => {},
+  onBroadcast: () => () => {}
+}))
+vi.mock('../../services/SettingsService', () => ({
+  settingsService: { get: () => undefined, getMode: () => 'advanced' }
+}))
+vi.mock('../../services/ChatDatabase', () => ({
+  getChatDatabase: () => {
+    throw new Error('not in tests')
+  },
+  searchMessages: () => [],
+  hashProjectPath: (projectPath: string) => projectPath
+}))
+
+import type { Familiar } from '../../../shared/familiar/squad'
+import type { SpaceEntry } from '../../../shared/spaces'
+import type { KleronToolContext } from '../core'
+import { exposesKleronTool, kleronToolGateInput } from '../gate'
+import { setSquadAsksBackend, squadAsk } from '../squad'
+import { applyMigrations } from '../../services/migrations/MigrationRunner'
+import type { FamiliarDb } from '../../familiar/store'
+import { SquadHost } from '../../familiar/squad/SquadHost'
+import { SquadStore } from '../../familiar/squad/SquadStore'
+import { hardLineVerdict } from '../../familiar/squad/hardLines'
+import { postCommand, type PostTarget } from '../../familiar/squad/squadAsks'
+
+const squadSql = import.meta.glob('../../familiar/squad/sql/*.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
+
+function openStore(): SquadStore {
+  const db = new DatabaseSync(':memory:')
+  const shim = {
+    exec: (sql: string) => db.exec(sql),
+    prepare: (sql: string) => db.prepare(sql),
+    transaction: (fn: () => void) => () => fn()
+  }
+  applyMigrations(shim as unknown as Database.Database, squadSql)
+  return new SquadStore(db as unknown as FamiliarDb)
+}
+
+const VIVI: Familiar = {
+  id: 'vivi',
+  name: 'Vivi',
+  avatar: { species: 'frog', color: 'orange' },
+  outcome: 'Vivi keeps the build green.',
+  on: true,
+  triggers: ['agent-todo'],
+  agent: null,
+  playbook: ''
+}
+const SPACE = {
+  id: 'space-1',
+  name: 'Kleron',
+  kind: 'project',
+  location: { type: 'local', path: '/projects/kleron' }
+} as SpaceEntry
+const WORKTREE = '/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test'
+
+let host: SquadHost
+let posted: { target: PostTarget; draft: string }[]
+
+beforeEach(() => {
+  posted = []
+  host = new SquadHost({
+    store: openStore(),
+    squad: () => ({ familiars: [VIVI], broken: [], removedBuiltIns: [] }),
+    caps: () => ({
+      maxDomains: 10,
+      maxConcurrent: 2,
+      allowanceUsdPerWeek: 5,
+      quotaReserve: 0.8,
+      maxTries: 3
+    }),
+    space: (id) => (id === SPACE.id ? SPACE : null),
+    card: () => null,
+    dispatch: async () => ({
+      ok: true,
+      chatId: 'chat-1',
+      agent: 'Claude',
+      brand: 'claude',
+      worktree: true,
+      prepared: { id: 'vivi-fix', branch: 'vivi/fix-the-flaky-test', path: WORKTREE },
+      woke: false
+    }),
+    readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+    stopChat: () => {},
+    act: {
+      post: async (_job, target, draft) => {
+        posted.push({ target, draft })
+      },
+      remove: async () => {}
+    }
+  })
+  setSquadAsksBackend(host)
+})
+
+afterEach(() => {
+  setSquadAsksBackend(null)
+  host.dispose('off')
+})
+
+const ctx = (conversationId: string): KleronToolContext => ({
+  conversationId,
+  brand: 'claude',
+  emit: () => {},
+  requestDecision: async () => ({ behavior: 'deny' }) as never
+})
+
+describe('kleron_squad_ask', () => {
+  it('is exposed to squad jobs only', () => {
+    const input = kleronToolGateInput({
+      nativeInteractionTools: true,
+      transport: 'stream-session',
+      planFlow: 'native',
+      taskSource: 'native-task-tools'
+    })
+    expect(input.squadJob).toBe(false)
+    expect(exposesKleronTool(squadAsk, input)).toBe(false)
+    expect(exposesKleronTool(squadAsk, { ...input, squadJob: true })).toBe(true)
+  })
+
+  it('hands back gh pr comment, files the draft, keeps the job running, and Send posts it', async () => {
+    const queued = host.startJob({
+      familiar: 'vivi',
+      spaceId: SPACE.id,
+      message: 'Fix the flaky test'
+    })
+    await host.pump()
+    expect(host.jobFor({ chatId: 'chat-1' })?.state).toBe('running')
+
+    // The job's gate refuses the comment and says how to hand it back.
+    const refused = hardLineVerdict(
+      {
+        tool: 'Bash',
+        input: { command: 'gh pr comment 42 --body "The flake was a race in the fixture."' },
+        cwd: WORKTREE
+      },
+      { familiar: 'vivi', worktree: WORKTREE, protectedPaths: [] }
+    )
+    expect(refused.allow).toBe(false)
+    expect(refused.reason).toMatch(/kleron_squad_ask with kind "post" and target "pr 42"/)
+
+    // The agent files it, and carries on.
+    const draft = 'The flake was a race in the fixture.'
+    const filed = await squadAsk.handler({ kind: 'post', target: 'pr 42', draft }, ctx('chat-1'))
+    expect(filed.isError).toBe(false)
+    expect(filed.content).toMatch(/Carry on with the rest of the job/)
+    await host.pump()
+    expect(host.jobFor({ chatId: 'chat-1' })).toMatchObject({ id: queued.id, state: 'running' })
+
+    const [ask] = host.asks()
+    expect(ask).toMatchObject({
+      familiar: 'vivi',
+      ask: { kind: 'post', jobId: queued.id, target: 'pr 42', draft }
+    })
+
+    // Send, from the test seam: the host posts the draft with gh.
+    await host.actOnAsk(ask.id, 'do')
+    expect(posted).toHaveLength(1)
+    expect(postCommand(posted[0].target, posted[0].draft)).toEqual({
+      argv: ['pr', 'comment', '42', '--body-file', '-'],
+      stdin: draft
+    })
+    expect(host.asks()).toEqual([])
+  })
+
+  it("tells a chat that isn't a job, and a bad ask, what went wrong", async () => {
+    const stray = await squadAsk.handler({ kind: 'stuck', note: 'help' }, ctx('not-a-job'))
+    expect(stray).toMatchObject({
+      isError: true,
+      content: expect.stringMatching(/not a squad job/)
+    })
+
+    host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Tidy' })
+    await host.pump()
+    const bad = await squadAsk.handler(
+      { kind: 'delete', what: 'Old files', target: 'build' },
+      ctx('chat-1')
+    )
+    expect(bad).toMatchObject({ isError: true, content: expect.stringMatching(/was not filed/) })
+  })
+})

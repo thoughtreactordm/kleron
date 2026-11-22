@@ -1,6 +1,7 @@
 // familiar/squad/hardLines.ts — the tool gate of every session in a squad
-// worktree (spec-familiar-squad §6.1, R3). It holds the two hard lines and
-// nothing else: a job runs unattended (R13), so any other call is allowed.
+// worktree (spec-familiar-squad §6.1, R3). It holds the two hard lines, then
+// the four hand-backs of §6.2 (`handBacks.ts`). A job runs unattended (R13),
+// so any other call is allowed.
 //
 // - Never modify itself: no write under `~/.kleron/familiars/`, Kleron's
 //   userData (settings, DBs), the app install, or the worktree's own git dir
@@ -17,7 +18,6 @@
 // Reuses `policy/shell.ts` and `policy/git.ts` as parsers, and the tool tables
 // of `policy/classify.ts`. Their action classes and tiers stay out. Electron-free.
 
-import os from 'os'
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
@@ -32,6 +32,7 @@ import {
   PATH_FIELDS,
   READ_PROGRAMS,
   SHELL_TOOLS,
+  SHELLS,
   WRITE_TOOLS,
   clip,
   kleronTool,
@@ -40,6 +41,14 @@ import {
   shellCommand,
   stripPrefixes
 } from '../policy/classify'
+import {
+  expandHome,
+  opaqueHandBack,
+  pushDeleteHandBack,
+  segmentHandBack,
+  toolHandBack,
+  type ShellWalk
+} from './handBacks'
 
 export interface HardLines {
   familiar: FamiliarId
@@ -49,6 +58,12 @@ export interface HardLines {
   protectedPaths: readonly string[]
   /** Home folder, for `~` and `$HOME`. Defaults to the OS one. */
   home?: string
+  /** The branch checked out in the worktree now, so a merge into another one is caught. */
+  branch?: () => string | undefined
+  /** Whether the job may make a paid call now: false once the allowance is spent (§5, U18). */
+  canSpend?: () => boolean
+  /** Scratch space outside the worktree a job may delete in. Defaults to the OS temp dir. */
+  tmpDir?: string
 }
 
 const ALLOW: ToolGateVerdict = { allow: true, reason: '' }
@@ -70,11 +85,12 @@ const SELF_TOOLS = new Set(['kleron_change_settings'])
 /** Decide one call of a squad worktree session. */
 export function hardLineVerdict(call: ToolGateCall, lines: HardLines): ToolGateVerdict {
   const kleron = kleronTool(call)
-  if (kleron) {
-    return SELF_TOOLS.has(kleron)
-      ? refuse(`${kleron} changes Kleron's own settings, and a Familiar never modifies itself.`)
-      : ALLOW
+  if (kleron && SELF_TOOLS.has(kleron)) {
+    return refuse(`${kleron} changes Kleron's own settings, and a Familiar never modifies itself.`)
   }
+  const back = toolHandBack(call, kleron, lines)
+  if (back) return back
+  if (kleron) return ALLOW
   const name = call.tool.toLowerCase()
   const cwd = call.cwd ?? lines.worktree
   if (SHELL_TOOLS.has(name)) {
@@ -111,17 +127,27 @@ function selfWrite(target: string, root: string): ToolGateVerdict {
   )
 }
 
-function shellVerdict(command: string, cwd: string, lines: HardLines): ToolGateVerdict {
+/** How deep `sh -c '…'` is read before the command counts as unreadable. */
+const MAX_NESTING = 8
+
+function shellVerdict(
+  command: string,
+  cwd: string,
+  lines: HardLines,
+  walk: ShellWalk = { branch: lines.branch?.() },
+  depth = 0
+): ToolGateVerdict {
   const parsed = parseShell(command)
-  if (parsed.opaque) {
+  if (parsed.opaque || depth > MAX_NESTING) {
     // Unreadable: refuse only what it could be hiding.
     const text = expandHome(command, lines)
     const root = lines.protectedPaths.find((p) => text.includes(p))
     if (root) return selfWrite(clip(command), root)
     if (/\bgit\b[\s\S]*\bpush\b/.test(command)) {
-      return refuse(`this push could not be read (${parsed.opaque}). Push with a plain command.`)
+      const why = parsed.opaque ?? 'nested too deep'
+      return refuse(`this push could not be read (${why}). Push with a plain command.`)
     }
-    return ALLOW
+    return opaqueHandBack(command) ?? ALLOW
   }
   let dir = cwd
   for (const seg of parsed.segments) {
@@ -144,8 +170,17 @@ function shellVerdict(command: string, cwd: string, lines: HardLines): ToolGateV
       if (target) dir = path.resolve(dir, expandHome(target, lines))
       continue
     }
+    // `bash -c '…'` runs a command line of its own: read it the same way.
+    if (SHELLS.has(program)) {
+      const at = args.findIndex((a) => /^-\w*c$/.test(a))
+      if (at !== -1 && args[at + 1] !== undefined) {
+        const inner = shellVerdict(args[at + 1], dir, lines, walk, depth + 1)
+        if (!inner.allow) return inner
+      }
+    }
     if (program === 'git') {
-      const verdict = gitVerdict(args, seg.raw, lines)
+      // Deleting a remote branch waits for you (§6.2): a hand-back, ahead of the push line.
+      const verdict = pushDeleteHandBack(args) ?? gitVerdict(args, seg.raw, lines)
       if (verdict) return verdict
     }
     if (isReader(program, args)) continue
@@ -165,6 +200,9 @@ function shellVerdict(command: string, cwd: string, lines: HardLines): ToolGateV
       const root = lines.protectedPaths.find((p) => text.includes(p))
       if (root) return selfWrite(clip(word), root)
     }
+    // Past the hard lines: what waits for you (§6.2).
+    const back = segmentHandBack(program, args, seg.raw, dir, walk, lines)
+    if (back) return back
   }
   return ALLOW
 }
@@ -203,15 +241,6 @@ function isReader(program: string, args: readonly string[]): boolean {
     return !args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fls)$/.test(a))
   }
   return READ_PROGRAMS.has(program)
-}
-
-/** `~` and `$HOME` spelled out, so a path can be compared. */
-function expandHome(text: string, lines: HardLines): string {
-  const home = lines.home ?? os.homedir()
-  return text
-    .replace(/^~(?=$|[/\\])/, home)
-    .replace(/(^|[\s'"=:(])~(?=[/\\])/g, `$1${home}`)
-    .replace(/\$\{HOME\}|\$HOME\b/g, home)
 }
 
 /** The protected path `target` lands in, from `cwd`; null when none. Follows links. */

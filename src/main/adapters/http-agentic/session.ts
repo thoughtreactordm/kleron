@@ -187,7 +187,7 @@ export class HttpAgenticSession {
       projectRoot: opts.projectRoot,
       familiar: !!opts.toolProfile
     })
-    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile, scope.hub)
+    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile, scope.hub, cwd)
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -270,7 +270,8 @@ export class HttpAgenticSession {
   private kleronGateFor(
     capabilities: AdapterCapabilities,
     profile: KleronToolProfile | undefined,
-    hub: boolean
+    hub: boolean,
+    cwd: string
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -279,6 +280,7 @@ export class HttpAgenticSession {
           planFlow: capabilities.planFlow,
           taskSource: capabilities.taskSource,
           hub,
+          cwd,
           ...toolProfileGate(profile)
         })
       : null
@@ -583,7 +585,12 @@ export class HttpAgenticSession {
 
   /** Recompute the gate from current settings and swap in the matching system prompt. */
   private refreshKleronGate(entry: HttpSessionEntry): void {
-    entry.kleronGate = this.kleronGateFor(entry.capabilities, entry.toolProfile, entry.hub)
+    entry.kleronGate = this.kleronGateFor(
+      entry.capabilities,
+      entry.toolProfile,
+      entry.hub,
+      entry.cwd
+    )
     const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }

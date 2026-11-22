@@ -73,6 +73,8 @@ export type JobParkedBy =
   | 'pause'
   /** Its chat went away (the space closed): it waits for you. */
   | 'lost'
+  /** A paid job past the weekly allowance: it resumes on Allow once, a raise, or a new week. */
+  | 'allowance'
 
 export interface Job {
   id: string
@@ -101,6 +103,8 @@ export interface Job {
   costBaseUsd: number
   /** Billed per use (counts against the allowance), not against a subscription. */
   paid: boolean
+  /** You clicked Allow once on its spend ask: it may spend past the allowance until it ends (U18). */
+  spendAllowed?: boolean
   /** Attempts whose turn failed. Past `familiar.squad.maxTries` the job is stuck. */
   tries: number
   createdAt: number
@@ -164,16 +168,50 @@ export interface SquadMemoryEntry {
   text: string
 }
 
-/** What a Familiar needs from you. */
+/**
+ * What a Familiar needs from you. `post` and `delete` targets use the forms
+ * {@link SQUAD_POST_TARGETS} and {@link SQUAD_DELETE_TARGETS} describe.
+ */
 export type SquadAsk =
   | { kind: 'route'; cardId: string; options: [FamiliarId, FamiliarId] }
   | { kind: 'post'; jobId: string; target: string; draft: string }
-  | { kind: 'delete'; jobId: string; what: string }
+  | { kind: 'delete'; jobId: string; what: string; target: string }
   | { kind: 'spend'; jobId: string; why: string; usd?: number }
   | { kind: 'stuck'; jobId: string; note: string }
   /** A new domain to accept (R11). */
   | { kind: 'domain'; draft: Familiar }
   | { kind: 'memory'; entry: SquadMemoryEntry }
+
+/** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
+export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
+export type SquadJobAskKind = (typeof SQUAD_JOB_ASK_KINDS)[number]
+
+/** Where a `post` ask's draft goes, as the tool describes it. */
+export const SQUAD_POST_TARGETS =
+  'a GitHub pull request or issue URL, "pr <number>" or "issue <number>" in this repo, ' +
+  'or "new issue" (the first line of the draft is its title). Anything else, an email ' +
+  'address or a channel, is shown to the owner to send by hand.'
+
+/** What a `delete` ask removes, as the tool describes it. */
+export const SQUAD_DELETE_TARGETS =
+  '"branch <name>" (on origin), "card <taskId>", "doc <wiki doc name>", or "file <absolute path>".'
+
+export type SquadAskState = 'open' | 'done' | 'dismissed'
+
+/** An ask as stored: Needs you lists the open ones (R23, WS37-11). */
+export interface SquadAskRecord {
+  id: string
+  ask: SquadAsk
+  /** The Familiar it is grouped under (U2), or null for the app's own routing asks. */
+  familiar: FamiliarId | null
+  /** `job` when the agent handed it back; `host` when the squad raised it (a spent allowance). */
+  raisedBy: 'job' | 'host'
+  state: SquadAskState
+  /** Why the last click on it failed. */
+  error?: string
+  createdAt: number
+  resolvedAt?: number
+}
 
 // ── Schedules ────────────────────────────────────────────────────────────────
 

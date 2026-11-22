@@ -79,6 +79,8 @@ interface Harness {
   chats: Map<string, JobChatState>
   stopped: string[]
   usage: Map<string, ProviderUsageSnapshot>
+  /** What Send and Delete ran. */
+  acted: { kind: 'post' | 'remove'; jobId: string; target: unknown; draft?: string }[]
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
   make(): SquadHost
 }
@@ -103,6 +105,7 @@ function harness(db = openDb()): Harness {
     chats: new Map(),
     stopped: [],
     usage: new Map(),
+    acted: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
       const branch = wt?.branch ?? 'none'
@@ -134,6 +137,14 @@ function harness(db = openDb()): Harness {
         readChat: (id) => self.chats.get(id) ?? null,
         stopChat: (id) => self.stopped.push(id),
         usage: { get: async (brand) => self.usage.get(brand) ?? null },
+        act: {
+          post: async (j, target, draft) => {
+            self.acted.push({ kind: 'post', jobId: j.id, target, draft })
+          },
+          remove: async (j, target) => {
+            self.acted.push({ kind: 'remove', jobId: j.id, target })
+          }
+        },
         now: () => clock
       }
       return new SquadHost(deps)
@@ -473,6 +484,126 @@ describe('park and resume', () => {
     h.host.pause('vivi')
     expect(job(v.id).state).toBe('parked')
     expect(job(c.id).state).toBe('running')
+  })
+})
+
+/** Both Familiars on an API-billed brand. */
+function paidSquad(): void {
+  h.squad.familiars = [
+    familiar('vivi', { agent: 'openrouter:some-model' }),
+    familiar('cid', { agent: 'openrouter:some-model' })
+  ]
+  const base = h.dispatchResult
+  h.dispatchResult = (input) => ({ ...base(input), brand: 'openrouter' }) as HubDispatchOutcome
+}
+
+describe('asks (WS37-4)', () => {
+  it('files a post ask while the job keeps running, and Send posts the draft', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', running())
+    const ask = h.host.fileAsk(j.id, { kind: 'post', target: 'pr 42', draft: 'Looks good' })
+    expect(ask).toMatchObject({
+      familiar: 'vivi',
+      raisedBy: 'job',
+      state: 'open',
+      ask: { kind: 'post', jobId: j.id, target: 'pr 42', draft: 'Looks good' }
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+    expect(h.host.asks().map((a) => a.id)).toEqual([ask.id])
+
+    const done = await h.host.actOnAsk(ask.id, 'do')
+    expect(done.state).toBe('done')
+    expect(h.acted).toEqual([
+      {
+        kind: 'post',
+        jobId: j.id,
+        target: { kind: 'comment', on: 'pr', number: '42' },
+        draft: 'Looks good'
+      }
+    ])
+    expect(h.host.asks()).toEqual([])
+    await expect(h.host.actOnAsk(ask.id, 'do')).rejects.toThrow(/already done/)
+  })
+
+  it('finds the job by its chat, else by its worktree', async () => {
+    const j = await queue()
+    expect(h.host.jobFor({ chatId: 'chat-1' })?.id).toBe(j.id)
+    expect(h.host.jobFor({ worktree: `${job(j.id).worktree}/` })?.id).toBe(j.id)
+    expect(h.host.jobFor({ chatId: 'someone-else', worktree: '/elsewhere' })).toBeNull()
+  })
+
+  it("refuses an ask it can't read, saying what it takes", async () => {
+    const j = await queue()
+    expect(() => h.host.fileAsk(j.id, { kind: 'post', target: 'pr 42', draft: ' ' })).toThrow(
+      /needs the draft/
+    )
+    expect(() =>
+      h.host.fileAsk(j.id, { kind: 'delete', what: 'The old branch', target: 'the old one' })
+    ).toThrow(/branch <name>/)
+    expect(() => h.host.fileAsk('no-job', { kind: 'stuck', note: 'x' })).toThrow(/No squad job/)
+  })
+
+  it('Delete deletes; a target sent by hand keeps the ask open with why; Dismiss drops it', async () => {
+    const j = await queue()
+    const del = h.host.fileAsk(j.id, {
+      kind: 'delete',
+      what: 'My merged branch',
+      target: 'branch vivi/old'
+    })
+    await h.host.actOnAsk(del.id, 'do')
+    expect(h.acted).toEqual([
+      { kind: 'remove', jobId: j.id, target: { kind: 'branch', name: 'vivi/old' } }
+    ])
+
+    const mail = h.host.fileAsk(j.id, { kind: 'post', target: 'me@example.com', draft: 'Hi' })
+    await expect(h.host.actOnAsk(mail.id, 'do')).rejects.toThrow(/send it yourself/)
+    expect(h.store.getAsk(mail.id)).toMatchObject({ state: 'open', error: /send it yourself/ })
+    expect((await h.host.actOnAsk(mail.id, 'dismiss')).state).toBe('dismissed')
+    expect(h.host.asks()).toEqual([])
+  })
+
+  it('a paid job that spends the allowance mid-job waits and asks once; Allow once lets it on', async () => {
+    paidSquad()
+    const j = await queue()
+    expect(job(j.id)).toMatchObject({ state: 'running', paid: true })
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({
+      state: 'parked',
+      parkedBy: 'allowance',
+      waitReason: "This week's $5 allowance is spent ($6.00)"
+    })
+    expect(h.stopped).toContain('chat-1')
+    const asks = h.host.asks()
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({ raisedBy: 'host', ask: { kind: 'spend', jobId: j.id } })
+    await h.host.pump()
+    await h.host.pump()
+    expect(h.host.asks()).toHaveLength(1)
+    const worktree = job(j.id).worktree!
+    expect(h.host.canSpend(worktree)).toBe(false)
+
+    await h.host.actOnAsk(asks[0].id, 'do')
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'running', spendAllowed: true, costBaseUsd: 6 })
+    expect(h.host.canSpend(worktree)).toBe(true)
+  })
+
+  it('each job the allowance holds raises its own spend ask (U18)', async () => {
+    paidSquad()
+    const first = await queue('vivi')
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    await h.host.pump()
+    const second = await queue('cid')
+    expect(job(second.id)).toMatchObject({
+      state: 'queued',
+      waitReason: "This week's $5 allowance is spent ($6.00)"
+    })
+    await h.host.pump()
+    const spendFor = h.host.asks().map((a) => (a.ask.kind === 'spend' ? a.ask.jobId : null))
+    // One each, and no more: the test clock stands still, so their order is the ids'.
+    expect(spendFor.sort()).toEqual([first.id, second.id].sort())
   })
 })
 
