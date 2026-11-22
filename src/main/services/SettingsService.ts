@@ -93,7 +93,8 @@ export class SettingsService extends EventEmitter {
   load(): void {
     const raw = readJsonFile(this.filePath)
     // Read before the migration drops the old brief's keys; the squad moves it into Cid's file.
-    this.legacyBrief = legacyBriefSchedule(raw)
+    // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
+    this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
     const migrated = migrateStoredSettings(raw)
     this.userOverrides = raw as Partial<SettingsSchema>
 
