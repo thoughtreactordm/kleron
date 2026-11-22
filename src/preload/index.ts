@@ -440,8 +440,8 @@ const api = {
     ipcRenderer.invoke('squad:pause', input) as Promise<void>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>
     ipcRenderer.invoke('squad:set-on', input) as Promise<void>,
-  squadOpenDomainFile: (familiar: string) =>
-    ipcRenderer.invoke('squad:open-domain-file', familiar) as Promise<void>,
+  squadDomainFile: (familiar: string) =>
+    ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
   squadJobs: (familiar: string) =>
     ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
   squadRouteMessage: (text: string) =>

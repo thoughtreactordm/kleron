@@ -22,6 +22,7 @@ import { settingsService } from '../../services/SettingsService'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
 import { kanbanServiceFor } from '../../services/KanbanService'
+import { allowAppRoot } from '../../services/projectState'
 import { WikiService } from '../../services/WikiService'
 import { getConversationCostUsd } from '../../services/ChatDatabase'
 import { getSpacePmRoot, listLiveSpaces } from '../../services/projectState'
@@ -396,6 +397,8 @@ function apply(): void {
 /** Follow `familiar.enabled` from now on (call once, after settings load). */
 export function installSquad(): void {
   if (unsubscribe) return
+  // The domain files live outside every repo (R21), and Kleron's editor opens them.
+  allowAppRoot(familiarsDir())
   unsubscribe = settingsService.onChange(apply)
   apply()
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).

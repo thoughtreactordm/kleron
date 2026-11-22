@@ -293,8 +293,8 @@ declare global {
       squadPause: (input: { familiar: string; paused: boolean }) => Promise<void>
       /** Switch a Familiar's domain on or off (R11). */
       squadSetOn: (input: { familiar: string; on: boolean }) => Promise<void>
-      /** Open a Familiar's domain file in the system editor (it lives outside every repo, R21). */
-      squadOpenDomainFile: (familiar: string) => Promise<void>
+      /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
+      squadDomainFile: (familiar: string) => Promise<string>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
       squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
       /** Who an unaddressed message to the squad goes to (R12). */
