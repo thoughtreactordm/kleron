@@ -132,6 +132,7 @@ export function toolIcon(toolName: string): string {
     if (op === 'report_progress') return 'i-lucide-megaphone'
     if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-lucide-cat'
     if (op === 'space_dispatch') return 'i-lucide-send'
+    if (op === 'squad_file_card') return 'i-lucide-paw-print'
   }
   return CATEGORY_ICON[toolCategory(toolName)]
 }

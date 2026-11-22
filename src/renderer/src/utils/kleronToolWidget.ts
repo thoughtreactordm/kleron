@@ -194,6 +194,14 @@ export type WidgetSpec =
       /** The prompt it was sent. */
       prompt?: string
     }
+  | {
+      kind: 'handoff'
+      /** The card `kleron_squad_file_card` filed into Agent To Do (R32). */
+      taskId: string
+      /** Its workstream id, e.g. `WS9-8`. */
+      ref?: string
+      title: string
+    }
 
 /** Ops whose result is (or names) one kanban card. */
 const SINGLE_CARD_OPS = new Set([
@@ -581,6 +589,16 @@ function resolveDispatch(
   }
 }
 
+/** `squad_file_card`: the card it filed, whose route the widget reads live. Not when it became an ask. */
+function resolveHandoff(payload: unknown): WidgetSpec | null {
+  if (!isObject(payload)) return null
+  const taskId = str(payload.taskId)
+  const title = str(payload.title)
+  if (!taskId || !title) return null
+  const ref = str(payload.ref)
+  return { kind: 'handoff', taskId, title, ...(ref ? { ref } : {}) }
+}
+
 function resolveSettings(payload: unknown): WidgetSpec | null {
   if (!isObject(payload) || !isObject(payload.applied)) return null
   const changes = Object.entries(payload.applied).map(([key, value]) => ({ key, value }))
@@ -647,6 +665,7 @@ export function resolveKleronWidget(
     return resolveFamiliarRequest(parsed, toolInput)
   }
   if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
+  if (op === 'squad_file_card') return resolveHandoff(parsed)
   if (!SINGLE_CARD_OPS.has(op)) return null
 
   const payload = isObject(parsed) ? parsed : null

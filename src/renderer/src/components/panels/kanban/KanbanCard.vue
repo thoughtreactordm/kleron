@@ -113,6 +113,34 @@
             </LazyTooltip>
           </div>
 
+          <!-- A hand-off's provenance (WS37-7, R32): the Familiar that filed it and the
+               job it came from. Opens that job's chat. -->
+          <div
+            v-if="filedBy && density !== 'compact'"
+            class="flex mt-1"
+            @click.stop
+            @dblclick.stop
+          >
+            <UButton
+              :label="`Filed by ${filedBy.familiar.name} · from ${filedBy.from}`"
+              color="neutral"
+              variant="link"
+              size="xs"
+              class="type-micro max-w-full p-0 text-muted"
+              :ui="{ label: 'truncate' }"
+              :disabled="!filedBy.chatId"
+              @click="openFiledChat"
+            >
+              <template #leading>
+                <FamiliarAvatar
+                  :look="squadLook(filedBy.familiar)"
+                  expression="idle"
+                  :size="14"
+                />
+              </template>
+            </UButton>
+          </div>
+
           <!-- The squad's chip (WS37-5, U4): "Vivi · next up" with the routing reason,
                "Routing…", or "Asked you: Cid or Vivi" with the pick. A card dropped on a
                Familiar's chip goes to that Familiar (R9). -->
@@ -366,6 +394,7 @@ import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/Familiar
 import { runExpression } from '@renderer/components/panels/familiar/avatar/expression'
 import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   KANBAN_CARD_MENU,
@@ -500,6 +529,19 @@ const squadBoard = useSquadBoardStore()
 const SQUAD_ICON_CLASS: Record<string, string> = {
   ...BADGE_COLOR_CLASS,
   info: 'text-info'
+}
+
+/** Which Familiar's job filed this card, if one did (R32). */
+const filedBy = computed(() => squadBoard.viewFor(props.card.taskId)?.filedBy)
+
+async function openFiledChat(): Promise<void> {
+  const chatId = filedBy.value?.chatId
+  if (!chatId) return
+  try {
+    await useLayoutStore().openConversationPanel(chatId)
+  } catch (error) {
+    notifyError({ title: `Couldn't open ${filedBy.value?.familiar.name}'s job chat`, error })
+  }
 }
 
 /** The route ask's pick: the two Familiars Jev was torn between (R10). */

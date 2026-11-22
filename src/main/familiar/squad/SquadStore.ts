@@ -4,6 +4,7 @@
 // Electron-free: tests run it on node:sqlite.
 
 import type {
+  CardHandoff,
   CardRoute,
   CardRouteBy,
   CardRouteState,
@@ -225,6 +226,37 @@ function rowToRoute(row: RouteRow): CardRoute {
 /** A route update: `null` clears an optional field. */
 export type RoutePatch = { [K in keyof RouteFields]?: RouteFields[K] | null }
 
+interface HandoffRow {
+  id: string
+  space_id: string
+  card_id: string
+  familiar: string
+  from_job_id: string
+  from_card_id: string | null
+  from_label: string
+  chat_id: string | null
+  summary: string | null
+  depth: number
+  created_at: number
+}
+
+function rowToHandoff(row: HandoffRow): CardHandoff {
+  const h: CardHandoff = {
+    id: row.id,
+    spaceId: row.space_id,
+    cardId: row.card_id,
+    familiar: row.familiar,
+    fromJobId: row.from_job_id,
+    from: row.from_label,
+    depth: row.depth,
+    createdAt: row.created_at
+  }
+  if (row.from_card_id) h.fromCardId = row.from_card_id
+  if (row.chat_id) h.chatId = row.chat_id
+  if (row.summary) h.summary = row.summary
+  return h
+}
+
 /** The squad-wide pause target. */
 const SQUAD = '*'
 
@@ -408,6 +440,47 @@ export class SquadStore {
   /** Drop a job that never started (its card left Agent To Do while it waited). */
   deleteJob(id: string): void {
     this.db.prepare('DELETE FROM squad_jobs WHERE id = ?').run(id)
+  }
+
+  // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────
+
+  insertHandoff(h: CardHandoff): void {
+    this.db
+      .prepare(
+        `INSERT INTO squad_handoffs (id, space_id, card_id, familiar, from_job_id, from_card_id, from_label, chat_id, summary, depth, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        h.id,
+        h.spaceId,
+        h.cardId,
+        h.familiar,
+        h.fromJobId,
+        h.fromCardId ?? null,
+        h.from,
+        h.chatId ?? null,
+        h.summary ?? null,
+        h.depth,
+        h.createdAt
+      )
+  }
+
+  /** The hand-off that filed `cardId`, or null when no job filed it. */
+  handoffForCard(spaceId: string, cardId: string): CardHandoff | null {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM squad_handoffs WHERE space_id = ? AND card_id = ? ORDER BY created_at DESC, id DESC LIMIT 1'
+      )
+      .get(spaceId, cardId) as HandoffRow | undefined
+    return row ? rowToHandoff(row) : null
+  }
+
+  /** One space's hand-offs, oldest first. */
+  listHandoffs(spaceId: string): CardHandoff[] {
+    const rows = this.db
+      .prepare('SELECT * FROM squad_handoffs WHERE space_id = ? ORDER BY created_at, id')
+      .all(spaceId) as HandoffRow[]
+    return rows.map(rowToHandoff)
   }
 
   // ── Pauses (U18) ──────────────────────────────────────────────────────────

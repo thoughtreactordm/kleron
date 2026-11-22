@@ -632,12 +632,14 @@ export class SquadRouting {
     for (const j of this.deps.store.listJobs()) {
       if (j.spaceId === spaceId && j.cardId) jobs.set(j.cardId, j)
     }
+    // The newest hand-off that filed each card (R32).
+    const filed = new Map(this.deps.store.listHandoffs(spaceId).map((h) => [h.cardId, h]))
     const ref = (id: FamiliarId | undefined): SquadFamiliarRef | undefined => {
       const f = id ? this.familiar(id) : undefined
       return f ? { id: f.id, name: f.name, avatar: f.avatar } : undefined
     }
     const out: SquadCardView[] = []
-    for (const cardId of new Set([...routes.keys(), ...jobs.keys()])) {
+    for (const cardId of new Set([...routes.keys(), ...jobs.keys(), ...filed.keys()])) {
       const route = routes.get(cardId)
       const routeOpen = !!route && OPEN_ROUTE_STATES.includes(route.state)
       // A route that's still asking outranks an older job on the same card.
@@ -647,6 +649,8 @@ export class SquadRouting {
       const jobCurrent = job && (routeOpen ? holds : job.state !== 'stuck') ? job : undefined
       const familiar = ref(jobCurrent?.familiar ?? route?.familiar)
       const options = route?.state === 'asked' && route.options ? route.options.map(ref) : []
+      const handoff = filed.get(cardId)
+      const filer = handoff ? ref(handoff.familiar) : undefined
       out.push({
         cardId,
         ...(route
@@ -673,6 +677,15 @@ export class SquadRouting {
                 ...(jobCurrent.waitReason ? { waitReason: jobCurrent.waitReason } : {}),
                 ...(jobCurrent.prUrl ? { prUrl: jobCurrent.prUrl } : {}),
                 ...(jobCurrent.startedAt !== undefined ? { startedAt: jobCurrent.startedAt } : {})
+              }
+            }
+          : {}),
+        ...(handoff && filer
+          ? {
+              filedBy: {
+                familiar: filer,
+                from: handoff.from,
+                ...(handoff.chatId ? { chatId: handoff.chatId } : {})
               }
             }
           : {})

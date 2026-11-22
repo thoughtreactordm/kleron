@@ -16,7 +16,7 @@ import {
   type Job,
   type JobPrState
 } from '../../../shared/familiar/squad'
-import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
+import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
@@ -38,6 +38,7 @@ import { postCommand } from './squadAsks'
 import {
   SquadHost,
   type AskAction,
+  type HandoffInput,
   type JobChatState,
   type SquadAskActions,
   type SquadCard
@@ -87,12 +88,33 @@ function readCard(spaceId: string, cardId: string): SquadCard | null {
   if (!pmRoot) return null
   const card = kanbanServiceFor(pmRoot).getCard(cardId)
   if (!card) return null
+  return toSquadCard(card)
+}
+
+function toSquadCard(card: KanbanCard): SquadCard {
   return {
     id: card.taskId,
     ...(card.workstreamId ? { ref: card.workstreamId } : {}),
+    ...(card.workstream ? { workstream: card.workstream } : {}),
     title: card.title,
     body: card.body
   }
+}
+
+/** A hand-off card into the space's Agent To Do (R32). */
+function fileBoardCard(spaceId: string, input: HandoffInput): SquadCard {
+  const entry = getSpaceEntry(spaceId)
+  const pmRoot = entry ? spacePmRoot(entry) : null
+  if (!pmRoot) throw new Error("The job's space can't be found, so there is no board to file on.")
+  // Creating the card sets the board up when it has none yet.
+  const card = kanbanServiceFor(pmRoot).createCard({
+    title: input.title,
+    body: input.body,
+    status: AGENT_TODO_STATUS,
+    ...(input.workstream ? { workstream: input.workstream } : {}),
+    ...(input.labels ? { labels: input.labels } : {})
+  })
+  return toSquadCard(card)
 }
 
 function spaceBoard(spaceId: string): ReturnType<typeof kanbanServiceFor> | null {
@@ -268,6 +290,12 @@ function startSquad(): Running {
     }),
     space: getSpaceEntry,
     card: readCard,
+    fileCard: (spaceId, input) => {
+      const card = fileBoardCard(spaceId, input)
+      // Route it now, after the host records the hand-off, not on the board watcher's beat.
+      setTimeout(() => sweep([spaceId]), 0)
+      return card
+    },
     dispatch: (input) => {
       const backend = getHubChatsBackend()
       return backend

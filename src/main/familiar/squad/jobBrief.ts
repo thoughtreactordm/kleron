@@ -2,12 +2,41 @@
 // §4, U16): the Familiar's playbook, then the card or message. Memory joins it
 // in P2. The job chat shows it as the collapsed job brief (WS37-13).
 
-import type { Familiar, Job } from '../../../shared/familiar/squad'
+import { HANDOFF_MAX_DEPTH, type Familiar, type Job } from '../../../shared/familiar/squad'
+
+/** Where a hand-off card came from (R34): who filed it, from what, and where that job had got to. */
+export interface JobOrigin {
+  /** The filing Familiar's name. */
+  by: string
+  from: string
+  summary?: string
+  depth: number
+}
 
 /** What the job is about: a board card, or a message to the Familiar. */
 export type JobSubject =
-  | { kind: 'card'; ref?: string; title: string; body: string }
+  | { kind: 'card'; ref?: string; title: string; body: string; origin?: JobOrigin }
   | { kind: 'message'; text: string }
+
+/** The receiving job's view of the job that filed its card (R34). */
+function originSection(origin: JobOrigin): string[] {
+  const summary = origin.summary?.trim()
+  return [
+    '## Where this card came from',
+    '',
+    `${origin.by} filed it while working ${origin.from}.` +
+      (summary ? ' Where that job had got to:' : ' That job left no checkpoint yet.'),
+    ...(summary ? ['', summary] : []),
+    '',
+    `For more, read that job's chat, the board, the wiki and its PRs. Don't message ${origin.by}: Familiars share work, not messages.`,
+    ...(origin.depth >= HANDOFF_MAX_DEPTH
+      ? [
+          '',
+          'This card is a hand-off, and hand-offs go one deep: a card you file from this job waits for the user before it reaches Agent To Do.'
+        ]
+      : [])
+  ]
+}
 
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
@@ -16,7 +45,8 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
       ? [
           `## The card${subject.ref ? ` ${subject.ref}` : ''}: ${subject.title}`,
           '',
-          subject.body.trim() || '(The card has no description.)'
+          subject.body.trim() || '(The card has no description.)',
+          ...(subject.origin ? ['', ...originSection(subject.origin)] : [])
         ]
       : ['## The message', '', subject.text.trim()]
   return [
@@ -35,6 +65,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.',
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
     '- When the work changes code, open a pull request and put its link in your last message.',
+    "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
     "- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with `kleron_squad_ask` and carry on. Merging is theirs too, and your pull request already asks for it.",
     "- End with a short report: what you did, and what's left."
   ].join('\n')

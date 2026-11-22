@@ -14,6 +14,7 @@ import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
 import { API_BILLED_BRANDS } from '../../../shared/familiar/squad'
+import { AGENT_TODO_STATUS } from '../../../shared/kanban'
 import { isWithinProjectRoot } from '../../util/pathConfinement'
 import { classifyConnector, connectorOf } from '../policy/connectors'
 import { classifyGh, gitSubcommand } from '../policy/git'
@@ -62,6 +63,13 @@ export function mergeHandBack(why: string): ToolGateVerdict {
   }
 }
 
+/** Kleron tools that can put a card in a column. */
+const KANBAN_WRITES = new Set([
+  'kleron_kanban_create_card',
+  'kleron_kanban_update_card',
+  'kleron_kanban_move_card'
+])
+
 /** Programs that send email. */
 const MAILERS = new Set([
   'mail',
@@ -93,6 +101,15 @@ export function toolHandBack(
   kleron: string | null,
   lines: HardLines
 ): ToolGateVerdict | null {
+  // A card for Agent To Do is a hand-off (R32): its tool records provenance and the depth (R33).
+  if (KANBAN_WRITES.has(kleron ?? '') && field(call.input, 'status') === AGENT_TODO_STATUS) {
+    return {
+      allow: false,
+      reason:
+        'A card for Agent To Do is a hand-off: file it with kleron_squad_file_card (title and ' +
+        'body), which records where it came from and routes it. Then carry on with the rest of the job.'
+    }
+  }
   if (kleron === 'kleron_kanban_delete_card') {
     const id = field(call.input, 'taskId')
     return handBack(

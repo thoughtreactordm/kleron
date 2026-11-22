@@ -570,3 +570,24 @@ describe('resolveKleronWidget: Hub dispatch (WS35-25)', () => {
     expect(resolveKleronWidget('kleron_space_dispatch', {}, 'not json')).toBeNull()
   })
 })
+
+describe('resolveKleronWidget: squad hand-off (WS37-7)', () => {
+  it('shows the card a job filed, and nothing when it became an ask', () => {
+    const out = JSON.stringify({
+      taskId: 't1',
+      ref: 'WS9-8',
+      title: 'Acceptance criteria',
+      spaceId: 's1',
+      status: 'agent-todo'
+    })
+    expect(resolveKleronWidget('mcp__kleron__kleron_squad_file_card', {}, out)).toEqual({
+      kind: 'handoff',
+      taskId: 't1',
+      ref: 'WS9-8',
+      title: 'Acceptance criteria'
+    })
+    expect(
+      resolveKleronWidget('kleron_squad_file_card', {}, 'Not filed yet: hand-offs go one deep.')
+    ).toBeNull()
+  })
+})

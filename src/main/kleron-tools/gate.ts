@@ -74,7 +74,8 @@ export interface KleronToolGateInput {
   hub?: boolean
   /**
    * The session runs in a squad worktree (spec-familiar-squad §6): a
-   * Familiar's job, under its hard lines. It gets `kleron_squad_ask`.
+   * Familiar's job, under its hard lines. It gets `kleron_squad_ask` and
+   * `kleron_squad_file_card`.
    */
   squadJob?: boolean
 }
@@ -214,7 +215,7 @@ export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
  * never Familiar (H31). No mode gates them, so they ship in every mode (H14).
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamiliar(g)
-/** A squad job's hand-backs (`kleron_squad_ask`): sessions in a squad worktree only. */
+/** A squad job's own tools (`kleron_squad_ask`, `_file_card`): sessions in a squad worktree only. */
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal access. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
