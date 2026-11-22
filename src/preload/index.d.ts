@@ -289,6 +289,21 @@ declare global {
       squadRoster: () => Promise<import('../shared/familiar/squadThread').SquadRosterEntry[]>
       /** Each Familiar's strip tile and peek (WS37-9, R24, U1). Empty while the squad is off. */
       squadStatus: () => Promise<import('../shared/familiar/squadThread').SquadFamiliarStatus[]>
+      /** The squad's open asks, as Needs you lists them (WS37-11, R23, U2). Empty while the squad is off. */
+      squadAsks: () => Promise<import('../shared/familiar/squadThread').SquadAskView[]>
+      /**
+       * A click on an ask: `do` runs it (Send, Delete, Allow once, file the card), `dismiss`
+       * drops it. `draft` is a post's edited text. Throws with why; the ask keeps the error.
+       */
+      squadActAsk: (input: {
+        id: string
+        action: 'do' | 'dismiss'
+        draft?: string
+      }) => Promise<unknown>
+      /** Give a hint and retry a stuck job (U17). */
+      squadRetryJob: (input: { jobId: string; hint: string }) => Promise<void>
+      /** Move a stuck job's card to To Do (U17). */
+      squadStuckToTodo: (input: { jobId: string }) => Promise<void>
       /** Pause or resume one Familiar: its running job parks, nothing new starts (U18). */
       squadPause: (input: { familiar: string; paused: boolean }) => Promise<void>
       /** Switch a Familiar's domain on or off (R11). */

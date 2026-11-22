@@ -1,27 +1,34 @@
 // stores/squadStatus.ts — each Familiar's strip tile and peek (spec-familiar-squad
-// §7: R24, U1, U6), read from main and refetched on `squad:changed`. The peek's
-// actions (Pause, Domain file, Switch off) go back through here.
+// §7: R24, U1, U6) and the squad's rows in Needs you (R23, U2), read from main
+// together and refetched on `squad:changed`, so the tile counts and the list
+// agree. The peek's actions (Pause, Domain file, Switch off) and the asks'
+// answers go back through here.
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { FamiliarId } from '@shared/familiar/squad'
-import type { SquadFamiliarStatus } from '@shared/familiar/squadThread'
+import type { SquadAskView, SquadFamiliarStatus } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
 
 const REFRESH_DEBOUNCE_MS = 150
 
 export const useSquadStatusStore = defineStore('squadStatus', () => {
   const statuses = ref(new Map<FamiliarId, SquadFamiliarStatus>())
+  /** The open asks, oldest first. */
+  const asks = ref<SquadAskView[]>([])
   let started = false
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | null = null
 
   async function refresh(): Promise<void> {
     const n = ++seq
-    const list = await window.api
-      .squadStatus()
-      .catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status'))
-    if (n === seq) statuses.value = new Map(list.map((s) => [s.familiar, s]))
+    const [list, open] = await Promise.all([
+      window.api.squadStatus().catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status')),
+      window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks'))
+    ])
+    if (n !== seq) return
+    statuses.value = new Map(list.map((s) => [s.familiar, s]))
+    asks.value = open
   }
 
   /** Start following the squad's state (idempotent). */
@@ -59,5 +66,39 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return window.api.squadDomainFile(familiar)
   }
 
-  return { statuses, ensureLoaded, statusFor, setPaused, setOn, domainFile, refresh }
+  /** Answer an ask: `do` runs it, `dismiss` drops it. `draft` is a post's edited text. Throws with why. */
+  async function actOnAsk(id: string, action: 'do' | 'dismiss', draft?: string): Promise<void> {
+    try {
+      await window.api.squadActAsk({ id, action, ...(draft !== undefined ? { draft } : {}) })
+    } finally {
+      // A failed action leaves the ask open with its error on it.
+      await refresh()
+    }
+  }
+
+  /** Give a hint and retry a stuck job (U17). Throws with why. */
+  async function retryJob(jobId: string, hint: string): Promise<void> {
+    await window.api.squadRetryJob({ jobId, hint })
+    await refresh()
+  }
+
+  /** Move a stuck job's card to To Do (U17). Throws with why. */
+  async function moveStuckToTodo(jobId: string): Promise<void> {
+    await window.api.squadStuckToTodo({ jobId })
+    await refresh()
+  }
+
+  return {
+    statuses,
+    asks,
+    ensureLoaded,
+    statusFor,
+    setPaused,
+    setOn,
+    domainFile,
+    actOnAsk,
+    retryJob,
+    moveStuckToTodo,
+    refresh
+  }
 })

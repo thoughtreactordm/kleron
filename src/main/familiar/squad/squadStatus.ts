@@ -2,8 +2,15 @@
 // show (spec-familiar-squad §7: R24, U1, U6), read from the host's jobs, asks
 // and pauses. Pure, so it is tested without electron.
 
-import type { Familiar, Job, SquadAsk, SquadAskRecord } from '../../../shared/familiar/squad'
-import type { SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
+import type {
+  Familiar,
+  FamiliarId,
+  Job,
+  SquadAsk,
+  SquadAskRecord,
+  SquadFamiliarRef
+} from '../../../shared/familiar/squad'
+import type { SquadAskView, SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
 import { askNote } from './squadThreads'
 
 export interface SquadStatusInput {
@@ -85,4 +92,47 @@ export function familiarStatuses(input: SquadStatusInput): SquadFamiliarStatus[]
       lastFinishedAt: finished.length ? Math.max(...finished) : null
     }
   })
+}
+
+/**
+ * The open asks as Needs you lists them (R23, U2), oldest first. Each is
+ * credited to its job's space, or a route ask to its card's. These are the
+ * same records the tiles count, so the two agree.
+ */
+export function askViews(input: {
+  familiars: readonly Familiar[]
+  jobs: readonly Job[]
+  asks: readonly SquadAskRecord[]
+}): SquadAskView[] {
+  const byId = new Map(input.familiars.map((f) => [f.id, f]))
+  const jobs = new Map(input.jobs.map((j) => [j.id, j]))
+  const ref = (id: FamiliarId): SquadFamiliarRef => {
+    const f = byId.get(id)
+    // A Familiar whose file went away keeps its asks, with a plain face.
+    return { id, name: f?.name ?? id, avatar: f?.avatar ?? { species: 'cat', color: 'stone' } }
+  }
+  return input.asks
+    .filter((a) => a.state === 'open')
+    .map((rec) => {
+      const job = 'jobId' in rec.ask ? (jobs.get(rec.ask.jobId) ?? null) : null
+      return {
+        id: rec.id,
+        ask: rec.ask,
+        familiar: rec.familiar ? ref(rec.familiar) : null,
+        spaceId: rec.ask.kind === 'route' ? rec.ask.spaceId : (job?.spaceId ?? null),
+        label: askLabel(rec.ask),
+        job: job
+          ? {
+              id: job.id,
+              title: job.title,
+              chatId: job.chatId,
+              state: job.state,
+              ...(job.cardId ? { cardId: job.cardId } : {})
+            }
+          : null,
+        options: rec.ask.kind === 'route' ? rec.ask.options.map(ref) : [],
+        ...(rec.error ? { error: rec.error } : {}),
+        createdAt: rec.createdAt
+      }
+    })
 }

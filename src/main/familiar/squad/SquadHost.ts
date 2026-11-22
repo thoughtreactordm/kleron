@@ -26,13 +26,13 @@ import {
   type SquadAskState,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
-import type { SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
+import type { SquadAskView, SquadFamiliarStatus } from '../../../shared/familiar/squadThread'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
-import { familiarStatuses } from './squadStatus'
+import { askViews, familiarStatuses } from './squadStatus'
 
 /** The caps a start checks (§5). Defaults with no ceilings (R7). */
 export interface SquadCaps {
@@ -460,6 +460,11 @@ export class SquadHost {
     })
   }
 
+  /** The open asks as Needs you lists them (R23, U2): the same ones `statuses` counts. */
+  askViews(familiars: readonly Familiar[]): SquadAskView[] {
+    return askViews({ familiars, jobs: this.deps.store.listJobs(), asks: this.asks() })
+  }
+
   /** Undo `pause`. Jobs it parked resume on the next pump. */
   resume(familiar?: FamiliarId): void {
     this.deps.store.setPaused(false, familiar)
@@ -564,9 +569,10 @@ export class SquadHost {
    * A click on an ask (§6.2). `do` runs its action from the host: Send posts
    * the draft, Delete deletes, Allow once lets that one job spend past the
    * allowance (U18), and a stuck note is just read. `dismiss` drops it. A failed
-   * action keeps the ask open with the error on it, and throws.
+   * action keeps the ask open with the error on it, and throws. `draft` is a
+   * post's text as you edited it, sent in place of the job's.
    */
-  async actOnAsk(id: string, action: AskAction): Promise<SquadAskRecord> {
+  async actOnAsk(id: string, action: AskAction, draft?: string): Promise<SquadAskRecord> {
     const rec = this.deps.store.getAsk(id)
     if (!rec) throw new Error(`No squad ask "${id}".`)
     if (rec.state !== 'open') throw new Error(`That ask is already ${rec.state}.`)
@@ -577,7 +583,8 @@ export class SquadHost {
     }
     if (action === 'dismiss') return close('dismissed')
     try {
-      await this.runAsk(rec.ask)
+      const edited = draft?.trim()
+      await this.runAsk(rec.ask.kind === 'post' && edited ? { ...rec.ask, draft: edited } : rec.ask)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.deps.store.setAskState(id, 'open', this.now(), message)
@@ -883,6 +890,10 @@ export class SquadHost {
           })
         }
         continue
+      }
+      // Nothing holds it now (a raise, a new week): the allowance's ask is answered.
+      for (const ask of this.deps.store.openAsksFor(job.id, 'spend')) {
+        if (ask.raisedBy === 'host') this.deps.store.setAskState(ask.id, 'done', this.now())
       }
       await this.launch(job)
     }

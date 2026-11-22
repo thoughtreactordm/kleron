@@ -67,6 +67,11 @@ export function createApiMock(): ApiMock {
     onStreamIdleEnd: register(streamIdle),
     onTerminalData: register(terminalData),
     onKleronMcpInteractionCancelled: register(mcpCancelled),
+    onSquadChanged: vi.fn(() => () => {}),
+
+    // ── squad (Needs you reads its asks beside the tiles' statuses) ──
+    squadStatus: vi.fn(async () => [] as unknown[]),
+    squadAsks: vi.fn(async () => [] as unknown[]),
 
     // ── chat DB ──
     chatCreateConversation: vi.fn(async () => {}),

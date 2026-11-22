@@ -625,6 +625,27 @@ describe('asks (WS37-4)', () => {
     // One each, and no more: the test clock stands still, so their order is the ids'.
     expect(spendFor.sort()).toEqual([first.id, second.id].sort())
   })
+
+  it('Send posts your edited draft in place of the job’s (WS37-11)', async () => {
+    const j = await queue()
+    const ask = h.host.fileAsk(j.id, { kind: 'post', target: 'pr 42', draft: 'Looks good' })
+    await h.host.actOnAsk(ask.id, 'do', '  Looks good, merging after CI.  ')
+    expect(h.acted).toEqual([
+      expect.objectContaining({ kind: 'post', draft: 'Looks good, merging after CI.' })
+    ])
+  })
+
+  it('a raised allowance lets the held job start and answers its spend ask (WS37-11)', async () => {
+    paidSquad()
+    const j = await queue()
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    await h.host.pump()
+    expect(h.host.asks()).toHaveLength(1)
+    h.caps.allowanceUsdPerWeek = 10
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+    expect(h.host.asks()).toEqual([])
+  })
 })
 
 describe('card lifecycle (WS37-6)', () => {
