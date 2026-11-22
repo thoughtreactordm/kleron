@@ -27,6 +27,7 @@ import { getPmRoot } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import { archiveFile } from './archiveFile'
 import {
+  AGENT_TODO_STATUS,
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
   KANBAN_BOARD_VERSION,
@@ -180,7 +181,7 @@ export class KanbanService {
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
     if (board.version < KANBAN_BOARD_VERSION) {
-      const migrated = this.migrateBoardToV2(board)
+      const migrated = this.migrateBoard(board)
       this.writeBoard(migrated)
       return migrated
     }
@@ -479,10 +480,18 @@ export class KanbanService {
     }
   }
 
-  private migrateBoardToV2(board: KanbanBoard): KanbanBoard {
+  /** Bring an older board up to date. Each insert is a no-op when the column is there. */
+  private migrateBoard(board: KanbanBoard): KanbanBoard {
     const columns = board.columns.map((column) => ({ ...column }))
+    // v2
     insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
     insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
+    // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
+    insertColumnIfMissing(
+      columns,
+      { id: AGENT_TODO_STATUS, title: 'Agent To Do', order: 0 },
+      'in-progress'
+    )
 
     return {
       version: KANBAN_BOARD_VERSION,

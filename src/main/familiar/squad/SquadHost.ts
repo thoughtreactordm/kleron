@@ -237,6 +237,18 @@ export class SquadHost {
     return job
   }
 
+  /**
+   * Drop a job that never started: its card left Agent To Do while it waited.
+   * A job that ever ran is kept, so false.
+   */
+  withdrawJob(id: string): boolean {
+    const job = this.deps.store.getJob(id)
+    if (!job || job.startedAt !== undefined || job.state === 'running') return false
+    this.deps.store.deleteJob(id)
+    this.deps.onChange?.()
+    return true
+  }
+
   /** Pause the squad (no `familiar`) or one Familiar: running jobs park, nothing new starts (U18). */
   pause(familiar?: FamiliarId): void {
     this.deps.store.setPaused(true, familiar, this.now())
@@ -384,6 +396,9 @@ export class SquadHost {
         return
       case 'stuck':
         return
+      case 'route':
+        // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.
+        throw new Error('Pick the Familiar that should take it.')
       default:
         throw new Error(`A ${ask.kind} ask isn't answered from here yet.`)
     }

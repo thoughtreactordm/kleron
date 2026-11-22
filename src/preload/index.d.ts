@@ -273,6 +273,18 @@ declare global {
         cardId?: string
         message?: string
       }) => Promise<import('../shared/familiar/squad').Job>
+      /** What each card the squad touched shows: route, Familiar, job (WS37-5, U4). */
+      squadBoard: (spaceId: string) => Promise<import('../shared/familiar/squad').SquadCardView[]>
+      /** Hand cards straight to a Familiar: a drop on its avatar (R9). */
+      squadAssign: (input: {
+        spaceId: string
+        cardIds: string[]
+        familiar: string
+      }) => Promise<void>
+      /** Your pick on a route ask (R10). */
+      squadAnswerRoute: (input: { askId: string; familiar: string }) => Promise<void>
+      /** Routes or squad jobs changed: refetch `squadBoard`. */
+      onSquadChanged: (callback: () => void) => () => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

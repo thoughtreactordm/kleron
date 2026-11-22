@@ -239,13 +239,17 @@ export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
   { id: 'blocked', title: 'Blocked', order: 1 },
   { id: 'todo', title: 'To Do', order: 2 },
-  { id: 'in-progress', title: 'In Progress', order: 3 },
-  { id: 'in-review', title: 'In Review', order: 4 },
-  { id: 'done', title: 'Done', order: 5 }
+  { id: 'agent-todo', title: 'Agent To Do', order: 3 },
+  { id: 'in-progress', title: 'In Progress', order: 4 },
+  { id: 'in-review', title: 'In Review', order: 5 },
+  { id: 'done', title: 'Done', order: 6 }
 ]
 
-/** Current board schema version. */
-export const KANBAN_BOARD_VERSION = 2
+/** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
+export const AGENT_TODO_STATUS = 'agent-todo'
+
+/** Current board schema version. v3 added Agent To Do. */
+export const KANBAN_BOARD_VERSION = 3
 
 /** Special card status used for off-board triage items. */
 export const TRIAGE_STATUS = 'triage'

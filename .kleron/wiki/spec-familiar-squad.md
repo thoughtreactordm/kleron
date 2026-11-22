@@ -175,6 +175,18 @@ first, when to hand back.
 - Non-card jobs never touch the board (R30).
 - **UX: mock pending:** the column, a claimed card, a routing ask, drag-to-avatar.
 
+**As built (WS37-5):**
+- The column came with board version 3. A v2 board gains it once, before In Progress. A v3 board you removed it from stays as you left it.
+- Routing is level-triggered (`SquadRouting.sweep`). Each board change in a live space compares the board with its open routes, so a quit mid-route, a card dragged out or a `git pull` all settle the same way. Routes are rows in `squad.db` (`squad_routes`). They are kept after they close, and your answers (`by: 'you'`, with the two options) are the routing-memory input for P2.
+- **Candidates:** switched-on Familiars within the domain cap, whose triggers include `agent-todo`. When there's only one, it claims the card with no Jev call. When there are none, the card waits as "Not routed" until one switches on.
+- **Jev has no free-text answer.** Its typed `choice` gives a pick and probabilities, so the reason is built from them: "Routed to Vivi (90% sure): <outcome line>". The runner-up for the ask comes from the probabilities.
+- **An unavailable or failing Jev** asks you, giving the error as the reason.
+- **A claim is a queued job** (`SquadHost.startJob`), so the host's caps decide when it starts. When the job starts, the card moves to In Progress.
+- **A card that leaves the column before its job starts** cancels the route. The queued job is withdrawn (`withdrawJob`) and any open ask is dismissed.
+- **A dismissed route ask** leaves the card "Not routed", and it isn't asked again. Drag the card onto a Familiar to hand it over.
+- The route ask carries `spaceId` and `title` as well as the card id. Until Needs you lands (WS37-11), you answer it from the card's "Asked you" chip, which opens a menu with the two Familiars. `actOnAsk('do')` refuses it, because it needs a pick.
+- **The drop target is the whole Familiar chip on a card**, since the avatar alone is too small to hit. A card from another column moves into Agent To Do. A card whose job has started can't be reassigned.
+
 ## 4. Jobs
 
 - **Start:** a trigger fires for a Familiar. The squad host checks the caps (R7, R26).

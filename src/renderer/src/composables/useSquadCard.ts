@@ -1,0 +1,107 @@
+// composables/useSquadCard.ts — a board card's squad chip (spec-familiar-squad
+// U4): "Vivi · next up" with the routing reason as its tooltip, "Routing…",
+// or "Asked you: Cid or Vivi". It reuses KanbanCard's Familiar assignee chip.
+
+import { computed, unref, type ComputedRef, type Ref } from 'vue'
+import type { FamiliarLook } from '@renderer/components/panels/familiar/avatar/expression'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import type { JobState, SquadCardView, SquadFamiliarRef } from '@shared/familiar/squad'
+import { useSquadBoardStore } from '../stores/squadBoard'
+
+export interface SquadChip {
+  label: string
+  color: 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info'
+  /** Shown when no Familiar holds the card yet. */
+  icon?: string
+  spin?: boolean
+  tooltip?: string
+  familiar?: SquadFamiliarRef
+  look?: FamiliarLook
+  expression: FamiliarExpression
+  /** A route ask waiting on you: its id and the two it offers. */
+  ask?: { id: string; options: [SquadFamiliarRef, SquadFamiliarRef] }
+}
+
+/** The avatar look a Familiar file names. The squad's tone is always soft (R29). */
+export function squadLook(f: SquadFamiliarRef): FamiliarLook {
+  return {
+    species: f.avatar.species,
+    color: f.avatar.color,
+    eye: f.avatar.accent ?? 'ink',
+    tone: 'soft'
+  }
+}
+
+const JOB_CHIP: Record<
+  JobState,
+  { label: string; color: SquadChip['color']; expression: FamiliarExpression }
+> = {
+  queued: { label: 'next up', color: 'neutral', expression: 'idle' },
+  running: { label: 'running', color: 'success', expression: 'working' },
+  parked: { label: 'parked', color: 'warning', expression: 'asleep' },
+  stuck: { label: 'stuck', color: 'error', expression: 'failed' },
+  'in-review': { label: 'in review', color: 'info', expression: 'done' },
+  done: { label: 'done', color: 'neutral', expression: 'done' }
+}
+
+const PR_NUMBER = /\/pull\/(\d+)/
+
+const lines = (...parts: (string | undefined)[]): string | undefined =>
+  parts.filter(Boolean).join('\n') || undefined
+
+export function squadChip(view: SquadCardView | undefined): SquadChip | null {
+  if (!view) return null
+  const route = view.route
+  const f = view.familiar
+
+  if (route?.state === 'routing') {
+    return {
+      label: 'Routing…',
+      color: 'neutral',
+      icon: 'i-lucide-loader-circle',
+      spin: true,
+      expression: 'idle'
+    }
+  }
+  if (route?.state === 'asked' && view.options && route.askId) {
+    const [a, b] = view.options
+    return {
+      label: `Asked you: ${a.name} or ${b.name}`,
+      color: 'warning',
+      icon: 'i-lucide-split',
+      tooltip: lines(route.reason, 'Pick one here, or drag the card onto a Familiar.'),
+      expression: 'needs',
+      ask: { id: route.askId, options: view.options }
+    }
+  }
+  if (route?.state === 'unrouted') {
+    return {
+      label: 'Not routed',
+      color: 'neutral',
+      icon: 'i-lucide-circle-help',
+      tooltip: route.reason,
+      expression: 'idle'
+    }
+  }
+  if (!f) return null
+
+  const job = view.job
+  const meta = JOB_CHIP[job?.state ?? 'queued']
+  let label = meta.label
+  const pr = job?.prUrl ? PR_NUMBER.exec(job.prUrl)?.[1] : undefined
+  if (job?.state === 'in-review' && pr) label = `PR #${pr}, waiting for your merge`
+  return {
+    label: `${f.name} · ${label}`,
+    color: meta.color,
+    tooltip: lines(route?.reason, job?.waitReason),
+    familiar: f,
+    look: squadLook(f),
+    expression: meta.expression
+  }
+}
+
+export function useSquadCard(taskId: Ref<string> | string): ComputedRef<SquadChip | null> {
+  const store = useSquadBoardStore()
+  store.ensureLoaded()
+  return computed(() => squadChip(store.viewFor(unref(taskId))))
+}

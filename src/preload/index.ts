@@ -411,6 +411,22 @@ const api = {
     ipcRenderer.invoke('squad:dev-start-job', input) as Promise<
       import('../shared/familiar/squad').Job
     >,
+  // Squad routing (WS37-5): the board's chips, a drop on an avatar, a route ask's answer.
+  squadBoard: (spaceId: string) =>
+    ipcRenderer.invoke('squad:board', spaceId) as Promise<
+      import('../shared/familiar/squad').SquadCardView[]
+    >,
+  squadAssign: (input: { spaceId: string; cardIds: string[]; familiar: string }) =>
+    ipcRenderer.invoke('squad:assign', input) as Promise<void>,
+  squadAnswerRoute: (input: { askId: string; familiar: string }) =>
+    ipcRenderer.invoke('squad:answer-route', input) as Promise<void>,
+  onSquadChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('squad:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:changed', handler)
+    }
+  },
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)
