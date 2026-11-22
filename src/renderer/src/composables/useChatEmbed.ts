@@ -10,6 +10,11 @@ import { inject, provide, type InjectionKey } from 'vue'
  */
 export interface ChatEmbedContext {
   embedded: boolean
+  /**
+   * A popover hosts it (a Familiar's thread over a space, WS37-10): the host
+   * draws the thread's header, and the messages get a narrow column's padding.
+   */
+  popover?: boolean
 }
 
 const CHAT_EMBED_KEY: InjectionKey<ChatEmbedContext> = Symbol('chatEmbed')

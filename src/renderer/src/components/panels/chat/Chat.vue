@@ -56,7 +56,7 @@
 
       <!-- A Familiar's thread names who you're talking to (WS37-8). -->
       <SquadThreadHeader
-        v-if="threadFamiliar"
+        v-if="threadFamiliar && !popover"
         :familiar="threadFamiliar"
       />
 
@@ -617,7 +617,7 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
-const { embedded } = useChatEmbed()
+const { embedded, popover = false } = useChatEmbed()
 
 /** Global chat density — drives message spacing and (via children) collapse/quiet. */
 const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
@@ -636,15 +636,17 @@ const densitySpacingOffset = computed(() => {
   }
 })
 const densityMessagesRootClass = computed(() => {
+  // A popover's narrow column keeps the density's gaps but not its side air.
+  const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
   switch (densityMode.value) {
     case 'spacious':
       // Wider gap between messages; intra-message air lives in MessageParts CSS.
-      return 'px-8 pt-12 gap-6 chat-density-spacious'
+      return `${pad('px-8 pt-12')} gap-6 chat-density-spacious`
     case 'compact':
     case 'quiet':
-      return 'px-6 pt-4 gap-1 chat-density-compact'
+      return `${pad('px-6 pt-4')} gap-1 chat-density-compact`
     default:
-      return 'px-8 pt-8 gap-2 chat-density-default'
+      return `${pad('px-8 pt-8')} gap-2 chat-density-default`
   }
 })
 
