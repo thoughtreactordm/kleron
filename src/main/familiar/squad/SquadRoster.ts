@@ -18,7 +18,7 @@ import type {
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
-import { parseFamiliarFile } from './familiarFile'
+import { parseFamiliarFile, withOn } from './familiarFile'
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
@@ -122,7 +122,23 @@ export class SquadRoster {
     return this.reload()
   }
 
-  private fileFor(id: FamiliarId): string {
+  /** Switch a domain on or off (R11) by rewriting its frontmatter's `on:`. */
+  async setOn(id: FamiliarId, on: boolean): Promise<SquadSnapshot> {
+    const file = this.fileFor(id)
+    let raw: string
+    try {
+      raw = await fs.readFile(file, 'utf8')
+    } catch (err) {
+      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      throw err
+    }
+    const next = withOn(raw, on)
+    if (next !== raw) await fs.writeFile(file, next)
+    return this.reload()
+  }
+
+  /** The domain file of `id`. Throws on an id that would leave the folder. */
+  fileFor(id: FamiliarId): string {
     const file = path.join(this.dir, `${id}.md`)
     if (path.dirname(file) !== this.dir) throw new Error(`'${id}' isn't a Familiar id`)
     return file
