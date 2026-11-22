@@ -287,42 +287,58 @@
           leave-to-class="opacity-0 translate-y-1"
         >
           <div
-            v-if="fileMenu.isOpen.value"
+            v-if="mentionMenu.isOpen.value"
             class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
           >
             <div class="py-1">
               <button
-                v-for="(filePath, idx) in fileMenu.filtered.value"
-                :key="filePath"
+                v-for="(item, idx) in mentionMenu.filtered.value"
+                :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
                 :ref="
                   (el) => {
-                    if (idx === fileMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
+                    if (idx === mentionMenu.selectedIndex.value)
+                      scrollItemIntoView(el as HTMLElement)
                   }
                 "
                 class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
                 :class="
-                  idx === fileMenu.selectedIndex.value
+                  idx === mentionMenu.selectedIndex.value
                     ? 'bg-elevated text-highlighted'
                     : 'text-default hover:bg-elevated/50'
                 "
-                @mousedown.prevent="fileMenu.select(idx)"
-                @mouseenter="fileMenu.selectedIndex.value = idx"
+                @mousedown.prevent="mentionMenu.select(idx)"
+                @mouseenter="mentionMenu.selectedIndex.value = idx"
               >
-                <UIcon
-                  name="i-lucide-file"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-baseline gap-2">
-                    <span class="font-medium">{{ fileDisplayName(filePath) }}</span>
-                    <span class="text-xs text-muted/60 truncate">{{
-                      fileDisplayDir(filePath)
-                    }}</span>
+                <template v-if="item.kind === 'familiar'">
+                  <FamiliarAvatar
+                    :look="squadLook(item.familiar)"
+                    expression="idle"
+                    :size="16"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-baseline gap-2">
+                      <span class="font-medium">{{ item.familiar.name }}</span>
+                      <span class="text-xs text-muted/60 truncate">Message in its thread</span>
+                    </div>
                   </div>
-                </div>
+                </template>
+                <template v-else>
+                  <UIcon
+                    name="i-lucide-file"
+                    class="size-4 shrink-0 text-muted"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-baseline gap-2">
+                      <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
+                      <span class="text-xs text-muted/60 truncate">{{
+                        fileDisplayDir(item.path)
+                      }}</span>
+                    </div>
+                  </div>
+                </template>
               </button>
               <div
-                v-if="fileMenu.filtered.value.length === 0"
+                v-if="mentionMenu.filtered.value.length === 0"
                 class="px-3 py-4 text-center text-sm text-muted"
               >
                 No matching files
@@ -517,6 +533,9 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
 import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { atHub } from '@renderer/composables/hubState'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -807,15 +826,22 @@ const {
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
+/** Familiars `@name` can address: the switched-on ones, in a Hub chat (WS37-8). */
+const mentionFamiliars = computed(() => {
+  const id = effectiveConvId.value
+  const hub = id ? chatStore.inHub(id) : atHub.value
+  return hub ? squadThreads.roster.value.filter((f) => f.on) : []
+})
+
 const {
   slashMenu,
-  fileMenu,
+  mentionMenu,
   resolveDisplayContent,
   commandIcon,
   fileDisplayName,
   fileDisplayDir,
   onTypeaheadKeydown
-} = useChatTypeaheads({ input, projectFiles })
+} = useChatTypeaheads({ input, projectFiles, familiars: mentionFamiliars })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })

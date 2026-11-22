@@ -282,12 +282,25 @@ export function useSquadThreads(): SquadThreadsApi {
 
   /**
    * The composer's hook, ahead of its own send. A message in a thread whose
-   * Familiar has a running job steers it; `@name …` in a Hub chat goes to that
-   * Familiar, with a route card left in the Hub chat. True when it was handled.
+   * Familiar has a running job steers it; `@name …` in a Hub chat (another
+   * Familiar's thread included) goes to that Familiar, with a route card left
+   * where you typed it. True when it was handled.
    */
   async function intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean> {
+    const inHubChat = convKey ? chat.inHub(convKey) : atHub.value
+    // The list may not have loaded yet when you send the first @name.
+    if (inHubChat && queued.text.trimStart().startsWith('@') && !roster.value.length) {
+      await refreshRoster()
+    }
+    const addressed = inHubChat
+      ? parseAddress(
+          queued.text,
+          roster.value.filter((f) => f.on)
+        )
+      : null
     const threadOf = familiarOfThread(convKey)
-    if (threadOf && convKey) {
+    // In a Familiar's own thread, `@` itself is just a message to it; `@another` goes there.
+    if (threadOf && convKey && (!addressed || addressed.familiar === threadOf)) {
       if (!(await runningJob(threadOf))) {
         const context = linesSinceReply(convKey)
         if (context) queued.agentPrompt = context + queued.agentPrompt
@@ -296,11 +309,6 @@ export function useSquadThreads(): SquadThreadsApi {
       await sendToThread(threadOf, convKey, queued)
       return true
     }
-    if (!(convKey ? chat.inHub(convKey) : atHub.value)) return false
-    const addressed = parseAddress(
-      queued.text,
-      roster.value.filter((f) => f.on)
-    )
     if (!addressed) return false
     const target = convKey ?? (await chat.ensureConversation(queued.text))
     await append(target, {

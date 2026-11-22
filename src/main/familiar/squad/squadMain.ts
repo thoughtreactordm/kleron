@@ -263,6 +263,8 @@ function startSquad(): Running {
     .catch((err) => console.warn('[squad] the roster failed to start:', err))
     .finally(() => {
       rosterReady = true
+      // The window's Familiar list (threads, @name) reads the roster now it's loaded.
+      changed()
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
     })
   const db = openSquadDb()
@@ -343,7 +345,10 @@ function startSquad(): Running {
     sweep([...(tag?.spaceIds ?? liveSpaceIds()), ...routing.openSpaces()])
   })
   // A Familiar switched on can take what nobody could.
-  const offRoster = roster.onChanged(() => sweep(liveSpaceIds()))
+  const offRoster = roster.onChanged(() => {
+    changed()
+    sweep(liveSpaceIds())
+  })
 
   host.start()
   setSquadAsksBackend(host)
