@@ -3716,6 +3716,11 @@ export const useChatStore = defineStore('chat', () => {
     _currentConvId.value = conversationId
     notifyScroll()
     rememberFocus(conversationId)
+    // A focus flip during the await (going to the Hub from a space) sweeps
+    // `evictStaleConversations` before this target is anyone's focus, so a
+    // thread only a popover had loaded can be dropped mid-switch. Now that it
+    // is focused it's safe from the sweep: load it again if it went.
+    if (!convStates.get(conversationId)?.hydrated) await hydrateConversation(conversationId)
   }
 
   function startNewChat(): void {
