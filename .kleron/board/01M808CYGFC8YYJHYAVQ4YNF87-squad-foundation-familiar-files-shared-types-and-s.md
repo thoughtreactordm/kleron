@@ -1,7 +1,7 @@
 ---
 taskId: 01M808CYGFC8YYJHYAVQ4YNF87
 title: 'Squad foundation: Familiar files, shared types and squad settings'
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS37
 workstreamId: WS37-1
 effort: high
-order: 86
+order: 1
 created: '2026-11-21T23:52:22.796Z'
-updated: '2026-11-21T23:52:22.796Z'
+updated: '2026-11-22T01:38:48.346Z'
 ---
 [[spec-familiar-squad]] §2, §5, §10 (R7, R18, R21, R29, U9).
 
