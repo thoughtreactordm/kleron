@@ -338,7 +338,7 @@ export interface SquadCardView {
   familiar?: SquadFamiliarRef
   /** The two a route ask offers. */
   options?: [SquadFamiliarRef, SquadFamiliarRef]
-  job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt'>
+  job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt' | 'branch'>
   /** A hand-off's provenance (R32): "Filed by Vivi · from WS9-4", linking the job chat. */
   filedBy?: { familiar: SquadFamiliarRef; from: string; chatId?: string }
 }

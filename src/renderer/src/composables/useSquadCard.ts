@@ -90,10 +90,15 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
   let label = meta.label
   const pr = job?.prUrl ? PR_NUMBER.exec(job.prUrl)?.[1] : undefined
   if (job?.state === 'in-review' && pr) label = `PR #${pr}, waiting for your merge`
+  // Finished with no PR (R27 gap): the card sits in In Review until you check it.
+  const noPr = job?.state === 'done' && !job.prUrl
+  if (noPr) label = 'finished, no PR'
   return {
     label: `${f.name} · ${label}`,
-    color: meta.color,
-    tooltip: lines(route?.reason, job?.waitReason),
+    color: noPr ? 'info' : meta.color,
+    tooltip: noPr
+      ? `No pull request. Its work is on ${job.branch}: check it, then move the card to Done.`
+      : lines(route?.reason, job?.waitReason),
     familiar: f,
     look: squadLook(f),
     expression: meta.expression
