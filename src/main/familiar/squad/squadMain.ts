@@ -263,7 +263,7 @@ function startSquad(): Running {
     .catch((err) => console.warn('[squad] the roster failed to start:', err))
     .finally(() => {
       rosterReady = true
-      // The window's Familiar list (threads, @name) reads the roster now it's loaded.
+      // The window's Familiar list (threads, !name) reads the roster now it's loaded.
       changed()
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
     })
@@ -413,7 +413,7 @@ export function installSquad(): void {
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.answer(input.askId, input.familiar)
   })
-  // Each Familiar's Hub thread (R25), @name and routed messages (R12).
+  // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
   // A test seam for starting a job by hand until the triggers land (WS37-2).
   if (!app.isPackaged) {

@@ -6,7 +6,7 @@
 // The window owns its messages, like every chat's, so the windowed sort order
 // holds:
 // - job lines from main land here as system rows;
-// - `@name …` in a Hub chat goes to that Familiar's thread, and the Hub chat
+// - `!name …` in a Hub chat goes to that Familiar's thread, and the Hub chat
 //   keeps a route card that shows the reply (R12);
 // - an unaddressed message the Hub agent passes on (`kleron_squad_message`)
 //   is routed by Jev in main, then delivered the same way;
@@ -282,14 +282,14 @@ export function useSquadThreads(): SquadThreadsApi {
 
   /**
    * The composer's hook, ahead of its own send. A message in a thread whose
-   * Familiar has a running job steers it; `@name …` in a Hub chat (another
+   * Familiar has a running job steers it; `!name …` in a Hub chat (another
    * Familiar's thread included) goes to that Familiar, with a route card left
    * where you typed it. True when it was handled.
    */
   async function intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean> {
     const inHubChat = convKey ? chat.inHub(convKey) : atHub.value
-    // The list may not have loaded yet when you send the first @name.
-    if (inHubChat && queued.text.trimStart().startsWith('@') && !roster.value.length) {
+    // The list may not have loaded yet when you send the first !name.
+    if (inHubChat && queued.text.trimStart().startsWith('!') && !roster.value.length) {
       await refreshRoster()
     }
     const addressed = inHubChat
@@ -299,7 +299,7 @@ export function useSquadThreads(): SquadThreadsApi {
         )
       : null
     const threadOf = familiarOfThread(convKey)
-    // In a Familiar's own thread, `@` itself is just a message to it; `@another` goes there.
+    // In a Familiar's own thread, `!` itself is just a message to it; `!another` goes there.
     if (threadOf && convKey && (!addressed || addressed.familiar === threadOf)) {
       if (!(await runningJob(threadOf))) {
         const context = linesSinceReply(convKey)

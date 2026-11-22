@@ -57,21 +57,21 @@ describe('jobLine', () => {
 
 describe('parseAddress', () => {
   it('finds the Familiar by id or name, any case, and strips the address', () => {
-    expect(parseAddress('@cid what is next?', SQUAD)).toEqual({
+    expect(parseAddress('!cid what is next?', SQUAD)).toEqual({
       familiar: 'cid',
       text: 'what is next?'
     })
-    expect(parseAddress('  @Vivi, fix the lint ', SQUAD)).toEqual({
+    expect(parseAddress('  !Vivi, fix the lint ', SQUAD)).toEqual({
       familiar: 'vivi',
       text: 'fix the lint'
     })
   })
 
-  it('leaves alone an unknown name, a bare address, and @ mid-text', () => {
-    expect(parseAddress('@bob hi', SQUAD)).toBeNull()
-    expect(parseAddress('@cid', SQUAD)).toBeNull()
-    expect(parseAddress('ask @cid about it', SQUAD)).toBeNull()
-    expect(parseAddress('@src/main/index.ts looks off', SQUAD)).toBeNull()
+  it('leaves alone an unknown name, a bare address, ! mid-text, and @ (files)', () => {
+    expect(parseAddress('!bob hi', SQUAD)).toBeNull()
+    expect(parseAddress('!cid', SQUAD)).toBeNull()
+    expect(parseAddress('ask !cid about it', SQUAD)).toBeNull()
+    expect(parseAddress('@cid what is next?', SQUAD)).toBeNull()
   })
 })
 

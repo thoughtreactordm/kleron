@@ -118,7 +118,7 @@ export function hubSquadSteer(familiars: readonly Familiar[]): string | null {
     "When a message is meant for the squad (work in a Familiar's domain, or a question for " +
       'one), pass it on with kleron_squad_message. Leave `familiar` empty unless the owner named ' +
       'one: routing picks who answers. Then stop: the Familiar answers in its own thread, and the ' +
-      'card in this chat shows the reply. A message that starts with @name already goes straight ' +
+      'card in this chat shows the reply. A message that starts with !name already goes straight ' +
       'to that Familiar.'
   ].join('\n')
 }

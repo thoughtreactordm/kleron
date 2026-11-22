@@ -88,9 +88,10 @@ export function jobLine(
 export const SQUAD_THREAD_LINE_CHANNEL = 'squad:thread-line'
 
 // ── Addressing (R12) ─────────────────────────────────────────────────────────
+// `!name`, not `@name`: `@` stays the composer's file mention (owner's call, 2026-11-21).
 
 /**
- * `@name …` at the start of a message: the Familiar it names (by id or name,
+ * `!name …` at the start of a message: the Familiar it names (by id or name,
  * any case) and the rest of the text. Null when it names no Familiar or says
  * nothing past the name.
  */
@@ -98,7 +99,7 @@ export function parseAddress(
   text: string,
   familiars: readonly Pick<SquadFamiliarRef, 'id' | 'name'>[]
 ): { familiar: FamiliarId; text: string } | null {
-  const m = /^@([\p{L}\p{N}_-]+)[\s,:]+([\s\S]*)$/u.exec(text.trim())
+  const m = /^!([\p{L}\p{N}_-]+)[\s,:]+([\s\S]*)$/u.exec(text.trim())
   if (!m) return null
   const name = m[1].toLowerCase()
   const familiar = familiars.find((f) => f.id === name || f.name.toLowerCase() === name)

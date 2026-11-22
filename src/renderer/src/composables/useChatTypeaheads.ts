@@ -2,11 +2,11 @@ import { computed, type Ref, type ComputedRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
 import { useTypeaheadMenu, type TypeaheadMenuReturn } from '@renderer/composables/useTypeaheadMenu'
-import type { SquadFamiliarRef } from '@shared/familiar/squad'
+import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 
-/** A row of the `@` menu: a Familiar to address (Hub chats, WS37-8), or a file to mention. */
+/** A row of the mention menu: a Familiar to address (`!`, Hub chats, WS37-8), or a file (`@`). */
 export type MentionItem =
-  | { kind: 'familiar'; familiar: SquadFamiliarRef }
+  | { kind: 'familiar'; familiar: SquadRosterEntry }
   | { kind: 'file'; path: string }
 
 export interface UseChatTypeaheadsOptions {
@@ -15,16 +15,16 @@ export interface UseChatTypeaheadsOptions {
   /** Project file paths used to populate the `@` file-mention menu. */
   projectFiles: Ref<string[]> | ComputedRef<string[]>
   /**
-   * Familiars `@name` can address here, listed ahead of the files: switched-on
+   * Familiars `!name` can address here, at the start of a message: switched-on
    * ones in a Hub chat, none elsewhere (spec-familiar-squad R12).
    */
-  familiars?: ComputedRef<SquadFamiliarRef[]>
+  familiars?: ComputedRef<SquadRosterEntry[]>
 }
 
 export interface UseChatTypeaheadsReturn {
   /** `/` slash-command typeahead menu. */
   slashMenu: TypeaheadMenuReturn<SlashCommand>
-  /** `@` menu: Familiars to address (Hub chats), then files to mention. */
+  /** The mention menu: `@` lists files, `!` at the start of a message lists Familiars. */
   mentionMenu: TypeaheadMenuReturn<MentionItem>
   /** True while either menu is open (used to gate prompt keydown handling). */
   isAnyMenuOpen: ComputedRef<boolean>
@@ -83,10 +83,14 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     return 'i-lucide-slash'
   }
 
-  const mentionItems = computed((): MentionItem[] => [
-    ...(familiars?.value ?? []).map((familiar) => ({ kind: 'familiar' as const, familiar })),
-    ...projectFiles.value.map((path) => ({ kind: 'file' as const, path }))
-  ])
+  /** `!name` is only ever the first word, and only where there are Familiars to address. */
+  const addressing = computed(() => !!familiars?.value.length && /^\s*!\S*$/.test(input.value))
+
+  const mentionItems = computed((): MentionItem[] =>
+    addressing.value
+      ? (familiars?.value ?? []).map((familiar) => ({ kind: 'familiar' as const, familiar }))
+      : projectFiles.value.map((path) => ({ kind: 'file' as const, path }))
+  )
 
   const mentionMenu = useTypeaheadMenu<MentionItem>({
     input,
@@ -95,20 +99,23 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     filter: (item, q) => {
       const lower = q.toLowerCase()
       if (item.kind === 'file') return item.path.toLowerCase().includes(lower)
-      // A Familiar by the start of its id or name, so `@ci` finds Cid.
+      // A Familiar by the start of its id or name, so `!ci` finds Cid.
       return (
         item.familiar.id.startsWith(lower) || item.familiar.name.toLowerCase().startsWith(lower)
       )
     },
     extractQuery: (val) => {
+      if (addressing.value) return /^\s*!(\S*)$/.exec(val)?.[1] ?? null
       const m = val.match(/(?:^|\s)@(\S*)$/)
       return m ? m[1] : null
     }
   })
 
   mentionMenu.onSelect((item) => {
-    const text = item.kind === 'familiar' ? item.familiar.id : item.path
-    input.value = input.value.replace(/@\S*$/, `@${text} `)
+    input.value =
+      item.kind === 'familiar'
+        ? `!${item.familiar.id} `
+        : input.value.replace(/@\S*$/, `@${item.path} `)
   })
 
   function fileDisplayName(filePath: string): string {
@@ -126,7 +133,7 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   function onTypeaheadKeydown(e: KeyboardEvent): boolean {
     if (e.key === 'Escape' && mentionMenu.isOpen.value) {
       e.preventDefault()
-      input.value = input.value.replace(/@\S*$/, '')
+      input.value = input.value.replace(/[@!]\S*$/, '')
       return true
     }
 

@@ -54,6 +54,12 @@
         </div>
       </div>
 
+      <!-- A Familiar's thread names who you're talking to (WS37-8). -->
+      <SquadThreadHeader
+        v-if="threadFamiliar"
+        :familiar="threadFamiliar"
+      />
+
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
            cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
@@ -138,6 +144,24 @@
                     :class="row.size"
                   />
                 </div>
+              </div>
+              <div
+                v-else-if="threadFamiliar"
+                class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
+              >
+                <FamiliarAvatar
+                  :look="squadLook(threadFamiliar)"
+                  expression="idle"
+                  :size="56"
+                  :badge="false"
+                />
+                <p class="type-item-title text-highlighted">
+                  Your thread with {{ threadFamiliar.name }}
+                </p>
+                <p class="type-supporting max-w-sm text-muted">
+                  Ask it anything. Work that changes code becomes a job, and the job's progress
+                  shows up here.
+                </p>
               </div>
               <HubChatWelcome
                 v-else-if="embedded"
@@ -318,7 +342,9 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-2">
                       <span class="font-medium">{{ item.familiar.name }}</span>
-                      <span class="text-xs text-muted/60 truncate">Message in its thread</span>
+                      <span class="text-xs text-muted/60 truncate">{{
+                        item.familiar.outcome
+                      }}</span>
                     </div>
                   </div>
                 </template>
@@ -341,7 +367,11 @@
                 v-if="mentionMenu.filtered.value.length === 0"
                 class="px-3 py-4 text-center text-sm text-muted"
               >
-                No matching files
+                {{
+                  input.trimStart().startsWith('!')
+                    ? 'No Familiar by that name'
+                    : 'No matching files'
+                }}
               </div>
             </div>
           </div>
@@ -534,6 +564,7 @@ import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgen
 import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
+import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -763,11 +794,17 @@ const canSubmit = computed(
 )
 const promptPlaceholder = computed(() => {
   if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
+  if (threadFamiliar.value && !convIsStreaming.value) {
+    const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
+    return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
+  }
   if (convIsStreaming.value) return 'Type to queue a message for the next turn...'
   if (convCardCount.value > 0 && !input.value.trim()) {
     return 'Pinned — press Send, or type to add to the prompt...'
   }
-  return 'Type a message, / for commands, @ for files...'
+  return mentionFamiliars.value.length
+    ? 'Type a message, / for commands, @ for files, ! for a Familiar...'
+    : 'Type a message, / for commands, @ for files...'
 })
 const submitTooltip = computed(() => {
   if (convIsStreaming.value) return 'Queue for the next turn'
@@ -826,7 +863,13 @@ const {
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
-/** Familiars `@name` can address: the switched-on ones, in a Hub chat (WS37-8). */
+/** The Familiar whose thread this is, or null for any other chat (WS37-8). */
+const threadFamiliar = computed(() => {
+  const id = squadThreads.familiarOfThread(effectiveConvId.value)
+  return id ? (squadThreads.entry(id) ?? null) : null
+})
+
+/** Familiars `!name` can address: the switched-on ones, in a Hub chat (WS37-8). */
 const mentionFamiliars = computed(() => {
   const id = effectiveConvId.value
   const hub = id ? chatStore.inHub(id) : atHub.value
@@ -1815,7 +1858,7 @@ async function onSubmit(): Promise<void> {
   }
   followThread({ smooth: true })
 
-  // A Familiar's thread with a running job steers that job, and `@name …` in a
+  // A Familiar's thread with a running job steers that job, and `!name …` in a
   // Hub chat goes to that Familiar (WS37-8): neither runs this chat's turn.
   const convKey = effectiveConvId.value
   try {

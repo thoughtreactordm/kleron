@@ -159,6 +159,8 @@ import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { parseAddress } from '@shared/familiar/squadThread'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { familiarTrayKey, useContextCardsStore } from '@renderer/stores/contextCards'
@@ -385,8 +387,38 @@ async function onCardAction(action: string, card: ContextCard): Promise<void> {
   promptRef.value?.textareaRef?.focus()
 }
 
+const squad = useSquadThreads()
+
+/** `!vivi …` goes to that squad Familiar's thread, which opens in the Hub chat (WS37-8). */
+async function sendToSquad(): Promise<boolean> {
+  const addressed = parseAddress(
+    text.value,
+    squad.roster.value.filter((f) => f.on)
+  )
+  if (!addressed) return false
+  sending.value = true
+  try {
+    const outcome = await squad.deliver(addressed.text, addressed.familiar, 'name')
+    if ('error' in outcome) {
+      notifyError({
+        title: `Couldn't send it to ${squad.nameOf(addressed.familiar)}`,
+        description: outcome.error
+      })
+      return true
+    }
+    text.value = ''
+    await squad.openThread(addressed.familiar)
+  } catch (err) {
+    notifyError({ title: `Couldn't send it to ${squad.nameOf(addressed.familiar)}`, error: err })
+  } finally {
+    sending.value = false
+  }
+  return true
+}
+
 async function send(): Promise<void> {
   if (!canSend.value) return
+  if (await sendToSquad()) return
   if (!familiar.running) {
     notifyError({
       title: `${familiar.name} is off`,
