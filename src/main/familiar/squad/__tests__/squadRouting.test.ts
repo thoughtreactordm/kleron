@@ -1,0 +1,397 @@
+import { DatabaseSync } from 'node:sqlite'
+import type Database from 'better-sqlite3'
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
+import type {
+  CardRoute,
+  Familiar,
+  SquadCardView,
+  SquadSnapshot
+} from '../../../../shared/familiar/squad'
+import type { SpaceEntry } from '../../../../shared/spaces'
+import { applyMigrations } from '../../../services/migrations/MigrationRunner'
+import { DecisionUnavailableError } from '../../../services/decision/types'
+import type { FamiliarDb } from '../../store'
+import { SquadHost, type SquadCaps } from '../SquadHost'
+import { SquadRouting, rankFromAnswers, routeQuestion, type RoutingCard } from '../SquadRouting'
+import { SquadStore } from '../SquadStore'
+
+const squadSql = import.meta.glob('../sql/*.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
+
+function openDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:')
+  const shim = {
+    exec: (sql: string) => db.exec(sql),
+    prepare: (sql: string) => db.prepare(sql),
+    transaction: (fn: () => void) => () => fn()
+  }
+  applyMigrations(shim as unknown as Database.Database, squadSql)
+  return db
+}
+
+function familiar(id: string, outcome: string, over: Partial<Familiar> = {}): Familiar {
+  return {
+    id,
+    name: id[0].toUpperCase() + id.slice(1),
+    avatar: { species: 'frog', color: 'orange' },
+    outcome,
+    on: true,
+    triggers: ['agent-todo'],
+    agent: null,
+    playbook: '# Playbook',
+    ...over
+  }
+}
+
+const SPACE = 'space-1'
+const ENTRY = { id: SPACE, name: 'Kleron', kind: 'project' } as SpaceEntry
+
+/** Jev's answer: `choice` with these probabilities, keyed by Familiar name. */
+function jevSays(probabilities: Record<string, number>): DecisionResult {
+  const [choice, confidence] = Object.entries(probabilities).sort(([, a], [, b]) => b - a)[0]
+  return {
+    answers: { familiar: { type: 'choice', choice, probabilities, confidence } },
+    transport: 'typesafe',
+    model: 'jev-test',
+    durationMs: 1
+  }
+}
+
+interface Harness {
+  store: SquadStore
+  host: SquadHost
+  routing: SquadRouting
+  squad: SquadSnapshot
+  caps: SquadCaps & { routingConfidence: number }
+  cards: RoutingCard[]
+  moves: { cardId: string; status: string }[]
+  asked: DecisionRequest[]
+  jev: (req: DecisionRequest) => Promise<DecisionResult>
+}
+
+let h: Harness
+
+function card(id: string, status = 'agent-todo', over: Partial<RoutingCard> = {}): RoutingCard {
+  return { id, status, title: `Card ${id}`, body: 'Do the thing.', labels: [], ...over }
+}
+
+/** Let Jev's promise and the routing that follows it settle. */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+beforeEach(() => {
+  const db = openDb()
+  const self = {
+    store: new SquadStore(db as unknown as FamiliarDb),
+    squad: {
+      familiars: [
+        familiar('vivi', 'Keeps main green and your open PRs moving.'),
+        familiar('cid', 'Keeps the board honest.')
+      ],
+      broken: [],
+      removedBuiltIns: []
+    },
+    // No job starts on its own: pickup is driven by hand.
+    caps: {
+      maxDomains: 10,
+      maxConcurrent: 0,
+      allowanceUsdPerWeek: 5,
+      quotaReserve: 0.8,
+      maxTries: 3,
+      routingConfidence: 0.7
+    },
+    cards: [] as RoutingCard[],
+    moves: [] as { cardId: string; status: string }[],
+    asked: [] as DecisionRequest[],
+    jev: async () => jevSays({ Vivi: 0.9, Cid: 0.1 })
+  } as unknown as Harness
+  self.host = new SquadHost({
+    store: self.store,
+    squad: () => self.squad,
+    caps: () => self.caps,
+    space: (id) => (id === SPACE ? ENTRY : null),
+    card: (_s, id) => {
+      const c = self.cards.find((x) => x.id === id)
+      return c ? { id: c.id, title: c.title, body: c.body } : null
+    },
+    dispatch: async () => ({ ok: false, error: 'not in tests' }),
+    readChat: () => null,
+    stopChat: () => {}
+  })
+  self.routing = new SquadRouting({
+    store: self.store,
+    host: self.host,
+    squad: () => self.squad,
+    caps: () => self.caps,
+    // A snapshot, like the real board: a move during a sweep does not change what it read.
+    board: (id) => (id === SPACE ? self.cards.map((c) => ({ ...c })) : null),
+    moveCard: (_s, cardId, status) => {
+      self.moves.push({ cardId, status })
+      const c = self.cards.find((x) => x.id === cardId)
+      if (c) c.status = status
+    },
+    decide: (req) => {
+      self.asked.push(req)
+      return self.jev(req)
+    }
+  })
+  h = self
+})
+
+const routeOf = (cardId: string): CardRoute | undefined =>
+  h.store
+    .listRoutes(undefined, SPACE)
+    .filter((r) => r.cardId === cardId)
+    .pop()
+const viewOf = (cardId: string): SquadCardView | undefined =>
+  h.routing.views(SPACE).find((v) => v.cardId === cardId)
+
+describe('Jev question', () => {
+  it('asks one choice over the outcome lines and ranks by probability', () => {
+    const { questions, keys } = routeQuestion(h.squad.familiars)
+    const q = questions.familiar
+    expect(q.type).toBe('choice')
+    expect(q.type === 'choice' && q.criteria).toEqual({
+      Vivi: 'Keeps main green and your open PRs moving.',
+      Cid: 'Keeps the board honest.'
+    })
+    const ranked = rankFromAnswers(jevSays({ Cid: 0.6, Vivi: 0.4 }).answers, keys)
+    expect(ranked).toEqual({ ranked: ['cid', 'vivi'], confidence: 0.6 })
+  })
+})
+
+describe('routing a card into Agent To Do', () => {
+  it('claims it when Jev is sure, queues the job, and shows the reason', async () => {
+    h.cards.push(card('c1', 'agent-todo', { labels: ['ui'], ref: 'WS9-4' }))
+    h.routing.sweep([SPACE])
+    expect(routeOf('c1')?.state).toBe('routing')
+    expect(viewOf('c1')?.route?.state).toBe('routing')
+    await settle()
+
+    const route = routeOf('c1')!
+    expect(route).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'jev', confidence: 0.9 })
+    expect(route.reason).toContain('Routed to Vivi (90% sure)')
+    // The card's labels and workstream reach Jev.
+    expect(String(h.asked[0].state)).toContain('Labels: ui')
+    expect(String(h.asked[0].state)).toContain('Workstream: WS9-4')
+
+    const job = h.store.getJob(route.jobId!)!
+    expect(job).toMatchObject({ familiar: 'vivi', cardId: 'c1', state: 'queued' })
+    expect(viewOf('c1')).toMatchObject({
+      familiar: { id: 'vivi', name: 'Vivi' },
+      job: { state: 'queued' }
+    })
+  })
+
+  it('routes each card once', async () => {
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    h.routing.sweep([SPACE])
+    await settle()
+    h.routing.sweep([SPACE])
+    expect(h.asked).toHaveLength(1)
+    expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
+  })
+
+  it('leaves cards in other columns alone', async () => {
+    h.cards.push(card('c1', 'todo'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(h.store.listRoutes()).toEqual([])
+  })
+
+  it('claims straight away when only one Familiar takes cards', async () => {
+    h.squad.familiars[1] = { ...h.squad.familiars[1], triggers: [{ schedule: 'mon 09:00' }] }
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(h.asked).toHaveLength(0)
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'sole' })
+  })
+
+  it('waits unrouted while nobody takes cards, then routes when a Familiar switches on', async () => {
+    h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: false }))
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'unrouted' })
+
+    h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: true }))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
+  })
+})
+
+describe('the ask-once fallback (R10)', () => {
+  it('raises one route ask with the top two when Jev is unsure, and waits', async () => {
+    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    h.routing.sweep([SPACE])
+    await settle()
+
+    const asks = h.store.listAsks(['open'])
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({
+      familiar: null,
+      raisedBy: 'host',
+      ask: {
+        kind: 'route',
+        spaceId: SPACE,
+        cardId: 'c1',
+        title: 'Card c1',
+        options: ['cid', 'vivi']
+      }
+    })
+    expect(routeOf('c1')).toMatchObject({ state: 'asked', askId: asks[0].id })
+    expect(h.store.listJobs()).toEqual([])
+    expect(viewOf('c1')?.options?.map((o) => o.name)).toEqual(['Cid', 'Vivi'])
+  })
+
+  it('claims with your answer and keeps it for routing memory', async () => {
+    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const ask = h.store.listAsks(['open'])[0]
+
+    h.routing.answer(ask.id, 'vivi')
+
+    expect(h.store.getAsk(ask.id)?.state).toBe('done')
+    expect(routeOf('c1')).toMatchObject({
+      state: 'claimed',
+      familiar: 'vivi',
+      by: 'you',
+      options: ['cid', 'vivi']
+    })
+    expect(h.store.listJobs()[0]).toMatchObject({ familiar: 'vivi', cardId: 'c1' })
+    expect(() => h.routing.answer(ask.id, 'cid')).toThrow(/already done/)
+  })
+
+  it('asks when Jev is unavailable', async () => {
+    h.jev = async () => {
+      throw new DecisionUnavailableError([])
+    }
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'asked' })
+    expect(routeOf('c1')?.reason).toContain('Jev is unavailable')
+  })
+
+  it('leaves a card you dismissed the ask for unrouted, without asking again', async () => {
+    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const ask = h.store.listAsks(['open'])[0]
+    await expect(h.host.actOnAsk(ask.id, 'do')).rejects.toThrow(/Pick the Familiar/)
+    await h.host.actOnAsk(ask.id, 'dismiss')
+
+    h.routing.sweep([SPACE])
+    await settle()
+    h.routing.sweep([SPACE])
+    expect(routeOf('c1')).toMatchObject({ state: 'unrouted' })
+    expect(h.store.listAsks()).toHaveLength(1)
+  })
+})
+
+describe('pickup and leaving the column', () => {
+  it('moves a claimed card to In Progress once its job starts', async () => {
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const route = routeOf('c1')!
+    h.routing.sweep([SPACE])
+    expect(h.moves).toEqual([])
+
+    h.store.updateJob(route.jobId!, { state: 'running', startedAt: Date.now() })
+    h.routing.sweep([SPACE])
+
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
+    expect(routeOf('c1')?.state).toBe('picked')
+    // The sweep that moved it doesn't route it again from its stale read.
+    await settle()
+    expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
+    expect(h.store.listAsks()).toEqual([])
+    expect(viewOf('c1')).toMatchObject({ familiar: { id: 'vivi' }, job: { state: 'running' } })
+  })
+
+  it('withdraws the queued job and the open ask when the card is dragged out', async () => {
+    h.cards.push(card('c1'), card('c2'))
+    h.jev = async (req) =>
+      String(req.state).includes('Card c2')
+        ? jevSays({ Cid: 0.5, Vivi: 0.5 })
+        : jevSays({ Vivi: 0.9, Cid: 0.1 })
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(h.store.listJobs()).toHaveLength(1)
+    expect(h.store.listAsks(['open'])).toHaveLength(1)
+
+    h.cards.forEach((c) => (c.status = 'todo'))
+    h.routing.sweep([SPACE])
+
+    expect(h.store.listJobs()).toEqual([])
+    expect(h.store.listAsks(['open'])).toEqual([])
+    expect(routeOf('c1')?.state).toBe('cancelled')
+    expect(routeOf('c2')?.state).toBe('cancelled')
+    expect(viewOf('c1')).toBeUndefined()
+  })
+
+  it('drops a Jev answer that lands after the card left', async () => {
+    let answer!: (r: DecisionResult) => void
+    h.jev = () => new Promise((r) => (answer = r))
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    h.cards[0].status = 'todo'
+    h.routing.sweep([SPACE])
+    answer(jevSays({ Vivi: 0.9, Cid: 0.1 }))
+    await settle()
+    expect(routeOf('c1')?.state).toBe('cancelled')
+    expect(h.store.listJobs()).toEqual([])
+  })
+})
+
+describe('handing a card over by drag (R9)', () => {
+  it('moves a card into Agent To Do and claims it for the Familiar you dropped it on', async () => {
+    h.cards.push(card('c1', 'todo'))
+    h.routing.assign(SPACE, ['c1'], 'cid')
+    h.routing.sweep([SPACE])
+    await settle()
+
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
+    expect(h.asked).toEqual([])
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
+    expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
+  })
+
+  it("overrides Jev's pick on a card already routed", async () => {
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const first = routeOf('c1')!
+
+    h.routing.assign(SPACE, ['c1'], 'cid')
+
+    expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
+    expect(h.store.getJob(first.jobId!)).toBeNull()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid' })
+    expect(h.store.listJobs()).toHaveLength(1)
+  })
+
+  it('refuses a card whose job is under way, and a switched-off Familiar', async () => {
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    h.store.updateJob(routeOf('c1')!.jobId!, { state: 'running', startedAt: Date.now() })
+    expect(() => h.routing.assign(SPACE, ['c1'], 'cid')).toThrow(/Vivi is already working/)
+
+    h.squad.familiars[1] = { ...h.squad.familiars[1], on: false }
+    expect(() => h.routing.assign(SPACE, ['c1'], 'cid')).toThrow(/switched off/)
+  })
+})

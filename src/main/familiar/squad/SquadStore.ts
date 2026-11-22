@@ -4,6 +4,9 @@
 // Electron-free: tests run it on node:sqlite.
 
 import type {
+  CardRoute,
+  CardRouteBy,
+  CardRouteState,
   FamiliarId,
   Job,
   JobParkedBy,
@@ -151,6 +154,70 @@ function rowToAsk(row: AskRow): SquadAskRecord | null {
 /** An update: `null` clears an optional field. */
 export type JobPatch = { [K in keyof Omit<Job, 'id'>]?: Job[K] | null }
 
+interface RouteRow {
+  id: string
+  space_id: string
+  card_id: string
+  title: string
+  state: string
+  familiar: string | null
+  by: string | null
+  confidence: number | null
+  reason: string | null
+  options: string | null
+  ask_id: string | null
+  job_id: string | null
+  created_at: number
+  updated_at: number
+}
+
+type RouteFields = Omit<CardRoute, 'id'>
+
+const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
+  spaceId: 'space_id',
+  cardId: 'card_id',
+  title: 'title',
+  state: 'state',
+  familiar: 'familiar',
+  by: 'by',
+  confidence: 'confidence',
+  reason: 'reason',
+  options: 'options',
+  askId: 'ask_id',
+  jobId: 'job_id',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at'
+}
+
+function routeColumn(key: keyof RouteFields, value: unknown): unknown {
+  if (value === undefined || value === null) return null
+  return key === 'options' ? JSON.stringify(value) : value
+}
+
+function rowToRoute(row: RouteRow): CardRoute {
+  const route: CardRoute = {
+    id: row.id,
+    spaceId: row.space_id,
+    cardId: row.card_id,
+    title: row.title,
+    state: row.state as CardRouteState,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+  if (row.familiar) route.familiar = row.familiar
+  if (row.by) route.by = row.by as CardRouteBy
+  if (row.confidence !== null) route.confidence = row.confidence
+  if (row.reason) route.reason = row.reason
+  const options = parseJson<[FamiliarId, FamiliarId]>(row.options)
+  if (options) route.options = options
+  if (row.ask_id) route.askId = row.ask_id
+  if (row.job_id) route.jobId = row.job_id
+  return route
+}
+
+/** A route update: `null` clears an optional field. */
+export type RoutePatch = { [K in keyof RouteFields]?: RouteFields[K] | null }
+
 /** The squad-wide pause target. */
 const SQUAD = '*'
 
@@ -270,6 +337,63 @@ export class SquadStore {
       .prepare('UPDATE squad_asks SET state = ?, error = ?, resolved_at = ? WHERE id = ?')
       .run(state, error ?? null, state === 'open' ? null : at, id)
     return this.getAsk(id)
+  }
+
+  // ── Routes (§3, R9, R10) ──────────────────────────────────────────────────
+
+  insertRoute(route: CardRoute): void {
+    const cols = ['id', ...Object.values(ROUTE_COLUMNS)]
+    const keys = Object.keys(ROUTE_COLUMNS) as (keyof RouteFields)[]
+    this.db
+      .prepare(
+        `INSERT INTO squad_routes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+      )
+      .run(route.id, ...keys.map((k) => routeColumn(k, route[k])))
+  }
+
+  getRoute(id: string): CardRoute | null {
+    const row = this.db.prepare('SELECT * FROM squad_routes WHERE id = ?').get(id) as
+      | RouteRow
+      | undefined
+    return row ? rowToRoute(row) : null
+  }
+
+  /** Apply `patch` and return the route as stored. `null` clears a field. */
+  updateRoute(id: string, patch: RoutePatch): CardRoute | null {
+    const keys = (Object.keys(patch) as (keyof RoutePatch)[]).filter((k) => k in ROUTE_COLUMNS)
+    if (keys.length > 0) {
+      this.db
+        .prepare(
+          `UPDATE squad_routes SET ${keys.map((k) => `${ROUTE_COLUMNS[k]} = ?`).join(', ')} WHERE id = ?`
+        )
+        .run(...keys.map((k) => routeColumn(k, patch[k])), id)
+    }
+    return this.getRoute(id)
+  }
+
+  /** Routes in `states` (all when omitted), oldest first; one space's when `spaceId` is given. */
+  listRoutes(states?: readonly CardRouteState[], spaceId?: string): CardRoute[] {
+    const where: string[] = []
+    const args: unknown[] = []
+    if (states) {
+      where.push(`state IN (${states.map(() => '?').join(', ')})`)
+      args.push(...states)
+    }
+    if (spaceId) {
+      where.push('space_id = ?')
+      args.push(spaceId)
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM squad_routes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at, id`
+      )
+      .all(...args) as RouteRow[]
+    return rows.map(rowToRoute)
+  }
+
+  /** Drop a job that never started (its card left Agent To Do while it waited). */
+  deleteJob(id: string): void {
+    this.db.prepare('DELETE FROM squad_jobs WHERE id = ?').run(id)
   }
 
   // ── Pauses (U18) ──────────────────────────────────────────────────────────

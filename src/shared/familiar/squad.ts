@@ -173,7 +173,14 @@ export interface SquadMemoryEntry {
  * {@link SQUAD_POST_TARGETS} and {@link SQUAD_DELETE_TARGETS} describe.
  */
 export type SquadAsk =
-  | { kind: 'route'; cardId: string; options: [FamiliarId, FamiliarId] }
+  /** Who takes an Agent To Do card, when Jev isn't sure (R10). `title` is the card's, for the row. */
+  | {
+      kind: 'route'
+      spaceId: string
+      cardId: string
+      title: string
+      options: [FamiliarId, FamiliarId]
+    }
   | { kind: 'post'; jobId: string; target: string; draft: string }
   | { kind: 'delete'; jobId: string; what: string; target: string }
   | { kind: 'spend'; jobId: string; why: string; usd?: number }
@@ -212,6 +219,73 @@ export interface SquadAskRecord {
   createdAt: number
   resolvedAt?: number
 }
+
+// ── Routing (§3, R9, R10) ────────────────────────────────────────────────────
+
+/**
+ * Where an Agent To Do card is in routing. `routing`: Jev is deciding.
+ * `asked`: a route ask waits for you. `unrouted`: nobody can take it yet, or
+ * you dismissed the ask. `claimed`: a Familiar has it queued. `picked`: its job
+ * started and the card moved on. `cancelled`: it left the column first.
+ */
+export type CardRouteState = 'routing' | 'asked' | 'unrouted' | 'claimed' | 'picked' | 'cancelled'
+
+/** States that still hold the card: it isn't routed again while one is open. */
+export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [
+  'routing',
+  'asked',
+  'unrouted',
+  'claimed'
+]
+
+/** Who picked the Familiar: Jev, you (the ask or a drag), or the only Familiar taking cards. */
+export type CardRouteBy = 'jev' | 'you' | 'sole'
+
+/**
+ * One routing of a card. Kept after it closes: your answers (`by: 'you'`) are
+ * what routing memory learns from once P2 lands (R10).
+ */
+export interface CardRoute {
+  id: string
+  spaceId: string
+  cardId: string
+  /** The card's title when it was routed. */
+  title: string
+  state: CardRouteState
+  familiar?: FamiliarId
+  by?: CardRouteBy
+  /** Jev's confidence in its top pick, 0–1. */
+  confidence?: number
+  /** Why it went where it did, or why it is waiting: the chip's tooltip (U4). */
+  reason?: string
+  /** The two a route ask offered. */
+  options?: [FamiliarId, FamiliarId]
+  askId?: string
+  jobId?: string
+  createdAt: number
+  updatedAt: number
+}
+
+/** A Familiar as a card chip shows it. */
+export interface SquadFamiliarRef {
+  id: FamiliarId
+  name: string
+  avatar: SquadAvatar
+}
+
+/** What a board card shows for the squad (U4): its route, its job, or both. */
+export interface SquadCardView {
+  cardId: string
+  route?: Pick<CardRoute, 'state' | 'by' | 'reason' | 'askId'>
+  /** The Familiar it is routed to, or whose job worked it. */
+  familiar?: SquadFamiliarRef
+  /** The two a route ask offers. */
+  options?: [SquadFamiliarRef, SquadFamiliarRef]
+  job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt'>
+}
+
+/** The main → renderer push when routes or jobs change. Carries no payload: refetch. */
+export const SQUAD_CHANGED_CHANNEL = 'squad:changed'
 
 // ── Schedules ────────────────────────────────────────────────────────────────
 

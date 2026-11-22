@@ -1,0 +1,566 @@
+// familiar/squad/SquadRouting.ts — Agent To Do routing (spec-familiar-squad §3,
+// R5, R6, R9, R10, U4). A card entering the column gets a route: Jev's typed
+// choice over each switched-on Familiar's outcome line claims it, or one route
+// ask offers you the top two. A claimed card is a queued job: when the host
+// starts it, the card moves to In Progress. No rules or match config (R6).
+//
+// Level-triggered: `sweep` compares a space's board with its open routes, so a
+// quit mid-route, a card dragged out, or a board edit from git all settle the
+// same way. Electron-free: the board, Jev and the host come in through deps.
+
+import { ulid } from 'ulid'
+import type {
+  DecisionAnswer,
+  DecisionQuestion,
+  DecisionRequest,
+  DecisionResult
+} from '../../../shared/decision/types'
+import { DECISION_MAX_CHOICE_OPTIONS } from '../../../shared/decision/types'
+import {
+  OPEN_ROUTE_STATES,
+  type CardRoute,
+  type CardRouteBy,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type SquadAskRecord,
+  type SquadCardView,
+  type SquadFamiliarRef,
+  type SquadSnapshot
+} from '../../../shared/familiar/squad'
+import { AGENT_TODO_STATUS } from '../../../shared/kanban'
+import {
+  DECISION_STATE_TOKEN_BUDGET,
+  estimateTokens,
+  truncateState
+} from '../../services/decision/state'
+import { DecisionError, DecisionUnavailableError } from '../../services/decision/types'
+import type { SquadHost } from './SquadHost'
+import type { RoutePatch, SquadStore } from './SquadStore'
+
+/** Where a claimed card goes when its job starts (§3 Pickup). */
+export const PICKED_UP_STATUS = 'in-progress'
+
+/** A board card as routing reads it. */
+export interface RoutingCard {
+  id: string
+  status: string
+  title: string
+  body: string
+  labels: string[]
+  /** Workstream tag, e.g. `WS9`. */
+  workstream?: string
+  /** Workstream id, e.g. `WS9-4`. */
+  ref?: string
+}
+
+export interface SquadRoutingDeps {
+  store: SquadStore
+  host: Pick<SquadHost, 'startJob' | 'withdrawJob'>
+  squad(): SquadSnapshot
+  caps(): { maxDomains: number; routingConfidence: number }
+  /** The space's cards; null when its board can't be read (no board, space gone). */
+  board(spaceId: string): RoutingCard[] | null
+  /** Move a card to a column on the space's board. */
+  moveCard(spaceId: string, cardId: string, status: string): void
+  /** Jev (DecisionService.decide). Without it every card with a choice to make asks you. */
+  decide?(req: DecisionRequest): Promise<DecisionResult>
+  now?: () => number
+  /** Called after a route or a route ask changes. */
+  onChange?: () => void
+}
+
+// ── Jev's question (R9) ──────────────────────────────────────────────────────
+
+/** One `choice` over the candidates, keyed by name (made unique), each criterion its outcome line. */
+export function routeQuestion(candidates: Familiar[]): {
+  questions: Record<string, DecisionQuestion>
+  keys: Map<string, FamiliarId>
+} {
+  const keys = new Map<string, FamiliarId>()
+  const criteria: Record<string, string> = {}
+  for (const f of candidates.slice(0, DECISION_MAX_CHOICE_OPTIONS)) {
+    const base = f.name.trim() || f.id
+    let key = base
+    for (let n = 2; keys.has(key); n++) key = `${base} (${n})`
+    keys.set(key, f.id)
+    criteria[key] = f.outcome.trim() || base
+  }
+  return {
+    questions: {
+      familiar: {
+        type: 'choice',
+        instructions:
+          'A developer put the card below on their board for their agents. Each option is ' +
+          'one agent and the outcome it owns. Which agent should work the card?',
+        criteria
+      }
+    },
+    keys
+  }
+}
+
+/** The card as Jev reads it: title, workstream, labels, then the body cut to fit. */
+export function routeState(card: RoutingCard): string {
+  const head = [
+    `Title: ${card.title}`,
+    card.ref || card.workstream ? `Workstream: ${card.ref ?? card.workstream}` : null,
+    card.labels.length ? `Labels: ${card.labels.join(', ')}` : null
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const lead = `${head}\n\nBody:\n\n`
+  const room = DECISION_STATE_TOKEN_BUDGET - estimateTokens(lead)
+  return lead + truncateState(card.body || '(empty)', Math.max(room, 0))
+}
+
+/** Every candidate, best first, with Jev's probability where it gave one. */
+export function rankFromAnswers(
+  answers: Record<string, DecisionAnswer>,
+  keys: Map<string, FamiliarId>
+): { ranked: FamiliarId[]; confidence: number } | null {
+  const a = answers.familiar
+  if (a?.type !== 'choice') return null
+  const top = keys.get(a.choice)
+  if (!top) return null
+  const p = a.probabilities ?? {}
+  const rest = [...keys.entries()]
+    .filter(([, id]) => id !== top)
+    .sort(([ka], [kb]) => (p[kb] ?? 0) - (p[ka] ?? 0))
+    .map(([, id]) => id)
+  return { ranked: [top, ...rest], confidence: a.confidence }
+}
+
+export type JevRoute =
+  | { ranked: FamiliarId[]; confidence: number }
+  | { error: string; confidence?: number; ranked?: FamiliarId[] }
+
+/** Ask Jev. Never throws: an unavailable Jev or a failure comes back as `error`. */
+export async function routeByJev(
+  decide: (req: DecisionRequest) => Promise<DecisionResult>,
+  card: RoutingCard,
+  candidates: Familiar[]
+): Promise<JevRoute> {
+  const { questions, keys } = routeQuestion(candidates)
+  try {
+    const result = await decide({ state: routeState(card), questions })
+    return rankFromAnswers(result.answers, keys) ?? { error: "Jev's answer named no Familiar" }
+  } catch (err) {
+    if (err instanceof DecisionUnavailableError) return { error: 'Jev is unavailable' }
+    if (err instanceof DecisionError) {
+      return { error: err.code === 'aborted' ? 'Jev took too long' : `Jev failed (${err.code})` }
+    }
+    return { error: `Jev failed: ${err instanceof Error ? err.message : String(err)}` }
+  }
+}
+
+const percent = (p: number): string => `${Math.round(p * 100)}%`
+
+// ── Routing ──────────────────────────────────────────────────────────────────
+
+export class SquadRouting {
+  /** Routes Jev is deciding right now. */
+  private readonly deciding = new Set<string>()
+  private disposed = false
+
+  constructor(private readonly deps: SquadRoutingDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private changed(): void {
+    if (!this.disposed) this.deps.onChange?.()
+  }
+
+  /** Stop: a Jev answer that lands after this is dropped (the store may be closed). */
+  dispose(): void {
+    this.disposed = true
+  }
+
+  private update(id: string, patch: RoutePatch): CardRoute | null {
+    return this.deps.store.updateRoute(id, { ...patch, updatedAt: this.now() })
+  }
+
+  /** Switched-on Familiars that take Agent To Do cards, within the domain cap. */
+  candidates(): Familiar[] {
+    const on = this.deps.squad().familiars.filter((f) => f.on)
+    return on.slice(0, this.deps.caps().maxDomains).filter((f) => f.triggers.includes('agent-todo'))
+  }
+
+  private familiar(id: FamiliarId): Familiar | undefined {
+    return this.deps.squad().familiars.find((f) => f.id === id)
+  }
+
+  /** Spaces with a route still open: the ones a pickup or a dragged-out card can change. */
+  openSpaces(): string[] {
+    return [...new Set(this.deps.store.listRoutes(OPEN_ROUTE_STATES).map((r) => r.spaceId))]
+  }
+
+  /**
+   * Settle each space's open routes against its board, then route the Agent To
+   * Do cards that have none. Jev runs in the background; this returns first.
+   */
+  sweep(spaceIds: Iterable<string>): void {
+    if (this.disposed) return
+    for (const spaceId of new Set(spaceIds)) {
+      try {
+        this.sweepSpace(spaceId)
+      } catch (err) {
+        console.warn(`[squad] routing sweep failed for space ${spaceId}:`, err)
+      }
+    }
+  }
+
+  private sweepSpace(spaceId: string): void {
+    const cards = this.deps.board(spaceId)
+    if (!cards) return
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    const held = new Set<string>()
+    let touched = false
+
+    for (const route of this.deps.store.listRoutes(OPEN_ROUTE_STATES, spaceId)) {
+      const card = byId.get(route.cardId)
+      const job = route.jobId ? this.deps.store.getJob(route.jobId) : null
+
+      // Pickup: its job started, so the card moves on with the avatar (§3).
+      if (route.state === 'claimed' && job?.startedAt !== undefined) {
+        if (card?.status === AGENT_TODO_STATUS) this.pickUp(spaceId, card.id)
+        // `cards` was read before the move: don't route it again below.
+        held.add(route.cardId)
+        this.update(route.id, { state: 'picked' })
+        touched = true
+        continue
+      }
+      // The card left the column, or its queued job went away: let it go.
+      if (card?.status !== AGENT_TODO_STATUS || (route.state === 'claimed' && !job)) {
+        this.cancel(route, job)
+        touched = true
+        continue
+      }
+      held.add(card.id)
+
+      if (route.state === 'asked') {
+        const ask = route.askId ? this.deps.store.getAsk(route.askId) : null
+        if (!ask || ask.state === 'dismissed') {
+          this.update(route.id, {
+            state: 'unrouted',
+            reason: 'You dismissed the ask. Drag the card onto a Familiar to hand it over.'
+          })
+          touched = true
+        }
+      } else if (route.state === 'routing' && !this.deciding.has(route.id)) {
+        // Kleron stopped mid-route: decide again.
+        void this.decide(route.id, card)
+      } else if (route.state === 'unrouted' && !route.askId && this.candidates().length > 0) {
+        // Nobody could take it; now somebody can.
+        this.update(route.id, { state: 'routing', reason: null })
+        void this.decide(route.id, card)
+        touched = true
+      }
+    }
+
+    for (const card of cards) {
+      if (card.status !== AGENT_TODO_STATUS || held.has(card.id)) continue
+      const route = this.insertRoute(spaceId, card)
+      touched = true
+      void this.decide(route.id, card)
+    }
+    if (touched) this.changed()
+  }
+
+  private insertRoute(spaceId: string, card: RoutingCard): CardRoute {
+    const at = this.now()
+    const route: CardRoute = {
+      id: ulid(),
+      spaceId,
+      cardId: card.id,
+      title: card.title,
+      state: 'routing',
+      createdAt: at,
+      updatedAt: at
+    }
+    this.deps.store.insertRoute(route)
+    return route
+  }
+
+  private pickUp(spaceId: string, cardId: string): void {
+    try {
+      this.deps.moveCard(spaceId, cardId, PICKED_UP_STATUS)
+    } catch (err) {
+      // A board without In Progress keeps the card where it is; the job runs regardless.
+      console.warn(`[squad] could not move card ${cardId} to ${PICKED_UP_STATUS}:`, err)
+    }
+  }
+
+  /** Close an open route: withdraw its unstarted job and its open ask. */
+  private cancel(route: CardRoute, job: Job | null): void {
+    if (job) this.deps.host.withdrawJob(job.id)
+    if (route.askId) {
+      const ask = this.deps.store.getAsk(route.askId)
+      if (ask?.state === 'open') this.deps.store.setAskState(ask.id, 'dismissed', this.now())
+    }
+    this.update(route.id, { state: 'cancelled' })
+  }
+
+  /** Jev's pick (R9), or the ask (R10). Re-checks the route after Jev answers. */
+  private async decide(routeId: string, card: RoutingCard): Promise<void> {
+    if (this.deciding.has(routeId)) return
+    this.deciding.add(routeId)
+    try {
+      const candidates = this.candidates()
+      if (candidates.length === 0) {
+        this.update(routeId, {
+          state: 'unrouted',
+          reason: 'No switched-on Familiar takes Agent To Do cards'
+        })
+        return
+      }
+      if (candidates.length === 1) {
+        const only = candidates[0]
+        this.claim(
+          routeId,
+          only.id,
+          'sole',
+          `Routed to ${only.name}: the only Familiar taking cards`
+        )
+        return
+      }
+      const pick: JevRoute = this.deps.decide
+        ? await routeByJev(this.deps.decide, card, candidates)
+        : { error: 'Jev is unavailable' }
+      // The card may have left the column while Jev thought, or the squad stopped.
+      if (this.disposed || this.deps.store.getRoute(routeId)?.state !== 'routing') return
+
+      const threshold = this.deps.caps().routingConfidence
+      if (!('error' in pick) && pick.confidence >= threshold) {
+        const f = candidates.find((c) => c.id === pick.ranked[0])!
+        this.claim(
+          routeId,
+          f.id,
+          'jev',
+          `Routed to ${f.name} (${percent(pick.confidence)} sure): ${f.outcome}`,
+          pick.confidence
+        )
+        return
+      }
+      const ranked = pick.ranked ?? candidates.map((c) => c.id)
+      const why =
+        'error' in pick
+          ? `${pick.error}, so it asked you`
+          : `Jev wasn't sure (${percent(pick.confidence)})`
+      this.raiseAsk(routeId, [ranked[0], ranked[1]], why, pick.confidence)
+    } catch (err) {
+      if (this.disposed) return
+      console.warn('[squad] routing a card failed:', err)
+      try {
+        this.update(routeId, {
+          state: 'unrouted',
+          reason: `Routing failed: ${err instanceof Error ? err.message : String(err)}`
+        })
+      } catch {
+        // The store is gone too: the next sweep decides again.
+      }
+    } finally {
+      this.deciding.delete(routeId)
+      this.changed()
+    }
+  }
+
+  /** Queue the job; the host starts it when the Familiar is free under the caps (§3 Pickup). */
+  private claim(
+    routeId: string,
+    familiar: FamiliarId,
+    by: CardRouteBy,
+    reason: string,
+    confidence?: number
+  ): void {
+    const route = this.deps.store.getRoute(routeId)
+    if (!route) return
+    let job: Job
+    try {
+      job = this.deps.host.startJob({
+        familiar,
+        spaceId: route.spaceId,
+        cardId: route.cardId
+      })
+    } catch (err) {
+      this.update(routeId, {
+        state: 'unrouted',
+        familiar,
+        by,
+        reason: `Couldn't hand it over: ${err instanceof Error ? err.message : String(err)}`
+      })
+      return
+    }
+    this.update(routeId, {
+      state: 'claimed',
+      familiar,
+      by,
+      reason,
+      confidence: confidence ?? null,
+      jobId: job.id
+    })
+  }
+
+  /** One route ask, offering the top two (R10). */
+  private raiseAsk(
+    routeId: string,
+    options: [FamiliarId, FamiliarId],
+    reason: string,
+    confidence?: number
+  ): void {
+    const route = this.deps.store.getRoute(routeId)
+    if (!route) return
+    const rec: SquadAskRecord = {
+      id: ulid(),
+      ask: {
+        kind: 'route',
+        spaceId: route.spaceId,
+        cardId: route.cardId,
+        title: route.title,
+        options
+      },
+      familiar: null,
+      raisedBy: 'host',
+      state: 'open',
+      createdAt: this.now()
+    }
+    this.deps.store.insertAsk(rec)
+    this.update(routeId, {
+      state: 'asked',
+      options,
+      askId: rec.id,
+      reason,
+      confidence: confidence ?? null
+    })
+  }
+
+  /** Your answer to a route ask. Kept on the route, for routing memory (R10). */
+  answer(askId: string, familiar: FamiliarId): CardRoute {
+    const rec = this.deps.store.getAsk(askId)
+    if (rec?.ask.kind !== 'route') throw new Error(`No routing ask "${askId}".`)
+    if (rec.state !== 'open') throw new Error(`That ask is already ${rec.state}.`)
+    const route = this.deps.store
+      .listRoutes(['asked'], rec.ask.spaceId)
+      .find((r) => r.askId === askId)
+    if (!route) throw new Error('That card is no longer waiting on you.')
+    const f = this.requireCandidate(familiar)
+    this.claim(route.id, f.id, 'you', `You picked ${f.name}`)
+    const out = this.deps.store.getRoute(route.id)!
+    if (out.state === 'claimed') this.deps.store.setAskState(askId, 'done', this.now())
+    this.changed()
+    if (out.state !== 'claimed') throw new Error(out.reason ?? `Couldn't hand it to ${f.name}.`)
+    return out
+  }
+
+  /**
+   * Hand cards straight to a Familiar: a drop on its avatar (R9). A card
+   * elsewhere on the board moves into Agent To Do first. A card whose job has
+   * started stays with that job.
+   */
+  assign(spaceId: string, cardIds: string[], familiar: FamiliarId): CardRoute[] {
+    const f = this.requireCandidate(familiar)
+    const cards = this.deps.board(spaceId)
+    if (!cards) throw new Error("That space's board can't be read.")
+    const out: CardRoute[] = []
+    try {
+      for (const cardId of cardIds) {
+        const card = cards.find((c) => c.id === cardId)
+        if (!card) throw new Error(`No card ${cardId} on the board.`)
+        const started = this.deps.store
+          .listJobs(['running', 'parked'])
+          .find((j) => j.spaceId === spaceId && j.cardId === cardId)
+        if (started) {
+          throw new Error(
+            `${this.familiar(started.familiar)?.name ?? started.familiar} is already working "${card.title}".`
+          )
+        }
+        for (const route of this.deps.store.listRoutes(OPEN_ROUTE_STATES, spaceId)) {
+          if (route.cardId !== cardId) continue
+          this.cancel(route, route.jobId ? this.deps.store.getJob(route.jobId) : null)
+        }
+        // Route first, then move: the sweep the move sets off finds it held.
+        const route = this.insertRoute(spaceId, card)
+        this.claim(route.id, f.id, 'you', `You handed it to ${f.name}`)
+        const claimed = this.deps.store.getRoute(route.id)!
+        if (claimed.state !== 'claimed')
+          throw new Error(claimed.reason ?? 'It could not be handed over.')
+        if (card.status !== AGENT_TODO_STATUS) {
+          this.deps.moveCard(spaceId, cardId, AGENT_TODO_STATUS)
+        }
+        out.push(claimed)
+      }
+    } finally {
+      this.changed()
+    }
+    return out
+  }
+
+  private requireCandidate(id: FamiliarId): Familiar {
+    const f = this.familiar(id)
+    if (!f) throw new Error(`No Familiar "${id}" in the squad.`)
+    if (!f.on) throw new Error(`${f.name} is switched off.`)
+    if (!this.candidates().includes(f)) {
+      throw new Error(`${f.name} doesn't take Agent To Do cards.`)
+    }
+    return f
+  }
+
+  // ── What the board shows (U4) ─────────────────────────────────────────────
+
+  /** Each card in the space the squad has touched: its latest route and its latest job. */
+  views(spaceId: string): SquadCardView[] {
+    const routes = new Map<string, CardRoute>()
+    for (const r of this.deps.store.listRoutes(undefined, spaceId)) {
+      if (r.state !== 'cancelled') routes.set(r.cardId, r)
+    }
+    const jobs = new Map<string, Job>()
+    for (const j of this.deps.store.listJobs()) {
+      if (j.spaceId === spaceId && j.cardId) jobs.set(j.cardId, j)
+    }
+    const ref = (id: FamiliarId | undefined): SquadFamiliarRef | undefined => {
+      const f = id ? this.familiar(id) : undefined
+      return f ? { id: f.id, name: f.name, avatar: f.avatar } : undefined
+    }
+    const out: SquadCardView[] = []
+    for (const cardId of new Set([...routes.keys(), ...jobs.keys()])) {
+      const route = routes.get(cardId)
+      const routeOpen = !!route && OPEN_ROUTE_STATES.includes(route.state)
+      // A route that's still asking outranks an older job on the same card.
+      const job = jobs.get(cardId)
+      const jobCurrent = job && (!routeOpen || route!.jobId === job.id) ? job : undefined
+      const familiar = ref(jobCurrent?.familiar ?? route?.familiar)
+      const options = route?.state === 'asked' && route.options ? route.options.map(ref) : []
+      out.push({
+        cardId,
+        ...(route
+          ? {
+              route: {
+                state: route.state,
+                ...(route.by ? { by: route.by } : {}),
+                ...(route.reason ? { reason: route.reason } : {}),
+                ...(route.askId ? { askId: route.askId } : {})
+              }
+            }
+          : {}),
+        ...(familiar && (routeOpen ? route!.state === 'claimed' : true) ? { familiar } : {}),
+        ...(options.length === 2 && options[0] && options[1]
+          ? { options: [options[0], options[1]] as [SquadFamiliarRef, SquadFamiliarRef] }
+          : {}),
+        ...(jobCurrent
+          ? {
+              job: {
+                id: jobCurrent.id,
+                state: jobCurrent.state,
+                ...(jobCurrent.waitReason ? { waitReason: jobCurrent.waitReason } : {}),
+                ...(jobCurrent.prUrl ? { prUrl: jobCurrent.prUrl } : {}),
+                ...(jobCurrent.startedAt !== undefined ? { startedAt: jobCurrent.startedAt } : {})
+              }
+            }
+          : {})
+      })
+    }
+    return out
+  }
+}

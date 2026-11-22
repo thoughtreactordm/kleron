@@ -46,6 +46,7 @@ describe('KanbanService', () => {
         'backlog',
         'blocked',
         'todo',
+        'agent-todo',
         'in-progress',
         'in-review',
         'done'
@@ -53,7 +54,7 @@ describe('KanbanService', () => {
 
       // Idempotent: a second init does not throw or change the columns.
       const again = svc.init()
-      expect(again.columns).toHaveLength(6)
+      expect(again.columns).toHaveLength(7)
     })
 
     it('throws when no project is open', () => {
@@ -135,7 +136,7 @@ describe('KanbanService', () => {
   })
 
   describe('readBoard migration', () => {
-    it('migrates a default v1 board to the canonical v2 columns', () => {
+    it('migrates a default v1 board to the canonical columns', () => {
       writeBoard({
         version: 1,
         columns: [
@@ -148,16 +149,17 @@ describe('KanbanService', () => {
 
       const board = svc.readBoard()
 
-      expect(board.version).toBe(2)
+      expect(board.version).toBe(KANBAN_BOARD_VERSION)
       expect(board.columns.map((column) => column.id)).toEqual([
         'backlog',
         'blocked',
         'todo',
+        'agent-todo',
         'in-progress',
         'in-review',
         'done'
       ])
-      expect(JSON.parse(fs.readFileSync(boardJson(), 'utf8')).version).toBe(2)
+      expect(JSON.parse(fs.readFileSync(boardJson(), 'utf8')).version).toBe(KANBAN_BOARD_VERSION)
     })
 
     it('splices new columns into a customized v1 board without disturbing custom columns', () => {
@@ -179,15 +181,16 @@ describe('KanbanService', () => {
         'icebox',
         'blocked',
         'todo',
+        'agent-todo',
         'in-progress',
         'in-review',
         'done'
       ])
       expect(board.columns.find((column) => column.id === 'todo')?.title).toBe('Ready')
-      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6])
+      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
     })
 
-    it('is idempotent for an already-v2 board', () => {
+    it('adds Agent To Do to a v2 board once, ahead of In Progress', () => {
       writeBoard({
         version: 2,
         columns: [
@@ -199,13 +202,41 @@ describe('KanbanService', () => {
           { id: 'done', title: 'Done', order: 5 }
         ]
       })
+
+      const board = svc.readBoard()
+      expect(board.version).toBe(3)
+      expect(board.columns.map((column) => column.id)).toEqual([
+        'backlog',
+        'blocked',
+        'todo',
+        'agent-todo',
+        'in-progress',
+        'in-review',
+        'done'
+      ])
+      expect(board.columns.find((c) => c.id === 'agent-todo')?.title).toBe('Agent To Do')
+
+      // Once: a second read leaves the file alone.
+      const before = fs.readFileSync(boardJson(), 'utf8')
+      svc.readBoard()
+      expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
+    })
+
+    it('leaves a v3 board without Agent To Do alone (you removed it)', () => {
+      writeBoard({
+        version: 3,
+        columns: [
+          { id: 'todo', title: 'To Do', order: 0 },
+          { id: 'in-progress', title: 'In Progress', order: 1 },
+          { id: 'done', title: 'Done', order: 2 }
+        ]
+      })
       const before = fs.readFileSync(boardJson(), 'utf8')
 
       const board = svc.readBoard()
-      const after = fs.readFileSync(boardJson(), 'utf8')
 
-      expect(board.version).toBe(2)
-      expect(after).toBe(before)
+      expect(board.columns.map((column) => column.id)).toEqual(['todo', 'in-progress', 'done'])
+      expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
     })
 
     it('parses a v1 spec card without rewriting its content while the board migrates', () => {
@@ -257,7 +288,7 @@ describe('KanbanService', () => {
       const card = svc.getCard(taskId)
       const after = fs.readFileSync(cardFile, 'utf8')
 
-      expect(board.version).toBe(2)
+      expect(board.version).toBe(KANBAN_BOARD_VERSION)
       expect(card).not.toBeNull()
       expect(card?.title).toContain('C1')
       expect(after).toBe(before)

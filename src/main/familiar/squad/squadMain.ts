@@ -10,14 +10,18 @@ import os from 'os'
 import path from 'path'
 import { createRequire } from 'module'
 import type Database from 'better-sqlite3'
-import type { Job } from '../../../shared/familiar/squad'
+import { SQUAD_CHANGED_CHANNEL, type FamiliarId, type Job } from '../../../shared/familiar/squad'
+import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
+import type { SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
 import { kanbanServiceFor } from '../../services/KanbanService'
 import { WikiService } from '../../services/WikiService'
 import { getConversationCostUsd } from '../../services/ChatDatabase'
-import { getSpacePmRoot } from '../../services/projectState'
+import { getSpacePmRoot, listLiveSpaces } from '../../services/projectState'
+import { broadcast, onBroadcast } from '../../services/windowBroadcast'
+import { getDecisionService } from '../../services/decision'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
 import { dispatchReport, getHubChatsBackend } from '../../kleron-tools/hub'
@@ -34,6 +38,7 @@ import {
   type SquadCard
 } from './SquadHost'
 import { SquadRoster } from './SquadRoster'
+import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadStore } from './SquadStore'
 import { familiarsDir, setSquadSpendCheck } from './squadGate'
 import { squadWorktreeOf } from './squadHooks'
@@ -49,6 +54,7 @@ const squadSql = import.meta.glob('./sql/*.sql', {
 interface Running {
   roster: SquadRoster
   host: SquadHost
+  routing: SquadRouting
   close(): void
 }
 
@@ -83,6 +89,37 @@ function readCard(spaceId: string, cardId: string): SquadCard | null {
     body: card.body
   }
 }
+
+function spaceBoard(spaceId: string): ReturnType<typeof kanbanServiceFor> | null {
+  const entry = getSpaceEntry(spaceId)
+  const pmRoot = entry ? spacePmRoot(entry) : null
+  if (!pmRoot) return null
+  const svc = kanbanServiceFor(pmRoot)
+  return svc.isInitialized() ? svc : null
+}
+
+function readBoard(spaceId: string): RoutingCard[] | null {
+  const svc = spaceBoard(spaceId)
+  if (!svc) return null
+  return svc.listCards().map((c) => ({
+    id: c.taskId,
+    status: c.status,
+    title: c.title,
+    body: c.body,
+    labels: c.labels,
+    ...(c.workstream ? { workstream: c.workstream } : {}),
+    ...(c.workstreamId ? { ref: c.workstreamId } : {})
+  }))
+}
+
+function moveBoardCard(spaceId: string, cardId: string, status: string): void {
+  const svc = spaceBoard(spaceId)
+  if (!svc) throw new Error("That space's board can't be read.")
+  svc.moveCard(cardId, status)
+}
+
+/** Live spaces: where a card can enter Agent To Do. */
+const liveSpaceIds = (): string[] => listLiveSpaces().map((s) => s.id)
 
 function readJobChat(chatId: string): JobChatState | null {
   const chat = getHubChatsBackend()?.read(chatId)
@@ -177,10 +214,32 @@ const askActions: SquadAskActions = {
 
 function startSquad(): Running {
   const roster = new SquadRoster(familiarsDir())
-  roster.start().catch((err) => console.warn('[squad] the roster failed to start:', err))
+  // Routing waits for the first load: an empty squad would leave every card unrouted.
+  let rosterReady = false
+  roster
+    .start()
+    .catch((err) => console.warn('[squad] the roster failed to start:', err))
+    .finally(() => {
+      rosterReady = true
+      sweep([...liveSpaceIds(), ...routing.openSpaces()])
+    })
   const db = openSquadDb()
+  const store = new SquadStore(db as unknown as FamiliarDb)
+
+  // Routes and jobs push one refetch signal; a host change can be a pickup.
+  let reconcileTimer: ReturnType<typeof setTimeout> | null = null
+  const changed = (): void => broadcast(SQUAD_CHANGED_CHANNEL)
+  const reconcileSoon = (): void => {
+    changed()
+    if (reconcileTimer) return
+    reconcileTimer = setTimeout(() => {
+      reconcileTimer = null
+      sweep(routing.openSpaces())
+    }, 200)
+  }
+
   const host = new SquadHost({
-    store: new SquadStore(db as unknown as FamiliarDb),
+    store,
     squad: () => roster.squad,
     caps: () => ({
       maxDomains: settingsService.get('familiar.squad.maxDomains'),
@@ -200,19 +259,52 @@ function startSquad(): Running {
     readChat: readJobChat,
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     usage: getProviderUsageService(),
-    act: askActions
+    act: askActions,
+    onChange: reconcileSoon
   })
+  const routing = new SquadRouting({
+    store,
+    host,
+    squad: () => roster.squad,
+    caps: () => ({
+      maxDomains: settingsService.get('familiar.squad.maxDomains'),
+      routingConfidence: settingsService.get('familiar.squad.routingConfidence')
+    }),
+    board: readBoard,
+    moveCard: moveBoardCard,
+    decide: (req) => getDecisionService().decide(req),
+    onChange: changed
+  })
+  const sweep = (spaceIds: string[]): void => {
+    if (rosterReady && running?.routing === routing) routing.sweep(spaceIds)
+  }
+
+  // A card enters Agent To Do on a board write in a live space (R9).
+  const offBoards = onBroadcast((channel, args) => {
+    if (channel !== KANBAN_CHANGED_CHANNEL) return
+    const tag = args[0] as Partial<SpaceTag> | undefined
+    sweep([...(tag?.spaceIds ?? liveSpaceIds()), ...routing.openSpaces()])
+  })
+  // A Familiar switched on can take what nobody could.
+  const offRoster = roster.onChanged(() => sweep(liveSpaceIds()))
+
   host.start()
   setSquadAsksBackend(host)
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
   return {
     roster,
     host,
+    routing,
     close: () => {
+      if (reconcileTimer) clearTimeout(reconcileTimer)
+      routing.dispose()
+      offBoards()
+      offRoster()
       setSquadAsksBackend(null)
       setSquadSpendCheck(null)
       roster.stop()
       db.close()
+      changed()
     }
   }
 }
@@ -242,6 +334,21 @@ export function installSquad(): void {
   if (unsubscribe) return
   unsubscribe = settingsService.onChange(apply)
   apply()
+  // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
+  ipcMain.handle('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
+  ipcMain.handle(
+    'squad:assign',
+    (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
+      const routing = running?.routing
+      if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+      routing.assign(input.spaceId, input.cardIds, input.familiar)
+    }
+  )
+  ipcMain.handle('squad:answer-route', (_e, input: { askId: string; familiar: FamiliarId }) => {
+    const routing = running?.routing
+    if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+    routing.answer(input.askId, input.familiar)
+  })
   // A test seam for starting a job by hand until the triggers land (WS37-2).
   if (!app.isPackaged) {
     ipcMain.handle(
