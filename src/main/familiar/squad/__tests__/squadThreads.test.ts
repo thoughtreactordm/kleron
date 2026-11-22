@@ -33,6 +33,7 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
       call('Read', { file_path: '/repo/a.ts' }),
       call('Grep', { pattern: 'x' }),
       call('mcp__kleron__kleron_kanban_get_board', {}),
+      call('mcp__kleron__kleron_delegate', { prompt: 'summarize', needs: ['long-context'] }),
       bash('git log --oneline -5 && git status'),
       bash('cd /repo && ls src | head'),
       bash('gh pr view 412 --json state')
@@ -41,7 +42,7 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     }
   })
 
-  it('refuses file writes, writing shell commands and settings, pointing at a job', () => {
+  it('refuses file writes, writing shell commands, settings, dispatches and writing delegates, pointing at a job', () => {
     for (const c of [
       call('Edit', { file_path: '/repo/a.ts' }),
       call('Write', { file_path: '/repo/b.ts' }),
@@ -51,7 +52,9 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
       bash('git commit -am wip'),
       bash("sed -i 's/a/b/' x.ts"),
       bash('gh pr merge 412'),
-      call('mcp__kleron__kleron_change_settings', {})
+      call('mcp__kleron__kleron_change_settings', {}),
+      call('mcp__kleron__kleron_space_dispatch', { space: 'demo', prompt: 'fix it' }),
+      call('mcp__kleron__kleron_delegate', { prompt: 'write it', needs: ['write'] })
     ]) {
       const v = threadVerdict(c, 'Vivi')
       expect(v.allow, JSON.stringify(c.input)).toBe(false)

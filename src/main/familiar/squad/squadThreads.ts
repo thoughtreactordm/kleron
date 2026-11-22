@@ -119,7 +119,7 @@ export function hubSquadSteer(familiars: readonly Familiar[]): string | null {
       'one), pass it on with kleron_squad_message. Leave `familiar` empty unless the owner named ' +
       'one: routing picks who answers. Then stop: the Familiar answers in its own thread, and the ' +
       'card in this chat shows the reply. A message that starts with !name already goes straight ' +
-      'to that Familiar.'
+      'to that Familiar. Familiars have no gender: call one by its name, or "it".'
   ].join('\n')
 }
 
@@ -137,17 +137,35 @@ function refuse(name: string, what: string): ToolGateVerdict {
   }
 }
 
-/** Kleron tools a thread never calls: a Familiar never modifies itself (R3). */
-const SELF_TOOLS = new Set(['kleron_change_settings'])
+/**
+ * Kleron tools a thread never calls, and why: a Familiar never modifies itself
+ * (R3), and code changes go through jobs, not a chat dispatched to a space.
+ */
+const REFUSED_KLERON: Record<string, string> = {
+  kleron_change_settings: "kleron_change_settings changes Kleron's settings",
+  kleron_space_dispatch: 'kleron_space_dispatch starts a chat that can change code'
+}
+
+/** A delegate that may author files (`needs: ['write']`). */
+function writingDelegate(input: unknown): boolean {
+  const needs = (input as { needs?: unknown } | null)?.needs
+  return Array.isArray(needs) && needs.includes('write')
+}
 
 /**
  * Decide one call of a thread session: reads pass, writes are refused. The
- * Kleron tools pass (the board and wiki are not code), but for settings.
+ * Kleron tools pass (the board and wiki are not code), but for settings,
+ * dispatching to a space, and delegates that write files.
  */
 export function threadVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
   const kleron = kleronTool(call)
   if (kleron) {
-    return SELF_TOOLS.has(kleron) ? refuse(name, `${kleron} changes Kleron's settings`) : ALLOW
+    const why = REFUSED_KLERON[kleron]
+    if (why) return refuse(name, why)
+    if (kleron === 'kleron_delegate' && writingDelegate(call.input)) {
+      return refuse(name, 'a delegate with write access writes files')
+    }
+    return ALLOW
   }
   const tool = call.tool.toLowerCase()
   if (WRITE_TOOLS.has(tool) || tool === 'apply_patch')

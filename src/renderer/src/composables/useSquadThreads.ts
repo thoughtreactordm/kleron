@@ -361,6 +361,9 @@ export function useSquadThreads(): SquadThreadsApi {
     if (!familiar) return
     compacting.add(threadId)
     try {
+      // A turn's reply is saved after it stops streaming: read the thread once it has landed.
+      await chat.settleWritesFor(threadId)
+      if (chat.isStreamingFor(threadId)) return
       const all = await window.api.chatGetMessages(threadId)
       const fold = planCompaction(all, settings.get('familiar.squad.threadTokenBudget'))
       if (!fold) return

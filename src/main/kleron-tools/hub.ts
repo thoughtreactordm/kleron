@@ -30,7 +30,7 @@ import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
 import type { PermissionMode } from '../../shared/adapters/types'
 import type { ChatMessagePart, ChatMessageRole } from '../../renderer/src/types/chat'
 import { defineTool, errMessage, textResult } from './core'
-import { gateHub } from './gate'
+import { gateHub, gateHubDispatch } from './gate'
 import { listSpaceEntries, resolveHubSpace, spacePmRoot, spaceStatusReport } from './spaces'
 
 /** How long ago, compactly: `40s`, `12m`, `3h`, `2d`. */
@@ -311,7 +311,7 @@ export const spaceDispatch = defineTool({
       .optional()
       .describe('Run in an isolated git worktree instead of the live branch. Only when asked')
   },
-  gate: gateHub,
+  gate: gateHubDispatch,
   async handler({ space, prompt, agent, model, worktree }, ctx) {
     if (!backend)
       return textResult('Dispatch is unavailable: the Kleron window is not ready.', true)

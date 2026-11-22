@@ -224,6 +224,8 @@ export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
  * never Familiar (H31). No mode gates them, so they ship in every mode (H14).
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamiliar(g)
+/** Dispatching work to a space: a Hub chat, but not a Familiar's thread, whose code changes are jobs (R25). */
+export const gateHubDispatch = (g: KleronToolGateInput): boolean => gateHub(g) && !g.squadThread
 /** A squad job's own tools (`kleron_squad_ask`, `_file_card`): sessions in a squad worktree only. */
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** A thread's own tool (`kleron_squad_start_job`): a Familiar's Hub thread only. */

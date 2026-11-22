@@ -3488,14 +3488,27 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * Wait out the writes still in flight for a conversation's loaded messages. A
+   * reply's completion chain persists after its turn stops streaming, so a
+   * reader of the DB (a thread's compaction) waits here first.
+   */
+  async function settleWritesFor(conversationId: string): Promise<void> {
+    const messages = convStates.get(conversationId)?.messages ?? []
+    await Promise.allSettled(messages.flatMap((m) => inflightPersist.get(m.id) ?? []))
+  }
+
+  /**
    * Re-read a loaded conversation's tail from the DB after main rewrote it (a
    * thread's compaction, spec-familiar-squad R25). Everything else in its state
    * stays. A conversation that isn't loaded, or is mid-turn, is left alone: the
-   * next hydrate reads the new rows anyway.
+   * next hydrate reads the new rows anyway. Writes in flight land first: one
+   * whose message left memory would lose its place in the sort order.
    */
   async function reloadMessagesFor(conversationId: string): Promise<void> {
     const state = convStates.get(conversationId)
     if (!state?.hydrated || state.activeTerminalId || state.streamingTurnTerminalId) return
+    await settleWritesFor(conversationId)
+    if (state.activeTerminalId || state.streamingTurnTerminalId) return
     const page = await window.api.chatGetMessages(conversationId, { limit: messageWindowSize() })
     if (state.activeTerminalId || state.streamingTurnTerminalId) return
     state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
@@ -3878,6 +3891,7 @@ export const useChatStore = defineStore('chat', () => {
     setFafoFor,
     setFreshFor,
     hydrateConversation,
+    settleWritesFor,
     reloadMessagesFor,
     activeTerminalId,
     streamingTurnTerminalId,
