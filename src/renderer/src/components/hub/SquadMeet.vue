@@ -122,13 +122,13 @@
       <span class="text-sm text-default">Weekly allowance</span>
       <UInputNumber
         :model-value="draft.allowance.value"
-        @update:model-value="setAllowance"
         :min="0"
         :step="1"
         :format-options="{ style: 'currency', currency: 'USD', maximumFractionDigits: 0 }"
         size="sm"
         class="w-32"
         aria-label="Weekly allowance in US dollars"
+        @update:model-value="setAllowance"
       />
       <span class="type-supporting min-w-0 flex-1 text-muted">
         For API-billed agents. Subscriptions stop at
