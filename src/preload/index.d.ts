@@ -317,8 +317,28 @@ declare global {
        * jobs park, nothing new starts (U18).
        */
       squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
-      /** Switch a Familiar's domain on or off (R11). */
-      squadSetOn: (input: { familiar: string; on: boolean }) => Promise<void>
+      /** The squad list and first-run card (U7, U10). Read from the folder even while the squad is off. */
+      squadList: () => Promise<import('../shared/familiar/squad').SquadList>
+      /** Switch a Familiar's domain on or off (R11). A switch-on past the domain cap is refused (R7). */
+      squadSetOn: (input: {
+        familiar: string
+        on: boolean
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Change a Familiar's look in its domain file. */
+      squadSetLook: (input: {
+        familiar: string
+        avatar: import('../shared/familiar/squad').SquadAvatar
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Put a built-in's shipped file back over your edits, keeping its switch (U9). */
+      squadResetBuiltIn: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Remove a domain by deleting its file. Refused while it has a job open. */
+      squadRemove: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Bring every removed built-in back (U9): on while there's room under the cap, else off. */
+      squadRestoreBuiltIns: () => Promise<import('../shared/familiar/squad').SquadList>
       /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
       squadDomainFile: (familiar: string) => Promise<string>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */

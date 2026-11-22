@@ -2702,10 +2702,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     step: 1,
     description:
-      'The most Familiars switched on at once. Switching on one more is refused until you switch one off. There is no ceiling: raising it is your call on your attention, quota and machine.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+      'The most Familiars switched on at once. Switching on one more is refused until you switch one off. 10 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2716,10 +2714,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     step: 1,
     description:
-      'The most jobs the squad works at once. Others wait in the queue, and each Familiar works one job at a time. There is no ceiling: raising it is your call on your attention, quota and machine.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+      'The most jobs the squad works at once. Others wait in the queue, and each Familiar works one job at a time. 2 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2730,10 +2726,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     step: 1,
     description:
-      'What the whole squad may spend each week on API-billed brands. Subscription brands are held by the quota reserve instead. There is no ceiling: raising it is your call.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+      'What the whole squad may spend each week on API-billed brands, resetting on Monday. Subscription brands are held by the quota reserve instead. A default, not a ceiling: raise it at your own risk.',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2745,10 +2739,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 1,
     step: 0.05,
     description:
-      'No new job starts once any subscription window is this full, so the rest stays yours. 0.8 means 80%.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+      'No new job starts once any subscription window is this full, so the rest stays yours. 0.8 means 80%. A default: raise it at your own risk to let the squad use more of each window.',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2760,9 +2752,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     description:
       'How many attempts a job gets, each told why the last one failed. After that it is stuck and waits for you.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2774,9 +2764,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     description:
       'Wall-clock limit for one attempt at a job. An attempt that hits it counts as a try.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2789,9 +2777,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.05,
     description:
       'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits.',
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
@@ -2802,10 +2788,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 2000,
     step: 1000,
     description:
-      "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. There is no ceiling: a bigger thread costs more each time it is read back.",
-    group: 'familiar',
-    // No control yet: the Squad settings card adds one and drops `hidden`.
-    hidden: true,
+      "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. A default, not a ceiling: raise it at your own risk, as a bigger thread costs more each time it is read back.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {

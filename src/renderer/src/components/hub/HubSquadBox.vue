@@ -12,17 +12,14 @@
         class="size-4 shrink-0 text-muted"
       />
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
-      <UTooltip
-        v-if="enabled"
-        text="Squad settings"
-      >
+      <UTooltip text="Your squad">
         <UButton
           icon="i-lucide-settings"
           color="neutral"
           variant="ghost"
           size="xs"
-          aria-label="Squad settings"
-          @click="openSettingsAt({ section: 'familiar' })"
+          aria-label="Your squad"
+          @click="openSettingsAt({ section: 'squad' })"
         />
       </UTooltip>
       <UTooltip text="Collapse">
@@ -37,24 +34,23 @@
       </UTooltip>
     </div>
 
-    <!-- Off (U10, U12): the first-run flow lands here with WS37-14. -->
+    <!-- Off (U10, U12): Activate Familiars opens the first-run card. -->
     <div
       v-if="!enabled"
       class="flex flex-col items-start gap-2"
     >
       <p class="type-supporting text-muted">
-        Familiars work your boards in the background: they pick up Agent To Do cards and open pull
-        requests for you to review.
+        Familiars notice work in their domain and do it while you're busy.
       </p>
       <UButton
-        icon="i-lucide-sparkles"
+        icon="i-lucide-play"
         label="Activate Familiars"
         size="sm"
         color="primary"
         variant="soft"
-        :loading="activating"
-        @click="activate"
+        @click="activateOpen = true"
       />
+      <SquadActivateModal v-model:open="activateOpen" />
     </div>
 
     <template v-else>
@@ -103,7 +99,7 @@
         v-else
         class="type-supporting text-muted"
       >
-        Every Familiar is switched off. Switch one on in the squad settings.
+        Every Familiar is switched off. Switch one on from the cog.
       </p>
 
       <div
@@ -160,6 +156,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import { describeSlot } from '@shared/familiar/wallClock'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
+import SquadActivateModal from './SquadActivateModal.vue'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
@@ -300,20 +297,5 @@ async function togglePause(): Promise<void> {
   }
 }
 
-// Until the first-run flow (WS37-14), Activate switches the squad on directly.
-const activating = ref(false)
-async function activate(): Promise<void> {
-  activating.value = true
-  try {
-    await settings.set('familiar.enabled', true)
-  } catch (error) {
-    notifyError({
-      title: "Couldn't activate Familiars",
-      error,
-      description: 'Try again, or turn Familiar on in Settings.'
-    })
-  } finally {
-    activating.value = false
-  }
-}
+const activateOpen = ref(false)
 </script>

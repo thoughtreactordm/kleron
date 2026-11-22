@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parseSquadSchedule } from '../../../../shared/familiar/squad'
+import { describeSquadTrigger, parseSquadSchedule } from '../../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS } from '../builtIns'
-import { parseFamiliarFile, withOn } from '../familiarFile'
+import { parseFamiliarFile, withAvatar, withOn } from '../familiarFile'
 
 const file = (frontmatter: string, body = '# Playbook\n\nDo the work.\n'): string =>
   `---\n${frontmatter}\n---\n${body}`
@@ -154,5 +154,32 @@ describe('withOn', () => {
     const raw = file(VALID)
     const parsed = parseFamiliarFile('pip', withOn(raw, false))
     expect(parsed.ok && parsed.familiar.on).toBe(false)
+  })
+})
+
+describe('withAvatar', () => {
+  it('replaces a one-line avatar and keeps the rest as written', () => {
+    const raw = file(VALID)
+    const next = withAvatar(raw, { species: 'owl', color: 'slate' })
+    expect(next).toBe(file(VALID.replace(/^avatar:.*$/m, 'avatar: { species: owl, color: slate }')))
+    const parsed = parseFamiliarFile('pip', next)
+    expect(parsed.ok && parsed.familiar.avatar).toEqual({ species: 'owl', color: 'slate' })
+  })
+
+  it('replaces a block avatar with its indented lines', () => {
+    const raw = file('name: Pip\navatar:\n  species: fox\n  color: teal\noutcome: Docs.')
+    expect(withAvatar(raw, { species: 'cat', color: 'rose', accent: 'lime' })).toBe(
+      file('name: Pip\navatar: { species: cat, color: rose, accent: lime }\noutcome: Docs.')
+    )
+  })
+})
+
+describe('describeSquadTrigger', () => {
+  it('names events and schedules in words', () => {
+    expect(describeSquadTrigger('agent-todo')).toBe('Agent To Do cards')
+    expect(describeSquadTrigger({ schedule: 'mon 09:00', section: 'Monday hygiene' })).toBe(
+      'Every Mon at 09:00: Monday hygiene'
+    )
+    expect(describeSquadTrigger({ schedule: 'weekdays 08:00' })).toBe('Every weekday at 08:00')
   })
 })

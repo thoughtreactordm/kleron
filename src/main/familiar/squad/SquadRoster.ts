@@ -15,10 +15,12 @@ import type {
   BrokenFamiliar,
   Familiar,
   FamiliarId,
+  SquadAvatar,
+  SquadList,
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
-import { parseFamiliarFile, withOn } from './familiarFile'
+import { parseFamiliarFile, withAvatar, withOn } from './familiarFile'
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
@@ -51,13 +53,7 @@ export class SquadRoster {
 
   /** Seed what hasn't been seeded, load the squad, and watch the folder. */
   async start(): Promise<SquadSnapshot> {
-    try {
-      await fs.mkdir(this.dir, { recursive: true })
-      await this.seed()
-    } catch (err) {
-      console.warn(`[squad] couldn't set up ${this.dir}:`, err)
-    }
-    const squad = await this.reload()
+    const squad = await this.prepare()
     if (!this.watcher) {
       this.watcher = chokidar.watch(this.dir, { ignoreInitial: true, depth: 0 })
       const onFile = (file: string): void => {
@@ -75,6 +71,21 @@ export class SquadRoster {
       })
     }
     return squad
+  }
+
+  /**
+   * Seed what hasn't been seeded and load the squad, without watching. The
+   * squad list and the first-run card read the folder this way while the
+   * squad is off (U7, U10).
+   */
+  async prepare(): Promise<SquadSnapshot> {
+    try {
+      await fs.mkdir(this.dir, { recursive: true })
+      await this.seed()
+    } catch (err) {
+      console.warn(`[squad] couldn't set up ${this.dir}:`, err)
+    }
+    return this.reload()
   }
 
   stop(): void {
@@ -107,10 +118,14 @@ export class SquadRoster {
     return this.reload()
   }
 
-  /** Write a removed built-in's shipped file back. Refuses while a file of that name exists. */
-  async restoreBuiltIn(id: FamiliarId): Promise<SquadSnapshot> {
-    const file = builtInFile(id)
-    if (!file) throw new Error(`'${id}' isn't a built-in Familiar`)
+  /**
+   * Write a removed built-in's shipped file back, switched `on` as given (the
+   * shipped file's own `on:` when left out). Refuses while a file of that name exists.
+   */
+  async restoreBuiltIn(id: FamiliarId, on?: boolean): Promise<SquadSnapshot> {
+    const shipped = builtInFile(id)
+    if (!shipped) throw new Error(`'${id}' isn't a built-in Familiar`)
+    const file = on === undefined ? shipped : withOn(shipped, on)
     try {
       await fs.writeFile(this.fileFor(id), file, { flag: 'wx' })
     } catch (err) {
@@ -122,8 +137,51 @@ export class SquadRoster {
     return this.reload()
   }
 
+  /**
+   * Put a built-in's shipped file back over your edits (U9). It stays switched
+   * on or off as it was (off when its file didn't load), so a reset never
+   * takes the squad past the domain cap.
+   */
+  async resetBuiltIn(id: FamiliarId): Promise<SquadSnapshot> {
+    const shipped = builtInFile(id)
+    if (!shipped) throw new Error(`'${id}' isn't a built-in Familiar`)
+    const on = this.current.familiars.find((f) => f.id === id)?.on ?? false
+    await fs.writeFile(this.fileFor(id), withOn(shipped, on))
+    return this.reload()
+  }
+
   /** Switch a domain on or off (R11) by rewriting its frontmatter's `on:`. */
-  async setOn(id: FamiliarId, on: boolean): Promise<SquadSnapshot> {
+  setOn(id: FamiliarId, on: boolean): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withOn(raw, on))
+  }
+
+  /** Change a Familiar's look by rewriting its frontmatter's `avatar:`. */
+  setAvatar(id: FamiliarId, look: SquadAvatar): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withAvatar(raw, look))
+  }
+
+  /** The squad list's view (U7, U9): each Familiar marked built-in or not, and what can be restored. */
+  list(): SquadList {
+    const builtIn = new Set(BUILT_IN_FAMILIARS.map((b) => b.id))
+    return {
+      familiars: this.current.familiars.map((f) => ({ ...f, builtIn: builtIn.has(f.id) })),
+      broken: this.current.broken.map((b) => ({ ...b, builtIn: builtIn.has(b.id) })),
+      removedBuiltIns: this.current.removedBuiltIns.map((id) => {
+        const parsed = parseFamiliarFile(id, builtInFile(id) ?? '')
+        return { id, name: parsed.ok ? parsed.familiar.name : id }
+      })
+    }
+  }
+
+  /** The domain file of `id`. Throws on an id that would leave the folder. */
+  fileFor(id: FamiliarId): string {
+    const file = path.join(this.dir, `${id}.md`)
+    if (path.dirname(file) !== this.dir) throw new Error(`'${id}' isn't a Familiar id`)
+    return file
+  }
+
+  /** Rewrite `id`'s file. Refuses an edit that would leave the file unloadable. */
+  private async rewrite(id: FamiliarId, edit: (raw: string) => string): Promise<SquadSnapshot> {
     const file = this.fileFor(id)
     let raw: string
     try {
@@ -132,16 +190,13 @@ export class SquadRoster {
       if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
       throw err
     }
-    const next = withOn(raw, on)
-    if (next !== raw) await fs.writeFile(file, next)
+    const next = edit(raw)
+    if (next !== raw) {
+      const parsed = parseFamiliarFile(id, next)
+      if (!parsed.ok) throw new Error(`${id}.md wouldn't load after that: ${parsed.error}`)
+      await fs.writeFile(file, next)
+    }
     return this.reload()
-  }
-
-  /** The domain file of `id`. Throws on an id that would leave the folder. */
-  fileFor(id: FamiliarId): string {
-    const file = path.join(this.dir, `${id}.md`)
-    if (path.dirname(file) !== this.dir) throw new Error(`'${id}' isn't a Familiar id`)
-    return file
   }
 
   private async readSeeded(): Promise<Set<FamiliarId>> {

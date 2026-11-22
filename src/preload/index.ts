@@ -462,8 +462,32 @@ const api = {
     >,
   squadPause: (input: { familiar?: string; paused: boolean }) =>
     ipcRenderer.invoke('squad:pause', input) as Promise<void>,
+  // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
+  squadList: () =>
+    ipcRenderer.invoke('squad:list') as Promise<import('../shared/familiar/squad').SquadList>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>
-    ipcRenderer.invoke('squad:set-on', input) as Promise<void>,
+    ipcRenderer.invoke('squad:set-on', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadSetLook: (input: {
+    familiar: string
+    avatar: import('../shared/familiar/squad').SquadAvatar
+  }) =>
+    ipcRenderer.invoke('squad:set-look', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadResetBuiltIn: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:reset-built-in', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRemove: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:remove', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRestoreBuiltIns: () =>
+    ipcRenderer.invoke('squad:restore-built-ins') as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
   squadDomainFile: (familiar: string) =>
     ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
   squadJobs: (familiar: string) =>
