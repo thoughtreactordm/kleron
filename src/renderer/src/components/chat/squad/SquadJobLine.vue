@@ -1,48 +1,59 @@
 <template>
+  <!-- Row 1: what happened. Row 2: where it runs and the ways into it. -->
   <div
-    class="ms-10 flex max-w-2xl items-center gap-2 rounded-lg border border-default bg-muted px-2.5 py-1.5"
+    class="ms-10 flex max-w-2xl flex-col gap-1 rounded-lg border border-default bg-muted px-2.5 py-1.5"
   >
-    <UIcon
-      :name="look.icon"
-      class="size-4 shrink-0"
-      :class="look.iconClass"
-    />
-    <span class="min-w-0 flex-1 truncate text-sm text-default">
-      {{ text }}
+    <div class="flex items-center gap-2">
+      <UIcon
+        :name="look.icon"
+        class="size-4 shrink-0"
+        :class="look.iconClass"
+      />
+      <span
+        class="min-w-0 flex-1 truncate text-sm text-default"
+        :title="text"
+        >{{ text }}</span
+      >
+      <UBadge
+        :label="look.badge"
+        :color="look.color"
+        variant="subtle"
+        size="sm"
+        class="shrink-0"
+      />
+    </div>
+    <div
+      v-if="hasDetails"
+      class="ms-6 flex min-w-0 items-center gap-2"
+    >
+      <SquadSpaceChip
+        v-if="line.spaceId"
+        :space-id="line.spaceId"
+      />
       <span
         v-if="line.branch && showBranch"
-        class="font-mono text-xs text-muted"
-        >· {{ line.branch }}</span
+        class="min-w-0 truncate font-mono text-xs text-muted"
+        >{{ line.branch }}</span
       >
-    </span>
-    <SquadSpaceChip
-      v-if="line.spaceId"
-      :space-id="line.spaceId"
-    />
-    <ULink
-      v-if="line.prUrl"
-      :href="line.prUrl"
-      target="_blank"
-      class="shrink-0 text-sm text-primary"
-    >
-      PR
-    </ULink>
-    <UButton
-      v-if="line.chatId"
-      label="Open job chat"
-      variant="link"
-      color="primary"
-      size="sm"
-      class="shrink-0 p-0"
-      @click="squad.openJobChat(line.spaceId, line.chatId)"
-    />
-    <UBadge
-      :label="look.badge"
-      :color="look.color"
-      variant="subtle"
-      size="sm"
-      class="shrink-0"
-    />
+      <span class="flex-1" />
+      <ULink
+        v-if="line.prUrl"
+        :href="line.prUrl"
+        target="_blank"
+        class="shrink-0 text-xs font-medium text-primary"
+      >
+        PR
+      </ULink>
+      <UButton
+        v-if="line.chatId"
+        label="Open job chat"
+        variant="link"
+        color="primary"
+        size="sm"
+        class="shrink-0 p-0"
+        @click="squad.openJobChat(line.spaceId, line.chatId)"
+      />
+    </div>
   </div>
 </template>
 
@@ -111,6 +122,16 @@ const look = computed(() => LOOK[props.line.event])
 
 /** The branch says where a job works: worth showing when it starts. */
 const showBranch = computed(() => props.line.event === 'started')
+
+const hasDetails = computed(
+  () =>
+    !!(
+      props.line.spaceId ||
+      props.line.prUrl ||
+      props.line.chatId ||
+      (props.line.branch && showBranch.value)
+    )
+)
 
 const text = computed(() => {
   const { event, title, note } = props.line
