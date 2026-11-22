@@ -51,13 +51,16 @@ function avatar(v: unknown): SquadAvatar {
 function trigger(v: unknown): SquadTrigger {
   if (typeof v === 'string') return oneOf(SQUAD_EVENT_TRIGGERS, v, 'trigger')
   if (v && typeof v === 'object' && !Array.isArray(v)) {
-    const keys = Object.keys(v)
-    const schedule = (v as Record<string, unknown>).schedule
-    if (keys.length === 1 && typeof schedule === 'string') {
+    const { schedule, section, ...rest } = v as Record<string, unknown>
+    if (Object.keys(rest).length === 0 && typeof schedule === 'string') {
       if (!parseSquadSchedule(schedule)) {
         fail(`schedule '${schedule}' must be '<days> <HH:MM>', e.g. 'mon 09:00' or 'mon-fri 08:00'`)
       }
-      return { schedule: schedule.trim() }
+      if (section !== undefined && section !== null && typeof section !== 'string') {
+        fail(`schedule '${schedule}': section must be the name of a playbook section`)
+      }
+      const name = typeof section === 'string' ? section.trim().replace(/^#+\s*/, '') : ''
+      return { schedule: schedule.trim(), ...(name ? { section: name } : {}) }
     }
   }
   return fail(`trigger ${JSON.stringify(v)} isn't one Kleron knows`)

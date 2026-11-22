@@ -1,7 +1,8 @@
 // familiar/squad/builtIns.ts — the Familiars Kleron ships (spec-familiar-squad §2,
 // R18, R29): Vivi for Development and Cid for Project management, both on.
 // These are their P1 files: P1 triggers are `agent-todo`, `schedule` and
-// messages. The event triggers (`ci-failed`, `pr-activity`, …) come in P3.
+// messages. The event triggers (`ci-failed`, `pr-activity`, …) come in P3. A
+// schedule's `section` is the playbook section its slot's job works (WS37-18).
 
 import type { FamiliarId } from '../../../shared/familiar/squad'
 
@@ -14,6 +15,7 @@ on: true
 triggers:
   - agent-todo
   - schedule: 'mon 09:00'
+    section: Monday hygiene
 agent: null
 ---
 # Playbook
@@ -56,6 +58,7 @@ on: true
 triggers:
   - agent-todo
   - schedule: 'weekdays 08:00'
+    section: Morning pass
 agent: null
 ---
 # Playbook
@@ -64,9 +67,9 @@ Cid looks after Project management: the board, the specs and the plan.
 
 ## Morning pass
 
-Each weekday morning, go across the live spaces and write the brief: what
-moved since yesterday, what's waiting on the user, and what's stuck. Keep it
-short. Lead with what needs a decision.
+Each weekday morning, for each open space, write the brief: what moved since
+yesterday, what's waiting on the user, and what's stuck. Keep it short. Lead
+with what needs a decision.
 
 On the same pass, keep the board honest:
 

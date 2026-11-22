@@ -29,8 +29,18 @@ export const SQUAD_EVENT_TRIGGERS = [
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 
-/** What wakes a Familiar. A schedule is `'<days> <HH:MM>'`, e.g. `'mon 09:00'` or `'mon-fri 08:00'`. */
-export type SquadTrigger = SquadEventTrigger | { schedule: string }
+/**
+ * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on
+ * this machine's clock. `section` names the playbook's `##` section the slot's
+ * job works (WS37-18); without one, the job is told to do its scheduled work.
+ */
+export interface SquadScheduleTrigger {
+  schedule: string
+  section?: string
+}
+
+/** What wakes a Familiar. */
+export type SquadTrigger = SquadEventTrigger | SquadScheduleTrigger
 
 /** One domain: a Familiar and its playbook. */
 export interface Familiar {
@@ -356,6 +366,11 @@ const SCHEDULE = /^(\S+)\s+([01]\d|2[0-3]):([0-5]\d)$/
 const dayIndex = (name: string): Weekday | null => {
   const i = (DAY_NAMES as readonly string[]).indexOf(name)
   return i === -1 ? null : (i as Weekday)
+}
+
+/** A schedule in one spelling, `mon 09:00`: the same schedule written another way is the same trigger. */
+export function scheduleKey(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
 /**

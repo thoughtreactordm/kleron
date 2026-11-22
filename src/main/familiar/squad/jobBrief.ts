@@ -1,5 +1,5 @@
 // familiar/squad/jobBrief.ts — the prompt a job runs on (spec-familiar-squad
-// §4, U16): the Familiar's playbook, then the card or message. Memory joins it
+// §4, U16): the Familiar's playbook, then the card, message or schedule slot. Memory joins it
 // in P2. The job chat shows it as the collapsed job brief (WS37-13).
 
 import { HANDOFF_MAX_DEPTH, type Familiar, type Job } from '../../../shared/familiar/squad'
@@ -13,10 +13,25 @@ export interface JobOrigin {
   depth: number
 }
 
-/** What the job is about: a board card, or a message to the Familiar. */
+/** What the job is about: a board card, a message to the Familiar, or a schedule slot. */
 export type JobSubject =
   | { kind: 'card'; ref?: string; title: string; body: string; origin?: JobOrigin }
   | { kind: 'message'; text: string }
+  | { kind: 'schedule'; schedule: string; section?: string; space: string }
+
+/** A scheduled job's task (WS37-18): its playbook section, in this one space. */
+function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[] {
+  return [
+    `## Scheduled: ${s.section ?? 'your scheduled work'} (${s.schedule})`,
+    '',
+    s.section
+      ? `It's time for the "${s.section}" part of your playbook. Work it now.`
+      : "It's time for your scheduled work. Do what your playbook says for this schedule.",
+    '',
+    `This job covers the space ${s.space} only: each open space gets its own job for this slot.`,
+    'Report what you found in your last message. Open a pull request only if you changed code.'
+  ]
+}
 
 /** The receiving job's view of the job that filed its card (R34). */
 function originSection(origin: JobOrigin): string[] {
@@ -48,7 +63,9 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
           subject.body.trim() || '(The card has no description.)',
           ...(subject.origin ? ['', ...originSection(subject.origin)] : [])
         ]
-      : ['## The message', '', subject.text.trim()]
+      : subject.kind === 'schedule'
+        ? scheduleSection(subject)
+        : ['## The message', '', subject.text.trim()]
   return [
     `# Job brief`,
     '',

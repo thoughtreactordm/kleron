@@ -3,7 +3,7 @@
 // `~/.kleron/familiars/` (R21), and the SquadHost on `userData/familiar/squad.db`.
 // Turning Familiar on for the first time is when Vivi and Cid appear.
 
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, powerMonitor } from 'electron'
 import { execFile } from 'child_process'
 import fs from 'fs'
 import os from 'os'
@@ -37,6 +37,7 @@ import { runGh } from '../github'
 import type { FamiliarDb } from '../store'
 import { postCommand } from './squadAsks'
 import {
+  SQUAD_PUMP_MS,
   SquadHost,
   type AskAction,
   type HandoffInput,
@@ -46,6 +47,7 @@ import {
 } from './SquadHost'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
+import { SquadSchedules } from './squadSchedules'
 import { SquadStore } from './SquadStore'
 import { familiarsDir, setSquadSpendCheck } from './squadGate'
 import { squadWorktreeOf } from './squadHooks'
@@ -64,6 +66,7 @@ interface Running {
   host: SquadHost
   routing: SquadRouting
   threads: RunningThreads
+  schedules: SquadSchedules
   close(): void
 }
 
@@ -269,6 +272,8 @@ function startSquad(): Running {
       // The window's Familiar list (threads, !name) reads the roster now it's loaded.
       changed()
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
+      // Spaces reopen at launch before this, so a slot missed while quit has where to run.
+      syncSchedules()
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb)
@@ -317,9 +322,9 @@ function startSquad(): Running {
     onChange: reconcileSoon,
     // Card jobs move their card (R27), and the thread hears of it (R25). Routing
     // and threads are built just below; no job changes before start().
-    onJobState: (job, from) => {
+    onJobState: (job, from, before) => {
       routing.jobChanged(job, from)
-      threads.onJobState(job, from)
+      threads.onJobState(job, from, before)
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
   })
@@ -337,6 +342,25 @@ function startSquad(): Running {
     onChange: changed
   })
   const threads = startThreads({ roster, host, routing })
+  // Schedule triggers (WS37-18). They wait for the roster: an empty squad would
+  // drop every source, and a slot missed while quit would never catch up.
+  const schedules = new SquadSchedules({
+    store: store.schedules,
+    squad: () => roster.squad,
+    spaces: liveSpaceIds,
+    startJob: (input) => host.startJob(input),
+    onChange: changed
+  })
+  const syncSchedules = (): void => {
+    if (!rosterReady || running?.schedules !== schedules) return
+    schedules.sync()
+    void schedules.tick()
+  }
+  const scheduleTimer = setInterval(() => void schedules.tick(), SQUAD_PUMP_MS)
+  // JS timers stop while the machine sleeps; the scheduler compares slots with squad.db.
+  const wake = (): void => void schedules.wake()
+  powerMonitor.on('resume', wake)
+  powerMonitor.on('unlock-screen', wake)
   const sweep = (spaceIds: string[]): void => {
     if (rosterReady && running?.routing === routing) routing.sweep(spaceIds)
   }
@@ -347,10 +371,11 @@ function startSquad(): Running {
     const tag = args[0] as Partial<SpaceTag> | undefined
     sweep([...(tag?.spaceIds ?? liveSpaceIds()), ...routing.openSpaces()])
   })
-  // A Familiar switched on can take what nobody could.
+  // A Familiar switched on can take what nobody could, and an edited schedule moves.
   const offRoster = roster.onChanged(() => {
     changed()
     sweep(liveSpaceIds())
+    syncSchedules()
   })
 
   host.start()
@@ -361,8 +386,12 @@ function startSquad(): Running {
     host,
     routing,
     threads,
+    schedules,
     close: () => {
       if (reconcileTimer) clearTimeout(reconcileTimer)
+      clearInterval(scheduleTimer)
+      powerMonitor.off('resume', wake)
+      powerMonitor.off('unlock-screen', wake)
       threads.close()
       routing.dispose()
       offBoards()
@@ -378,6 +407,7 @@ function startSquad(): Running {
 
 function stopSquad(reason: 'quit' | 'off'): void {
   if (!running) return
+  running.schedules.dispose(reason)
   running.host.dispose(reason)
   running.close()
   running = null
@@ -444,7 +474,8 @@ export function installSquad(): void {
   })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
-  // A test seam for starting a job by hand until the triggers land (WS37-2).
+  // A test seam for starting a job by hand, as a harness needs (a long job on cue).
+  // The app's own starts are cards, thread messages and schedules (WS37-18).
   if (!app.isPackaged) {
     ipcMain.handle(
       'squad:dev-start-job',

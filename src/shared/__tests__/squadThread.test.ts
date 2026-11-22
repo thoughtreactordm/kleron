@@ -20,6 +20,8 @@ describe('jobLineEvent', () => {
   it('posts a start only from the queue, not on a resume', () => {
     expect(jobLineEvent('running', 'queued')).toBe('started')
     expect(jobLineEvent('running', 'parked')).toBeNull()
+    // A job a pause held before it ever ran starts on resume.
+    expect(jobLineEvent('running', 'parked', true)).toBe('started')
   })
 
   it('posts the ends and stuck, and nothing for a park or no change', () => {

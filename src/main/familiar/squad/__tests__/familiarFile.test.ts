@@ -54,6 +54,32 @@ describe('parseFamiliarFile', () => {
     })
   })
 
+  it("reads a schedule's playbook section, which must be text", () => {
+    const sectioned = VALID.replace(
+      "  - schedule: 'fri 16:00'",
+      "  - schedule: 'fri 16:00'\n    section: '## Friday tidy '"
+    )
+    const result = parseFamiliarFile('pip', file(sectioned))
+    expect(result.ok && result.familiar.triggers[1]).toEqual({
+      schedule: 'fri 16:00',
+      section: 'Friday tidy'
+    })
+    expect(errorOf(file(sectioned.replace("'## Friday tidy '", '[1, 2]')))).toMatch(/section/)
+    expect(errorOf(file(sectioned.replace('section:', 'when:')))).toMatch(/isn't one Kleron knows/)
+  })
+
+  it('names the playbook section each built-in schedule works', () => {
+    for (const builtIn of BUILT_IN_FAMILIARS) {
+      const result = parseFamiliarFile(builtIn.id, builtIn.file)
+      if (!result.ok) throw new Error(`${builtIn.id}: ${result.error}`)
+      for (const t of result.familiar.triggers) {
+        if (typeof t !== 'object') continue
+        expect(t.section).toBeTruthy()
+        expect(result.familiar.playbook).toContain(`## ${t.section}\n`)
+      }
+    }
+  })
+
   it('parses both built-ins as switched on, with P1 triggers only', () => {
     for (const builtIn of BUILT_IN_FAMILIARS) {
       const result = parseFamiliarFile(builtIn.id, builtIn.file)
