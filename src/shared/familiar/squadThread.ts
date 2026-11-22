@@ -1,0 +1,217 @@
+// shared/familiar/squadThread.ts — a Familiar's one ongoing Hub thread
+// (spec-familiar-squad §7: R12, R23, R25, U15).
+//
+// The thread is a Hub chat with `origin: { kind: 'squad', familiar }`. Its turns
+// run as that Familiar, and anything that changes code starts a job. Job lines
+// are compact system rows linking the job chat. While a job runs, what you type
+// in the thread steers that job (U15). The thread is compacted past a token
+// budget, and job lines keep their links (R25).
+
+import type { FamiliarId, Job, JobState, SquadFamiliarRef } from './squad'
+
+/** A Familiar as the Hub's threads need it. */
+export interface SquadRosterEntry extends SquadFamiliarRef {
+  outcome: string
+  on: boolean
+  /** The brand its thread and jobs run on; null for the default agent. */
+  agent: string | null
+}
+
+// ── Job lines ────────────────────────────────────────────────────────────────
+
+/**
+ * What a job line reports:
+ * - `started`: the job's chat is up;
+ * - `in-review`: it opened a PR;
+ * - `done`: it ended (or its PR merged);
+ * - `stuck`: it ran out of tries and waits for you;
+ * - `asked`: it handed something back (Needs you);
+ * - `steered`: you sent it a message from the thread.
+ */
+export type SquadJobLineEvent = 'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered'
+
+/** One job line, as stored in the thread's `squad-job-line` message part. */
+export interface SquadJobLine {
+  jobId: string
+  familiar: FamiliarId
+  event: SquadJobLineEvent
+  title: string
+  spaceId: string
+  /** The job chat the line opens. */
+  chatId?: string
+  branch?: string
+  prUrl?: string
+  /** `asked`: what it handed back; `stuck`: why; `steered`: what you said. */
+  note?: string
+  at: number
+}
+
+/** The line a job's state change posts, or null for one the thread doesn't hear about. */
+export function jobLineEvent(to: JobState, from: JobState): SquadJobLineEvent | null {
+  if (to === from) return null
+  switch (to) {
+    // A resume after a quit or pause is the same job carrying on.
+    case 'running':
+      return from === 'queued' ? 'started' : null
+    case 'in-review':
+      return 'in-review'
+    case 'done':
+      return 'done'
+    case 'stuck':
+      return 'stuck'
+    default:
+      return null
+  }
+}
+
+/** A job's line for `event`. */
+export function jobLine(
+  job: Pick<Job, 'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl'>,
+  event: SquadJobLineEvent,
+  opts: { note?: string; at?: number } = {}
+): SquadJobLine {
+  return {
+    jobId: job.id,
+    familiar: job.familiar,
+    event,
+    title: job.title,
+    spaceId: job.spaceId,
+    ...(job.chatId ? { chatId: job.chatId } : {}),
+    ...(job.branch ? { branch: job.branch } : {}),
+    ...(job.prUrl ? { prUrl: job.prUrl } : {}),
+    ...(opts.note ? { note: opts.note } : {}),
+    at: opts.at ?? Date.now()
+  }
+}
+
+/** main → renderer: post a job line into the Familiar's thread. Payload: {@link SquadJobLine}. */
+export const SQUAD_THREAD_LINE_CHANNEL = 'squad:thread-line'
+
+// ── Addressing (R12) ─────────────────────────────────────────────────────────
+
+/**
+ * `@name …` at the start of a message: the Familiar it names (by id or name,
+ * any case) and the rest of the text. Null when it names no Familiar or says
+ * nothing past the name.
+ */
+export function parseAddress(
+  text: string,
+  familiars: readonly Pick<SquadFamiliarRef, 'id' | 'name'>[]
+): { familiar: FamiliarId; text: string } | null {
+  const m = /^@([\p{L}\p{N}_-]+)[\s,:]+([\s\S]*)$/u.exec(text.trim())
+  if (!m) return null
+  const name = m[1].toLowerCase()
+  const familiar = familiars.find((f) => f.id === name || f.name.toLowerCase() === name)
+  const rest = m[2].trim()
+  return familiar && rest ? { familiar: familiar.id, text: rest } : null
+}
+
+/** Who an unaddressed message goes to (R12): routed like a card, by Jev. */
+export type SquadMessageRoute =
+  | { familiar: FamiliarId; by: 'sole' | 'jev'; confidence?: number }
+  /** Jev isn't sure: you pick one of the two best. */
+  | { options: [FamiliarId, FamiliarId] }
+  | { error: string }
+
+/**
+ * Where a message sent to the squad went, as the Hub chat's route card shows
+ * it. The reply is read live from the thread, after `messageId`.
+ */
+export type SquadRouteOutcome =
+  | {
+      familiar: FamiliarId
+      by: 'name' | 'sole' | 'jev'
+      threadId: string
+      /** Your message in the thread. */
+      messageId: string
+      /** The message steered this running job instead of starting a turn (U15). */
+      steered?: { jobId: string; spaceId: string; chatId: string; title: string }
+    }
+  | { options: [FamiliarId, FamiliarId] }
+  | { error: string }
+
+/** renderer → main reply to a {@link SQUAD_DELIVER_CHANNEL} request. */
+export interface SquadDeliverReply {
+  requestId: string
+  outcome: SquadRouteOutcome
+}
+
+/** main → renderer: deliver a message to the squad (`kleron_squad_message`). */
+export interface SquadDeliverRequest {
+  requestId: string
+  text: string
+  /** Named by the Hub agent; unset routes it (R12). */
+  familiar?: FamiliarId
+}
+
+export const SQUAD_DELIVER_CHANNEL = 'squad:deliver'
+
+// ── Compaction (R25) ─────────────────────────────────────────────────────────
+
+/** What compaction reads of a thread message. */
+export interface ThreadMessageLike {
+  id: string
+  role: string
+  content: string
+  parts?: readonly { type: string }[]
+}
+
+/** A job line keeps its place (and its links) through compaction. */
+export function isJobLineMessage(m: ThreadMessageLike): boolean {
+  return m.role === 'system' && !!m.parts?.some((p) => p.type === 'squad-job-line')
+}
+
+/** A rough token count: about four characters a token. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4)
+}
+
+/**
+ * The messages to fold into a summary once a thread's talk is past `budget`
+ * tokens, oldest first; null while it fits. The newest talk is kept up to half
+ * the budget (always the last message), so a compaction buys room for a while.
+ * Job lines are never folded.
+ */
+export function planCompaction<T extends ThreadMessageLike>(
+  messages: readonly T[],
+  budget: number
+): T[] | null {
+  const talk = messages.filter((m) => !isJobLineMessage(m))
+  const total = talk.reduce((n, m) => n + estimateTokens(m.content), 0)
+  if (total <= budget || talk.length < 2) return null
+  let kept = 0
+  let firstKept = talk.length - 1
+  for (let i = talk.length - 1; i >= 0; i--) {
+    const t = estimateTokens(talk[i].content)
+    if (i < talk.length - 1 && kept + t > budget / 2) break
+    kept += t
+    firstKept = i
+  }
+  const fold = talk.slice(0, firstKept)
+  return fold.length ? fold : null
+}
+
+/** How long one message may run in the transcript a summary reads. */
+const TRANSCRIPT_MESSAGE_CHARS = 2_000
+
+/** The folded messages as the summarizer reads them. */
+export function compactionTranscript(
+  fold: readonly ThreadMessageLike[],
+  familiarName: string
+): string {
+  return fold
+    .filter((m) => m.content.trim())
+    .map((m) => {
+      const who = m.role === 'user' ? 'Owner' : familiarName
+      const text = m.content.trim()
+      const clipped =
+        text.length > TRANSCRIPT_MESSAGE_CHARS
+          ? `${text.slice(0, TRANSCRIPT_MESSAGE_CHARS)}…`
+          : text
+      return `${who}: ${clipped}`
+    })
+    .join('\n\n')
+}
+
+/** The heading a compaction summary starts with, so the next compaction folds it in too. */
+export const THREAD_SUMMARY_HEADING = '**Earlier in this thread**'

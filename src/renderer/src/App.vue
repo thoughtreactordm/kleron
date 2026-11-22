@@ -206,6 +206,7 @@ import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useQueueDrain } from '@renderer/composables/useChatSend'
 import { useHubDispatch } from '@renderer/composables/useHubDispatch'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -702,6 +703,8 @@ onMounted(async () => {
     useQueueDrain()
     // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
     useHubDispatch()
+    // Familiar threads: job lines, routed messages, compaction (WS37-8).
+    useSquadThreads().install()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()

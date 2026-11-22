@@ -777,3 +777,54 @@ export const delegateJobService = new DelegateJobService(
       console.warn('[delegate] route log write failed:', err)
     )
 )
+
+export interface HostCompletionOptions {
+  /** The detached owner the job runs under (`DETACHED_TASK_OWNER_PREFIX…`): no chat owns it. */
+  owner: string
+  prompt: string
+  /** An empty scratch folder, so a CLI brand that keeps file tools has nothing to read or write. */
+  cwd: string
+  hints: RouteHints
+  timeoutSeconds: number
+}
+
+/** A host completion's text, and what ran it. */
+export interface HostCompletion {
+  text: string
+  model: string
+  costUsd: number | null
+}
+
+/**
+ * One tool-less model call the host makes for itself (a summary, a recap),
+ * routed by its hints. Null when no model is set up or the job fails: callers
+ * fall back to something plain.
+ */
+export async function hostCompletion(opts: HostCompletionOptions): Promise<HostCompletion | null> {
+  const resolved = await resolveDelegateModel({ prompt: opts.prompt, hints: opts.hints }).catch(
+    (err) => {
+      console.warn('[delegate] no model for a host completion:', err)
+      return null
+    }
+  )
+  if (!resolved) return null
+  const jobId = delegateJobService.start({
+    conversationId: opts.owner,
+    emit: () => {},
+    model: resolved.id,
+    prompt: opts.prompt,
+    timeoutSeconds: opts.timeoutSeconds,
+    cwd: opts.cwd,
+    toolless: true,
+    source: resolved.source,
+    ...(resolved.route && { route: resolved.route }),
+    ...(resolved.escalation && { escalation: resolved.escalation })
+  })
+  // Past the job's own wall clock, so an escalation has time to finish.
+  const result = await delegateJobService.await(opts.owner, jobId, opts.timeoutSeconds * 2 + 30)
+  if (!result?.success || !result.text.trim()) {
+    if (result?.error) console.warn('[delegate] a host completion failed:', result.error)
+    return null
+  }
+  return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
+}

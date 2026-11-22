@@ -58,9 +58,11 @@ vi.mock('module', async (importOriginal) => {
 
 import {
   closeAllChatDatabases,
+  compactConversationMessages,
   createMessage,
   deleteMessage,
-  getChatDatabase
+  getChatDatabase,
+  getMessagesByConversation
 } from '../ChatDatabase'
 
 const PROJECT = 'C:/projects/delete-message'
@@ -122,5 +124,62 @@ describe('deleteMessage summary maintenance', () => {
     deleteMessage(PROJECT, 'u1')
 
     expect(summary()).toEqual({ messageCount: 0, lastMessagePreview: null })
+  })
+})
+
+// A Familiar's thread folds its older talk into a summary (spec-familiar-squad R25).
+describe('compactConversationMessages', () => {
+  beforeEach(() => {
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
+         VALUES (?, 'thread', 1, 1, 0)`
+      )
+      .run(CONV)
+    add('u1', 'user', 'first ask', 0)
+    add('a1', 'agent', 'first answer', 1)
+    add('j1', 'system', 'Vivi started: X', 2)
+    add('u2', 'user', 'second ask', 3)
+    add('a2', 'agent', 'second answer', 4)
+  })
+
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('puts the summary where the folded talk began and renumbers the rest', () => {
+    compactConversationMessages(PROJECT, CONV, ['u1', 'a1'], {
+      id: 's1',
+      role: 'agent',
+      content: 'summary',
+      timestamp: 't'
+    })
+
+    const rows = getMessagesByConversation(PROJECT, CONV)
+    expect(rows.map((m) => [m.id, m.sortOrder])).toEqual([
+      ['s1', 0],
+      ['j1', 1],
+      ['u2', 2],
+      ['a2', 3]
+    ])
+    expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'second answer' })
+  })
+
+  it('does nothing when none of the ids are in the conversation', () => {
+    compactConversationMessages(PROJECT, CONV, ['nope'], {
+      id: 's1',
+      role: 'agent',
+      content: 'summary',
+      timestamp: 't'
+    })
+
+    expect(getMessagesByConversation(PROJECT, CONV).map((m) => m.id)).toEqual([
+      'u1',
+      'a1',
+      'j1',
+      'u2',
+      'a2'
+    ])
   })
 })

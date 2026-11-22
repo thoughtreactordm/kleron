@@ -103,6 +103,8 @@ export interface SquadHostDeps {
   onChange?: () => void
   /** Called when a job moves to another state, with the one it left: card jobs move their card (R27). */
   onJobState?: (job: Job, from: JobState) => void
+  /** Called when a job's ask lands in Needs you: the Familiar's thread gets a line (R25). */
+  onAsk?: (rec: SquadAskRecord, job: Job) => void
 }
 
 /** The host actions behind an ask's buttons, run in the job's space. */
@@ -397,6 +399,7 @@ export class SquadHost {
       }
       this.deps.store.insertAsk(rec)
       this.deps.onChange?.()
+      this.raised(rec, job)
       return { asked: rec }
     }
     return this.file(job, card, depth)
@@ -486,7 +489,25 @@ export class SquadHost {
     }
     this.deps.store.insertAsk(rec)
     this.deps.onChange?.()
+    this.raised(rec, job)
     return rec
+  }
+
+  private raised(rec: SquadAskRecord, job: Job): void {
+    try {
+      this.deps.onAsk?.(rec, job)
+    } catch (err) {
+      console.warn(`[squad] reporting ask ${rec.id} failed:`, err)
+    }
+  }
+
+  /** A Familiar's jobs, newest first: its "recent work" is these chats and their outcomes (R23). */
+  jobsOf(familiar: FamiliarId, limit = 20): Job[] {
+    return this.deps.store
+      .listJobs()
+      .filter((j) => j.familiar === familiar)
+      .reverse()
+      .slice(0, limit)
   }
 
   private askOf(jobId: string, input: JobAskInput): SquadAsk {

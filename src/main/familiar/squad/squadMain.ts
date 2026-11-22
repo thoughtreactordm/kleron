@@ -48,6 +48,7 @@ import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadStore } from './SquadStore'
 import { familiarsDir, setSquadSpendCheck } from './squadGate'
 import { squadWorktreeOf } from './squadHooks'
+import { installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 
 const nodeRequire = createRequire(__filename)
 
@@ -61,6 +62,7 @@ interface Running {
   roster: SquadRoster
   host: SquadHost
   routing: SquadRouting
+  threads: RunningThreads
   close(): void
 }
 
@@ -308,8 +310,13 @@ function startSquad(): Running {
     act: askActions,
     prState: readPrState,
     onChange: reconcileSoon,
-    // Card jobs move their card (R27). Routing is built just below; no job changes before start().
-    onJobState: (job, from) => routing.jobChanged(job, from)
+    // Card jobs move their card (R27), and the thread hears of it (R25). Routing
+    // and threads are built just below; no job changes before start().
+    onJobState: (job, from) => {
+      routing.jobChanged(job, from)
+      threads.onJobState(job, from)
+    },
+    onAsk: (rec, job) => threads.onAsk(rec, job)
   })
   const routing = new SquadRouting({
     store,
@@ -324,6 +331,7 @@ function startSquad(): Running {
     decide: (req) => getDecisionService().decide(req),
     onChange: changed
   })
+  const threads = startThreads({ roster, host, routing })
   const sweep = (spaceIds: string[]): void => {
     if (rosterReady && running?.routing === routing) routing.sweep(spaceIds)
   }
@@ -344,8 +352,10 @@ function startSquad(): Running {
     roster,
     host,
     routing,
+    threads,
     close: () => {
       if (reconcileTimer) clearTimeout(reconcileTimer)
+      threads.close()
       routing.dispose()
       offBoards()
       offRoster()
@@ -398,6 +408,8 @@ export function installSquad(): void {
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.answer(input.askId, input.familiar)
   })
+  // Each Familiar's Hub thread (R25), @name and routed messages (R12).
+  installThreadIpc(() => running)
   // A test seam for starting a job by hand until the triggers land (WS37-2).
   if (!app.isPackaged) {
     ipcMain.handle(

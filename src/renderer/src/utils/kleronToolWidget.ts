@@ -5,6 +5,7 @@
  * the spec only says which object, plus the payload as a fallback snapshot.
  */
 
+import type { SquadRouteOutcome } from '@shared/familiar/squadThread'
 import { kleronOp } from './toolPartUi'
 
 /** The slim card summary single-card tools echo back (see `kanbanCardSummary`). */
@@ -201,6 +202,12 @@ export type WidgetSpec =
       /** Its workstream id, e.g. `WS9-8`. */
       ref?: string
       title: string
+    }
+  | {
+      kind: 'squad-route'
+      /** A message `kleron_squad_message` passed to the squad, and where it went (R12). */
+      text: string
+      outcome: SquadRouteOutcome
     }
 
 /** Ops whose result is (or names) one kanban card. */
@@ -599,6 +606,25 @@ function resolveHandoff(payload: unknown): WidgetSpec | null {
   return { kind: 'handoff', taskId, title, ...(ref ? { ref } : {}) }
 }
 
+function resolveSquadRoute(payload: unknown): WidgetSpec | null {
+  if (!isObject(payload) || !isObject(payload.outcome)) return null
+  const text = str(payload.text)
+  const o = payload.outcome
+  if (!text) return null
+  if (Array.isArray(o.options) && o.options.length === 2) {
+    return {
+      kind: 'squad-route',
+      text,
+      outcome: { options: [String(o.options[0]), String(o.options[1])] }
+    }
+  }
+  const familiar = str(o.familiar)
+  const threadId = str(o.threadId)
+  const messageId = str(o.messageId)
+  if (!familiar || !threadId || !messageId) return null
+  return { kind: 'squad-route', text, outcome: o as unknown as SquadRouteOutcome }
+}
+
 function resolveSettings(payload: unknown): WidgetSpec | null {
   if (!isObject(payload) || !isObject(payload.applied)) return null
   const changes = Object.entries(payload.applied).map(([key, value]) => ({ key, value }))
@@ -666,6 +692,7 @@ export function resolveKleronWidget(
   }
   if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
   if (op === 'squad_file_card') return resolveHandoff(parsed)
+  if (op === 'squad_message') return resolveSquadRoute(parsed)
   if (!SINGLE_CARD_OPS.has(op)) return null
 
   const payload = isObject(parsed) ? parsed : null

@@ -427,6 +427,50 @@ const api = {
       ipcRenderer.removeListener('squad:changed', handler)
     }
   },
+  // Familiar threads in the Hub (WS37-8).
+  squadRoster: () =>
+    ipcRenderer.invoke('squad:roster') as Promise<
+      import('../shared/familiar/squadThread').SquadRosterEntry[]
+    >,
+  squadJobs: (familiar: string) =>
+    ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
+  squadRouteMessage: (text: string) =>
+    ipcRenderer.invoke('squad:route-message', text) as Promise<
+      import('../shared/familiar/squadThread').SquadMessageRoute
+    >,
+  squadSummarizeThread: (input: { name: string; transcript: string }) =>
+    ipcRenderer.invoke('squad:summarize-thread', input) as Promise<string | null>,
+  squadCompactThread: (input: {
+    conversationId: string
+    foldIds: string[]
+    summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+  }) => ipcRenderer.invoke('squad:compact-thread', input) as Promise<void>,
+  onSquadThreadLine: (
+    callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      line: import('../shared/familiar/squadThread').SquadJobLine
+    ): void => callback(line)
+    ipcRenderer.on('squad:thread-line', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:thread-line', handler)
+    }
+  },
+  onSquadDeliver: (
+    callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      request: import('../shared/familiar/squadThread').SquadDeliverRequest
+    ): void => callback(request)
+    ipcRenderer.on('squad:deliver', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:deliver', handler)
+    }
+  },
+  squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply): void =>
+    ipcRenderer.send('squad:deliver-reply', reply),
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

@@ -31,6 +31,7 @@ import {
   type SquadFamiliarRef,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
+import type { SquadMessageRoute } from '../../../shared/familiar/squadThread'
 import { AGENT_TODO_STATUS, DONE_STATUS } from '../../../shared/kanban'
 import {
   DECISION_STATE_TOKEN_BUDGET,
@@ -82,7 +83,10 @@ export interface SquadRoutingDeps {
 // ── Jev's question (R9) ──────────────────────────────────────────────────────
 
 /** One `choice` over the candidates, keyed by name (made unique), each criterion its outcome line. */
-export function routeQuestion(candidates: Familiar[]): {
+export function routeQuestion(
+  candidates: Familiar[],
+  subject: 'card' | 'message' = 'card'
+): {
   questions: Record<string, DecisionQuestion>
   keys: Map<string, FamiliarId>
 } {
@@ -100,8 +104,11 @@ export function routeQuestion(candidates: Familiar[]): {
       familiar: {
         type: 'choice',
         instructions:
-          'A developer put the card below on their board for their agents. Each option is ' +
-          'one agent and the outcome it owns. Which agent should work the card?',
+          subject === 'card'
+            ? 'A developer put the card below on their board for their agents. Each option is ' +
+              'one agent and the outcome it owns. Which agent should work the card?'
+            : 'A developer sent the message below to their agents. Each option is one agent ' +
+              'and the outcome it owns. Which agent should answer it?',
         criteria
       }
     },
@@ -147,12 +154,16 @@ export type JevRoute =
 /** Ask Jev. Never throws: an unavailable Jev or a failure comes back as `error`. */
 export async function routeByJev(
   decide: (req: DecisionRequest) => Promise<DecisionResult>,
-  card: RoutingCard,
+  subject: RoutingCard | { message: string },
   candidates: Familiar[]
 ): Promise<JevRoute> {
-  const { questions, keys } = routeQuestion(candidates)
+  const isMessage = 'message' in subject
+  const { questions, keys } = routeQuestion(candidates, isMessage ? 'message' : 'card')
+  const state = isMessage
+    ? truncateState(subject.message, DECISION_STATE_TOKEN_BUDGET)
+    : routeState(subject)
   try {
-    const result = await decide({ state: routeState(card), questions })
+    const result = await decide({ state, questions })
     return rankFromAnswers(result.answers, keys) ?? { error: "Jev's answer named no Familiar" }
   } catch (err) {
     if (err instanceof DecisionUnavailableError) return { error: 'Jev is unavailable' }
@@ -195,6 +206,27 @@ export class SquadRouting {
   candidates(): Familiar[] {
     const on = this.deps.squad().familiars.filter((f) => f.on)
     return on.slice(0, this.deps.caps().maxDomains).filter((f) => f.triggers.includes('agent-todo'))
+  }
+
+  /**
+   * Who an unaddressed message to the squad goes to (R12), routed like a card:
+   * the only Familiar switched on, else Jev's pick when it is sure enough,
+   * else the two best for you to pick from. Any switched-on Familiar can take
+   * a message, whatever its triggers.
+   */
+  async routeMessage(text: string): Promise<SquadMessageRoute> {
+    const on = this.deps.squad().familiars.filter((f) => f.on)
+    const candidates = on.slice(0, this.deps.caps().maxDomains)
+    if (candidates.length === 0) return { error: 'No Familiar is switched on.' }
+    if (candidates.length === 1) return { familiar: candidates[0].id, by: 'sole' }
+    const pick: JevRoute = this.deps.decide
+      ? await routeByJev(this.deps.decide, { message: text }, candidates)
+      : { error: 'Jev is unavailable' }
+    if (!('error' in pick) && pick.confidence >= this.deps.caps().routingConfidence) {
+      return { familiar: pick.ranked[0], by: 'jev', confidence: pick.confidence }
+    }
+    const ranked = pick.ranked ?? candidates.map((c) => c.id)
+    return { options: [ranked[0], ranked[1]] }
   }
 
   private familiar(id: FamiliarId): Familiar | undefined {

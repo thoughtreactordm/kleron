@@ -23,7 +23,7 @@ import { buildAgentSpawnEnv } from '../platform/environment'
 import { broadcast } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
-import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
+import { sessionSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
@@ -116,7 +116,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
    */
   private withModeSteer(entry: E, text: string): string {
     if (!entry.mcpToken) return text
-    const steer = currentExperienceModeSteer(entry.cwd)
+    const steer = sessionSteer(entry.cwd, entry.conversationId)
     if (!steer || steer === entry.modeSteerSent) return text
     entry.modeSteerSent = steer
     return `<kleron-context>\n${steer}\n</kleron-context>\n\n${text}`

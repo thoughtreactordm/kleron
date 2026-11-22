@@ -2795,6 +2795,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.squad.threadTokenBudget',
+    label: 'Thread Size (tokens)',
+    valueType: 'number',
+    default: 30000,
+    min: 2000,
+    step: 1000,
+    description:
+      "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. There is no ceiling: a bigger thread costs more each time it is read back.",
+    group: 'familiar',
+    // No control yet: the Squad settings card adds one and drops `hidden`.
+    hidden: true,
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.closeToTray',
     label: 'Close to Tray',
     valueType: 'boolean',

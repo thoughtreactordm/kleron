@@ -1,0 +1,225 @@
+// familiar/squad/squadThreadsMain.ts — the electron side of the Familiars' Hub
+// threads (spec-familiar-squad §7: R12, R23, R25, U15). It wires the thread
+// lookup and steers (`squadThreads.ts`) and the thread tools to the running
+// squad, posts job lines to the window, and serves the renderer's thread store
+// (`stores/squadThreads.ts`), which owns the threads' messages.
+
+import { app, ipcMain } from 'electron'
+import fs from 'fs'
+import path from 'path'
+import type {
+  Familiar,
+  FamiliarId,
+  Job,
+  JobState,
+  SquadAskRecord
+} from '../../../shared/familiar/squad'
+import {
+  SQUAD_DELIVER_CHANNEL,
+  SQUAD_THREAD_LINE_CHANNEL,
+  jobLine,
+  jobLineEvent,
+  type SquadDeliverReply,
+  type SquadDeliverRequest,
+  type SquadMessageRoute,
+  type SquadRosterEntry,
+  type SquadRouteOutcome
+} from '../../../shared/familiar/squadThread'
+import type { CreateMessageInput } from '../../../shared/chatDb'
+import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
+import { compactConversationMessages, getConversation } from '../../services/ChatDatabase'
+import { SCRATCH_PROJECT_KEY, chatDbRouter } from '../../services/chatDbRouting'
+import { hostCompletion } from '../../services/delegate'
+import { broadcast } from '../../services/windowBroadcast'
+import { getMainWindow } from '../../window/WindowManager'
+import { setSquadThreadToolsBackend } from '../../kleron-tools/squad'
+import { resolveHubSpace } from '../../kleron-tools/spaces'
+import type { SquadHost } from './SquadHost'
+import type { SquadRoster } from './SquadRoster'
+import type { SquadRouting } from './SquadRouting'
+import { askNote, hubSquadSteer, setSquadThreadsBackend, threadSteer } from './squadThreads'
+
+export interface ThreadDeps {
+  roster: SquadRoster
+  host: SquadHost
+  routing: SquadRouting
+}
+
+/** The squad's thread side, while it runs: what the host calls on a job's change. */
+export interface RunningThreads {
+  onJobState(job: Job, from: JobState): void
+  onAsk(rec: SquadAskRecord, job: Job): void
+  close(): void
+}
+
+/** How many of a Familiar's jobs its thread's steer lists. */
+const STEER_RECENT_JOBS = 8
+
+/** How long the window gets to deliver a message. Well inside the 60s MCP limit. */
+const DELIVER_TIMEOUT_MS = 30_000
+
+const SUMMARY_OWNER = `${DETACHED_TASK_OWNER_PREFIX}squad-thread`
+const SUMMARY_TIMEOUT_SECONDS = 120
+
+const pending = new Map<string, (outcome: SquadRouteOutcome) => void>()
+
+/** The Familiar whose thread a Hub conversation is. */
+function threadFamiliar(roster: SquadRoster, conversationId: string): Familiar | null {
+  const origin = getConversation(SCRATCH_PROJECT_KEY, conversationId)?.origin
+  if (origin?.kind !== 'squad') return null
+  return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
+}
+
+/** Ask the window to deliver a message to the squad (`kleron_squad_message`). */
+function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutcome> {
+  const win = getMainWindow()
+  if (!win || win.isDestroyed()) {
+    return Promise.resolve({ error: 'The Kleron window is closed.' })
+  }
+  const request: SquadDeliverRequest = {
+    requestId: crypto.randomUUID(),
+    text,
+    ...(familiar ? { familiar } : {})
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pending.delete(request.requestId)
+      resolve({
+        error:
+          "The Kleron window didn't confirm the message in time. It may still have gone: look " +
+          "in the Familiar's thread before sending it again."
+      })
+    }, DELIVER_TIMEOUT_MS)
+    pending.set(request.requestId, (outcome) => {
+      clearTimeout(timer)
+      pending.delete(request.requestId)
+      resolve(outcome)
+    })
+    win.webContents.send(SQUAD_DELIVER_CHANNEL, request)
+  })
+}
+
+export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
+  setSquadThreadsBackend({
+    familiarOf: (conversationId) => threadFamiliar(roster, conversationId),
+    steer: (conversationId) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (familiar) return threadSteer(familiar, host.jobsOf(familiar.id, STEER_RECENT_JOBS))
+      if (!chatDbRouter.isHubChat(conversationId)) return null
+      return hubSquadSteer(roster.squad.familiars.filter((f) => f.on))
+    }
+  })
+  setSquadThreadToolsBackend({
+    startThreadJob: ({ conversationId, space, message, cardId }) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      const resolved = resolveHubSpace(space, 'read')
+      if ('error' in resolved) throw new Error(resolved.error)
+      return host.startJob({
+        familiar: familiar.id,
+        spaceId: resolved.entry.id,
+        ...(cardId ? { cardId } : { message })
+      })
+    },
+    deliver: ({ text, familiar }) => {
+      if (familiar && !roster.squad.familiars.some((f) => f.id === familiar)) {
+        return Promise.resolve({ error: `No Familiar is called "${familiar}".` })
+      }
+      return askWindow(text, familiar)
+    }
+  })
+  return {
+    onJobState(job, from) {
+      const event = jobLineEvent(job.state, from)
+      if (!event) return
+      const note = event === 'stuck' ? job.waitReason : undefined
+      broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
+    },
+    onAsk(rec, job) {
+      const note = askNote(rec.ask)
+      if (note) broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, 'asked', { note }))
+    },
+    close() {
+      setSquadThreadsBackend(null)
+      setSquadThreadToolsBackend(null)
+      for (const resolve of pending.values()) resolve({ error: 'The squad stopped.' })
+    }
+  }
+}
+
+/** The renderer's thread store reads and writes through these (call once). */
+export function installThreadIpc(get: () => ThreadDeps | null): void {
+  const need = (): ThreadDeps => {
+    const deps = get()
+    if (!deps) throw new Error('The squad is off: turn on Familiar first.')
+    return deps
+  }
+  ipcMain.handle('squad:roster', (): SquadRosterEntry[] =>
+    (get()?.roster.squad.familiars ?? []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      avatar: f.avatar,
+      outcome: f.outcome,
+      on: f.on,
+      agent: f.agent ?? null
+    }))
+  )
+  // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
+  ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
+  ipcMain.handle(
+    'squad:route-message',
+    (_e, text: string): Promise<SquadMessageRoute> => need().routing.routeMessage(text)
+  )
+  ipcMain.handle(
+    'squad:summarize-thread',
+    async (_e, input: { name: string; transcript: string }): Promise<string | null> => {
+      const scratch = path.join(app.getPath('userData'), 'familiar', 'squad-scratch')
+      fs.mkdirSync(scratch, { recursive: true })
+      const done = await hostCompletion({
+        owner: SUMMARY_OWNER,
+        prompt: summaryPrompt(input.name, input.transcript),
+        cwd: scratch,
+        hints: { taskClass: 'writing', maxTier: 'cheap' },
+        timeoutSeconds: SUMMARY_TIMEOUT_SECONDS
+      })
+      return done?.text.trim() || null
+    }
+  )
+  ipcMain.handle(
+    'squad:compact-thread',
+    (
+      _e,
+      input: {
+        conversationId: string
+        foldIds: string[]
+        summary: Omit<CreateMessageInput, 'sortOrder'>
+      }
+    ) => {
+      const origin = getConversation(SCRATCH_PROJECT_KEY, input.conversationId)?.origin
+      if (origin?.kind !== 'squad') throw new Error("That chat isn't a Familiar's thread.")
+      compactConversationMessages(
+        SCRATCH_PROJECT_KEY,
+        input.conversationId,
+        input.foldIds,
+        input.summary
+      )
+    }
+  )
+  ipcMain.on(SQUAD_DELIVER_CHANNEL + '-reply', (_e, reply: SquadDeliverReply) => {
+    pending.get(reply.requestId)?.(reply.outcome)
+  })
+}
+
+function summaryPrompt(name: string, transcript: string): string {
+  return [
+    `Below is the older part of a chat between a developer (the owner) and ${name}, an AI agent ` +
+      'that works for them. Summarize it for the agent to read back later, in under 250 words.',
+    'Keep what still matters: decisions, preferences the owner stated, open questions, and ' +
+      'anything promised for later. Leave out pleasantries and finished small talk. Write short ' +
+      'markdown bullets in the past tense, naming the owner as "you". Reply with the bullets only.',
+    '',
+    '<transcript>',
+    transcript,
+    '</transcript>'
+  ].join('\n')
+}
