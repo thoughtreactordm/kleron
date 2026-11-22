@@ -273,7 +273,7 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
-    titleManuallySet: 0,
+    titleManuallySet: input.titleManuallySet ? 1 : 0,
     composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
     cwd: input.cwd ?? null,
     origin: input.origin ? JSON.stringify(input.origin) : null
@@ -287,7 +287,7 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ?? null,
-    titleManuallySet: false,
+    titleManuallySet: input.titleManuallySet ?? false,
     composerSelection: input.composerSelection ?? null,
     cwd: input.cwd ?? null,
     origin: input.origin ?? null

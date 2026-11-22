@@ -55,6 +55,8 @@ export interface CreateConversationInput {
   /** Absolute working directory to pin at creation (the active repo / PM root). */
   cwd?: string | null
   origin?: ConversationOrigin | null
+  /** Keep the title as given: auto-titling leaves it alone (a squad job's `Vivi: …`). */
+  titleManuallySet?: boolean
 }
 
 /**

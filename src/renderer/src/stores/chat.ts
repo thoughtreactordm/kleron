@@ -3059,6 +3059,8 @@ export const useChatStore = defineStore('chat', () => {
        */
       spaceId?: SpaceId
       origin?: ConversationOrigin
+      /** Keep `title` as given: auto-titling leaves it alone. */
+      fixedTitle?: boolean
     } = {}
   ): Promise<string> {
     const id = opts.id ?? crypto.randomUUID()
@@ -3077,7 +3079,8 @@ export const useChatStore = defineStore('chat', () => {
         composerSelection: { agentId, effort: sticky.effort },
         cwd: pinnedCwd,
         ...(opts.sessionIds && { sessionIds: opts.sessionIds }),
-        ...(opts.origin && { origin: opts.origin })
+        ...(opts.origin && { origin: opts.origin }),
+        ...(opts.fixedTitle && { titleManuallySet: true })
       },
       opts.spaceId ? { spaceId: opts.spaceId } : undefined
     )
@@ -3103,7 +3106,7 @@ export const useChatStore = defineStore('chat', () => {
           updatedAt: Date.now(),
           messageCount: 0,
           lastMessagePreview: null,
-          titleManuallySet: false,
+          titleManuallySet: !!opts.fixedTitle,
           origin: opts.origin ?? null
         },
         ...slot.conversations

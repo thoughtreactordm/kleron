@@ -118,6 +118,7 @@ describe('Hub dispatch in the window', () => {
     expect(h.api.chatCreateConversation).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Vivi: Fix the flaky test',
+        titleManuallySet: true,
         origin: { kind: 'squad-job', familiar: 'vivi', jobId: 'job-1' }
       }),
       { spaceId: ID_B }
