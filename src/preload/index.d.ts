@@ -304,8 +304,13 @@ declare global {
       squadRetryJob: (input: { jobId: string; hint: string }) => Promise<void>
       /** Move a stuck job's card to To Do (U17). */
       squadStuckToTodo: (input: { jobId: string }) => Promise<void>
-      /** Pause or resume one Familiar: its running job parks, nothing new starts (U18). */
-      squadPause: (input: { familiar: string; paused: boolean }) => Promise<void>
+      /** The Hub's Squad box: pause, allowance, busiest window, next schedule (U3); null while off. */
+      squadSummary: () => Promise<import('../shared/familiar/squadThread').SquadSummary | null>
+      /**
+       * Pause or resume one Familiar, or the squad with no `familiar`: running
+       * jobs park, nothing new starts (U18).
+       */
+      squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
       /** Switch a Familiar's domain on or off (R11). */
       squadSetOn: (input: { familiar: string; on: boolean }) => Promise<void>
       /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */

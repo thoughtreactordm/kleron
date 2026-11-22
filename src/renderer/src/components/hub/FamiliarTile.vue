@@ -80,7 +80,7 @@ import PeekPopover from './PeekPopover.vue'
 import FamiliarPeek from './FamiliarPeek.vue'
 import FamiliarThreadPopover from './FamiliarThreadPopover.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { squadLook } from '@renderer/composables/useSquadCard'
+import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
@@ -135,12 +135,7 @@ const asleep = computed(
   () => state.value === 'waiting' || state.value === 'paused' || state.value === 'off'
 )
 
-const expression = computed((): FamiliarExpression => {
-  if (state.value === 'needs-you') return 'needs'
-  if (done.value) return 'done'
-  if (state.value === 'working') return 'working'
-  return asleep.value ? 'asleep' : 'idle'
-})
+const expression = computed((): FamiliarExpression => squadExpression(state.value, done.value))
 
 const label = computed(() => {
   const what = done.value

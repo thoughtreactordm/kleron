@@ -167,37 +167,16 @@
             :disabled="!!busy"
             @click="act('do')"
           />
-          <UPopover v-model:open="raising">
+          <RaiseAllowancePopover>
             <UButton
               icon="i-lucide-trending-up"
               label="Raise allowance"
               size="xs"
               color="neutral"
               variant="soft"
-              :loading="busy === 'raise'"
               :disabled="!!busy"
             />
-            <template #content>
-              <div class="flex w-56 flex-col gap-2 p-3">
-                <span class="text-xs text-muted">The squad's weekly allowance</span>
-                <UInputNumber
-                  v-model="allowance"
-                  :min="0"
-                  :step="1"
-                  size="sm"
-                  :format-options="{ style: 'currency', currency: 'USD' }"
-                />
-                <UButton
-                  label="Raise"
-                  size="xs"
-                  color="primary"
-                  block
-                  :disabled="allowance <= currentAllowance"
-                  @click="raise"
-                />
-              </div>
-            </template>
-          </UPopover>
+          </RaiseAllowancePopover>
           <UButton
             label="Wait"
             size="xs"
@@ -315,14 +294,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { SquadFamiliarRef } from '@shared/familiar/squad'
 import type { SquadAskView } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -333,7 +312,6 @@ const props = defineProps<{ ask: SquadAskView; spaceName: string }>()
 const squad = useSquadStatusStore()
 const squadBoard = useSquadBoardStore()
 const threads = useSquadThreads()
-const settings = useSettingsStore()
 
 const routing = computed(() => props.ask.ask.kind === 'route')
 const context = computed(() =>
@@ -425,24 +403,6 @@ async function send(): Promise<void> {
   } finally {
     busy.value = null
   }
-}
-
-// ── spend: Allow once, Raise allowance, Wait (U18) ───────────────────────────
-
-const raising = ref(false)
-const currentAllowance = computed(() => settings.get('familiar.squad.allowanceUsdPerWeek'))
-const allowance = ref(0)
-
-watch(raising, (open) => {
-  if (open) allowance.value = currentAllowance.value + 5
-})
-
-async function raise(): Promise<void> {
-  raising.value = false
-  // The job starts once nothing else holds it, and its ask closes then.
-  await run('raise', "Couldn't raise the allowance", () =>
-    settings.set('familiar.squad.allowanceUsdPerWeek', allowance.value)
-  )
 }
 
 // ── stuck: Give a hint and retry, Move to To Do (U17) ────────────────────────

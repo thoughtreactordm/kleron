@@ -497,6 +497,14 @@ export class SquadStore {
     }
   }
 
+  /** When the squad (`familiar` omitted) or one Familiar was paused; null when it isn't. */
+  pausedAt(familiar?: FamiliarId): number | null {
+    const row = this.db
+      .prepare('SELECT at FROM squad_pauses WHERE target = ?')
+      .get(familiar ?? SQUAD) as { at: number } | undefined
+    return row?.at ?? null
+  }
+
   /** Pause or unpause the squad (`familiar` omitted) or one Familiar. */
   setPaused(on: boolean, familiar?: FamiliarId, at = Date.now()): void {
     const target = familiar ?? SQUAD

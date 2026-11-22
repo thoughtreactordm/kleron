@@ -447,7 +447,11 @@ const api = {
     ipcRenderer.invoke('squad:retry-job', input) as Promise<void>,
   squadStuckToTodo: (input: { jobId: string }) =>
     ipcRenderer.invoke('squad:stuck-to-todo', input) as Promise<void>,
-  squadPause: (input: { familiar: string; paused: boolean }) =>
+  squadSummary: () =>
+    ipcRenderer.invoke('squad:summary') as Promise<
+      import('../shared/familiar/squadThread').SquadSummary | null
+    >,
+  squadPause: (input: { familiar?: string; paused: boolean }) =>
     ipcRenderer.invoke('squad:pause', input) as Promise<void>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>
     ipcRenderer.invoke('squad:set-on', input) as Promise<void>,

@@ -1,14 +1,16 @@
 // stores/squadStatus.ts — each Familiar's strip tile and peek (spec-familiar-squad
 // §7: R24, U1, U6) and the squad's rows in Needs you (R23, U2), read from main
 // together and refetched on `squad:changed`, so the tile counts and the list
-// agree. The peek's actions (Pause, Domain file, Switch off) and the asks'
-// answers go back through here.
+// agree. The Hub's Squad box (U3, U18) reads its summary in the same refresh.
+// The peek's actions (Pause, Domain file, Switch off), the squad pause and the
+// asks' answers go back through here.
 
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { FamiliarId } from '@shared/familiar/squad'
-import type { SquadAskView, SquadFamiliarStatus } from '@shared/familiar/squadThread'
+import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
+import { useSettingsStore } from './settings'
 
 const REFRESH_DEBOUNCE_MS = 150
 
@@ -16,32 +18,48 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const statuses = ref(new Map<FamiliarId, SquadFamiliarStatus>())
   /** The open asks, oldest first. */
   const asks = ref<SquadAskView[]>([])
+  /** The Squad box's pause, meters and next schedule; null while the squad is off. */
+  const summary = ref<SquadSummary | null>(null)
   let started = false
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | null = null
 
   async function refresh(): Promise<void> {
     const n = ++seq
-    const [list, open] = await Promise.all([
+    const [list, open, sum] = await Promise.all([
       window.api.squadStatus().catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status')),
-      window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks'))
+      window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks')),
+      window.api.squadSummary().catch(swallowTransient(null, 'squad summary'))
     ])
     if (n !== seq) return
     statuses.value = new Map(list.map((s) => [s.familiar, s]))
     asks.value = open
+    summary.value = sum
+  }
+
+  function refreshSoon(): void {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      void refresh()
+    }, REFRESH_DEBOUNCE_MS)
   }
 
   /** Start following the squad's state (idempotent). */
   function ensureLoaded(): void {
     if (started) return
     started = true
-    window.api.onSquadChanged(() => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => {
-        timer = null
-        void refresh()
-      }, REFRESH_DEBOUNCE_MS)
-    })
+    window.api.onSquadChanged(refreshSoon)
+    // The quota meter follows the subscription meters, and the allowance its setting.
+    window.api.onUsageUpdate(refreshSoon)
+    const settings = useSettingsStore()
+    watch(
+      () => [
+        settings.get('familiar.squad.allowanceUsdPerWeek'),
+        settings.get('familiar.squad.quotaReserve')
+      ],
+      refreshSoon
+    )
     void refresh()
   }
 
@@ -52,6 +70,12 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   /** Pause or resume one Familiar (U18). Throws with why. */
   async function setPaused(familiar: FamiliarId, paused: boolean): Promise<void> {
     await window.api.squadPause({ familiar, paused })
+    await refresh()
+  }
+
+  /** Pause or resume the whole squad (U18). Throws with why. */
+  async function setSquadPaused(paused: boolean): Promise<void> {
+    await window.api.squadPause({ paused })
     await refresh()
   }
 
@@ -91,9 +115,11 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   return {
     statuses,
     asks,
+    summary,
     ensureLoaded,
     statusFor,
     setPaused,
+    setSquadPaused,
     setOn,
     domainFile,
     actOnAsk,
