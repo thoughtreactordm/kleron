@@ -4,7 +4,7 @@
 // squad, posts job lines to the window, and serves the renderer's thread store
 // (`stores/squadThreads.ts`), which owns the threads' messages.
 
-import { app, ipcMain, shell } from 'electron'
+import { app, ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type {
@@ -178,11 +178,10 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
   ipcMain.handle('squad:set-on', async (_e, input: { familiar: FamiliarId; on: boolean }) => {
     await need().roster.setOn(input.familiar, input.on)
   })
-  ipcMain.handle('squad:open-domain-file', async (_e, familiar: FamiliarId) => {
-    // Outside every repo (R21), so the workspace-bound editor can't open it.
-    const error = await shell.openPath(need().roster.fileFor(familiar))
-    if (error) throw new Error(error)
-  })
+  // Outside every repo (R21): the editor opens it through the app root squadMain allows.
+  ipcMain.handle('squad:domain-file', (_e, familiar: FamiliarId): string =>
+    need().roster.fileFor(familiar)
+  )
   // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
   ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
   ipcMain.handle(

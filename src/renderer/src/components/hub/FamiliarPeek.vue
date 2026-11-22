@@ -119,6 +119,8 @@ import { computed } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
@@ -134,6 +136,23 @@ const props = defineProps<{
 
 const chat = useChatStore()
 const squad = useSquadStatusStore()
+const editor = useEditorPanel()
+const strip = useSpacesStrip()
+
+/**
+ * Open its domain file in Kleron's editor. The editor is a space's panel, so
+ * from the Hub this enters the space behind it first.
+ */
+async function openDomainFile(id: string): Promise<void> {
+  const file = await squad.domainFile(id)
+  if (strip.atHub.value) {
+    const space = strip.currentId.value
+    if (!space) throw new Error('Open a space first: the editor lives in a space.')
+    // enterSpace reports its own failures.
+    if (!(await strip.enterSpace(space))) return
+  }
+  await editor.openFile(file, { pin: true })
+}
 
 const badge = computed((): { label: string; color: 'success' | 'warning' | 'neutral' } => {
   if (props.done) return { label: 'Just finished', color: 'success' }
@@ -205,7 +224,7 @@ const actions = computed(() => {
     {
       label: 'Domain file',
       icon: 'i-lucide-file-pen',
-      run: () => run('open the domain file of', () => squad.openDomainFile(id))
+      run: () => run('open the domain file of', () => openDomainFile(id))
     },
     {
       label: props.familiar.on ? 'Switch off' : 'Switch on',

@@ -497,6 +497,14 @@ describe('the card follows its job (R27, U17)', () => {
     expect(h.moves).toEqual([])
   })
 
+  it('moves to In Review when the job finishes without a PR, naming its branch', async () => {
+    const job = await pickedUp()
+    become(job, { state: 'done', endedAt: Date.now() })
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
+    expect(viewOf('c1')?.job).toMatchObject({ state: 'done', branch: job.branch })
+    expect(viewOf('c1')?.job?.prUrl).toBeUndefined()
+  })
+
   it('a stuck job brings its card back to Agent To Do, held with a note and the ask', async () => {
     const job = await pickedUp()
     const ask = h.host.fileAsk(job.id, { kind: 'stuck', note: 'Lint keeps failing' }, 'host')

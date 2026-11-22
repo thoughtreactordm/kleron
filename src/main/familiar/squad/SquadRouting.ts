@@ -365,7 +365,10 @@ export class SquadRouting {
   jobChanged(job: Job, from: JobState): void {
     if (this.disposed || !job.cardId) return
     if (job.state === 'in-review') this.follow(job, IN_REVIEW_STATUS)
-    else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
+    // Finished with no PR (a board job, or a push that failed): the work waits on your check.
+    else if (job.state === 'done' && from === 'running' && !job.prUrl) {
+      this.follow(job, IN_REVIEW_STATUS)
+    } else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
     else if (job.state === 'stuck') this.holdStuck(job)
     else if (from === 'stuck' && job.state === 'queued') {
       const route = this.routeOfJob(job, ['stuck'])
@@ -708,6 +711,7 @@ export class SquadRouting {
                 state: jobCurrent.state,
                 ...(jobCurrent.waitReason ? { waitReason: jobCurrent.waitReason } : {}),
                 ...(jobCurrent.prUrl ? { prUrl: jobCurrent.prUrl } : {}),
+                branch: jobCurrent.branch,
                 ...(jobCurrent.startedAt !== undefined ? { startedAt: jobCurrent.startedAt } : {})
               }
             }

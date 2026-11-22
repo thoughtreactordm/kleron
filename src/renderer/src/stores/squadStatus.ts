@@ -54,10 +54,10 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     await refresh()
   }
 
-  /** Open a Familiar's domain file in the system editor. Throws with why. */
-  async function openDomainFile(familiar: FamiliarId): Promise<void> {
-    await window.api.squadOpenDomainFile(familiar)
+  /** A Familiar's domain file's path, for the editor. Throws with why. */
+  function domainFile(familiar: FamiliarId): Promise<string> {
+    return window.api.squadDomainFile(familiar)
   }
 
-  return { statuses, ensureLoaded, statusFor, setPaused, setOn, openDomainFile, refresh }
+  return { statuses, ensureLoaded, statusFor, setPaused, setOn, domainFile, refresh }
 })
