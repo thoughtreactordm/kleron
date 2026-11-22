@@ -1,7 +1,7 @@
 ---
 taskId: 01M808E676Y3WRAAEWREX3AF9N
 title: 'Hand-offs between Familiars: file into Agent To Do, depth of one'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -13,9 +13,9 @@ dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
   - 01M808DWBA81BHC25XEXK10654
 effort: medium
-order: 92
+order: 0
 created: '2026-11-21T23:53:03.460Z'
-updated: '2026-11-21T23:54:06.889Z'
+updated: '2026-11-22T03:34:01.451Z'
 ---
 [[spec-familiar-squad]] R32, R33, R34. Mock: `scripts/mocks/squad` Board tab (WS9-8), `squad2` Inside a job tab.
 

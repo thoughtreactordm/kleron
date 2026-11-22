@@ -1,7 +1,7 @@
 ---
 taskId: 01M808DWBA81BHC25XEXK10654
 title: Agent To Do column and Jev routing with the ask-once fallback
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS37-5
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: high
-order: 90
+order: 1
 created: '2026-11-21T23:52:53.352Z'
-updated: '2026-11-21T23:52:53.352Z'
+updated: '2026-11-22T03:06:57.730Z'
 ---
 [[spec-familiar-squad]] §3 (R5, R6, R9, R10, U4). Mock: `scripts/mocks/squad` Board tab.
 

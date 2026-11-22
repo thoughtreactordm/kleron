@@ -1,7 +1,7 @@
 ---
 taskId: 01M808ETATJXD1WE73T570QMH3
 title: 'Click popover: a Familiar''s thread without leaving your space'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ dependsOn:
   - 01M808EEPZVE7Q88YKPC66235J
   - 01M808ENCZDPW0WMM9W4ZXY931
 effort: medium
-order: 95
+order: 6
 created: '2026-11-21T23:53:24.055Z'
-updated: '2026-11-21T23:54:08.098Z'
+updated: '2026-11-22T05:46:38.041Z'
 ---
 [[spec-familiar-squad]] §7 (U13, U21). Mock: `scripts/mocks/squad2` tab E, `MockFamiliarPopover.vue` (first draft).
 

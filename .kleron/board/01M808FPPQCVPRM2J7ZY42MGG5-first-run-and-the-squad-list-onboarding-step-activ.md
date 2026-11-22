@@ -3,7 +3,7 @@ taskId: 01M808FPPQCVPRM2J7ZY42MGG5
 title: >-
   First run and the squad list: onboarding step, Activate Familiars, Squad
   settings tab
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -18,9 +18,9 @@ dependsOn:
   - 01M808CYGFC8YYJHYAVQ4YNF87
   - 01M808F7VACG29YH7MS9BSR1MP
 effort: medium
-order: 99
+order: 0
 created: '2026-11-21T23:53:53.109Z'
-updated: '2026-11-21T23:53:53.109Z'
+updated: '2026-11-22T17:39:45.111Z'
 ---
 [[spec-familiar-squad]] §5, §10 (R7, U7, U9, U10, U12). Mock: `scripts/mocks/squad2` tabs A and B, `FirstRun.vue` and `AddFamiliar.vue` (first drafts).
 
