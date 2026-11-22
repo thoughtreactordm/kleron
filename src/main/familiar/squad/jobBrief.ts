@@ -53,6 +53,9 @@ export function jobPrompt(job: Job): string {
     '## Picking back up',
     '',
     'This job stopped before it finished. Your worktree and branch are as you left them: check `git status` and `git log` there before carrying on.',
-    ...(where ? ['', 'Where it got to:', '', where] : [])
+    ...(where ? ['', 'Where it got to:', '', where] : []),
+    ...(job.hint?.trim()
+      ? ['', "It got stuck, and the user's hint for this attempt is:", '', job.hint.trim()]
+      : [])
   ].join('\n')
 }

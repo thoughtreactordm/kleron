@@ -1,7 +1,13 @@
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Familiar, Job, SquadSnapshot } from '../../../../shared/familiar/squad'
+import type {
+  Familiar,
+  Job,
+  JobPrState,
+  JobState,
+  SquadSnapshot
+} from '../../../../shared/familiar/squad'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
 import type { SpaceEntry } from '../../../../shared/spaces'
 import type { HubDispatchInput, HubDispatchOutcome } from '../../../kleron-tools/hub'
@@ -9,6 +15,7 @@ import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import type { FamiliarDb } from '../../store'
 import {
   LOST_AFTER_MS,
+  PR_POLL_MS,
   SquadHost,
   findPrUrl,
   weekStart,
@@ -81,6 +88,11 @@ interface Harness {
   usage: Map<string, ProviderUsageSnapshot>
   /** What Send and Delete ran. */
   acted: { kind: 'post' | 'remove'; jobId: string; target: unknown; draft?: string }[]
+  /** Each job's PR on GitHub, as the poll reads it. */
+  prs: Map<string, JobPrState>
+  prReads: number
+  /** Every state change, as `from>to`. */
+  transitions: string[]
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
   make(): SquadHost
 }
@@ -106,6 +118,9 @@ function harness(db = openDb()): Harness {
     stopped: [],
     usage: new Map(),
     acted: [],
+    prs: new Map(),
+    prReads: 0,
+    transitions: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
       const branch = wt?.branch ?? 'none'
@@ -145,6 +160,11 @@ function harness(db = openDb()): Harness {
             self.acted.push({ kind: 'remove', jobId: j.id, target })
           }
         },
+        prState: async (j) => {
+          self.prReads++
+          return self.prs.get(j.id) ?? null
+        },
+        onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -604,6 +624,133 @@ describe('asks (WS37-4)', () => {
     const spendFor = h.host.asks().map((a) => (a.ask.kind === 'spend' ? a.ask.jobId : null))
     // One each, and no more: the test clock stands still, so their order is the ids'.
     expect(spendFor.sort()).toEqual([first.id, second.id].sort())
+  })
+})
+
+describe('card lifecycle (WS37-6)', () => {
+  const fail = (chatId: string, error: string): void => {
+    h.chats.set(chatId, { report: { status: 'failed', error }, costUsd: 0, lastReply: null })
+  }
+
+  /** A job that failed every try: three with the default cap. */
+  async function stuckJob(): Promise<Job> {
+    const j = await queue()
+    for (let n = 1; n <= h.caps.maxTries; n++) {
+      fail(`chat-${n}`, `Lint failed ${n}`)
+      await h.host.pump()
+    }
+    return job(j.id)
+  }
+
+  it('goes stuck after three failed tries and raises one stuck ask in Needs you', async () => {
+    const j = await stuckJob()
+    expect(j).toMatchObject({ state: 'stuck', tries: 3, waitReason: 'Lint failed 3' })
+    expect(h.dispatched).toHaveLength(3)
+    const asks = h.host.asks()
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({
+      familiar: 'vivi',
+      raisedBy: 'host',
+      ask: { kind: 'stuck', jobId: j.id }
+    })
+    expect(asks[0].ask).toMatchObject({ note: expect.stringContaining('failed 3 times') })
+    expect(h.transitions.at(-1)).toBe('running>stuck')
+  })
+
+  it('reports each state change with the one it left', async () => {
+    const j = await queue()
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: 'https://github.com/acme/app/pull/7' },
+      costUsd: 0,
+      lastReply: null
+    })
+    await h.host.pump()
+    expect(h.transitions).toEqual(['queued>running', 'running>in-review'])
+    expect(job(j.id).prState).toBe('open')
+  })
+
+  it('Give a hint and retry queues it again with fresh tries, and tells every attempt the hint', async () => {
+    const j = await stuckJob()
+    expect(() => h.host.retryJob(j.id, '  ')).toThrow(/hint/)
+    const retried = h.host.retryJob(j.id, 'The lint config lives in eslint.config.mjs')
+    expect(retried).toMatchObject({
+      state: 'queued',
+      tries: 0,
+      waitReason: 'Retrying with your hint'
+    })
+    expect(retried.endedAt).toBeUndefined()
+    expect(h.host.asks()).toEqual([])
+    expect(h.transitions).toContain('stuck>queued')
+
+    await h.host.pump()
+    expect(job(j.id).state).toBe('running')
+    const prompt = h.dispatched.at(-1)!.prompt
+    expect(prompt).toContain('Picking back up')
+    expect(prompt).toContain('The lint config lives in eslint.config.mjs')
+
+    // A later failure keeps the hint for the attempt after it.
+    fail('chat-4', 'Still failing')
+    await h.host.pump()
+    expect(h.dispatched.at(-1)!.prompt).toContain('The lint config lives in eslint.config.mjs')
+    expect(() => h.host.retryJob(j.id, 'again')).toThrow(/isn't stuck/)
+  })
+
+  it("sticks a job that can't start, with an ask", async () => {
+    h.dispatchResult = () => ({
+      ok: false,
+      error: 'Another Kleron holds that space',
+      lasting: true
+    })
+    const j = await queue()
+    expect(job(j.id).state).toBe('stuck')
+    expect(h.host.asks().map((a) => a.ask.kind)).toEqual(['stuck'])
+  })
+
+  async function inReview(): Promise<Job> {
+    const j = await queue()
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: 'https://github.com/acme/app/pull/12' },
+      costUsd: 0,
+      lastReply: null
+    })
+    await h.host.pump()
+    await h.host.pollReviews()
+    return job(j.id)
+  }
+
+  it('your merge, picked up by the PR poll, ends the job done', async () => {
+    const j = await inReview()
+    expect(j.state).toBe('in-review')
+    h.prs.set(j.id, 'open')
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({ state: 'in-review', prState: 'open' })
+
+    h.prs.set(j.id, 'merged')
+    await h.host.pollReviews()
+    // Checked at most once a minute.
+    expect(job(j.id).state).toBe('in-review')
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({ state: 'done', prState: 'merged' })
+    expect(h.transitions.at(-1)).toBe('in-review>done')
+
+    const reads = h.prReads
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(h.prReads).toBe(reads)
+  })
+
+  it('a PR closed without merging ends the job, saying so', async () => {
+    const j = await inReview()
+    h.prs.set(j.id, 'closed')
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({
+      state: 'done',
+      prState: 'closed',
+      waitReason: 'Its pull request was closed without merging'
+    })
   })
 })
 

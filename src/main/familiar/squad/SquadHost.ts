@@ -17,6 +17,8 @@ import {
   type FamiliarId,
   type Job,
   type JobParkedBy,
+  type JobPrState,
+  type JobState,
   type SquadAsk,
   type SquadAskRecord,
   type SquadAskState,
@@ -72,9 +74,16 @@ export interface SquadHostDeps {
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
   act?: SquadAskActions
+  /**
+   * Where an in-review job's PR stands on GitHub (R27); null when GitHub can't
+   * say. Without it, a PR stays in review until you end the job yourself.
+   */
+  prState?(job: Job): Promise<JobPrState | null>
   now?: () => number
   /** Called after any job or pause changes. */
   onChange?: () => void
+  /** Called when a job moves to another state, with the one it left: card jobs move their card (R27). */
+  onJobState?: (job: Job, from: JobState) => void
 }
 
 /** The host actions behind an ask's buttons, run in the job's space. */
@@ -105,6 +114,9 @@ export interface StartJobInput {
 
 /** How often running jobs are read and waiting ones retried. */
 export const SQUAD_PUMP_MS = 15_000
+
+/** How often each in-review job's PR is checked for your merge. */
+export const PR_POLL_MS = 60_000
 
 /** How long a running job's chat may stay unreadable before the job parks as lost. */
 export const LOST_AFTER_MS = 2 * 60_000
@@ -154,6 +166,9 @@ export class SquadHost {
   private again = false
   /** When each running job's chat was first found unreadable. */
   private readonly unseen = new Map<string, number>()
+  /** When each in-review job's PR was last checked. */
+  private readonly prChecked = new Map<string, number>()
+  private reviewing: Promise<void> | null = null
 
   constructor(private readonly deps: SquadHostDeps) {}
 
@@ -162,9 +177,53 @@ export class SquadHost {
   }
 
   private update(id: string, patch: JobPatch): Job | null {
+    const from = patch.state ? this.deps.store.getJob(id)?.state : undefined
     const job = this.deps.store.updateJob(id, patch)
     this.deps.onChange?.()
+    if (job && from && from !== job.state) {
+      try {
+        this.deps.onJobState?.(job, from)
+      } catch (err) {
+        console.warn(`[squad] following job ${id} to ${job.state} failed:`, err)
+      }
+    }
     return job
+  }
+
+  /**
+   * End a job as stuck (U17). The stuck ask lands in Needs you first, so the
+   * card that follows the job back to Agent To Do can point at it.
+   */
+  private stick(job: Job, waitReason: string, note: string, patch: JobPatch = {}): void {
+    if (this.deps.store.openAsksFor(job.id, 'stuck').length === 0) {
+      this.fileAsk(job.id, { kind: 'stuck', note }, 'host')
+    }
+    this.update(job.id, { ...patch, state: 'stuck', waitReason, endedAt: this.now() })
+  }
+
+  /**
+   * Give a hint and retry (U17): a stuck job queues again, in the same worktree,
+   * with a fresh set of tries. Every attempt from here on is told your hint. Its
+   * stuck asks close.
+   */
+  retryJob(id: string, hint: string): Job {
+    const job = this.deps.store.getJob(id)
+    if (!job) throw new Error(`No squad job "${id}".`)
+    if (job.state !== 'stuck') throw new Error(`"${job.title}" isn't stuck: it is ${job.state}.`)
+    const text = hint.trim()
+    if (!text) throw new Error('Write the hint the Familiar should get.')
+    for (const ask of this.deps.store.openAsksFor(id, 'stuck')) {
+      this.deps.store.setAskState(ask.id, 'done', this.now())
+    }
+    const out = this.update(id, {
+      state: 'queued',
+      tries: 0,
+      hint: text,
+      waitReason: 'Retrying with your hint',
+      endedAt: null
+    })!
+    void this.pump()
+    return out
   }
 
   /**
@@ -456,6 +515,8 @@ export class SquadHost {
           this.pollRunning()
           await this.startWaiting()
         } while (this.again)
+        // Slow (a gh call per PR), so it runs beside the pump, not in it.
+        void this.pollReviews()
       } catch (err) {
         console.warn('[squad] pump failed:', err)
       } finally {
@@ -539,6 +600,7 @@ export class SquadHost {
           ...progress,
           state: prUrl ? 'in-review' : 'done',
           prUrl,
+          prState: prUrl ? 'open' : null,
           waitReason: null,
           endedAt: this.now()
         })
@@ -565,15 +627,58 @@ export class SquadHost {
           waitReason: `Retrying after a failed attempt: ${error}`
         })
       } else {
-        this.update(job.id, {
+        const times = tries === 1 ? 'once' : `${tries} times`
+        this.stick(job, error, `"${job.title}" failed ${times}. The last attempt: ${error}`, {
           ...progress,
           checkpoint,
-          tries,
-          state: 'stuck',
-          waitReason: error,
-          endedAt: this.now()
+          tries
         })
       }
+    }
+  }
+
+  /**
+   * Check the in-review jobs' PRs, each at most every {@link PR_POLL_MS} (R27).
+   * A merge ends the job done; a PR closed unmerged ends it too, and leaves its
+   * card for you. Quiet when GitHub can't be read: the next pass asks again.
+   */
+  pollReviews(): Promise<void> {
+    const read = this.deps.prState
+    if (!read) return Promise.resolve()
+    if (this.reviewing) return this.reviewing
+    // Cleared in `.finally`, which always runs after the assignment: a pass with
+    // nothing due finishes synchronously.
+    this.reviewing = this.checkReviews(read).finally(() => {
+      this.reviewing = null
+    })
+    return this.reviewing
+  }
+
+  private async checkReviews(read: NonNullable<SquadHostDeps['prState']>): Promise<void> {
+    for (const job of this.deps.store.listJobs(['in-review'])) {
+      const last = this.prChecked.get(job.id)
+      if (last !== undefined && this.now() - last < PR_POLL_MS) continue
+      this.prChecked.set(job.id, this.now())
+      let state: JobPrState | null
+      try {
+        state = await read(job)
+      } catch (err) {
+        console.warn(`[squad] could not read the PR of job ${job.id}:`, err)
+        continue
+      }
+      // It may have moved on while gh answered.
+      const now = this.deps.store.getJob(job.id)
+      if (!state || now?.state !== 'in-review') continue
+      if (state === 'open') {
+        if (now.prState !== 'open') this.update(job.id, { prState: 'open' })
+        continue
+      }
+      this.prChecked.delete(job.id)
+      this.update(job.id, {
+        state: 'done',
+        prState: state,
+        waitReason: state === 'closed' ? 'Its pull request was closed without merging' : null
+      })
     }
   }
 
@@ -694,11 +799,8 @@ export class SquadHost {
     const entry = this.deps.space(job.spaceId)
     if (!familiar) return
     if (!entry) {
-      this.update(job.id, {
-        state: 'stuck',
-        waitReason: 'Its space is gone from the registry',
-        endedAt: this.now()
-      })
+      const why = 'Its space is gone from the registry'
+      this.stick(job, why, `"${job.title}" can't start: ${why.toLowerCase()}.`)
       return
     }
     try {
@@ -716,12 +818,11 @@ export class SquadHost {
       if (!outcome.ok) {
         // A space another instance holds, or one that can't be reached, stays
         // that way: stuck for you, rather than starting the moment it frees up.
-        this.update(
-          job.id,
-          outcome.lasting
-            ? { state: 'stuck', waitReason: outcome.error, endedAt: this.now() }
-            : { waitReason: `Couldn't start: ${outcome.error}` }
-        )
+        if (outcome.lasting) {
+          this.stick(job, outcome.error, `"${job.title}" can't start: ${outcome.error}`)
+        } else {
+          this.update(job.id, { waitReason: `Couldn't start: ${outcome.error}` })
+        }
         return
       }
       const ranOn = outcome.brand ?? brand ?? null

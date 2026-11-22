@@ -187,6 +187,20 @@ first, when to hand back.
 - The route ask carries `spaceId` and `title` as well as the card id. Until Needs you lands (WS37-11), you answer it from the card's "Asked you" chip, which opens a menu with the two Familiars. `actOnAsk('do')` refuses it, because it needs a pick.
 - **The drop target is the whole Familiar chip on a card**, since the avatar alone is too small to hit. A card from another column moves into Agent To Do. A card whose job has started can't be reassigned.
 
+**As built (WS37-6):**
+- **The card follows its job by edge, not by sweep.** The host reports each job state change (`onJobState`), and `SquadRouting.jobChanged` moves the card once. A level-triggered board would fight your drags. Jobs without a card return early (R30).
+- **The PR opens:** a job whose last reply links a PR goes `in-review` (`prState: 'open'`), and its card moves to In Review. The chip reads "Vivi · PR #12, waiting for your merge".
+- **"The existing GitHub poll"** is the host's own `pollReviews`. It runs `gh pr view <url> --json state` on each in-review job, at most once a minute (`PR_POLL_MS`), beside the pump rather than in it. A merge ends the job `done` with `prState: 'merged'` and moves the card to Done. A PR closed unmerged also ends the job, saying so, but leaves the card where it is for you.
+- **Stuck:** after `familiar.squad.maxTries` failed attempts, or a start that can't happen (space gone, held by another instance), the host files a `stuck` ask (`raisedBy: 'host'`) and then ends the job `stuck`.
+  - The card moves back to Agent To Do under a new route state, `stuck`, which is open and so holds the card against being routed again.
+  - The "note on the card" is the chip's tooltip: the route reason (the three ways out) above the last error. Nothing is written into the card file.
+- **The ways out:**
+  - `SquadHost.retryJob(jobId, hint)` is **Give a hint and retry**. The job queues again with fresh tries, and its stuck asks close. The hint is stored on the job (`hint`) and told to every later attempt. The route goes back to `claimed`, and the card moves to In Progress again once the job runs. Pickup now waits for a retried job to leave `queued`.
+  - `SquadRouting.moveStuckToTodo(jobId)` is **Move to To Do**. The route closes, the stuck asks close as done, and the card's chip goes.
+  - Dragging a stuck card out of the column counts as your answer too: its ask closes as done, not dismissed.
+  - **Take over** is WS37-13.
+  - Until Needs you and the job chat show them (WS37-11, WS37-13), the first two are the dev seams `squad:dev-retry-job` and `squad:dev-stuck-to-todo`.
+
 ## 4. Jobs
 
 - **Start:** a trigger fires for a Familiar. The squad host checks the caps (R7, R26).
