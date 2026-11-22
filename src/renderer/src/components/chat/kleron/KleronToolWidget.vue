@@ -51,6 +51,11 @@
     v-else-if="spec.kind === 'handoff'"
     :spec="spec"
   />
+  <SquadRouteCard
+    v-else-if="spec.kind === 'squad-route'"
+    :text="spec.text"
+    :outcome="spec.outcome"
+  />
   <!-- A progress note only needs its full text; the header has its opening. -->
   <p
     v-else-if="spec.kind === 'progress'"
@@ -79,6 +84,7 @@ import KleronSettingsWidget from './KleronSettingsWidget.vue'
 import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
 import KleronDispatchWidget from './KleronDispatchWidget.vue'
 import KleronHandoffWidget from './KleronHandoffWidget.vue'
+import SquadRouteCard from '../squad/SquadRouteCard.vue'
 
 defineProps<{
   spec: WidgetSpec

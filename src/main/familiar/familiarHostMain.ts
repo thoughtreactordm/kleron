@@ -11,7 +11,7 @@ import type Database from 'better-sqlite3'
 import { holdAwake } from '../platform'
 import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
-import { delegateJobService, resolveDelegateModel, routeFamiliarRun } from '../services/delegate'
+import { hostCompletion, routeFamiliarRun } from '../services/delegate'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { getDecisionService } from '../services/decision'
 import { getSecretsService } from '../services/secretsHost'
@@ -131,39 +131,15 @@ async function summarize(
   prompt: string,
   hints: SummaryHints = { taskClass: 'writing' }
 ): Promise<BriefSummary | null> {
-  const resolved = await resolveDelegateModel({
-    prompt,
-    hints: { taskClass: hints.taskClass, maxTier: 'cheap' }
-  }).catch((err) => {
-    console.warn('[familiar] no model for a host summary:', err)
-    return null
-  })
-  if (!resolved) return null
   const scratch = path.join(familiarDir(), 'scratch')
   fs.mkdirSync(scratch, { recursive: true })
-  const jobId = delegateJobService.start({
-    conversationId: BRIEF_SUMMARY_OWNER,
-    emit: () => {},
-    model: resolved.id,
+  return hostCompletion({
+    owner: BRIEF_SUMMARY_OWNER,
     prompt,
-    timeoutSeconds: BRIEF_SUMMARY_TIMEOUT_SECONDS,
     cwd: scratch,
-    toolless: true,
-    source: resolved.source,
-    ...(resolved.route && { route: resolved.route }),
-    ...(resolved.escalation && { escalation: resolved.escalation })
+    hints: { taskClass: hints.taskClass, maxTier: 'cheap' },
+    timeoutSeconds: BRIEF_SUMMARY_TIMEOUT_SECONDS
   })
-  // Past the job's own wall clock, so an escalation has time to finish.
-  const result = await delegateJobService.await(
-    BRIEF_SUMMARY_OWNER,
-    jobId,
-    BRIEF_SUMMARY_TIMEOUT_SECONDS * 2 + 30
-  )
-  if (!result?.success || !result.text.trim()) {
-    if (result?.error) console.warn('[familiar] a host summary failed:', result.error)
-    return null
-  }
-  return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
 }
 
 const power: FamiliarPower = {

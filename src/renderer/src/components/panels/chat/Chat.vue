@@ -516,6 +516,7 @@ import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
 import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -704,6 +705,7 @@ const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { sendMessage, drainQueue } = useChatSend()
+const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -1787,13 +1789,22 @@ async function onSubmit(): Promise<void> {
   }
   followThread({ smooth: true })
 
+  // A Familiar's thread with a running job steers that job, and `@name …` in a
+  // Hub chat goes to that Familiar (WS37-8): neither runs this chat's turn.
+  const convKey = effectiveConvId.value
+  try {
+    if (await squadThreads.intercept(convKey, queued)) return
+  } catch (err) {
+    notifyError({ title: "Couldn't send it to the squad", error: err })
+    return
+  }
+
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
   // queue instead of being rejected, and drains when the turn ends. So does one
   // that lands while a queued message is mid-dispatch: holding the claim for an
   // immediate send keeps it from racing the drain or jumping the queue.
   // The welcome draft has no queue to race, and its state (claim included)
   // moves into the conversation `ensureConversation` creates, so it never claims.
-  const convKey = effectiveConvId.value
   if (!convKey) {
     await dispatchNow(queued)
     return

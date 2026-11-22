@@ -11,6 +11,7 @@ import {
   type StoredExperienceMode
 } from '../../shared/settings'
 import { settingsService } from '../services/SettingsService'
+import { squadSessionSteer } from '../familiar/squad/squadThreads'
 
 /**
  * Labels of the switched-off features: tiered booleans that are on by default
@@ -84,4 +85,17 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
   }
   const isolation = worktreeIsolationSteer(cwd)
   return [steer, isolation].filter(Boolean).join('\n\n') || null
+}
+
+/**
+ * What a session's system prompt carries from Kleron's own state: the mode
+ * steer above, plus the squad's for a Hub chat (a Familiar's thread, or a Hub
+ * chat that can pass messages to the squad; spec-familiar-squad §7).
+ */
+export function sessionSteer(cwd?: string, conversationId?: string): string | null {
+  return (
+    [currentExperienceModeSteer(cwd), squadSessionSteer(conversationId)]
+      .filter(Boolean)
+      .join('\n\n') || null
+  )
 }

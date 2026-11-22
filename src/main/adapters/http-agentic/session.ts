@@ -37,7 +37,7 @@ import { resolveModelCapabilities, toolLessCapabilities } from './capabilities'
 import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
-import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
+import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { runLoop, type TurnEmitter } from './loop'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
@@ -187,7 +187,13 @@ export class HttpAgenticSession {
       projectRoot: opts.projectRoot,
       familiar: !!opts.toolProfile
     })
-    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile, scope.hub, cwd)
+    const kleronGate = this.kleronGateFor(
+      capabilities,
+      opts.toolProfile,
+      scope.hub,
+      cwd,
+      conversationId
+    )
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -271,7 +277,8 @@ export class HttpAgenticSession {
     capabilities: AdapterCapabilities,
     profile: KleronToolProfile | undefined,
     hub: boolean,
-    cwd: string
+    cwd: string,
+    conversationId: string
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -281,6 +288,7 @@ export class HttpAgenticSession {
           taskSource: capabilities.taskSource,
           hub,
           cwd,
+          conversationId,
           ...toolProfileGate(profile)
         })
       : null
@@ -331,7 +339,8 @@ export class HttpAgenticSession {
   private buildSystemPrompt(
     kleronGate: KleronToolGateInput | null,
     capabilities: AdapterCapabilities,
-    cwd: string
+    cwd: string,
+    conversationId: string
   ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
@@ -351,7 +360,7 @@ export class HttpAgenticSession {
       )
     }
     if (kleronGate) {
-      const modeSteer = currentExperienceModeSteer(cwd)
+      const modeSteer = sessionSteer(cwd, conversationId)
       if (modeSteer) lines.push(modeSteer)
     }
     if (capabilities.usesMarkerFallback) {
@@ -589,9 +598,15 @@ export class HttpAgenticSession {
       entry.capabilities,
       entry.toolProfile,
       entry.hub,
-      entry.cwd
+      entry.cwd,
+      entry.conversationId
     )
-    const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
+    const prompt = this.buildSystemPrompt(
+      entry.kleronGate,
+      entry.capabilities,
+      entry.cwd,
+      entry.conversationId
+    )
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }
       else entry.history.shift()

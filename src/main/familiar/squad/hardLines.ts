@@ -235,7 +235,7 @@ function gitVerdict(
 }
 
 /** Programs that only read, whatever path they name. `sed -i` and `find -exec` write. */
-function isReader(program: string, args: readonly string[]): boolean {
+export function isReader(program: string, args: readonly string[]): boolean {
   if (program === 'sed') return !args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a))
   if (program === 'find') {
     return !args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fls)$/.test(a))

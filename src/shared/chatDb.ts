@@ -29,6 +29,8 @@ export interface Conversation {
  *   the Hub chat, so the result finds its way back.
  * - `squad-job`: a Familiar's job (spec-familiar-squad §4). Names the Familiar
  *   and the job, so the job chat can show whose work it is.
+ * - `squad`: a Familiar's one ongoing Hub thread (spec-familiar-squad R25). It
+ *   lives in the Hub's db, and its turns run as that Familiar.
  */
 export type ConversationOrigin =
   | {
@@ -37,6 +39,7 @@ export type ConversationOrigin =
       conversationId: string
     }
   | { kind: 'squad-job'; familiar: string; jobId: string }
+  | { kind: 'squad'; familiar: string }
 
 /**
  * Which chat db a list or create call means. `space` is the open project's (the

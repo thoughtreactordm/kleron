@@ -717,3 +717,43 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     expect(() => h.host.fileHandoff(job.id, { title: '  ', body: 'x' })).toThrow(/needs a title/)
   })
 })
+
+describe('routing a message from the Hub chat (R12)', () => {
+  it('sends it to Jev as a message, and takes a sure pick', async () => {
+    const route = await h.routing.routeMessage('Why is main red?')
+    expect(route).toEqual({ familiar: 'vivi', by: 'jev', confidence: 0.9 })
+    const q = h.asked[0].questions.familiar
+    expect(q.type === 'choice' && q.instructions).toContain('sent the message below')
+    expect(h.asked[0].state).toBe('Why is main red?')
+  })
+
+  it('offers the two best when Jev is unsure', async () => {
+    h.jev = async () => jevSays({ Vivi: 0.4, Cid: 0.6 })
+    expect(await h.routing.routeMessage('Tidy up?')).toEqual({ options: ['cid', 'vivi'] })
+  })
+
+  it('needs no Jev for a lone Familiar, whatever its triggers', async () => {
+    h.squad.familiars = [familiar('cid', 'Keeps the board honest.', { triggers: [] })]
+    expect(await h.routing.routeMessage('Plan my day')).toEqual({ familiar: 'cid', by: 'sole' })
+    expect(h.asked).toHaveLength(0)
+  })
+
+  it('says so when no Familiar is on', async () => {
+    h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: false }))
+    expect(await h.routing.routeMessage('Anyone?')).toEqual({
+      error: 'No Familiar is switched on.'
+    })
+  })
+})
+
+describe("a Familiar's jobs and asks, for its thread (R23, R25)", () => {
+  it('lists a Familiar’s jobs newest first', () => {
+    h.clock += 1
+    h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'First' })
+    h.clock += 1
+    h.host.startJob({ familiar: 'cid', spaceId: SPACE, message: 'Other' })
+    h.clock += 1
+    h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Second' })
+    expect(h.host.jobsOf('vivi').map((j) => j.title)).toEqual(['Second', 'First'])
+  })
+})

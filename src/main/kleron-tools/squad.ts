@@ -1,5 +1,6 @@
-// squad.ts — a squad job's own tools (spec-familiar-squad): the hand-back
-// (§6.2, R14) and filing a hand-off card for another domain (R32, R33).
+// squad.ts — the squad's tools (spec-familiar-squad): a job's hand-back
+// (§6.2, R14) and its hand-off card for another domain (R32, R33); a thread
+// starting a job (R25); a Hub chat passing a message to the squad (R12).
 //
 // The hand-back:
 // Merging, posting as you, deleting and spending past the allowance are
@@ -13,14 +14,16 @@ import {
   SQUAD_DELETE_TARGETS,
   SQUAD_JOB_ASK_KINDS,
   SQUAD_POST_TARGETS,
+  type FamiliarId,
   type Job,
   type SquadAskRecord
 } from '../../shared/familiar/squad'
+import type { SquadRouteOutcome } from '../../shared/familiar/squadThread'
 import { AGENT_TODO_STATUS } from '../../shared/kanban'
 import type { HandoffInput, HandoffOutcome, JobAskInput } from '../familiar/squad/SquadHost'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { defineTool, errMessage, textResult } from './core'
-import { gateSquadJob } from './gate'
+import { gateSquadJob, gateSquadMessage, gateSquadThread } from './gate'
 
 /** The squad host's side of the tool. */
 export interface SquadAsksBackend {
@@ -159,6 +162,106 @@ export const squadFileCard = defineTool({
       )
     } catch (err) {
       return textResult(`The card was not filed: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+// ── Threads (R12, R25) ───────────────────────────────────────────────────────
+
+/** The squad host's side of the thread tools. */
+export interface SquadThreadToolsBackend {
+  /**
+   * Queue a job for the thread's Familiar from what it was asked. `space` is a
+   * space id or name; throws with what to fix.
+   */
+  startThreadJob(input: {
+    conversationId: string
+    space: string
+    message: string
+    cardId?: string
+  }): Job
+  /** Deliver a message to the squad through the window; resolves with where it went. */
+  deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
+}
+
+let threads: SquadThreadToolsBackend | null = null
+
+export function setSquadThreadToolsBackend(next: SquadThreadToolsBackend | null): void {
+  threads = next
+}
+
+export const squadStartJob = defineTool({
+  name: 'kleron_squad_start_job',
+  description:
+    'Start a job for yourself from your thread: the way anything that changes code gets done, ' +
+    'since the thread never edits. It queues and returns at once. The job runs on its own branch ' +
+    'in a worktree of the space, and its start, end and asks show up in your thread as job ' +
+    'lines. Give "message" everything the job needs: what to do, where, and what done looks ' +
+    'like. Pass "cardId" instead to work a card on that space\'s board.',
+  inputSchema: {
+    space: z.string().min(1).describe('The id or name of the space the job works in'),
+    message: z
+      .string()
+      .describe('What the job should do, in full: it starts with only this and your playbook'),
+    cardId: z.string().optional().describe("A card on the space's board to work, instead")
+  },
+  gate: gateSquadThread,
+  async handler(args, ctx) {
+    if (!threads) return textResult('The squad is off, so no job was started.', true)
+    if (!ctx.conversationId) return textResult('This chat has no id to start a job from.', true)
+    if (!args.cardId && !args.message.trim()) {
+      return textResult('Say what the job should do in "message", or pass a "cardId".', true)
+    }
+    try {
+      const job = threads.startThreadJob({
+        conversationId: ctx.conversationId,
+        space: args.space,
+        message: args.message,
+        ...(args.cardId ? { cardId: args.cardId } : {})
+      })
+      return textResult(
+        JSON.stringify({
+          jobId: job.id,
+          title: job.title,
+          state: job.state,
+          branch: job.branch,
+          note:
+            'Queued. It starts when the caps allow, and its job line appears in this thread. ' +
+            'Tell the owner in a line, then stop.'
+        })
+      )
+    } catch (err) {
+      return textResult(`No job was started: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const squadMessage = defineTool({
+  name: 'kleron_squad_message',
+  description:
+    "Pass the owner's message to their squad of Familiars, when it is meant for one: work in a " +
+    'Familiar\'s domain, or a question for one. Leave "familiar" empty unless the owner named ' +
+    'one: routing picks who answers, like a card. The Familiar answers in its own thread, and ' +
+    'this chat shows a card with its reply, so stop after calling this.',
+  inputSchema: {
+    message: z.string().min(1).describe("The owner's message, as they wrote it"),
+    familiar: z
+      .string()
+      .optional()
+      .describe('The Familiar\'s id, only when the owner named one (e.g. "vivi")')
+  },
+  gate: gateSquadMessage,
+  async handler(args) {
+    if (!threads) return textResult('The squad is off, so the message was not passed on.', true)
+    try {
+      const outcome = await threads.deliver({
+        text: args.message,
+        ...(args.familiar ? { familiar: args.familiar.trim().toLowerCase() } : {})
+      })
+      if ('error' in outcome) return textResult(`Not passed on: ${outcome.error}`, true)
+      return textResult(JSON.stringify({ text: args.message, outcome }))
+    } catch (err) {
+      return textResult(`Not passed on: ${errMessage(err)}`, true)
     }
   }
 })

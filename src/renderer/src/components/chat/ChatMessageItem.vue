@@ -1,7 +1,24 @@
 <template>
+  <!-- A Familiar's job line, or a Hub message sent to the squad (WS37-8) -->
+  <div
+    v-if="msg.role === 'system' && squadPart"
+    :data-message-id="msg.id"
+    class="chat-msg-root py-1"
+  >
+    <SquadJobLine
+      v-if="squadPart.type === 'squad-job-line'"
+      :line="squadPart.line"
+    />
+    <SquadRouteCard
+      v-else
+      :text="squadPart.text"
+      :outcome="squadPart.outcome"
+    />
+  </div>
+
   <!-- System: centered muted -->
   <div
-    v-if="msg.role === 'system'"
+    v-else-if="msg.role === 'system'"
     :data-message-id="msg.id"
     class="chat-msg-root flex justify-center py-2"
   >
@@ -53,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useFileRefPreview } from '@renderer/composables/useFileRefPreview'
 import type {
   ChoicePart,
@@ -60,16 +78,27 @@ import type {
   PlanPart
 } from '@renderer/composables/useMessageSegments'
 import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 import UserMessage from './UserMessage.vue'
 import AgentMessage from './AgentMessage.vue'
 import ChatFileReference from './ChatFileReference.vue'
+import SquadJobLine from './squad/SquadJobLine.vue'
+import SquadRouteCard from './squad/SquadRouteCard.vue'
 
-defineProps<{
+const props = defineProps<{
   msg: ChatMessage
   /** A user Stop marker folded onto this message (see `foldStopMarkers`). */
   stopMark?: StopMarkKind
 }>()
+
+type SquadPart = Extract<ChatMessagePart, { type: 'squad-job-line' | 'squad-route' }>
+
+const squadPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is SquadPart => p.type === 'squad-job-line' || p.type === 'squad-route'
+    ) ?? null
+)
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void

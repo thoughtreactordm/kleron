@@ -12,7 +12,7 @@ import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { getWorkspaceSteer } from './projectState'
-import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
+import { sessionSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
@@ -285,8 +285,9 @@ export class ClaudeStreamSessionService {
     if (mcpToken) {
       const steers: string[] = []
       // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
-      // features after — so Claude neither reaches for nor suggests them.
-      const modeSteer = currentExperienceModeSteer(cwd)
+      // features after — so Claude neither reaches for nor suggests them. A Hub
+      // chat also gets the squad's (a Familiar's thread runs as that Familiar).
+      const modeSteer = sessionSteer(cwd, conversationId)
       if (modeSteer) steers.push(modeSteer)
       // Workspace awareness (WS19-15): only when the workspace is multi-root, so
       // single-folder sessions are unchanged. Combines with the other steers in

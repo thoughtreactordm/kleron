@@ -3,7 +3,7 @@
  * services. Kept separate so the class itself stays reachable from vitest.
  */
 import { app } from 'electron'
-import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
+import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
@@ -69,7 +69,7 @@ export const kiroAcpSession = new KiroAcpSession({
       release: () => kleronMcpService.revoke(endpoint.sessionToken)
     }
   },
-  modeSteer: currentExperienceModeSteer,
+  modeSteer: sessionSteer,
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: (conversationId) => kleronMcpService.revokeByConversation(conversationId),

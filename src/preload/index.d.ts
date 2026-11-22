@@ -285,6 +285,31 @@ declare global {
       squadAnswerRoute: (input: { askId: string; familiar: string }) => Promise<void>
       /** Routes or squad jobs changed: refetch `squadBoard`. */
       onSquadChanged: (callback: () => void) => () => void
+      /** The squad's Familiars, for their Hub threads (WS37-8). Empty while the squad is off. */
+      squadRoster: () => Promise<import('../shared/familiar/squadThread').SquadRosterEntry[]>
+      /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
+      squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
+      /** Who an unaddressed message to the squad goes to (R12). */
+      squadRouteMessage: (
+        text: string
+      ) => Promise<import('../shared/familiar/squadThread').SquadMessageRoute>
+      /** A cheap-model summary of a thread's older messages; null when no model could. */
+      squadSummarizeThread: (input: { name: string; transcript: string }) => Promise<string | null>
+      /** Fold a thread's older messages into its summary (R25). */
+      squadCompactThread: (input: {
+        conversationId: string
+        foldIds: string[]
+        summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+      }) => Promise<void>
+      /** A job line for a Familiar's thread. */
+      onSquadThreadLine: (
+        callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+      ) => () => void
+      /** `kleron_squad_message`: deliver a message to the squad, then answer with `squadDeliverReply`. */
+      onSquadDeliver: (
+        callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+      ) => () => void
+      squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply) => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

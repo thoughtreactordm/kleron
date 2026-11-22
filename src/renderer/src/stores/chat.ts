@@ -3058,6 +3058,8 @@ export const useChatStore = defineStore('chat', () => {
        * the shown space's.
        */
       spaceId?: SpaceId
+      /** Create it in the Hub's db, with no pinned cwd: a Familiar's thread (spec-familiar-squad R25). */
+      hub?: boolean
       origin?: ConversationOrigin
       /** Keep `title` as given: auto-titling leaves it alone. */
       fixedTitle?: boolean
@@ -3068,8 +3070,9 @@ export const useChatStore = defineStore('chat', () => {
     const agentId = opts.agentId ?? sticky.agentId
     const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
     const agentIcon = resolveAgent(agentId)?.icon ?? ''
-    const pinnedCwd = opts.cwd ?? resolveDefaultCwd()
-    const elsewhere = opts.spaceId && opts.spaceId !== shownSpaceId.value ? opts.spaceId : null
+    const pinnedCwd = opts.hub ? (opts.cwd ?? null) : (opts.cwd ?? resolveDefaultCwd())
+    const elsewhere =
+      !opts.hub && opts.spaceId && opts.spaceId !== shownSpaceId.value ? opts.spaceId : null
 
     await window.api.chatCreateConversation(
       {
@@ -3082,8 +3085,9 @@ export const useChatStore = defineStore('chat', () => {
         ...(opts.origin && { origin: opts.origin }),
         ...(opts.fixedTitle && { titleManuallySet: true })
       },
-      opts.spaceId ? { spaceId: opts.spaceId } : undefined
+      opts.hub ? 'hub' : opts.spaceId ? { spaceId: opts.spaceId } : undefined
     )
+    if (opts.hub) hubConvIds.add(id)
     // Freshly minted and empty — memory is authoritative, so a later hydrate
     // should no-op rather than re-fetch.
     const state = ensureConvState(id)
@@ -3483,6 +3487,22 @@ export const useChatStore = defineStore('chat', () => {
     return Number.isFinite(n) && n >= 1 ? n : CHAT_MESSAGES_PAGE_SIZE
   }
 
+  /**
+   * Re-read a loaded conversation's tail from the DB after main rewrote it (a
+   * thread's compaction, spec-familiar-squad R25). Everything else in its state
+   * stays. A conversation that isn't loaded, or is mid-turn, is left alone: the
+   * next hydrate reads the new rows anyway.
+   */
+  async function reloadMessagesFor(conversationId: string): Promise<void> {
+    const state = convStates.get(conversationId)
+    if (!state?.hydrated || state.activeTerminalId || state.streamingTurnTerminalId) return
+    const page = await window.api.chatGetMessages(conversationId, { limit: messageWindowSize() })
+    if (state.activeTerminalId || state.streamingTurnTerminalId) return
+    state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
+    state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+    state.hasMoreOlder = page.hasMore
+  }
+
   async function hydrateConversation(conversationId: string): Promise<void> {
     // Skip only when the state was truly hydrated (loaded from DB or minted
     // in-session). A bare placeholder from `ensureConvState` is `hydrated:
@@ -3858,6 +3878,7 @@ export const useChatStore = defineStore('chat', () => {
     setFafoFor,
     setFreshFor,
     hydrateConversation,
+    reloadMessagesFor,
     activeTerminalId,
     streamingTurnTerminalId,
     isStreaming,
@@ -4047,6 +4068,8 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'thinking':
         case 'tool-use':
         case 'tool-result':
+        case 'squad-job-line':
+        case 'squad-route':
           return ''
       }
     })

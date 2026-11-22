@@ -808,6 +808,8 @@ export interface SettingsSchema {
   'familiar.squad.jobTimeoutMinutes': number
   /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
   'familiar.squad.routingConfidence': number
+  /** A Familiar's Hub thread is compacted past this many tokens (R25) */
+  'familiar.squad.threadTokenBudget': number
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */

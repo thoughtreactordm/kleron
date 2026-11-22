@@ -1,0 +1,111 @@
+<template>
+  <div
+    class="ms-10 flex max-w-2xl items-center gap-2 rounded-lg border border-default bg-muted px-2.5 py-1.5"
+  >
+    <UIcon
+      :name="look.icon"
+      class="size-4 shrink-0"
+      :class="look.iconClass"
+    />
+    <span class="min-w-0 flex-1 truncate text-sm text-default">
+      {{ text }}
+      <span
+        v-if="line.branch && showBranch"
+        class="font-mono text-xs text-muted"
+        >· {{ line.branch }}</span
+      >
+    </span>
+    <ULink
+      v-if="line.prUrl"
+      :href="line.prUrl"
+      target="_blank"
+      class="shrink-0 text-sm text-primary"
+    >
+      PR
+    </ULink>
+    <UButton
+      v-if="line.chatId"
+      label="Open job chat"
+      variant="link"
+      color="primary"
+      size="sm"
+      class="shrink-0 p-0"
+      @click="squad.openJobChat(line.spaceId, line.chatId)"
+    />
+    <UBadge
+      :label="look.badge"
+      :color="look.color"
+      variant="subtle"
+      size="sm"
+      class="shrink-0"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * A job line in a Familiar's thread (WS37-8, spec-familiar-squad R25): a job
+ * started, opened a PR, ended, got stuck, handed something back, or was
+ * steered. It links the job chat and any PR, and keeps those links through the
+ * thread's compaction.
+ */
+import { computed } from 'vue'
+import type { SquadJobLine, SquadJobLineEvent } from '@shared/familiar/squadThread'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+
+const props = defineProps<{ line: SquadJobLine }>()
+
+const squad = useSquadThreads()
+
+type BadgeColor = 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info'
+
+const LOOK: Record<
+  SquadJobLineEvent,
+  { icon: string; iconClass: string; badge: string; color: BadgeColor }
+> = {
+  started: { icon: 'i-lucide-play', iconClass: 'text-success', badge: 'Started', color: 'success' },
+  'in-review': {
+    icon: 'i-lucide-git-pull-request',
+    iconClass: 'text-info',
+    badge: 'In review',
+    color: 'info'
+  },
+  done: {
+    icon: 'i-lucide-circle-check',
+    iconClass: 'text-success',
+    badge: 'Done',
+    color: 'success'
+  },
+  stuck: {
+    icon: 'i-lucide-octagon-alert',
+    iconClass: 'text-error',
+    badge: 'Stuck',
+    color: 'error'
+  },
+  asked: {
+    icon: 'i-lucide-circle-alert',
+    iconClass: 'text-warning',
+    badge: 'Waiting on you',
+    color: 'warning'
+  },
+  steered: {
+    icon: 'i-lucide-corner-down-right',
+    iconClass: 'text-muted',
+    badge: 'Steered',
+    color: 'neutral'
+  }
+}
+
+const look = computed(() => LOOK[props.line.event])
+
+/** The branch says where a job works: worth showing when it starts. */
+const showBranch = computed(() => props.line.event === 'started')
+
+const text = computed(() => {
+  const { event, title, note } = props.line
+  if (event === 'asked') return note ?? title
+  if (event === 'steered') return `You told “${title}”: ${note ?? ''}`
+  if (event === 'stuck' && note) return `${title}: ${note}`
+  return title
+})
+</script>
