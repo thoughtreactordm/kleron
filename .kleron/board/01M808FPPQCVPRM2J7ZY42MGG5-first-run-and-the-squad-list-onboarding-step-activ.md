@@ -29,7 +29,7 @@ updated: '2026-11-21T23:53:53.109Z'
   - Vivi and Cid, each with an on switch, outcome and what it watches;
   - the "never" and "waits for you" lines;
   - the weekly allowance;
-  - a branch-protection tip.
+  - a branch-protection tip: render `BRANCH_PROTECTION_NOTE` (`shared/familiar/squad.ts`, from WS37-3).
 
   "Not now" leaves the Familiars off (U12). There's no migration text.
 - **Activate Familiars** in the Squad box opens the same card as a `UModal`.

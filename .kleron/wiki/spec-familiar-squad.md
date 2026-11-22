@@ -219,6 +219,14 @@ The caps are settings with defaults and no ceilings (R7). Raising them is the us
 
 These per-run hooks **fail open** on timeout. The pre-push hook is therefore the load-bearing control for main. The self-modification paths are also kept out of the worktree's reach by process cwd and OS permissions (*proposed*: run the agent with those paths read-only where the platform allows it).
 
+**As built (WS37-3):**
+- The pre-push hook goes in through worktree config (`extensions.worktreeConfig`, then `core.hooksPath` for that worktree only). The hooks folder lives in the worktree's private git dir. The main checkout keeps its hooks. In the squad worktree, every other hook runs the project's own, so its commit hooks still run. A force push is caught as a rewrite: the remote's tip must be an ancestor of what's pushed.
+- Any session whose cwd is a squad worktree gets the hard-lines tool gate, whether it's a job or you typing into one. Like every tool gate, it answers that session's permission requests, and it allows everything that isn't a hard line.
+- Beyond the paths above, the gate also protects the worktree's git dir and the repo's `config`, and it refuses `kleron_change_settings`. It refuses `--no-verify`, hook-path config changes and `GIT_CONFIG*` environment tricks.
+- In dev, the "install directory" is the source checkout, so it isn't protected.
+- A brand that can't be gated (Antigravity) can't run in a squad worktree.
+- The first-run copy is `BRANCH_PROTECTION_NOTE` (`shared/familiar/squad.ts`).
+
 ### 6.2 Waits for you (R14)
 
 A command in one of these classes is refused in the job with a message telling the agent to hand it back with `kleron_squad_ask`. The job then carries on with the rest of its work. The ask lands in Needs you, and **you** do the action (one click runs it from the host) or dismiss it.
