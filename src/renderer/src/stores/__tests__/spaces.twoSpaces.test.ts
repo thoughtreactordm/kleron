@@ -23,6 +23,8 @@ import {
 } from '@renderer/composables/useSpacesStrip'
 import { spacesPaletteCommands } from '@shared/spacesMenu'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
+import { useSquadStatusStore } from '../squadStatus'
+import type { SquadAskView } from '@shared/familiar/squadThread'
 import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
 import type { SpaceEntry } from '@shared/spaces'
 
@@ -269,6 +271,30 @@ describe('two live spaces side by side', () => {
     expect(strip.attentionCount.value).toBe(0)
     expect(order()).toEqual([ID_Q, ID_P])
     expect(strip.menu.value.count).toBe(0)
+
+    // WS37-11: a squad ask lights its job's space, and the Hub lists it. One
+    // whose job is gone is listed but lights no tile.
+    const squadAsk = (id: string, spaceId: string | null): SquadAskView => ({
+      id,
+      ask: { kind: 'stuck', jobId: `job-${id}`, note: 'tests fail' },
+      familiar: { id: 'vivi', name: 'Vivi', avatar: { species: 'cat', color: 'violet' } },
+      spaceId,
+      label: 'Stuck: tests fail',
+      job: null,
+      options: [],
+      createdAt: 1
+    })
+    ;(h.api.squadAsks as Mock).mockResolvedValue([squadAsk('sq-p', ID_P), squadAsk('sq-x', null)])
+    await useSquadStatusStore().refresh()
+    expect(tile(ID_P).attention.map((a) => a.kind)).toEqual(['squad'])
+    expect(strip.attentionCount.value).toBe(1)
+    expect(hubList.value.map((i) => [i.kind, i.id, i.spaceId])).toEqual([
+      ['squad', 'sq-p', ID_P],
+      ['squad', 'sq-x', '']
+    ])
+    ;(h.api.squadAsks as Mock).mockResolvedValue([])
+    await useSquadStatusStore().refresh()
+    expect(strip.attentionCount.value).toBe(0)
 
     // A question needs its thread: listed, with no inline answers.
     chat.ingestPermissionRequest(streamTerminal('conv-p'), {

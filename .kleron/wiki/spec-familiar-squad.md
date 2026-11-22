@@ -295,6 +295,13 @@ It runs, and it is visible afterwards:
   - **Recent work** is `squad:jobs` (the Familiar's jobs, newest first) and the steer's list. Nothing new is stored.
   - **Open <name>'s Thread** is in the palette for each Familiar that's switched on. A thread shows a header (avatar, state, outcome, Open job chat) and its own empty state.
 - **Needs you (R23):** squad asks join the existing cross-space list. Inline actions are Send, Delete, Allow once, pick a Familiar, Open job.
+- **As built (WS37-11):**
+  - `squad:asks` serves the open asks as `SquadAskView`s: the ask, its Familiar, its job and the space it's credited to (the job's, or a route ask's card's). The renderer's `squadStatus` store reads it in the same refresh as the tiles' statuses, so the tile badges and the Needs you count come from one snapshot. The old Familiar approval rows are gone from Needs you; the `approval` attention kind stays until the old engine is retired.
+  - Order (U2): a collapsible group per Familiar in the strip's order, then the routing asks under a split icon, then your chats' prompts. Within each, oldest first. A row with a job chat opens it.
+  - Actions: `post` Send, Edit (Send then posts your text) and Dismiss; `delete` Delete and Keep; `spend` Allow once, Raise allowance (a popover that sets `familiar.squad.allowanceUsdPerWeek`, still hidden in Settings) and Wait (dismisses; the job waits for a raise or a new week); `stuck` Give a hint and retry and Move to To Do (Dismiss for a job with no card); `route` one button per Familiar offered; `handoff` File it and Dismiss.
+  - A stuck ask a running job hands back itself is a note: it shows Got it, since there's nothing to retry yet. **Take over is still WS37-13.**
+  - A raise pumps the squad at once, and a job that launches answers its host-raised spend ask.
+  - The dev seams `squad:dev-asks`, `squad:dev-act-ask`, `squad:dev-retry-job` and `squad:dev-stuck-to-todo` became `squad:asks`, `squad:act-ask`, `squad:retry-job` and `squad:stuck-to-todo`.
 - **Brief (R22):** Cid's morning pass posts to Cid's thread, and the Hub can pin today's.
 - **UX: mock pending:** strip tiles and their states, the thread, a job line, the ask cards in Needs you, the Hub with the squad present.
 

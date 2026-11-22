@@ -72,6 +72,7 @@ export function attentionIcon(kind: SpaceAttention['kind']): string {
     permission: 'i-lucide-shield-question',
     ask_user: 'i-lucide-message-circle-question',
     approval: 'i-lucide-stamp',
+    squad: 'i-lucide-paw-print',
     unreachable: 'i-lucide-unplug'
   }[kind]
 }

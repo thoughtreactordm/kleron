@@ -130,7 +130,8 @@ export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown'
 /** A live space at a glance: something waits on you, an agent or dev server runs, or neither. */
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
 
-export type SpaceAttentionKind = 'permission' | 'ask_user' | 'approval' | 'unreachable'
+/** `squad` is a Familiar's ask, or the app asking who takes a card (spec-familiar-squad R23). */
+export type SpaceAttentionKind = 'permission' | 'ask_user' | 'approval' | 'squad' | 'unreachable'
 
 /** A board's To Do, In Progress and In Review counts. */
 export interface BoardCounts {

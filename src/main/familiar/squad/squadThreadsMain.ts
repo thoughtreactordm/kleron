@@ -20,6 +20,7 @@ import {
   jobLine,
   jobLineEvent,
   type SquadDeliverReply,
+  type SquadAskView,
   type SquadDeliverRequest,
   type SquadFamiliarStatus,
   type SquadMessageRoute,
@@ -169,6 +170,11 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
   ipcMain.handle('squad:status', (): SquadFamiliarStatus[] => {
     const deps = get()
     return deps ? deps.host.statuses(deps.roster.squad.familiars) : []
+  })
+  // Needs you's squad rows (R23, U2): the open asks the tiles count.
+  ipcMain.handle('squad:asks', (): SquadAskView[] => {
+    const deps = get()
+    return deps ? deps.host.askViews(deps.roster.squad.familiars) : []
   })
   ipcMain.handle('squad:pause', (_e, input: { familiar: FamiliarId; paused: boolean }) => {
     const { host } = need()

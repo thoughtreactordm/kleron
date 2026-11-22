@@ -436,6 +436,17 @@ const api = {
     ipcRenderer.invoke('squad:status') as Promise<
       import('../shared/familiar/squadThread').SquadFamiliarStatus[]
     >,
+  // Needs you (WS37-11): the squad's open asks, a click on one, a stuck job's ways out.
+  squadAsks: () =>
+    ipcRenderer.invoke('squad:asks') as Promise<
+      import('../shared/familiar/squadThread').SquadAskView[]
+    >,
+  squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
+    ipcRenderer.invoke('squad:act-ask', input) as Promise<unknown>,
+  squadRetryJob: (input: { jobId: string; hint: string }) =>
+    ipcRenderer.invoke('squad:retry-job', input) as Promise<void>,
+  squadStuckToTodo: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stuck-to-todo', input) as Promise<void>,
   squadPause: (input: { familiar: string; paused: boolean }) =>
     ipcRenderer.invoke('squad:pause', input) as Promise<void>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>

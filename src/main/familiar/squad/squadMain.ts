@@ -69,6 +69,8 @@ interface Running {
 
 let running: Running | null = null
 let unsubscribe: (() => void) | null = null
+/** The weekly allowance as last seen, to spot a raise. */
+let allowance: number | null = null
 
 function openSquadDb(): Database.Database {
   const file = path.join(app.getPath('userData'), 'familiar', 'squad.db')
@@ -392,6 +394,10 @@ function apply(): void {
   } else if (!on && running) {
     stopSquad('off')
   }
+  // A raise lets the jobs the allowance held start now, not on the pump's next beat (U18).
+  const next = settingsService.get('familiar.squad.allowanceUsdPerWeek')
+  if (running && allowance !== null && next > allowance) void running.host.pump()
+  allowance = next
 }
 
 /** Follow `familiar.enabled` from now on (call once, after settings load). */
@@ -416,6 +422,26 @@ export function installSquad(): void {
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.answer(input.askId, input.familiar)
   })
+  // Needs you's answers (R23, U2): Send, Delete, Allow once, Keep, Dismiss; and a stuck
+  // job's ways out (U17): Give a hint and retry, Move to To Do.
+  ipcMain.handle(
+    'squad:act-ask',
+    (_e, input: { id: string; action: AskAction; draft?: string }) => {
+      const host = running?.host
+      if (!host) throw new Error('The squad is off: turn on Familiar first.')
+      return host.actOnAsk(input.id, input.action, input.draft)
+    }
+  )
+  ipcMain.handle('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    host.retryJob(input.jobId, input.hint)
+  })
+  ipcMain.handle('squad:stuck-to-todo', (_e, input: { jobId: string }) => {
+    const routing = running?.routing
+    if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+    routing.moveStuckToTodo(input.jobId)
+  })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
   // A test seam for starting a job by hand until the triggers land (WS37-2).
@@ -435,24 +461,6 @@ export function installSquad(): void {
         })
       }
     )
-    // Test seams for the asks until Needs you shows them (WS37-11).
-    ipcMain.handle('squad:dev-asks', () => running?.host.asks() ?? [])
-    ipcMain.handle('squad:dev-act-ask', (_e, input: { id: string; action: AskAction }) => {
-      const host = running?.host
-      if (!host) throw new Error('The squad is off: turn on Familiar first.')
-      return host.actOnAsk(input.id, input.action)
-    })
-    // A stuck job's ways out (U17) until Needs you and the job chat show them (WS37-11, WS37-13).
-    ipcMain.handle('squad:dev-retry-job', (_e, input: { jobId: string; hint: string }) => {
-      const host = running?.host
-      if (!host) throw new Error('The squad is off: turn on Familiar first.')
-      return host.retryJob(input.jobId, input.hint)
-    })
-    ipcMain.handle('squad:dev-stuck-to-todo', (_e, input: { jobId: string }) => {
-      const routing = running?.routing
-      if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-      routing.moveStuckToTodo(input.jobId)
-    })
   }
 }
 

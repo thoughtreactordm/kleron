@@ -7,7 +7,7 @@
 // in the thread steers that job (U15). The thread is compacted past a token
 // budget, and job lines keep their links (R25).
 
-import type { FamiliarId, Job, JobState, SquadFamiliarRef } from './squad'
+import type { FamiliarId, Job, JobState, SquadAsk, SquadFamiliarRef } from './squad'
 
 /** A Familiar as the Hub's threads need it. */
 export interface SquadRosterEntry extends SquadFamiliarRef {
@@ -44,6 +44,30 @@ export interface SquadFamiliarStatus {
   squadPaused: boolean
   /** When its latest job finished (opened a PR or ended), for the tile's happy face. */
   lastFinishedAt: number | null
+}
+
+// ── Needs you (§7: R23, U2) ──────────────────────────────────────────────────
+
+/**
+ * An open squad ask as Needs you lists it, from main on `squad:asks`. The same
+ * open asks back each tile's `asks`, so the counts agree.
+ */
+export interface SquadAskView {
+  id: string
+  ask: SquadAsk
+  /** The Familiar it is grouped under; null for the app's own routing asks. */
+  familiar: SquadFamiliarRef | null
+  /** The space it is credited to: its job's, or the routed card's. Null when its job is gone. */
+  spaceId: string | null
+  /** The row's line, as the peek says it. */
+  label: string
+  /** The job that asked, for Open job chat and the row's context. */
+  job: (Pick<Job, 'id' | 'title' | 'chatId' | 'state'> & { cardId?: string }) | null
+  /** The two Familiars a route ask offers. */
+  options: SquadFamiliarRef[]
+  /** Why the last click on it failed. */
+  error?: string
+  createdAt: number
 }
 
 // ── Job lines ────────────────────────────────────────────────────────────────

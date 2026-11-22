@@ -22,14 +22,28 @@ export interface SquadChip {
   ask?: { id: string; options: [SquadFamiliarRef, SquadFamiliarRef] }
 }
 
-/** The avatar look a Familiar file names. The squad's tone is always soft (R29). */
+const looks = new Map<string, FamiliarLook>()
+
+/**
+ * The avatar look a Familiar file names. The squad's tone is always soft (R29).
+ * One object per look: the avatar rebuilds its SVG on a new one, and a rebuild
+ * under the pointer between pointerdown and pointerup eats the click.
+ */
 export function squadLook(f: SquadFamiliarRef): FamiliarLook {
-  return {
-    species: f.avatar.species,
-    color: f.avatar.color,
-    eye: f.avatar.accent ?? 'ink',
-    tone: 'soft'
+  const eye = f.avatar.accent ?? 'ink'
+  const key = `${f.avatar.species}:${f.avatar.color}:${eye}`
+  let look = looks.get(key)
+  if (!look) {
+    const fresh: FamiliarLook = {
+      species: f.avatar.species,
+      color: f.avatar.color,
+      eye,
+      tone: 'soft'
+    }
+    look = Object.freeze(fresh)
+    looks.set(key, look)
   }
+  return look
 }
 
 const JOB_CHIP: Record<

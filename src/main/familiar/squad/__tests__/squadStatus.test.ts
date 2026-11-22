@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Familiar, Job, SquadAskRecord } from '../../../../shared/familiar/squad'
 import type { SquadFamiliarStatus } from '../../../../shared/familiar/squadThread'
-import { familiarStatuses, type SquadStatusInput } from '../squadStatus'
+import { askViews, familiarStatuses, type SquadStatusInput } from '../squadStatus'
 
 const NOW = new Date(2026, 10, 22, 15, 0).getTime()
 const YESTERDAY = NOW - 24 * 60 * 60_000
@@ -121,5 +121,69 @@ describe('familiarStatuses', () => {
     expect(vivi.tally).toEqual({ doneToday: 1, inReview: 1, nextUp: 3 })
     expect(vivi.nextUp).toEqual(['First', 'Second'])
     expect(vivi.lastFinishedAt).toBe(NOW - 5_000)
+  })
+})
+
+describe('askViews (WS37-11)', () => {
+  it('credits a job ask to its job space and a route ask to its card space', () => {
+    const j = job({ id: 'jv', spaceId: 'kleron', title: 'Dock tabs', chatId: 'c1', cardId: 'k1' })
+    const views = askViews({
+      familiars: [fam('vivi'), fam('cid')],
+      jobs: [j],
+      asks: [
+        ask({ id: 'a-post', ask: { kind: 'post', jobId: 'jv', target: 'pr 9', draft: 'Hi' } }),
+        ask({
+          id: 'a-route',
+          familiar: null,
+          raisedBy: 'host',
+          ask: {
+            kind: 'route',
+            spaceId: 'oscine',
+            cardId: 'k2',
+            title: 'Rewrite onboarding',
+            options: ['cid', 'vivi']
+          }
+        })
+      ]
+    })
+    expect(views.map((v) => [v.id, v.spaceId, v.familiar?.id ?? null])).toEqual([
+      ['a-post', 'kleron', 'vivi'],
+      ['a-route', 'oscine', null]
+    ])
+    expect(views[0].job).toEqual({
+      id: 'jv',
+      title: 'Dock tabs',
+      chatId: 'c1',
+      state: 'queued',
+      cardId: 'k1'
+    })
+    expect(views[0].label).toBe('Wants to post on pr 9')
+    expect(views[1].options.map((o) => o.id)).toEqual(['cid', 'vivi'])
+  })
+
+  it('lists only open asks, the same ones the tiles count', () => {
+    const asks = [
+      ask({ id: 'open' }),
+      ask({ id: 'gone', state: 'done' }),
+      ask({ id: 'cids', familiar: 'cid' })
+    ]
+    const views = askViews({ familiars: [fam('vivi'), fam('cid')], jobs: [], asks })
+    const tiles = run({ asks })
+    expect(views.map((v) => v.id)).toEqual(['open', 'cids'])
+    for (const t of tiles) {
+      expect(views.filter((v) => v.familiar?.id === t.familiar).length).toBe(t.asks.length)
+    }
+  })
+
+  it('keeps an ask whose job is gone, credited to no space, with its error', () => {
+    const [view] = askViews({
+      familiars: [],
+      jobs: [],
+      asks: [ask({ error: 'gh failed' })]
+    })
+    expect(view.spaceId).toBeNull()
+    expect(view.job).toBeNull()
+    expect(view.familiar?.name).toBe('vivi')
+    expect(view.error).toBe('gh failed')
   })
 })

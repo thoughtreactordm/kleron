@@ -1,6 +1,8 @@
 <template>
   <!-- What waits on you in every live space (spec-hub H7), above Familiar in
-       the right column. Hidden while nothing does. -->
+       the right column. Hidden while nothing does. Squad asks come first,
+       grouped by Familiar, then routing asks, then your chats' prompts
+       (spec-familiar-squad U2). -->
   <section
     v-if="items.length"
     class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
@@ -13,9 +15,57 @@
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Needs you</h2>
       <span class="type-micro text-dimmed">{{ items.length }}</span>
     </div>
-    <div class="flex flex-col overflow-y-auto px-1.5 pb-1.5">
+    <div class="flex flex-col gap-1 overflow-y-auto px-1.5 pb-1.5">
+      <!-- U2: one group per Familiar, oldest ask first -->
+      <UCollapsible
+        v-for="group in groups"
+        :key="group.familiar.id"
+        default-open
+      >
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          trailing-icon="i-lucide-chevron-down"
+          class="group w-full gap-2 px-1.5"
+          :ui="{ trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180' }"
+        >
+          <FamiliarAvatar
+            :look="squadLook(group.familiar)"
+            expression="needs"
+            :size="20"
+          />
+          <span class="text-sm font-medium text-highlighted">{{ group.familiar.name }}</span>
+          <span class="type-micro text-dimmed">{{ group.asks.length }}</span>
+        </UButton>
+        <template #content>
+          <div class="flex flex-col ps-7">
+            <HubSquadAsk
+              v-for="ask in group.asks"
+              :key="ask.id"
+              :ask="ask"
+              :space-name="spaceName(ask.spaceId)"
+            />
+          </div>
+        </template>
+      </UCollapsible>
+
+      <!-- Routing: the app asks, so no Familiar face -->
+      <HubSquadAsk
+        v-for="ask in routing"
+        :key="ask.id"
+        :ask="ask"
+        :space-name="spaceName(ask.spaceId)"
+      />
+
+      <USeparator
+        v-if="(groups.length || routing.length) && chats.length"
+        class="my-1"
+      />
+
+      <!-- Your own chats' prompts -->
       <div
-        v-for="item in items"
+        v-for="item in chats"
         :key="item.id"
         class="flex flex-col"
       >
@@ -52,7 +102,7 @@
             size="xs"
             color="primary"
             variant="soft"
-            :loading="isBusy(item)"
+            :loading="deciding.has(item.id)"
             @click="decide(item, true)"
           />
           <UButton
@@ -62,7 +112,7 @@
             size="xs"
             color="neutral"
             variant="soft"
-            :disabled="isBusy(item)"
+            :disabled="deciding.has(item.id)"
             @click="decide(item, false)"
           />
         </div>
@@ -72,36 +122,62 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import type { NeedsYouItem } from '@renderer/composables/useNeedsYou'
 import { attentionIcon, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { toolResumeText } from '@renderer/components/chat/permissionCard'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import HubSquadAsk from './HubSquadAsk.vue'
 import { useChatStore } from '@renderer/stores/chat'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import type { SquadFamiliarRef } from '@shared/familiar/squad'
+import type { SquadAskView } from '@shared/familiar/squadThread'
 
-defineProps<{ items: NeedsYouItem[] }>()
+const props = defineProps<{ items: NeedsYouItem[] }>()
 
 const strip = useSpacesStrip()
 const chat = useChatStore()
-const familiar = useFamiliarStore()
-const familiarActions = useFamiliarActions()
 const layoutStore = useLayoutStore()
+const threads = useSquadThreads()
 
-function spaceName(id: string): string {
+function spaceName(id: string | null): string {
   return strip.registry.entries.value.find((e) => e.id === id)?.name ?? 'This space'
 }
 
-/** A chat's card is answered in its space; an approval in the feed right below. */
+const asks = computed(() =>
+  props.items.flatMap((i) => (i.target.kind === 'squad' ? [i.target.ask] : []))
+)
+
+/** U2: a group per Familiar, in the strip's order; asks oldest first (the list's order). */
+const groups = computed(() => {
+  const byFamiliar = new Map<string, { familiar: SquadFamiliarRef; asks: SquadAskView[] }>()
+  for (const ask of asks.value) {
+    if (!ask.familiar) continue
+    const group = byFamiliar.get(ask.familiar.id) ?? { familiar: ask.familiar, asks: [] }
+    group.asks.push(ask)
+    byFamiliar.set(ask.familiar.id, group)
+  }
+  const order = threads.roster.value.map((f) => f.id)
+  const rank = (id: string): number => {
+    const i = order.indexOf(id)
+    return i === -1 ? order.length : i
+  }
+  return [...byFamiliar.values()].sort((a, b) => rank(a.familiar.id) - rank(b.familiar.id))
+})
+
+/** The app's own routing asks. */
+const routing = computed(() => asks.value.filter((a) => !a.familiar))
+
+const chats = computed(() => props.items.filter((i) => i.target.kind === 'conversation'))
+
+/** A chat's card is answered in its space. */
 async function openItem(item: NeedsYouItem): Promise<void> {
   const target = item.target
-  if (target.kind === 'familiar') {
-    familiar.showRequest(target.cardId)
-    return
-  }
+  if (target.kind !== 'conversation') return
   // enterSpace reports its own failures.
   if (!(await strip.enterSpace(item.spaceId))) return
   try {
@@ -111,27 +187,17 @@ async function openItem(item: NeedsYouItem): Promise<void> {
   }
 }
 
-/** Chat prompts being answered; approvals track theirs in `familiarActions`. */
+/** Chat prompts being answered. */
 const deciding = reactive(new Set<string>())
 
-function isBusy(item: NeedsYouItem): boolean {
-  return item.target.kind === 'familiar'
-    ? familiarActions.isBusy(`approval:${item.id}`)
-    : deciding.has(item.id)
-}
-
 /**
- * Allow or deny in place (H36), through the same handlers as the chat's
- * permission card and Familiar's approval card. Answering drops the item, so
- * the tile dot, the logo cycle and the strip order clear with it.
+ * Allow or deny in place (H36), through the same handler as the chat's
+ * permission card. Answering drops the item, so the tile dot, the logo cycle
+ * and the strip order clear with it.
  */
 async function decide(item: NeedsYouItem, allow: boolean): Promise<void> {
   const target = item.target
-  if (target.kind === 'familiar') {
-    // Reports its own failures.
-    await (allow ? familiarActions.approve(target.approval) : familiarActions.deny(target.approval))
-    return
-  }
+  if (target.kind !== 'conversation') return
   const open = {
     label: 'Open chat',
     icon: 'i-lucide-message-square',
