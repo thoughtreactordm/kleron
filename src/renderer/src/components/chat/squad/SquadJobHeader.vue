@@ -10,17 +10,18 @@
       expression="idle"
       :size="16"
       :badge="false"
+      class="shrink-0"
     />
-    <span class="min-w-0 flex-1">
+    <p class="min-w-0 flex-1">
       You took over from {{ jc.name.value }}{{ tookOverAt ? ` at ${tookOverAt}` : '' }}.
       {{ job?.cardId ? 'The card is In Progress under you, and the' : 'The' }} worktree and branch
+      <span
+        v-if="job?.branch"
+        class="font-mono text-xs"
+        >{{ job.branch }}</span
+      >
       stay.
-    </span>
-    <span
-      v-if="job?.branch"
-      class="type-micro shrink-0 font-mono text-muted"
-      >{{ job.branch }}</span
-    >
+    </p>
   </div>
 
   <header
@@ -45,20 +46,18 @@
           class="shrink-0"
         />
       </div>
-      <div class="type-micro flex min-w-0 items-center gap-1.5 text-muted">
-        <span class="shrink-0">{{ jc.name.value }}'s job in {{ spaceName }}</span>
-        <span class="text-dimmed">·</span>
+      <p class="type-micro truncate text-muted">
+        {{ jc.name.value }}'s job in {{ spaceName }} ·
         <UIcon
           name="i-lucide-git-branch"
-          class="size-3 shrink-0"
+          class="size-3 align-[-2px]"
         />
-        <span class="truncate font-mono">{{ job.branch }}</span>
-        <span class="text-dimmed">·</span>
-        <span class="shrink-0">worktree · unattended</span>
-      </div>
+        <span class="font-mono">{{ job.branch }}</span> · worktree · unattended
+      </p>
     </div>
+    <!-- A stuck job's ending carries its own Take over, with the other ways out. -->
     <UButton
-      v-if="jc.canTakeOver.value"
+      v-if="jc.canTakeOver.value && job.state !== 'stuck'"
       label="Take over"
       icon="i-lucide-hand"
       size="xs"
@@ -110,7 +109,6 @@ import { useTimestamp } from '@vueuse/core'
 import type { JobState } from '@shared/familiar/squad'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
-import { formatMs } from '@renderer/components/agents/runFormat'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useBusyAction } from '@renderer/composables/useBusyAction'
@@ -155,10 +153,16 @@ const state = computed(() => {
     return { ...base, label: 'Earlier attempt', color: 'neutral' as const }
   }
   if (j.state === 'running' && j.startedAt) {
-    return { ...base, label: `Running · ${formatMs(now.value - j.startedAt)}` }
+    return { ...base, label: `Running · ${runningFor(now.value - j.startedAt)}` }
   }
   return base
 })
+
+/** Minutes are enough for a job, and the badge ticks every half minute. */
+function runningFor(ms: number): string {
+  const mins = Math.max(1, Math.round(ms / 60_000))
+  return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`
+}
 
 const expression = computed(() => STATE[job.value!.state].expression)
 

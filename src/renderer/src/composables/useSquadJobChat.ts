@@ -6,6 +6,7 @@
 
 import {
   computed,
+  effectScope,
   inject,
   onScopeDispose,
   provide,
@@ -27,6 +28,7 @@ import { swallowTransient } from '@shared/errorStrategy'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import type { ChatMessage } from '@renderer/types'
@@ -72,6 +74,7 @@ interface JobChatDeps {
   threads: ReturnType<typeof useSquadThreads>
   layout: ReturnType<typeof useLayoutStore>
   sidePanel: ReturnType<typeof useKanbanSidePanel>
+  worktrees: ReturnType<typeof useWorktreesStore>
 }
 
 /**
@@ -86,7 +89,8 @@ export function provideSquadJobChat(
     squad: useSquadStatusStore(),
     threads: useSquadThreads(),
     layout: useLayoutStore(),
-    sidePanel: useKanbanSidePanel()
+    sidePanel: useKanbanSidePanel(),
+    worktrees: useWorktreesStore()
   }
   const origin = computed(() => {
     const o = deps.chat.summaryOf(convId.value)?.origin
@@ -102,8 +106,13 @@ export function provideSquadJobChat(
       api.value = null
       const o = origin.value
       if (!o) return
-      const made = followJob(deps, convId, o.familiar, o.jobId)
-      unfollow = made.stop
+      // Its own scope, so the job's watchers end with it.
+      const scope = effectScope()
+      const made = scope.run(() => followJob(deps, convId, o.familiar, o.jobId))!
+      unfollow = () => {
+        made.stop()
+        scope.stop()
+      }
       api.value = made.api
     },
     { immediate: true }
@@ -119,7 +128,7 @@ export function useSquadJobChat(): Readonly<Ref<SquadJobChat | null>> {
 }
 
 function followJob(
-  { squad, threads, layout, sidePanel }: JobChatDeps,
+  { chat, squad, threads, layout, sidePanel, worktrees }: JobChatDeps,
   convId: Readonly<Ref<string | null>>,
   familiarId: FamiliarId,
   jobId: string
@@ -160,6 +169,44 @@ function followJob(
       await refresh()
     }
   }
+
+  // The chat works in the job's worktree. Main cut it, so the window holds no
+  // record tying it to the chat, and the next message would cut a fresh one
+  // beside it (U14). Adopt it for the chat whenever the record is missing: at
+  // boot the worktrees store's hydrate from git can replace a record made
+  // before it, so this re-adopts rather than binding once.
+  watch(
+    () => {
+      const id = convId.value
+      const j = job.value
+      if (!id || !j?.worktree || !(current.value || takenOver.value)) return null
+      const adopted = worktrees.byConversationId(id).some((w) => w.path === j.worktree)
+      return adopted ? null : { id, job: j, worktree: j.worktree }
+    },
+    (need) => {
+      if (!need) return
+      const { id, job: j, worktree } = need
+      const wtId = worktree.split(/[\\/]/).pop()!
+      const agent = chat.agentConfigFor(id)
+      worktrees.adoptForConversation(
+        {
+          id: wtId,
+          branch: j.branch,
+          path: worktree,
+          status: 'running',
+          agentLabel: agent?.label ?? name.value,
+          terminalId: `stream:${id}`,
+          createdAt: new Date(j.startedAt ?? j.createdAt).toISOString()
+        },
+        id
+      )
+      // The next message's kickoff reads this binding first, then the record.
+      if (!chat.getChatSessionFor(id).worktreePath) {
+        chat.bindChatWorktree(wtId, worktree, agent?.id ?? '', id)
+      }
+    },
+    { immediate: true }
+  )
 
   const api: SquadJobChat = {
     familiarId,
