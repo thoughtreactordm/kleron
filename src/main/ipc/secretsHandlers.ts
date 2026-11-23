@@ -5,6 +5,7 @@ import { getSecretsService } from '../services/secretsHost'
 import { invalidateAllCatalogs } from '../adapters/http-agentic/providers/catalogCache'
 import { getDecisionService } from '../services/decision'
 import { familiarSecretChanged } from '../familiar/familiarHostMain'
+import { squadChatTokenChanged } from '../familiar/squad/squadMain'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { PROVIDER_SIGN_IN } from '../../shared/providerUsage'
 import type { AgentBrand } from '../../shared/adapters/types'
@@ -18,6 +19,7 @@ function pushStatus(key: SecretSettingKey): void {
   broadcast('secrets:changed', status)
   refetchAccount(key)
   familiarSecretChanged(key)
+  if (key === 'familiar.connector.discord.token') squadChatTokenChanged('discord')
 }
 
 /**

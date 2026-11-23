@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Familiar, Job } from '../../../../shared/familiar/squad'
 import {
   askNote,
+  hubJobVerdict,
   hubSquadSteer,
   setSquadThreadsBackend,
+  squadHubJobOf,
   squadSessionSteer,
   squadThreadGateFor,
   squadThreadOf,
@@ -73,6 +75,22 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     expect(() => squadThreadGateFor('thread-1', 'antigravity')).toThrow(/can't run Vivi's thread/)
   })
 
+  it("gates a Hub job (the brief, U34) as read-only, refusing writes with the job's own reason", () => {
+    setSquadThreadsBackend({
+      familiarOf: () => null,
+      hubJobOf: (id) => (id === 'brief-1' ? { ...VIVI, id: 'cid', name: 'Cid' } : null),
+      steer: () => null
+    })
+    expect(squadHubJobOf('brief-1')?.id).toBe('cid')
+    expect(squadThreadGateFor('chat-2', 'claude')).toBeUndefined()
+    expect(squadThreadGateFor('brief-1', 'claude')).toBeDefined()
+    expect(() => squadThreadGateFor('brief-1', 'antigravity')).toThrow(/can't run Cid's Hub job/)
+    expect(hubJobVerdict(call('Read', { file_path: '/repo/a.ts' }), 'Cid').allow).toBe(true)
+    const v = hubJobVerdict(call('Edit', { file_path: '/repo/a.ts' }), 'Cid')
+    expect(v).toMatchObject({ allow: false })
+    expect(v.reason).toContain("Cid's Hub job")
+  })
+
   it('reads nothing while the squad is off, and survives a failing lookup', () => {
     expect(squadThreadOf('thread-1')).toBeNull()
     setSquadThreadsBackend({
@@ -101,6 +119,32 @@ describe('the steers', () => {
     expect(steer).toContain('Fix the build first.')
     expect(steer).toContain('- Dock tabs · in-review · https://x/pull/3')
     expect(steer).toContain('- Lint fix · done')
+  })
+
+  it("loads the thread's memory lines, each space's named, and how to keep notes (U28)", () => {
+    const memory = [
+      {
+        id: 'm1',
+        type: 'preference' as const,
+        scope: { kind: 'space' as const, spaceId: 's1' },
+        summary: 'Always use pnpm here',
+        createdAt: 1
+      },
+      {
+        id: 'm2',
+        type: 'fact' as const,
+        scope: { kind: 'familiar' as const, familiar: 'vivi' },
+        summary: 'CI runs on Linux',
+        createdAt: 2
+      }
+    ]
+    const steer = threadSteer(VIVI, [], memory, (id) => (id === 's1' ? 'kleron' : id))
+    expect(steer).toContain('- m1 · preference · Always use pnpm here (kleron)')
+    expect(steer).toContain('- m2 · fact · CI runs on Linux')
+    expect(steer).toContain('kleron_squad_recall')
+    expect(steer).toContain('kleron_squad_remember')
+    expect(steer).toContain('AGENTS.md')
+    expect(threadSteer(VIVI, [])).toContain('Nothing remembered yet.')
   })
 
   it('names the squad to a plain Hub chat, and nothing with none on', () => {

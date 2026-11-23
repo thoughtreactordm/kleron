@@ -209,6 +209,28 @@
           @click="act('do')"
         />
 
+        <template v-else-if="ask.ask.kind === 'memory'">
+          <UButton
+            :icon="ask.ask.op === 'retire' ? 'i-lucide-eraser' : 'i-lucide-check'"
+            :label="ask.ask.op === 'retire' ? 'Forget it' : 'Keep it'"
+            size="xs"
+            color="primary"
+            variant="soft"
+            :loading="busy === 'do'"
+            :disabled="!!busy"
+            @click="act('do')"
+          />
+          <UButton
+            label="Dismiss"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :loading="busy === 'dismiss'"
+            :disabled="!!busy"
+            @click="act('dismiss')"
+          />
+        </template>
+
         <template v-else-if="ask.ask.kind === 'handoff'">
           <UButton
             icon="i-lucide-file-plus"
@@ -278,9 +300,10 @@ const context = computed(() =>
     .filter(Boolean)
     .join(' · ')
 )
-/** A post's draft, or the card a hand-off would file. */
+/** A post's draft, the card a hand-off would file, or a memory's body. */
 const quote = computed(() => {
   const a = props.ask.ask
+  if (a.kind === 'memory') return a.entry.body ?? null
   return a.kind === 'post' ? a.draft : a.kind === 'handoff' ? a.body : null
 })
 
@@ -299,7 +322,8 @@ const VERB: Record<string, string> = {
   delete: 'delete that',
   spend: 'allow that spend',
   stuck: 'dismiss that',
-  handoff: 'file that card'
+  handoff: 'file that card',
+  memory: 'save that memory'
 }
 
 function act(action: 'do' | 'dismiss'): Promise<boolean> {

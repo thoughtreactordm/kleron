@@ -207,6 +207,16 @@ export interface HubDispatchRequest {
   worktree: boolean | PreparedWorktree
 }
 
+/**
+ * Main asks the main window to start a squad Hub job's chat (`hub:dispatch-hub`,
+ * spec-familiar-squad U34): a Hub chat, like a Familiar's thread, so there is
+ * no space to adopt and no worktree. Answered on `hub:dispatch-reply`.
+ */
+export type HubJobDispatchRequest = Pick<
+  HubDispatchRequest,
+  'requestId' | 'origin' | 'prompt' | 'title' | 'agent' | 'model' | 'permissionMode'
+>
+
 /** A worktree main cut for a dispatched chat. `id` is the folder name. */
 export interface PreparedWorktree {
   id: string

@@ -2443,8 +2443,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Desktop: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description:
-      "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
@@ -2511,7 +2510,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Phone: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: 'A Familiar request finished, or the brief is ready.',
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
@@ -2669,12 +2668,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'familiar.squad.routingConfidence',
     label: 'Routing Confidence',
     valueType: 'number',
-    default: 0.7,
+    default: 0.67,
     min: 0,
     max: 1,
-    step: 0.05,
+    step: 0.01,
     description:
-      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits.',
+      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits, and learns from your answer for similar cards.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2689,6 +2688,45 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. A default, not a ceiling: raise it at your own risk, as a bigger thread costs more each time it is read back.",
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.notify.needsYou',
+    label: 'Ping: Needs You',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "When a Familiar asks you something, ping your phone (ntfy) and post the ask to the chat app. A stuck job's ask goes out under this or Stuck.",
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.brief',
+    label: 'Ping: Brief',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "When Cid's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.done',
+    label: 'Ping: Done',
+    valueType: 'boolean',
+    default: false,
+    description: 'When a job finishes, ping your phone (ntfy) and say so in the chat app.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.stuck',
+    label: 'Ping: Stuck',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'When a job runs out of tries, ping your phone (ntfy) and post its ask to the chat app, even with Needs You off.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
     key: 'familiar.closeToTray',
@@ -2778,10 +2816,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+      "Post the squad's asks to a private Discord channel, each Familiar under its own name and avatar, and answer them there.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2793,19 +2829,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['discord', 'telegram'],
     // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
     hidden: true,
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.events',
-    label: 'Chat App: Post',
-    valueType: 'string[]',
-    default: ['needs-you', 'brief', 'done', 'stuck'],
-    description:
-      'Which squad events reach the chat app: needs-you, brief, done, stuck. Needs you and stuck mention you.',
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2814,10 +2838,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Let the chat app's buttons answer what the squad asks you. Off, they only link back to Kleron.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+      "Let the chat app's buttons answer what the squad asks you, posts and deletes included, with no second confirm. Off, the asks only point back to Needs you.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2826,9 +2848,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+    group: 'squad',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   },

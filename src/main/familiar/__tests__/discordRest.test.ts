@@ -66,6 +66,13 @@ describe('DiscordRest', () => {
     expect(calls[0].init.headers).toMatchObject({ Authorization: 'Bot secret-bot-token' })
   })
 
+  it("sends a webhook's own token in the path, and not the bot's", async () => {
+    const { rest, calls } = harness([{ body: { id: 'm2' } }])
+    await rest.executeWebhook('700000000000000001', 'hook-token', { content: 'hi' })
+    expect(calls[0].url).toBe(`${DISCORD_API}/webhooks/700000000000000001/hook-token?wait=true`)
+    expect(calls[0].init.headers).not.toHaveProperty('Authorization')
+  })
+
   it('holds a global 429 across routes', async () => {
     const { rest, slept } = harness([
       { status: 429, body: { retry_after: 2, global: true } },

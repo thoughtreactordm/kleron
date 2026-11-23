@@ -3,7 +3,7 @@ taskId: 01M835W5Z7SSNW10AQ8KY6DJT2
 title: >-
   Discord per-Familiar identity: webhook replies, bot asks with buttons for
   every ask kind
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ labels:
 workstream: WS37
 workstreamId: WS37-21
 effort: high
-order: 104
+order: 26
 created: '2026-11-23T03:05:59.524Z'
-updated: '2026-11-23T03:05:59.524Z'
+updated: '2026-11-23T15:55:24.263Z'
 ---
 [[spec-familiar-squad]] §8 (R14, R20, U30, U31).
 

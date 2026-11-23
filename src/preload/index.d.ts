@@ -5,6 +5,7 @@ import type {
   DispatchStatusSnapshot,
   HubDispatchReply,
   HubDispatchRequest,
+  HubJobDispatchRequest,
   LiveSpace,
   SpaceRestoreFailure,
   SpaceEntry,
@@ -262,6 +263,8 @@ declare global {
       spacesReveal: (id: string) => Promise<void>
       /** Main asks this window to start a Hub dispatch's chat (WS35-24). Main window only. */
       onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
+      /** Main asks this window to start a squad Hub job's chat in the Hub (WS37-26). Main window only. */
+      onHubJobDispatch: (callback: (request: HubJobDispatchRequest) => void) => () => void
       /** Answer a dispatch once its chat exists (or why it couldn't be made). */
       hubDispatchReply: (reply: HubDispatchReply) => void
       /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
@@ -319,6 +322,7 @@ declare global {
       squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
       /** The squad list and first-run card (U7, U10). Read from the folder even while the squad is off. */
       squadList: () => Promise<import('../shared/familiar/squad').SquadList>
+      squadAvatarRenders: (renders: { familiar: string; png: string }[]) => Promise<void>
       /** Switch a Familiar's domain on or off (R11). A switch-on past the domain cap is refused (R7). */
       squadSetOn: (input: {
         familiar: string
@@ -351,6 +355,13 @@ declare global {
       squadAddFamiliar: (file: string) => Promise<import('../shared/familiar/squad').SquadList>
       /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
       squadDomainFile: (familiar: string) => Promise<string>
+      /** Every squad memory entry with its file (U27): Settings → Squad lists them. */
+      squadMemory: () => Promise<import('../shared/familiar/squad').SquadMemoryItem[]>
+      /** Delete one memory entry's file; you confirm first (R14). */
+      squadForgetMemory: (input: {
+        id: string
+        scope: import('../shared/familiar/squad').SquadMemoryScope
+      }) => Promise<void>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
       squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
       /** Who an unaddressed message to the squad goes to (R12). */
@@ -374,6 +385,8 @@ declare global {
         callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
       ) => () => void
       squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply) => void
+      /** A Familiar's reply to a chat-app message, to post back there as it (U33). */
+      squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply) => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

@@ -3,7 +3,7 @@ taskId: 01M835W07WMP3849RQNVT9JQ1B
 title: >-
   Jev routing learns from your answers: few-shot from squad_routes, threshold
   0.67
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -13,9 +13,9 @@ labels:
 workstream: WS37
 workstreamId: WS37-20
 effort: medium
-order: 103
+order: 27
 created: '2026-11-23T03:05:53.657Z'
-updated: '2026-11-23T03:05:53.657Z'
+updated: '2026-11-23T15:59:09.268Z'
 ---
 [[spec-familiar-squad]] §3 (R6, R10, U29, U38).
 

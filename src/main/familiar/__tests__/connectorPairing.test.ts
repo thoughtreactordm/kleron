@@ -144,13 +144,14 @@ function pairCommand(
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 describe('Discord invite link', () => {
-  it('asks for exactly the five permissions, as a server install with both scopes', () => {
-    const bits = [10, 11, 16, 35, 38].reduce((sum, b) => sum + 2 ** b, 0)
+  it('asks for exactly the seven permissions, as a server install with both scopes', () => {
+    // Embed Links (14) and Manage Webhooks (29) are the squad's identity (WS37-21).
+    const bits = [10, 11, 14, 16, 29, 35, 38].reduce((sum, b) => sum + 2 ** b, 0)
     expect(DISCORD_INVITE_PERMISSIONS).toBe(String(bits))
     const url = new URL(discordInviteUrl('123'))
     expect(url.searchParams.get('client_id')).toBe('123')
     expect(url.searchParams.get('scope')).toBe('bot applications.commands')
-    expect(url.searchParams.get('permissions')).toBe('309237713920')
+    expect(url.searchParams.get('permissions')).toBe('309774601216')
     expect(url.searchParams.get('integration_type')).toBe('0')
   })
 

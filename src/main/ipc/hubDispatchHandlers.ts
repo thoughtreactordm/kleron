@@ -28,7 +28,8 @@ import {
   setHubChatsBackend,
   type DispatchedChat,
   type HubDispatchInput,
-  type HubDispatchOutcome
+  type HubDispatchOutcome,
+  type HubJobDispatchInput
 } from '../kleron-tools/hub'
 import {
   describeClaimHolder,
@@ -36,6 +37,7 @@ import {
   type HubDispatchReply,
   type PreparedWorktree,
   type HubDispatchRequest,
+  type HubJobDispatchRequest,
   type SpaceId
 } from '../../shared/spaces'
 
@@ -85,7 +87,12 @@ function wake(
   }
 }
 
-function ask(request: HubDispatchRequest): Promise<HubDispatchReply> {
+/** Ask the window to start a chat, on `channel`; `where` names where to look if the reply is late. */
+function ask(
+  channel: 'hub:dispatch' | 'hub:dispatch-hub',
+  request: HubDispatchRequest | HubJobDispatchRequest,
+  where: string
+): Promise<HubDispatchReply> {
   const win = getMainWindow()
   if (!win || win.isDestroyed()) {
     return Promise.resolve({
@@ -102,7 +109,7 @@ function ask(request: HubDispatchRequest): Promise<HubDispatchReply> {
         ok: false,
         error:
           "The Kleron window didn't confirm the chat in time. It may still have started: " +
-          `look in ${request.space.name}'s chats before dispatching again.`
+          `look in ${where} before dispatching again.`
       })
     }, REPLY_TIMEOUT_MS)
     pending.set(request.requestId, (reply) => {
@@ -110,7 +117,7 @@ function ask(request: HubDispatchRequest): Promise<HubDispatchReply> {
       pending.delete(request.requestId)
       resolve(reply)
     })
-    win.webContents.send('hub:dispatch', request)
+    win.webContents.send(channel, request)
   })
 }
 
@@ -138,19 +145,23 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       }
     }
   }
-  const reply = await ask({
-    requestId: randomUUID(),
-    spaceId: entry.id,
-    space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
-    cwd,
-    origin: input.origin,
-    prompt: input.prompt,
-    ...(input.title ? { title: input.title } : {}),
-    ...(input.agent ? { agent: input.agent } : {}),
-    ...(input.model ? { model: input.model } : {}),
-    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
-    worktree: prepared ?? input.worktree === true
-  })
+  const reply = await ask(
+    'hub:dispatch',
+    {
+      requestId: randomUUID(),
+      spaceId: entry.id,
+      space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
+      cwd,
+      origin: input.origin,
+      prompt: input.prompt,
+      ...(input.title ? { title: input.title } : {}),
+      ...(input.agent ? { agent: input.agent } : {}),
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+      worktree: prepared ?? input.worktree === true
+    },
+    `${entry.name}'s chats`
+  )
   if (!reply.ok) return { ok: false, error: reply.error }
   return {
     ok: true,
@@ -160,6 +171,32 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
     worktree: reply.worktree,
     ...(prepared ? { prepared } : {}),
     woke: woken.woke
+  }
+}
+
+/** A squad Hub job's chat (spec-familiar-squad U34): in the Hub, so nothing to wake or cut. */
+async function dispatchHub(input: HubJobDispatchInput): Promise<HubDispatchOutcome> {
+  const reply = await ask(
+    'hub:dispatch-hub',
+    {
+      requestId: randomUUID(),
+      origin: input.origin,
+      prompt: input.prompt,
+      ...(input.title ? { title: input.title } : {}),
+      ...(input.agent ? { agent: input.agent } : {}),
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
+    },
+    "the Hub's chats"
+  )
+  if (!reply.ok) return { ok: false, error: reply.error }
+  return {
+    ok: true,
+    chatId: reply.chatId,
+    agent: reply.agent,
+    ...(reply.brand ? { brand: reply.brand } : {}),
+    worktree: false,
+    woke: false
   }
 }
 
@@ -185,7 +222,7 @@ function read(chatId: string): DispatchedChat | null {
 }
 
 export function registerHubDispatchHandlers(): void {
-  setHubChatsBackend({ dispatch, read })
+  setHubChatsBackend({ dispatch, dispatchHub, read })
   ipcMain.handle('hub:dispatch-status', (_event, chatId: unknown) =>
     typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
   )

@@ -1,16 +1,25 @@
+import { mkdtemp, rm } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  Familiar,
-  Job,
-  JobPrState,
-  JobState,
-  SquadSnapshot
+import {
+  HUB_JOB_SPACE,
+  type Familiar,
+  type Job,
+  type JobPrState,
+  type JobState,
+  type SquadSnapshot
 } from '../../../../shared/familiar/squad'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
 import type { SpaceEntry } from '../../../../shared/spaces'
-import type { HubDispatchInput, HubDispatchOutcome } from '../../../kleron-tools/hub'
+import type {
+  HubDispatchInput,
+  HubDispatchOutcome,
+  HubJobDispatchInput
+} from '../../../kleron-tools/hub'
+import type { BriefAttention } from '../crossSpaceBrief'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import type { FamiliarDb } from '../../store'
 import {
@@ -23,6 +32,8 @@ import {
   type SquadCaps,
   type SquadHostDeps
 } from '../SquadHost'
+import { SquadMemory } from '../SquadMemory'
+import { MEMORY_BRIEF_CHARS } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -84,6 +95,10 @@ interface Harness {
   squad: SquadSnapshot
   caps: SquadCaps
   dispatched: HubDispatchInput[]
+  /** Hub jobs' chats (the brief, U34). */
+  hubDispatched: HubJobDispatchInput[]
+  /** The live spaces' chats waiting on a prompt. */
+  attention: BriefAttention[]
   chats: Map<string, JobChatState>
   stopped: string[]
   /** Chats whose session Take over ended, and worktrees it handed back. */
@@ -103,6 +118,8 @@ interface Harness {
   /** What landing a finished job answers; unset, the host has no `land`. */
   landResult?: LandResult
   landed: { branch: string; base: string; worktree: string }[]
+  /** The squad's memory; unset, the host has none. */
+  memory?: SquadMemory
   make(): SquadHost
 }
 
@@ -123,6 +140,8 @@ function harness(db = openDb()): Harness {
       maxTries: 3
     },
     dispatched: [],
+    hubDispatched: [],
+    attention: [],
     chats: new Map(),
     stopped: [],
     ended: [],
@@ -172,6 +191,18 @@ function harness(db = openDb()): Harness {
           self.dispatched.push(input)
           return self.dispatchResult(input)
         },
+        dispatchHub: async (input) => {
+          self.hubDispatched.push(input)
+          return {
+            ok: true,
+            chatId: `hub-chat-${++chatN}`,
+            agent: 'Claude Sonnet',
+            brand: 'claude',
+            worktree: false,
+            woke: false
+          }
+        },
+        attention: () => self.attention,
         readChat: (id) => self.chats.get(id) ?? null,
         stopChat: (id) => self.stopped.push(id),
         endChat: (id) => self.ended.push(id),
@@ -192,6 +223,7 @@ function harness(db = openDb()): Harness {
           return self.prs.get(j.id) ?? null
         },
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
+        ...(self.memory ? { memory: self.memory } : {}),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -1005,5 +1037,264 @@ describe('landing on the workstream integration branch', () => {
       path: stuck.worktree,
       base: 'ws9/integration'
     })
+  })
+})
+
+describe('memory (WS37-19)', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'squad-host-memory-'))
+    h.memory = new SquadMemory(dir, () => clock)
+    h.host = h.make()
+  })
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('a job remembers a note, recalls it, and sees usedAt move', async () => {
+    const j = await queue()
+    const out = await h.host.remember(j.id, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'lesson',
+      summary: 'Run the squad tests before lint',
+      body: 'They catch the SQL drift.'
+    })
+    if (!('landed' in out)) throw new Error('expected the note to land')
+    expect(out.landed.usedAt).toBeUndefined()
+
+    clock += 60_000
+    const recalled = await h.host.recall(j.id, [out.landed.id])
+    expect(recalled.entries).toEqual([{ ...out.landed, usedAt: clock }])
+    expect((await h.memory!.list())[0].usedAt).toBe(clock)
+    expect(h.host.asks()).toEqual([])
+  })
+
+  it('an "about you" write lands only when you accept its ask', async () => {
+    const j = await queue()
+    const out = await h.host.remember(j.id, {
+      op: 'add',
+      scope: 'you',
+      type: 'preference',
+      summary: 'Prefers short PR descriptions'
+    })
+    if (!('asked' in out)) throw new Error('expected an ask')
+    expect(out.asked).toMatchObject({
+      familiar: 'vivi',
+      state: 'open',
+      ask: { kind: 'memory', op: 'add', entry: { scope: { kind: 'you' } } }
+    })
+    expect(await h.memory!.list()).toEqual([])
+
+    await h.host.actOnAsk(out.asked.id, 'do')
+    expect(await h.memory!.list()).toEqual([out.entry])
+
+    // Retiring it asks again; dismissing keeps it.
+    const retire = await h.host.remember(j.id, { op: 'retire', id: out.entry.id })
+    if (!('asked' in retire)) throw new Error('expected an ask')
+    await h.host.actOnAsk(retire.asked.id, 'dismiss')
+    expect(await h.memory!.list()).toHaveLength(1)
+  })
+
+  it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
+    const out = await h.host.threadRemember('vivi', SPACE.id, {
+      op: 'add',
+      scope: 'space',
+      type: 'preference',
+      summary: 'Always use pnpm here'
+    })
+    if (!('landed' in out)) throw new Error('expected the note to land')
+    expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
+    expect(h.host.threadMemory('vivi').map((e) => e.id)).toEqual([out.landed.id])
+
+    const j = await queue()
+    const prompt = h.dispatched[0].prompt
+    const line = `- ${out.landed.id} · preference · Always use pnpm here`
+    expect(prompt).toContain('## Memory')
+    expect(prompt).toContain(line)
+    expect(prompt.indexOf(line)).toBeLessThan(prompt.indexOf('## How this job runs'))
+    expect(prompt).toContain('kleron_squad_recall')
+    expect(prompt).toContain('## Before you finish')
+    // The job chat's brief is what it ran on.
+    expect(j.brief).toBe(prompt)
+  })
+
+  it('the nudge lists its own notes unused for 20 of its jobs, counted by jobs (U26)', async () => {
+    const stale = await h.host.threadRemember('vivi', null, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'fact',
+      summary: 'The old CI runner'
+    })
+    const fresh = await h.host.threadRemember('vivi', null, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'fact',
+      summary: 'The new CI runner'
+    })
+    if (!('landed' in stale) || !('landed' in fresh)) throw new Error('expected notes')
+    clock += 1_000
+    // 20 of Vivi's jobs ran since; the fresh one was recalled after the first of them.
+    for (let i = 0; i < 20; i++) {
+      h.store.insertJob({
+        id: `past-${i}`,
+        familiar: 'vivi',
+        spaceId: SPACE.id,
+        trigger: 'message',
+        title: `Past job ${i}`,
+        brief: '# Job brief',
+        branch: `vivi/past-${i}`,
+        worktree: null,
+        chatId: null,
+        state: 'done',
+        costUsd: 0,
+        costBaseUsd: 0,
+        paid: false,
+        tries: 0,
+        createdAt: clock + i,
+        startedAt: clock + i
+      })
+      if (i === 0) {
+        clock += 10
+        await h.host.threadRecall('vivi', [fresh.landed.id])
+      }
+    }
+    clock += 1_000
+    await queue()
+    const nudge = h.dispatched[0].prompt.split('## Before you finish')[1]
+    expect(nudge).toContain(`${stale.landed.id} · fact · The old CI runner`)
+    expect(nudge).not.toContain(fresh.landed.id)
+    expect(nudge).toContain("don't ask")
+    expect(h.host.asks()).toEqual([])
+  })
+
+  it('cuts the Memory section at about 1.5k tokens, and counts the rest', async () => {
+    for (let i = 0; i < 40; i++) {
+      await h.host.threadRemember('vivi', null, {
+        op: 'add',
+        scope: 'familiar',
+        type: 'lesson',
+        summary: `Lesson ${i}: ${'x'.repeat(200)}`
+      })
+      clock += 1
+    }
+    await queue()
+    const prompt = h.dispatched[0].prompt
+    const section = prompt.slice(
+      prompt.indexOf('## Memory'),
+      prompt.indexOf('## How this job runs')
+    )
+    const listed = section.split('\n').filter((l) => l.startsWith('- ')).length
+    expect(listed).toBeGreaterThan(20)
+    expect(listed).toBeLessThan(40)
+    expect(section).toContain(`${40 - listed} more notes match but didn't fit here.`)
+    expect(section.length).toBeLessThan(MEMORY_BRIEF_CHARS + 1_000)
+  })
+
+  it('says memory is off without a store', async () => {
+    h.memory = undefined
+    h.host = h.make()
+    const j = await queue()
+    await expect(h.host.recall(j.id, ['x'])).rejects.toThrow(/memory isn't open/)
+  })
+})
+
+describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
+  const BRIEF = { schedule: 'weekdays 08:00', section: 'Morning pass' }
+  const SLOT = Date.parse('2026-11-23T08:00:00Z')
+  const brief = (): Job =>
+    h.host.startJob({
+      familiar: 'cid',
+      spaceId: HUB_JOB_SPACE,
+      schedule: { trigger: BRIEF, slot: SLOT }
+    })
+
+  it('starts in a Hub chat: no space, no worktree, no branch, unattended', async () => {
+    const j = brief()
+    expect(j).toMatchObject({
+      spaceId: HUB_JOB_SPACE,
+      branch: '',
+      worktree: null,
+      title: 'Morning pass'
+    })
+    await h.host.pump()
+    expect(h.dispatched).toHaveLength(0)
+    expect(h.hubDispatched[0]).toMatchObject({
+      origin: { kind: 'squad-job', familiar: 'cid', jobId: j.id },
+      title: 'Cid: Morning pass',
+      permissionMode: 'auto'
+    })
+    expect(h.hubDispatched[0]).not.toHaveProperty('worktree')
+    expect(job(j.id)).toMatchObject({ state: 'running', chatId: 'hub-chat-1', worktree: null })
+  })
+
+  it("briefs it with every space's asks, waiting chats and overnight results", async () => {
+    // Overnight: one PR opened, one stuck, both in the space.
+    const pr = await queue('vivi', 'Fix the flaky test')
+    h.chats.set(
+      pr.chatId!,
+      running({
+        report: { status: 'done', reply: 'https://github.com/o/r/pull/7' }
+      })
+    )
+    await h.host.pump()
+    h.host.fileAsk(pr.id, { kind: 'post', target: 'pr:7', draft: 'Ready for review.' })
+    h.attention = [
+      { spaceId: SPACE.id, label: 'Allow Bash?', context: 'Fix login', createdAt: NOW - 60_000 }
+    ]
+    clock = NOW + 60_000
+    const j = brief()
+    await h.host.pump()
+    const prompt = h.hubDispatched[0].prompt
+    expect(prompt).toContain('covers every space at once')
+    expect(prompt).toContain('No suggested picks and no spend line.')
+    expect(prompt).toContain('## What the squad saw')
+    // The waiting chat blocks, so it leads; the post ask didn't stop its job.
+    const needs = prompt.slice(prompt.indexOf('Needs you, blocking first'))
+    expect(needs.indexOf('[blocking] Kleron · chat "Fix login": Allow Bash?')).toBeGreaterThan(-1)
+    expect(needs.indexOf('Allow Bash?')).toBeLessThan(needs.indexOf('post:'))
+    expect(prompt).toContain(
+      '- PR opened: Fix the flaky test (Kleron) · https://github.com/o/r/pull/7'
+    )
+    expect(job(j.id).brief).toContain('## What the squad saw')
+  })
+
+  it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {
+    const j = brief()
+    await h.host.pump()
+    const body = `## Needs you\n\n- Nothing.\n\n## Overnight\n\n- PR opened: https://github.com/o/r/pull/9\n${'x'.repeat(3000)}`
+    h.chats.set('hub-chat-1', running({ report: { status: 'done', reply: body }, lastReply: body }))
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'done' })
+    expect(job(j.id).prUrl).toBeUndefined()
+    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'cid' })
+    const summary = await h.host.summary(h.squad.familiars)
+    expect(summary.brief?.body).toBe(body)
+    // Tomorrow, it is no longer today's brief.
+    clock = NOW + 24 * 60 * 60_000
+    expect((await h.host.summary(h.squad.familiars)).brief).toBeNull()
+  })
+
+  it("folds a slot into the brief job that hasn't ended", () => {
+    h.squad = {
+      ...h.squad,
+      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'cid' }))
+    }
+    const first = brief()
+    expect(brief().id).toBe(first.id)
+  })
+
+  it('runs only the brief in the Hub', () => {
+    expect(() =>
+      h.host.startJob({ familiar: 'vivi', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
+    ).toThrow(/Only the morning brief runs in the Hub/)
+    expect(() =>
+      h.host.startJob({
+        familiar: 'vivi',
+        spaceId: HUB_JOB_SPACE,
+        schedule: { trigger: BRIEF, slot: SLOT }
+      })
+    ).toThrow(/Only the morning brief/)
   })
 })

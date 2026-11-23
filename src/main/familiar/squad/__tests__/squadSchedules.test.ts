@@ -1,7 +1,12 @@
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Familiar, Job, SquadSnapshot } from '../../../../shared/familiar/squad'
+import {
+  HUB_JOB_SPACE,
+  type Familiar,
+  type Job,
+  type SquadSnapshot
+} from '../../../../shared/familiar/squad'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import type { FamiliarDb } from '../../store'
 import type { StartJobInput } from '../SquadHost'
@@ -38,9 +43,10 @@ function cid(over: Partial<Familiar> = {}): Familiar {
     avatar: { species: 'owl', color: 'slate' },
     outcome: 'Keeps the board honest.',
     on: true,
-    triggers: ['agent-todo', { schedule: 'weekdays 09:00', section: 'Morning pass' }],
+    // Not the Morning pass: that one is the cross-space brief, one Hub job (below).
+    triggers: ['agent-todo', { schedule: 'weekdays 09:00', section: 'Board sweep' }],
     agent: null,
-    playbook: '# Playbook\n\n## Morning pass\n\nWrite the brief.',
+    playbook: '# Playbook\n\n## Board sweep\n\nSweep the board.',
     ...over
   }
 }
@@ -88,7 +94,7 @@ describe('schedule triggers', () => {
       {
         familiar: 'cid',
         spaceId: 'space-a',
-        schedule: { trigger: { schedule: 'weekdays 09:00', section: 'Morning pass' }, slot: SLOT }
+        schedule: { trigger: { schedule: 'weekdays 09:00', section: 'Board sweep' }, slot: SLOT }
       },
       expect.objectContaining({ spaceId: 'space-b' })
     ])
@@ -199,5 +205,49 @@ describe('schedule triggers', () => {
     await s.tick()
     expect(next).toEqual({ familiar: 'cid', at: started[0].schedule?.slot })
     s.dispose('quit')
+  })
+
+  describe("Cid's morning pass: the cross-space brief (U34)", () => {
+    const brief = { schedule: 'weekdays 09:00', section: 'Morning pass' }
+    beforeEach(() => {
+      squad = { ...squad, familiars: [cid({ triggers: ['agent-todo', brief] })] }
+    })
+
+    it('queues one Hub job for the slot, not one per space', async () => {
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toEqual([
+        { familiar: 'cid', spaceId: HUB_JOB_SPACE, schedule: { trigger: brief, slot: SLOT } }
+      ])
+      s.dispose('quit')
+    })
+
+    it('runs with no space open: it reads every space from the Hub', async () => {
+      liveSpaces = []
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toHaveLength(1)
+      expect(
+        store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
+      ).toMatchObject({ lastResult: 'ok' })
+      s.dispose('quit')
+    })
+
+    it("leaves another Familiar's section of the same name per space", async () => {
+      squad = {
+        ...squad,
+        familiars: [cid({ id: 'eiko', name: 'Eiko', triggers: [brief] })]
+      }
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started.map((j) => j.spaceId)).toEqual(['space-a', 'space-b'])
+      s.dispose('quit')
+    })
   })
 })

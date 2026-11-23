@@ -22,7 +22,7 @@
       <p class="type-supporting truncate text-muted">{{ familiar.outcome }}</p>
     </div>
     <SquadSpaceChip
-      v-if="job?.chatId"
+      v-if="job?.chatId && job.spaceId"
       :space-id="job.spaceId"
     />
     <UButton

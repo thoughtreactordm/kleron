@@ -83,6 +83,9 @@ interface Bucket {
   resetAt: number
 }
 
+/** A path that carries its own webhook or interaction token, so it needs no bot token. */
+const TOKEN_PATH = /^\/(?:interactions|webhooks)\/\d+\/[^/?]+/
+
 /** `/interactions/<id>/<token>/…` and `/webhooks/<id>/<token>/…` with the token hidden. */
 export function redactPath(path: string): string {
   return path.replace(/^(\/(?:interactions|webhooks)\/\d+\/)[^/?]+/, '$1<token>')
@@ -138,7 +141,8 @@ export class DiscordRest {
         res = await this.fetchImpl(DISCORD_API + path, {
           method,
           headers: {
-            Authorization: `Bot ${this.deps.token}`,
+            // A webhook or interaction token in the path is the credential itself.
+            ...(!TOKEN_PATH.test(path) && { Authorization: `Bot ${this.deps.token}` }),
             'Content-Type': 'application/json',
             'User-Agent': USER_AGENT
           },
@@ -278,6 +282,39 @@ export class DiscordRest {
   editOriginal(appId: string, token: string, payload: object): Promise<unknown> {
     return this.request('PATCH', `/webhooks/${appId}/${token}/messages/@original`, payload)
   }
+
+  /** A channel webhook (needs Manage Webhooks). `avatar` is a PNG data URI. */
+  createWebhook(
+    channelId: string,
+    body: { name: string; avatar?: string | null }
+  ): Promise<DiscordWebhook> {
+    return this.request('POST', `/channels/${channelId}/webhooks`, body)
+  }
+
+  /** Rename a webhook or replace its avatar (needs Manage Webhooks). */
+  modifyWebhook(
+    webhookId: string,
+    body: { name?: string; avatar?: string | null }
+  ): Promise<DiscordWebhook> {
+    return this.request('PATCH', `/webhooks/${webhookId}`, body)
+  }
+
+  /** Post through a webhook, waiting for the message so it can be referred to. */
+  executeWebhook(webhookId: string, token: string, payload: object): Promise<DiscordMessage> {
+    return this.request('POST', `/webhooks/${webhookId}/${token}?wait=true`, payload)
+  }
+}
+
+/** The slice of a webhook Kleron reads. `avatar` is the hash its CDN URL is built from. */
+export interface DiscordWebhook {
+  id: string
+  token?: string
+  avatar?: string | null
+}
+
+/** Where Discord serves a webhook's avatar: a URL it can fetch for an embed author's icon. */
+export function webhookAvatarUrl(hook: DiscordWebhook): string | null {
+  return hook.avatar ? `https://cdn.discordapp.com/avatars/${hook.id}/${hook.avatar}.png` : null
 }
 
 /** A bucket is shared per major parameter, so one channel's limit never holds up another's. */

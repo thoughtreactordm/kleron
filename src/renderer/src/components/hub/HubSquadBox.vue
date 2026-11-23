@@ -1,7 +1,8 @@
 <template>
   <!-- The squad in the Hub's right column, under Needs you (spec-familiar-squad
-       U3): what each Familiar is doing, the next schedule, the allowance and
-       quota meters, and Pause squad. Tallies stay in the peek (U1). -->
+       U3): today's brief pinned (U36), what each Familiar is doing, the next
+       schedule, the allowance and quota meters, and Pause squad. Tallies stay
+       in the peek (U1). -->
   <section
     class="flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
     aria-label="Squad"
@@ -75,6 +76,44 @@
           />
         </RaiseAllowancePopover>
       </div>
+
+      <!-- Today's brief (R22, U36): the same text as the thread's line and Discord. -->
+      <UCollapsible
+        v-if="brief"
+        v-model:open="briefOpen"
+        class="flex flex-col gap-1.5 rounded-md border border-default bg-elevated px-2 py-1.5"
+      >
+        <div class="flex items-center gap-2">
+          <UIcon
+            name="i-lucide-pin"
+            class="size-3.5 shrink-0 text-muted"
+          />
+          <span class="type-supporting min-w-0 flex-1 truncate text-default">
+            {{ nameOf(brief.familiar) }}'s brief · {{ clock(brief.at) }}
+          </span>
+          <UIcon
+            :name="briefOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+            class="size-3.5 shrink-0 text-dimmed"
+          />
+        </div>
+        <template #content>
+          <!-- eslint-disable vue/no-v-html -- renderMarkdown, as the thread renders the brief -->
+          <div
+            class="chat-markdown max-h-80 max-w-none overflow-y-auto text-sm text-default"
+            v-html="briefHtml"
+          />
+          <!-- eslint-enable vue/no-v-html -->
+          <UButton
+            v-if="brief.chatId"
+            label="Open job chat"
+            variant="link"
+            color="primary"
+            size="xs"
+            class="mt-1 p-0"
+            @click="threads.openJobChat(HUB_JOB_SPACE, brief.chatId)"
+          />
+        </template>
+      </UCollapsible>
 
       <ul
         v-if="lines.length"
@@ -153,7 +192,9 @@
 import { computed, ref, watch } from 'vue'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import type { AgentBrand } from '@shared/adapters/types'
+import { HUB_JOB_SPACE } from '@shared/familiar/squad'
 import { describeSlot } from '@shared/familiar/wallClock'
+import { renderMarkdown } from '@renderer/utils/markdown'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
 import SquadActivateModal from './SquadActivateModal.vue'
@@ -212,6 +253,11 @@ const lines = computed(() =>
       return { familiar, look: squadLook(familiar), expression: squadExpression(state), doing }
     })
 )
+
+/** Today's brief, pinned; open until you fold it. */
+const brief = computed(() => summary.value?.brief ?? null)
+const briefOpen = ref(true)
+const briefHtml = computed(() => (brief.value ? renderMarkdown(brief.value.body) : ''))
 
 const next = computed(() => {
   const n = summary.value?.next

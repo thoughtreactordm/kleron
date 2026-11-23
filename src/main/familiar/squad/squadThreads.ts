@@ -19,7 +19,7 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import type { Familiar, Job, SquadAsk } from '../../../shared/familiar/squad'
+import type { Familiar, Job, SquadAsk, SquadMemoryEntry } from '../../../shared/familiar/squad'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -33,11 +33,14 @@ import {
   stripPrefixes
 } from '../policy/classify'
 import { isReader } from './hardLines'
+import { memoryLines, rememberRules } from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
   /** The Familiar whose thread a conversation is, or null for any other chat. */
   familiarOf(conversationId: string): Familiar | null
+  /** The Familiar whose Hub job a conversation is (the brief, U34), or null. */
+  hubJobOf?(conversationId: string): Familiar | null
   /** A Hub chat's squad steer: the thread's Familiar, or the squad for a plain Hub chat. */
   steer(conversationId: string): string | null
 }
@@ -55,6 +58,17 @@ export function squadThreadOf(conversationId: string | undefined): Familiar | nu
     return backend.familiarOf(conversationId)
   } catch (err) {
     console.warn('[squad] reading a thread failed:', err)
+    return null
+  }
+}
+
+/** The Familiar whose Hub job `conversationId` is (U34), while the squad runs. */
+export function squadHubJobOf(conversationId: string | undefined): Familiar | null {
+  if (!conversationId || !backend?.hubJobOf) return null
+  try {
+    return backend.hubJobOf(conversationId)
+  } catch (err) {
+    console.warn('[squad] reading a Hub job failed:', err)
     return null
   }
 }
@@ -82,8 +96,40 @@ function recentLine(job: Job): string {
   return `- ${title} · ${job.state}${pr}`
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15). */
-export function threadSteer(familiar: Familiar, recent: readonly Job[]): string {
+/**
+ * The thread's memory (U28): the same scoped lines a job's brief lists, every
+ * space's labelled with its name, and how to keep what the owner says.
+ */
+function threadMemoryLines(
+  memory: readonly SquadMemoryEntry[],
+  spaceName: (spaceId: string) => string
+): string[] {
+  const { lines, cut } = memoryLines(memory, spaceName)
+  return [
+    'Your memory:',
+    ...(lines.length
+      ? [
+          "What the squad remembers: about the owner, your own notes, and each space's (named after it). " +
+            "One line per note: `id · type · summary`. When one bears on what you're doing, read " +
+            'the full note with `kleron_squad_recall` and its id.',
+          ...lines,
+          ...(cut ? [`${cut} more ${cut === 1 ? 'note' : 'notes'} didn't fit here.`] : [])
+        ]
+      : ['Nothing remembered yet.']),
+    '',
+    'When the owner tells you something to remember, keep it now with `kleron_squad_remember`. ' +
+      'Something for one space ("here", "in this repo") is a `space` note: pass its space.',
+    ...rememberRules('to the owner here')
+  ]
+}
+
+/** Who a thread's Familiar is and how its thread works (R25, U15, U28). */
+export function threadSteer(
+  familiar: Familiar,
+  recent: readonly Job[],
+  memory: readonly SquadMemoryEntry[] = [],
+  spaceName: (spaceId: string) => string = (id) => id
+): string {
   const lines = [
     `You are ${familiar.name}, one of the owner's Familiars in Kleron: an autonomous agent that owns one domain.`,
     `Your domain: ${familiar.outcome}`,
@@ -99,6 +145,7 @@ export function threadSteer(familiar: Familiar, recent: readonly Job[]): string 
   ]
   const playbook = familiar.playbook.trim()
   if (playbook) lines.push('', 'Your playbook:', '', playbook)
+  lines.push('', ...threadMemoryLines(memory, spaceName))
   if (recent.length) {
     lines.push(
       '',
@@ -206,24 +253,37 @@ function shellReadVerdict(
   return ALLOW
 }
 
+/** Decide one call of a Hub job's session (U34): it reads across spaces, and writes nothing. */
+export function hubJobVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
+  return readOnlyVerdict(call, (what) => ({
+    allow: false,
+    reason:
+      `Refused in ${name}'s Hub job: ${what}. A Hub job reads across the spaces and reports ` +
+      'in its last message: put what you would change there, for the owner.'
+  }))
+}
+
 /**
- * The gate for a session of a Familiar's thread, or undefined for any other
- * chat. Throws for a brand whose tool calls can't be gated, so a thread never
- * runs where it could change code inline.
+ * The gate for a session of a Familiar's thread or Hub job, or undefined for
+ * any other chat. Both only read. Throws for a brand whose tool calls can't be
+ * gated, so neither runs where it could change code inline.
  */
 export function squadThreadGateFor(
   conversationId: string,
   brand: AgentBrand
 ): ToolGate | undefined {
-  const familiar = squadThreadOf(conversationId)
+  const thread = squadThreadOf(conversationId)
+  const familiar = thread ?? squadHubJobOf(conversationId)
   if (!familiar) return undefined
   if (!TOOL_GATE_BRANDS.has(brand)) {
+    const what = thread ? `${familiar.name}'s thread` : `${familiar.name}'s Hub job`
     throw new Error(
-      `${brand} can't run ${familiar.name}'s thread: Kleron can't keep it from changing code ` +
-        'inline. Pick another agent for this chat.'
+      `${brand} can't run ${what}: Kleron can't keep it from changing code inline. ` +
+        'Pick another agent for this chat.'
     )
   }
-  return createToolGate((call) => threadVerdict(call, familiar.name), ledgerFor(brand), brand)
+  const verdict = thread ? threadVerdict : hubJobVerdict
+  return createToolGate((call) => verdict(call, familiar.name), ledgerFor(brand), brand)
 }
 
 // ── Lines ────────────────────────────────────────────────────────────────────

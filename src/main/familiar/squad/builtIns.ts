@@ -72,9 +72,9 @@ Cid looks after Project management: the board, the specs and the plan.
 
 ## Morning pass
 
-Each weekday morning, for each open space, write the brief: what moved since
-yesterday, what's waiting on the user, and what's stuck. Keep it short. Lead
-with what needs a decision.
+Each weekday morning, write one brief across every space, from the Hub: what
+waits on the user, then what happened overnight (pull requests opened, cards
+done, jobs stuck). Keep it short. Lead with what needs a decision.
 
 On the same pass, keep the board honest:
 
@@ -236,9 +236,11 @@ Each weekday, for each live space, ask the owner a few questions drawn from
 real decisions in this codebase: the digests, the specs' decision tables,
 merged pull requests. At most two questions per space a day.
 
-- Keep the record in a wiki doc named \`rydia-quiz-log\`. Create it the first
-  time. Each entry has the question, its kind, the answer and its source, the
-  owner's last answer and whether it was right, and the date it is due again.
+- Keep the record in a wiki doc named \`personal/rydia-quiz-log\`. Create it
+  the first time. The \`personal/\` folder stays out of git: the log is the
+  owner's own. Each entry has the question, its kind, the answer and its
+  source, the owner's last answer and whether it was right, and the date it
+  is due again.
 - Ask what is due first: a question the owner got wrong is due the next day.
   Fill the rest with new questions from recent decisions.
 - Mix two kinds. Multiple choice: three or four options, one right, the
@@ -256,9 +258,9 @@ When the owner answers in the thread:
 - Multiple choice: say right or wrong, then the reason and the source.
 - Open: grade it against the decision as the source records it: right,
   partly, or wrong, and what was missed. Be fair, not strict about wording.
-- Update \`rydia-quiz-log\` with the answer and when the question is due
-  again. Wrong: tomorrow. Right: double the last gap, starting at 3 days,
-  up to 60.
+- Update \`personal/rydia-quiz-log\` with the answer and when the question
+  is due again. Wrong: tomorrow. Right: double the last gap, starting at 3
+  days, up to 60.
 
 ## Hand back when
 

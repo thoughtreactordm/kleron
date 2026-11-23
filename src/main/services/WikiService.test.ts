@@ -127,6 +127,33 @@ describe('WikiService', () => {
     })
   })
 
+  describe('personal folder', () => {
+    const ignoreFile = (): string => path.join(vaultDir(), 'personal', '.gitignore')
+
+    it('ignores itself in git on the first doc written there', () => {
+      svc.create({ title: 'Quiz log', name: 'personal/rydia-quiz-log' })
+      expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*\n')
+      expect(svc.read('personal/rydia-quiz-log')?.title).toBe('Quiz log')
+      expect(svc.list().map((d) => d.name)).toEqual(['personal/rydia-quiz-log'])
+    })
+
+    it('puts the ignore file back on an update and keeps an edited one', () => {
+      svc.create({ title: 'Quiz log', name: 'personal/log' })
+      fs.rmSync(ignoreFile())
+      svc.update('personal/log', { body: 'one' })
+      expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*\n')
+      fs.writeFileSync(ignoreFile(), '*.md\n')
+      svc.update('personal/log', { body: 'two' })
+      expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*.md\n')
+    })
+
+    it('leaves other folders alone', () => {
+      svc.create({ title: 'Setup', name: 'notes/setup' })
+      expect(fs.existsSync(path.join(vaultDir(), 'notes', '.gitignore'))).toBe(false)
+      expect(fs.existsSync(ignoreFile())).toBe(false)
+    })
+  })
+
   describe('delete', () => {
     it('removes the file and returns true', () => {
       svc.create({ title: 'Doomed' })

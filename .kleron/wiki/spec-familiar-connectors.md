@@ -63,7 +63,7 @@ Surprises that change the design:
 - **A private `#familiar` needs an explicit overwrite** for the bot or its role. Without it the bot can't see the channel, and pairing must say so.
 - **Application id = bot user id** for this app, and `GET /oauth2/applications/@me` gives the owner's user id. Pairing could pre-fill the owner from it, but `/pair` stays the proof, since the app owner and the person using Familiar can differ.
 - **Ack slow work early.** Plain callbacks came back in 0.5 to 1.3 s. Anything that waits on `RunEngine` should send type 6 (`DEFERRED_UPDATE_MESSAGE`) or type 5 first and edit after, to stay well inside the 3 s window.
-- Invite permissions integer for the §3.5 set: `309237713920`.
+- Invite permissions integer for the §3.5 set: `309237713920`. The squad's per-Familiar identity (spec-familiar-squad U30, WS37-21) adds Embed Links and Manage Webhooks: `309774601216`.
 
 ## 3. Design
 
@@ -136,7 +136,7 @@ export interface ChatConnector {
 ### 3.5 Pairing (`pairing.ts`)
 
 1. In Settings → Familiar → Chat app, pick Discord and paste the bot token (stored in `SecretsService`).
-2. Kleron validates it (`GET /users/@me`), shows the bot's name, and offers an **Invite bot** link built from the application id with the scopes `bot applications.commands`, `integration_type=0` (a server install; a user install leaves the bot in no server), and only the permissions it needs: View Channel, Send Messages, Send Messages in Threads, Create Public Threads, Read Message History (`permissions=309237713920`). If `GET /users/@me/guilds` is empty, say the bot isn't in a server yet; if the chosen channel isn't visible, say to add the bot to its permissions.
+2. Kleron validates it (`GET /users/@me`), shows the bot's name, and offers an **Invite bot** link built from the application id with the scopes `bot applications.commands`, `integration_type=0` (a server install; a user install leaves the bot in no server), and only the permissions it needs: View Channel, Send Messages, Send Messages in Threads, Create Public Threads, Read Message History (`permissions=309237713920`; since WS37-21 also Embed Links and Manage Webhooks, `309774601216`). If `GET /users/@me/guilds` is empty, say the bot isn't in a server yet; if the chosen channel isn't visible, say to add the bot to its permissions.
 3. Kleron shows a 6-digit code valid for 10 minutes. In the channel you want Familiar to use, run `/pair code:123456`.
 4. The hub binds `{ guildId, channelId, ownerUserId }` in Familiar's store, replies "Paired with Kleron on *host*", and from then on ignores every other user, channel and guild.
 

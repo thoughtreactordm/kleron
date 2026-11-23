@@ -8,7 +8,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { AgentConfig } from '@renderer/types'
-import type { HubDispatchReply, HubDispatchRequest } from '@shared/spaces'
+import type { HubDispatchReply, HubDispatchRequest, HubJobDispatchRequest } from '@shared/spaces'
 import { useAgentConfig } from './useAgentConfig'
 import { useChatSend } from './useChatSend'
 
@@ -95,31 +95,69 @@ export function useHubDispatch(): void {
       chat.setPermissionModeFor(id, request.permissionMode, { sticky: false })
     }
 
-    const queued: QueuedChatMessage = {
-      id: crypto.randomUUID(),
-      agentPrompt: request.prompt,
-      text: request.prompt,
-      displayContent: request.prompt,
-      queuedAt: new Date().toISOString()
-    }
-    sendMessage(id, queued).catch((err) =>
-      notifyError({ title: `Couldn't start the chat the Hub sent to ${space.name}`, error: err })
-    )
-    const config = chat.agentConfigFor(id) ?? picked.agent
-    const agent = config?.label ?? 'the default agent'
-    const brand = config ? (config.brand ?? 'claude') : undefined
-    return { requestId, ok: true, chatId: id, agent, ...(brand ? { brand } : {}), worktree }
+    send(id, request.prompt, `Couldn't start the chat the Hub sent to ${space.name}`)
+    return { ...answer(requestId, id, picked.agent), worktree }
   }
 
-  window.api.onHubDispatch((request) => {
-    start(request)
+  /**
+   * A squad Hub job (WS37-26): a Hub chat, made the way a Familiar's thread is,
+   * so there's no space to adopt and no worktree. It runs in the mode main asked for.
+   */
+  async function startInHub(request: HubJobDispatchRequest): Promise<HubDispatchReply> {
+    const { requestId } = request
+    const picked = pickDispatchAgent(availableAgents.value, request, (brand) =>
+      chat.agentForBrand(brand as NonNullable<AgentConfig['brand']>)
+    )
+    if ('error' in picked) return { requestId, ok: false, error: picked.error }
+    const id = await chat.createConversation(request.title ?? request.prompt.split('\n')[0], {
+      hub: true,
+      origin: request.origin,
+      ...(picked.agent ? { agentId: picked.agent.id } : {}),
+      ...(request.title ? { fixedTitle: true } : {})
+    })
+    if (request.permissionMode) {
+      chat.setPermissionModeFor(id, request.permissionMode, { sticky: false })
+    }
+    send(id, request.prompt, "Couldn't start the squad's chat in the Hub")
+    return { ...answer(requestId, id, picked.agent), worktree: false }
+  }
+
+  /** Send the prompt the way a queued message goes. Main hears back before the turn runs. */
+  function send(id: string, prompt: string, failure: string): void {
+    const queued: QueuedChatMessage = {
+      id: crypto.randomUUID(),
+      agentPrompt: prompt,
+      text: prompt,
+      displayContent: prompt,
+      queuedAt: new Date().toISOString()
+    }
+    sendMessage(id, queued).catch((err) => notifyError({ title: failure, error: err }))
+  }
+
+  /** The reply for a chat that exists now: the agent it runs on. */
+  function answer(
+    requestId: string,
+    id: string,
+    picked: AgentConfig | null
+  ): Extract<HubDispatchReply, { ok: true }> {
+    const config = chat.agentConfigFor(id) ?? picked
+    const agent = config?.label ?? 'the default agent'
+    const brand = config ? (config.brand ?? 'claude') : undefined
+    return { requestId, ok: true, chatId: id, agent, ...(brand ? { brand } : {}), worktree: false }
+  }
+
+  function reply(requestId: string, started: Promise<HubDispatchReply>): void {
+    started
       .catch(
         (err): HubDispatchReply => ({
-          requestId: request.requestId,
+          requestId,
           ok: false,
           error: err instanceof Error ? err.message : String(err)
         })
       )
-      .then((reply) => window.api.hubDispatchReply(reply))
-  })
+      .then((r) => window.api.hubDispatchReply(r))
+  }
+
+  window.api.onHubDispatch((request) => reply(request.requestId, start(request)))
+  window.api.onHubJobDispatch((request) => reply(request.requestId, startInHub(request)))
 }

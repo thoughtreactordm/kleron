@@ -65,12 +65,7 @@ import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { DEFAULT_TIERS, narrowMcpTrust, stricter } from '../../shared/familiar/tiers'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
-import type {
-  ConnectorBinding,
-  ConnectorProvider,
-  ConnectorRef,
-  ConnectorRefKind
-} from './connectors/types'
+import { connectorTables, type ConnectorTables } from './connectors/connectorTables'
 import type { ScheduleState, ScheduleStateStore } from './scheduler'
 import { scheduleStateTable } from './scheduleStateTable'
 
@@ -112,18 +107,6 @@ const str = (v: unknown): string | null => (v == null ? null : String(v))
 const num = (v: unknown): number | null => (v == null ? null : Number(v))
 
 // ── Row mapping ──────────────────────────────────────────────────────────────
-
-function toConnectorRef(r: Row): ConnectorRef {
-  return {
-    provider: String(r.provider) as ConnectorProvider,
-    kind: String(r.kind) as ConnectorRefKind,
-    itemId: String(r.item_id),
-    channelId: String(r.channel_id),
-    messageId: String(r.message_id),
-    threadId: str(r.thread_id),
-    createdAt: Number(r.created_at)
-  }
-}
 
 function toAccess(r: Row): ProjectAccess {
   return {
@@ -530,6 +513,17 @@ export class FamiliarStore {
   private readonly schedules: ScheduleStateStore
 
   constructor(private readonly db: FamiliarDb) {
+    this.connectorRows = connectorTables(db)
+    this.getConnectorBinding = this.connectorRows.getConnectorBinding
+    this.saveConnectorBinding = this.connectorRows.saveConnectorBinding
+    this.deleteConnectorBinding = this.connectorRows.deleteConnectorBinding
+    this.addConnectorRef = this.connectorRows.addConnectorRef
+    this.latestConnectorRef = this.connectorRows.latestConnectorRef
+    this.listConnectorRefs = this.connectorRows.listConnectorRefs
+    this.findConnectorRef = this.connectorRows.findConnectorRef
+    this.getConnectorCursor = this.connectorRows.getConnectorCursor
+    this.clearConnectorCursors = this.connectorRows.clearConnectorCursors
+    this.setConnectorCursor = this.connectorRows.setConnectorCursor
     this.schedules = scheduleStateTable(db, 'schedule_state')
   }
 
@@ -570,140 +564,20 @@ export class FamiliarStore {
       .run(name, role, now)
   }
 
-  // ── chat connectors (`connector_binding`, `connector_refs`) ─────────────────
+  // ── chat connectors (`connector_binding`, `connector_refs`, `connector_cursors`) ──
+  // Shared with squad.db (`connectorTables.ts`), so the squad keeps the chat app when this store goes.
 
-  /** The pairing for a provider, or null while it's unpaired. */
-  getConnectorBinding(provider: ConnectorProvider): ConnectorBinding | null {
-    const r = this.db
-      .prepare(
-        'SELECT provider, guild_id, channel_id, owner_user_id, paired_at FROM connector_binding WHERE provider = ?'
-      )
-      .get(provider) as Row | undefined
-    if (!r) return null
-    const guildId = str(r.guild_id)
-    return {
-      provider: String(r.provider) as ConnectorProvider,
-      ...(guildId && { guildId }),
-      channelId: String(r.channel_id),
-      ownerUserId: String(r.owner_user_id),
-      pairedAt: Number(r.paired_at)
-    }
-  }
-
-  /** Pair a provider, replacing its old pairing. */
-  saveConnectorBinding(b: ConnectorBinding): void {
-    this.db
-      .prepare(
-        `INSERT INTO connector_binding (provider, guild_id, channel_id, owner_user_id, paired_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (provider) DO UPDATE SET guild_id = excluded.guild_id,
-           channel_id = excluded.channel_id, owner_user_id = excluded.owner_user_id,
-           paired_at = excluded.paired_at`
-      )
-      .run(b.provider, b.guildId ?? null, b.channelId, b.ownerUserId, b.pairedAt)
-  }
-
-  /** Unpair a provider. Its thread map stays, so pairing the same channel again picks it up. */
-  deleteConnectorBinding(provider: ConnectorProvider): void {
-    this.db.prepare('DELETE FROM connector_binding WHERE provider = ?').run(provider)
-  }
-
-  /** Record a sent message in the thread map. */
-  addConnectorRef(ref: ConnectorRef): void {
-    this.db
-      .prepare(
-        `INSERT INTO connector_refs (provider, kind, item_id, channel_id, message_id, thread_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        ref.provider,
-        ref.kind,
-        ref.itemId,
-        ref.channelId,
-        ref.messageId,
-        ref.threadId,
-        ref.createdAt
-      )
-  }
-
-  /** The newest message sent for an item: the one to edit, or the thread to post in. */
-  latestConnectorRef(
-    provider: ConnectorProvider,
-    kind: ConnectorRefKind,
-    itemId: string
-  ): ConnectorRef | null {
-    const r = this.db
-      .prepare(
-        `SELECT * FROM connector_refs WHERE provider = ? AND kind = ? AND item_id = ?
-         ORDER BY created_at DESC, id DESC LIMIT 1`
-      )
-      .get(provider, kind, itemId) as Row | undefined
-    return r ? toConnectorRef(r) : null
-  }
-
-  /** Every message sent for an item, oldest first: what a decision edits (C12). */
-  listConnectorRefs(
-    provider: ConnectorProvider,
-    kind: ConnectorRefKind,
-    itemId: string
-  ): ConnectorRef[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM connector_refs WHERE provider = ? AND kind = ? AND item_id = ?
-         ORDER BY created_at, id`
-      )
-      .all(provider, kind, itemId) as Row[]
-    return rows.map(toConnectorRef)
-  }
-
-  /** The row a thread, or a message's button, belongs to: what an inbound reply or action is about. */
-  findConnectorRef(
-    provider: ConnectorProvider,
-    by: { threadId: string } | { messageId: string }
-  ): ConnectorRef | null {
-    // Only a request opens a thread; an approval posted in it shares its thread id.
-    const [where, value] =
-      'threadId' in by
-        ? ["thread_id = ? AND kind = 'request'", by.threadId]
-        : ['message_id = ?', by.messageId]
-    const r = this.db
-      .prepare(
-        `SELECT * FROM connector_refs WHERE provider = ? AND ${where}
-         ORDER BY created_at DESC, id DESC LIMIT 1`
-      )
-      .get(provider, value) as Row | undefined
-    return r ? toConnectorRef(r) : null
-  }
-
-  /** Catch-up's floor in a channel or thread: the newest message id seen there. */
-  getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null {
-    const r = this.db
-      .prepare('SELECT last_seen_id FROM connector_cursors WHERE provider = ? AND channel_id = ?')
-      .get(provider, channelId) as Row | undefined
-    return r ? String(r.last_seen_id) : null
-  }
-
-  /** Drop a provider's floors, with its pairing: a new pairing doesn't replay what came before it. */
-  clearConnectorCursors(provider: ConnectorProvider): void {
-    this.db.prepare('DELETE FROM connector_cursors WHERE provider = ?').run(provider)
-  }
-
-  /** Move a floor. The adapter only ever moves it forward; the store writes what it's given. */
-  setConnectorCursor(
-    provider: ConnectorProvider,
-    channelId: string,
-    messageId: string,
-    now = Date.now()
-  ): void {
-    this.db
-      .prepare(
-        `INSERT INTO connector_cursors (provider, channel_id, last_seen_id, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT (provider, channel_id) DO UPDATE SET
-           last_seen_id = excluded.last_seen_id, updated_at = excluded.updated_at`
-      )
-      .run(provider, channelId, messageId, now)
-  }
+  private readonly connectorRows: ConnectorTables
+  readonly getConnectorBinding: ConnectorTables['getConnectorBinding']
+  readonly saveConnectorBinding: ConnectorTables['saveConnectorBinding']
+  readonly deleteConnectorBinding: ConnectorTables['deleteConnectorBinding']
+  readonly addConnectorRef: ConnectorTables['addConnectorRef']
+  readonly latestConnectorRef: ConnectorTables['latestConnectorRef']
+  readonly listConnectorRefs: ConnectorTables['listConnectorRefs']
+  readonly findConnectorRef: ConnectorTables['findConnectorRef']
+  readonly getConnectorCursor: ConnectorTables['getConnectorCursor']
+  readonly clearConnectorCursors: ConnectorTables['clearConnectorCursors']
+  readonly setConnectorCursor: ConnectorTables['setConnectorCursor']
 
   // ── project access (the `project_access` table) ───────────────────────────
 

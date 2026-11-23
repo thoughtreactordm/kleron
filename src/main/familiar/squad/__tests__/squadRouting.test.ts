@@ -15,7 +15,14 @@ import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import { DecisionUnavailableError } from '../../../services/decision/types'
 import type { FamiliarDb } from '../../store'
 import { PR_POLL_MS, SquadHost, type JobChatState, type SquadCaps } from '../SquadHost'
-import { SquadRouting, rankFromAnswers, routeQuestion, type RoutingCard } from '../SquadRouting'
+import {
+  ROUTING_EXAMPLES,
+  SquadRouting,
+  rankFromAnswers,
+  routeQuestion,
+  routeState,
+  type RoutingCard
+} from '../SquadRouting'
 import { SquadStore } from '../SquadStore'
 
 const squadSql = import.meta.glob('../sql/*.sql', {
@@ -109,7 +116,7 @@ beforeEach(() => {
       allowanceUsdPerWeek: 5,
       quotaReserve: 0.8,
       maxTries: 3,
-      routingConfidence: 0.7
+      routingConfidence: 0.67
     },
     cards: [] as RoutingCard[],
     moves: [] as { cardId: string; status: string }[],
@@ -219,6 +226,70 @@ describe('Jev question', () => {
     })
     const ranked = rankFromAnswers(jevSays({ Cid: 0.6, Vivi: 0.4 }).answers, keys)
     expect(ranked).toEqual({ ranked: ['cid', 'vivi'], confidence: 0.6 })
+  })
+})
+
+describe('routing memory (U29)', () => {
+  it('puts your past answers in the prompt as examples, mapped to the option you picked', () => {
+    const state = routeState(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }), [
+      { title: 'Bump electron', workstream: 'WS9', labels: ['deps', 'build'], pick: 'Vivi' },
+      { title: 'Tidy the board', pick: 'Cid' }
+    ])
+    expect(state).toContain(
+      '- Title: Bump electron | Workstream: WS9 | Labels: deps, build -> Vivi\n- Title: Tidy the board -> Cid'
+    )
+    // The card follows its examples.
+    expect(state.indexOf('-> Cid')).toBeLessThan(state.indexOf('Title: Bump vite'))
+    expect(routeState(card('c3'))).not.toContain('routed themselves')
+  })
+
+  it('routes a card like one you answered for without asking again', async () => {
+    // Unsure on its own; sure once it has seen your answer for a similar card.
+    h.jev = async (req) =>
+      /Labels: deps -> Vivi/.test(String(req.state))
+        ? jevSays({ Vivi: 0.9, Cid: 0.1 })
+        : jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.cards.push(card('c1', 'agent-todo', { title: 'Bump electron', labels: ['deps'] }))
+    h.routing.sweep([SPACE])
+    await settle()
+    const ask = h.store.listAsks(['open'])[0]
+    expect(String(h.asked[0].state)).not.toContain('routed themselves')
+    h.routing.answer(ask.id, 'vivi')
+    expect(routeOf('c1')).toMatchObject({ labels: ['deps'], by: 'you', familiar: 'vivi' })
+
+    h.cards.push(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(String(h.asked[1].state)).toContain('- Title: Bump electron | Labels: deps -> Vivi')
+    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'jev' })
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+  })
+
+  it('shows the newest few of your answers, and only for Familiars that can take the card', async () => {
+    for (let i = 0; i < ROUTING_EXAMPLES + 3; i++) {
+      h.store.insertRoute({
+        id: `r${i}`,
+        spaceId: SPACE,
+        cardId: `old-${i}`,
+        title: `Old ${i}`,
+        state: 'picked',
+        familiar: i === 12 ? 'gone' : 'vivi',
+        by: i % 5 === 0 ? 'jev' : 'you',
+        createdAt: i,
+        updatedAt: i
+      })
+    }
+    const answered = h.store.answeredRoutes(ROUTING_EXAMPLES)
+    expect(answered).toHaveLength(ROUTING_EXAMPLES)
+    expect(answered.every((r) => r.by === 'you')).toBe(true)
+    expect(answered[0].title).toBe('Old 12')
+
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const state = String(h.asked[0].state)
+    expect(state).not.toContain('Old 12')
+    expect(state).toContain('- Title: Old 11 -> Vivi')
   })
 })
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M835WT0EP922BC3PSTMA86XQ
 title: 'ntfy squad pings: one event set, only "needs you" on by default'
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -12,9 +12,9 @@ labels:
 workstream: WS37
 workstreamId: WS37-25
 effort: low
-order: 108
+order: 31
 created: '2026-11-23T03:06:20.044Z'
-updated: '2026-11-23T03:06:20.044Z'
+updated: '2026-11-23T17:15:39.341Z'
 ---
 [[spec-familiar-squad]] §8, §10.1 (R20, U32). Goes through the WS34 notification layer.
 

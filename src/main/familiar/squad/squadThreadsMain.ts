@@ -7,21 +7,24 @@
 import { app, ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import type {
-  Familiar,
-  FamiliarId,
-  Job,
-  JobState,
-  SquadAskRecord
+import {
+  isHubJob,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type JobState,
+  type SquadAskRecord
 } from '../../../shared/familiar/squad'
 import {
   SQUAD_DELIVER_CHANNEL,
+  SQUAD_MIRROR_CHANNEL,
   SQUAD_THREAD_LINE_CHANNEL,
   jobLine,
   jobLineEvent,
   type SquadDeliverReply,
   type SquadAskView,
   type SquadDeliverRequest,
+  type SquadMirrorReply,
   type SquadFamiliarStatus,
   type SquadSummary,
   type SquadMessageRoute,
@@ -36,9 +39,10 @@ import { hostCompletion } from '../../services/delegate'
 import { broadcast } from '../../services/windowBroadcast'
 import { getMainWindow } from '../../window/WindowManager'
 import { setSquadThreadToolsBackend } from '../../kleron-tools/squad'
-import { resolveHubSpace } from '../../kleron-tools/spaces'
+import { listSpaceEntries, resolveHubSpace } from '../../kleron-tools/spaces'
 import type { SquadHost } from './SquadHost'
 import type { SquadRoster } from './SquadRoster'
+import type { SquadConnector } from './squadConnector'
 import type { SquadRouting } from './SquadRouting'
 import { askNote, hubSquadSteer, setSquadThreadsBackend, threadSteer } from './squadThreads'
 
@@ -46,6 +50,8 @@ export interface ThreadDeps {
   roster: SquadRoster
   host: SquadHost
   routing: SquadRouting
+  /** The chat app's side, for replies mirrored back to it (U33). */
+  chatApp?: Pick<SquadConnector, 'mirror'>
 }
 
 /** The squad's thread side, while it runs: what the host calls on a job's change. */
@@ -73,8 +79,23 @@ function threadFamiliar(roster: SquadRoster, conversationId: string): Familiar |
   return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
 }
 
-/** Ask the window to deliver a message to the squad (`kleron_squad_message`). */
-function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutcome> {
+/** The Familiar whose Hub job a Hub conversation is (the brief, U34). */
+function hubJobFamiliar(roster: SquadRoster, conversationId: string): Familiar | null {
+  const origin = getConversation(SCRATCH_PROJECT_KEY, conversationId)?.origin
+  if (origin?.kind !== 'squad-job') return null
+  return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
+}
+
+/**
+ * Ask the window to deliver a message to the squad: `kleron_squad_message`,
+ * or `@name …` from the chat app (`fromChatApp`, U33), whose reply the window
+ * mirrors back over {@link SQUAD_MIRROR_CHANNEL}.
+ */
+export function askWindow(
+  text: string,
+  familiar?: FamiliarId,
+  fromChatApp = false
+): Promise<SquadRouteOutcome> {
   const win = getMainWindow()
   if (!win || win.isDestroyed()) {
     return Promise.resolve({ error: 'The Kleron window is closed.' })
@@ -82,7 +103,8 @@ function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutco
   const request: SquadDeliverRequest = {
     requestId: crypto.randomUUID(),
     text,
-    ...(familiar ? { familiar } : {})
+    ...(familiar ? { familiar } : {}),
+    ...(fromChatApp ? { fromChatApp } : {})
   }
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -105,10 +127,21 @@ function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutco
 export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
   setSquadThreadsBackend({
     familiarOf: (conversationId) => threadFamiliar(roster, conversationId),
+    hubJobOf: (conversationId) => hubJobFamiliar(roster, conversationId),
     steer: (conversationId) => {
       const familiar = threadFamiliar(roster, conversationId)
-      if (familiar) return threadSteer(familiar, host.jobsOf(familiar.id, STEER_RECENT_JOBS))
+      if (familiar) {
+        const spaces = listSpaceEntries()
+        return threadSteer(
+          familiar,
+          host.jobsOf(familiar.id, STEER_RECENT_JOBS),
+          host.threadMemory(familiar.id),
+          (id) => spaces.find((e) => e.id === id)?.name ?? id
+        )
+      }
       if (!chatDbRouter.isHubChat(conversationId)) return null
+      // A Hub job has its brief: it isn't a chat passing messages to the squad.
+      if (hubJobFamiliar(roster, conversationId)) return null
       return hubSquadSteer(roster.squad.familiars.filter((f) => f.on))
     }
   })
@@ -129,6 +162,22 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
         return Promise.resolve({ error: `No Familiar is called "${familiar}".` })
       }
       return askWindow(text, familiar)
+    },
+    remember: ({ conversationId, space, input }) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      let spaceId: string | null = null
+      if (space) {
+        const resolved = resolveHubSpace(space, 'read')
+        if ('error' in resolved) throw new Error(resolved.error)
+        spaceId = resolved.entry.id
+      }
+      return host.threadRemember(familiar.id, spaceId, input)
+    },
+    recall: ({ conversationId, ids }) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      return host.threadRecall(familiar.id, ids)
     }
   })
   return {
@@ -139,12 +188,15 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       const note =
         event === 'stuck'
           ? job.waitReason
-          : // A job with no card has nowhere else to show what it found (R30).
-            event === 'done' && !job.cardId
-            ? job.checkpoint?.summary
-            : event === 'done' && job.landedOn
-              ? `Landed on ${job.landedOn}`
-              : undefined
+          : // The brief, whole: the checkpoint is cut short (U36).
+            event === 'done' && isHubJob(job)
+            ? (host.briefOf(job.id)?.body ?? job.checkpoint?.summary)
+            : // A job with no card has nowhere else to show what it found (R30).
+              event === 'done' && !job.cardId
+              ? job.checkpoint?.summary
+              : event === 'done' && job.landedOn
+                ? `Landed on ${job.landedOn}`
+                : undefined
       broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
     },
     onAsk(rec, job) {
@@ -241,6 +293,12 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
   )
   ipcMain.on(SQUAD_DELIVER_CHANNEL + '-reply', (_e, reply: SquadDeliverReply) => {
     pending.get(reply.requestId)?.(reply.outcome)
+  })
+  ipcMain.on(SQUAD_MIRROR_CHANNEL, (_e, reply: SquadMirrorReply) => {
+    if (typeof reply?.familiar !== 'string' || typeof reply.text !== 'string') return
+    get()
+      ?.chatApp?.mirror(reply.familiar, reply.text)
+      .catch((err) => console.warn('[squad] mirroring a reply to the chat app failed:', err))
   })
 }
 

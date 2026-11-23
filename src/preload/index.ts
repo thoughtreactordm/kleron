@@ -395,6 +395,19 @@ const api = {
       ipcRenderer.removeListener('hub:dispatch', handler)
     }
   },
+  // A squad Hub job (WS37-26): its chat is made in the Hub, answered on hub:dispatch-reply.
+  onHubJobDispatch: (
+    callback: (request: import('../shared/spaces').HubJobDispatchRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: import('../shared/spaces').HubJobDispatchRequest
+    ): void => callback(request)
+    ipcRenderer.on('hub:dispatch-hub', handler)
+    return () => {
+      ipcRenderer.removeListener('hub:dispatch-hub', handler)
+    }
+  },
   hubDispatchReply: (reply: import('../shared/spaces').HubDispatchReply): void =>
     ipcRenderer.send('hub:dispatch-reply', reply),
   hubDispatchStatus: (chatId: string) =>
@@ -465,6 +478,9 @@ const api = {
   // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
   squadList: () =>
     ipcRenderer.invoke('squad:list') as Promise<import('../shared/familiar/squad').SquadList>,
+  // Each Familiar's avatar as a PNG, for its chat app webhook (spec-familiar-squad U30).
+  squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
+    ipcRenderer.invoke('squad:avatar-renders', renders) as Promise<void>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>
     ipcRenderer.invoke('squad:set-on', input) as Promise<
       import('../shared/familiar/squad').SquadList
@@ -502,6 +518,15 @@ const api = {
     >,
   squadDomainFile: (familiar: string) =>
     ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
+  // Settings → Squad's Memory section (U27).
+  squadMemory: () =>
+    ipcRenderer.invoke('squad:memory') as Promise<
+      import('../shared/familiar/squad').SquadMemoryItem[]
+    >,
+  squadForgetMemory: (input: {
+    id: string
+    scope: import('../shared/familiar/squad').SquadMemoryScope
+  }) => ipcRenderer.invoke('squad:forget-memory', input) as Promise<void>,
   squadJobs: (familiar: string) =>
     ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
   squadRouteMessage: (text: string) =>
@@ -541,6 +566,8 @@ const api = {
   },
   squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply): void =>
     ipcRenderer.send('squad:deliver-reply', reply),
+  squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply): void =>
+    ipcRenderer.send('squad:mirror-reply', reply),
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

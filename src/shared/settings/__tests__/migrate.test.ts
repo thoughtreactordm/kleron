@@ -603,18 +603,16 @@ describe('migrateStoredSettings — the old Familiar', () => {
     expect(raw).toEqual({ 'familiar.squad.maxConcurrent': 1 })
   })
 
-  it("collapses the chat app's switches into one event set", () => {
+  it("drops the chat app's old event switches and keeps Answer Asks", () => {
     const raw: Record<string, unknown> = {
       'familiar.connector.approval': true,
       'familiar.connector.parked': false,
+      'familiar.connector.events': ['needs-you', 'brief', 'done'],
       'familiar.connector.allowApprove': false
     }
     migrateStoredSettings(raw)
-    // An absent switch was at its old default, on.
-    expect(raw).toEqual({
-      'familiar.connector.events': ['needs-you', 'brief', 'done'],
-      'familiar.connector.answerAsks': false
-    })
+    // U32: the squad's event set starts at its defaults, "needs you" only.
+    expect(raw).toEqual({ 'familiar.connector.answerAsks': false })
   })
 })
 

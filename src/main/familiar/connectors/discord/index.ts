@@ -12,7 +12,9 @@ import type {
   ConnectorAction,
   ConnectorAdapterContext,
   ConnectorBinding,
+  ConnectorSpeaker,
   ConnectorStatus,
+  ConnectorWebhook,
   InboundEvent,
   MessageRef,
   OutboundMessage
@@ -24,7 +26,8 @@ import {
   type DiscordChannel,
   type DiscordCommand,
   type DiscordMessage,
-  type DiscordUser
+  type DiscordUser,
+  webhookAvatarUrl
 } from './rest'
 
 /** When an unanswered interaction gets its deferred ack: well inside Discord's 3 s. */
@@ -52,6 +55,15 @@ const INTERACTION = { command: 2, component: 3, autocomplete: 4 } as const
 /** Discord shows at most 25 autocomplete choices, each name and value 100 chars. */
 const MAX_CHOICES = 25
 const MAX_CHOICE_CHARS = 100
+
+/** Discord's "Missing Permissions": the bot lacks Manage Webhooks in the channel. */
+const MISSING_PERMISSIONS = 50013
+
+/** After a refusal, webhooks are tried again this much later: you may have granted the permission. */
+export const WEBHOOK_RETRY_MS = 10 * 60_000
+
+/** Webhook names are 1 to 80 characters. */
+const WEBHOOK_NAME_LIMIT = 80
 
 /** Ephemeral: only the person who ran the command sees the answer. */
 const EPHEMERAL = 1 << 6
@@ -143,6 +155,12 @@ export class DiscordConnector implements ChatConnector {
   /** Why sending fails (lost access, channel gone); cleared by the next send that works. */
   private sendError: string | null = null
   private stopped = false
+  /** When the channel last refused a webhook (no Manage Webhooks): bot posts until WEBHOOK_RETRY_MS on. */
+  private webhooksRefusedAt: number | null = null
+  /** The fallback was explained in the channel; it's said once a session (U30). */
+  private toldWhy = false
+  /** One create or avatar upload per Familiar at a time, so two posts don't make two webhooks. */
+  private readonly preparing = new Map<string, Promise<ConnectorWebhook | null>>()
 
   constructor(private readonly deps: DiscordConnectorDeps) {
     this.rest = deps.rest ?? new DiscordRest({ token: deps.token })
@@ -184,7 +202,12 @@ export class DiscordConnector implements ChatConnector {
 
   async send(msg: OutboundMessage): Promise<MessageRef> {
     const binding = this.binding()
-    const payload = render(msg, binding, false)
+    const speaker = msg.speaker
+    if (speaker && !msg.actions?.length && !msg.threadKey) {
+      const sent = await this.sendAs(binding, speaker, msg)
+      if (sent) return sent
+    }
+    const payload = render(msg, binding, false, this.authorIcon(binding, speaker))
     const ref = (messageId: string, threadId?: string): MessageRef => ({
       provider: 'discord',
       channelId: binding.channelId,
@@ -227,8 +250,136 @@ export class DiscordConnector implements ChatConnector {
     // A thread's starter lives in the channel (its id is the thread's); replies live in the thread.
     const channel = ref.threadId && ref.threadId !== ref.messageId ? ref.threadId : ref.channelId
     await this.reporting(() =>
-      this.rest.editMessage(channel, ref.messageId, render(msg, binding, true))
+      this.rest.editMessage(
+        channel,
+        ref.messageId,
+        render(msg, binding, true, this.authorIcon(binding, msg.speaker))
+      )
     )
+  }
+
+  async prepareSpeakers(speakers: ConnectorSpeaker[]): Promise<void> {
+    const binding = this.deps.ctx.binding()
+    if (!binding || !this.deps.ctx.webhook) return
+    for (const speaker of speakers) {
+      if (this.stopped) return
+      await this.webhookFor(binding, speaker)
+    }
+  }
+
+  // ── Familiars' identity (spec-familiar-squad U30) ───────────────────────────
+
+  /**
+   * Post through the Familiar's webhook. Null when it can't be used (no
+   * Manage Webhooks, or the store keeps none), so the bot posts it instead.
+   */
+  private async sendAs(
+    binding: ConnectorBinding,
+    speaker: ConnectorSpeaker,
+    msg: OutboundMessage
+  ): Promise<MessageRef | null> {
+    for (let tries = 0; tries < 2; tries++) {
+      const hook = await this.webhookFor(binding, speaker)
+      if (!hook) return null
+      try {
+        const sent = await this.reporting(() =>
+          this.rest.executeWebhook(hook.webhookId, hook.token, renderAs(msg, speaker))
+        )
+        return { provider: 'discord', channelId: binding.channelId, messageId: sent.id }
+      } catch (err) {
+        // Someone deleted the webhook in Discord: make a new one, once.
+        if (!isHttpError(err, 404) && !isHttpError(err, 401)) throw err
+        this.deps.ctx.dropWebhook?.(binding.channelId, speaker.id)
+      }
+    }
+    return null
+  }
+
+  /** The Familiar's webhook, made or brought up to date first. Never rejects. */
+  private webhookFor(
+    binding: ConnectorBinding,
+    speaker: ConnectorSpeaker
+  ): Promise<ConnectorWebhook | null> {
+    const running = this.preparing.get(speaker.id)
+    if (running) return running
+    const work = this.prepareWebhook(binding, speaker)
+      .catch((err) => {
+        console.warn(`[familiar] discord webhook for ${speaker.name} failed:`, errorMessage(err))
+        return null
+      })
+      .finally(() => this.preparing.delete(speaker.id))
+    this.preparing.set(speaker.id, work)
+    return work
+  }
+
+  private async prepareWebhook(
+    binding: ConnectorBinding,
+    speaker: ConnectorSpeaker
+  ): Promise<ConnectorWebhook | null> {
+    const { ctx } = this.deps
+    if (!ctx.webhook || !ctx.saveWebhook) return null
+    const known = ctx.webhook(binding.channelId, speaker.id)
+    const avatar = speaker.avatar
+    if (known && (!avatar || known.avatarKey === avatar.key)) return known
+    const now = (this.deps.now ?? Date.now)()
+    if (this.webhooksRefusedAt !== null && now - this.webhooksRefusedAt < WEBHOOK_RETRY_MS) {
+      return known
+    }
+    const picture = avatar ? `data:image/png;base64,${avatar.png}` : null
+    const name = clip(speaker.name, WEBHOOK_NAME_LIMIT)
+    try {
+      const made = known
+        ? await this.rest.modifyWebhook(known.webhookId, { name, avatar: picture })
+        : await this.rest.createWebhook(binding.channelId, { name, avatar: picture })
+      this.webhooksRefusedAt = null
+      const hook: ConnectorWebhook = {
+        provider: 'discord',
+        channelId: binding.channelId,
+        familiar: speaker.id,
+        webhookId: made.id,
+        token: made.token ?? known?.token ?? '',
+        avatarKey: avatar && made.avatar ? avatar.key : null,
+        avatarUrl: webhookAvatarUrl(made)
+      }
+      if (!hook.token) return null
+      ctx.saveWebhook(hook)
+      return hook
+    } catch (err) {
+      if (known && isHttpError(err, 404)) {
+        // Deleted in Discord: start over with a new one next time.
+        ctx.dropWebhook?.(binding.channelId, speaker.id)
+        return null
+      }
+      if (!isHttpError(err, 403) || (err.code !== null && err.code !== MISSING_PERMISSIONS)) {
+        throw err
+      }
+      this.webhooksRefusedAt = now
+      await this.tellWhy(binding)
+      return known
+    }
+  }
+
+  /** Once a session: why Familiars post through the bot (U30). */
+  private async tellWhy(binding: ConnectorBinding): Promise<void> {
+    if (this.toldWhy || this.stopped) return
+    this.toldWhy = true
+    try {
+      await this.rest.createMessage(binding.channelId, {
+        content: WEBHOOK_REFUSED,
+        allowed_mentions: { parse: [] }
+      })
+    } catch (err) {
+      console.warn('[familiar] discord webhook notice failed:', errorMessage(err))
+    }
+  }
+
+  /** The Familiar's avatar, as Discord serves it for its webhook, for an embed author. */
+  private authorIcon(
+    binding: ConnectorBinding | null,
+    speaker: ConnectorSpeaker | undefined
+  ): string | null {
+    if (!binding || !speaker) return null
+    return this.deps.ctx.webhook?.(binding.channelId, speaker.id)?.avatarUrl ?? null
   }
 
   // ── Inbound ─────────────────────────────────────────────────────────────────
@@ -350,7 +501,10 @@ export class DiscordConnector implements ChatConnector {
             messageId: message.id,
             ...(threadId && { threadId })
           },
-          ack: (outcome) => answer(render(outcome, this.deps.ctx.binding(), true))
+          ack: (outcome) => {
+            const binding = this.deps.ctx.binding()
+            return answer(render(outcome, binding, true, this.authorIcon(binding, outcome.speaker)))
+          }
         })
       })
       return
@@ -561,19 +715,29 @@ function clip(text: string, limit: number): string {
 export function render(
   msg: OutboundMessage,
   binding: ConnectorBinding | null,
-  editing: boolean
+  editing: boolean,
+  authorIcon: string | null = null
 ): Record<string, unknown> {
   const owner = msg.mentionOwner && binding ? binding.ownerUserId : null
-  const body = [`**${msg.title}**`, ...msg.lines].join('\n')
+  const body = bodyOf(msg)
   const actions = (msg.actions ?? []).slice(0, 5)
   const prose = msg.prose ?? []
+  // A Familiar's message from the bot: the Familiar is the embed's author (U30).
+  const speaker = msg.speaker
+    ? [
+        {
+          author: { name: msg.speaker.name, ...(authorIcon && { icon_url: authorIcon }) },
+          description: clip(body, EMBED_LIMIT)
+        }
+      ]
+    : []
+  const embeds = [...speaker, ...prose.map((description) => ({ description }))]
+  const content = msg.speaker ? (owner ? `<@${owner}>` : '') : body
   return {
-    content: clip(owner ? `<@${owner}> ${body}` : body, MESSAGE_LIMIT),
+    content: clip(owner && !msg.speaker ? `<@${owner}> ${content}` : content, MESSAGE_LIMIT),
     allowed_mentions: { parse: [], users: owner ? [owner] : [] },
     // Prose arrives fitted by the hub; embeds render markdown and never ping.
-    ...((prose.length > 0 || editing) && {
-      embeds: prose.map((description) => ({ description }))
-    }),
+    ...((embeds.length > 0 || editing) && { embeds }),
     ...((actions.length || editing) && {
       components: actions.length
         ? [
@@ -591,6 +755,27 @@ export function render(
     })
   }
 }
+
+/** A Familiar's message through its own webhook: its name, the webhook's avatar, no buttons. */
+export function renderAs(msg: OutboundMessage, speaker: ConnectorSpeaker): Record<string, unknown> {
+  const prose = msg.prose ?? []
+  return {
+    content: clip(bodyOf(msg), MESSAGE_LIMIT),
+    username: clip(speaker.name, WEBHOOK_NAME_LIMIT),
+    allowed_mentions: { parse: [] },
+    ...(prose.length > 0 && { embeds: prose.map((description) => ({ description })) })
+  }
+}
+
+/** The title in bold over the lines; a message with no title is just its lines. */
+function bodyOf(msg: OutboundMessage): string {
+  return [...(msg.title ? [`**${msg.title}**`] : []), ...msg.lines].join('\n')
+}
+
+const EMBED_LIMIT = 4096
+
+const WEBHOOK_REFUSED =
+  "**Familiars can't post as themselves here yet.** The bot needs **Manage Webhooks** in this channel: grant it in the channel's permissions, or invite the bot again from Kleron's Settings → Squad → Chat app. Until then each Familiar posts through the bot, with its name on the message."
 
 /** A send failure that status() should show until a send works again, or null. */
 function sendFailure(err: unknown): string | null {

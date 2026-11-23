@@ -17,8 +17,16 @@ import type {
   SquadAsk,
   SquadAskRecord,
   SquadAskState,
+  SquadBrief,
   SquadTrigger
 } from '../../../shared/familiar/squad'
+import {
+  connectorTables,
+  connectorWebhookTable,
+  type ConnectorTables,
+  type ConnectorWebhookTable
+} from '../connectors/connectorTables'
+import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
 import type { FamiliarDb } from '../store'
@@ -65,6 +73,24 @@ interface AskRow {
   error: string | null
   created_at: number
   resolved_at: number | null
+}
+
+interface BriefRow {
+  job_id: string
+  familiar: string
+  chat_id: string | null
+  body: string
+  at: number
+}
+
+function rowToBrief(row: BriefRow): SquadBrief {
+  return {
+    jobId: row.job_id,
+    familiar: row.familiar,
+    ...(row.chat_id ? { chatId: row.chat_id } : {}),
+    body: row.body,
+    at: row.at
+  }
 }
 
 const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
@@ -176,6 +202,8 @@ interface RouteRow {
   space_id: string
   card_id: string
   title: string
+  labels: string | null
+  workstream: string | null
   state: string
   familiar: string | null
   by: string | null
@@ -194,6 +222,8 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
   spaceId: 'space_id',
   cardId: 'card_id',
   title: 'title',
+  labels: 'labels',
+  workstream: 'workstream',
   state: 'state',
   familiar: 'familiar',
   by: 'by',
@@ -208,7 +238,7 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
 
 function routeColumn(key: keyof RouteFields, value: unknown): unknown {
   if (value === undefined || value === null) return null
-  return key === 'options' ? JSON.stringify(value) : value
+  return key === 'options' || key === 'labels' ? JSON.stringify(value) : value
 }
 
 function rowToRoute(row: RouteRow): CardRoute {
@@ -221,6 +251,9 @@ function rowToRoute(row: RouteRow): CardRoute {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
+  const labels = parseJson<string[]>(row.labels)
+  if (labels?.length) route.labels = labels
+  if (row.workstream) route.workstream = row.workstream
   if (row.familiar) route.familiar = row.familiar
   if (row.by) route.by = row.by as CardRouteBy
   if (row.confidence !== null) route.confidence = row.confidence
@@ -273,8 +306,44 @@ export class SquadStore {
   /** Each schedule trigger's last slot, for the scheduler (WS37-18). */
   readonly schedules: ScheduleStateStore
 
+  /** The chat app's pairing, thread map, floors and Familiars' webhooks (squad 008, WS37-21). */
+  readonly connector: ConnectorTables &
+    ConnectorWebhookTable & {
+      /** Asks posted to the chat app whose message doesn't yet say who answered. */
+      unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
+      /** Every message for an ask now says who answered it. */
+      settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
+    }
+
   constructor(private readonly db: FamiliarDb) {
     this.schedules = scheduleStateTable(db, 'squad_schedules')
+    this.connector = {
+      ...connectorTables(db),
+      ...connectorWebhookTable(db),
+      unsettledAskRefs: (provider) =>
+        (
+          db
+            .prepare(
+              `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
+               ORDER BY created_at, id`
+            )
+            .all(provider) as Record<string, unknown>[]
+        ).map((r) => ({
+          provider: String(r.provider) as ConnectorProvider,
+          kind: 'ask' as const,
+          itemId: String(r.item_id),
+          channelId: String(r.channel_id),
+          messageId: String(r.message_id),
+          threadId: r.thread_id == null ? null : String(r.thread_id),
+          createdAt: Number(r.created_at)
+        })),
+      settleAskRefs: (provider, askId, at) => {
+        db.prepare(
+          `UPDATE connector_refs SET settled_at = ? WHERE provider = ? AND kind = 'ask' AND item_id = ?
+           AND settled_at IS NULL`
+        ).run(at, provider, askId)
+      }
+    }
   }
 
   insertJob(job: Job): void {
@@ -451,6 +520,19 @@ export class SquadStore {
     return rows.map(rowToRoute)
   }
 
+  /**
+   * Your routing answers (routing memory, U29): the routes you picked a
+   * Familiar for, newest first, at most `limit`.
+   */
+  answeredRoutes(limit: number): CardRoute[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM squad_routes WHERE by = 'you' AND familiar IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?"
+      )
+      .all(limit) as RouteRow[]
+    return rows.map(rowToRoute)
+  }
+
   /** Drop a job that never started (its card left Agent To Do while it waited). */
   deleteJob(id: string): void {
     this.db.prepare('DELETE FROM squad_jobs WHERE id = ?').run(id)
@@ -495,6 +577,34 @@ export class SquadStore {
       .prepare('SELECT * FROM squad_handoffs WHERE space_id = ? ORDER BY created_at, id')
       .all(spaceId) as HandoffRow[]
     return rows.map(rowToHandoff)
+  }
+
+  // ── The morning brief (R22, U34–U36) ──────────────────────────────────────
+
+  /** Keep a brief job's reply whole. A retry's later reply replaces it. */
+  saveBrief(brief: SquadBrief): void {
+    this.db
+      .prepare(
+        `INSERT INTO squad_briefs (job_id, familiar, chat_id, body, at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(job_id) DO UPDATE SET chat_id = excluded.chat_id, body = excluded.body, at = excluded.at`
+      )
+      .run(brief.jobId, brief.familiar, brief.chatId ?? null, brief.body, brief.at)
+  }
+
+  /** The newest brief, or null before the first. */
+  latestBrief(): SquadBrief | null {
+    const row = this.db
+      .prepare('SELECT * FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1')
+      .get() as BriefRow | undefined
+    return row ? rowToBrief(row) : null
+  }
+
+  /** A brief job's kept reply, or null. */
+  briefFor(jobId: string): SquadBrief | null {
+    const row = this.db.prepare('SELECT * FROM squad_briefs WHERE job_id = ?').get(jobId) as
+      | BriefRow
+      | undefined
+    return row ? rowToBrief(row) : null
   }
 
   // ── Pauses (U18) ──────────────────────────────────────────────────────────

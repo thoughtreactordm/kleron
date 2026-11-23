@@ -37,9 +37,23 @@ export const SQUAD_EVENT_TRIGGERS = [
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 
-/** What the squad tells you about, on the chat app and phone (spec-familiar-squad §10.1). */
-export const SQUAD_CONNECTOR_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
-export type SquadConnectorEvent = (typeof SQUAD_CONNECTOR_EVENTS)[number]
+/**
+ * What the squad tells you about off-desk (spec-familiar-squad §8, §10.1): one
+ * set drives ntfy and the chat app. Each is its own `familiar.notify.*` switch.
+ */
+export const SQUAD_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
+export type SquadEvent = (typeof SQUAD_EVENTS)[number]
+
+/** Which squad events are switched on. */
+export type SquadEventSwitches = Readonly<Record<SquadEvent, boolean>>
+
+/**
+ * Whether a new ask goes out. A stuck job's ask is the stuck event, so it goes
+ * under Stuck or Needs you; every other ask goes under Needs you.
+ */
+export function askEventOn(kind: string, on: SquadEventSwitches): boolean {
+  return on['needs-you'] || (kind === 'stuck' && on.stuck)
+}
 
 /**
  * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on
@@ -185,6 +199,27 @@ export interface Job {
   endedAt?: number
 }
 
+/**
+ * A Hub job's `spaceId` (WS37-26, the first space-less job): it runs in a Hub
+ * chat, tied to no space and with no worktree, and reads every space through
+ * the Hub tools. Falsy, so a job line shows no space chip for it.
+ */
+export const HUB_JOB_SPACE = ''
+
+/** Whether a job runs in the Hub rather than in a space. */
+export const isHubJob = (job: Pick<Job, 'spaceId'>): boolean => job.spaceId === HUB_JOB_SPACE
+
+/** The morning brief (R22, U34–U36): a brief job's last reply, kept whole. */
+export interface SquadBrief {
+  jobId: string
+  familiar: FamiliarId
+  /** The Hub chat it ran in. */
+  chatId?: string
+  /** Markdown: Needs you, then overnight results. */
+  body: string
+  at: number
+}
+
 /** Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window. */
 export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
   'openrouter',
@@ -249,11 +284,47 @@ export function worktreeDirFor(branch: string): string {
   return branch.replace(/\//g, '-')
 }
 
-/** An "about you" or per-Familiar memory entry to accept (§9). Its full shape lands with memory. */
+// ── Memory (§9, R19, U23–U25) ───────────────────────────────────────────────
+
+export const SQUAD_MEMORY_TYPES = ['preference', 'convention', 'fact', 'lesson'] as const
+export type SquadMemoryType = (typeof SQUAD_MEMORY_TYPES)[number]
+
+/** Whose an entry is: the shared "about you", one space's, or one Familiar's own. */
+export type SquadMemoryScope =
+  | { kind: 'you' }
+  | { kind: 'space'; spaceId: string }
+  | { kind: 'familiar'; familiar: FamiliarId }
+
+/**
+ * One memory entry: a markdown file at `~/.kleron/familiars/memory/<scope>/<id>.md`
+ * (U23). The frontmatter holds everything but `id` (the file stem) and `body`.
+ */
 export interface SquadMemoryEntry {
-  scope: FamiliarId | 'you'
-  text: string
+  id: string
+  type: SquadMemoryType
+  scope: SquadMemoryScope
+  /** Paths, workstream tags, labels. None: it always matches within its scope (U25). */
+  keys?: string[]
+  /** One line: what a job brief lists. */
+  summary: string
+  /** Short, capped; `kleron_squad_recall` returns it. */
+  body?: string
+  usedAt?: number
+  createdAt: number
 }
+
+/** An entry as Settings → Squad lists it (U27), with the file the editor opens. */
+export interface SquadMemoryItem extends SquadMemoryEntry {
+  file: string
+}
+
+/** How many entries one Familiar keeps before it must merge or retire one (U24). */
+export const SQUAD_MEMORY_CAP = 50
+/** The longest body `kleron_squad_remember` writes, in characters. */
+export const SQUAD_MEMORY_BODY_MAX = 2000
+
+export const SQUAD_MEMORY_OPS = ['add', 'update', 'retire'] as const
+export type SquadMemoryOp = (typeof SQUAD_MEMORY_OPS)[number]
 
 /**
  * What a Familiar needs from you. `post` and `delete` targets use the forms
@@ -286,7 +357,11 @@ export type SquadAsk =
     }
   /** A new domain to accept (R11). */
   | { kind: 'domain'; draft: Familiar }
-  | { kind: 'memory'; entry: SquadMemoryEntry }
+  /**
+   * An "about you" write to accept (§9, R3): accepting it writes `entry`, or
+   * removes it for `retire`. `entry` is the file as it would land.
+   */
+  | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
 
 /** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
@@ -359,6 +434,10 @@ export interface CardRoute {
   cardId: string
   /** The card's title when it was routed. */
   title: string
+  /** The card's labels when it was routed (routing memory, U29). */
+  labels?: string[]
+  /** The card's workstream id or tag when it was routed (routing memory, U29). */
+  workstream?: string
   state: CardRouteState
   familiar?: FamiliarId
   by?: CardRouteBy

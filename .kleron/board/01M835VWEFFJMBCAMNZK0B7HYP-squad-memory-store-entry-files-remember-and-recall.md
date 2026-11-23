@@ -1,7 +1,7 @@
 ---
 taskId: 01M835VWEFFJMBCAMNZK0B7HYP
 title: 'Squad memory store: entry files, remember and recall tools, cap in main'
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS37
 workstreamId: WS37-19
 effort: high
-order: 102
+order: 25
 created: '2026-11-23T03:05:49.770Z'
-updated: '2026-11-23T03:05:49.770Z'
+updated: '2026-11-23T15:36:39.249Z'
 ---
 [[spec-familiar-squad]] §9, §10 (R19, U23, U24, U25).
 

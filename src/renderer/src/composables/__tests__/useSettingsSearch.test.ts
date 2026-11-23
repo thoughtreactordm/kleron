@@ -11,7 +11,8 @@ const settingsDirectory = resolve(__dirname, '../../components/settings')
 const EMBEDDED_SECTION: Record<string, string> = {
   'LanguageServerList.vue': 'languageServers',
   'SettingsOllamaModels.vue': 'ollama',
-  'SettingsMcpLibrary.vue': 'bridge'
+  'SettingsMcpLibrary.vue': 'bridge',
+  'SquadChatApp.vue': 'squad'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
