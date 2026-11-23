@@ -9,10 +9,8 @@
 // worktree that points out of it counts as outside.
 
 import path from 'node:path'
-import {
-  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  decideDelegateCommand
-} from '../../services/delegate/commandPolicy'
+import { decideDelegateCommand } from '../../services/delegate/commandPolicy'
+import { VERIFY_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import { isMcpReadVerb, mcpTrustOf } from '../../../shared/familiar/tiers'
 import { classifyConnector, connectorOf } from './connectors'
@@ -288,7 +286,7 @@ const DETAIL_MAX = 200
 
 /** Classify one tool call into the parts the gate decides. */
 export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classification {
-  const allowlist = opts.allowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  const allowlist = opts.allowlist ?? VERIFY_COMMAND_ALLOWLIST
   const payload = stableJson(call.input)
   const one = (cls: ActionClass, detail = call.tool): Classification => ({
     parts: [{ class: cls, detail }],

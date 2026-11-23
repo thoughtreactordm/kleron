@@ -6,15 +6,27 @@
 // would not widen risk tolerance, it would make the allowlist decorative.
 
 /**
- * The built-in allowlist: verify-and-report commands, which is all the delegate
- * workflow needs. Entries are matched as a token-boundary prefix of the
- * command, so trailing paths and flags are permitted.
+ * Checks that cover the whole project. They take minutes on a large one and run
+ * in the project root, whatever folder a delegate's brief names, so a delegate
+ * does not get them by default. The agent that owns the work runs them.
+ */
+const WHOLE_PROJECT_CHECKS: ReadonlySet<string> = new Set([
+  'npm run lint',
+  'npm run typecheck',
+  'npm run typecheck:node',
+  'npm run typecheck:web'
+])
+
+/**
+ * The verify-and-report commands a Familiar run may use without asking.
+ * Entries are matched as a token-boundary prefix of the command, so trailing
+ * paths and flags are permitted.
  *
  * Deliberately absent: `npm test` and `npm run test` (vitest watch mode, which
  * never exits), and every `npm run build*` / `dev*` script (they spawn electron
  * and run `postinstall`).
  */
-export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] = [
+export const VERIFY_COMMAND_ALLOWLIST: readonly string[] = [
   'npm run lint',
   'npm run format',
   'npm run format:check',
@@ -29,6 +41,13 @@ export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] = [
   'npx eslint',
   'npx tsc --noEmit'
 ]
+
+/**
+ * The built-in delegate allowlist (`agents.delegator.commandAllowlist`): the
+ * verify commands less the whole-project checks. A user can add those back.
+ */
+export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] =
+  VERIFY_COMMAND_ALLOWLIST.filter((entry) => !WHOLE_PROJECT_CHECKS.has(entry))
 
 /**
  * Coerce a stored `agents.delegator.commandAllowlist` value into a usable

@@ -102,6 +102,35 @@
         v-html="resultHtml"
       />
       <div
+        v-else-if="!isOpen && isRunning && props.task && progress.lastTool"
+        class="flex items-center justify-between gap-2 text-xs text-muted"
+      >
+        <div class="flex min-w-0 items-center gap-1.5">
+          <UIcon
+            name="i-lucide-wrench"
+            class="size-3.5 shrink-0 text-muted"
+          />
+          <span class="shrink-0">{{ progress.lastTool.name }}</span>
+          <span
+            v-if="progress.lastTool.target"
+            class="truncate"
+            >{{ progress.lastTool.target }}</span
+          >
+        </div>
+        <UTooltip
+          v-if="progress.writtenFiles.length > 0"
+          :text="progress.writtenFiles.join(', ')"
+          class="shrink-0"
+        >
+          <UBadge
+            :label="writtenFilesLabel"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+          />
+        </UTooltip>
+      </div>
+      <div
         v-else-if="isRunning && latestStepSummary"
         class="flex items-center gap-1.5 truncate text-xs text-muted"
       >
@@ -156,7 +185,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { cleanSubagentTitle, useSubagentStatus } from '@renderer/composables/useSubagentStatus'
 import type { DelegateAwaitResult } from '@renderer/composables/useMessageSegments'
-import type { SubagentSpec } from '@renderer/composables/useSubagentSpecs'
+import { subagentProgress, type SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**
@@ -213,6 +242,12 @@ const costLabel = computed(() => {
 const result = computed(() => props.task?.subagent?.result ?? props.awaitResult?.result)
 const resultHtml = computed(() => (result.value ? renderMarkdown(result.value) : ''))
 const failedMessage = computed(() => props.awaitResult?.error || 'Failed, no result returned')
+
+const progress = computed(() => subagentProgress(props.steps))
+const writtenFilesLabel = computed(() => {
+  const count = progress.value.writtenFiles.length
+  return `${count} ${count === 1 ? 'file' : 'files'} written`
+})
 
 const latestStepSummary = computed(() => {
   const steps = props.steps ?? []

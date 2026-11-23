@@ -57,7 +57,8 @@ export function coreMarkerGrammarLines(opts: { bash: boolean; writable?: boolean
       : []),
     '- list_dir {"path":"src"}',
     // The example must be a command every consumer may actually run: delegates
-    // get a governed shell (`delegate/commandPolicy.ts`) that refuses `git`.
-    ...(opts.bash ? ['- bash {"command":"npm run lint"}'] : [])
+    // get a governed shell (`delegate/commandPolicy.ts`) that refuses `git` and,
+    // by default, the whole-project checks.
+    ...(opts.bash ? ['- bash {"command":"npx prettier --check src/x.ts"}'] : [])
   ]
 }

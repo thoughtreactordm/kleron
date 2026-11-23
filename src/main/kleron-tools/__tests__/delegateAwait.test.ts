@@ -74,14 +74,21 @@ describe('kleron_delegate_await', () => {
     expect(await awaitJob(c, jobId)).toMatchObject({ jobId, success: false, error: 'boom' })
   })
 
-  it('names the job when the await itself times out', async () => {
+  it('reports a job as still running when the wait ends first', async () => {
     const c = conv()
     const jobId = start(c)
+    await vi.waitFor(() => expect(h.resolvers).toHaveLength(1))
 
     const reply = await awaitJob(c, jobId, 0.01)
 
-    expect(reply).toMatchObject({ jobId, success: false })
-    expect(String(reply.error)).toMatch(/Await timed out/)
+    expect(reply).toMatchObject({ jobId, status: 'running', model: 'ollama:m' })
+    expect(typeof reply.elapsedMs).toBe('number')
+    expect(reply).not.toHaveProperty('success')
+    expect(reply).not.toHaveProperty('error')
+    expect(reply).not.toHaveProperty('result')
+
+    h.resolvers[0]({ success: true, text: 'answer', model: 'm', durationMs: 1 })
+    expect(await awaitJob(c, jobId)).toMatchObject({ jobId, success: true, result: 'answer' })
   })
 
   it("names the job it could not find, including another conversation's", async () => {

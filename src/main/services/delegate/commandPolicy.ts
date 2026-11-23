@@ -226,8 +226,9 @@ export function governedShellSummary(
   return (
     'You may run ONLY these allowlisted verification commands, one per call, in the ' +
     `project directory: ${list}. ` +
-    'Everything else is refused, including git, gh, rm, curl, package installs, and any ' +
-    'command that chains, pipes, redirects or substitutes (&&, ||, ;, |, $(...), backticks, >). ' +
+    'Everything else is refused, including cd, ls, cat, grep, find, git, gh, rm, curl, package ' +
+    'installs, and any command that chains, pipes, redirects or substitutes (&&, ||, ;, |, ' +
+    '$(...), backticks, >). To list, read or search files, use your file tools, not the shell. ' +
     'Use relative forward-slash paths only: no `..`, no absolute paths. If a command is ' +
     'refused, read the refusal and choose an allowed command instead of retrying.'
   )

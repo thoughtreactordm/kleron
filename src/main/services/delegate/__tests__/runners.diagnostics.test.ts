@@ -67,6 +67,7 @@ describe('runKraDelegate diagnostics', () => {
     const result = await runKraDelegate({
       provider,
       model: 'gpt-oss:20b',
+      jobId: 'dlg-k3f9-1',
       prompt: SECRET_PROMPT,
       tools: [],
       preload: [{ label: 'notes.md', content: SECRET_FILE }],
@@ -79,7 +80,7 @@ describe('runKraDelegate diagnostics', () => {
     expect(result.success).toBe(true)
     expect(lines().map((l) => l.event)).toEqual(['start', 'tool', 'end'])
     for (const l of lines()) {
-      expect(l).toMatchObject({ brand: 'ollama', model: 'gpt-oss:20b' })
+      expect(l).toMatchObject({ brand: 'ollama', model: 'gpt-oss:20b', jobId: 'dlg-k3f9-1' })
       expect(typeof l.ms).toBe('number')
     }
     expect(event('start')[0]).toMatchObject({
