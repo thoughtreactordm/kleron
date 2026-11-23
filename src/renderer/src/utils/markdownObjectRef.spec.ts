@@ -63,6 +63,15 @@ describe('object references in Familiar text', () => {
     expect(chips(render('Done with WS31-12.'))).toEqual([['card', 'WS31-12']])
   })
 
+  it('matches a delegate job id with or without the boot marker', () => {
+    expect(chips(render('asked dlg-k3f9-12, then dlg-0042-1.'))).toEqual([
+      ['delegate', 'dlg-k3f9-12'],
+      ['delegate', 'dlg-0042-1']
+    ])
+    expect(chips(render('dlg-3 is from an older chat'))).toEqual([['delegate', 'dlg-3']])
+    expect(chips(render('dlg-k3f9 and dlg-k3f9-x and dlg-toolong-1'))).toEqual([])
+  })
+
   it('needs an artifact or task id the store knows', () => {
     expect(chips(render(`${TASK} and 01m66xq0v7g3k2y8h4b5c6d7e8-other`))).toEqual([['card', TASK]])
   })

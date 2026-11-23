@@ -649,6 +649,13 @@ function parseDelegateAwaitResult(
   try {
     const parsed = JSON.parse(content) as Record<string, unknown>
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    // A wait that ended before the job did carries no outcome yet.
+    if (
+      typeof parsed.success !== 'boolean' &&
+      (parsed.status === 'running' || parsed.status === 'queued')
+    ) {
+      return undefined
+    }
     const out: DelegateAwaitResult = {
       success:
         typeof parsed.success === 'boolean'

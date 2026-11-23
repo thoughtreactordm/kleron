@@ -209,7 +209,7 @@ import {
   type RoutedAgent
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
-import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../shared/delegate/commandAllowlist'
+import { VERIFY_COMMAND_ALLOWLIST } from '../../shared/delegate/commandAllowlist'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
 import { briefDocument } from './brief'
@@ -6090,7 +6090,7 @@ export class RunEngine implements FamiliarToolBridge {
       runTiers: runTiersFor(a.run),
       readOnlyDelegates: delegatesReadOnly(a.work, a.run),
       // The directive's own checks are checks: the run must pass them without asking.
-      allowlist: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST, ...a.work.access.checks]
+      allowlist: [...VERIFY_COMMAND_ALLOWLIST, ...a.work.access.checks]
     })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy

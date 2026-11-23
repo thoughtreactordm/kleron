@@ -46,12 +46,12 @@ describe('makeRunTool — command policy enforcement', () => {
   beforeEach(() => dispatchToolCall.mockClear())
 
   it.each([
-    'npm run lint && git push --force',
+    'npm run format && git push --force',
     'npx vitest run $(git rev-parse HEAD)',
     'git reset --hard origin/main',
     'npm install left-pad',
     'rm -rf src',
-    'npm run lint\ngit push'
+    'npm run format\ngit push'
   ])('refuses %j without ever reaching the dispatcher', async (command) => {
     const result = await runBash(command)
     expect(result.isError).toBe(true)
@@ -61,12 +61,12 @@ describe('makeRunTool — command policy enforcement', () => {
   })
 
   it('passes an allowlisted command through to the dispatcher unchanged', async () => {
-    const result = await runBash('npm run typecheck:node')
+    const result = await runBash('npm run format:check')
     expect(result.isError).toBe(false)
     expect(dispatchToolCall).toHaveBeenCalledOnce()
     expect(dispatchToolCall).toHaveBeenCalledWith(
       'bash',
-      { command: 'npm run typecheck:node' },
+      { command: 'npm run format:check' },
       expect.objectContaining({ cwd: '/project' })
     )
   })
@@ -76,7 +76,7 @@ describe('makeRunTool — command policy enforcement', () => {
     const result = await runTool({
       id: 'call_1',
       type: 'function',
-      function: { name: 'bash', arguments: JSON.stringify({ command: 'npm run lint' }) }
+      function: { name: 'bash', arguments: JSON.stringify({ command: 'npm run format' }) }
     })
     expect(result.isError).toBe(true)
     expect(result.content).toMatch(/disabled for delegates/)

@@ -18,6 +18,7 @@
 // Every job reaching a terminal state is handed to the injected `onFinished`
 // hook — the route log (WS23-9) — with each runner call it made.
 
+import { randomBytes } from 'node:crypto'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runners'
@@ -29,6 +30,8 @@ export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>)
 /** The runner the service drives — real impl is `runDelegate` from `./index`. */
 export type DelegateRunner = (opts: {
   id: string
+  /** The job's id, for the runner's diagnostics lines. */
+  jobId: string
   prompt: string
   files?: string[]
   wikiDocs?: string[]
@@ -104,6 +107,8 @@ export type DelegateJobFinished = (record: DelegateJobRecord) => void
 
 interface DelegateJob {
   jobId: string
+  /** Start order within this process; lower is older. */
+  seq: number
   conversationId: string
   emit: DelegateEmit
   model: string
@@ -142,6 +147,20 @@ export interface DelegateCancelOutcome {
   alreadyFinished: string[]
 }
 
+/**
+ * What `await` returns when its own timeout ends before the job does. The job
+ * goes on. `success: false` keeps a caller that treats this as a result failing
+ * closed; a caller that can wait again checks `isAwaitTimeout` first.
+ */
+export interface DelegateAwaitTimeout extends DelegateRunResult {
+  stillRunning: true
+  status: 'queued' | 'running'
+}
+
+export function isAwaitTimeout(result: DelegateRunResult): result is DelegateAwaitTimeout {
+  return (result as Partial<DelegateAwaitTimeout>).stillRunning === true
+}
+
 const CONCURRENCY_PER_CONVERSATION = 4
 const COMPLETED_RETENTION_PER_CONVERSATION = 20
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
@@ -157,6 +176,12 @@ export class DelegateJobService {
   private queues = new Map<string, string[]>()
   private running = new Map<string, number>()
   private seq = 0
+  /**
+   * Marks this process's ids (`dlg-<boot>-<n>`). `seq` restarts at 1 with the
+   * app, and the chat stores each job's card by conversation and job id, so a
+   * bare counter would hand a new job the stored result of an older one.
+   */
+  private readonly boot = randomBytes(4).readUInt32BE(0).toString(36).padStart(4, '0').slice(-4)
 
   /** jobId of each running job that holds an exclusive resource, and the resource's key. */
   private heldKeys = new Map<string, string>()
@@ -177,13 +202,15 @@ export class DelegateJobService {
    * Returns the jobId immediately — the caller awaits separately.
    */
   start(params: DelegateJobParams): string {
-    const jobId = `dlg-${++this.seq}`
+    const seq = ++this.seq
+    const jobId = `dlg-${this.boot}-${seq}`
     let settle!: (result: DelegateRunResult) => void
     const completion = new Promise<DelegateRunResult>((resolve) => {
       settle = resolve
     })
     const job: DelegateJob = {
       jobId,
+      seq,
       conversationId: params.conversationId,
       emit: params.emit,
       model: params.model,
@@ -217,8 +244,9 @@ export class DelegateJobService {
 
   /**
    * Block until the job finishes (or the await timeout elapses). Returns the
-   * job's `DelegateRunResult`, a timeout failure, or null when the job is unknown
-   * for this conversation. An await timeout does NOT cancel the job — a later
+   * job's `DelegateRunResult`, a `DelegateAwaitTimeout` when the wait ends first
+   * (not a failure of the job), or null when the job is unknown for this
+   * conversation. An await timeout does NOT cancel the job — a later
    * await/status still sees it (the job self-terminates at its own wall-clock).
    */
   async await(
@@ -235,18 +263,22 @@ export class DelegateJobService {
         ? timeoutSeconds * 1000
         : DEFAULT_JOB_TIMEOUT_MS
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<DelegateRunResult>((resolve) => {
-      timer = setTimeout(
-        () =>
-          resolve({
-            success: false,
-            text: '',
-            model: job.model,
-            durationMs: Date.now() - job.startedAt,
-            error: `Await timed out after ${Math.round(timeoutMs / 1000)}s (the job may still be running — check kleron_delegate_status).`
-          }),
-        timeoutMs
-      )
+    const timeout = new Promise<DelegateAwaitTimeout>((resolve) => {
+      timer = setTimeout(() => {
+        const status = job.status === 'queued' ? 'queued' : 'running'
+        const seconds = Math.round(timeoutMs / 1000)
+        resolve({
+          success: false,
+          text: '',
+          model: job.model,
+          durationMs: Date.now() - job.startedAt,
+          stillRunning: true,
+          status,
+          error:
+            `Still ${status} after waiting ${seconds}s: the wait ended, the job did not. ` +
+            'Await it again.'
+        })
+      }, timeoutMs)
       timer.unref?.()
     })
     try {
@@ -400,11 +432,11 @@ export class DelegateJobService {
 
   /**
    * Free the resource `job` held and start whatever was waiting for it, oldest
-   * job first across conversations (job ids count up).
+   * job first across conversations.
    */
   private releaseKey(job: DelegateJob): void {
     if (!this.heldKeys.delete(job.jobId)) return
-    const seqOf = (id: string): number => Number(id.slice(4))
+    const seqOf = (id: string): number => this.jobs.get(id)?.seq ?? 0
     const waiting = [...this.queues.entries()]
       .filter(([, queue]) => queue.length > 0)
       .sort(([, a], [, b]) => seqOf(a[0]) - seqOf(b[0]))
@@ -447,6 +479,7 @@ export class DelegateJobService {
     try {
       return await this.runner({
         id: job.model,
+        jobId: job.jobId,
         prompt: job.params.prompt,
         files: job.params.files,
         wikiDocs: job.params.wikiDocs,

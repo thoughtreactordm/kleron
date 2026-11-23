@@ -204,4 +204,151 @@ describe('groupRoundParts', () => {
       }
     })
   })
+
+  describe('delegate await that ended before the job', () => {
+    it('folds away a running await and leaves spawn card without awaitResult', () => {
+      const parts: RoundInnerPart[] = [
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate',
+          summary: 'Delegate',
+          callId: 'spawn-k3f9-1',
+          toolInput: { prompt: 'Run task', model: 'ollama:m' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'spawn-k3f9-1',
+          content: JSON.stringify({ jobId: 'dlg-k3f9-1', model: 'ollama:m', status: 'started' })
+        },
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate_await',
+          summary: 'Delegate await',
+          callId: 'await-running',
+          toolInput: { jobId: 'dlg-k3f9-1' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'await-running',
+          content: JSON.stringify({
+            jobId: 'dlg-k3f9-1',
+            status: 'running',
+            model: 'ollama:m',
+            elapsedMs: 120000,
+            note: 'Still running'
+          })
+        }
+      ]
+      const groups = groupRoundParts(parts)
+      expect(groups).toHaveLength(1)
+      expect(groups[0].kind).toBe('tool-card')
+      if (groups[0].kind === 'tool-card') {
+        expect(groups[0].toolUse.callId).toBe('spawn-k3f9-1')
+        expect(groups[0].awaitResult).toBeUndefined()
+      }
+    })
+
+    it('folds away intermediate running await and attaches final completed result', () => {
+      const parts: RoundInnerPart[] = [
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate',
+          summary: 'Delegate',
+          callId: 'spawn-k3f9-1',
+          toolInput: { prompt: 'Run task', model: 'ollama:m' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'spawn-k3f9-1',
+          content: JSON.stringify({ jobId: 'dlg-k3f9-1', model: 'ollama:m', status: 'started' })
+        },
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate_await',
+          summary: 'Delegate await',
+          callId: 'await-running',
+          toolInput: { jobId: 'dlg-k3f9-1' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'await-running',
+          content: JSON.stringify({
+            jobId: 'dlg-k3f9-1',
+            status: 'running',
+            model: 'ollama:m',
+            elapsedMs: 120000,
+            note: 'Still running'
+          })
+        },
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate_await',
+          summary: 'Delegate await',
+          callId: 'await-done',
+          toolInput: { jobId: 'dlg-k3f9-1' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'await-done',
+          content: JSON.stringify({
+            jobId: 'dlg-k3f9-1',
+            success: true,
+            result: 'the answer',
+            model: 'ollama:m',
+            durationMs: 5
+          })
+        }
+      ]
+      const groups = groupRoundParts(parts)
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).toMatchObject({
+        kind: 'tool-card',
+        toolUse: { callId: 'spawn-k3f9-1' },
+        awaitResult: {
+          success: true,
+          result: 'the answer'
+        }
+      })
+    })
+
+    it('folds away a queued await and leaves spawn card without awaitResult', () => {
+      const parts: RoundInnerPart[] = [
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate',
+          summary: 'Delegate',
+          callId: 'spawn-queued',
+          toolInput: { prompt: 'Run task', model: 'ollama:m' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'spawn-queued',
+          content: JSON.stringify({ jobId: 'dlg-k3f9-1', model: 'ollama:m', status: 'started' })
+        },
+        {
+          type: 'tool-use',
+          toolName: 'kleron_delegate_await',
+          summary: 'Delegate await',
+          callId: 'await-queued',
+          toolInput: { jobId: 'dlg-k3f9-1' }
+        },
+        {
+          type: 'tool-result',
+          callId: 'await-queued',
+          content: JSON.stringify({
+            jobId: 'dlg-k3f9-1',
+            status: 'queued',
+            model: 'ollama:m'
+          })
+        }
+      ]
+      const groups = groupRoundParts(parts)
+      expect(groups).toHaveLength(1)
+      expect(groups[0].kind).toBe('tool-card')
+      if (groups[0].kind === 'tool-card') {
+        expect(groups[0].toolUse.callId).toBe('spawn-queued')
+        expect(groups[0].awaitResult).toBeUndefined()
+      }
+    })
+  })
 })

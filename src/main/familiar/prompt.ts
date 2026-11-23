@@ -295,7 +295,7 @@ export function referencesSection(): string {
     '- Files by workspace-relative path (`src/main/app.ts`, `src/main/app.ts:42`): never ' +
       'absolute paths or file:// links.',
     '- Wiki docs as [[doc-name]], board cards by static id (WS31-12), artifacts and delegate ' +
-      'jobs by id (dlg-3), and tools by full name (kleron_…, mcp__<server>__<tool>, `Read`).',
+      'jobs by id (dlg-k3f9-3), and tools by full name (kleron_…, mcp__<server>__<tool>, `Read`).',
     '- For anything else, or a name that could be read two ways, use a link: ' +
       '[label](kleron://file/<path>), kleron://doc/<name>, kleron://card/<id>, ' +
       'kleron://artifact/<id>, kleron://delegate/<jobId>, kleron://run/<id> or ' +
