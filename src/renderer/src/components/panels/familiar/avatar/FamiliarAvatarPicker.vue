@@ -34,7 +34,7 @@
               :color="draft.species === id ? 'primary' : 'neutral'"
               :aria-label="SPECIES[id].label"
               :aria-pressed="draft.species === id"
-              :disabled="!familiar.running"
+              :disabled="disabled"
               square
               class="p-1"
               @click="pickSpecies(id)"
@@ -60,7 +60,7 @@
               :color="draft.color === color ? 'primary' : 'neutral'"
               :aria-label="`${title(color)} fur`"
               :aria-pressed="draft.color === color"
-              :disabled="!familiar.running"
+              :disabled="disabled"
               square
               size="sm"
               @click="draft.color = color"
@@ -73,11 +73,16 @@
           </UTooltip>
         </div>
 
-        <span class="type-supporting text-muted">Tone</span>
+        <span
+          v-if="tones"
+          class="type-supporting text-muted"
+          >Tone</span
+        >
         <URadioGroup
+          v-if="tones"
           v-model="draft.tone"
           :items="toneItems"
-          :disabled="!familiar.running"
+          :disabled="disabled"
           aria-label="Fur tone"
           variant="table"
           orientation="horizontal"
@@ -101,7 +106,7 @@
               :color="draft.eye === accent ? 'primary' : 'neutral'"
               :aria-label="accentTitle(accent)"
               :aria-pressed="draft.eye === accent"
-              :disabled="!familiar.running"
+              :disabled="disabled"
               square
               size="sm"
               @click="draft.eye = accent"
@@ -126,22 +131,22 @@
       <UButton
         label="Save"
         :loading="saving"
-        :disabled="!familiar.running || !dirty"
-        @click="save"
+        :disabled="disabled || !dirty"
+        @click="saveDraft"
       />
       <UTooltip :text="`Back to the ${SPECIES[draft.species].label.toLowerCase()}'s own colours`">
         <UButton
           label="Reset colours"
           color="neutral"
           variant="ghost"
-          :disabled="!familiar.running || isDefaults"
+          :disabled="disabled || isDefaults"
           @click="reset"
         />
       </UTooltip>
       <span
-        v-if="!familiar.running"
+        v-if="disabled && disabledHint"
         class="type-supporting text-muted"
-        >Turn Familiar on to change its look.</span
+        >{{ disabledHint }}</span
       >
     </div>
   </div>
@@ -149,9 +154,10 @@
 
 <script setup lang="ts">
 /**
- * Pick what Familiar looks like (spec-familiar-avatar §9): an animal, its fur,
- * tone and eyes, previewed in each expression. Saving writes the look to
- * Familiar's store, and every avatar picks it up from the status.
+ * Pick what a Familiar looks like (spec-familiar-avatar §9): an animal, its fur,
+ * tone and eyes, previewed in each expression. `save` writes the look where the
+ * caller keeps it: the old Familiar's store, or a squad Familiar's domain file
+ * (whose tone is always soft, so it hides Tone).
  */
 import { computed, ref, watch } from 'vue'
 import {
@@ -163,7 +169,6 @@ import {
   type FamiliarEyeColor,
   type FamiliarSpeciesId
 } from '@shared/familiar/types'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import { notifyError } from '@renderer/utils/notifyError'
 import FamiliarAvatar from './FamiliarAvatar.vue'
 import { accentFill, EXPR, PAL, SPECIES, TONES, type FamiliarExpression } from './kit'
@@ -171,9 +176,25 @@ import { accentFill, EXPR, PAL, SPECIES, TONES, type FamiliarExpression } from '
 /** The solid-ink eye's swatch: the darkest stone, as ink reads on most fur. */
 const INK_SWATCH = PAL.stone[900]
 
-const familiar = useFamiliarStore()
+const props = withDefaults(
+  defineProps<{
+    /** The saved look. */
+    look: FamiliarLook
+    save: (look: FamiliarLook) => Promise<unknown>
+    /** For the error toast: `Couldn't save Vivi's look`. */
+    name?: string
+    disabled?: boolean
+    /** Shown beside Save while disabled. */
+    disabledHint?: string
+    /** Offer the fur tone. */
+    tones?: boolean
+  }>(),
+  { name: 'Familiar', disabled: false, disabledHint: undefined, tones: true }
+)
 
-const draft = ref<FamiliarLook>({ ...familiar.look })
+const emit = defineEmits<{ saved: [] }>()
+
+const draft = ref<FamiliarLook>({ ...props.look })
 const preview = ref<FamiliarExpression>('idle')
 const saving = ref(false)
 
@@ -182,13 +203,13 @@ const same = (a: FamiliarLook, b: FamiliarLook): boolean =>
 
 // A look saved elsewhere (another window) replaces the draft unless you've changed it.
 watch(
-  () => familiar.look,
+  () => props.look,
   (now, before) => {
     if (same(draft.value, before)) draft.value = { ...now }
   }
 )
 
-const dirty = computed(() => !same(draft.value, familiar.look))
+const dirty = computed(() => !same(draft.value, props.look))
 const isDefaults = computed(() => same(draft.value, defaultsOf(draft.value.species)))
 
 const toneItems = FAMILIAR_TONES.map((t) => ({ value: t, label: TONES[t].label }))
@@ -213,7 +234,8 @@ function accentTitle(accent: FamiliarEyeColor): string {
 
 function defaultsOf(species: FamiliarSpeciesId): FamiliarLook {
   const { color, eye, tone = 'soft' } = SPECIES[species].colors
-  return { species, color, eye, tone }
+  // Without the tone control, the tone stays as the look has it.
+  return { species, color, eye, tone: props.tones ? tone : props.look.tone }
 }
 
 /** A new animal comes in its own colours. */
@@ -225,13 +247,14 @@ function reset(): void {
   draft.value = defaultsOf(draft.value.species)
 }
 
-async function save(): Promise<void> {
+async function saveDraft(): Promise<void> {
   saving.value = true
   try {
-    await familiar.saveAvatar({ ...draft.value })
+    await props.save({ ...draft.value })
+    emit('saved')
   } catch (error) {
     notifyError({
-      title: "Couldn't save Familiar's avatar",
+      title: `Couldn't save ${props.name}'s look`,
       error,
       description: 'Your pick is still here. Try Save again.'
     })

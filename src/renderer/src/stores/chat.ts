@@ -641,11 +641,19 @@ export const useChatStore = defineStore('chat', () => {
     const turns: { id: string; title: string; step: string }[] = []
     for (const [key, state] of convStates) {
       if (convSpace.get(key) !== spaceId) continue
-      if (state.activeTerminalId === null && state.streamingTurnTerminalId === null) continue
+      // A turn parked on background tasks isn't over: the CLI resumes it when
+      // they finish, so a squad job or a dispatch waiting on it is still running.
+      const parked = state.backgroundWaitTasks.length
+      if (state.activeTerminalId === null && state.streamingTurnTerminalId === null && !parked) {
+        continue
+      }
       turns.push({
         id: key,
         title: summaryOf(key)?.title || 'Untitled chat',
-        step: turnStep(state.messages)
+        step:
+          state.activeTerminalId === null && state.streamingTurnTerminalId === null
+            ? `Waiting on ${parked === 1 ? 'a background task' : `${parked} background tasks`}`
+            : turnStep(state.messages)
       })
     }
     return turns
@@ -1388,12 +1396,17 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Set a specific conversation's permission mode (mirrors the focused setter). */
-  function setPermissionModeFor(convId: string | null, requested: PermissionMode): void {
+  function setPermissionModeFor(
+    convId: string | null,
+    requested: PermissionMode,
+    opts: { sticky?: boolean } = {}
+  ): void {
     const convKey = keyFor(convId)
     const mode = boundPermissionMode(convKey, requested)
     permissionModes.set(convKey, mode)
-    // Persist as the sticky default so the choice survives app restarts.
-    void settingsStore.set('chat.permissionMode', mode)
+    // Persist as the sticky default so the choice survives app restarts. A
+    // squad job's unattended mode is its own, not the user's new default.
+    if (opts.sticky !== false) void settingsStore.set('chat.permissionMode', mode)
     syncPermissionMode(convKey)
     // Short-circuit: switching to Auto mid-turn should also clear any card
     // already on screen, not just future requests. Questions / plan exits still
@@ -3053,7 +3066,11 @@ export const useChatStore = defineStore('chat', () => {
        * the shown space's.
        */
       spaceId?: SpaceId
+      /** Create it in the Hub's db, with no pinned cwd: a Familiar's thread (spec-familiar-squad R25). */
+      hub?: boolean
       origin?: ConversationOrigin
+      /** Keep `title` as given: auto-titling leaves it alone. */
+      fixedTitle?: boolean
     } = {}
   ): Promise<string> {
     const id = opts.id ?? crypto.randomUUID()
@@ -3061,8 +3078,9 @@ export const useChatStore = defineStore('chat', () => {
     const agentId = opts.agentId ?? sticky.agentId
     const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
     const agentIcon = resolveAgent(agentId)?.icon ?? ''
-    const pinnedCwd = opts.cwd ?? resolveDefaultCwd()
-    const elsewhere = opts.spaceId && opts.spaceId !== shownSpaceId.value ? opts.spaceId : null
+    const pinnedCwd = opts.hub ? (opts.cwd ?? null) : (opts.cwd ?? resolveDefaultCwd())
+    const elsewhere =
+      !opts.hub && opts.spaceId && opts.spaceId !== shownSpaceId.value ? opts.spaceId : null
 
     await window.api.chatCreateConversation(
       {
@@ -3072,10 +3090,12 @@ export const useChatStore = defineStore('chat', () => {
         composerSelection: { agentId, effort: sticky.effort },
         cwd: pinnedCwd,
         ...(opts.sessionIds && { sessionIds: opts.sessionIds }),
-        ...(opts.origin && { origin: opts.origin })
+        ...(opts.origin && { origin: opts.origin }),
+        ...(opts.fixedTitle && { titleManuallySet: true })
       },
-      opts.spaceId ? { spaceId: opts.spaceId } : undefined
+      opts.hub ? 'hub' : opts.spaceId ? { spaceId: opts.spaceId } : undefined
     )
+    if (opts.hub) hubConvIds.add(id)
     // Freshly minted and empty — memory is authoritative, so a later hydrate
     // should no-op rather than re-fetch.
     const state = ensureConvState(id)
@@ -3098,7 +3118,7 @@ export const useChatStore = defineStore('chat', () => {
           updatedAt: Date.now(),
           messageCount: 0,
           lastMessagePreview: null,
-          titleManuallySet: false,
+          titleManuallySet: !!opts.fixedTitle,
           origin: opts.origin ?? null
         },
         ...slot.conversations
@@ -3475,6 +3495,35 @@ export const useChatStore = defineStore('chat', () => {
     return Number.isFinite(n) && n >= 1 ? n : CHAT_MESSAGES_PAGE_SIZE
   }
 
+  /**
+   * Wait out the writes still in flight for a conversation's loaded messages. A
+   * reply's completion chain persists after its turn stops streaming, so a
+   * reader of the DB (a thread's compaction) waits here first.
+   */
+  async function settleWritesFor(conversationId: string): Promise<void> {
+    const messages = convStates.get(conversationId)?.messages ?? []
+    await Promise.allSettled(messages.flatMap((m) => inflightPersist.get(m.id) ?? []))
+  }
+
+  /**
+   * Re-read a loaded conversation's tail from the DB after main rewrote it (a
+   * thread's compaction, spec-familiar-squad R25). Everything else in its state
+   * stays. A conversation that isn't loaded, or is mid-turn, is left alone: the
+   * next hydrate reads the new rows anyway. Writes in flight land first: one
+   * whose message left memory would lose its place in the sort order.
+   */
+  async function reloadMessagesFor(conversationId: string): Promise<void> {
+    const state = convStates.get(conversationId)
+    if (!state?.hydrated || state.activeTerminalId || state.streamingTurnTerminalId) return
+    await settleWritesFor(conversationId)
+    if (state.activeTerminalId || state.streamingTurnTerminalId) return
+    const page = await window.api.chatGetMessages(conversationId, { limit: messageWindowSize() })
+    if (state.activeTerminalId || state.streamingTurnTerminalId) return
+    state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
+    state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+    state.hasMoreOlder = page.hasMore
+  }
+
   async function hydrateConversation(conversationId: string): Promise<void> {
     // Skip only when the state was truly hydrated (loaded from DB or minted
     // in-session). A bare placeholder from `ensureConvState` is `hydrated:
@@ -3667,6 +3716,11 @@ export const useChatStore = defineStore('chat', () => {
     _currentConvId.value = conversationId
     notifyScroll()
     rememberFocus(conversationId)
+    // A focus flip during the await (going to the Hub from a space) sweeps
+    // `evictStaleConversations` before this target is anyone's focus, so a
+    // thread only a popover had loaded can be dropped mid-switch. Now that it
+    // is focused it's safe from the sweep: load it again if it went.
+    if (!convStates.get(conversationId)?.hydrated) await hydrateConversation(conversationId)
   }
 
   function startNewChat(): void {
@@ -3850,6 +3904,8 @@ export const useChatStore = defineStore('chat', () => {
     setFafoFor,
     setFreshFor,
     hydrateConversation,
+    settleWritesFor,
+    reloadMessagesFor,
     activeTerminalId,
     streamingTurnTerminalId,
     isStreaming,
@@ -4039,6 +4095,8 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'thinking':
         case 'tool-use':
         case 'tool-result':
+        case 'squad-job-line':
+        case 'squad-route':
           return ''
       }
     })

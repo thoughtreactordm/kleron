@@ -94,15 +94,6 @@
             <span class="type-item-title min-w-0 flex-1 truncate text-left text-default">
               {{ row.ws.name }}
             </span>
-            <UTooltip
-              v-if="familiar.ownershipFor(row.ws.tag)"
-              :text="`Owned by ${familiar.name}`"
-            >
-              <UIcon
-                name="i-lucide-cat"
-                class="size-3.5 shrink-0 text-primary"
-              />
-            </UTooltip>
             <!-- Bound-ticket badge renders here once external linking lands. -->
             <span class="inline-flex shrink-0 empty:hidden">
               <slot
@@ -152,7 +143,6 @@
 import { computed, ref } from 'vue'
 import type { Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { pluralizeTypeName, reportWorkstreamError } from '@renderer/utils/workstreamLabel'
 
@@ -166,7 +156,6 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
-const familiar = useFamiliarStore()
 
 /** Archived streams arrive with external-ticket archive. This tab is the placeholder. */
 const tab = ref<'active' | 'archived'>('active')
@@ -202,8 +191,7 @@ function countLabel(count: number): string {
 }
 
 function rowLabel(row: { ws: Workstream; count: number }): string {
-  const owned = familiar.ownershipFor(row.ws.tag) ? `, owned by ${familiar.name}` : ''
-  return `${row.ws.name}, tag ${row.ws.tag}, ${countLabel(row.count)}${owned}`
+  return `${row.ws.name}, tag ${row.ws.tag}, ${countLabel(row.count)}`
 }
 
 async function moveWorkstream(tag: string, dir: 'up' | 'down'): Promise<void> {

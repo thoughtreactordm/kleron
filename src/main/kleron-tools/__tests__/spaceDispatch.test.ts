@@ -62,7 +62,7 @@ import { KanbanService } from '../../services/KanbanService'
 import type { SpaceEntry, SpaceStatusReport } from '../../../shared/spaces'
 import type { Conversation } from '../../../shared/chatDb'
 import type { KleronToolContext } from '../core'
-import { gateHub } from '../gate'
+import { gateHub, gateHubDispatch } from '../gate'
 import { setSpaceEntriesSource, setSpaceStatusReports } from '../spaces'
 import {
   DISPATCH_START_GRACE_MS,
@@ -165,7 +165,7 @@ beforeEach(() => {
         ok: true,
         chatId: 'chat-1',
         agent: 'Claude Sonnet',
-        worktree: input.worktree,
+        worktree: input.worktree !== false,
         woke: input.entry.id === 'space-gamma'
       }
     },
@@ -174,11 +174,14 @@ beforeEach(() => {
 })
 
 describe('kleron_space_dispatch (WS35-24)', () => {
-  it('is registered and Hub-only', () => {
+  it("is registered and Hub-only, and dispatch isn't in a Familiar's thread", () => {
     expect(KLERON_TOOLS).toContain(spaceDispatch)
     expect(KLERON_TOOLS).toContain(spaceResult)
-    expect(spaceDispatch.gate).toBe(gateHub)
+    expect(spaceDispatch.gate).toBe(gateHubDispatch)
     expect(spaceResult.gate).toBe(gateHub)
+    const hub = { hub: true } as Parameters<typeof gateHub>[0]
+    expect(gateHubDispatch(hub)).toBe(true)
+    expect(gateHubDispatch({ ...hub, squadThread: true })).toBe(false)
   })
 
   it('returns the chat id at once, with no worktree unless asked', async () => {
@@ -192,7 +195,7 @@ describe('kleron_space_dispatch (WS35-24)', () => {
       worktree: false
     })
     expect(dispatched[0]).toMatchObject({
-      hubConversationId: 'hub-conv',
+      origin: { kind: 'hub', conversationId: 'hub-conv' },
       prompt: 'Fix the test',
       worktree: false
     })

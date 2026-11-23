@@ -551,6 +551,8 @@ export class KleronMcpService {
       planFlow: adapter.capabilities.planFlow,
       taskSource: adapter.capabilities.taskSource,
       hub: binding.hub,
+      cwd: binding.cwd,
+      conversationId: binding.conversationId,
       ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)

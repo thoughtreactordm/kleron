@@ -234,17 +234,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     multiInstance: true,
     minWidth: 320
   },
-  familiar: {
-    id: 'familiar',
-    // spec-familiar D12: the panel exists only while Familiar is on (Advanced only)
-    featureKey: 'familiar.enabled',
-    minTier: 'advanced',
-    title: 'Familiar',
-    icon: 'i-lucide-cat',
-    keywords: ['inbox', 'approvals', 'directives', 'access', 'runs', 'policy', 'autonomous'],
-    defaultSlot: 'right',
-    minWidth: 340
-  },
   insights: {
     id: 'insights',
     featureKey: 'panels.enabled.insights',

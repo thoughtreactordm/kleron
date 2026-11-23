@@ -21,6 +21,8 @@ import {
 import { settingsService } from '../services/SettingsService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
+import { errMessage } from '../kleron-tools/core'
+import { MissingBaseError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
@@ -32,6 +34,7 @@ import {
   describeClaimHolder,
   localPath,
   type HubDispatchReply,
+  type PreparedWorktree,
   type HubDispatchRequest,
   type SpaceId
 } from '../../shared/spaces'
@@ -55,21 +58,27 @@ function defaultCwd(id: SpaceId): string | null {
 }
 
 /** Make the space live in main without showing it (H33). */
-function wake(input: HubDispatchInput): { ok: true; woke: boolean } | { ok: false; error: string } {
+function wake(
+  input: HubDispatchInput
+): { ok: true; woke: boolean } | { ok: false; error: string; lasting: true } {
   const { entry } = input
   if (isSpaceLive(entry.id)) return { ok: true, woke: false }
   const at = localPath(entry)
-  if (!at) return { ok: false, error: `${entry.name} can't be reached from this machine.` }
+  if (!at) {
+    return { ok: false, lasting: true, error: `${entry.name} can't be reached from this machine.` }
+  }
   const opened = openSpaceInMain({ kind: entry.kind, path: at, name: entry.name })
   if (opened.ok) return { ok: true, woke: true }
   if (opened.reason === 'claimed') {
     return {
       ok: false,
+      lasting: true,
       error: `${entry.name} is open in ${describeClaimHolder(opened.holder)}, so this window can't run work in it.`
     }
   }
   return {
     ok: false,
+    lasting: true,
     error:
       `${entry.name} couldn't be opened` +
       (opened.unavailable.length ? `: ${opened.unavailable.join(', ')} unavailable.` : '.')
@@ -112,24 +121,44 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   const pmRoot = getSpacePmRoot(entry.id)
   const cwd = defaultCwd(entry.id)
   const at = localPath(entry)
-  if (!pmRoot || !cwd || !at) return { ok: false, error: `${entry.name} has no folder to work in.` }
+  if (!pmRoot || !cwd || !at) {
+    return { ok: false, lasting: true, error: `${entry.name} has no folder to work in.` }
+  }
+  let prepared: PreparedWorktree | undefined
+  if (typeof input.worktree === 'object') {
+    try {
+      const { branch, path, base } = input.worktree
+      prepared = await prepareJobWorktree(cwd, branch, path, base)
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}`,
+        // A base that isn't there won't appear by retrying: it waits for you.
+        ...(err instanceof MissingBaseError ? { lasting: true as const } : {})
+      }
+    }
+  }
   const reply = await ask({
     requestId: randomUUID(),
     spaceId: entry.id,
     space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
     cwd,
-    hubConversationId: input.hubConversationId,
+    origin: input.origin,
     prompt: input.prompt,
+    ...(input.title ? { title: input.title } : {}),
     ...(input.agent ? { agent: input.agent } : {}),
     ...(input.model ? { model: input.model } : {}),
-    worktree: input.worktree
+    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    worktree: prepared ?? input.worktree === true
   })
   if (!reply.ok) return { ok: false, error: reply.error }
   return {
     ok: true,
     chatId: reply.chatId,
     agent: reply.agent,
+    ...(reply.brand ? { brand: reply.brand } : {}),
     worktree: reply.worktree,
+    ...(prepared ? { prepared } : {}),
     woke: woken.woke
   }
 }

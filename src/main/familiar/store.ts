@@ -71,6 +71,8 @@ import type {
   ConnectorRef,
   ConnectorRefKind
 } from './connectors/types'
+import type { ScheduleState, ScheduleStateStore } from './scheduler'
+import { scheduleStateTable } from './scheduleStateTable'
 
 /** The slice of better-sqlite3 the store uses (node:sqlite matches it). */
 export interface FamiliarDb {
@@ -346,42 +348,7 @@ function toBrief(r: Row): FamiliarBrief {
   }
 }
 
-/** One schedule source's row (`schedule_state`); see 002_schedule_state.sql. */
-export interface ScheduleState {
-  sourceId: string
-  label: string
-  lastSlotAt: number | null
-  lastFiredAt: number | null
-  lastResult: string | null
-  offerSlotAt: number | null
-  offeredAt: number | null
-  /** Paused from the Schedules list (027_schedule_pause.sql). */
-  paused: boolean
-}
-
-const emptyScheduleState = (sourceId: string): ScheduleState => ({
-  sourceId,
-  label: '',
-  lastSlotAt: null,
-  lastFiredAt: null,
-  lastResult: null,
-  offerSlotAt: null,
-  offeredAt: null,
-  paused: false
-})
-
-function toScheduleState(r: Row): ScheduleState {
-  return {
-    sourceId: String(r.source_id),
-    label: String(r.label),
-    lastSlotAt: num(r.last_slot_at),
-    lastFiredAt: num(r.last_fired_at),
-    lastResult: str(r.last_result),
-    offerSlotAt: num(r.offer_slot_at),
-    offeredAt: num(r.offered_at),
-    paused: Number(r.paused ?? 0) === 1
-  }
-}
+export type { ScheduleState }
 
 /** One event source's polling state for a project (`event_state`, 026_event_sources.sql). */
 export interface EventState {
@@ -560,7 +527,11 @@ const sameUpdate = (last: FamiliarCardUpdate, draft: FamiliarCardUpdate): boolea
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
 
 export class FamiliarStore {
-  constructor(private readonly db: FamiliarDb) {}
+  private readonly schedules: ScheduleStateStore
+
+  constructor(private readonly db: FamiliarDb) {
+    this.schedules = scheduleStateTable(db, 'schedule_state')
+  }
 
   // ── familiar ───────────────────────────────────────────────────────────────
 
@@ -1690,40 +1661,12 @@ export class FamiliarStore {
   // ── schedule_state ─────────────────────────────────────────────────────────
 
   getScheduleState(sourceId: string): ScheduleState | null {
-    const r = this.db.prepare('SELECT * FROM schedule_state WHERE source_id = ?').get(sourceId) as
-      | Row
-      | undefined
-    return r ? toScheduleState(r) : null
+    return this.schedules.getScheduleState(sourceId)
   }
 
   /** Insert or update a source's row; fields left out keep their value. */
   saveScheduleState(sourceId: string, patch: Partial<Omit<ScheduleState, 'sourceId'>>): void {
-    const next = { ...emptyScheduleState(sourceId), ...this.getScheduleState(sourceId), ...patch }
-    this.db
-      .prepare(
-        `INSERT INTO schedule_state (
-          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at,
-          paused
-        ) VALUES (
-          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at,
-          @paused
-        )
-        ON CONFLICT (source_id) DO UPDATE SET
-          label = excluded.label, last_slot_at = excluded.last_slot_at,
-          last_fired_at = excluded.last_fired_at, last_result = excluded.last_result,
-          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at,
-          paused = excluded.paused`
-      )
-      .run({
-        source_id: sourceId,
-        label: next.label,
-        last_slot_at: next.lastSlotAt,
-        last_fired_at: next.lastFiredAt,
-        last_result: next.lastResult,
-        offer_slot_at: next.offerSlotAt,
-        offered_at: next.offeredAt,
-        paused: next.paused ? 1 : 0
-      })
+    this.schedules.saveScheduleState(sourceId, patch)
   }
 
   /**
@@ -1731,7 +1674,7 @@ export class FamiliarStore {
    * up (Familiar turned off). A pending catch-up offer stays.
    */
   markSchedulesOff(): void {
-    this.db.prepare(`UPDATE schedule_state SET last_result = 'off'`).run()
+    this.schedules.markSchedulesOff()
   }
 
   /** Catch-up offers waiting in the inbox, newest first. */

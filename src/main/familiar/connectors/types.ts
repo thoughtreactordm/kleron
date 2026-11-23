@@ -150,7 +150,7 @@ export type RequestNote =
 export interface ConnectorConfig {
   enabled: boolean
   provider: ConnectorProvider
-  detail: SettingsSchema['familiar.connector.detail']
+  detail: 'summaries' | 'counts'
   allowApprove: boolean
   /** Each event's own switch. */
   events: Record<FamiliarPushEvent, boolean>

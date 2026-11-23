@@ -52,6 +52,7 @@
       <component
         :is="currentStepComponent"
         v-if="currentStepComponent"
+        v-bind="currentStepProps"
       />
       <div
         v-else
@@ -92,7 +93,7 @@
         v-if="currentStep.skippable"
         variant="ghost"
         color="neutral"
-        label="Skip"
+        :label="currentStep.skipLabel ?? 'Skip'"
         @click="skip"
       />
       <span v-else />
@@ -111,8 +112,9 @@
         >
           <UButton
             trailing-icon="i-lucide-arrow-right"
-            label="Next"
+            :label="currentStep.nextLabel ?? 'Next'"
             :disabled="!canProceed"
+            :loading="advancing"
             @click="next"
           />
         </UTooltip>
@@ -137,6 +139,9 @@ import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import ExperienceModeStep from './steps/ExperienceModeStep.vue'
 import ModelCliStep from './steps/ModelCliStep.vue'
 import AppearanceEditorStep from './steps/AppearanceEditorStep.vue'
+import SquadMeet from '@renderer/components/hub/SquadMeet.vue'
+import { useSquadDraft } from '@renderer/composables/useSquadDraft'
+import { modeAtLeast } from '@shared/settings/modes'
 import Logo from '@renderer/components/layout/Logo.vue'
 import StepperModal, {
   type StepperModalStep,
@@ -149,12 +154,15 @@ interface OnboardingStep extends StepperModalStep {
   skippable?: boolean
   /** Next-button tooltip while the step blocks proceeding. */
   blockedHint?: string
+  /** The Next and Skip buttons' labels, when the step names its own. */
+  nextLabel?: string
+  skipLabel?: string
 }
 
 // Scaffold steps. The model/CLI (WS4-4), appearance (WS4-5), skip-to-defaults
 // (WS4-6), and feature tour (WS4-7) cards extend this list and fill the matching
 // `#step-<key>` slots; this shell only owns the wrapper, progress, and lifecycle.
-const steps: OnboardingStep[] = [
+const ALL_STEPS: OnboardingStep[] = [
   {
     key: 'mode',
     label: 'Experience',
@@ -172,6 +180,19 @@ const steps: OnboardingStep[] = [
     icon: 'i-lucide-bot',
     body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Agent Runtimes.)',
     blockedHint: 'Connect at least one agent to continue'
+  },
+  {
+    // Replaces the old Familiar step (spec-familiar-squad U10). "Not now" leaves
+    // the Familiars off, with Activate Familiars in the Hub's Squad box (U12).
+    key: 'squad',
+    label: 'Squad',
+    title: 'Meet your squad',
+    description: 'Familiars that work while you are busy',
+    icon: 'i-lucide-paw-print',
+    body: '',
+    skippable: true,
+    nextLabel: 'Start the squad',
+    skipLabel: 'Not now'
   },
   {
     key: 'appearance',
@@ -197,11 +218,20 @@ const steps: OnboardingStep[] = [
 const STEP_COMPONENTS: Record<string, Component> = {
   mode: markRaw(ExperienceModeStep),
   agents: markRaw(ModelCliStep),
-  appearance: markRaw(AppearanceEditorStep)
+  appearance: markRaw(AppearanceEditorStep),
+  squad: markRaw(SquadMeet)
 }
 
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
+const squadDraft = useSquadDraft()
+
+/** The steps for the mode being picked: the squad is Advanced's (WS24 tier of `familiar.enabled`). */
+const steps = computed(() => {
+  const mode = onboarding.pendingMode ?? settingsStore.mode
+  const advanced = mode !== 'unset' && modeAtLeast(mode, 'advanced')
+  return ALL_STEPS.filter((s) => s.key !== 'squad' || advanced)
+})
 const { resolve: resolveShortcut } = useShortcuts()
 
 /** The palette binding as kbd keys, honoring user overrides. */
@@ -210,9 +240,12 @@ const paletteKbds = computed(() => bindingToKbds(resolveShortcut('commandPalette
 const stepIndex = ref(0)
 /** Furthest step reached this run — the sidebar can jump anywhere up to it. */
 const maxReached = ref(0)
-const currentStep = computed(() => steps[stepIndex.value])
+const currentStep = computed(() => steps.value[stepIndex.value])
 const currentStepComponent = computed(() => STEP_COMPONENTS[currentStep.value.key])
-const isLastStep = computed(() => stepIndex.value === steps.length - 1)
+const currentStepProps = computed(() =>
+  currentStep.value.key === 'squad' ? { draft: squadDraft } : {}
+)
+const isLastStep = computed(() => stepIndex.value === steps.value.length - 1)
 
 /** Whether the active step allows advancing (steps gate via the onboarding store). */
 const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
@@ -224,7 +257,7 @@ const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
 function isReachable(index: number): boolean {
   if (index <= stepIndex.value) return true
   if (index > maxReached.value) return false
-  return steps.slice(stepIndex.value, index).every((s) => onboarding.isStepValid(s.key))
+  return steps.value.slice(stepIndex.value, index).every((s) => onboarding.isStepValid(s.key))
 }
 
 /** Steps already passed (checked off), other than the one being shown. */
@@ -249,10 +282,33 @@ function advanceTo(index: number): void {
   maxReached.value = Math.max(maxReached.value, index)
 }
 
+const advancing = ref(false)
+
 async function next(): Promise<void> {
-  if (!canProceed.value) return
+  if (!canProceed.value || advancing.value) return
   if (currentStep.value.key === 'mode' && !(await applyPendingMode())) return
-  if (stepIndex.value < steps.length - 1) advanceTo(stepIndex.value + 1)
+  if (currentStep.value.key === 'squad' && !(await startSquad())) return
+  if (stepIndex.value < steps.value.length - 1) advanceTo(stepIndex.value + 1)
+}
+
+/** Start the squad with the step's picks. False keeps the wizard on the step. */
+async function startSquad(): Promise<boolean> {
+  advancing.value = true
+  try {
+    await squadDraft.start()
+    return true
+  } catch (error) {
+    notifyError({
+      title: "Couldn't start the squad",
+      error,
+      description:
+        'Your picks are still here. Try again, or choose Not now and use Activate Familiars in the Hub later.',
+      actions: [{ label: 'Retry', onClick: () => void next() }]
+    })
+    return false
+  } finally {
+    advancing.value = false
+  }
 }
 
 /** Sidebar navigation. Jumping forward runs the same mode write as Next. */

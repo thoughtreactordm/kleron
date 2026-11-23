@@ -14,7 +14,8 @@ import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
 import { registerFamiliarHandlers } from './ipc/familiarHandlers'
-import { disposeFamiliarHost, installFamiliarHost } from './familiar/familiarHostMain'
+import { disposeFamiliarHost, dropRetiredFamiliarData } from './familiar/familiarHostMain'
+import { disposeSquad, installSquad } from './familiar/squad/squadMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -228,8 +229,10 @@ app.whenReady().then(async () => {
   registerUsageHandlers()
   registerNotificationHandlers()
   registerFamiliarHandlers()
-  // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
-  installFamiliarHost()
+  // The old Familiar (WS31) no longer starts; its data goes (WS37-15, U11).
+  dropRetiredFamiliarData()
+  // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
+  installSquad()
   // Close to tray, start hidden, tray items, login item and the quit prompt.
   installFamiliarUptime()
   registerHttpAgenticHandlers()
@@ -342,6 +345,7 @@ app.on('before-quit', () => {
   // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
   disposeFamiliarHost()
+  disposeSquad()
   disposeProviderUsageService()
 
   closeAllPopoutWindows()

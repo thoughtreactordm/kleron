@@ -1,0 +1,93 @@
+<template>
+  <header class="flex items-center gap-3 border-b border-default px-4 py-2.5">
+    <FamiliarAvatar
+      :look="squadLook(familiar)"
+      :expression="job ? 'working' : familiar.on ? 'idle' : 'asleep'"
+      :size="36"
+      :badge="false"
+    />
+    <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 items-center gap-2">
+        <h2 class="type-item-title shrink-0 text-highlighted">{{ familiar.name }}</h2>
+        <UBadge
+          :label="state.label"
+          :color="state.color"
+          :icon="state.icon"
+          variant="subtle"
+          size="sm"
+          class="min-w-0"
+          :ui="{ leadingIcon: job ? 'animate-spin' : undefined, label: 'truncate' }"
+        />
+      </div>
+      <p class="type-supporting truncate text-muted">{{ familiar.outcome }}</p>
+    </div>
+    <SquadSpaceChip
+      v-if="job?.chatId"
+      :space-id="job.spaceId"
+    />
+    <UButton
+      v-if="job?.chatId"
+      label="Open job chat"
+      icon="i-lucide-arrow-up-right"
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      class="shrink-0"
+      @click="squad.openJobChat(job.spaceId, job.chatId)"
+    />
+  </header>
+</template>
+
+<script setup lang="ts">
+/**
+ * The top of a Familiar's thread (WS37-8, spec-familiar-squad R25; mock
+ * `scripts/mocks/squad` Hub tab): who it is, what it owns, and whether it is
+ * working, with a way to the running job.
+ */
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { Job } from '@shared/familiar/squad'
+import type { SquadRosterEntry } from '@shared/familiar/squadThread'
+import { swallowTransient } from '@shared/errorStrategy'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import SquadSpaceChip from './SquadSpaceChip.vue'
+
+const props = defineProps<{ familiar: SquadRosterEntry }>()
+
+const squad = useSquadThreads()
+const jobs = ref<Job[]>([])
+
+const job = computed(() => jobs.value.find((j) => j.state === 'running') ?? null)
+
+const state = computed(
+  (): { label: string; color: 'success' | 'neutral' | 'warning'; icon: string } => {
+    if (job.value) {
+      return {
+        label: `Working · ${job.value.title}`,
+        color: 'success',
+        icon: 'i-lucide-loader-circle'
+      }
+    }
+    if (!props.familiar.on)
+      return { label: 'Switched off', color: 'neutral', icon: 'i-lucide-power' }
+    const queued = jobs.value.find((j) => j.state === 'queued' || j.state === 'parked')
+    if (queued)
+      return { label: `Next up · ${queued.title}`, color: 'warning', icon: 'i-lucide-clock' }
+    return { label: 'Idle', color: 'neutral', icon: 'i-lucide-moon' }
+  }
+)
+
+async function refresh(): Promise<void> {
+  jobs.value = await window.api
+    .squadJobs(props.familiar.id)
+    .catch(swallowTransient([] as Job[], 'thread header: jobs'))
+}
+
+let off: (() => void) | null = null
+onMounted(() => {
+  void refresh()
+  off = window.api.onSquadChanged(() => void refresh())
+})
+onUnmounted(() => off?.())
+</script>

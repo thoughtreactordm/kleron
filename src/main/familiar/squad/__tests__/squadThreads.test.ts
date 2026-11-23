@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Familiar, Job } from '../../../../shared/familiar/squad'
+import {
+  askNote,
+  hubSquadSteer,
+  setSquadThreadsBackend,
+  squadSessionSteer,
+  squadThreadGateFor,
+  squadThreadOf,
+  threadSteer,
+  threadVerdict
+} from '../squadThreads'
+
+const VIVI: Familiar = {
+  id: 'vivi',
+  name: 'Vivi',
+  avatar: { species: 'frog', color: 'orange' },
+  outcome: 'Keeps main green and your open PRs moving.',
+  on: true,
+  triggers: ['agent-todo'],
+  agent: null,
+  playbook: '# Playbook\n\nFix the build first.'
+}
+
+const call = (tool: string, input: unknown): { tool: string; input: unknown } => ({ tool, input })
+const bash = (command: string): { tool: string; input: unknown } => call('Bash', { command })
+
+afterEach(() => setSquadThreadsBackend(null))
+
+describe("a thread's gate: talk and reads, never changes (R25)", () => {
+  it('lets reads and Kleron tools through', () => {
+    for (const c of [
+      call('Read', { file_path: '/repo/a.ts' }),
+      call('Grep', { pattern: 'x' }),
+      call('mcp__kleron__kleron_kanban_get_board', {}),
+      call('mcp__kleron__kleron_delegate', { prompt: 'summarize', needs: ['long-context'] }),
+      bash('git log --oneline -5 && git status'),
+      bash('cd /repo && ls src | head'),
+      bash('gh pr view 412 --json state')
+    ]) {
+      expect(threadVerdict(c, 'Vivi').allow, c.tool).toBe(true)
+    }
+  })
+
+  it('refuses file writes, writing shell commands, settings, dispatches and writing delegates, pointing at a job', () => {
+    for (const c of [
+      call('Edit', { file_path: '/repo/a.ts' }),
+      call('Write', { file_path: '/repo/b.ts' }),
+      call('apply_patch', { input: '*** Begin Patch' }),
+      bash('echo hi > notes.txt'),
+      bash('npm install left-pad'),
+      bash('git commit -am wip'),
+      bash("sed -i 's/a/b/' x.ts"),
+      bash('gh pr merge 412'),
+      call('mcp__kleron__kleron_change_settings', {}),
+      call('mcp__kleron__kleron_space_dispatch', { space: 'demo', prompt: 'fix it' }),
+      call('mcp__kleron__kleron_delegate', { prompt: 'write it', needs: ['write'] })
+    ]) {
+      const v = threadVerdict(c, 'Vivi')
+      expect(v.allow, JSON.stringify(c.input)).toBe(false)
+      expect(v.reason).toContain('kleron_squad_start_job')
+    }
+  })
+
+  it('gates only a thread, and only on a brand it can hold', () => {
+    setSquadThreadsBackend({
+      familiarOf: (id) => (id === 'thread-1' ? VIVI : null),
+      steer: () => null
+    })
+    expect(squadThreadOf('thread-1')?.id).toBe('vivi')
+    expect(squadThreadGateFor('chat-2', 'claude')).toBeUndefined()
+    expect(squadThreadGateFor('thread-1', 'claude')).toBeDefined()
+    expect(() => squadThreadGateFor('thread-1', 'antigravity')).toThrow(/can't run Vivi's thread/)
+  })
+
+  it('reads nothing while the squad is off, and survives a failing lookup', () => {
+    expect(squadThreadOf('thread-1')).toBeNull()
+    setSquadThreadsBackend({
+      familiarOf: () => {
+        throw new Error('db gone')
+      },
+      steer: () => {
+        throw new Error('db gone')
+      }
+    })
+    expect(squadThreadOf('thread-1')).toBeNull()
+    expect(squadSessionSteer('thread-1')).toBeNull()
+  })
+})
+
+describe('the steers', () => {
+  it('tells a thread who it is, its playbook, the job rule and its recent work', () => {
+    const recent = [
+      { title: 'Dock tabs', state: 'in-review', prUrl: 'https://x/pull/3' } as Job,
+      { title: 'Lint fix', state: 'done' } as Job
+    ]
+    const steer = threadSteer(VIVI, recent)
+    expect(steer).toContain('You are Vivi')
+    expect(steer).toContain(VIVI.outcome)
+    expect(steer).toContain('kleron_squad_start_job')
+    expect(steer).toContain('Fix the build first.')
+    expect(steer).toContain('- Dock tabs · in-review · https://x/pull/3')
+    expect(steer).toContain('- Lint fix · done')
+  })
+
+  it('names the squad to a plain Hub chat, and nothing with none on', () => {
+    expect(hubSquadSteer([VIVI])).toContain('- Vivi: Keeps main green')
+    expect(hubSquadSteer([VIVI])).toContain('kleron_squad_message')
+    expect(hubSquadSteer([])).toBeNull()
+  })
+})
+
+describe('askNote', () => {
+  it('says what a job handed back, and leaves stuck to the stuck line', () => {
+    expect(askNote({ kind: 'post', jobId: 'j', target: 'pr:409', draft: 'hi' })).toBe(
+      'Wants to post on pr:409'
+    )
+    expect(askNote({ kind: 'spend', jobId: 'j', why: 'a paid model' })).toBe(
+      'Wants to spend: a paid model'
+    )
+    expect(askNote({ kind: 'stuck', jobId: 'j', note: 'no' })).toBeNull()
+  })
+})

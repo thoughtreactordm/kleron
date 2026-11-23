@@ -1,0 +1,476 @@
+// Each Familiar's one ongoing Hub thread, on the window side (WS37-8,
+// spec-familiar-squad §7: R12, R23, R25, U15).
+//
+// A thread is a Hub chat with `origin: { kind: 'squad', familiar }`. Main gives
+// its turns the Familiar (steer, read-only gate, `kleron_squad_start_job`).
+// The window owns its messages, like every chat's, so the windowed sort order
+// holds:
+// - job lines from main land here as system rows;
+// - `!name …` in a Hub chat goes to that Familiar's thread, and the Hub chat
+//   keeps a route card that shows the reply (R12);
+// - an unaddressed message the Hub agent passes on (`kleron_squad_message`)
+//   is routed by Jev in main, then delivered the same way;
+// - a message for a Familiar with a running job steers that job: it goes to
+//   the job chat the way typing there would (U15);
+// - past its token budget, a thread folds its older talk into a summary (R25).
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { FamiliarId, Job } from '@shared/familiar/squad'
+import {
+  SQUAD_THREAD_LINE_CHANNEL,
+  THREAD_SUMMARY_HEADING,
+  compactionTranscript,
+  jobLine,
+  parseAddress,
+  planCompaction,
+  type SquadDeliverRequest,
+  type SquadJobLine,
+  type SquadRosterEntry,
+  type SquadRouteOutcome
+} from '@shared/familiar/squadThread'
+import { swallowTransient } from '@shared/errorStrategy'
+import type { AgentConfig, ChatMessage } from '@renderer/types'
+import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { notifyError } from '@renderer/utils/notifyError'
+import { atHub } from './hubState'
+import { useAgentConfig } from './useAgentConfig'
+import { useChatSend } from './useChatSend'
+import { useCommandRegistry } from './useCommandRegistry'
+import { pickDispatchAgent } from './useHubDispatch'
+import { useSpacesStrip } from './useSpacesStrip'
+
+const roster = ref<SquadRosterEntry[]>([])
+/** Threads being created, so two lines at once don't make two threads. */
+const creating = new Map<FamiliarId, Promise<string>>()
+/** Threads compacting now, and ones whose loaded tail is stale after it. */
+const compacting = new Set<string>()
+const staleAfterCompaction = new Set<string>()
+let installed = false
+
+/** One line of plain text for a job line: the DB preview and full-text search read it. */
+export function jobLineText(line: SquadJobLine, name: string): string {
+  switch (line.event) {
+    case 'started':
+      return `${name} started: ${line.title}`
+    case 'in-review':
+      return `${name} opened a PR: ${line.title}`
+    case 'done':
+      return `${name} finished: ${line.title}${line.note ? `\n\n${line.note}` : ''}`
+    case 'stuck':
+      return `${name} is stuck: ${line.title}${line.note ? ` (${line.note})` : ''}`
+    case 'asked':
+      return `${name} needs you: ${line.note ?? line.title}`
+    case 'steered':
+      return `You steered ${line.title}: ${line.note ?? ''}`
+    case 'taken-over':
+      return `You took over from ${name}: ${line.title}`
+  }
+}
+
+function queuedFrom(text: string): QueuedChatMessage {
+  return {
+    id: crypto.randomUUID(),
+    agentPrompt: text,
+    text,
+    displayContent: text,
+    queuedAt: new Date().toISOString()
+  }
+}
+
+export interface SquadThreadsApi {
+  roster: Ref<SquadRosterEntry[]>
+  threads: ComputedRef<Map<FamiliarId, string>>
+  nameOf(familiar: FamiliarId): string
+  entry(familiar: FamiliarId): SquadRosterEntry | undefined
+  familiarOfThread(convId: string | null): FamiliarId | null
+  ensureThread(familiar: FamiliarId): Promise<string>
+  deliver(
+    text: string,
+    familiar?: FamiliarId,
+    by?: 'name' | 'sole' | 'jev'
+  ): Promise<SquadRouteOutcome>
+  intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean>
+  openThread(familiar: FamiliarId): Promise<void>
+  openJobChat(spaceId: string, chatId: string): Promise<void>
+  install(): void
+}
+
+export function useSquadThreads(): SquadThreadsApi {
+  const chat = useChatStore()
+  const settings = useSettingsStore()
+  const layout = useLayoutStore()
+  const strip = useSpacesStrip()
+  const { sendMessage } = useChatSend()
+  const { availableAgents } = useAgentConfig()
+
+  /** Each Familiar's thread id, from the Hub's conversation list. */
+  const threads = computed(() => {
+    const map = new Map<FamiliarId, string>()
+    for (const c of chat.hubConversations) {
+      if (c.origin?.kind === 'squad' && !map.has(c.origin.familiar))
+        map.set(c.origin.familiar, c.id)
+    }
+    return map
+  })
+
+  function entry(familiar: FamiliarId): SquadRosterEntry | undefined {
+    return roster.value.find((f) => f.id === familiar)
+  }
+
+  function nameOf(familiar: FamiliarId): string {
+    return entry(familiar)?.name ?? familiar
+  }
+
+  /** The Familiar whose thread a conversation is, or null. */
+  function familiarOfThread(convId: string | null): FamiliarId | null {
+    if (!convId) return null
+    for (const [familiar, id] of threads.value) if (id === convId) return familiar
+    return null
+  }
+
+  async function refreshRoster(): Promise<void> {
+    roster.value = await window.api
+      .squadRoster()
+      .catch(swallowTransient([] as SquadRosterEntry[], 'squad threads: roster'))
+  }
+
+  /** The Familiar's thread, created the first time it's needed. */
+  async function ensureThread(familiar: FamiliarId): Promise<string> {
+    const known = threads.value.get(familiar)
+    if (known) return known
+    const inFlight = creating.get(familiar)
+    if (inFlight) return inFlight
+    const made = (async () => {
+      const brand = entry(familiar)?.agent ?? undefined
+      const picked = pickDispatchAgent(availableAgents.value, { agent: brand }, (b) =>
+        chat.agentForBrand(b as NonNullable<AgentConfig['brand']>)
+      )
+      // A Familiar whose brand isn't runnable here talks on the default agent.
+      const agentId = 'agent' in picked && picked.agent ? picked.agent.id : undefined
+      return chat.createConversation(nameOf(familiar), {
+        hub: true,
+        origin: { kind: 'squad', familiar },
+        fixedTitle: true,
+        ...(agentId ? { agentId } : {})
+      })
+    })()
+    creating.set(familiar, made)
+    try {
+      return await made
+    } finally {
+      creating.delete(familiar)
+    }
+  }
+
+  /** Append a message to a thread or chat, loading it first so its sort order is right. */
+  async function append(convId: string, msg: ChatMessage): Promise<void> {
+    await chat.hydrateConversation(convId)
+    chat.addMessageTo(convId, msg)
+    await chat.persistMessage(convId, msg)
+  }
+
+  async function postLine(line: SquadJobLine): Promise<void> {
+    const threadId = await ensureThread(line.familiar)
+    await append(threadId, {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: jobLineText(line, nameOf(line.familiar)),
+      timestamp: new Date(line.at).toISOString(),
+      parts: [{ type: 'squad-job-line', line }]
+    })
+    void maybeCompact(threadId)
+  }
+
+  async function runningJob(familiar: FamiliarId): Promise<Job | null> {
+    const jobs = await window.api
+      .squadJobs(familiar)
+      .catch(swallowTransient([] as Job[], 'squad threads: jobs'))
+    return jobs.find((j) => j.state === 'running' && j.chatId) ?? null
+  }
+
+  /**
+   * Send into a chat the way its own composer would (U15: "the same as typing
+   * in the job chat"): mid-turn it joins the queue, else it goes now.
+   */
+  async function sendAsTyped(convId: string, queued: QueuedChatMessage): Promise<void> {
+    await chat.hydrateConversation(convId)
+    if (chat.isStreamingFor(convId) || !chat.beginQueueDispatch(convId)) {
+      chat.enqueueMessage(convId, queued)
+      return
+    }
+    try {
+      await sendMessage(convId, queued)
+    } finally {
+      chat.endQueueDispatch(convId)
+    }
+  }
+
+  /** What changed in the thread since the Familiar last spoke: its job lines, as context. */
+  function linesSinceReply(threadId: string): string {
+    const messages = chat.getMessagesFor(threadId)
+    const lines: string[] = []
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (m.role === 'agent') break
+      if (m.role === 'system' && m.parts?.some((p) => p.type === 'squad-job-line')) {
+        lines.unshift(`- ${m.content}`)
+      }
+    }
+    return lines.length ? `[Job lines since your last reply]\n${lines.join('\n')}\n\n` : ''
+  }
+
+  /**
+   * Your message to a Familiar's thread. While its job runs, it steers that
+   * job: the thread keeps your message and a line, and the job chat gets it.
+   * Otherwise the thread's turn runs, told of any job lines since its last reply.
+   */
+  async function sendToThread(
+    familiar: FamiliarId,
+    threadId: string,
+    queued: QueuedChatMessage
+  ): Promise<{ steered?: { jobId: string; spaceId: string; chatId: string; title: string } }> {
+    const job = await runningJob(familiar)
+    if (job?.chatId) {
+      await append(threadId, {
+        id: queued.id,
+        role: 'user',
+        content: queued.agentPrompt,
+        displayContent: queued.displayContent,
+        timestamp: new Date().toISOString(),
+        parts: queued.parts
+      })
+      await sendAsTyped(job.chatId, { ...queued, id: crypto.randomUUID() })
+      await postLine(jobLine(job, 'steered', { note: queued.text }))
+      return {
+        steered: { jobId: job.id, spaceId: job.spaceId, chatId: job.chatId, title: job.title }
+      }
+    }
+    await chat.hydrateConversation(threadId)
+    const context = linesSinceReply(threadId)
+    await sendAsTyped(
+      threadId,
+      context ? { ...queued, agentPrompt: context + queued.agentPrompt } : queued
+    )
+    return {}
+  }
+
+  /** A message for the squad: to the Familiar named, else to whoever Jev routes it to (R12). */
+  async function deliver(
+    text: string,
+    familiar?: FamiliarId,
+    by: 'name' | 'sole' | 'jev' = 'name'
+  ): Promise<SquadRouteOutcome> {
+    let to = familiar
+    let how = by
+    if (!to) {
+      const route = await window.api.squadRouteMessage(text)
+      if ('error' in route) return { error: route.error }
+      if ('options' in route) return { options: route.options }
+      to = route.familiar
+      how = route.by
+    }
+    const threadId = await ensureThread(to)
+    const queued = queuedFrom(text)
+    const { steered } = await sendToThread(to, threadId, queued)
+    return {
+      familiar: to,
+      by: how,
+      threadId,
+      messageId: queued.id,
+      ...(steered ? { steered } : {})
+    }
+  }
+
+  /**
+   * The composer's hook, ahead of its own send. A message in a thread whose
+   * Familiar has a running job steers it; `!name …` in a Hub chat (another
+   * Familiar's thread included) goes to that Familiar, with a route card left
+   * where you typed it. True when it was handled.
+   */
+  async function intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean> {
+    const inHubChat = convKey ? chat.inHub(convKey) : atHub.value
+    // The list may not have loaded yet when you send the first !name.
+    if (inHubChat && queued.text.trimStart().startsWith('!') && !roster.value.length) {
+      await refreshRoster()
+    }
+    const addressed = inHubChat
+      ? parseAddress(
+          queued.text,
+          roster.value.filter((f) => f.on)
+        )
+      : null
+    const threadOf = familiarOfThread(convKey)
+    // In a Familiar's own thread, `!` itself is just a message to it; `!another` goes there.
+    if (threadOf && convKey && (!addressed || addressed.familiar === threadOf)) {
+      if (!(await runningJob(threadOf))) {
+        const context = linesSinceReply(convKey)
+        if (context) queued.agentPrompt = context + queued.agentPrompt
+        return false
+      }
+      await sendToThread(threadOf, convKey, queued)
+      return true
+    }
+    if (!addressed) return false
+    const target = convKey ?? (await chat.ensureConversation(queued.text))
+    await append(target, {
+      id: queued.id,
+      role: 'user',
+      content: queued.agentPrompt,
+      displayContent: queued.displayContent,
+      timestamp: new Date().toISOString(),
+      parts: queued.parts
+    })
+    const outcome = await deliver(addressed.text, addressed.familiar, 'name').catch(
+      (err): SquadRouteOutcome => ({ error: err instanceof Error ? err.message : String(err) })
+    )
+    await append(target, {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: `Sent to ${nameOf(addressed.familiar)}: ${addressed.text}`,
+      timestamp: new Date().toISOString(),
+      parts: [{ type: 'squad-route', text: addressed.text, outcome }]
+    })
+    return true
+  }
+
+  /** Show a Familiar's thread in the Hub. */
+  async function openThread(familiar: FamiliarId): Promise<void> {
+    try {
+      const id = await ensureThread(familiar)
+      if (!atHub.value) strip.goHub()
+      await chat.switchConversation(id)
+    } catch (err) {
+      notifyError({ title: `Couldn't open ${nameOf(familiar)}'s thread`, error: err })
+    }
+  }
+
+  /** Switch to the job's space and focus its chat there. */
+  async function openJobChat(spaceId: string, chatId: string): Promise<void> {
+    try {
+      // enterSpace reports its own failures.
+      if (!(await strip.enterSpace(spaceId))) return
+      await layout.openConversationPanel(chatId)
+    } catch (err) {
+      notifyError({ title: "Couldn't open the job chat", error: err })
+    }
+  }
+
+  /** Fold the thread's older talk into a summary once it's past the budget (R25). */
+  async function maybeCompact(threadId: string): Promise<void> {
+    if (compacting.has(threadId) || chat.isStreamingFor(threadId)) return
+    const familiar = familiarOfThread(threadId)
+    if (!familiar) return
+    compacting.add(threadId)
+    try {
+      // A turn's reply is saved after it stops streaming: read the thread once it has landed.
+      await chat.settleWritesFor(threadId)
+      if (chat.isStreamingFor(threadId)) return
+      const all = await window.api.chatGetMessages(threadId)
+      const fold = planCompaction(all, settings.get('familiar.squad.threadTokenBudget'))
+      if (!fold) return
+      const name = nameOf(familiar)
+      const summary =
+        (await window.api
+          .squadSummarizeThread({ name, transcript: compactionTranscript(fold, name) })
+          .catch(swallowTransient(null, 'squad threads: summary'))) ?? plainDigest(fold)
+      await window.api.squadCompactThread({
+        conversationId: threadId,
+        foldIds: fold.map((m) => m.id),
+        summary: {
+          id: crypto.randomUUID(),
+          role: 'agent',
+          content: `${THREAD_SUMMARY_HEADING}\n\n${summary}`,
+          timestamp: fold[0].timestamp,
+          agentLabel: name
+        }
+      })
+      staleAfterCompaction.add(threadId)
+      await reloadIfStale(threadId)
+    } catch (err) {
+      // Retried on the next append; the thread just stays long meanwhile.
+      console.warn('[squad] compacting a thread failed:', err)
+    } finally {
+      compacting.delete(threadId)
+    }
+  }
+
+  async function reloadIfStale(threadId: string): Promise<void> {
+    if (!staleAfterCompaction.has(threadId) || chat.isStreamingFor(threadId)) return
+    staleAfterCompaction.delete(threadId)
+    await chat.reloadMessagesFor(threadId)
+  }
+
+  /** Answer main once: job lines, `kleron_squad_message`, the roster, and compaction on a turn's end. */
+  function install(): void {
+    if (installed) return
+    installed = true
+    void refreshRoster()
+    let rosterTimer: ReturnType<typeof setTimeout> | null = null
+    window.api.onSquadChanged(() => {
+      if (rosterTimer) clearTimeout(rosterTimer)
+      rosterTimer = setTimeout(() => void refreshRoster(), 300)
+    })
+    window.api.onSquadThreadLine((line) => {
+      postLine(line).catch((err) => console.warn(`[squad] ${SQUAD_THREAD_LINE_CHANNEL}:`, err))
+    })
+    window.api.onSquadDeliver((request: SquadDeliverRequest) => {
+      deliver(request.text, request.familiar, request.familiar ? 'name' : 'jev')
+        .catch(
+          (err): SquadRouteOutcome => ({ error: err instanceof Error ? err.message : String(err) })
+        )
+        .then((outcome) => window.api.squadDeliverReply({ requestId: request.requestId, outcome }))
+    })
+    // Open <name>'s Thread in the palette, for each Familiar switched on.
+    const { registerCommand, unregisterCommand } = useCommandRegistry()
+    let commands = new Set<string>()
+    watch(
+      () => roster.value.filter((f) => f.on).map((f) => ({ id: f.id, name: f.name })),
+      (on) => {
+        for (const id of commands) unregisterCommand(id)
+        commands = new Set()
+        for (const f of on) {
+          const id = `squad.thread.${f.id}`
+          commands.add(id)
+          registerCommand(
+            { id, label: `Open ${f.name}'s Thread`, category: 'Agent', icon: 'i-lucide-paw-print' },
+            () => void openThread(f.id)
+          )
+        }
+      },
+      { immediate: true }
+    )
+    // A thread's turn just ended: it may be past the budget, or stale from a compaction.
+    watch(
+      () => [...threads.value.values()].filter((id) => !chat.isStreamingFor(id)),
+      (idle, before) => {
+        for (const id of idle) {
+          if (before?.includes(id)) continue
+          void reloadIfStale(id).then(() => maybeCompact(id))
+        }
+      }
+    )
+  }
+
+  return {
+    roster,
+    threads,
+    nameOf,
+    entry,
+    familiarOfThread,
+    ensureThread,
+    deliver,
+    intercept,
+    openThread,
+    openJobChat,
+    install
+  }
+}
+
+/** A summary without a model: what you said, one line each, so the thread stays bounded. */
+function plainDigest(fold: readonly { role: string; content: string }[]): string {
+  const asks = fold
+    .filter((m) => m.role === 'user' && m.content.trim())
+    .map((m) => `- You said: ${m.content.trim().split('\n')[0].slice(0, 160)}`)
+  return asks.slice(-12).join('\n') || '- Earlier messages were folded.'
+}

@@ -1,0 +1,246 @@
+// familiar/squad/squadThreads.ts — a Familiar's Hub thread on the main side
+// (spec-familiar-squad §7: R12, R25, U15).
+//
+// The thread is a Hub chat with `origin: { kind: 'squad', familiar }`; the
+// renderer owns its messages (`stores/squadThreads.ts`). Main gives its turns
+// their Familiar: the steer (who it is, its playbook, its recent jobs) and a
+// read-only tool gate, so anything that changes code becomes a job
+// (`kleron_squad_start_job`) and is never done inline. A plain Hub chat gets a
+// short steer naming the squad, so a message meant for it goes through
+// `kleron_squad_message`.
+//
+// The squad lives behind `setSquadThreadsBackend`, wired by `squadMain.ts`, so
+// the gate input and the session steers stay electron-free. Electron-free.
+
+import type { AgentBrand } from '../../../shared/adapters/types'
+import {
+  TOOL_GATE_BRANDS,
+  type ToolGate,
+  type ToolGateCall,
+  type ToolGateVerdict
+} from '../../../shared/permissions'
+import type { Familiar, Job, SquadAsk } from '../../../shared/familiar/squad'
+import { createToolGate, ledgerFor } from '../../services/toolGate'
+import { parseShell } from '../policy/shell'
+import { classifyGh, classifyGit } from '../policy/git'
+import {
+  SHELL_TOOLS,
+  WRITE_TOOLS,
+  clip,
+  kleronTool,
+  programName,
+  shellCommand,
+  stripPrefixes
+} from '../policy/classify'
+import { isReader } from './hardLines'
+
+/** The squad's side of the threads, while it runs. */
+export interface SquadThreadsBackend {
+  /** The Familiar whose thread a conversation is, or null for any other chat. */
+  familiarOf(conversationId: string): Familiar | null
+  /** A Hub chat's squad steer: the thread's Familiar, or the squad for a plain Hub chat. */
+  steer(conversationId: string): string | null
+}
+
+let backend: SquadThreadsBackend | null = null
+
+export function setSquadThreadsBackend(next: SquadThreadsBackend | null): void {
+  backend = next
+}
+
+/** The Familiar whose thread `conversationId` is, while the squad runs. */
+export function squadThreadOf(conversationId: string | undefined): Familiar | null {
+  if (!conversationId || !backend) return null
+  try {
+    return backend.familiarOf(conversationId)
+  } catch (err) {
+    console.warn('[squad] reading a thread failed:', err)
+    return null
+  }
+}
+
+/** The squad's system-prompt steer for a session, or null. Never throws. */
+export function squadSessionSteer(conversationId: string | undefined): string | null {
+  if (!conversationId || !backend) return null
+  try {
+    return backend.steer(conversationId)
+  } catch (err) {
+    console.warn('[squad] building a thread steer failed:', err)
+    return null
+  }
+}
+
+// ── The steers ───────────────────────────────────────────────────────────────
+
+/** How much of a job's title the steer's recent work shows. */
+const RECENT_TITLE_CHARS = 80
+
+function recentLine(job: Job): string {
+  const title =
+    job.title.length > RECENT_TITLE_CHARS ? `${job.title.slice(0, RECENT_TITLE_CHARS)}…` : job.title
+  const pr = job.prUrl ? ` · ${job.prUrl}` : job.landedOn ? ` · landed on ${job.landedOn}` : ''
+  return `- ${title} · ${job.state}${pr}`
+}
+
+/** Who a thread's Familiar is and how its thread works (R25, U15). */
+export function threadSteer(familiar: Familiar, recent: readonly Job[]): string {
+  const lines = [
+    `You are ${familiar.name}, one of the owner's Familiars in Kleron: an autonomous agent that owns one domain.`,
+    `Your domain: ${familiar.outcome}`,
+    '',
+    "This chat is your one ongoing thread with the owner, in Kleron's Hub. Talk with them here: " +
+      'answer, plan, and read or look things up across their spaces with the Kleron tools ' +
+      '(name the space on each call).',
+    'Never change code or files from this thread: Kleron refuses it. Anything that changes code ' +
+      'is a job. Call kleron_squad_start_job with the space and what to do (or the card id), say ' +
+      'in a line that it has started, and stop. The job runs on its own branch in a worktree, and ' +
+      'its start, end and asks show up in this thread as job lines.',
+    "While one of your jobs runs, the owner's messages here steer that job instead of reaching you."
+  ]
+  const playbook = familiar.playbook.trim()
+  if (playbook) lines.push('', 'Your playbook:', '', playbook)
+  if (recent.length) {
+    lines.push(
+      '',
+      'Your recent jobs, newest first (each is its own chat):',
+      ...recent.map(recentLine)
+    )
+  }
+  return lines.join('\n')
+}
+
+/** A plain Hub chat's steer, naming the squad so a message meant for it is passed on (R12). */
+export function hubSquadSteer(familiars: readonly Familiar[]): string | null {
+  if (!familiars.length) return null
+  return [
+    "The owner's Familiars (Kleron's squad) each own a domain:",
+    ...familiars.map((f) => `- ${f.name}: ${f.outcome}`),
+    "When a message is meant for the squad (work in a Familiar's domain, or a question for " +
+      'one), pass it on with kleron_squad_message. Leave `familiar` empty unless the owner named ' +
+      'one: routing picks who answers. Then stop: the Familiar answers in its own thread, and the ' +
+      'card in this chat shows the reply. A message that starts with !name already goes straight ' +
+      'to that Familiar. Familiars have no gender: call one by its name, or "it".'
+  ].join('\n')
+}
+
+// ── The thread's gate ────────────────────────────────────────────────────────
+
+const ALLOW: ToolGateVerdict = { allow: true, reason: '' }
+
+function refuse(name: string, what: string): ToolGateVerdict {
+  return {
+    allow: false,
+    reason:
+      `Refused in ${name}'s thread: ${what}. The thread is for talking, and anything that ` +
+      'changes code or files is a job. Start one with kleron_squad_start_job (the space, and ' +
+      'what to do), then tell the owner it has started.'
+  }
+}
+
+/**
+ * Kleron tools a thread never calls, and why: a Familiar never modifies itself
+ * (R3), and code changes go through jobs, not a chat dispatched to a space.
+ */
+const REFUSED_KLERON: Record<string, string> = {
+  kleron_change_settings: "kleron_change_settings changes Kleron's settings",
+  kleron_space_dispatch: 'kleron_space_dispatch starts a chat that can change code'
+}
+
+/** A delegate that may author files (`needs: ['write']`). */
+function writingDelegate(input: unknown): boolean {
+  const needs = (input as { needs?: unknown } | null)?.needs
+  return Array.isArray(needs) && needs.includes('write')
+}
+
+/**
+ * Decide one call of a session that only reads: reads pass, writes are
+ * refused with `refuse(what)`. The Kleron tools pass (the board and wiki are
+ * not code), but for settings, dispatching to a space, and delegates that
+ * write files. A thread runs under it, and so does a `code: false` job.
+ */
+export function readOnlyVerdict(
+  call: ToolGateCall,
+  refuse: (what: string) => ToolGateVerdict
+): ToolGateVerdict {
+  const kleron = kleronTool(call)
+  if (kleron) {
+    const why = REFUSED_KLERON[kleron]
+    if (why) return refuse(why)
+    if (kleron === 'kleron_delegate' && writingDelegate(call.input)) {
+      return refuse('a delegate with write access writes files')
+    }
+    return ALLOW
+  }
+  const tool = call.tool.toLowerCase()
+  if (WRITE_TOOLS.has(tool) || tool === 'apply_patch') return refuse(`${call.tool} writes files`)
+  if (!SHELL_TOOLS.has(tool)) return ALLOW
+  const command = shellCommand(call.input)
+  if (command === undefined) return refuse('the shell command could not be read')
+  return shellReadVerdict(command, refuse)
+}
+
+/** Decide one call of a thread session: {@link readOnlyVerdict}, refused as the thread's. */
+export function threadVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
+  return readOnlyVerdict(call, (what) => refuse(name, what))
+}
+
+/** A shell command passes only when every part of it just reads. */
+function shellReadVerdict(
+  command: string,
+  refuse: (what: string) => ToolGateVerdict
+): ToolGateVerdict {
+  const parsed = parseShell(command)
+  if (parsed.opaque) return refuse(`\`${clip(command)}\` could not be read (${parsed.opaque})`)
+  for (const seg of parsed.segments) {
+    if (seg.redirects.length) return refuse(`\`${clip(seg.raw)}\` writes to a file`)
+    const words = stripPrefixes(seg.words)
+    if (!words.length) continue
+    const program = programName(words[0])
+    const args = words.slice(1)
+    if (program === 'cd' || program === 'pushd' || program === 'popd') continue
+    if (program === 'git' && classifyGit(args, {}).class === 'read') continue
+    if (program === 'gh' && classifyGh(args, {}).class === 'read') continue
+    if (isReader(program, args)) continue
+    return refuse(`\`${clip(seg.raw)}\` may change something`)
+  }
+  return ALLOW
+}
+
+/**
+ * The gate for a session of a Familiar's thread, or undefined for any other
+ * chat. Throws for a brand whose tool calls can't be gated, so a thread never
+ * runs where it could change code inline.
+ */
+export function squadThreadGateFor(
+  conversationId: string,
+  brand: AgentBrand
+): ToolGate | undefined {
+  const familiar = squadThreadOf(conversationId)
+  if (!familiar) return undefined
+  if (!TOOL_GATE_BRANDS.has(brand)) {
+    throw new Error(
+      `${brand} can't run ${familiar.name}'s thread: Kleron can't keep it from changing code ` +
+        'inline. Pick another agent for this chat.'
+    )
+  }
+  return createToolGate((call) => threadVerdict(call, familiar.name), ledgerFor(brand), brand)
+}
+
+// ── Lines ────────────────────────────────────────────────────────────────────
+
+/** What an ask's job line says it handed back; null for one the thread already hears about. */
+export function askNote(ask: SquadAsk): string | null {
+  switch (ask.kind) {
+    case 'post':
+      return `Wants to post on ${ask.target}`
+    case 'delete':
+      return `Wants to delete: ${ask.what}`
+    case 'spend':
+      return `Wants to spend: ${ask.why}`
+    case 'handoff':
+      return `Wants to file "${ask.title}" for another Familiar`
+    // The stuck line says it; routes, domains and memory aren't a job's.
+    default:
+      return null
+  }
+}

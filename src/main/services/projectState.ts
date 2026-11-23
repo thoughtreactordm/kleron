@@ -432,6 +432,18 @@ export function renameWorkspace(name: string): boolean {
 // ── Security boundary ────────────────────────────────────────────────────────
 
 /**
+ * Folders outside every space that Kleron itself owns, whose files its editor
+ * opens and saves by absolute path: the squad's domain files (spec-familiar-squad
+ * R21). Only files inside them pass, never the folder itself.
+ */
+const appRoots = new Set<string>()
+
+/** Let the editor open and save files under `dir`, with no space open. */
+export function allowAppRoot(dir: string): void {
+  appRoots.add(path.resolve(dir))
+}
+
+/**
  * Validate that a resolved path is within a root this window owns: any live
  * space's, so a hidden space's editors and agents can still save. Throws if no
  * space is live or the path escapes every root. Relative paths resolve against
@@ -439,6 +451,12 @@ export function renameWorkspace(name: string): boolean {
  * fs:writeFile / delete / rename — the riskiest surface in the workstream (WS19-8).
  */
 export function assertWithinWorkspace(filePath: string): string {
+  if (path.isAbsolute(filePath)) {
+    const resolved = path.resolve(filePath)
+    for (const root of appRoots) {
+      if (resolved.startsWith(root + path.sep)) return resolved
+    }
+  }
   const roots = getLiveRoots().map((r) => path.resolve(r))
   if (roots.length === 0) throw new Error('No workspace is open')
   const base = getWorkspaceRoots()[0] ?? roots[0]

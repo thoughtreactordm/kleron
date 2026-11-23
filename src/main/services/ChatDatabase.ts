@@ -222,10 +222,21 @@ function parseComposerSelection(raw: string | null): PersistedComposerSelection 
 function parseOrigin(raw: string | null): ConversationOrigin | null {
   if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as Partial<ConversationOrigin>
-    return parsed.kind === 'hub' && typeof parsed.conversationId === 'string'
-      ? { kind: 'hub', conversationId: parsed.conversationId }
-      : null
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (parsed.kind === 'hub' && typeof parsed.conversationId === 'string') {
+      return { kind: 'hub', conversationId: parsed.conversationId }
+    }
+    if (
+      parsed.kind === 'squad-job' &&
+      typeof parsed.familiar === 'string' &&
+      typeof parsed.jobId === 'string'
+    ) {
+      return { kind: 'squad-job', familiar: parsed.familiar, jobId: parsed.jobId }
+    }
+    if (parsed.kind === 'squad' && typeof parsed.familiar === 'string') {
+      return { kind: 'squad', familiar: parsed.familiar }
+    }
+    return null
   } catch {
     return null
   }
@@ -265,7 +276,7 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
-    titleManuallySet: 0,
+    titleManuallySet: input.titleManuallySet ? 1 : 0,
     composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
     cwd: input.cwd ?? null,
     origin: input.origin ? JSON.stringify(input.origin) : null
@@ -279,7 +290,7 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ?? null,
-    titleManuallySet: false,
+    titleManuallySet: input.titleManuallySet ?? false,
     composerSelection: input.composerSelection ?? null,
     cwd: input.cwd ?? null,
     origin: input.origin ?? null
@@ -681,6 +692,34 @@ export function deleteMessage(projectPath: string, messageId: string): void {
   })()
 }
 
+/**
+ * Fold a conversation's older messages into one summary (a Familiar's thread,
+ * spec-familiar-squad R25): the folded messages go, the summary takes the
+ * first one's place, and the rest are renumbered 0…n-1, so the renderer's
+ * windowed index math (WS20-9) holds on the next load. Synchronous, so no other
+ * write lands in between; each step keeps its own transaction.
+ */
+export function compactConversationMessages(
+  projectPath: string,
+  conversationId: string,
+  foldIds: readonly string[],
+  summary: Omit<CreateMessageInput, 'sortOrder'>
+): void {
+  const db = getChatDatabase(projectPath)
+  const orderOf = db.prepare('SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?')
+  const orders = foldIds
+    .map((id) => (orderOf.get(id, conversationId) as { sortOrder: number } | undefined)?.sortOrder)
+    .filter((o): o is number => o !== undefined)
+  if (!orders.length) return
+  for (const id of foldIds) deleteMessage(projectPath, id)
+  createMessage(projectPath, conversationId, { ...summary, sortOrder: Math.min(...orders) })
+  const rows = db
+    .prepare('SELECT id FROM messages WHERE conversationId = ? ORDER BY sortOrder, rowid')
+    .all(conversationId) as { id: string }[]
+  const renumber = db.prepare('UPDATE messages SET sortOrder = ? WHERE id = ?')
+  db.transaction(() => rows.forEach((row, i) => renumber.run(i, row.id)))()
+}
+
 // --- Full-text search ---
 
 /**
@@ -906,6 +945,15 @@ export function deleteAgentRun(projectPath: string, conversationId: string, mode
     conversationId,
     model
   )
+}
+
+/** What a conversation has cost so far, across every model it ran on (USD). */
+export function getConversationCostUsd(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  const row = db
+    .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM agent_runs WHERE conversation_id = ?')
+    .get(conversationId) as { cost: number } | undefined
+  return row?.cost ?? 0
 }
 
 /** All persisted run aggregates for the project, newest activity first. */

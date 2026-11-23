@@ -71,17 +71,32 @@
               {{ card.title }}
             </span>
             <LazyTooltip
-              v-if="worktreeBadge && !showFamiliarChip"
+              v-if="squad && density === 'compact'"
               :active="armed"
-              :text="worktreeBadge.label"
+              :text="[squad.label, squad.tooltip].filter(Boolean).join('\n')"
             >
               <FamiliarAvatar
-                v-if="cw.isFamiliar.value"
-                :expression="familiarExpression"
+                v-if="squad.look"
+                :look="squad.look"
+                :expression="squad.expression"
                 :size="16"
               />
               <UIcon
-                v-else
+                v-else-if="squad.icon"
+                :name="squad.icon"
+                :class="[
+                  'size-3.5 shrink-0 mt-px',
+                  SQUAD_ICON_CLASS[squad.color],
+                  squad.spin && 'animate-spin'
+                ]"
+              />
+            </LazyTooltip>
+            <LazyTooltip
+              v-else-if="worktreeBadge"
+              :active="armed"
+              :text="worktreeBadge.label"
+            >
+              <UIcon
                 :name="worktreeBadge.icon"
                 :class="[
                   'size-3.5 shrink-0 mt-px',
@@ -92,26 +107,97 @@
             </LazyTooltip>
           </div>
 
-          <!-- Familiar assignee chip (WS31-12): "<name> · <run state>" -->
+          <!-- A hand-off's provenance (WS37-7, R32): the Familiar that filed it and the
+               job it came from. Opens that job's chat. -->
           <div
-            v-if="showFamiliarChip && worktreeBadge"
-            class="flex mt-1.5"
+            v-if="filedBy && density !== 'compact'"
+            class="flex mt-1"
+            @click.stop
+            @dblclick.stop
           >
-            <UBadge
-              :label="worktreeBadge.label"
-              :color="worktreeBadge.color"
-              variant="soft"
-              size="sm"
-              class="max-w-full"
+            <UButton
+              :label="`Filed by ${filedBy.familiar.name} · from ${filedBy.from}`"
+              color="neutral"
+              variant="link"
+              size="xs"
+              class="type-micro max-w-full p-0 text-muted"
               :ui="{ label: 'truncate' }"
+              :disabled="!filedBy.chatId"
+              @click="openFiledChat"
             >
               <template #leading>
                 <FamiliarAvatar
-                  :expression="familiarExpression"
+                  :look="squadLook(filedBy.familiar)"
+                  expression="idle"
+                  :size="14"
+                />
+              </template>
+            </UButton>
+          </div>
+
+          <!-- The squad's chip (WS37-5, U4): "Vivi · next up" with the routing reason,
+               "Routing…", or "Asked you: Cid or Vivi" with the pick. A card dropped on a
+               Familiar's chip goes to that Familiar (R9). -->
+          <div
+            v-if="squad && density !== 'compact'"
+            class="flex mt-1.5"
+            @click.stop
+            @dblclick.stop
+          >
+            <UDropdownMenu
+              v-if="squad.ask"
+              :items="routeAskItems"
+              :content="{ align: 'start' }"
+            >
+              <UButton
+                :label="squad.label"
+                :icon="squad.icon"
+                color="warning"
+                variant="soft"
+                size="xs"
+                class="max-w-full"
+                :ui="{ label: 'truncate' }"
+              />
+              <template #item-leading="{ item }">
+                <FamiliarAvatar
+                  v-if="'look' in item && item.look"
+                  :look="item.look"
+                  expression="idle"
                   :size="16"
                 />
               </template>
-            </UBadge>
+            </UDropdownMenu>
+            <LazyTooltip
+              v-else
+              :active="armed && !!squad.tooltip"
+              :text="squad.tooltip"
+              :content="{ side: 'bottom', align: 'start' }"
+            >
+              <UBadge
+                :label="squad.label"
+                :color="squad.color"
+                variant="soft"
+                size="sm"
+                class="max-w-full transition"
+                :class="avatarDropOver && 'ring-2 ring-primary'"
+                :ui="{ label: 'truncate', leadingIcon: squad.spin ? 'animate-spin' : undefined }"
+                :icon="squad.look ? undefined : squad.icon"
+                @dragover="onAvatarDragOver"
+                @dragleave="avatarDropOver = false"
+                @drop="onAvatarDrop"
+              >
+                <template
+                  v-if="squad.look"
+                  #leading
+                >
+                  <FamiliarAvatar
+                    :look="squad.look"
+                    :expression="squad.expression"
+                    :size="16"
+                  />
+                </template>
+              </UBadge>
+            </LazyTooltip>
           </div>
 
           <p
@@ -260,8 +346,13 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, toRef } from 'vue'
-import type { ContextMenuItem } from '@nuxt/ui'
-import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
+import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import {
+  KANBAN_CARD_MIME,
+  type KanbanCard,
+  type KanbanCardDensity,
+  type KanbanCardDragPayload
+} from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { BADGE_COLOR_CLASS, useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -272,7 +363,10 @@ import KanbanCardPopover from './KanbanCardPopover.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
-import { runExpression } from '@renderer/components/panels/familiar/avatar/expression'
+import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
+import { useSquadBoardStore } from '@renderer/stores/squadBoard'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { notifyError } from '@renderer/utils/notifyError'
 import {
   KANBAN_CARD_MENU,
   preventContextMenuFocusRestore,
@@ -393,10 +487,91 @@ const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
-// Compact cards keep the one-line layout: Familiar shows as the title-row icon.
-const showFamiliarChip = computed(() => cw.isFamiliar.value && props.density !== 'compact')
-// Familiar's face carries the run state, so its working peek replaces the spinner.
-const familiarExpression = computed(() => runExpression(cw.familiarRun.value))
+
+// ── The squad's chip (WS37-5) ───────────────────────────────────────────────
+const squad = useSquadCard(toRef(() => props.card.taskId))
+const squadBoard = useSquadBoardStore()
+
+const SQUAD_ICON_CLASS: Record<string, string> = {
+  ...BADGE_COLOR_CLASS,
+  info: 'text-info'
+}
+
+/** Which Familiar's job filed this card, if one did (R32). */
+const filedBy = computed(() => squadBoard.viewFor(props.card.taskId)?.filedBy)
+
+async function openFiledChat(): Promise<void> {
+  const chatId = filedBy.value?.chatId
+  if (!chatId) return
+  try {
+    await useLayoutStore().openConversationPanel(chatId)
+  } catch (error) {
+    notifyError({ title: `Couldn't open ${filedBy.value?.familiar.name}'s job chat`, error })
+  }
+}
+
+/** The route ask's pick: the two Familiars Jev was torn between (R10). */
+const routeAskItems = computed<DropdownMenuItem[][]>(() => {
+  const ask = squad.value?.ask
+  if (!ask) return []
+  const reason = squad.value?.tooltip
+  return [
+    ...(reason ? [[{ type: 'label' as const, label: reason }]] : []),
+    ask.options.map((f) => ({
+      label: `Give it to ${f.name}`,
+      look: squadLook(f),
+      onSelect: () => void pickRoute(ask.id, f.id, f.name)
+    }))
+  ]
+})
+
+async function pickRoute(askId: string, familiar: string, name: string): Promise<void> {
+  try {
+    await squadBoard.answerRoute(askId, familiar)
+  } catch (error) {
+    notifyError({ title: `Couldn't hand "${props.card.title}" to ${name}`, error })
+  }
+}
+
+// A card dragged onto a Familiar's chip is handed straight to that Familiar (R9).
+const avatarDropOver = ref(false)
+function onAvatarDragOver(e: DragEvent): void {
+  const own = activeDrag.value
+  if (!squad.value?.familiar || !e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  if (own && (own.taskIds ?? [own.taskId]).includes(props.card.taskId)) return
+  e.preventDefault()
+  e.stopPropagation()
+  e.dataTransfer.dropEffect = 'move'
+  avatarDropOver.value = true
+}
+
+async function onAvatarDrop(e: DragEvent): Promise<void> {
+  const f = squad.value?.familiar
+  if (!f || !avatarDropOver.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  avatarDropOver.value = false
+  let payload = activeDrag.value
+  const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
+  if (raw) {
+    try {
+      payload = JSON.parse(raw) as KanbanCardDragPayload
+    } catch {
+      // Fall back to the payload set on dragstart.
+    }
+  }
+  if (!payload) return
+  const ids = (payload.taskIds ?? [payload.taskId]).filter((id) => id !== props.card.taskId)
+  if (!ids.length) return
+  try {
+    await squadBoard.assign(ids, f.id)
+  } catch (error) {
+    notifyError({
+      title: `Couldn't hand ${ids.length > 1 ? `${ids.length} cards` : 'the card'} to ${f.name}`,
+      error
+    })
+  }
+}
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a

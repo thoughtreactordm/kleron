@@ -194,8 +194,8 @@ export interface KiroSessionDeps {
     /** The Kleron tool set to expose (WS31-10); unset → the chat's. */
     toolProfile?: KleronToolProfile
   }): Promise<KiroMcpAttachment | null>
-  /** The experience-mode steer (`currentExperienceModeSteer` in the app). */
-  modeSteer?(cwd: string): string | null
+  /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
+  modeSteer?(cwd: string, conversationId: string): string | null
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */
@@ -1152,7 +1152,7 @@ export class KiroAcpSession {
    */
   private withModeSteer(entry: KiroEntry, link: KiroLink, prompt: ContentBlock[]): ContentBlock[] {
     if (!link.mcp) return prompt
-    const steer = this.deps.modeSteer?.(entry.cwd)
+    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId)
     if (!steer || steer === entry.modeSteerSent) return prompt
     entry.modeSteerSent = steer
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]

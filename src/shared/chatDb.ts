@@ -24,15 +24,22 @@ export interface Conversation {
 }
 
 /**
- * A conversation started from outside its space: a Hub chat's dispatch
- * (`kleron_space_dispatch`, spec-hub H35). Names the Hub chat, so the result
- * finds its way back.
+ * A conversation started from outside its space:
+ * - `hub`: a Hub chat's dispatch (`kleron_space_dispatch`, spec-hub H35). Names
+ *   the Hub chat, so the result finds its way back.
+ * - `squad-job`: a Familiar's job (spec-familiar-squad §4). Names the Familiar
+ *   and the job, so the job chat can show whose work it is.
+ * - `squad`: a Familiar's one ongoing Hub thread (spec-familiar-squad R25). It
+ *   lives in the Hub's db, and its turns run as that Familiar.
  */
-export interface ConversationOrigin {
-  kind: 'hub'
-  /** The Hub chat that dispatched it. */
-  conversationId: string
-}
+export type ConversationOrigin =
+  | {
+      kind: 'hub'
+      /** The Hub chat that dispatched it. */
+      conversationId: string
+    }
+  | { kind: 'squad-job'; familiar: string; jobId: string }
+  | { kind: 'squad'; familiar: string }
 
 /**
  * Which chat db a list or create call means. `space` is the open project's (the
@@ -51,6 +58,8 @@ export interface CreateConversationInput {
   /** Absolute working directory to pin at creation (the active repo / PM root). */
   cwd?: string | null
   origin?: ConversationOrigin | null
+  /** Keep the title as given: auto-titling leaves it alone (a squad job's `Vivi: …`). */
+  titleManuallySet?: boolean
 }
 
 /**

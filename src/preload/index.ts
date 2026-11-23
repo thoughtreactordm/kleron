@@ -401,6 +401,146 @@ const api = {
     ipcRenderer.invoke('hub:dispatch-status', chatId) as Promise<
       import('../shared/spaces').DispatchStatusSnapshot | null
     >,
+  // Squad (WS37-2): start a job by hand. Dev builds only; packaged builds reject it.
+  squadDevStartJob: (input: {
+    familiar: string
+    space: string
+    cardId?: string
+    message?: string
+  }) =>
+    ipcRenderer.invoke('squad:dev-start-job', input) as Promise<
+      import('../shared/familiar/squad').Job
+    >,
+  // Squad routing (WS37-5): the board's chips, a drop on an avatar, a route ask's answer.
+  squadBoard: (spaceId: string) =>
+    ipcRenderer.invoke('squad:board', spaceId) as Promise<
+      import('../shared/familiar/squad').SquadCardView[]
+    >,
+  squadAssign: (input: { spaceId: string; cardIds: string[]; familiar: string }) =>
+    ipcRenderer.invoke('squad:assign', input) as Promise<void>,
+  squadAnswerRoute: (input: { askId: string; familiar: string }) =>
+    ipcRenderer.invoke('squad:answer-route', input) as Promise<void>,
+  onSquadChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('squad:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:changed', handler)
+    }
+  },
+  // Familiar threads in the Hub (WS37-8).
+  squadRoster: () =>
+    ipcRenderer.invoke('squad:roster') as Promise<
+      import('../shared/familiar/squadThread').SquadRosterEntry[]
+    >,
+  squadStatus: () =>
+    ipcRenderer.invoke('squad:status') as Promise<
+      import('../shared/familiar/squadThread').SquadFamiliarStatus[]
+    >,
+  // Needs you (WS37-11): the squad's open asks, a click on one, a stuck job's ways out.
+  squadAsks: () =>
+    ipcRenderer.invoke('squad:asks') as Promise<
+      import('../shared/familiar/squadThread').SquadAskView[]
+    >,
+  squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
+    ipcRenderer.invoke('squad:act-ask', input) as Promise<unknown>,
+  squadRetryJob: (input: { jobId: string; hint: string }) =>
+    ipcRenderer.invoke('squad:retry-job', input) as Promise<void>,
+  squadStuckToTodo: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stuck-to-todo', input) as Promise<void>,
+  // The job chat (WS37-13): its header's job, Stop, and Take over (U14).
+  squadJob: (jobId: string) =>
+    ipcRenderer.invoke('squad:job', jobId) as Promise<
+      import('../shared/familiar/squad').Job | null
+    >,
+  squadStopJob: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stop-job', input) as Promise<import('../shared/familiar/squad').Job>,
+  squadTakeOver: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:take-over', input) as Promise<import('../shared/familiar/squad').Job>,
+  squadSummary: () =>
+    ipcRenderer.invoke('squad:summary') as Promise<
+      import('../shared/familiar/squadThread').SquadSummary | null
+    >,
+  squadPause: (input: { familiar?: string; paused: boolean }) =>
+    ipcRenderer.invoke('squad:pause', input) as Promise<void>,
+  // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
+  squadList: () =>
+    ipcRenderer.invoke('squad:list') as Promise<import('../shared/familiar/squad').SquadList>,
+  squadSetOn: (input: { familiar: string; on: boolean }) =>
+    ipcRenderer.invoke('squad:set-on', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadSetLook: (input: {
+    familiar: string
+    avatar: import('../shared/familiar/squad').SquadAvatar
+  }) =>
+    ipcRenderer.invoke('squad:set-look', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadResetBuiltIn: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:reset-built-in', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRemove: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:remove', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRestoreBuiltIns: () =>
+    ipcRenderer.invoke('squad:restore-built-ins') as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadDraftFamiliar: (sentence: string) =>
+    ipcRenderer.invoke('squad:draft-familiar', sentence) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadCheckFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:check-familiar', file) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadAddFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:add-familiar', file) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadDomainFile: (familiar: string) =>
+    ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
+  squadJobs: (familiar: string) =>
+    ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
+  squadRouteMessage: (text: string) =>
+    ipcRenderer.invoke('squad:route-message', text) as Promise<
+      import('../shared/familiar/squadThread').SquadMessageRoute
+    >,
+  squadSummarizeThread: (input: { name: string; transcript: string }) =>
+    ipcRenderer.invoke('squad:summarize-thread', input) as Promise<string | null>,
+  squadCompactThread: (input: {
+    conversationId: string
+    foldIds: string[]
+    summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+  }) => ipcRenderer.invoke('squad:compact-thread', input) as Promise<void>,
+  onSquadThreadLine: (
+    callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      line: import('../shared/familiar/squadThread').SquadJobLine
+    ): void => callback(line)
+    ipcRenderer.on('squad:thread-line', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:thread-line', handler)
+    }
+  },
+  onSquadDeliver: (
+    callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      request: import('../shared/familiar/squadThread').SquadDeliverRequest
+    ): void => callback(request)
+    ipcRenderer.on('squad:deliver', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:deliver', handler)
+    }
+  },
+  squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply): void =>
+    ipcRenderer.send('squad:deliver-reply', reply),
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

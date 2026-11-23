@@ -1,0 +1,301 @@
+<template>
+  <!-- The squad in the Hub's right column, under Needs you (spec-familiar-squad
+       U3): what each Familiar is doing, the next schedule, the allowance and
+       quota meters, and Pause squad. Tallies stay in the peek (U1). -->
+  <section
+    class="flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
+    aria-label="Squad"
+  >
+    <div class="flex items-center gap-2">
+      <UIcon
+        name="i-lucide-paw-print"
+        class="size-4 shrink-0 text-muted"
+      />
+      <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
+      <UTooltip text="Your squad">
+        <UButton
+          icon="i-lucide-settings"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Your squad"
+          @click="openSettingsAt({ section: 'squad' })"
+        />
+      </UTooltip>
+      <UTooltip text="Collapse">
+        <UButton
+          icon="i-lucide-chevrons-right"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Collapse the column"
+          @click="emit('collapse')"
+        />
+      </UTooltip>
+    </div>
+
+    <!-- Off (U10, U12): Activate Familiars opens the first-run card. -->
+    <div
+      v-if="!enabled"
+      class="flex flex-col items-start gap-2"
+    >
+      <p class="type-supporting text-muted">
+        Familiars notice work in their domain and do it while you're busy.
+      </p>
+      <UButton
+        icon="i-lucide-play"
+        label="Activate Familiars"
+        size="sm"
+        color="primary"
+        variant="soft"
+        @click="activateOpen = true"
+      />
+      <SquadActivateModal v-model:open="activateOpen" />
+    </div>
+
+    <template v-else>
+      <!-- Why work isn't moving: your pause, the allowance, the quota reserve (U18). -->
+      <div
+        v-if="banner"
+        class="flex items-center gap-2 rounded-md border px-2 py-1.5"
+        :class="banner.warning ? 'border-warning/30 bg-warning/5' : 'border-default bg-elevated'"
+      >
+        <UIcon
+          :name="banner.icon"
+          class="size-3.5 shrink-0"
+          :class="banner.warning ? 'text-warning' : 'text-muted'"
+        />
+        <span class="type-supporting min-w-0 flex-1 text-default">{{ banner.text }}</span>
+        <RaiseAllowancePopover v-if="banner.raise">
+          <UButton
+            label="Raise"
+            size="xs"
+            color="warning"
+            variant="soft"
+          />
+        </RaiseAllowancePopover>
+      </div>
+
+      <ul
+        v-if="lines.length"
+        class="flex flex-col gap-1.5"
+      >
+        <li
+          v-for="line in lines"
+          :key="line.familiar.id"
+          class="flex items-center gap-2"
+        >
+          <FamiliarAvatar
+            :look="line.look"
+            :expression="line.expression"
+            :size="20"
+            :badge="false"
+          />
+          <span class="text-sm font-medium text-highlighted">{{ line.familiar.name }}</span>
+          <span class="type-supporting min-w-0 flex-1 truncate text-muted">{{ line.doing }}</span>
+        </li>
+      </ul>
+      <p
+        v-else
+        class="type-supporting text-muted"
+      >
+        Every Familiar is switched off. Switch one on from the cog.
+      </p>
+
+      <div
+        v-if="next"
+        class="type-supporting flex items-center gap-2 text-toned"
+      >
+        <UIcon
+          name="i-lucide-calendar-clock"
+          class="size-3.5 shrink-0 text-dimmed"
+        />
+        <span class="min-w-0 truncate">{{ next }}</span>
+      </div>
+
+      <div
+        v-for="meter in meters"
+        :key="meter.label"
+        class="flex flex-col gap-1 text-sm"
+      >
+        <div class="flex justify-between gap-2">
+          <span class="truncate text-muted">{{ meter.label }}</span>
+          <span class="shrink-0 text-default tabular-nums">{{ meter.value }}</span>
+        </div>
+        <UProgress
+          :model-value="meter.percent"
+          size="xs"
+          :color="meter.color"
+        />
+      </div>
+
+      <div class="flex items-center gap-1.5 border-t border-default pt-2">
+        <UButton
+          :icon="paused ? 'i-lucide-play' : 'i-lucide-pause'"
+          :label="paused ? 'Resume squad' : 'Pause squad'"
+          size="xs"
+          :color="paused ? 'primary' : 'warning'"
+          variant="soft"
+          :loading="pausing"
+          @click="togglePause"
+        />
+        <span class="type-micro min-w-0 flex-1 truncate text-dimmed">{{
+          paused
+            ? 'Parked jobs pick up where they stopped'
+            : 'Running jobs park; nothing new starts'
+        }}</span>
+      </div>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
+import type { AgentBrand } from '@shared/adapters/types'
+import { describeSlot } from '@shared/familiar/wallClock'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
+import SquadActivateModal from './SquadActivateModal.vue'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
+
+const emit = defineEmits<{ collapse: [] }>()
+
+const settings = useSettingsStore()
+const squad = useSquadStatusStore()
+const threads = useSquadThreads()
+
+const enabled = computed(() => !!settings.get('familiar.enabled'))
+watch(
+  enabled,
+  (on) => {
+    if (on) squad.ensureLoaded()
+  },
+  { immediate: true }
+)
+
+const summary = computed(() => squad.summary)
+const paused = computed(() => !!summary.value?.paused)
+
+const nameOf = (id: string): string => threads.roster.value.find((f) => f.id === id)?.name ?? id
+const brandName = (brand: string): string => AGENT_BRAND_LABELS[brand as AgentBrand] ?? brand
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
+/** One line per switched-on Familiar: its face and what it's doing. */
+const lines = computed(() =>
+  threads.roster.value
+    .filter((f) => f.on)
+    .map((familiar) => {
+      const status = squad.statusFor(familiar.id)
+      const state = status?.state ?? 'idle'
+      const nextUp = status?.tally.nextUp ?? 0
+      const doing =
+        state === 'working'
+          ? (status?.job?.title ?? 'Working')
+          : state === 'needs-you'
+            ? `Needs you (${status?.asks.length ?? 0})`
+            : state === 'paused'
+              ? 'Paused'
+              : state === 'waiting'
+                ? (status?.waitReason ?? 'Waiting')
+                : nextUp
+                  ? `Idle · ${nextUp} next up`
+                  : 'Idle'
+      // squadLook is memoized: a fresh look per render would rebuild the avatar.
+      return { familiar, look: squadLook(familiar), expression: squadExpression(state), doing }
+    })
+)
+
+const next = computed(() => {
+  const n = summary.value?.next
+  return n ? `Next: ${nameOf(n.familiar)}'s schedule, ${describeSlot(n.at)}` : null
+})
+
+/** The one reason that matters most: your pause, then the allowance, then the quota. */
+const banner = computed(
+  (): { icon: string; text: string; warning: boolean; raise?: boolean } | null => {
+    const s = summary.value
+    if (!s) return null
+    if (s.paused) {
+      const parked = s.paused.parked ? ` · ${plural(s.paused.parked, 'job')} parked` : ''
+      return {
+        icon: 'i-lucide-pause',
+        text: `Paused since ${clock(s.paused.since)}${parked}`,
+        warning: true
+      }
+    }
+    if (s.allowance.holding) {
+      const day = new Date(s.allowance.resetsAt).toLocaleDateString(undefined, { weekday: 'long' })
+      return {
+        icon: 'i-lucide-wallet',
+        text: `Allowance spent · ${plural(s.allowance.holding, 'job')} waiting · resets ${day}`,
+        warning: true,
+        raise: true
+      }
+    }
+    const q = s.quota
+    if (q?.waiting.length) {
+      const who = q.waiting.map(nameOf).join(' and ')
+      const resets = q.resetsAt ? ` (resets ${describeSlot(q.resetsAt)})` : ''
+      return {
+        icon: 'i-lucide-hourglass',
+        text: `${who} waiting for the ${brandName(q.brand)} ${q.label}${resets}`,
+        warning: false
+      }
+    }
+    return null
+  }
+)
+
+const meters = computed(() => {
+  const s = summary.value
+  if (!s) return []
+  const { spentUsd, capUsd } = s.allowance
+  const spentPct = capUsd > 0 ? Math.min(100, (spentUsd / capUsd) * 100) : spentUsd > 0 ? 100 : 0
+  const out: {
+    label: string
+    value: string
+    percent: number
+    color: 'primary' | 'warning' | 'neutral'
+  }[] = [
+    {
+      label: 'Allowance this week',
+      value: `$${spentUsd.toFixed(2)} of $${capUsd}`,
+      percent: spentPct,
+      color: spentPct >= 100 ? 'warning' : 'primary'
+    }
+  ]
+  const q = s.quota
+  if (q) {
+    out.push({
+      label: `${brandName(q.brand)} ${q.label}`,
+      value: `${Math.round(q.percentUsed)}% · stops at ${q.reservePercent}%`,
+      percent: q.percentUsed,
+      color: q.percentUsed >= q.reservePercent ? 'warning' : 'neutral'
+    })
+  }
+  return out
+})
+
+const pausing = ref(false)
+async function togglePause(): Promise<void> {
+  const to = !paused.value
+  pausing.value = true
+  try {
+    await squad.setSquadPaused(to)
+  } catch (error) {
+    notifyError({ title: `Couldn't ${to ? 'pause' : 'resume'} the squad`, error })
+  } finally {
+    pausing.value = false
+  }
+}
+
+const activateOpen = ref(false)
+</script>

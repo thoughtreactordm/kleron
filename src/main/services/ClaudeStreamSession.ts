@@ -12,7 +12,7 @@ import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { getWorkspaceSteer } from './projectState'
-import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
+import { sessionSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
@@ -101,6 +101,12 @@ export interface StreamSessionStartOpts {
   billing?: RunBilling
 }
 
+/** Why a turn failed when its CLI exited before the turn's `result`. */
+export function diedMidTurnMessage(code: number, signal: NodeJS.Signals | null): string {
+  const how = signal ? `was killed (${signal})` : `exited with code ${code}`
+  return `The agent's process ${how} before it finished this turn.`
+}
+
 interface SessionEntry {
   conversationId: string
   terminalId: string
@@ -135,6 +141,13 @@ interface SessionEntry {
   permissionGate: { handler: PermissionHandler; abort: AbortController } | undefined
   /** The tool gate's hook (see `StreamSessionStartOpts.toolGate`); closed when the process ends. */
   gateHook: OpenGateHook | undefined
+  /**
+   * Kleron asked the work to end: `stop()` (a close, an idle timeout, a squad
+   * park), or the user's Stop (`interrupt`, and its SIGINT fallback) until the
+   * next message. An exit without it while work is unfinished is the CLI
+   * dying mid-turn.
+   */
+  endRequested: boolean
 }
 
 /**
@@ -285,8 +298,9 @@ export class ClaudeStreamSessionService {
     if (mcpToken) {
       const steers: string[] = []
       // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
-      // features after — so Claude neither reaches for nor suggests them.
-      const modeSteer = currentExperienceModeSteer(cwd)
+      // features after — so Claude neither reaches for nor suggests them. A Hub
+      // chat also gets the squad's (a Familiar's thread runs as that Familiar).
+      const modeSteer = sessionSteer(cwd, conversationId)
       if (modeSteer) steers.push(modeSteer)
       // Workspace awareness (WS19-15): only when the workspace is multi-root, so
       // single-folder sessions are unchanged. Combines with the other steers in
@@ -362,6 +376,7 @@ export class ClaudeStreamSessionService {
       lastSendAt: undefined,
       mcpToken,
       interruptFallback: null,
+      endRequested: false,
       heldStdout: null,
       permissionGate,
       gateHook
@@ -457,9 +472,10 @@ export class ClaudeStreamSessionService {
     // data (thinking, text response after tool calls). Mark dead + clear timer
     // here, but defer detach/finalize to `close` so the parser sees all output.
     let exitCode = 0
-    proc.on('exit', (code) => {
+    let exitSignal: NodeJS.Signals | null = null
+    proc.on('exit', (code, signal) => {
       const lifetimeMs = Date.now() - entry.startedAt
-      slog('exit', conversationId, { code: code ?? 0, lifetimeMs })
+      slog('exit', conversationId, { code: code ?? 0, signal, lifetimeMs })
       if (entry.resumeSessionId && (code ?? 0) !== 0) {
         slog('replay-failed', conversationId, {
           resumeSessionId: entry.resumeSessionId,
@@ -467,6 +483,7 @@ export class ClaudeStreamSessionService {
         })
       }
       exitCode = code ?? 0
+      exitSignal = signal
       entry.dead = true
       this.clearIdleTimer(entry)
       this.clearInterruptFallback(entry)
@@ -480,7 +497,17 @@ export class ClaudeStreamSessionService {
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       void entry.gateHook?.close()
       if (this.sessions.get(conversationId) === entry) {
-        streamParserService.detach(terminalId, exitCode)
+        // A turn still open, or parked on background work the CLI would have
+        // resumed for, when the process ended on its own (killed, crashed, OOM)
+        // never finished: report it as failed, not as a clean end.
+        const unfinished =
+          streamParserService.hasOpenTurn(terminalId) ||
+          streamParserService.hasPendingBackgroundTasks(terminalId)
+        const diedMidTurn =
+          !entry.endRequested && unfinished ? diedMidTurnMessage(exitCode, exitSignal) : undefined
+        if (diedMidTurn)
+          slog('died-mid-turn', conversationId, { code: exitCode, signal: exitSignal })
+        streamParserService.detach(terminalId, exitCode, diedMidTurn)
         this.sessions.delete(conversationId)
         broadcast('terminal:exit', { id: terminalId, exitCode })
       }
@@ -570,6 +597,8 @@ export class ClaudeStreamSessionService {
     // on background tasks) has no `result` coming to disarm it, so it would
     // SIGINT this new turn. Checked before this send counts as a turn.
     if (!this.hasTurnInFlight(entry)) this.clearInterruptFallback(entry)
+    // A new message is new work: an exit before it ends is a death again.
+    entry.endRequested = false
     entry.lastSendAt = Date.now()
     // Sent before an interrupted turn's `result` (a resend or a pushed message):
     // the chat has opened this message's bubble, which that turn's closing
@@ -747,6 +776,8 @@ export class ClaudeStreamSessionService {
       ...(dropTurn && { dropTurn })
     })
     if (dropTurn) streamParserService.markTurnInterrupted(entry.terminalId)
+    // You stopped it: an exit before its `result` is that Stop, not a death.
+    if (turnInFlight) entry.endRequested = true
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
 
     this.clearInterruptFallback(entry)
@@ -787,6 +818,7 @@ export class ClaudeStreamSessionService {
     if (!entry) return
 
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    entry.endRequested = true
     this.clearIdleTimer(entry)
     this.clearInterruptFallback(entry)
     // Session end: revoke the bridge AND drop per-conversation tool state

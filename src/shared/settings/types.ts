@@ -11,6 +11,7 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
+import type { SquadConnectorEvent } from '../familiar/squad'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -770,51 +771,34 @@ export interface SettingsSchema {
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
 
-  // Familiar (WS31) — the always-on autonomous agent
-  /** Run the Familiar host (scheduler, runs, inbox) */
+  // Familiar (WS37) — the squad: each Familiar owns a domain
+  /** Run the Familiar squad (WS37): its roster, jobs and schedules */
   'familiar.enabled': boolean
-  /** The name you gave your Familiar */
-  'familiar.name': string
-  /** Its one-line role */
-  'familiar.role': string
-  /** Most runs at once across all project accesses */
-  'familiar.maxConcurrentRuns': number
-  /** Default per-access daily cap on paid HTTP spend, in USD */
-  'familiar.defaultDailyCapUsd': number
-  /** Default wall-clock limit per run, in minutes */
-  'familiar.runTimeoutMinutes': number
-  /** Hours a pending approval waits before it expires */
-  'familiar.approvalExpiryHours': number
-  /** Resumes in a row approvals may start on their own before the run parks for you */
-  'familiar.maxApprovalResumes': number
-  /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
-  'familiar.chain.checkTimeoutMinutes': number
-  /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
-  'familiar.chain.retries': number
-  /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
-  'familiar.chain.maxCoordinatorTurns': number
+  // Familiar squad (WS37, spec-familiar-squad §5): defaults with no ceilings (R7)
+  /** Most domains switched on at once */
+  'familiar.squad.maxDomains': number
+  /** Most jobs running at once across the squad */
+  'familiar.squad.maxConcurrent': number
+  /** Shared weekly spend for API-billed brands, in USD */
+  'familiar.squad.allowanceUsdPerWeek': number
+  /** Nothing new starts once a subscription window is this full (0–1) */
+  'familiar.squad.quotaReserve': number
+  /** Attempts a job gets before it is stuck */
+  'familiar.squad.maxTries': number
+  /** Wall-clock limit per job, in minutes */
+  'familiar.squad.jobTimeoutMinutes': number
+  /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
+  'familiar.squad.routingConfidence': number
+  /** A Familiar's Hub thread is compacted past this many tokens (R25) */
+  'familiar.squad.threadTokenBudget': number
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
   'familiar.startAtLogin': boolean
   /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
   'familiar.keepAwake': boolean
-  /** Write the daily brief on its schedule */
-  'familiar.brief.enabled': boolean
-  /** Local wall time the brief is written, `HH:MM` 24h, in the system timezone */
-  'familiar.brief.time': string
-  /** Days the brief is written: `mon` … `sun` */
-  'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
   'familiar.linkPreviews.enabled': boolean
-  /** A running run's timeline follows new events (Live) when opened */
-  'familiar.timeline.liveDefault': boolean
-  /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */
-  'familiar.summary.hostFallback': boolean
-  /** Minutes a running run may go without a report before the host fallback summarizes it */
-  'familiar.summary.quietMinutes': number
-  /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
-  'familiar.filing.timeoutMs': number
   /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
   'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
@@ -823,18 +807,10 @@ export interface SettingsSchema {
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */
   'familiar.connector.provider': 'discord' | 'telegram'
-  /** How much of a notice the chat app gets: short summaries, or titles and counts only */
-  'familiar.connector.detail': 'summaries' | 'counts'
-  /** Let the chat app's Approve and Deny buttons decide approvals */
-  'familiar.connector.allowApprove': boolean
-  /** Post to the chat app when Familiar needs an approval */
-  'familiar.connector.approval': boolean
-  /** Post to the chat app when a run or chain parks, or a run fails */
-  'familiar.connector.parked': boolean
-  /** Post to the chat app when a request's runs have all finished */
-  'familiar.connector.finished': boolean
-  /** Post to the chat app when the scheduled brief is ready */
-  'familiar.connector.brief': boolean
+  /** Which squad events the chat app posts (spec-familiar-squad §10.1) */
+  'familiar.connector.events': SquadConnectorEvent[]
+  /** Let the chat app's buttons answer the squad's asks */
+  'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */
   'familiar.connector.discord.token': string
   /** The Telegram bot's token (secret) */

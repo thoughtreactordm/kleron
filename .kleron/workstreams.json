@@ -282,6 +282,16 @@
         "WS27",
         "WS29"
       ]
+    },
+    {
+      "tag": "WS37",
+      "name": "Familiar Squad",
+      "description": "Rebuild Familiar as a small squad of autonomous Familiars (Vivi, Cid) on Hub dispatch, replacing accesses, directives, tiers and grants. Spec: spec-familiar-squad; exploration: explore-familiar-rethink.",
+      "order": 36,
+      "cardCounter": 18,
+      "dependsOn": [
+        "WS35"
+      ]
     }
   ],
   "config": {

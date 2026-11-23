@@ -9,6 +9,7 @@ import type {
   WorktreeChurn,
   WorktreeFileChange
 } from '../../shared/worktree'
+import { worktreeDirFor } from '../../shared/familiar/squad'
 
 export interface WorktreeInfo {
   id: string // e.g. 'wt-1711234567890-a1b2c3'
@@ -176,10 +177,16 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
 
     // branchRef is like "refs/heads/wt/1711234567890-a1b2c3"
     const branchName = branchRef.replace(/^refs\/heads\//, '')
-    if (!branchName.startsWith('wt/')) continue
+    // A squad job's worktree is named for its branch: `vivi/ws9-4-x` in
+    // `.claude/worktrees/vivi-ws9-4-x` (spec-familiar-squad R17).
+    const named =
+      !!branchName &&
+      path.basename(path.dirname(wtPath)) === 'worktrees' &&
+      path.basename(wtPath) === worktreeDirFor(branchName)
+    if (!branchName.startsWith('wt/') && !named) continue
 
     // Derive id from branch name: "wt/1711234567890-a1b2c3" → "wt-1711234567890-a1b2c3"
-    const id = branchName.replace('/', '-')
+    const id = named ? path.basename(wtPath) : branchName.replace('/', '-')
 
     results.push({
       id,

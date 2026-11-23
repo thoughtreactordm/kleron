@@ -25,6 +25,12 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_spaces_list',
   'kleron_space_dispatch',
   'kleron_space_result',
+  // Squad jobs only (gateSquadJob): hand-backs, and hand-off cards for another domain.
+  'kleron_squad_ask',
+  'kleron_squad_file_card',
+  // A Familiar's thread starts its jobs; a Hub chat passes messages to the squad (WS37-8).
+  'kleron_squad_start_job',
+  'kleron_squad_message',
   'kleron_wiki_list',
   'kleron_wiki_read',
   'kleron_wiki_search',

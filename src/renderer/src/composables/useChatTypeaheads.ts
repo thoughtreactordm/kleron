@@ -2,19 +2,30 @@ import { computed, type Ref, type ComputedRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
 import { useTypeaheadMenu, type TypeaheadMenuReturn } from '@renderer/composables/useTypeaheadMenu'
+import type { SquadRosterEntry } from '@shared/familiar/squadThread'
+
+/** A row of the mention menu: a Familiar to address (`!`, Hub chats, WS37-8), or a file (`@`). */
+export type MentionItem =
+  | { kind: 'familiar'; familiar: SquadRosterEntry }
+  | { kind: 'file'; path: string }
 
 export interface UseChatTypeaheadsOptions {
   /** The chat prompt input model. */
   input: Ref<string>
   /** Project file paths used to populate the `@` file-mention menu. */
   projectFiles: Ref<string[]> | ComputedRef<string[]>
+  /**
+   * Familiars `!name` can address here, at the start of a message: switched-on
+   * ones in a Hub chat, none elsewhere (spec-familiar-squad R12).
+   */
+  familiars?: ComputedRef<SquadRosterEntry[]>
 }
 
 export interface UseChatTypeaheadsReturn {
   /** `/` slash-command typeahead menu. */
   slashMenu: TypeaheadMenuReturn<SlashCommand>
-  /** `@` file-mention typeahead menu. */
-  fileMenu: TypeaheadMenuReturn<string>
+  /** The mention menu: `@` lists files, `!` at the start of a message lists Familiars. */
+  mentionMenu: TypeaheadMenuReturn<MentionItem>
   /** True while either menu is open (used to gate prompt keydown handling). */
   isAnyMenuOpen: ComputedRef<boolean>
   /** Resolve the `displayText` override for a `/command` submission, if any. */
@@ -34,13 +45,13 @@ export interface UseChatTypeaheadsReturn {
 }
 
 /**
- * Wires the chat prompt's two typeahead menus (`/` slash commands and `@` file
- * mentions) on top of the shared `useTypeaheadMenu` primitive, plus the small
+ * Wires the chat prompt's two typeahead menus (`/` slash commands and `@`
+ * mentions: Familiars in a Hub chat, then files) on top of the shared `useTypeaheadMenu` primitive, plus the small
  * display/icon helpers their rows need. Extracted from Chat.vue verbatim so
  * behavior — filtering, selection text rewrite, Escape handling — is identical.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
-  const { input, projectFiles } = options
+  const { input, projectFiles, familiars } = options
   const chatStore = useChatStore()
 
   function resolveDisplayContent(text: string): string | undefined {
@@ -72,19 +83,39 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     return 'i-lucide-slash'
   }
 
-  const fileMenu = useTypeaheadMenu<string>({
+  /** `!name` is only ever the first word, and only where there are Familiars to address. */
+  const addressing = computed(() => !!familiars?.value.length && /^\s*!\S*$/.test(input.value))
+
+  const mentionItems = computed((): MentionItem[] =>
+    addressing.value
+      ? (familiars?.value ?? []).map((familiar) => ({ kind: 'familiar' as const, familiar }))
+      : projectFiles.value.map((path) => ({ kind: 'file' as const, path }))
+  )
+
+  const mentionMenu = useTypeaheadMenu<MentionItem>({
     input,
     trigger: '@',
-    items: projectFiles,
-    filter: (filePath, q) => filePath.toLowerCase().includes(q.toLowerCase()),
+    items: mentionItems,
+    filter: (item, q) => {
+      const lower = q.toLowerCase()
+      if (item.kind === 'file') return item.path.toLowerCase().includes(lower)
+      // A Familiar by the start of its id or name, so `!ci` finds Cid.
+      return (
+        item.familiar.id.startsWith(lower) || item.familiar.name.toLowerCase().startsWith(lower)
+      )
+    },
     extractQuery: (val) => {
+      if (addressing.value) return /^\s*!(\S*)$/.exec(val)?.[1] ?? null
       const m = val.match(/(?:^|\s)@(\S*)$/)
       return m ? m[1] : null
     }
   })
 
-  fileMenu.onSelect((filePath) => {
-    input.value = input.value.replace(/@\S*$/, `@${filePath} `)
+  mentionMenu.onSelect((item) => {
+    input.value =
+      item.kind === 'familiar'
+        ? `!${item.familiar.id} `
+        : input.value.replace(/@\S*$/, `@${item.path} `)
   })
 
   function fileDisplayName(filePath: string): string {
@@ -97,12 +128,12 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     return idx >= 0 ? filePath.slice(0, idx) : ''
   }
 
-  const isAnyMenuOpen = computed(() => slashMenu.isOpen.value || fileMenu.isOpen.value)
+  const isAnyMenuOpen = computed(() => slashMenu.isOpen.value || mentionMenu.isOpen.value)
 
   function onTypeaheadKeydown(e: KeyboardEvent): boolean {
-    if (e.key === 'Escape' && fileMenu.isOpen.value) {
+    if (e.key === 'Escape' && mentionMenu.isOpen.value) {
       e.preventDefault()
-      input.value = input.value.replace(/@\S*$/, '')
+      input.value = input.value.replace(/[@!]\S*$/, '')
       return true
     }
 
@@ -111,7 +142,7 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
       e.stopPropagation()
       return true
     }
-    if (fileMenu.onKeydown(e)) {
+    if (mentionMenu.onKeydown(e)) {
       e.preventDefault()
       e.stopPropagation()
       return true
@@ -122,7 +153,7 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
 
   return {
     slashMenu,
-    fileMenu,
+    mentionMenu,
     isAnyMenuOpen,
     resolveDisplayContent,
     commandIcon,

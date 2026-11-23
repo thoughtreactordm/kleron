@@ -266,6 +266,114 @@ declare global {
       hubDispatchReply: (reply: HubDispatchReply) => void
       /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
       hubDispatchStatus: (chatId: string) => Promise<DispatchStatusSnapshot | null>
+      /** Start a squad job by hand (WS37-2). Dev builds only. `space` is an id or name. */
+      squadDevStartJob: (input: {
+        familiar: string
+        space: string
+        cardId?: string
+        message?: string
+      }) => Promise<import('../shared/familiar/squad').Job>
+      /** What each card the squad touched shows: route, Familiar, job (WS37-5, U4). */
+      squadBoard: (spaceId: string) => Promise<import('../shared/familiar/squad').SquadCardView[]>
+      /** Hand cards straight to a Familiar: a drop on its avatar (R9). */
+      squadAssign: (input: {
+        spaceId: string
+        cardIds: string[]
+        familiar: string
+      }) => Promise<void>
+      /** Your pick on a route ask (R10). */
+      squadAnswerRoute: (input: { askId: string; familiar: string }) => Promise<void>
+      /** Routes or squad jobs changed: refetch `squadBoard`. */
+      onSquadChanged: (callback: () => void) => () => void
+      /** The squad's Familiars, for their Hub threads (WS37-8). Empty while the squad is off. */
+      squadRoster: () => Promise<import('../shared/familiar/squadThread').SquadRosterEntry[]>
+      /** Each Familiar's strip tile and peek (WS37-9, R24, U1). Empty while the squad is off. */
+      squadStatus: () => Promise<import('../shared/familiar/squadThread').SquadFamiliarStatus[]>
+      /** The squad's open asks, as Needs you lists them (WS37-11, R23, U2). Empty while the squad is off. */
+      squadAsks: () => Promise<import('../shared/familiar/squadThread').SquadAskView[]>
+      /**
+       * A click on an ask: `do` runs it (Send, Delete, Allow once, file the card), `dismiss`
+       * drops it. `draft` is a post's edited text. Throws with why; the ask keeps the error.
+       */
+      squadActAsk: (input: {
+        id: string
+        action: 'do' | 'dismiss'
+        draft?: string
+      }) => Promise<unknown>
+      /** Give a hint and retry a stuck job (U17). */
+      squadRetryJob: (input: { jobId: string; hint: string }) => Promise<void>
+      /** Move a stuck job's card to To Do (U17). */
+      squadStuckToTodo: (input: { jobId: string }) => Promise<void>
+      /** One squad job, for its chat's header (WS37-13); null when it's gone. */
+      squadJob: (jobId: string) => Promise<import('../shared/familiar/squad').Job | null>
+      /** Stop a job: its turn stops and it ends stuck, with the ways out (WS37-13). */
+      squadStopJob: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
+      /** Take a job over (U14): the Familiar stops and the chat, card and worktree are yours. */
+      squadTakeOver: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
+      /** The Hub's Squad box: pause, allowance, busiest window, next schedule (U3); null while off. */
+      squadSummary: () => Promise<import('../shared/familiar/squadThread').SquadSummary | null>
+      /**
+       * Pause or resume one Familiar, or the squad with no `familiar`: running
+       * jobs park, nothing new starts (U18).
+       */
+      squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
+      /** The squad list and first-run card (U7, U10). Read from the folder even while the squad is off. */
+      squadList: () => Promise<import('../shared/familiar/squad').SquadList>
+      /** Switch a Familiar's domain on or off (R11). A switch-on past the domain cap is refused (R7). */
+      squadSetOn: (input: {
+        familiar: string
+        on: boolean
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Change a Familiar's look in its domain file. */
+      squadSetLook: (input: {
+        familiar: string
+        avatar: import('../shared/familiar/squad').SquadAvatar
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Put a built-in's shipped file back over your edits, keeping its switch (U9). */
+      squadResetBuiltIn: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Remove a domain by deleting its file. Refused while it has a job open. */
+      squadRemove: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Bring every removed built-in back (U9): on while there's room under the cap, else off. */
+      squadRestoreBuiltIns: () => Promise<import('../shared/familiar/squad').SquadList>
+      /** Draft a new Familiar's domain file from a sentence (R11, U19). Throws when no model can. */
+      squadDraftFamiliar: (
+        sentence: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Check an edited draft the way the roster will load it. */
+      squadCheckFamiliar: (
+        file: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Add a new Familiar from its file: on while there's room under the cap, else off. */
+      squadAddFamiliar: (file: string) => Promise<import('../shared/familiar/squad').SquadList>
+      /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
+      squadDomainFile: (familiar: string) => Promise<string>
+      /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
+      squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
+      /** Who an unaddressed message to the squad goes to (R12). */
+      squadRouteMessage: (
+        text: string
+      ) => Promise<import('../shared/familiar/squadThread').SquadMessageRoute>
+      /** A cheap-model summary of a thread's older messages; null when no model could. */
+      squadSummarizeThread: (input: { name: string; transcript: string }) => Promise<string | null>
+      /** Fold a thread's older messages into its summary (R25). */
+      squadCompactThread: (input: {
+        conversationId: string
+        foldIds: string[]
+        summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+      }) => Promise<void>
+      /** A job line for a Familiar's thread. */
+      onSquadThreadLine: (
+        callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+      ) => () => void
+      /** `kleron_squad_message`: deliver a message to the squad, then answer with `squadDeliverReply`. */
+      onSquadDeliver: (
+        callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+      ) => () => void
+      squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply) => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

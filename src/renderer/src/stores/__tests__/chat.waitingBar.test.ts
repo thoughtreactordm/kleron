@@ -140,4 +140,26 @@ describe('chat store — parked waiting-bar state', () => {
     expect(chat.isStreamingFor('conv-A')).toBe(true)
     expect(chat.getWaitingTasksFor('conv-A')).toEqual([])
   })
+
+  // WS37-17. A turn parked on background work isn't over: the CLI resumes it
+  // when the task finishes. Its space must keep reporting it as running, or a
+  // squad job (and a Hub dispatch) reads the parked reply as the finished one.
+  it('counts a parked turn as running in its space, until the session ends', async () => {
+    const conv = await chat.createConversation('Cid: Test me', { spaceId: 'space:elsewhere' })
+    const term = streamTerminal(conv)
+    chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(
+      streamEvent('turn:waiting', term, {
+        pendingTaskCount: 1,
+        pendingTasks: [subagentTask('sleep')]
+      })
+    )
+
+    expect(chat.runningTurnsIn('space:elsewhere')).toEqual([
+      { id: conv, title: 'Cid: Test me', step: 'Waiting on a background task' }
+    ])
+
+    chat.completeAgentMessage(term, true, 'completed')
+    expect(chat.runningTurnsIn('space:elsewhere')).toEqual([])
+  })
 })

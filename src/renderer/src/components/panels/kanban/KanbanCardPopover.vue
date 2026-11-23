@@ -35,7 +35,7 @@
               :ui="{ leadingIcon: cw.isRunning.value ? 'animate-spin' : '' }"
             />
             <UButton
-              v-if="cw.binding.value?.conversationId && !cw.isFamiliar.value"
+              v-if="cw.binding.value?.conversationId"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -56,9 +56,9 @@
           </div>
         </div>
 
-        <!-- Chat-only checkout (WS1-15), or a chat a Familiar run continued in (WS31-23) -->
+        <!-- Chat-only checkout (WS1-15) -->
         <UButton
-          v-if="cw.isChatOnly.value || (cw.inFamiliarWorktree.value && !cw.isFamiliar.value)"
+          v-if="cw.isChatOnly.value"
           block
           size="xs"
           variant="soft"
@@ -68,28 +68,12 @@
           @click="onUnassign"
         />
 
-        <!-- Familiar holds the card (WS31-12) -->
-        <UButton
-          v-if="cw.isFamiliar.value"
-          block
-          size="xs"
-          variant="soft"
-          color="neutral"
-          icon="i-lucide-user-round-x"
-          :label="`Unassign from ${familiar.name}`"
-          @click="onUnassignFamiliar"
-        />
-
         <!-- Bound-card worktree actions (worktree binds only) -->
         <div
           v-if="cw.binding.value?.worktreeId && !cw.isChatOnly.value"
           class="flex flex-col gap-1.5"
         >
-          <!-- Familiar's worktree is shared across its cards; discard lives in its inbox. -->
-          <div
-            class="grid gap-1.5"
-            :class="cw.inFamiliarWorktree.value ? 'grid-cols-2' : 'grid-cols-3'"
-          >
+          <div class="grid grid-cols-3 gap-1.5">
             <UButton
               size="xs"
               variant="soft"
@@ -109,7 +93,6 @@
               @click="onMerge"
             />
             <UButton
-              v-if="!cw.inFamiliarWorktree.value"
               size="xs"
               variant="soft"
               color="error"
@@ -121,7 +104,6 @@
             />
           </div>
           <UButton
-            v-if="!cw.inFamiliarWorktree.value"
             block
             size="xs"
             variant="ghost"
@@ -178,82 +160,6 @@
             class="justify-start"
             @click="onAssignToChat"
           />
-          <!-- A disabled button swallows pointer events, so the tooltip wraps a div. -->
-          <UTooltip
-            v-if="cw.state.value === 'unbound' && familiarAssign.visible"
-            :text="familiarAssign.reason ?? undefined"
-            :disabled="!familiarAssign.reason"
-            :content="{ side: 'left' }"
-          >
-            <div>
-              <UButton
-                block
-                size="sm"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-cat"
-                :label="`Assign to ${familiar.name}`"
-                class="justify-start"
-                :disabled="!!familiarAssign.reason"
-                @click="onAssignToFamiliar"
-              />
-            </div>
-          </UTooltip>
-
-          <!-- Hand to Familiar… (spec-familiar-sidekick §4.2): a request about the card -->
-          <UButton
-            v-if="actions.handAvailable.value"
-            block
-            size="sm"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-cat"
-            :label="`Hand to ${familiar.name}…`"
-            class="justify-start"
-            @click="onHandToFamiliar"
-          />
-
-          <!-- The card's workstream as a Familiar chain: assign it, or show and release it -->
-          <template v-if="streamItem">
-            <UDropdownMenu
-              v-if="streamItem.children"
-              :items="streamChildren"
-              :modal="false"
-              :content="{ side: 'right', align: 'start', sideOffset: 8 }"
-            >
-              <UButton
-                block
-                size="sm"
-                variant="ghost"
-                color="neutral"
-                :icon="streamItem.icon"
-                :label="streamItem.label"
-                trailing-icon="i-lucide-chevron-right"
-                class="justify-start"
-              />
-            </UDropdownMenu>
-            <UTooltip
-              v-else
-              :text="streamItem.description"
-              :disabled="!streamItem.disabled"
-              :content="{ side: 'left' }"
-            >
-              <div>
-                <UButton
-                  block
-                  size="sm"
-                  variant="ghost"
-                  color="neutral"
-                  :icon="streamItem.icon"
-                  :label="streamItem.label"
-                  class="justify-start"
-                  :disabled="!!streamItem.disabled"
-                  @click="onAssignWorkstream"
-                />
-              </div>
-            </UTooltip>
-          </template>
-
           <!-- Quick-set submenus -->
           <UDropdownMenu
             :items="setStatusMenuItems"
@@ -400,10 +306,7 @@ import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import { ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
-import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
 
 const props = withDefaults(
   defineProps<{
@@ -431,28 +334,6 @@ watch(popoverOpen, (isOpen) => {
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(() => cw.badge.value)
 const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
-const familiar = useFamiliarStore()
-const familiarAssign = computed(() => props.actions.familiarAssign.value)
-const familiarActions = useFamiliarActions()
-const streamFamiliar = useWorkstreamFamiliar()
-
-/** The card's workstream entry (spec-familiar-chains CH1); null with workstreams off or none set. */
-const streamItem = computed(() =>
-  workstreamsEnabled.value ? streamFamiliar.cardItem(props.card.workstream) : null
-)
-
-/** Show chain and Release, closing the popover as they run. */
-const streamChildren = computed(() =>
-  asDropdown([
-    ((streamItem.value?.children ?? []) as ContextMenuItem[]).map((item) => ({
-      ...item,
-      onSelect: (e: Event) => {
-        closePopover()
-        item.onSelect?.(e)
-      }
-    }))
-  ])
-)
 const kicking = computed(() => props.actions.kicking.value)
 
 // A card's persisted `agent`/`effort` wins over the chat-bar selection so an
@@ -533,26 +414,6 @@ async function onAssignToChat(): Promise<void> {
 
 async function onUnassign(): Promise<void> {
   if (await props.actions.unassign(props.card)) closePopover()
-}
-
-async function onAssignToFamiliar(): Promise<void> {
-  if (await props.actions.assignToFamiliar(props.card)) closePopover()
-}
-
-function onHandToFamiliar(): void {
-  closePopover()
-  void props.actions.handToFamiliar(props.card)
-}
-
-function onAssignWorkstream(): void {
-  const tag = props.card.workstream
-  if (!tag) return
-  closePopover()
-  void familiarActions.assignWorkstream(tag)
-}
-
-async function onUnassignFamiliar(): Promise<void> {
-  if (await props.actions.unassignFromFamiliar(props.card)) closePopover()
 }
 
 async function onOpenInWiki(): Promise<void> {

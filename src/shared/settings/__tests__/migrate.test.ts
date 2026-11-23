@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
+  legacyBriefSchedule,
   migrateStoredSettings,
   redactSecrets
 } from '@shared/settings'
@@ -548,5 +549,95 @@ describe('Markdown → Prose panel rename', () => {
     }
     expect(migrateStoredSettings(raw)).toBe(true)
     expect(raw['ollama.models']).toEqual({ tabNaming: 'qwen3' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// WS37-15: the squad replaced the old Familiar (spec-familiar-squad §10.1).
+// ---------------------------------------------------------------------------
+
+describe('migrateStoredSettings — the old Familiar', () => {
+  it('converts its limits into the squad keys and drops the rest', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.enabled': true,
+      'familiar.closeToTray': false,
+      'familiar.name': 'Kleron',
+      'familiar.role': 'Keeps things moving',
+      'familiar.maxConcurrentRuns': 3,
+      'familiar.defaultDailyCapUsd': 2,
+      'familiar.runTimeoutMinutes': 20,
+      'familiar.chain.retries': 2,
+      'familiar.chain.checkTimeoutMinutes': 30,
+      'familiar.approvalExpiryHours': 12,
+      'familiar.brief.enabled': false,
+      'familiar.timeline.liveDefault': false,
+      'familiar.connector.detail': 'counts'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({
+      'familiar.enabled': true,
+      'familiar.closeToTray': false,
+      'familiar.squad.maxConcurrent': 3,
+      // A per-day cap per access becomes the squad's per week.
+      'familiar.squad.allowanceUsdPerWeek': 14,
+      'familiar.squad.jobTimeoutMinutes': 20,
+      // Retries after the first become tries in all.
+      'familiar.squad.maxTries': 3
+    })
+  })
+
+  it("drops its shortcut overrides and keeps everyone else's", () => {
+    const raw: Record<string, unknown> = {
+      shortcuts: { 'familiar.openInbox': 'ctrl_alt_o', 'agents.toggle': 'ctrl_alt_a' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw.shortcuts).toEqual({ 'agents.toggle': 'ctrl_alt_a' })
+  })
+
+  it('keeps a squad value picked since', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.maxConcurrentRuns': 4,
+      'familiar.squad.maxConcurrent': 1
+    }
+    migrateStoredSettings(raw)
+    expect(raw).toEqual({ 'familiar.squad.maxConcurrent': 1 })
+  })
+
+  it("collapses the chat app's switches into one event set", () => {
+    const raw: Record<string, unknown> = {
+      'familiar.connector.approval': true,
+      'familiar.connector.parked': false,
+      'familiar.connector.allowApprove': false
+    }
+    migrateStoredSettings(raw)
+    // An absent switch was at its old default, on.
+    expect(raw).toEqual({
+      'familiar.connector.events': ['needs-you', 'brief', 'done'],
+      'familiar.connector.answerAsks': false
+    })
+  })
+})
+
+describe('legacyBriefSchedule', () => {
+  it('spells the old brief as a squad schedule', () => {
+    expect(legacyBriefSchedule({ 'familiar.brief.time': '07:30' })).toBe('weekdays 07:30')
+    expect(
+      legacyBriefSchedule({
+        'familiar.brief.weekdays': ['wed', 'mon'],
+        'familiar.brief.time': '09:15'
+      })
+    ).toBe('mon,wed 09:15')
+    expect(
+      legacyBriefSchedule({
+        'familiar.brief.weekdays': ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+      })
+    ).toBe('daily 08:00')
+  })
+
+  it("is null when there's nothing to move", () => {
+    expect(legacyBriefSchedule({})).toBeNull()
+    // The old default is what Cid ships with.
+    expect(legacyBriefSchedule({ 'familiar.brief.time': '08:00' })).toBeNull()
+    expect(legacyBriefSchedule({ 'familiar.brief.weekdays': [] })).toBeNull()
   })
 })

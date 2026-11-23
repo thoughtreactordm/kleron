@@ -3,6 +3,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  allowAppRoot,
   assertWithinWorkspace,
   addFolder,
   getActiveRepoPath,
@@ -97,6 +98,18 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
     expect(() => assertWithinWorkspace(path.resolve('/work/proj-evil/x'))).toThrow(
       /outside the workspace/
     )
+  })
+
+  it('accepts files under an app root with no space open, and nothing beside it', () => {
+    const dir = path.resolve('/home/u/.kleron/familiars')
+    allowAppRoot(dir)
+    showOnlyFolder(null)
+    expect(assertWithinWorkspace(path.join(dir, 'vivi.md'))).toBe(path.join(dir, 'vivi.md'))
+    expect(() => assertWithinWorkspace(path.join(dir, '..', 'secrets.json'))).toThrow()
+    expect(() => assertWithinWorkspace(`${dir}-evil/x.md`)).toThrow()
+    expect(() => assertWithinWorkspace(dir)).toThrow()
+    // Relative paths still resolve against a space, never an app root.
+    expect(() => assertWithinWorkspace('vivi.md')).toThrow(/No workspace is open/)
   })
 
   it('accepts a path under any root once a second folder is added', () => {

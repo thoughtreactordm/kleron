@@ -51,9 +51,8 @@
          widths keep the stacked tables reading as one aligned grid. -->
     <!-- One menu for the whole list. UTable owns the `<tr>`, so the row can't be
          wrapped directly; the right-clicked row is resolved on `contextmenu` and
-         the items are built then. A workstream's header gets its Familiar items
-         (Assign, Release). Right-clicks anywhere else stop here so the table
-         header and empty state keep the app menu. -->
+         the items are built then. Right-clicks anywhere else stop here so the
+         table header and empty state keep the app menu. -->
     <UContextMenu
       :items="streamMenuOpen ? streamMenuItems : []"
       :content="{ onCloseAutoFocus: preventContextMenuFocusRestore }"
@@ -84,7 +83,6 @@
               type="button"
               class="flex w-full cursor-pointer select-none items-center gap-1.5 px-1 py-1.5 text-left"
               :aria-expanded="isOpen(group.key)"
-              :data-stream-header="group.workstream?.tag"
               @click="setOpen(group.key, !isOpen(group.key))"
             >
               <UIcon
@@ -105,14 +103,6 @@
                 :label="String(group.cards.length)"
                 variant="soft"
                 color="neutral"
-                size="sm"
-              />
-              <UBadge
-                v-if="group.workstream && streamFamiliar.ownership(group.workstream.tag)"
-                :label="`Owned by ${familiar.name}`"
-                icon="i-lucide-cat"
-                variant="subtle"
-                color="primary"
                 size="sm"
               />
             </button>
@@ -252,8 +242,6 @@ import type { ContextMenuItem, TableColumn, TableRow, DropdownMenuItem } from '@
 import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-table'
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
-import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
@@ -282,8 +270,6 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
-const familiar = useFamiliarStore()
-const streamFamiliar = useWorkstreamFamiliar()
 // Provided by KanbanPanel, which also mounts the menu's confirm dialogs.
 const actions = inject(KANBAN_CARD_MENU)!
 
@@ -294,13 +280,6 @@ function onStreamContextCapture(event: MouseEvent): void {
   const target = event.target
   if (!(target instanceof Element)) {
     event.stopPropagation()
-    return
-  }
-  const tag = target.closest<HTMLElement>('[data-stream-header]')?.dataset.streamHeader
-  const items = tag ? streamFamiliar.menuItems(tag) : []
-  if (items.length) {
-    streamMenuItems.value = [items]
-    streamMenuOpen.value = true
     return
   }
   if (!target.closest('tbody [data-slot="tr"]')) event.stopPropagation()

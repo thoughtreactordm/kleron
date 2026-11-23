@@ -180,7 +180,6 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
@@ -206,6 +205,7 @@ import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useQueueDrain } from '@renderer/composables/useChatSend'
 import { useHubDispatch } from '@renderer/composables/useHubDispatch'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -223,12 +223,6 @@ import {
   runExplorerCommand
 } from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
-import {
-  openFamiliarBrief,
-  openFamiliarInbox,
-  openTellFamiliar,
-  useFamiliarCommands
-} from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -307,7 +301,6 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
-const familiarStore = useFamiliarStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
@@ -486,7 +479,6 @@ let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeRequestClose: (() => void) | null = null
-let unsubscribeFamiliarNotice: (() => void) | null = null
 let unsubscribeNotificationActivate: (() => void) | null = null
 let unsubscribeNotificationToast: (() => void) | null = null
 
@@ -620,33 +612,12 @@ onMounted(async () => {
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
-  // Familiar approvals, blocked runs and "brief ready" (D21). Main sends these
-  // only while the window is visible; hidden, it raises an OS notification or
-  // just counts them on the badge instead.
-  unsubscribeFamiliarNotice = window.api.onFamiliarNotice((notice) => {
-    if (notice.kind === 'report') {
-      toast.add({
-        title: notice.title,
-        description: notice.body,
-        color: 'info',
-        icon: 'i-lucide-newspaper',
-        actions: [{ label: 'Read brief', onClick: openFamiliarBrief }]
-      })
-      return
-    }
-    toast.add({
-      title: notice.title,
-      description: notice.body,
-      color: notice.kind === 'blocked' ? 'error' : 'warning',
-      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question',
-      actions: [{ label: 'Open inbox', onClick: openFamiliarInbox }]
-    })
-  })
   // The notifications layer (spec-notifications §3.1): main has already brought
   // the window up on a click; this opens what the notification points at.
   unsubscribeNotificationActivate = window.api.onNotificationActivate((target) => {
+    // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7).
     if (target.kind === 'familiar') {
-      openFamiliarInbox()
+      spacesStrip.goHub()
       return
     }
     layoutStore
@@ -669,8 +640,6 @@ onMounted(async () => {
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
-  // Familiar status, project access, directives, runs and inbox, for the board and the FamiliarPanel.
-  familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens
   // while FAFO is disallowed.
@@ -702,6 +671,8 @@ onMounted(async () => {
     useQueueDrain()
     // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
     useHubDispatch()
+    // Familiar threads: job lines, routed messages, compaction (WS37-8).
+    useSquadThreads().install()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
@@ -717,7 +688,6 @@ onMounted(async () => {
     useWorkspaceCommands()
     useSpacesCommands()
     useKanbanCommands()
-    useFamiliarCommands()
     useOnboardingCommands()
     useWikiCommands()
     useProseCommands()
@@ -766,11 +736,9 @@ onUnmounted(() => {
   unsubscribePopoutDispatch?.()
   unsubscribeCloseTab?.()
   unsubscribeRequestClose?.()
-  unsubscribeFamiliarNotice?.()
   unsubscribeNotificationActivate?.()
   unsubscribeNotificationToast?.()
   taskBindingsStore.teardown()
-  familiarStore.teardown()
 })
 
 const { resolve } = useShortcuts()
@@ -947,15 +915,6 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
-    return
-  }
-
-  // Hand to Familiar…: the same selection, into Familiar's composer.
-  const handKey = resolve('familiar.handSelection')
-  if (handKey && matchesNuxtShortcut(e, handKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    registryCommands.value.find((c) => c.id === 'familiar:hand-selection')?.action()
     return
   }
 
@@ -1248,22 +1207,6 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
         layoutStore.togglePanel(panelId)
         return
       }
-    }
-
-    // Opens rather than toggles: the inbox is where approvals wait.
-    const familiarInboxKey = resolve('familiar.openInbox')
-    if (familiarInboxKey && matchesNuxtShortcut(e, familiarInboxKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      openFamiliarInbox()
-      return
-    }
-    const familiarTellKey = resolve('familiar.tell')
-    if (familiarTellKey && matchesNuxtShortcut(e, familiarTellKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      openTellFamiliar()
-      return
     }
   }
 
