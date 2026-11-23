@@ -249,11 +249,42 @@ export function worktreeDirFor(branch: string): string {
   return branch.replace(/\//g, '-')
 }
 
-/** An "about you" or per-Familiar memory entry to accept (§9). Its full shape lands with memory. */
+// ── Memory (§9, R19, U23–U25) ───────────────────────────────────────────────
+
+export const SQUAD_MEMORY_TYPES = ['preference', 'convention', 'fact', 'lesson'] as const
+export type SquadMemoryType = (typeof SQUAD_MEMORY_TYPES)[number]
+
+/** Whose an entry is: the shared "about you", one space's, or one Familiar's own. */
+export type SquadMemoryScope =
+  | { kind: 'you' }
+  | { kind: 'space'; spaceId: string }
+  | { kind: 'familiar'; familiar: FamiliarId }
+
+/**
+ * One memory entry: a markdown file at `~/.kleron/familiars/memory/<scope>/<id>.md`
+ * (U23). The frontmatter holds everything but `id` (the file stem) and `body`.
+ */
 export interface SquadMemoryEntry {
-  scope: FamiliarId | 'you'
-  text: string
+  id: string
+  type: SquadMemoryType
+  scope: SquadMemoryScope
+  /** Paths, workstream tags, labels. None: it always matches within its scope (U25). */
+  keys?: string[]
+  /** One line: what a job brief lists. */
+  summary: string
+  /** Short, capped; `kleron_squad_recall` returns it. */
+  body?: string
+  usedAt?: number
+  createdAt: number
 }
+
+/** How many entries one Familiar keeps before it must merge or retire one (U24). */
+export const SQUAD_MEMORY_CAP = 50
+/** The longest body `kleron_squad_remember` writes, in characters. */
+export const SQUAD_MEMORY_BODY_MAX = 2000
+
+export const SQUAD_MEMORY_OPS = ['add', 'update', 'retire'] as const
+export type SquadMemoryOp = (typeof SQUAD_MEMORY_OPS)[number]
 
 /**
  * What a Familiar needs from you. `post` and `delete` targets use the forms
@@ -286,7 +317,11 @@ export type SquadAsk =
     }
   /** A new domain to accept (R11). */
   | { kind: 'domain'; draft: Familiar }
-  | { kind: 'memory'; entry: SquadMemoryEntry }
+  /**
+   * An "about you" write to accept (§9, R3): accepting it writes `entry`, or
+   * removes it for `retire`. `entry` is the file as it would land.
+   */
+  | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
 
 /** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const

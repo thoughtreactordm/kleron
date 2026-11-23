@@ -56,6 +56,7 @@ import {
 import { BUILT_IN_FAMILIARS, CID_BRIEF_SECTION } from './builtIns'
 import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
 import { withOn } from './familiarFile'
+import { SquadMemory } from './SquadMemory'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
@@ -339,6 +340,7 @@ function startSquad(): Running {
     }),
     space: getSpaceEntry,
     card: readCard,
+    memory: new SquadMemory(path.join(familiarsDir(), 'memory')),
     fileCard: (spaceId, input) => {
       const card = fileBoardCard(spaceId, input)
       // Route it now, after the host records the hand-off, not on the board watcher's beat.

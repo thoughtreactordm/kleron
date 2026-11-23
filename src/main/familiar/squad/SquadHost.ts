@@ -27,6 +27,7 @@ import {
   type SquadAsk,
   type SquadAskRecord,
   type SquadAskState,
+  type SquadMemoryEntry,
   type SquadScheduleTrigger,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
@@ -40,6 +41,7 @@ import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
 import type { LandResult } from './landJob'
+import type { MemoryWrite, SquadMemory } from './SquadMemory'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 import { askViews, familiarStatuses, squadSummary, subscriptionBrands } from './squadStatus'
@@ -119,6 +121,8 @@ export interface SquadHostDeps {
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
   act?: SquadAskActions
+  /** The squad's memory (§9). Without it, remember and recall say memory is off. */
+  memory?: SquadMemory
   /**
    * Where an in-review job's PR stands on GitHub (R27); null when GitHub can't
    * say. Without it, a PR stays in review until you end the job yourself.
@@ -751,6 +755,50 @@ export class SquadHost {
     }
   }
 
+  // ── Memory (§9, U24, U25) ─────────────────────────────────────────────────
+
+  private memoryFor(jobId: string): { job: Job; memory: SquadMemory } {
+    const job = this.deps.store.getJob(jobId)
+    if (!job) throw new Error(`No squad job "${jobId}".`)
+    if (!this.deps.memory) throw new Error("The squad's memory isn't open.")
+    return { job, memory: this.deps.memory }
+  }
+
+  /**
+   * A job's memory write (`kleron_squad_remember`). Its own entries land at
+   * once, under the cap; an "about you" write becomes a `memory` ask, and
+   * lands when you accept it. Throws with what to do instead.
+   */
+  async remember(
+    jobId: string,
+    input: MemoryWrite
+  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
+    const { job, memory } = this.memoryFor(jobId)
+    const change = await memory.plan({ ...input, familiar: job.familiar, spaceId: job.spaceId })
+    if (change.entry.scope.kind !== 'you') return { landed: await memory.apply(change) }
+    const rec: SquadAskRecord = {
+      id: ulid(),
+      ask: { kind: 'memory', op: change.op, entry: change.entry },
+      familiar: job.familiar,
+      raisedBy: 'job',
+      state: 'open',
+      createdAt: this.now()
+    }
+    this.deps.store.insertAsk(rec)
+    this.deps.onChange?.()
+    this.raised(rec, job)
+    return { asked: rec, entry: change.entry }
+  }
+
+  /** Entry bodies by id for a job (`kleron_squad_recall`); each one's `usedAt` moves to now. */
+  async recall(
+    jobId: string,
+    ids: readonly string[]
+  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
+    const { job, memory } = this.memoryFor(jobId)
+    return memory.recall(job.familiar, job.spaceId, ids)
+  }
+
   /** Asks in `states`, oldest first: the open ones by default. */
   asks(states: readonly SquadAskState[] = ['open']): SquadAskRecord[] {
     return this.deps.store.listAsks(states)
@@ -824,6 +872,11 @@ export class SquadHost {
           },
           this.depthFrom(job!)
         )
+        return
+      case 'memory':
+        // Your OK lands the "about you" write (§9, R3).
+        if (!this.deps.memory) throw new Error("Kleron's squad memory isn't open.")
+        await this.deps.memory.apply({ op: ask.op, entry: ask.entry })
         return
       case 'route':
         // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.

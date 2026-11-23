@@ -1,0 +1,277 @@
+// familiar/squad/SquadMemory.ts — the squad's memory store (spec-familiar-squad
+// §9, U23–U25): one markdown file per entry under `~/.kleron/familiars/memory/`,
+// read fresh on each call (a Familiar keeps at most 50). Main enforces the cap.
+// A file you broke by hand is skipped with a warning and never fails a job.
+
+import fs from 'fs/promises'
+import path from 'path'
+import { ulid } from 'ulid'
+import {
+  SQUAD_MEMORY_BODY_MAX,
+  SQUAD_MEMORY_CAP,
+  type FamiliarId,
+  type SquadMemoryEntry,
+  type SquadMemoryOp,
+  type SquadMemoryType
+} from '../../../shared/familiar/squad'
+import {
+  MEMORY_ID_PATTERN,
+  matchMemory,
+  memoryInScope,
+  memoryScopeDir,
+  oneLine,
+  parseMemoryFile,
+  sameScope,
+  serializeMemoryEntry,
+  type MemoryMatchInput
+} from './memoryFile'
+
+/** What `kleron_squad_remember` asks for. */
+export type MemoryWrite =
+  | {
+      op: 'add'
+      /** Your own notes, or the shared "about you" (which you accept first). */
+      scope: 'familiar' | 'you'
+      type: SquadMemoryType
+      summary: string
+      body?: string
+      keys?: string[]
+    }
+  | {
+      op: 'update'
+      id: string
+      type?: SquadMemoryType
+      summary?: string
+      body?: string
+      keys?: string[]
+    }
+  | { op: 'retire'; id: string }
+
+/** A write from a job of `familiar` in `spaceId`. */
+export type MemoryWriteInput = MemoryWrite & { familiar: FamiliarId; spaceId?: string | null }
+
+/** A write ready to land: `entry` as it would be written, or the one `retire` removes. */
+export interface MemoryChange {
+  op: SquadMemoryOp
+  entry: SquadMemoryEntry
+}
+
+/** Refused writes carry what to do instead. */
+export class MemoryRefused extends Error {}
+
+const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+
+export class SquadMemory {
+  readonly dir: string
+  private readonly now: () => number
+  /** Writes run one at a time, so two adds can't both slip under the cap. */
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(dir: string, now: () => number = Date.now) {
+    this.dir = path.resolve(dir)
+    this.now = now
+  }
+
+  /** Every entry on disk. Bad files are skipped with a warning. */
+  async list(): Promise<SquadMemoryEntry[]> {
+    let scopes: string[]
+    try {
+      scopes = (await fs.readdir(this.dir, { withFileTypes: true }))
+        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+        .map((d) => d.name)
+    } catch (err) {
+      if (!isMissing(err)) console.warn(`[squad] couldn't list ${this.dir}:`, err)
+      return []
+    }
+    const entries: SquadMemoryEntry[] = []
+    for (const scopeDir of scopes) {
+      const folder = path.join(this.dir, scopeDir)
+      let names: string[]
+      try {
+        names = (await fs.readdir(folder)).filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+      } catch (err) {
+        console.warn(`[squad] couldn't list ${folder}:`, err)
+        continue
+      }
+      for (const name of names) {
+        const file = path.join(folder, name)
+        try {
+          const [raw, stat] = await Promise.all([fs.readFile(file, 'utf8'), fs.stat(file)])
+          const result = parseMemoryFile(scopeDir, name.slice(0, -3), raw, stat.mtimeMs)
+          if (result.ok) entries.push(result.entry)
+          else console.warn(`[squad] skipping memory ${file}: ${result.error}`)
+        } catch (err) {
+          console.warn(`[squad] couldn't read memory ${file}:`, err)
+        }
+      }
+    }
+    return entries
+  }
+
+  /** The entries a job sees, ordered for its brief (U25). */
+  async match(input: MemoryMatchInput): Promise<SquadMemoryEntry[]> {
+    return matchMemory(await this.list(), input)
+  }
+
+  /** How many entries a Familiar keeps in its own scope: what the cap counts. */
+  async countOf(familiar: FamiliarId): Promise<number> {
+    return (await this.list()).filter(
+      (e) => e.scope.kind === 'familiar' && e.scope.familiar === familiar
+    ).length
+  }
+
+  /**
+   * Read `input` into the change it makes. Throws `MemoryRefused` with what to
+   * fix: an unknown id, a space entry, or an add at the cap.
+   */
+  async plan(input: MemoryWriteInput): Promise<MemoryChange> {
+    const now = this.now()
+    if (input.op === 'add') {
+      const summary = oneLine(input.summary)
+      if (!summary) throw new MemoryRefused('An entry needs a one-line summary.')
+      const entry: SquadMemoryEntry = {
+        id: ulid(now),
+        type: input.type,
+        scope:
+          input.scope === 'you' ? { kind: 'you' } : { kind: 'familiar', familiar: input.familiar },
+        ...keysOf(input.keys),
+        summary,
+        ...bodyOf(input.body),
+        createdAt: now
+      }
+      if (entry.scope.kind === 'familiar') await this.checkCap(input.familiar)
+      return { op: 'add', entry }
+    }
+    const visible = (await this.list()).filter((e) =>
+      memoryInScope(e.scope, input.familiar, input.spaceId)
+    )
+    const existing = visible.find((e) => e.id === input.id)
+    if (!existing) {
+      throw new MemoryRefused(
+        `No entry "${input.id}" you can see. Check the id in your brief's memory list.`
+      )
+    }
+    if (existing.scope.kind === 'space') {
+      throw new MemoryRefused("A space's entries are edited by hand. Leave this one as it is.")
+    }
+    if (input.op === 'retire') return { op: 'retire', entry: existing }
+    const summary = input.summary === undefined ? existing.summary : oneLine(input.summary)
+    if (!summary) throw new MemoryRefused('An entry needs a one-line summary.')
+    return {
+      op: 'update',
+      entry: {
+        id: existing.id,
+        type: input.type ?? existing.type,
+        scope: existing.scope,
+        ...keysOf(input.keys ?? existing.keys),
+        summary,
+        ...bodyOf(input.body ?? existing.body),
+        ...(existing.usedAt !== undefined ? { usedAt: existing.usedAt } : {}),
+        createdAt: existing.createdAt
+      }
+    }
+  }
+
+  /** Write or remove what `plan` read. An add checks the cap again, as it lands. */
+  apply(change: MemoryChange): Promise<SquadMemoryEntry> {
+    return this.serial(async () => {
+      const { op, entry } = change
+      const file = this.fileFor(entry)
+      if (op === 'retire') {
+        await fs.rm(file, { force: true })
+        return entry
+      }
+      if (op === 'add' && entry.scope.kind === 'familiar') {
+        await this.checkCap(entry.scope.familiar)
+      }
+      if (op === 'update') {
+        // An update keeps the scope the entry has now: one moved by hand moves with it.
+        const now = (await this.list()).find(
+          (e) => e.id === entry.id && sameScope(e.scope, entry.scope)
+        )
+        if (!now) throw new Error(`The entry "${entry.id}" is gone.`)
+      }
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      const tmp = `${file}.tmp`
+      await fs.writeFile(tmp, serializeMemoryEntry(entry))
+      await fs.rename(tmp, file)
+      return entry
+    })
+  }
+
+  /**
+   * The entries `ids` names that a job of `familiar` in `spaceId` sees, with
+   * their `usedAt` moved to now, and the ids it couldn't find (U25).
+   */
+  recall(
+    familiar: FamiliarId,
+    spaceId: string | null | undefined,
+    ids: readonly string[]
+  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
+    return this.serial(async () => {
+      const visible = (await this.list()).filter((e) => memoryInScope(e.scope, familiar, spaceId))
+      const usedAt = this.now()
+      const entries: SquadMemoryEntry[] = []
+      const missing: string[] = []
+      for (const id of new Set(ids)) {
+        const found = visible.find((e) => e.id === id)
+        if (!found) {
+          missing.push(id)
+          continue
+        }
+        const used = { ...found, usedAt }
+        try {
+          const file = this.fileFor(used)
+          const tmp = `${file}.tmp`
+          await fs.writeFile(tmp, serializeMemoryEntry(used))
+          await fs.rename(tmp, file)
+        } catch (err) {
+          // A read never fails for want of a timestamp.
+          console.warn(`[squad] couldn't mark memory ${id} used:`, err)
+        }
+        entries.push(used)
+      }
+      return { entries, missing }
+    })
+  }
+
+  private async checkCap(familiar: FamiliarId): Promise<void> {
+    if ((await this.countOf(familiar)) >= SQUAD_MEMORY_CAP) {
+      throw new MemoryRefused(
+        `You keep ${SQUAD_MEMORY_CAP} entries, the cap: merge or retire one first, then add this.`
+      )
+    }
+  }
+
+  private fileFor(entry: SquadMemoryEntry): string {
+    if (!MEMORY_ID_PATTERN.test(entry.id)) throw new Error(`"${entry.id}" isn't a memory id.`)
+    const file = path.join(this.dir, memoryScopeDir(entry.scope), `${entry.id}.md`)
+    if (path.dirname(path.dirname(file)) !== this.dir) {
+      throw new Error(`"${memoryScopeDir(entry.scope)}" isn't a memory scope.`)
+    }
+    return file
+  }
+
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run, run)
+    this.queue = next.catch(() => undefined)
+    return next
+  }
+}
+
+function keysOf(keys: readonly string[] | undefined): { keys?: string[] } {
+  const list = [...new Set((keys ?? []).map((k) => k.trim()).filter(Boolean))]
+  return list.length ? { keys: list } : {}
+}
+
+function bodyOf(body: string | undefined): { body?: string } {
+  const text = body?.trim()
+  if (!text) return {}
+  if (text.length > SQUAD_MEMORY_BODY_MAX) {
+    throw new MemoryRefused(
+      `The body is ${text.length} characters; keep it under ${SQUAD_MEMORY_BODY_MAX}. ` +
+        'Memory is short notes: link to a doc for more.'
+    )
+  }
+  return { body: text }
+}

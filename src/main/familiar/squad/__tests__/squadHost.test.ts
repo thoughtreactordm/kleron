@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,6 +26,7 @@ import {
   type SquadCaps,
   type SquadHostDeps
 } from '../SquadHost'
+import { SquadMemory } from '../SquadMemory'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -103,6 +107,8 @@ interface Harness {
   /** What landing a finished job answers; unset, the host has no `land`. */
   landResult?: LandResult
   landed: { branch: string; base: string; worktree: string }[]
+  /** The squad's memory; unset, the host has none. */
+  memory?: SquadMemory
   make(): SquadHost
 }
 
@@ -192,6 +198,7 @@ function harness(db = openDb()): Harness {
           return self.prs.get(j.id) ?? null
         },
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
+        ...(self.memory ? { memory: self.memory } : {}),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -1005,5 +1012,70 @@ describe('landing on the workstream integration branch', () => {
       path: stuck.worktree,
       base: 'ws9/integration'
     })
+  })
+})
+
+describe('memory (WS37-19)', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'squad-host-memory-'))
+    h.memory = new SquadMemory(dir, () => clock)
+    h.host = h.make()
+  })
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('a job remembers a note, recalls it, and sees usedAt move', async () => {
+    const j = await queue()
+    const out = await h.host.remember(j.id, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'lesson',
+      summary: 'Run the squad tests before lint',
+      body: 'They catch the SQL drift.'
+    })
+    if (!('landed' in out)) throw new Error('expected the note to land')
+    expect(out.landed.usedAt).toBeUndefined()
+
+    clock += 60_000
+    const recalled = await h.host.recall(j.id, [out.landed.id])
+    expect(recalled.entries).toEqual([{ ...out.landed, usedAt: clock }])
+    expect((await h.memory!.list())[0].usedAt).toBe(clock)
+    expect(h.host.asks()).toEqual([])
+  })
+
+  it('an "about you" write lands only when you accept its ask', async () => {
+    const j = await queue()
+    const out = await h.host.remember(j.id, {
+      op: 'add',
+      scope: 'you',
+      type: 'preference',
+      summary: 'Prefers short PR descriptions'
+    })
+    if (!('asked' in out)) throw new Error('expected an ask')
+    expect(out.asked).toMatchObject({
+      familiar: 'vivi',
+      state: 'open',
+      ask: { kind: 'memory', op: 'add', entry: { scope: { kind: 'you' } } }
+    })
+    expect(await h.memory!.list()).toEqual([])
+
+    await h.host.actOnAsk(out.asked.id, 'do')
+    expect(await h.memory!.list()).toEqual([out.entry])
+
+    // Retiring it asks again; dismissing keeps it.
+    const retire = await h.host.remember(j.id, { op: 'retire', id: out.entry.id })
+    if (!('asked' in retire)) throw new Error('expected an ask')
+    await h.host.actOnAsk(retire.asked.id, 'dismiss')
+    expect(await h.memory!.list()).toHaveLength(1)
+  })
+
+  it('says memory is off without a store', async () => {
+    h.memory = undefined
+    h.host = h.make()
+    const j = await queue()
+    await expect(h.host.recall(j.id, ['x'])).rejects.toThrow(/memory isn't open/)
   })
 })

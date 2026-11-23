@@ -40,7 +40,9 @@ export function askLabel(ask: SquadAsk): string {
   if (ask.kind === 'stuck') return `Stuck: ${ask.note}`
   if (ask.kind === 'route') return `Pick a Familiar for "${ask.title}"`
   if (ask.kind === 'domain') return `A new domain: ${ask.draft.name}`
-  if (ask.kind === 'memory') return 'A memory to keep'
+  if (ask.kind === 'memory') {
+    return `${ask.op === 'retire' ? 'Forget' : 'Remember'}: ${ask.entry.summary}`
+  }
   return askNote(ask) ?? 'Waiting on you'
 }
 

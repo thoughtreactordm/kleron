@@ -13,14 +13,20 @@ import { z } from 'zod'
 import {
   SQUAD_DELETE_TARGETS,
   SQUAD_JOB_ASK_KINDS,
+  SQUAD_MEMORY_BODY_MAX,
+  SQUAD_MEMORY_CAP,
+  SQUAD_MEMORY_OPS,
+  SQUAD_MEMORY_TYPES,
   SQUAD_POST_TARGETS,
   type FamiliarId,
   type Job,
-  type SquadAskRecord
+  type SquadAskRecord,
+  type SquadMemoryEntry
 } from '../../shared/familiar/squad'
 import type { SquadRouteOutcome } from '../../shared/familiar/squadThread'
 import { AGENT_TODO_STATUS } from '../../shared/kanban'
 import type { HandoffInput, HandoffOutcome, JobAskInput } from '../familiar/squad/SquadHost'
+import type { MemoryWrite } from '../familiar/squad/SquadMemory'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { defineTool, errMessage, textResult } from './core'
 import { gateSquadJob, gateSquadMessage, gateSquadThread } from './gate'
@@ -30,6 +36,14 @@ export interface SquadAsksBackend {
   jobFor(where: { chatId?: string; worktree?: string }): Job | null
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
   fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
+  remember(
+    jobId: string,
+    input: MemoryWrite
+  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }>
+  recall(
+    jobId: string,
+    ids: readonly string[]
+  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }>
 }
 
 let backend: SquadAsksBackend | null = null
@@ -162,6 +176,138 @@ export const squadFileCard = defineTool({
       )
     } catch (err) {
       return textResult(`The card was not filed: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+// ── Memory (§9, U24, U25) ────────────────────────────────────────────────────
+
+const MEMORY_OFF = {
+  off: 'The squad is off, so nothing was remembered. Say it in your final report instead.',
+  notJob: "This chat is not a squad job, so it has no squad memory. Use your CLI's own memory."
+}
+
+export const squadRemember = defineTool({
+  name: 'kleron_squad_remember',
+  description:
+    'Keep a short note for your future jobs: add one, update one, or retire one. Your brief ' +
+    "lists the notes that match a job, by id and summary. Keep each to one thing you'd want " +
+    'to know next time: a preference, a convention, a fact, or a lesson. Repo conventions ' +
+    'belong in AGENTS.md or CLAUDE.md, not here. Scope "familiar" is your own notes, which ' +
+    `land at once; you keep at most ${SQUAD_MEMORY_CAP}, so at the cap merge or retire one ` +
+    'first. Scope "you" is what the whole squad knows about the owner: it waits in Needs ' +
+    "you for their OK, and so do updates and retires of those. Don't wait for it. Keys " +
+    '(repo paths, workstream tags, labels) narrow which jobs see the note; leave them out ' +
+    'for one every job should see. Use it near the end of a job.',
+  inputSchema: {
+    op: z
+      .enum(SQUAD_MEMORY_OPS)
+      .describe('add a note, update one, or retire one you no longer need'),
+    id: z.string().optional().describe("update and retire: the note's id, from your brief"),
+    scope: z
+      .enum(['familiar', 'you'])
+      .optional()
+      .describe('add: "familiar" (yours, the default) or "you" (about the owner, which they OK)'),
+    type: z
+      .enum(SQUAD_MEMORY_TYPES)
+      .optional()
+      .describe('add (required) and update: what kind of note'),
+    summary: z.string().optional().describe('add (required) and update: the note in one line'),
+    body: z
+      .string()
+      .optional()
+      .describe(
+        `add and update: more detail in markdown, under ${SQUAD_MEMORY_BODY_MAX} characters`
+      ),
+    keys: z
+      .array(z.string())
+      .optional()
+      .describe('add and update: repo paths, workstream tags or labels the note is about')
+  },
+  hubScope: 'refuse',
+  gate: gateSquadJob,
+  async handler(args, ctx) {
+    const job = callerJob(ctx, MEMORY_OFF)
+    if ('error' in job) return textResult(job.error, true)
+    let input: MemoryWrite
+    if (args.op === 'add') {
+      if (!args.type || !args.summary?.trim()) {
+        return textResult('An add needs "type" and "summary".', true)
+      }
+      input = {
+        op: 'add',
+        scope: args.scope ?? 'familiar',
+        type: args.type,
+        summary: args.summary,
+        ...(args.body !== undefined ? { body: args.body } : {}),
+        ...(args.keys ? { keys: args.keys } : {})
+      }
+    } else {
+      const id = args.id?.trim()
+      if (!id) return textResult(`An ${args.op} needs the note's "id".`, true)
+      input =
+        args.op === 'retire'
+          ? { op: 'retire', id }
+          : {
+              op: 'update',
+              id,
+              ...(args.type ? { type: args.type } : {}),
+              ...(args.summary !== undefined ? { summary: args.summary } : {}),
+              ...(args.body !== undefined ? { body: args.body } : {}),
+              ...(args.keys ? { keys: args.keys } : {})
+            }
+    }
+    try {
+      const out = await backend!.remember(job.id, input)
+      if ('asked' in out) {
+        return textResult(
+          `Not written yet: notes about the owner wait for their OK. It is in Needs you (ask ` +
+            `${out.asked.id}). Don't wait for it, and don't write it another way.`
+        )
+      }
+      const verb = args.op === 'add' ? 'Added' : args.op === 'update' ? 'Updated' : 'Retired'
+      return textResult(
+        JSON.stringify({ id: out.landed.id, note: `${verb}: ${out.landed.summary}` })
+      )
+    } catch (err) {
+      return textResult(`Nothing was remembered: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const squadRecall = defineTool({
+  name: 'kleron_squad_recall',
+  description:
+    'Read the full notes behind the memory lines in your brief, by id. Pull the ones that ' +
+    'bear on what you are doing now, not all of them.',
+  inputSchema: {
+    ids: z.array(z.string()).min(1).describe('The ids of the notes to read, from your brief')
+  },
+  hubScope: 'refuse',
+  gate: gateSquadJob,
+  async handler(args, ctx) {
+    const job = callerJob(ctx, {
+      off: 'The squad is off, so its memory is closed.',
+      notJob: MEMORY_OFF.notJob
+    })
+    if ('error' in job) return textResult(job.error, true)
+    try {
+      const out = await backend!.recall(job.id, args.ids.map((id) => id.trim()).filter(Boolean))
+      return textResult(
+        JSON.stringify({
+          entries: out.entries.map((e) => ({
+            id: e.id,
+            type: e.type,
+            scope: e.scope.kind,
+            ...(e.keys ? { keys: e.keys } : {}),
+            summary: e.summary,
+            body: e.body ?? ''
+          })),
+          ...(out.missing.length ? { missing: out.missing } : {})
+        })
+      )
+    } catch (err) {
+      return textResult(`Couldn't read memory: ${errMessage(err)}`, true)
     }
   }
 })
