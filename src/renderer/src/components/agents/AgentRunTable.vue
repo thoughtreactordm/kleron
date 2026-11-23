@@ -206,8 +206,8 @@
       @select="(_e: Event, row: TableRow<ConversationRunGroup>) => focusConversation(row.original)"
     >
       <!-- A leading chevron opens the row's subagents. The agent icon centres
-           across both lines and carries the status as
-           a chip, like an avatar's presence dot. Line 1: title, plus a pill
+           across both lines and carries the status as a top-right chip (the
+           bottom-right corner holds a Familiar's agent badge). Line 1: title, plus a pill
            only when it needs attention (D5). Line 2: whatever this row has
            that isn't a column. -->
       <template #conversation-cell="{ row }">
@@ -220,14 +220,15 @@
           />
           <UTooltip :text="RUN_STATUS_LABELS[row.original.status]">
             <UChip
-              position="bottom-right"
+              position="top-right"
               size="sm"
               :ui="{ base: statusDotClass(row.original.status) }"
               class="shrink-0"
             >
-              <UIcon
-                :name="row.original.agentIcon || 'i-lucide-bot'"
-                class="size-4 text-muted"
+              <AgentRunIcon
+                :conversation-id="row.original.conversationId"
+                :agent-icon="row.original.agentIcon"
+                :size="26"
               />
             </UChip>
           </UTooltip>
@@ -519,6 +520,7 @@ import {
   totalTokens
 } from './runFormat'
 import { RUN_STATUS_LABELS, runAttention, statusDotClass } from './runStatusStyle'
+import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
 import AgentRunWorkToggle from './AgentRunWorkToggle.vue'
