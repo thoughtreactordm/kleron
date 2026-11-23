@@ -15,7 +15,7 @@
     mode="hover"
     :open-delay="250"
     :close-delay="150"
-    :content="{ side: 'right', align: 'start', sideOffset: 0 }"
+    :content="{ side: 'right', align: align ?? 'start', sideOffset: 0 }"
     :ui="{ content: sheetClass }"
   >
     <slot
@@ -41,7 +41,7 @@
     :reference="trigger ?? undefined"
     :content="{
       side: 'right',
-      align: 'start',
+      align: align ?? 'start',
       sideOffset: 0,
       onPointerDownOutside: keepOnTrigger,
       onFocusOutside: keepOnTrigger
@@ -65,6 +65,11 @@ import { useTabJoin } from '@renderer/composables/useTabJoin'
 const props = defineProps<{
   /** Keep it shut, as while the trigger is being renamed or dragged onto. */
   disabled?: boolean
+  /**
+   * Which of the trigger's edges the sheets line up with: `end` for triggers
+   * low in the strip (Familiar tiles), so the sheets grow upward from them.
+   */
+  align?: 'start' | 'end'
 }>()
 const emit = defineEmits<{ peek: [open: boolean] }>()
 const pinned = defineModel<boolean>('pinned', { default: false })

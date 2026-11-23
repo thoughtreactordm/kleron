@@ -17,6 +17,7 @@
     <PeekPopover
       v-model:pinned="threadOpen"
       :disabled="over"
+      align="end"
       @peek="onPeek"
     >
       <template #default="{ triggerRef, tabClass }">

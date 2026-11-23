@@ -1,4 +1,4 @@
-import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 /** The side of the trigger the sheet opens on (Floating UI's `data-side`). */
 export type TabJoinSide = 'top' | 'bottom' | 'left' | 'right'
@@ -13,7 +13,13 @@ export interface TabJoin {
   offset: number
   /** The trigger's extent along that edge (its width, or its height). */
   length: number
+  /** The sheet's own extent along that edge, so a trigger at its end can be told apart. */
+  extent: number
 }
+
+/** Whether the trigger meets the sheet flush at the joined edge's start, or its end. */
+export const joinsAtStart = (j: TabJoin): boolean => Math.abs(j.offset) < 1
+export const joinsAtEnd = (j: TabJoin): boolean => Math.abs(j.extent - j.offset - j.length) < 1
 
 const isHorizontal = (side: TabJoinSide): boolean => side === 'left' || side === 'right'
 
@@ -48,6 +54,45 @@ export function useTabJoin(
   const join = ref<TabJoin | null>(null)
   const isOpen = computed(() => !!active())
 
+  // Floating UI places the wrapper asynchronously, after mount and after each
+  // resize; until then it may sit elsewhere, so wait two frames before reading.
+  const afterPlacement = (): void => {
+    requestAnimationFrame(() => requestAnimationFrame(measure))
+  }
+
+  // The open sheet's content, watched for size changes: an end-aligned sheet
+  // that grows moves its start, which would leave the join stale. Its
+  // children are watched too, because the rounded `min-*` holds the content's
+  // own size still when they shrink.
+  let observed: HTMLElement | null = null
+  const resized = new ResizeObserver(afterPlacement)
+  function observe(content: HTMLElement | null): void {
+    if (content === observed) return
+    resized.disconnect()
+    observed = content
+    if (!content) return
+    resized.observe(content)
+    for (const child of content.children) resized.observe(child)
+  }
+
+  /**
+   * Floating UI rounds the sheet's position but not its size, so an
+   * end-aligned sheet of fractional height (wrapped text) would end up to a
+   * pixel off its trigger. Round the joined edge's length up to a whole pixel
+   * instead of nudging the sheet off the pixel grid. Returns whether it
+   * changed, in which case the resize re-measures once Floating UI re-places.
+   */
+  function roundExtent(content: HTMLElement, horizontal: boolean): boolean {
+    const prop = horizontal ? 'minHeight' : 'minWidth'
+    const before = content.style[prop]
+    content.style[prop] = ''
+    // The computed size ignores the scale-in transform, unlike the rect.
+    const natural = parseFloat(getComputedStyle(content)[horizontal ? 'height' : 'width'])
+    const whole = Math.ceil(natural - 0.01)
+    content.style[prop] = whole > natural ? `${whole}px` : ''
+    return content.style[prop] !== before
+  }
+
   function measure(): void {
     const button = trigger()
     const id = button?.getAttribute('aria-controls')
@@ -56,33 +101,48 @@ export function useTabJoin(
     // mid-animation.
     const wrapper = content?.parentElement
     if (!isOpen.value || !button || !content || !wrapper) return
-    const b = button.getBoundingClientRect()
-    const w = wrapper.getBoundingClientRect()
+    observe(content)
     const raw = content.dataset.side
     const side: TabJoinSide = raw === 'top' || raw === 'left' || raw === 'right' ? raw : 'bottom'
-    join.value = isHorizontal(side)
-      ? { side, offset: b.top - w.top, length: b.height }
-      : { side, offset: b.left - w.left, length: b.width }
+    const horizontal = isHorizontal(side)
+    if (roundExtent(content, horizontal)) return
+    const b = button.getBoundingClientRect()
+    const w = wrapper.getBoundingClientRect()
+    join.value = horizontal
+      ? { side, offset: b.top - w.top, length: b.height, extent: w.height }
+      : { side, offset: b.left - w.left, length: b.width, extent: w.width }
   }
 
   watch(active, async (value) => {
     join.value = null
+    observe(null)
     if (!value) return
-    // Floating UI places the wrapper asynchronously after mount; until then it
-    // parks it off-screen, so wait two frames before reading its rect.
     await nextTick()
-    requestAnimationFrame(() => requestAnimationFrame(measure))
+    afterPlacement()
   })
+  onScopeDispose(() => resized.disconnect())
 
-  /** The trigger's square corner only meets flush when it sits at the sheet's start. */
+  /**
+   * The trigger's square corner only meets flush when it sits at the sheet's
+   * start or end: a bottom-of-strip trigger's sheet is shifted up to fit, so
+   * the trigger lands at its end.
+   */
   const sheetCornerClass = computed(() => {
-    if (!join.value || Math.abs(join.value.offset) >= 1) return ''
-    return {
+    const j = join.value
+    if (!j) return ''
+    const start = {
       top: 'rounded-bl-none',
       bottom: 'rounded-tl-none',
       right: 'rounded-tl-none',
       left: 'rounded-tr-none'
-    }[join.value.side]
+    }[j.side]
+    const end = {
+      top: 'rounded-br-none',
+      bottom: 'rounded-tr-none',
+      right: 'rounded-bl-none',
+      left: 'rounded-br-none'
+    }[j.side]
+    return [joinsAtStart(j) && start, joinsAtEnd(j) && end].filter(Boolean).join(' ')
   })
 
   /** For the open trigger only; a menu bar applies it to the one whose sheet is open. */
