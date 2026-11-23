@@ -849,7 +849,7 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
       const convId = paramConv && known.has(paramConv) ? paramConv : seedConvId
       const canonical = chatPanelId(convId)
       if (api.getPanel(canonical) && panel.id !== canonical) {
-        api.removePanel(panel)
+        runDockRebuild(() => api.removePanel(panel))
       } else {
         replaceLegacyPanel(api, panel.id, canonical, { conversationId: convId })
       }
@@ -858,7 +858,7 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
 
     if (!known.has(parsed.conversationId)) {
       console.warn('[layout] pruning chat panel for deleted conversation', panel.id)
-      api.removePanel(panel)
+      runDockRebuild(() => api.removePanel(panel))
       continue
     }
 
@@ -1112,9 +1112,12 @@ export const useLayoutStore = defineStore('layout', () => {
   function unmountedConversationId(): string | null {
     const api = dockviewApi.value
     const chat = useChatStore()
+    const known =
+      chat.conversations.length > 0 ? new Set(chat.conversations.map((c) => c.id)) : null
     const candidates = [chat.currentConversationId, ...chat.sortedConversations.map((c) => c.id)]
     for (const convId of candidates) {
-      if (!convId) continue
+      if (!convId || chat.isReadOnlyFor(convId)) continue
+      if (known && !known.has(convId)) continue
       const id = chatPanelId(convId)
       if (api?.getPanel(id) || poppedOutPanels.value.has(id)) continue
       return convId

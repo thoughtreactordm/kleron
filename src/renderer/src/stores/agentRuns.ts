@@ -278,7 +278,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     // Executor sessions are not Agents-panel conversations.
     if (isExecutorStreamTerminalId(event.agentId)) return
     const convId = chatStore.convIdForTerminal(event.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',
@@ -357,7 +357,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       if (iso > m.updatedAt) m.updatedAt = iso
     }
     for (const convId of ids) {
-      if (openWaits.has(convId) || isExecutorSessionId(convId)) continue
+      if (openWaits.has(convId) || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) {
+        continue
+      }
       const model = currentModelOf(convId) ?? ''
       const m = ensureMetrics(convId, model, '', now, true)
       openWaits.set(convId, runKey(convId, model))
@@ -426,7 +428,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   function ingestCost(cost: AgentCostData): void {
     if (isExecutorStreamTerminalId(cost.agentId)) return
     const convId = chatStore.convIdForTerminal(cost.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(convId, currentModelOf(convId) ?? '', '', Date.now())
     m.costUsd = cost.costUsd
   }
@@ -434,7 +436,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   function ingestHandoff(handoff: HandoffData): void {
     if (isExecutorStreamTerminalId(handoff.agentId)) return
     const convId = chatStore.convIdForTerminal(handoff.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',
@@ -696,7 +698,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
 
   /** Persist a single run's snapshot to SQLite (fire-and-forget). */
   function persistRun(run: AgentRun): void {
-    useChatStore()
+    const chat = useChatStore()
+    if (chat.isReadOnlyFor(run.conversationId)) return
+    chat
       .runConvWrite(run.conversationId, 'agent run', () =>
         window.api.chatUpsertAgentRun({
           conversationId: run.conversationId,

@@ -199,7 +199,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     expect(h.api.claudeStreamStart).not.toHaveBeenCalled()
   })
 
-  it('stops active non-Hub streams on close, silences expected teardown drops, and unlocks when project reopens', async () => {
+  it('marks a closed space read-only, silences expected teardown drops, and unlocks when it reopens', async () => {
     const lifecycle = useProjectLifecycle()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
@@ -218,9 +218,9 @@ describe('chat store — dropped DB writes and project switch', () => {
     )
     const inflight = chat.persistMessage('space-1', msg('m-late', 'closing mid-write'))
 
-    await lifecycle.emitClose()
+    // Main ends the space's agent sessions (WS35-15); the store only drops its state.
+    await lifecycle.emitClose('space:/projects/a')
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith('space-1')
     expect(chat.isReadOnlyFor('space-1')).toBe(true)
     expect(chat.isReadOnlyFor('hub-1')).toBe(false)
 
@@ -232,8 +232,55 @@ describe('chat store — dropped DB writes and project switch', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('dropped after project close'))
 
     // Reopening the project and reloading conversations makes 'space-1' writable again
-    await lifecycle.emitOpen({ path: '/projects/a', name: 'a' })
+    await lifecycle.emitOpen({ path: '/projects/a', name: 'a' }, 'space:/projects/a')
     expect(chat.isReadOnlyFor('space-1')).toBe(false)
     warn.mockRestore()
+  })
+
+  it('ignores trailing parser and cost events for closed-space conversations without resurrecting state or agent runs', async () => {
+    const lifecycle = useProjectLifecycle()
+    chat.init()
+    const agentRuns = useAgentRunsStore()
+    agentRuns.init()
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+      scope === 'hub' ? [] : [summary('space-1')]
+    )
+    await chat.loadConversations()
+    chat.setCurrentConversation('space-1')
+    chat.startAgentMessage(streamTerminal('space-1'), 'Antigravity', 'i-lucide-sparkles', 'gemini')
+    h.emitParserEvent(streamEvent('turn:start', streamTerminal('space-1')))
+
+    await lifecycle.emitClose('space:/projects/a')
+
+    // Switch to another project with no shared conversations
+    openSpace('/projects/b')
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([])
+    ;(h.api.chatListAgentRuns as Mock).mockResolvedValue([])
+    await lifecycle.emitOpen({ path: '/projects/b', name: 'b' }, 'space:/projects/b')
+    ;(h.api.chatUpsertAgentRun as Mock).mockClear()
+
+    // Late stream-teardown events arrive on the closed conversation's terminal id
+    h.emitParserEvent(streamEvent('turn:start', streamTerminal('space-1')))
+    h.emitParserEvent(
+      streamEvent('agent:reasoning', streamTerminal('space-1'), { content: 'late token' })
+    )
+    h.emitParserCost({
+      agentId: streamTerminal('space-1'),
+      costUsd: 0.12,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreateTokens: 0,
+      cacheReadTokens: 0
+    })
+    h.emitParserEvent(streamEvent('agent:complete', streamTerminal('space-1')))
+    h.emitStreamIdleEnd({ conversationId: 'space-1', terminalId: streamTerminal('space-1') })
+    agentRuns.flushPersist()
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(chat.getMessagesFor('space-1')).toEqual([])
+    expect(agentRuns.runs).toEqual([])
+    expect(h.api.chatUpsertAgentRun).not.toHaveBeenCalled()
+    expect(toastAdd).not.toHaveBeenCalled()
+    agentRuns.destroy()
   })
 })

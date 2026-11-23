@@ -627,8 +627,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function ownerKeyOf(terminalId: string): string | null {
     const owner = terminalOwner.get(terminalId)
-    if (owner) return owner
-    if (terminalId.startsWith(STREAM_PREFIX)) return terminalId.slice(STREAM_PREFIX.length)
+    if (owner) return closedSpaceConvIds.has(owner) ? null : owner
+    if (terminalId.startsWith(STREAM_PREFIX)) {
+      const convId = terminalId.slice(STREAM_PREFIX.length)
+      return closedSpaceConvIds.has(convId) ? null : convId
+    }
     return null
   }
 
@@ -2119,6 +2122,10 @@ export const useChatStore = defineStore('chat', () => {
    */
   function ingestStreamEvent(event: StreamEvent): void {
     const terminalId = event.agentId
+    if (isStreamTerminal(terminalId)) {
+      const convId = terminalId.slice(STREAM_PREFIX.length)
+      if (closedSpaceConvIds.has(convId)) return
+    }
 
     // During history replay (D2 retry), suppress content events so replayed
     // turns don't appear in the chat UI. Lifecycle events still flow through
@@ -2445,6 +2452,7 @@ export const useChatStore = defineStore('chat', () => {
           .then(() => freezeCompletedMessage(state, msg))
           .then(() => persistMessage(realConvId, msg))
           .then(() => {
+            if (closedSpaceConvIds.has(realConvId)) return
             maybeAutoTitle(realConvId)
             return syncConversationIcon(realConvId)
           })
@@ -2491,13 +2499,15 @@ export const useChatStore = defineStore('chat', () => {
       if (streamTerminal) {
         const convId = terminalId.slice(STREAM_PREFIX.length)
         persistentStreamConvIds.delete(convId)
-        recordSessionEnd(convId, endReason ?? 'completed')
-        // Reap the main-side CLI process. A network-outage error ends the turn
-        // (parser emits agent:error → session-end here) but leaves the `claude`
-        // process alive — it never exits, so main would otherwise keep the
-        // orphan (and its parser) until the idle timeout. claudeStreamEnd no-ops
-        // when the process already exited (agent:complete / idle paths).
-        window.api.claudeStreamEnd(convId)
+        if (!closedSpaceConvIds.has(convId)) {
+          recordSessionEnd(convId, endReason ?? 'completed')
+          // Reap the main-side CLI process. A network-outage error ends the turn
+          // (parser emits agent:error → session-end here) but leaves the `claude`
+          // process alive — it never exits, so main would otherwise keep the
+          // orphan (and its parser) until the idle timeout. claudeStreamEnd no-ops
+          // when the process already exited (agent:complete / idle paths).
+          window.api.claudeStreamEnd(convId)
+        }
         // Freeze the session-lifetime timer: the session is over, so stop the
         // live `now - sessionStartedAt` clock while keeping the final cost/token
         // summary visible until the next session re-stamps its start.
@@ -3269,7 +3279,7 @@ export const useChatStore = defineStore('chat', () => {
   const titledConversations = new Set<string>()
 
   async function maybeAutoTitle(conversationId: string): Promise<void> {
-    if (titledConversations.has(conversationId)) return
+    if (titledConversations.has(conversationId) || closedSpaceConvIds.has(conversationId)) return
     titledConversations.add(conversationId)
 
     const conv = summaryOf(conversationId)
@@ -3298,7 +3308,7 @@ export const useChatStore = defineStore('chat', () => {
         .trim()
         .replace(/^["']|["']$/g, '')
         .slice(0, 80)
-      if (!title) return
+      if (!title || closedSpaceConvIds.has(conversationId)) return
 
       const updated = await runConvWrite(conversationId, 'Updating chat title', () =>
         window.api.chatUpdateConversation(conversationId, { title })
@@ -3885,6 +3895,7 @@ export const useChatStore = defineStore('chat', () => {
     // a stuck spinner.
     window.api.onStreamIdleEnd((payload) => {
       const { conversationId, terminalId } = payload
+      if (closedSpaceConvIds.has(conversationId)) return
       const state = convStates.get(conversationId)
       if (state && state.streamingTurnTerminalId === terminalId) {
         completeAgentMessage(terminalId, true, 'idle-timeout')

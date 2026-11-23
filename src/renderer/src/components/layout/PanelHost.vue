@@ -157,9 +157,16 @@ let readyListeners: AbortController | null = null
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
+function cancelPendingPersist(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+}
+
 function debouncedPersist(): void {
-  if (layoutFlipInProgress.value) return
-  if (persistTimer !== null) clearTimeout(persistTimer)
+  if (layoutFlipInProgress.value || isDockRebuilding()) return
+  cancelPendingPersist()
   persistTimer = setTimeout(() => {
     persistTimer = null
     // The store persists the shown grid, under the shown space.
@@ -318,7 +325,7 @@ function onReady(event: DockviewReadyEvent): void {
     if (!isShownGrid()) return
     layout.setActivePanel(panel?.id ?? null)
     const convId = panel ? parsePanelId(panel.id).conversationId : undefined
-    if (convId) useChatStore().setCurrentConversation(convId)
+    if (convId && !isDockRebuilding()) useChatStore().setCurrentConversation(convId)
     layout.syncChatZoneConvId(event.api, 'onDidActivePanelChange')
   })
   // The store seeds the active panel and group when it shows the grid:

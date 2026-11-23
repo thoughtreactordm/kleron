@@ -8,6 +8,7 @@ import {
   useLayoutStore,
   chatZoneGroup,
   dockviewApi,
+  isDockRebuilding,
   lockChatZone,
   pinChatZone,
   repairChatPanels,
@@ -15,6 +16,7 @@ import {
   serializeLayout,
   workspaceMode
 } from '../layout'
+import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 import { chatPanelId } from '@shared/panelId'
 import type { ConversationSummary } from '@shared/chatDb'
 
@@ -789,5 +791,44 @@ describe('layout — pinned chat zone', () => {
 
     pinChatZone(api, 'no-such-group')
     expect(chatZoneGroup(api)).toBe(right)
+  })
+
+  it('prunes stale closed-space chat panels under runDockRebuild and never re-mounts read-only ids', async () => {
+    const lifecycle = useProjectLifecycle()
+    openSpace('/projects/a')
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockImplementation(
+      async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-closed')])
+    )
+    await chat.loadConversations()
+    chat.setCurrentConversation('conv-closed')
+    await lifecycle.emitClose('space:/projects/a')
+
+    // Incoming project has its own conversation; stale dock still holds closed panel
+    openSpace('/projects/b')
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockImplementation(
+      async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-new')])
+    )
+    await chat.loadConversations()
+
+    const { api } = fakeApi([
+      fakePanel(chatPanelId('conv-closed'), { conversationId: 'conv-closed' })
+    ])
+    dockviewApi.value = api
+
+    const rebuildingOnRemove: boolean[] = []
+    const origRemove = api.removePanel.bind(api)
+    api.removePanel = ((panel: Parameters<DockviewApi['removePanel']>[0]) => {
+      rebuildingOnRemove.push(isDockRebuilding())
+      origRemove(panel)
+    }) as DockviewApi['removePanel']
+
+    expect(chat.isReadOnlyFor('conv-closed')).toBe(true)
+    expect(layout.unmountedConversationId()).toBe('conv-new')
+
+    await repairChatPanels(api)
+
+    expect(rebuildingOnRemove).toEqual([true])
+    expect(api.getPanel(chatPanelId('conv-closed'))).toBeUndefined()
+    expect(api.getPanel(chatPanelId('conv-new'))).toBeTruthy()
   })
 })
