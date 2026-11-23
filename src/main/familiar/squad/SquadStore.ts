@@ -19,7 +19,12 @@ import type {
   SquadAskState,
   SquadTrigger
 } from '../../../shared/familiar/squad'
-import { connectorTables, connectorWebhookTable } from '../connectors/connectorTables'
+import {
+  connectorTables,
+  connectorWebhookTable,
+  type ConnectorTables,
+  type ConnectorWebhookTable
+} from '../connectors/connectorTables'
 import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
@@ -276,8 +281,8 @@ export class SquadStore {
   readonly schedules: ScheduleStateStore
 
   /** The chat app's pairing, thread map, floors and Familiars' webhooks (squad 008, WS37-21). */
-  readonly connector: ReturnType<typeof connectorTables> &
-    ReturnType<typeof connectorWebhookTable> & {
+  readonly connector: ConnectorTables &
+    ConnectorWebhookTable & {
       /** Asks posted to the chat app whose message doesn't yet say who answered. */
       unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
       /** Every message for an ask now says who answered it. */

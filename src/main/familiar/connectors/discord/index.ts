@@ -501,7 +501,10 @@ export class DiscordConnector implements ChatConnector {
             messageId: message.id,
             ...(threadId && { threadId })
           },
-          ack: (outcome) => answer(render(outcome, this.deps.ctx.binding(), true))
+          ack: (outcome) => {
+            const binding = this.deps.ctx.binding()
+            return answer(render(outcome, binding, true, this.authorIcon(binding, outcome.speaker)))
+          }
         })
       })
       return

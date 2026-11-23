@@ -55,6 +55,8 @@
           />
         </UFormField>
       </div>
+
+      <SquadChatApp :filter="filter" />
     </div>
   </SettingsSection>
 </template>
@@ -68,6 +70,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
 import SettingsSection from './SettingsSection.vue'
+import SquadChatApp from './SquadChatApp.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

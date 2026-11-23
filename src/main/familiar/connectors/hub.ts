@@ -14,7 +14,7 @@ import type {
   FamiliarNotice
 } from '../../../shared/familiar/types'
 import type { FamiliarStore } from '../store'
-import type { connectorWebhookTable } from './connectorTables'
+import type { ConnectorWebhookTable } from './connectorTables'
 import {
   ConnectorPairing,
   isTestAction,
@@ -68,7 +68,7 @@ export interface ConnectorHubDeps {
     | 'getBrief'
   > &
     // Each Familiar's webhook (U30): only squad.db keeps them.
-    Partial<ReturnType<typeof connectorWebhookTable>>
+    Partial<ConnectorWebhookTable>
   settings: () => ConnectorConfig
   /** A provider's adapter, or null when Kleron has none for it yet. */
   createAdapter: (provider: ConnectorProvider, ctx: ConnectorAdapterContext) => ChatConnector | null
@@ -619,7 +619,9 @@ export class ConnectorHub {
       },
       ...(store.getConnectorWebhook && {
         webhook: (channelId, familiar) =>
-          this.disposed ? null : (store.getConnectorWebhook?.(provider, channelId, familiar) ?? null)
+          this.disposed
+            ? null
+            : (store.getConnectorWebhook?.(provider, channelId, familiar) ?? null)
       }),
       ...(store.saveConnectorWebhook && {
         saveWebhook: (hook) => {

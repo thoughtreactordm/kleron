@@ -182,7 +182,11 @@ export class SquadConnector {
     if (done.state !== 'open') this.settle(binding, askId)
   }
 
-  private async run(rec: SquadAskRecord, verb: Verb | undefined, arg: string | undefined) {
+  private async run(
+    rec: SquadAskRecord,
+    verb: Verb | undefined,
+    arg: string | undefined
+  ): Promise<unknown> {
     if (verb === 'do' || verb === 'dismiss') return this.deps.answer.act(rec.id, verb)
     if (verb === 'pick' && arg && rec.ask.kind === 'route') {
       return this.deps.answer.route(rec.id, arg)
@@ -348,4 +352,3 @@ const ANSWER_OFF =
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
-

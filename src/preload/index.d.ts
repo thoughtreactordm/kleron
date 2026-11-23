@@ -319,6 +319,7 @@ declare global {
       squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
       /** The squad list and first-run card (U7, U10). Read from the folder even while the squad is off. */
       squadList: () => Promise<import('../shared/familiar/squad').SquadList>
+      squadAvatarRenders: (renders: { familiar: string; png: string }[]) => Promise<void>
       /** Switch a Familiar's domain on or off (R11). A switch-on past the domain cap is refused (R7). */
       squadSetOn: (input: {
         familiar: string

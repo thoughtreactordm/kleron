@@ -65,7 +65,7 @@ import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { DEFAULT_TIERS, narrowMcpTrust, stricter } from '../../shared/familiar/tiers'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
-import { connectorTables } from './connectors/connectorTables'
+import { connectorTables, type ConnectorTables } from './connectors/connectorTables'
 import type { ScheduleState, ScheduleStateStore } from './scheduler'
 import { scheduleStateTable } from './scheduleStateTable'
 
@@ -567,17 +567,17 @@ export class FamiliarStore {
   // ── chat connectors (`connector_binding`, `connector_refs`, `connector_cursors`) ──
   // Shared with squad.db (`connectorTables.ts`), so the squad keeps the chat app when this store goes.
 
-  private readonly connectorRows: ReturnType<typeof connectorTables>
-  readonly getConnectorBinding: ReturnType<typeof connectorTables>['getConnectorBinding']
-  readonly saveConnectorBinding: ReturnType<typeof connectorTables>['saveConnectorBinding']
-  readonly deleteConnectorBinding: ReturnType<typeof connectorTables>['deleteConnectorBinding']
-  readonly addConnectorRef: ReturnType<typeof connectorTables>['addConnectorRef']
-  readonly latestConnectorRef: ReturnType<typeof connectorTables>['latestConnectorRef']
-  readonly listConnectorRefs: ReturnType<typeof connectorTables>['listConnectorRefs']
-  readonly findConnectorRef: ReturnType<typeof connectorTables>['findConnectorRef']
-  readonly getConnectorCursor: ReturnType<typeof connectorTables>['getConnectorCursor']
-  readonly clearConnectorCursors: ReturnType<typeof connectorTables>['clearConnectorCursors']
-  readonly setConnectorCursor: ReturnType<typeof connectorTables>['setConnectorCursor']
+  private readonly connectorRows: ConnectorTables
+  readonly getConnectorBinding: ConnectorTables['getConnectorBinding']
+  readonly saveConnectorBinding: ConnectorTables['saveConnectorBinding']
+  readonly deleteConnectorBinding: ConnectorTables['deleteConnectorBinding']
+  readonly addConnectorRef: ConnectorTables['addConnectorRef']
+  readonly latestConnectorRef: ConnectorTables['latestConnectorRef']
+  readonly listConnectorRefs: ConnectorTables['listConnectorRefs']
+  readonly findConnectorRef: ConnectorTables['findConnectorRef']
+  readonly getConnectorCursor: ConnectorTables['getConnectorCursor']
+  readonly clearConnectorCursors: ConnectorTables['clearConnectorCursors']
+  readonly setConnectorCursor: ConnectorTables['setConnectorCursor']
 
   // ── project access (the `project_access` table) ───────────────────────────
 

@@ -465,6 +465,9 @@ const api = {
   // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
   squadList: () =>
     ipcRenderer.invoke('squad:list') as Promise<import('../shared/familiar/squad').SquadList>,
+  // Each Familiar's avatar as a PNG, for its chat app webhook (spec-familiar-squad U30).
+  squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
+    ipcRenderer.invoke('squad:avatar-renders', renders) as Promise<void>,
   squadSetOn: (input: { familiar: string; on: boolean }) =>
     ipcRenderer.invoke('squad:set-on', input) as Promise<
       import('../shared/familiar/squad').SquadList

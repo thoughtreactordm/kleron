@@ -83,6 +83,9 @@ interface Bucket {
   resetAt: number
 }
 
+/** A path that carries its own webhook or interaction token, so it needs no bot token. */
+const TOKEN_PATH = /^\/(?:interactions|webhooks)\/\d+\/[^/?]+/
+
 /** `/interactions/<id>/<token>/…` and `/webhooks/<id>/<token>/…` with the token hidden. */
 export function redactPath(path: string): string {
   return path.replace(/^(\/(?:interactions|webhooks)\/\d+\/)[^/?]+/, '$1<token>')
@@ -138,7 +141,8 @@ export class DiscordRest {
         res = await this.fetchImpl(DISCORD_API + path, {
           method,
           headers: {
-            Authorization: `Bot ${this.deps.token}`,
+            // A webhook or interaction token in the path is the credential itself.
+            ...(!TOKEN_PATH.test(path) && { Authorization: `Bot ${this.deps.token}` }),
             'Content-Type': 'application/json',
             'User-Agent': USER_AGENT
           },

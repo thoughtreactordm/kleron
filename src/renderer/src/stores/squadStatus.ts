@@ -11,10 +11,42 @@ import { ref, watch } from 'vue'
 import type { FamiliarId, SquadAvatar, SquadList } from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
+import { rasterizeAvatar } from '@renderer/components/panels/familiar/avatar/rasterizeAvatar'
+import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSettingsStore } from './settings'
 import { useChatStore } from './chat'
 
 const REFRESH_DEBOUNCE_MS = 150
+
+/** The look each Familiar's PNG was last sent to main for, so a look is drawn once. */
+const sentLooks = new Map<FamiliarId, string>()
+
+/**
+ * Hand main a PNG of each Familiar whose look it hasn't seen: the chat app
+ * uploads it as that Familiar's webhook avatar (spec-familiar-squad U30).
+ * Background work: a failure only logs, and the next list read tries again.
+ */
+async function sendAvatarRenders(list: SquadList | null): Promise<void> {
+  const renders: { familiar: FamiliarId; png: string }[] = []
+  for (const f of list?.familiars ?? []) {
+    const look = squadLook(f)
+    const key = JSON.stringify(look)
+    if (sentLooks.get(f.id) === key) continue
+    try {
+      renders.push({ familiar: f.id, png: await rasterizeAvatar(look) })
+      sentLooks.set(f.id, key)
+    } catch (err) {
+      console.warn(`[squad] drawing ${f.name}'s avatar failed:`, err)
+    }
+  }
+  if (!renders.length) return
+  try {
+    await window.api.squadAvatarRenders(renders)
+  } catch (err) {
+    for (const r of renders) sentLooks.delete(r.familiar)
+    console.warn('[squad] sending the avatars to the chat app failed:', err)
+  }
+}
 
 export const useSquadStatusStore = defineStore('squadStatus', () => {
   const statuses = ref(new Map<FamiliarId, SquadFamiliarStatus>())
@@ -62,6 +94,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     if (started) return
     started = true
     window.api.onSquadChanged(refreshSoon)
+    watch(list, (next) => void sendAvatarRenders(next))
     // The quota meter follows the subscription meters, and the allowance its setting.
     window.api.onUsageUpdate(refreshSoon)
     const settings = useSettingsStore()

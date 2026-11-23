@@ -2757,10 +2757,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+      "Post the squad's asks to a private Discord channel, each Familiar under its own name and avatar, and answer them there.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2772,7 +2770,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['discord', 'telegram'],
     // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2784,7 +2782,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Which squad events reach the chat app: needs-you, brief, done, stuck. Needs you and stuck mention you.',
     // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2793,10 +2791,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Let the chat app's buttons answer what the squad asks you. Off, they only link back to Kleron.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+      "Let the chat app's buttons answer what the squad asks you, posts and deletes included, with no second confirm. Off, the asks only point back to Needs you.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2805,9 +2801,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'familiar',
+    group: 'squad',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   },

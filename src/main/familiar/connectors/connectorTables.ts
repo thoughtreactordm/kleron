@@ -38,9 +38,46 @@ function toConnectorRef(r: Row): ConnectorRef {
   }
 }
 
-export type ConnectorTables = ReturnType<typeof connectorTables>
+export interface ConnectorTables {
+  getConnectorBinding(provider: ConnectorProvider): ConnectorBinding | null
+  saveConnectorBinding(b: ConnectorBinding): void
+  deleteConnectorBinding(provider: ConnectorProvider): void
+  addConnectorRef(ref: ConnectorRef): void
+  latestConnectorRef(
+    provider: ConnectorProvider,
+    kind: ConnectorRefKind,
+    itemId: string
+  ): ConnectorRef | null
+  listConnectorRefs(
+    provider: ConnectorProvider,
+    kind: ConnectorRefKind,
+    itemId: string
+  ): ConnectorRef[]
+  findConnectorRef(
+    provider: ConnectorProvider,
+    by: { threadId: string } | { messageId: string }
+  ): ConnectorRef | null
+  getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null
+  clearConnectorCursors(provider: ConnectorProvider): void
+  setConnectorCursor(
+    provider: ConnectorProvider,
+    channelId: string,
+    messageId: string,
+    now?: number
+  ): void
+}
 
-export function connectorTables(db: Db) {
+export interface ConnectorWebhookTable {
+  getConnectorWebhook(
+    provider: ConnectorProvider,
+    channelId: string,
+    familiar: string
+  ): ConnectorWebhook | null
+  saveConnectorWebhook(hook: ConnectorWebhook): void
+  deleteConnectorWebhook(provider: ConnectorProvider, channelId: string, familiar: string): void
+}
+
+export function connectorTables(db: Db): ConnectorTables {
   return {
     /** The pairing for a provider, or null while it's unpaired. */
     getConnectorBinding(provider: ConnectorProvider): ConnectorBinding | null {
@@ -144,9 +181,7 @@ export function connectorTables(db: Db) {
     /** Catch-up's floor in a channel or thread: the newest message id seen there. */
     getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null {
       const r = db
-        .prepare(
-          'SELECT last_seen_id FROM connector_cursors WHERE provider = ? AND channel_id = ?'
-        )
+        .prepare('SELECT last_seen_id FROM connector_cursors WHERE provider = ? AND channel_id = ?')
         .get(provider, channelId) as Row | undefined
       return r ? String(r.last_seen_id) : null
     },
@@ -186,7 +221,7 @@ function toWebhook(r: Row): ConnectorWebhook {
 }
 
 /** Each Familiar's channel webhook (squad 008, U30). squad.db only. */
-export function connectorWebhookTable(db: Db) {
+export function connectorWebhookTable(db: Db): ConnectorWebhookTable {
   return {
     getConnectorWebhook(
       provider: ConnectorProvider,

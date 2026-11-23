@@ -285,7 +285,10 @@ function runningHost(what: string): FamiliarHost {
 /** The chat app's hub, while the squad runs (spec-familiar-squad §8). */
 function connectorHub(): ConnectorHub {
   const hub = getSquadChatHub()
-  if (!hub) throw new Error('Familiars are off. Activate Familiars in Settings → Squad to use the chat app.')
+  if (!hub)
+    throw new Error(
+      'Familiars are off. Activate Familiars in Settings → Squad to use the chat app.'
+    )
   return hub
 }
 

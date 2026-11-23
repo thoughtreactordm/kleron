@@ -376,6 +376,14 @@ It runs, and it is visible afterwards:
   - `@vivi …` in the paired channel routes to Vivi's thread.
   - Asks post with buttons.
   - Each Familiar posts as itself. Chat replies go through a channel webhook with the Familiar's name and avatar, and asks post from the bot with the Familiar as the embed author, so the buttons work (U30).
+  - **As built (WS37-21):**
+    - **Hosting:** the squad runs the old `ConnectorHub`, pairing and Discord adapter itself (`squadMain` → `squadConnector.ts`). The pairing, thread map and floors moved to squad.db (squad `008`), with the queries shared through `connectors/connectorTables.ts`. Settings → Squad → **Chat app** has the switch, the bot token, Connection, Pairing (Pair, Send test, Unpair) and Answer Asks.
+    - **One webhook per Familiar** in the paired channel, made on pairing, on each fresh session and when a Familiar is switched on. It is reused after that, and its avatar is re-uploaded when the look changes. If someone deletes one in Discord, it is made again.
+    - **Avatars:** Discord can't draw the kit's SVG, and Kleron serves nothing. The window rasterizes each Familiar's look (the idle badge crop, 256 px PNG, `rasterizeAvatar.ts`) and hands it to main (`squad:avatar-renders`). Main uploads it once as that webhook's avatar, and **Discord's own CDN** then serves it (`cdn.discordapp.com/avatars/<webhook>/<hash>.png`). That URL is also the embed author's icon on the bot's posts.
+    - **Fallback:** the invite asks for Manage Webhooks and Embed Links. Without Manage Webhooks, each Familiar posts from the bot with an embed author (name only, since there is no uploaded avatar to point at). The channel is told why once a session, and webhooks are tried again 10 minutes later.
+    - **Asks:** with `needs-you` in `familiar.connector.events`, each open ask raised since pairing is posted once, with Needs you's buttons per kind when `answerAsks` is on: route (each option), Send, Delete/Keep, Allow once/Wait, Keep it/Forget it, File it, and Move to To Do for a stuck card job. Edit, Raise allowance, Give a hint and Take over need the desktop. A press calls the same `actOnAsk`, `routing.answer` and `moveStuckToTodo` as Needs you. The message then loses its buttons and says "**Sent** by @you from Discord, 14:02" or "**Dismissed** by you in Kleron, 14:02". With `answerAsks` off, asks post without buttons and point at Needs you.
+    - **Merges:** there is still no merge ask. Per §6.2 a merge is "covered by R27", since the PR waits in In Review, so U31's "merges included" has nothing to answer yet. A merge ask with a Merge button is an open decision.
+    - The slash commands (`/tell`, `/status`, `/pause`, `/resume`) are still registered, but they only reply that they aren't wired to the squad yet. `@name` messages are WS37-24.
 
 ## 9. Memory (R19)
 
