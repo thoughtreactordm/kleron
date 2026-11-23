@@ -11,7 +11,6 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
-import type { SquadConnectorEvent } from '../familiar/squad'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -791,6 +790,15 @@ export interface SettingsSchema {
   'familiar.squad.routingConfidence': number
   /** A Familiar's Hub thread is compacted past this many tokens (R25) */
   'familiar.squad.threadTokenBudget': number
+  // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
+  /** A Familiar asks you something */
+  'familiar.notify.needsYou': boolean
+  /** Cid's morning pass is ready */
+  'familiar.notify.brief': boolean
+  /** A job finished */
+  'familiar.notify.done': boolean
+  /** A job ran out of tries */
+  'familiar.notify.stuck': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
@@ -807,8 +815,6 @@ export interface SettingsSchema {
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */
   'familiar.connector.provider': 'discord' | 'telegram'
-  /** Which squad events the chat app posts (spec-familiar-squad §10.1) */
-  'familiar.connector.events': SquadConnectorEvent[]
   /** Let the chat app's buttons answer the squad's asks */
   'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */

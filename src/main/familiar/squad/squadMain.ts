@@ -20,6 +20,7 @@ import {
   type Job,
   type JobPrState,
   type SquadAvatar,
+  type SquadEventSwitches,
   type SquadList,
   type SquadMemoryItem,
   type SquadMemoryScope
@@ -52,6 +53,8 @@ import { discordPairing } from '../connectors/pairing'
 import type { ConnectorConfig, ConnectorProvider, SpeakerAvatar } from '../connectors/types'
 import { getSecretsService } from '../../services/secretsHost'
 import { SquadConnector } from './squadConnector'
+import { SquadPings } from './squadPings'
+import { appUnfocused, notify } from '../../services/notifications'
 import type { FamiliarDb } from '../store'
 import { postCommand } from './squadAsks'
 import {
@@ -101,19 +104,29 @@ interface Running {
 /** Each Familiar's avatar render, as the window last drew it (U30). Kept across a squad restart. */
 const avatarRenders = new Map<FamiliarId, SpeakerAvatar>()
 
+/** The squad's event set (WS37-25, U32), read per call so an edit applies at once. */
+function squadEvents(): SquadEventSwitches {
+  return {
+    'needs-you': settingsService.get('familiar.notify.needsYou'),
+    brief: settingsService.get('familiar.notify.brief'),
+    done: settingsService.get('familiar.notify.done'),
+    stuck: settingsService.get('familiar.notify.stuck')
+  }
+}
+
 /** The chat app's settings, read per call so an edit applies at once. */
 function chatAppConfig(): ConnectorConfig {
-  const events = settingsService.get('familiar.connector.events')
+  const events = squadEvents()
   return {
     enabled: settingsService.get('familiar.connector.enabled'),
     provider: settingsService.get('familiar.connector.provider'),
     detail: 'summaries',
     allowApprove: settingsService.get('familiar.connector.answerAsks'),
     events: {
-      approval: events.includes('needs-you'),
-      parked: events.includes('stuck'),
-      finished: events.includes('done'),
-      brief: events.includes('brief')
+      approval: events['needs-you'],
+      parked: events.stuck,
+      finished: events.done,
+      brief: events.brief
     }
   }
 }
@@ -402,7 +415,7 @@ function startSquad(): Running {
     squad: () => roster.squad,
     avatar: (familiar) => avatarRenders.get(familiar),
     settings: () => ({
-      postAsks: settingsService.get('familiar.connector.events').includes('needs-you'),
+      events: squadEvents(),
       answerAsks: settingsService.get('familiar.connector.answerAsks')
     }),
     // Needs you's own answers: the same calls as squad:act-ask, answer-route and stuck-to-todo.
@@ -413,6 +426,21 @@ function startSquad(): Running {
     },
     routedTo: (askId) => store.listRoutes().find((r) => r.askId === askId)?.familiar ?? null,
     deliver: (text, familiar) => askWindow(text, familiar, true)
+  })
+
+  // ntfy and the OS (WS37-25, §8): the same event set, through WS34's layer.
+  const pings = new SquadPings({
+    store,
+    squad: () => roster.squad,
+    events: squadEvents,
+    focused: () => !appUnfocused(),
+    spaceName: (spaceId) => getSpaceEntry(spaceId)?.name,
+    notify: (req) => notify(req),
+    say: (familiar, text) => {
+      chatApp.say(familiar, text).catch((err) => {
+        console.warn('[squad] chat app line failed:', err instanceof Error ? err.message : err)
+      })
+    }
   })
 
   const host = new SquadHost({
@@ -451,12 +479,14 @@ function startSquad(): Running {
     onChange: () => {
       reconcileSoon()
       chatApp.syncSoon()
+      pings.sweep()
     },
     // Card jobs move their card (R27), and the thread hears of it (R25). Routing
     // and threads are built just below; no job changes before start().
     onJobState: (job, from, before) => {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
+      pings.jobChanged(job, from)
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
   })
@@ -475,6 +505,7 @@ function startSquad(): Running {
     onChange: () => {
       changed()
       chatApp.syncSoon()
+      pings.sweep()
     }
   })
   const threads = startThreads({ roster, host, routing })

@@ -164,17 +164,16 @@ const power: FamiliarPower = {
 
 /** The chat app's settings, read per call so an edit applies at once. */
 function readConnectorConfig(): ConnectorConfig {
-  const events = settingsService.get('familiar.connector.events')
   return {
     enabled: settingsService.get('familiar.connector.enabled'),
     provider: settingsService.get('familiar.connector.provider'),
     detail: 'summaries',
     allowApprove: settingsService.get('familiar.connector.answerAsks'),
     events: {
-      approval: events.includes('needs-you'),
-      parked: events.includes('stuck'),
-      finished: events.includes('done'),
-      brief: events.includes('brief')
+      approval: settingsService.get('familiar.notify.needsYou'),
+      parked: settingsService.get('familiar.notify.stuck'),
+      finished: settingsService.get('familiar.notify.done'),
+      brief: settingsService.get('familiar.notify.brief')
     }
   }
 }

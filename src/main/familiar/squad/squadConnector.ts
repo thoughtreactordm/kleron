@@ -6,7 +6,13 @@
 // it and where, also when the answer came from the Hub. Familiars post as
 // themselves through `say`. Electron-free: the hub and the answers come in.
 
-import type { FamiliarId, SquadAskRecord, SquadSnapshot } from '../../../shared/familiar/squad'
+import {
+  askEventOn,
+  type FamiliarId,
+  type SquadAskRecord,
+  type SquadEventSwitches,
+  type SquadSnapshot
+} from '../../../shared/familiar/squad'
 import {
   addressOf,
   familiarNamed,
@@ -40,8 +46,8 @@ export interface SquadConnectorDeps {
   /** A Familiar's avatar render, once the window has drawn it. */
   avatar: (familiar: FamiliarId) => SpeakerAvatar | undefined
   settings: () => {
-    /** `needs-you` is in `familiar.connector.events`. */
-    postAsks: boolean
+    /** The squad's event set (`familiar.notify.*`): which asks post. */
+    events: SquadEventSwitches
     /** `familiar.connector.answerAsks`. */
     answerAsks: boolean
   }
@@ -137,9 +143,10 @@ export class SquadConnector {
       if (rec) await this.deps.hub.editSent(ref, this.outcome(rec))
       connector.settleAskRefs(binding.provider, ref.itemId, this.now())
     }
-    if (!this.deps.settings().postAsks) return
+    const { events } = this.deps.settings()
     for (const rec of this.deps.store.listAsks(['open'])) {
       if (this.disposed || !this.deps.hub.live()) return
+      if (!askEventOn(rec.ask.kind, events)) continue
       // Pairing doesn't replay what was already waiting: Needs you has it.
       if (rec.createdAt < binding.pairedAt) continue
       if (connector.latestConnectorRef(binding.provider, 'ask', rec.id)) continue

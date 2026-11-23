@@ -321,6 +321,7 @@ const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
 
 const spacesStrip = useSpacesStrip()
+const squadThreads = useSquadThreads()
 
 // The Hub follows the real project: none means home, one opened from outside
 // the Hub (startup, File > Open) means its space.
@@ -615,9 +616,12 @@ onMounted(async () => {
   // The notifications layer (spec-notifications §3.1): main has already brought
   // the window up on a click; this opens what the notification points at.
   unsubscribeNotificationActivate = window.api.onNotificationActivate((target) => {
-    // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7).
+    // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7), and
+    // a finished job lands in its Familiar's thread. openThread reports its own failures.
     if (target.kind === 'familiar') {
-      spacesStrip.goHub()
+      if (target.open === 'thread' && target.familiar) {
+        void squadThreads.openThread(target.familiar)
+      } else spacesStrip.goHub()
       return
     }
     layoutStore
@@ -672,7 +676,7 @@ onMounted(async () => {
     // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
     useHubDispatch()
     // Familiar threads: job lines, routed messages, compaction (WS37-8).
-    useSquadThreads().install()
+    squadThreads.install()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()

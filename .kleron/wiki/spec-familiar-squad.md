@@ -372,6 +372,7 @@ It runs, and it is visible afterwards:
 ## 8. Off-desk (R20)
 
 - **ntfy:** needs-you and done pings, through WS34's notification layer.
+  - **As built (WS37-25):** one event set, `familiar.notify.needsYou/brief/done/stuck` (Settings → Squad → Pings), drives ntfy, the OS notification and the chat app. Only needs-you is on (U32). A stuck job's ask goes out under Stuck or Needs you, and every other ask goes under Needs you. Done is a job that finishes on its own (running → done or in-review), not your merge, and Brief is Cid's morning pass finishing. Pings go through `notify()` as the `familiar` type, so `notifications.ntfy.familiar` and the ntfy `when` still apply. They never fire while a Kleron window has focus. A push names the Familiar and the space, never the job or ask (N7). A click opens Needs you for an ask, or the Familiar's thread for done and brief. Done and brief also post a line in the chat app as the Familiar. The old switches and WS37-15's `familiar.connector.events` aren't carried over.
 - **Discord:** the existing transport (`connectors/discord/gateway.ts`, `rest.ts`).
   - `@vivi …` in the paired channel routes to Vivi's thread.
   - Asks post with buttons.

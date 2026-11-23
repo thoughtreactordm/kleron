@@ -56,6 +56,32 @@
         </UFormField>
       </div>
 
+      <div
+        v-show="anyVis(...PING_KEYS)"
+        class="space-y-2"
+      >
+        <div class="mb-4">
+          <p class="type-section-label text-muted">Pings</p>
+          <p class="type-supporting text-muted">
+            What the squad tells you about while you're away from Kleron: on your phone through
+            Settings → Notifications → Phone, and in the chat app below. Nothing pings while you're
+            looking at Kleron.
+          </p>
+        </div>
+        <UFormField
+          v-for="key in PING_KEYS"
+          v-show="vis(key)"
+          :key="key"
+          :label="label(key)"
+          :description="descriptionOf(key)"
+        >
+          <USwitch
+            :model-value="!!settingsStore.get(key)"
+            @update:model-value="setBool(key, $event)"
+          />
+        </UFormField>
+      </div>
+
       <SquadMemoryList v-show="!filter" />
 
       <SquadChatApp :filter="filter" />
@@ -111,6 +137,26 @@ const FORMATS: Partial<Record<CapKey, Intl.NumberFormatOptions>> = {
   },
   'familiar.squad.quotaReserve': PERCENT,
   'familiar.squad.routingConfidence': PERCENT
+}
+
+/** The squad's event set (WS37-25, spec-familiar-squad §8, U32): ntfy and the chat app. */
+const PING_KEYS = [
+  'familiar.notify.needsYou',
+  'familiar.notify.brief',
+  'familiar.notify.done',
+  'familiar.notify.stuck'
+] as const
+type PingKey = (typeof PING_KEYS)[number]
+
+const descriptionOf = (key: PingKey): string | undefined =>
+  SETTINGS_METADATA.find((s) => s.key === key)?.description
+
+async function setBool(key: PingKey, value: boolean): Promise<void> {
+  try {
+    await settingsStore.set(key, value)
+  } catch (error) {
+    notifyError({ title: `Couldn't save ${label(key)}`, error })
+  }
 }
 
 const squadOn = computed(() => !!settingsStore.get('familiar.enabled'))

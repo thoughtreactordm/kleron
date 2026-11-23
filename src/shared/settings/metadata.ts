@@ -2422,8 +2422,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Desktop: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description:
-      "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
@@ -2490,7 +2489,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Phone: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: 'A Familiar request finished, or the brief is ready.',
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
@@ -2670,6 +2669,45 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.notify.needsYou',
+    label: 'Ping: Needs You',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "When a Familiar asks you something, ping your phone (ntfy) and post the ask to the chat app. A stuck job's ask goes out under this or Stuck.",
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.brief',
+    label: 'Ping: Brief',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "When Cid's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.done',
+    label: 'Ping: Done',
+    valueType: 'boolean',
+    default: false,
+    description: 'When a job finishes, ping your phone (ntfy) and say so in the chat app.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.stuck',
+    label: 'Ping: Stuck',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'When a job runs out of tries, ping your phone (ntfy) and post its ask to the chat app, even with Needs You off.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.closeToTray',
     label: 'Close to Tray',
     valueType: 'boolean',
@@ -2768,18 +2806,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'discord',
     description: 'Which chat app the connector talks to.',
     enum: ['discord', 'telegram'],
-    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.events',
-    label: 'Chat App: Post',
-    valueType: 'string[]',
-    default: ['needs-you', 'brief', 'done', 'stuck'],
-    description:
-      'Which squad events reach the chat app: needs-you, brief, done, stuck. Needs you and stuck mention you.',
     // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
     hidden: true,
     group: 'squad',

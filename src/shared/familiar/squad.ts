@@ -37,9 +37,23 @@ export const SQUAD_EVENT_TRIGGERS = [
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 
-/** What the squad tells you about, on the chat app and phone (spec-familiar-squad §10.1). */
-export const SQUAD_CONNECTOR_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
-export type SquadConnectorEvent = (typeof SQUAD_CONNECTOR_EVENTS)[number]
+/**
+ * What the squad tells you about off-desk (spec-familiar-squad §8, §10.1): one
+ * set drives ntfy and the chat app. Each is its own `familiar.notify.*` switch.
+ */
+export const SQUAD_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
+export type SquadEvent = (typeof SQUAD_EVENTS)[number]
+
+/** Which squad events are switched on. */
+export type SquadEventSwitches = Readonly<Record<SquadEvent, boolean>>
+
+/**
+ * Whether a new ask goes out. A stuck job's ask is the stuck event, so it goes
+ * under Stuck or Needs you; every other ask goes under Needs you.
+ */
+export function askEventOn(kind: string, on: SquadEventSwitches): boolean {
+  return on['needs-you'] || (kind === 'stuck' && on.stuck)
+}
 
 /**
  * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on

@@ -381,6 +381,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.jobTimeoutMinutes': 30,
   'familiar.squad.routingConfidence': 0.67,
   'familiar.squad.threadTokenBudget': 30000,
+  // U32: only "needs you" pings unless you switch the rest on.
+  'familiar.notify.needsYou': true,
+  'familiar.notify.brief': false,
+  'familiar.notify.done': false,
+  'familiar.notify.stuck': false,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
   'familiar.keepAwake': true,
@@ -390,7 +395,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.githubToken': '',
   'familiar.connector.enabled': false,
   'familiar.connector.provider': 'discord',
-  'familiar.connector.events': ['needs-you', 'brief', 'done', 'stuck'],
   'familiar.connector.answerAsks': true,
   'familiar.connector.discord.token': '',
   'familiar.connector.telegram.token': ''

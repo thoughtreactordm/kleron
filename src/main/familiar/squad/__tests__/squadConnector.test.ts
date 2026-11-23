@@ -5,7 +5,11 @@
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Familiar, SquadAskRecord } from '../../../../shared/familiar/squad'
+import type {
+  Familiar,
+  SquadAskRecord,
+  SquadEventSwitches
+} from '../../../../shared/familiar/squad'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import type {
   ConnectorBinding,
@@ -92,7 +96,7 @@ interface Setup {
     route: ReturnType<typeof vi.fn>
     toTodo: ReturnType<typeof vi.fn>
   }
-  settings: { postAsks: boolean; answerAsks: boolean }
+  settings: { events: SquadEventSwitches; answerAsks: boolean }
   deliver: ReturnType<typeof vi.fn>
 }
 
@@ -100,7 +104,10 @@ function setup(): Setup {
   const store = openStore()
   const posts: OutboundMessage[] = []
   const edits: Setup['edits'] = []
-  const settings = { postAsks: true, answerAsks: true }
+  const settings = {
+    events: { 'needs-you': true, brief: false, done: false, stuck: false },
+    answerAsks: true
+  }
   let n = 0
   const answer = {
     act: vi.fn(async (id: string, action: 'do' | 'dismiss') => {
@@ -193,12 +200,25 @@ describe('SquadConnector: posting asks', () => {
     expect(posts[0].lines).toContain("Answer it in Kleron's Needs you.")
   })
 
-  it('posts nothing when needs-you is out of the chat app events', async () => {
+  it('posts nothing when needs-you is off', async () => {
     const { store, chat, posts, settings } = setup()
-    settings.postAsks = false
+    settings.events = { ...settings.events, 'needs-you': false }
     store.insertAsk(POST)
     await chat.sync()
     expect(posts).toHaveLength(0)
+  })
+
+  it("posts a stuck job's ask under stuck alone", async () => {
+    const { store, chat, posts, settings } = setup()
+    settings.events = { 'needs-you': false, brief: false, done: false, stuck: true }
+    store.insertAsk(POST)
+    store.insertAsk({
+      ...POST,
+      id: 'ask-stuck',
+      ask: { kind: 'stuck', jobId: 'j1', note: 'Tests fail twice' }
+    })
+    await chat.sync()
+    expect(posts).toHaveLength(1)
   })
 })
 

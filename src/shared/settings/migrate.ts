@@ -173,19 +173,16 @@ const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
   'familiar.handSelection'
 ])
 
-/** The old chat app event switches, each as the squad event it became. */
-const RETIRED_CONNECTOR_EVENTS = {
-  'familiar.connector.approval': 'needs-you',
-  'familiar.connector.brief': 'brief',
-  'familiar.connector.finished': 'done',
-  'familiar.connector.parked': 'stuck'
-} as const
-
 /**
  * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
- * chat app's event switches into the squad's keys, in place. Only where the
+ * chat app's Answer Asks into the squad's keys, in place. Only where the
  * squad's key is unset, so a value picked since is kept. The brief's schedule
  * moves into Cid's file instead, from main (`legacyBriefSchedule`).
+ *
+ * The old event switches (`familiar.connector.approval/brief/finished/parked`,
+ * and WS37-15's `familiar.connector.events`) aren't carried: WS37-25's
+ * `familiar.notify.*` drive ntfy too, and U32 starts them at "needs you" only.
+ * The sweep drops them.
  */
 function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
   let changed = false
@@ -197,14 +194,6 @@ function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
     }
   }
 
-  const switches = Object.entries(RETIRED_CONNECTOR_EVENTS)
-  if (switches.some(([key]) => key in raw) && raw['familiar.connector.events'] === undefined) {
-    // An absent switch was at its old default, on.
-    raw['familiar.connector.events'] = switches
-      .filter(([key]) => raw[key] !== false)
-      .map(([, event]) => event)
-    changed = true
-  }
   const allowApprove = raw['familiar.connector.allowApprove']
   if (typeof allowApprove === 'boolean' && raw['familiar.connector.answerAsks'] === undefined) {
     raw['familiar.connector.answerAsks'] = allowApprove
