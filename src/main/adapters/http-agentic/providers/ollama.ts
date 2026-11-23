@@ -46,13 +46,7 @@ export class OllamaProvider implements HttpProvider {
       options.num_ctx = req.numCtx
     }
 
-    let lastUserIdx = -1
-    for (let i = req.messages.length - 1; i >= 0; i--) {
-      if (req.messages[i].role === 'user') {
-        lastUserIdx = i
-        break
-      }
-    }
+    const lastUserIdx = req.messages.findLastIndex((m) => m.role === 'user')
 
     const body: Record<string, unknown> = {
       model: req.model,
