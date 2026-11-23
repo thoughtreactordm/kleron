@@ -183,6 +183,8 @@ interface RouteRow {
   space_id: string
   card_id: string
   title: string
+  labels: string | null
+  workstream: string | null
   state: string
   familiar: string | null
   by: string | null
@@ -201,6 +203,8 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
   spaceId: 'space_id',
   cardId: 'card_id',
   title: 'title',
+  labels: 'labels',
+  workstream: 'workstream',
   state: 'state',
   familiar: 'familiar',
   by: 'by',
@@ -215,7 +219,7 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
 
 function routeColumn(key: keyof RouteFields, value: unknown): unknown {
   if (value === undefined || value === null) return null
-  return key === 'options' ? JSON.stringify(value) : value
+  return key === 'options' || key === 'labels' ? JSON.stringify(value) : value
 }
 
 function rowToRoute(row: RouteRow): CardRoute {
@@ -228,6 +232,9 @@ function rowToRoute(row: RouteRow): CardRoute {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
+  const labels = parseJson<string[]>(row.labels)
+  if (labels?.length) route.labels = labels
+  if (row.workstream) route.workstream = row.workstream
   if (row.familiar) route.familiar = row.familiar
   if (row.by) route.by = row.by as CardRouteBy
   if (row.confidence !== null) route.confidence = row.confidence
@@ -491,6 +498,19 @@ export class SquadStore {
         `SELECT * FROM squad_routes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at, id`
       )
       .all(...args) as RouteRow[]
+    return rows.map(rowToRoute)
+  }
+
+  /**
+   * Your routing answers (routing memory, U29): the routes you picked a
+   * Familiar for, newest first, at most `limit`.
+   */
+  answeredRoutes(limit: number): CardRoute[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM squad_routes WHERE by = 'you' AND familiar IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?"
+      )
+      .all(limit) as RouteRow[]
     return rows.map(rowToRoute)
   }
 

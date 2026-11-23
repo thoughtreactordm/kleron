@@ -2648,12 +2648,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'familiar.squad.routingConfidence',
     label: 'Routing Confidence',
     valueType: 'number',
-    default: 0.7,
+    default: 0.67,
     min: 0,
     max: 1,
-    step: 0.05,
+    step: 0.01,
     description:
-      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits.',
+      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits, and learns from your answer for similar cards.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },

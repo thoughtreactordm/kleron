@@ -379,7 +379,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.quotaReserve': 0.8,
   'familiar.squad.maxTries': 3,
   'familiar.squad.jobTimeoutMinutes': 30,
-  'familiar.squad.routingConfidence': 0.7,
+  'familiar.squad.routingConfidence': 0.67,
   'familiar.squad.threadTokenBudget': 30000,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,

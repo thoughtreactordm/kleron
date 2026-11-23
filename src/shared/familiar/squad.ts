@@ -394,6 +394,10 @@ export interface CardRoute {
   cardId: string
   /** The card's title when it was routed. */
   title: string
+  /** The card's labels when it was routed (routing memory, U29). */
+  labels?: string[]
+  /** The card's workstream id or tag when it was routed (routing memory, U29). */
+  workstream?: string
   state: CardRouteState
   familiar?: FamiliarId
   by?: CardRouteBy

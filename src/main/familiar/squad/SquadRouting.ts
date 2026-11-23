@@ -118,8 +118,29 @@ export function routeQuestion(
   }
 }
 
-/** The card as Jev reads it: title, workstream, labels, then the body cut to fit. */
-export function routeState(card: RoutingCard): string {
+/** How many of your routing answers Jev sees as examples (U29): newest first. */
+export const ROUTING_EXAMPLES = 10
+
+/** A card's title, workstream and labels on one line, as Jev reads them. */
+function cardLine(c: { title: string; workstream?: string; labels?: string[] }): string {
+  return [
+    `Title: ${c.title}`,
+    c.workstream ? `Workstream: ${c.workstream}` : null,
+    c.labels?.length ? `Labels: ${c.labels.join(', ')}` : null
+  ]
+    .filter(Boolean)
+    .join(' | ')
+}
+
+/**
+ * The card as Jev reads it: your past routing answers as few-shot examples
+ * (U29), each mapped to the option you picked, then the card's title,
+ * workstream and labels, then its body cut to fit.
+ */
+export function routeState(
+  card: RoutingCard,
+  examples: { title: string; workstream?: string; labels?: string[]; pick: string }[] = []
+): string {
   const head = [
     `Title: ${card.title}`,
     card.ref || card.workstream ? `Workstream: ${card.ref ?? card.workstream}` : null,
@@ -127,7 +148,12 @@ export function routeState(card: RoutingCard): string {
   ]
     .filter(Boolean)
     .join('\n')
-  const lead = `${head}\n\nBody:\n\n`
+  const memory = examples.length
+    ? 'Cards the developer routed themselves, newest first. Route a similar card the same way.\n\n' +
+      examples.map((e) => `- ${cardLine(e)} -> ${e.pick}`).join('\n') +
+      '\n\nThe card to route:\n\n'
+    : ''
+  const lead = `${memory}${head}\n\nBody:\n\n`
   const room = DECISION_STATE_TOKEN_BUDGET - estimateTokens(lead)
   return lead + truncateState(card.body || '(empty)', Math.max(room, 0))
 }
@@ -153,17 +179,27 @@ export type JevRoute =
   | { ranked: FamiliarId[]; confidence: number }
   | { error: string; confidence?: number; ranked?: FamiliarId[] }
 
-/** Ask Jev. Never throws: an unavailable Jev or a failure comes back as `error`. */
+/**
+ * Ask Jev. A card comes with your past routing answers (`answered`, newest
+ * first); those to a Familiar that isn't a candidate now are left out. Never
+ * throws: an unavailable Jev or a failure comes back as `error`.
+ */
 export async function routeByJev(
   decide: (req: DecisionRequest) => Promise<DecisionResult>,
   subject: RoutingCard | { message: string },
-  candidates: Familiar[]
+  candidates: Familiar[],
+  answered: CardRoute[] = []
 ): Promise<JevRoute> {
   const isMessage = 'message' in subject
   const { questions, keys } = routeQuestion(candidates, isMessage ? 'message' : 'card')
+  const keyOf = new Map([...keys].map(([key, id]) => [id, key]))
+  const examples = answered.flatMap((r) => {
+    const pick = r.familiar && keyOf.get(r.familiar)
+    return pick ? [{ title: r.title, workstream: r.workstream, labels: r.labels, pick }] : []
+  })
   const state = isMessage
     ? truncateState(subject.message, DECISION_STATE_TOKEN_BUDGET)
-    : routeState(subject)
+    : routeState(subject, examples)
   try {
     const result = await decide({ state, questions })
     return rankFromAnswers(result.answers, keys) ?? { error: "Jev's answer named no Familiar" }
@@ -320,6 +356,8 @@ export class SquadRouting {
       spaceId,
       cardId: card.id,
       title: card.title,
+      ...(card.labels.length ? { labels: card.labels } : {}),
+      ...(card.ref || card.workstream ? { workstream: card.ref ?? card.workstream } : {}),
       state: 'routing',
       createdAt: at,
       updatedAt: at
@@ -501,7 +539,12 @@ export class SquadRouting {
         return
       }
       const pick: JevRoute = this.deps.decide
-        ? await routeByJev(this.deps.decide, card, candidates)
+        ? await routeByJev(
+            this.deps.decide,
+            card,
+            candidates,
+            this.deps.store.answeredRoutes(ROUTING_EXAMPLES)
+          )
         : { error: 'Jev is unavailable' }
       // The card may have left the column while Jev thought, or the squad stopped.
       if (this.disposed || this.deps.store.getRoute(routeId)?.state !== 'routing') return
