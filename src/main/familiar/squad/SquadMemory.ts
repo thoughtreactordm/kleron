@@ -1,9 +1,11 @@
 // familiar/squad/SquadMemory.ts — the squad's memory store (spec-familiar-squad
 // §9, U23–U25): one markdown file per entry under `~/.kleron/familiars/memory/`,
 // read fresh on each call (a Familiar keeps at most 50). Main enforces the cap.
+// Reads are synchronous underneath, so a thread's session steer can list them.
 // A file you broke by hand is skipped with a warning and never fails a job.
 
 import fs from 'fs/promises'
+import { readFileSync, readdirSync, statSync } from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
 import {
@@ -15,6 +17,7 @@ import {
   type SquadMemoryType
 } from '../../../shared/familiar/squad'
 import {
+  ANY_SPACE,
   MEMORY_ID_PATTERN,
   matchMemory,
   memoryInScope,
@@ -23,15 +26,19 @@ import {
   parseMemoryFile,
   sameScope,
   serializeMemoryEntry,
-  type MemoryMatchInput
+  type MemoryMatchInput,
+  type MemorySpace
 } from './memoryFile'
 
 /** What `kleron_squad_remember` asks for. */
 export type MemoryWrite =
   | {
       op: 'add'
-      /** Your own notes, or the shared "about you" (which you accept first). */
-      scope: 'familiar' | 'you'
+      /**
+       * Your own notes, the space's (every Familiar working there sees them),
+       * or the shared "about you" (which you accept first).
+       */
+      scope: 'familiar' | 'space' | 'you'
       type: SquadMemoryType
       summary: string
       body?: string
@@ -47,8 +54,11 @@ export type MemoryWrite =
     }
   | { op: 'retire'; id: string }
 
-/** A write from a job of `familiar` in `spaceId`. */
-export type MemoryWriteInput = MemoryWrite & { familiar: FamiliarId; spaceId?: string | null }
+/**
+ * A write from a job of `familiar` in `spaceId`, or from its thread: there a
+ * space add names its space, and anything else reads as {@link ANY_SPACE}.
+ */
+export type MemoryWriteInput = MemoryWrite & { familiar: FamiliarId; spaceId?: MemorySpace }
 
 /** A write ready to land: `entry` as it would be written, or the one `retire` removes. */
 export interface MemoryChange {
@@ -73,10 +83,15 @@ export class SquadMemory {
   }
 
   /** Every entry on disk. Bad files are skipped with a warning. */
-  async list(): Promise<SquadMemoryEntry[]> {
+  list(): Promise<SquadMemoryEntry[]> {
+    return Promise.resolve(this.listSync())
+  }
+
+  /** {@link list}, for a caller that can't wait: a session's steer. */
+  listSync(): SquadMemoryEntry[] {
     let scopes: string[]
     try {
-      scopes = (await fs.readdir(this.dir, { withFileTypes: true }))
+      scopes = readdirSync(this.dir, { withFileTypes: true })
         .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
         .map((d) => d.name)
     } catch (err) {
@@ -88,7 +103,7 @@ export class SquadMemory {
       const folder = path.join(this.dir, scopeDir)
       let names: string[]
       try {
-        names = (await fs.readdir(folder)).filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+        names = readdirSync(folder).filter((n) => n.endsWith('.md') && !n.startsWith('.'))
       } catch (err) {
         console.warn(`[squad] couldn't list ${folder}:`, err)
         continue
@@ -96,8 +111,8 @@ export class SquadMemory {
       for (const name of names) {
         const file = path.join(folder, name)
         try {
-          const [raw, stat] = await Promise.all([fs.readFile(file, 'utf8'), fs.stat(file)])
-          const result = parseMemoryFile(scopeDir, name.slice(0, -3), raw, stat.mtimeMs)
+          const raw = readFileSync(file, 'utf8')
+          const result = parseMemoryFile(scopeDir, name.slice(0, -3), raw, statSync(file).mtimeMs)
           if (result.ok) entries.push(result.entry)
           else console.warn(`[squad] skipping memory ${file}: ${result.error}`)
         } catch (err) {
@@ -122,18 +137,26 @@ export class SquadMemory {
 
   /**
    * Read `input` into the change it makes. Throws `MemoryRefused` with what to
-   * fix: an unknown id, a space entry, or an add at the cap.
+   * fix: an unknown id, a space add with no space, or an add at the cap.
    */
   async plan(input: MemoryWriteInput): Promise<MemoryChange> {
     const now = this.now()
     if (input.op === 'add') {
       const summary = oneLine(input.summary)
       if (!summary) throw new MemoryRefused('An entry needs a one-line summary.')
+      const space = input.spaceId && input.spaceId !== ANY_SPACE ? input.spaceId : null
+      if (input.scope === 'space' && !space) {
+        throw new MemoryRefused('A space note needs its space: name the space it is about.')
+      }
       const entry: SquadMemoryEntry = {
         id: ulid(now),
         type: input.type,
         scope:
-          input.scope === 'you' ? { kind: 'you' } : { kind: 'familiar', familiar: input.familiar },
+          input.scope === 'you'
+            ? { kind: 'you' }
+            : input.scope === 'space' && space
+              ? { kind: 'space', spaceId: space }
+              : { kind: 'familiar', familiar: input.familiar },
         ...keysOf(input.keys),
         summary,
         ...bodyOf(input.body),
@@ -150,9 +173,6 @@ export class SquadMemory {
       throw new MemoryRefused(
         `No entry "${input.id}" you can see. Check the id in your brief's memory list.`
       )
-    }
-    if (existing.scope.kind === 'space') {
-      throw new MemoryRefused("A space's entries are edited by hand. Leave this one as it is.")
     }
     if (input.op === 'retire') return { op: 'retire', entry: existing }
     const summary = input.summary === undefined ? existing.summary : oneLine(input.summary)
@@ -200,12 +220,13 @@ export class SquadMemory {
   }
 
   /**
-   * The entries `ids` names that a job of `familiar` in `spaceId` sees, with
-   * their `usedAt` moved to now, and the ids it couldn't find (U25).
+   * The entries `ids` names that a job of `familiar` in `spaceId` (or its
+   * thread) sees, with their `usedAt` moved to now, and the ids it couldn't
+   * find (U25).
    */
   recall(
     familiar: FamiliarId,
-    spaceId: string | null | undefined,
+    spaceId: MemorySpace,
     ids: readonly string[]
   ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
     return this.serial(async () => {

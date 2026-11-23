@@ -134,21 +134,39 @@ export interface MemoryCardKeys {
   paths?: readonly string[]
 }
 
+/**
+ * A Familiar's Hub thread spans every space, so it sees each one's entries
+ * (U28). Not a space id: those never hold `*`.
+ */
+export const ANY_SPACE = '*'
+
+/** The space a reader works in: a job's own, none, or {@link ANY_SPACE} for a thread. */
+export type MemorySpace = string | null | undefined
+
 export interface MemoryMatchInput {
   familiar: FamiliarId
-  spaceId?: string | null
+  spaceId?: MemorySpace
   card?: MemoryCardKeys
 }
 
-/** Whether a job of `familiar` in `spaceId` sees entries of `scope`. */
+/** Whether a job of `familiar` in `spaceId` (or its thread, {@link ANY_SPACE}) sees entries of `scope`. */
 export function memoryInScope(
   scope: SquadMemoryScope,
   familiar: FamiliarId,
-  spaceId?: string | null
+  spaceId?: MemorySpace
 ): boolean {
   if (scope.kind === 'you') return true
   if (scope.kind === 'familiar') return scope.familiar === familiar
-  return !!spaceId && scope.spaceId === spaceId
+  return !!spaceId && (spaceId === ANY_SPACE || scope.spaceId === spaceId)
+}
+
+/** The order a brief lists entries in: "about you" first, then the most recently used. */
+export function briefOrder(a: SquadMemoryEntry, b: SquadMemoryEntry): number {
+  return (
+    Number(b.scope.kind === 'you') - Number(a.scope.kind === 'you') ||
+    (b.usedAt ?? -1) - (a.usedAt ?? -1) ||
+    b.createdAt - a.createdAt
+  )
 }
 
 function normKey(key: string): string {
@@ -178,10 +196,5 @@ export function matchMemory(
   return entries
     .filter((e) => memoryInScope(e.scope, input.familiar, input.spaceId))
     .filter((e) => !e.keys?.length || e.keys.some((k) => keyMatches(k, cardKeys)))
-    .sort(
-      (a, b) =>
-        Number(b.scope.kind === 'you') - Number(a.scope.kind === 'you') ||
-        (b.usedAt ?? -1) - (a.usedAt ?? -1) ||
-        b.createdAt - a.createdAt
-    )
+    .sort(briefOrder)
 }

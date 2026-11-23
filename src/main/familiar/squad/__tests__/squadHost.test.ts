@@ -27,6 +27,7 @@ import {
   type SquadHostDeps
 } from '../SquadHost'
 import { SquadMemory } from '../SquadMemory'
+import { MEMORY_BRIEF_CHARS } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -1070,6 +1071,101 @@ describe('memory (WS37-19)', () => {
     if (!('asked' in retire)) throw new Error('expected an ask')
     await h.host.actOnAsk(retire.asked.id, 'dismiss')
     expect(await h.memory!.list()).toHaveLength(1)
+  })
+
+  it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
+    const out = await h.host.threadRemember('vivi', SPACE.id, {
+      op: 'add',
+      scope: 'space',
+      type: 'preference',
+      summary: 'Always use pnpm here'
+    })
+    if (!('landed' in out)) throw new Error('expected the note to land')
+    expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
+    expect(h.host.threadMemory('vivi').map((e) => e.id)).toEqual([out.landed.id])
+
+    const j = await queue()
+    const prompt = h.dispatched[0].prompt
+    const line = `- ${out.landed.id} · preference · Always use pnpm here`
+    expect(prompt).toContain('## Memory')
+    expect(prompt).toContain(line)
+    expect(prompt.indexOf(line)).toBeLessThan(prompt.indexOf('## How this job runs'))
+    expect(prompt).toContain('kleron_squad_recall')
+    expect(prompt).toContain('## Before you finish')
+    // The job chat's brief is what it ran on.
+    expect(j.brief).toBe(prompt)
+  })
+
+  it('the nudge lists its own notes unused for 20 of its jobs, counted by jobs (U26)', async () => {
+    const stale = await h.host.threadRemember('vivi', null, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'fact',
+      summary: 'The old CI runner'
+    })
+    const fresh = await h.host.threadRemember('vivi', null, {
+      op: 'add',
+      scope: 'familiar',
+      type: 'fact',
+      summary: 'The new CI runner'
+    })
+    if (!('landed' in stale) || !('landed' in fresh)) throw new Error('expected notes')
+    clock += 1_000
+    // 20 of Vivi's jobs ran since; the fresh one was recalled after the first of them.
+    for (let i = 0; i < 20; i++) {
+      h.store.insertJob({
+        id: `past-${i}`,
+        familiar: 'vivi',
+        spaceId: SPACE.id,
+        trigger: 'message',
+        title: `Past job ${i}`,
+        brief: '# Job brief',
+        branch: `vivi/past-${i}`,
+        worktree: null,
+        chatId: null,
+        state: 'done',
+        costUsd: 0,
+        costBaseUsd: 0,
+        paid: false,
+        tries: 0,
+        createdAt: clock + i,
+        startedAt: clock + i
+      })
+      if (i === 0) {
+        clock += 10
+        await h.host.threadRecall('vivi', [fresh.landed.id])
+      }
+    }
+    clock += 1_000
+    await queue()
+    const nudge = h.dispatched[0].prompt.split('## Before you finish')[1]
+    expect(nudge).toContain(`${stale.landed.id} · fact · The old CI runner`)
+    expect(nudge).not.toContain(fresh.landed.id)
+    expect(nudge).toContain("don't ask")
+    expect(h.host.asks()).toEqual([])
+  })
+
+  it('cuts the Memory section at about 1.5k tokens, and counts the rest', async () => {
+    for (let i = 0; i < 40; i++) {
+      await h.host.threadRemember('vivi', null, {
+        op: 'add',
+        scope: 'familiar',
+        type: 'lesson',
+        summary: `Lesson ${i}: ${'x'.repeat(200)}`
+      })
+      clock += 1
+    }
+    await queue()
+    const prompt = h.dispatched[0].prompt
+    const section = prompt.slice(
+      prompt.indexOf('## Memory'),
+      prompt.indexOf('## How this job runs')
+    )
+    const listed = section.split('\n').filter((l) => l.startsWith('- ')).length
+    expect(listed).toBeGreaterThan(20)
+    expect(listed).toBeLessThan(40)
+    expect(section).toContain(`${40 - listed} more notes match but didn't fit here.`)
+    expect(section.length).toBeLessThan(MEMORY_BRIEF_CHARS + 1_000)
   })
 
   it('says memory is off without a store', async () => {

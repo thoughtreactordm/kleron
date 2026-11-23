@@ -103,6 +103,32 @@ describe('the steers', () => {
     expect(steer).toContain('- Lint fix · done')
   })
 
+  it("loads the thread's memory lines, each space's named, and how to keep notes (U28)", () => {
+    const memory = [
+      {
+        id: 'm1',
+        type: 'preference' as const,
+        scope: { kind: 'space' as const, spaceId: 's1' },
+        summary: 'Always use pnpm here',
+        createdAt: 1
+      },
+      {
+        id: 'm2',
+        type: 'fact' as const,
+        scope: { kind: 'familiar' as const, familiar: 'vivi' },
+        summary: 'CI runs on Linux',
+        createdAt: 2
+      }
+    ]
+    const steer = threadSteer(VIVI, [], memory, (id) => (id === 's1' ? 'kleron' : id))
+    expect(steer).toContain('- m1 · preference · Always use pnpm here (kleron)')
+    expect(steer).toContain('- m2 · fact · CI runs on Linux')
+    expect(steer).toContain('kleron_squad_recall')
+    expect(steer).toContain('kleron_squad_remember')
+    expect(steer).toContain('AGENTS.md')
+    expect(threadSteer(VIVI, [])).toContain('Nothing remembered yet.')
+  })
+
   it('names the squad to a plain Hub chat, and nothing with none on', () => {
     expect(hubSquadSteer([VIVI])).toContain('- Vivi: Keeps main green')
     expect(hubSquadSteer([VIVI])).toContain('kleron_squad_message')

@@ -182,6 +182,7 @@ function toSquadCard(card: KanbanCard): SquadCard {
     id: card.taskId,
     ...(card.workstreamId ? { ref: card.workstreamId } : {}),
     ...(card.workstream ? { workstream: card.workstream } : {}),
+    ...(card.labels?.length ? { labels: card.labels } : {}),
     title: card.title,
     body: card.body
   }

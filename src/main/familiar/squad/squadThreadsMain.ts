@@ -36,7 +36,7 @@ import { hostCompletion } from '../../services/delegate'
 import { broadcast } from '../../services/windowBroadcast'
 import { getMainWindow } from '../../window/WindowManager'
 import { setSquadThreadToolsBackend } from '../../kleron-tools/squad'
-import { resolveHubSpace } from '../../kleron-tools/spaces'
+import { listSpaceEntries, resolveHubSpace } from '../../kleron-tools/spaces'
 import type { SquadHost } from './SquadHost'
 import type { SquadRoster } from './SquadRoster'
 import type { SquadRouting } from './SquadRouting'
@@ -107,7 +107,15 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
     familiarOf: (conversationId) => threadFamiliar(roster, conversationId),
     steer: (conversationId) => {
       const familiar = threadFamiliar(roster, conversationId)
-      if (familiar) return threadSteer(familiar, host.jobsOf(familiar.id, STEER_RECENT_JOBS))
+      if (familiar) {
+        const spaces = listSpaceEntries()
+        return threadSteer(
+          familiar,
+          host.jobsOf(familiar.id, STEER_RECENT_JOBS),
+          host.threadMemory(familiar.id),
+          (id) => spaces.find((e) => e.id === id)?.name ?? id
+        )
+      }
       if (!chatDbRouter.isHubChat(conversationId)) return null
       return hubSquadSteer(roster.squad.familiars.filter((f) => f.on))
     }
@@ -129,6 +137,22 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
         return Promise.resolve({ error: `No Familiar is called "${familiar}".` })
       }
       return askWindow(text, familiar)
+    },
+    remember: ({ conversationId, space, input }) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      let spaceId: string | null = null
+      if (space) {
+        const resolved = resolveHubSpace(space, 'read')
+        if ('error' in resolved) throw new Error(resolved.error)
+        spaceId = resolved.entry.id
+      }
+      return host.threadRemember(familiar.id, spaceId, input)
+    },
+    recall: ({ conversationId, ids }) => {
+      const familiar = threadFamiliar(roster, conversationId)
+      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      return host.threadRecall(familiar.id, ids)
     }
   })
   return {

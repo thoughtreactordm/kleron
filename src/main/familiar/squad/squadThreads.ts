@@ -19,7 +19,7 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import type { Familiar, Job, SquadAsk } from '../../../shared/familiar/squad'
+import type { Familiar, Job, SquadAsk, SquadMemoryEntry } from '../../../shared/familiar/squad'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -33,6 +33,7 @@ import {
   stripPrefixes
 } from '../policy/classify'
 import { isReader } from './hardLines'
+import { memoryLines, rememberRules } from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
@@ -82,8 +83,40 @@ function recentLine(job: Job): string {
   return `- ${title} · ${job.state}${pr}`
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15). */
-export function threadSteer(familiar: Familiar, recent: readonly Job[]): string {
+/**
+ * The thread's memory (U28): the same scoped lines a job's brief lists, every
+ * space's labelled with its name, and how to keep what the owner says.
+ */
+function threadMemoryLines(
+  memory: readonly SquadMemoryEntry[],
+  spaceName: (spaceId: string) => string
+): string[] {
+  const { lines, cut } = memoryLines(memory, spaceName)
+  return [
+    'Your memory:',
+    ...(lines.length
+      ? [
+          "What the squad remembers: about the owner, your own notes, and each space's (named after it). " +
+            "One line per note: `id · type · summary`. When one bears on what you're doing, read " +
+            'the full note with `kleron_squad_recall` and its id.',
+          ...lines,
+          ...(cut ? [`${cut} more ${cut === 1 ? 'note' : 'notes'} didn't fit here.`] : [])
+        ]
+      : ['Nothing remembered yet.']),
+    '',
+    'When the owner tells you something to remember, keep it now with `kleron_squad_remember`. ' +
+      'Something for one space ("here", "in this repo") is a `space` note: pass its space.',
+    ...rememberRules('to the owner here')
+  ]
+}
+
+/** Who a thread's Familiar is and how its thread works (R25, U15, U28). */
+export function threadSteer(
+  familiar: Familiar,
+  recent: readonly Job[],
+  memory: readonly SquadMemoryEntry[] = [],
+  spaceName: (spaceId: string) => string = (id) => id
+): string {
   const lines = [
     `You are ${familiar.name}, one of the owner's Familiars in Kleron: an autonomous agent that owns one domain.`,
     `Your domain: ${familiar.outcome}`,
@@ -99,6 +132,7 @@ export function threadSteer(familiar: Familiar, recent: readonly Job[]): string 
   ]
   const playbook = familiar.playbook.trim()
   if (playbook) lines.push('', 'Your playbook:', '', playbook)
+  lines.push('', ...threadMemoryLines(memory, spaceName))
   if (recent.length) {
     lines.push(
       '',

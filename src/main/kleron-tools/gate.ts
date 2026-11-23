@@ -231,6 +231,8 @@ export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamili
 export const gateHubDispatch = (g: KleronToolGateInput): boolean => gateHub(g) && !g.squadThread
 /** A squad job's own tools (`kleron_squad_ask`, `_file_card`): sessions in a squad worktree only. */
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
+/** Squad memory (`kleron_squad_remember`, `kleron_squad_recall`): a job, or a Familiar's thread (U28). */
+export const gateSquadMemory = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
 /** A thread's own tool (`kleron_squad_start_job`): a Familiar's Hub thread only. */
 export const gateSquadThread = (g: KleronToolGateInput): boolean => !!g.squadThread
 /** Passing a message to the squad (`kleron_squad_message`): a plain Hub chat, while Familiar is on. */

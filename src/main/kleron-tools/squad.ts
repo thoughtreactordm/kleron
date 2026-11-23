@@ -28,8 +28,9 @@ import { AGENT_TODO_STATUS } from '../../shared/kanban'
 import type { HandoffInput, HandoffOutcome, JobAskInput } from '../familiar/squad/SquadHost'
 import type { MemoryWrite } from '../familiar/squad/SquadMemory'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
+import { squadThreadOf } from '../familiar/squad/squadThreads'
 import { defineTool, errMessage, textResult } from './core'
-import { gateSquadJob, gateSquadMessage, gateSquadThread } from './gate'
+import { gateSquadJob, gateSquadMemory, gateSquadMessage, gateSquadThread } from './gate'
 
 /** The squad host's side of the tool. */
 export interface SquadAsksBackend {
@@ -180,11 +181,32 @@ export const squadFileCard = defineTool({
   }
 })
 
-// ── Memory (§9, U24, U25) ────────────────────────────────────────────────────
+// ── Memory (§9, U24, U25, U28) ───────────────────────────────────────────────
 
 const MEMORY_OFF = {
   off: 'The squad is off, so nothing was remembered. Say it in your final report instead.',
-  notJob: "This chat is not a squad job, so it has no squad memory. Use your CLI's own memory."
+  notJob:
+    "This chat is not a squad job or a Familiar's thread, so it has no squad memory. Use your " +
+    "CLI's own memory."
+}
+
+type MemoryResult = Awaited<ReturnType<SquadAsksBackend['remember']>>
+
+/**
+ * Who calls a memory tool: a squad job, or a Familiar's Hub thread (U28),
+ * which goes through the thread backend.
+ */
+function memoryCaller(
+  ctx: { cwd?: string; conversationId?: string },
+  why: { off: string; notJob: string }
+): { job: Job } | { thread: string } | { error: string } {
+  const worktree = squadWorktreeOf(ctx.cwd)?.root
+  const job = backend?.jobFor({ chatId: ctx.conversationId, worktree })
+  if (job) return { job }
+  if (threads && ctx.conversationId && squadThreadOf(ctx.conversationId)) {
+    return { thread: ctx.conversationId }
+  }
+  return { error: backend ? why.notJob : why.off }
 }
 
 export const squadRemember = defineTool({
@@ -192,22 +214,34 @@ export const squadRemember = defineTool({
   description:
     'Keep a short note for your future jobs: add one, update one, or retire one. Your brief ' +
     "lists the notes that match a job, by id and summary. Keep each to one thing you'd want " +
-    'to know next time: a preference, a convention, a fact, or a lesson. Repo conventions ' +
-    'belong in AGENTS.md or CLAUDE.md, not here. Scope "familiar" is your own notes, which ' +
-    `land at once; you keep at most ${SQUAD_MEMORY_CAP}, so at the cap merge or retire one ` +
-    'first. Scope "you" is what the whole squad knows about the owner: it waits in Needs ' +
-    "you for their OK, and so do updates and retires of those. Don't wait for it. Keys " +
-    '(repo paths, workstream tags, labels) narrow which jobs see the note; leave them out ' +
-    'for one every job should see. Use it near the end of a job.',
+    'to know next time: a preference, a convention, a fact, or a lesson. Never copy what ' +
+    'AGENTS.md or CLAUDE.md already say: propose an edit to them instead. Scope "familiar" ' +
+    `is your own notes, which land at once; you keep at most ${SQUAD_MEMORY_CAP}, so at the ` +
+    'cap merge or retire one first. Scope "space" is for every Familiar working in one ' +
+    'space (a job\'s own; from your thread, pass "space"), and lands at once. Scope ' +
+    '"you" is what the whole squad knows about the owner: it waits in Needs you for their ' +
+    "OK, and so do updates and retires of those. Don't wait for it. Keys (repo paths, " +
+    'workstream tags, labels) narrow which jobs see the note; leave them out for one every ' +
+    'job should see. In a job, use it near the end.',
   inputSchema: {
     op: z
       .enum(SQUAD_MEMORY_OPS)
       .describe('add a note, update one, or retire one you no longer need'),
     id: z.string().optional().describe("update and retire: the note's id, from your brief"),
     scope: z
-      .enum(['familiar', 'you'])
+      .enum(['familiar', 'space', 'you'])
       .optional()
-      .describe('add: "familiar" (yours, the default) or "you" (about the owner, which they OK)'),
+      .describe(
+        'add: "familiar" (yours, the default), "space" (for any Familiar in the space) or ' +
+          '"you" (about the owner, which they OK)'
+      ),
+    space: z
+      .string()
+      .optional()
+      .describe(
+        'Your thread only: the id or name of the space a "space" note is about. A job\'s ' +
+          'notes are about its own space.'
+      ),
     type: z
       .enum(SQUAD_MEMORY_TYPES)
       .optional()
@@ -224,11 +258,10 @@ export const squadRemember = defineTool({
       .optional()
       .describe('add and update: repo paths, workstream tags or labels the note is about')
   },
-  hubScope: 'refuse',
-  gate: gateSquadJob,
+  gate: gateSquadMemory,
   async handler(args, ctx) {
-    const job = callerJob(ctx, MEMORY_OFF)
-    if ('error' in job) return textResult(job.error, true)
+    const caller = memoryCaller(ctx, MEMORY_OFF)
+    if ('error' in caller) return textResult(caller.error, true)
     let input: MemoryWrite
     if (args.op === 'add') {
       if (!args.type || !args.summary?.trim()) {
@@ -258,7 +291,14 @@ export const squadRemember = defineTool({
             }
     }
     try {
-      const out = await backend!.remember(job.id, input)
+      const out: MemoryResult =
+        'job' in caller
+          ? await backend!.remember(caller.job.id, input)
+          : await threads!.remember({
+              conversationId: caller.thread,
+              ...(args.space?.trim() ? { space: args.space.trim() } : {}),
+              input
+            })
       if ('asked' in out) {
         return textResult(
           `Not written yet: notes about the owner wait for their OK. It is in Needs you (ask ` +
@@ -278,21 +318,24 @@ export const squadRemember = defineTool({
 export const squadRecall = defineTool({
   name: 'kleron_squad_recall',
   description:
-    'Read the full notes behind the memory lines in your brief, by id. Pull the ones that ' +
+    'Read the full notes behind the memory lines in your brief or thread, by id. Pull the ones that ' +
     'bear on what you are doing now, not all of them.',
   inputSchema: {
     ids: z.array(z.string()).min(1).describe('The ids of the notes to read, from your brief')
   },
-  hubScope: 'refuse',
-  gate: gateSquadJob,
+  gate: gateSquadMemory,
   async handler(args, ctx) {
-    const job = callerJob(ctx, {
+    const caller = memoryCaller(ctx, {
       off: 'The squad is off, so its memory is closed.',
       notJob: MEMORY_OFF.notJob
     })
-    if ('error' in job) return textResult(job.error, true)
+    if ('error' in caller) return textResult(caller.error, true)
+    const ids = args.ids.map((id) => id.trim()).filter(Boolean)
     try {
-      const out = await backend!.recall(job.id, args.ids.map((id) => id.trim()).filter(Boolean))
+      const out =
+        'job' in caller
+          ? await backend!.recall(caller.job.id, ids)
+          : await threads!.recall({ conversationId: caller.thread, ids })
       return textResult(
         JSON.stringify({
           entries: out.entries.map((e) => ({
@@ -328,6 +371,20 @@ export interface SquadThreadToolsBackend {
   }): Job
   /** Deliver a message to the squad through the window; resolves with where it went. */
   deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
+  /**
+   * The thread's memory write (U28). `space` (an id or name) is where a space
+   * note goes; throws with what to fix.
+   */
+  remember(input: {
+    conversationId: string
+    space?: string
+    input: MemoryWrite
+  }): Promise<MemoryResult>
+  /** The thread's memory read, across every space (U28). */
+  recall(input: {
+    conversationId: string
+    ids: readonly string[]
+  }): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }>
 }
 
 let threads: SquadThreadToolsBackend | null = null

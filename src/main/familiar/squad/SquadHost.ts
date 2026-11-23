@@ -39,8 +39,17 @@ import type {
 import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
 import type { SpaceEntry } from '../../../shared/spaces'
 import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
-import { jobBrief, jobPrompt, type JobOrigin, type JobSubject } from './jobBrief'
+import {
+  MEMORY_UNUSED_JOBS,
+  jobBrief,
+  jobPrompt,
+  withMemory,
+  type JobMemory,
+  type JobOrigin,
+  type JobSubject
+} from './jobBrief'
 import type { LandResult } from './landJob'
+import { ANY_SPACE, briefOrder, memoryInScope, type MemorySpace } from './memoryFile'
 import type { MemoryWrite, SquadMemory } from './SquadMemory'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
@@ -65,6 +74,8 @@ export interface SquadCard {
   workstream?: string
   /** The workstream's integration branch: the job is cut from it and lands on it. */
   integrationBranch?: string
+  /** The card's labels: memory keys match them (U25). */
+  labels?: string[]
   title: string
   body: string
 }
@@ -755,38 +766,64 @@ export class SquadHost {
     }
   }
 
-  // ── Memory (§9, U24, U25) ─────────────────────────────────────────────────
+  // ── Memory (§9, U24–U26, U28) ─────────────────────────────────────────────
 
-  private memoryFor(jobId: string): { job: Job; memory: SquadMemory } {
+  private openMemory(): SquadMemory {
+    if (!this.deps.memory) throw new Error("The squad's memory isn't open.")
+    return this.deps.memory
+  }
+
+  private jobOf(jobId: string): Job {
     const job = this.deps.store.getJob(jobId)
     if (!job) throw new Error(`No squad job "${jobId}".`)
-    if (!this.deps.memory) throw new Error("The squad's memory isn't open.")
-    return { job, memory: this.deps.memory }
+    return job
   }
 
   /**
-   * A job's memory write (`kleron_squad_remember`). Its own entries land at
-   * once, under the cap; an "about you" write becomes a `memory` ask, and
-   * lands when you accept it. Throws with what to do instead.
+   * A job's memory write (`kleron_squad_remember`). Its own and its space's
+   * entries land at once, its own under the cap; an "about you" write becomes
+   * a `memory` ask, and lands when you accept it. Throws with what to do instead.
    */
   async remember(
     jobId: string,
     input: MemoryWrite
   ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
-    const { job, memory } = this.memoryFor(jobId)
-    const change = await memory.plan({ ...input, familiar: job.familiar, spaceId: job.spaceId })
+    const job = this.jobOf(jobId)
+    return this.rememberAs(job.familiar, job.spaceId, input, job)
+  }
+
+  /**
+   * A thread's memory write (U28): as a job's, but a space add names its space
+   * (`spaceId`), and anything else sees every space's entries.
+   */
+  async threadRemember(
+    familiar: FamiliarId,
+    spaceId: string | null,
+    input: MemoryWrite
+  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
+    return this.rememberAs(familiar, spaceId ?? ANY_SPACE, input)
+  }
+
+  private async rememberAs(
+    familiar: FamiliarId,
+    spaceId: MemorySpace,
+    input: MemoryWrite,
+    job?: Job
+  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
+    const memory = this.openMemory()
+    const change = await memory.plan({ ...input, familiar, spaceId })
     if (change.entry.scope.kind !== 'you') return { landed: await memory.apply(change) }
     const rec: SquadAskRecord = {
       id: ulid(),
       ask: { kind: 'memory', op: change.op, entry: change.entry },
-      familiar: job.familiar,
+      familiar,
       raisedBy: 'job',
       state: 'open',
       createdAt: this.now()
     }
     this.deps.store.insertAsk(rec)
     this.deps.onChange?.()
-    this.raised(rec, job)
+    if (job) this.raised(rec, job)
     return { asked: rec, entry: change.entry }
   }
 
@@ -795,8 +832,70 @@ export class SquadHost {
     jobId: string,
     ids: readonly string[]
   ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
-    const { job, memory } = this.memoryFor(jobId)
-    return memory.recall(job.familiar, job.spaceId, ids)
+    const job = this.jobOf(jobId)
+    return this.openMemory().recall(job.familiar, job.spaceId, ids)
+  }
+
+  /** Entry bodies by id for a Familiar's thread, which sees every space's (U28). */
+  async threadRecall(
+    familiar: FamiliarId,
+    ids: readonly string[]
+  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
+    return this.openMemory().recall(familiar, ANY_SPACE, ids)
+  }
+
+  /**
+   * What a Familiar's thread loads on each session start (U28): the entries in
+   * its scope (about you, its own, and every space's), in brief order. Keys
+   * narrow a job to its card; a thread has none, so it sees them all.
+   */
+  threadMemory(familiar: FamiliarId): SquadMemoryEntry[] {
+    if (!this.deps.memory) return []
+    return this.deps.memory
+      .listSync()
+      .filter((e) => memoryInScope(e.scope, familiar, ANY_SPACE))
+      .sort(briefOrder)
+  }
+
+  /**
+   * A job's memory as it first launches (U25, U26): the entries matching its
+   * card, and the Familiar's own notes unused for {@link MEMORY_UNUSED_JOBS} or
+   * more of its jobs. Unused counts the Familiar's jobs started since the note
+   * was last recalled (or written), not time.
+   */
+  private async jobMemory(job: Job): Promise<JobMemory | null> {
+    const { memory } = this.deps
+    if (!memory) return null
+    const card = job.cardId ? this.deps.card(job.spaceId, job.cardId) : null
+    const matched = await memory.match({
+      familiar: job.familiar,
+      spaceId: job.spaceId,
+      ...(card ? { card: { workstream: card.workstream, labels: card.labels } } : {})
+    })
+    const started = this.deps.store
+      .listJobs()
+      .filter((j) => j.familiar === job.familiar && j.startedAt !== undefined)
+      .map((j) => j.startedAt!)
+    const unused = (await memory.list())
+      .filter((e) => e.scope.kind === 'familiar' && e.scope.familiar === job.familiar)
+      .filter((e) => {
+        const since = e.usedAt ?? e.createdAt
+        return started.filter((t) => t > since).length >= MEMORY_UNUSED_JOBS
+      })
+      .sort((a, b) => (a.usedAt ?? a.createdAt) - (b.usedAt ?? b.createdAt))
+    return { matched, unused }
+  }
+
+  /** The brief a job first launches with: its memory joins it then. Never throws. */
+  private async launchBrief(job: Job): Promise<string> {
+    if (job.startedAt !== undefined) return job.brief
+    try {
+      const mem = await this.jobMemory(job)
+      return mem ? withMemory(job.brief, mem) : job.brief
+    } catch (err) {
+      console.warn(`[squad] reading memory for job ${job.id} failed:`, err)
+      return job.brief
+    }
   }
 
   /** Asks in `states`, oldest first: the open ones by default. */
@@ -1276,10 +1375,11 @@ export class SquadHost {
     }
     try {
       const { brand, model } = parseFamiliarAgent(familiar.agent)
+      const brief = await this.launchBrief(job)
       const outcome = await this.deps.dispatch({
         origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
         entry,
-        prompt: jobPrompt(job),
+        prompt: jobPrompt({ ...job, brief }),
         title: `${familiar.name}: ${job.title}`,
         ...(brand ? { agent: brand } : {}),
         ...(model ? { model } : {}),
@@ -1303,6 +1403,7 @@ export class SquadHost {
       const ranOn = outcome.brand ?? brand ?? null
       this.update(job.id, {
         state: 'running',
+        ...(brief !== job.brief ? { brief } : {}),
         chatId: outcome.chatId,
         branch: outcome.prepared?.branch ?? job.branch,
         worktree: outcome.prepared?.path ?? job.worktree,

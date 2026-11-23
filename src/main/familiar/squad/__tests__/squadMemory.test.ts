@@ -4,6 +4,7 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SQUAD_MEMORY_CAP, type SquadMemoryEntry } from '../../../../shared/familiar/squad'
 import {
+  ANY_SPACE,
   matchMemory,
   memoryScopeDir,
   memoryScopeOf,
@@ -234,7 +235,7 @@ describe('SquadMemory', () => {
     await expect(fs.stat(path.join(dir, 'vivi', `${e.id}.md`))).rejects.toThrow()
   })
 
-  it("refuses writes to entries the job can't see, and to a space's", async () => {
+  it("refuses writes to entries the job can't see", async () => {
     const theirs = await add('Cid only', { familiar: 'cid' })
     await expect(memory.plan({ op: 'retire', familiar: 'vivi', id: theirs.id })).rejects.toThrow(
       /No entry/
@@ -245,8 +246,39 @@ describe('SquadMemory', () => {
       '---\ntype: fact\nsummary: s\n---\n'
     )
     await expect(
-      memory.plan({ op: 'update', familiar: 'vivi', spaceId: 's1', id: 'shared', summary: 'x' })
-    ).rejects.toThrow(/edited by hand/)
+      memory.plan({ op: 'update', familiar: 'vivi', spaceId: 's2', id: 'shared', summary: 'x' })
+    ).rejects.toThrow(/No entry/)
+  })
+
+  it("adds and edits a space's notes, outside the cap; a thread sees every space's", async () => {
+    for (let i = 0; i < SQUAD_MEMORY_CAP; i++) await add(`note ${i}`)
+    const e = await add('Always use pnpm here', {
+      scope: 'space',
+      spaceId: 's1',
+      type: 'preference'
+    })
+    expect(e.scope).toEqual({ kind: 'space', spaceId: 's1' })
+    await expect(fs.stat(path.join(dir, 'space.s1', `${e.id}.md`))).resolves.toBeTruthy()
+    // Cid's next job in that space sees it; one elsewhere doesn't.
+    expect((await memory.match({ familiar: 'cid', spaceId: 's1' })).map((m) => m.id)).toEqual([
+      e.id
+    ])
+    expect(await memory.match({ familiar: 'cid', spaceId: 's2' })).toEqual([])
+    expect(await memory.match({ familiar: 'cid', spaceId: ANY_SPACE })).toHaveLength(1)
+    // A space add needs a space: a thread that named none has only ANY_SPACE.
+    await expect(add('nowhere', { scope: 'space', spaceId: ANY_SPACE })).rejects.toThrow(
+      /needs its space/
+    )
+    const updated = await memory.apply(
+      await memory.plan({
+        op: 'update',
+        familiar: 'vivi',
+        spaceId: ANY_SPACE,
+        id: e.id,
+        summary: 'Always use pnpm in this repo'
+      })
+    )
+    expect(updated.scope).toEqual(e.scope)
   })
 
   it('refuses a body past the cap', async () => {
