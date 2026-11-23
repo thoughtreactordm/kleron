@@ -255,6 +255,22 @@ export function delegateSystemPrompt(
 }
 
 /**
+ * What leads a CLI delegate's message. The CLI brings its own system prompt, so
+ * the shell rules ride the message: without them a job spends its first turns
+ * on commands the gate refuses. Empty when the shell is off, because the CLI
+ * then has no shell tool to try.
+ */
+function cliShellNote(params: OneShotDelegateParams): string {
+  if (params.allowBash !== true || params.toolless === true) return ''
+  return `${governedShellSummary(params.commandAllowlist)}\n\n`
+}
+
+/** A CLI delegate's stdin: the shell rules, then the preload and the prompt. */
+function composeCliMessage(params: OneShotDelegateParams): string {
+  return cliShellNote(params) + composeDelegateMessage(params.preload, params.prompt)
+}
+
+/**
  * The system prompt for a `toolless` job: a plain completion over the text it
  * was handed (the Familiar brief's summary line).
  */
@@ -1156,6 +1172,8 @@ export interface OneShotDelegateParams {
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`). */
   allowBash?: boolean
+  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
+  commandAllowlist?: readonly string[]
   /** File writes granted (`needs: ['write']`). Off → Claude denies Write/Edit, Codex is read-only, Cursor denies writes. */
   writable?: boolean
   /** Project root the one-shot runs in; writes are confined to it. */
@@ -1344,7 +1362,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
           ])
     ],
     model: params.model,
-    stdin: composeDelegateMessage(params.preload, params.prompt),
+    stdin: composeCliMessage(params),
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
@@ -1463,7 +1481,7 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
       params.writable === true
     ),
     model: params.model,
-    stdin: composeDelegateMessage(params.preload, params.prompt),
+    stdin: composeCliMessage(params),
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
@@ -1610,7 +1628,7 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
     command: 'agent',
     args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
     model: params.model,
-    stdin: composeDelegateMessage(params.preload, params.prompt),
+    stdin: composeCliMessage(params),
     cwd: params.cwd,
     env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
     timeoutMs: params.timeoutMs,

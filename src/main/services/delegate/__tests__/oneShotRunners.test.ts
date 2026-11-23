@@ -416,6 +416,31 @@ describe('one-shot runners', () => {
     expect(await run).toMatchObject({ success: true, text: 'ok' })
   })
 
+  it('leads a CLI message with the shell rules only when the shell is on', async () => {
+    const withShell = runClaudeDelegate({
+      model: 'haiku',
+      prompt: 'Summarize.',
+      allowBash: true,
+      commandAllowlist: ['npx prettier --check']
+    })
+    const proc = await nextProc()
+    expect(proc.stdinText).toMatch(/^You may run ONLY these allowlisted verification commands/)
+    expect(proc.stdinText).toContain('npx prettier --check.')
+    expect(proc.stdinText).toContain('including cd, ls, cat, grep, find')
+    expect(proc.stdinText.endsWith('\n\nSummarize.')).toBe(true)
+    proc.finish('{"result":"ok","is_error":false,"type":"result"}\n', 0)
+    await withShell
+
+    const noShell = runClaudeDelegate({ model: 'haiku', prompt: 'Summarize.' })
+    const second = await vi.waitFor(() => {
+      expect(procs).toHaveLength(2)
+      return procs[1]
+    })
+    expect(second.stdinText).toBe('Summarize.')
+    second.finish('{"result":"ok","is_error":false,"type":"result"}\n', 0)
+    await noShell
+  })
+
   it('does not spawn when already cancelled', async () => {
     const controller = new AbortController()
     controller.abort()

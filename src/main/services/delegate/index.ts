@@ -424,6 +424,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     prompt: opts.prompt,
     preload,
     allowBash,
+    commandAllowlist,
     writable,
     cwd,
     timeoutMs,

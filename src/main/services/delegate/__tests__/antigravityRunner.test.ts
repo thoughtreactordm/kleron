@@ -396,9 +396,9 @@ describe('runAntigravityDelegate', () => {
       const permissionReq = {
         kind: 'permission',
         requestedInteraction: {
-          permission: { resource: { action: 'command', target: 'npm run lint' } }
+          permission: { resource: { action: 'command', target: 'npm run format' } }
         },
-        step: { generic: { args: { CommandLine: 'npm run lint' } } }
+        step: { generic: { args: { CommandLine: 'npm run format' } } }
       } as unknown as CascadeInteractionRequest
       const decision = await handler!(permissionReq)
       expect(decision).toEqual({
@@ -450,12 +450,12 @@ describe('runAntigravityDelegate', () => {
       // In the custom list → allowed.
       expect(await handler(req('npm run audit:deps'))).toEqual({ permission: { allow: true } })
       // In the built-in default but not the custom list → refused.
-      const refused = await handler(req('npm run lint'))
+      const refused = await handler(req('npm run format'))
       expect(refused).toMatchObject({ permission: { allow: false } })
       // The system prompt advertises the custom list, not the default.
       const runParams = protocolInstances[0].run.mock.calls[0][0] as CascadeTurnParams
       expect(runParams.systemPrompt).toContain('npm run audit:deps')
-      expect(runParams.systemPrompt).not.toContain('npm run lint')
+      expect(runParams.systemPrompt).not.toContain('npm run format')
       // Hard denials survive even a permissive custom list.
       expect(await handler(req('git status'))).toMatchObject({ permission: { allow: false } })
     })
@@ -506,14 +506,14 @@ describe('runAntigravityDelegate', () => {
         }
       })
 
-      it('allows an allowlisted command (npm run typecheck:node)', async () => {
+      it('allows an allowlisted command (npm run format:check)', async () => {
         const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
         try {
           const decision = await driveHandler({
             kind: 'permission',
             requestedInteraction: {
-              permission: { resource: { action: 'command', target: 'npm run typecheck:node' } }
+              permission: { resource: { action: 'command', target: 'npm run format:check' } }
             },
             step: {}
           })
@@ -531,7 +531,7 @@ describe('runAntigravityDelegate', () => {
           const decision = await driveHandler({
             kind: 'permission',
             requestedInteraction: { permission: { resource: { action: 'command' } } },
-            step: { generic: { args: { CommandLine: 'npm run lint' } } }
+            step: { generic: { args: { CommandLine: 'npm run format' } } }
           })
           expect(decision).toEqual({ permission: { allow: true } })
         } finally {
@@ -568,7 +568,7 @@ describe('runAntigravityDelegate', () => {
           const decision = await driveHandler({
             kind: 'permission',
             requestedInteraction: {
-              permission: { resource: { action: 'command', target: 'npm run lint' } }
+              permission: { resource: { action: 'command', target: 'npm run format' } }
             },
             step: { generic: { args: { Cwd: '../..' } } }
           })
@@ -591,7 +591,7 @@ describe('runAntigravityDelegate', () => {
           const decision = await driveHandler({
             kind: 'permission',
             requestedInteraction: {
-              permission: { resource: { action: 'command', target: 'npm run lint' } }
+              permission: { resource: { action: 'command', target: 'npm run format' } }
             },
             step: { generic: { args: { Cwd: 'src' } } }
           })
