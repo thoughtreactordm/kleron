@@ -3,7 +3,7 @@ taskId: 01M835WZDG575368K52DX5M2VN
 title: >-
   Cid's cross-space brief: one Hub job, needs-you plus overnight results, pinned
   and posted
-status: todo
+status: in-progress
 priority: high
 labels:
   - familiar
@@ -16,9 +16,9 @@ workstreamId: WS37-26
 dependsOn:
   - 01M835W5Z7SSNW10AQ8KY6DJT2
 effort: high
-order: 109
+order: 125
 created: '2026-11-23T03:06:25.581Z'
-updated: '2026-11-23T03:06:25.581Z'
+updated: '2026-11-23T17:15:58.711Z'
 ---
 [[spec-familiar-squad]] §4, §7 (R22, U34, U35, U36).
 

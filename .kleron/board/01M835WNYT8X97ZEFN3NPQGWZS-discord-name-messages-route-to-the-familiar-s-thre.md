@@ -3,7 +3,7 @@ taskId: 01M835WNYT8X97ZEFN3NPQGWZS
 title: >-
   Discord @name messages route to the Familiar's thread and mirror the reply
   back
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -16,9 +16,9 @@ workstreamId: WS37-24
 dependsOn:
   - 01M835W5Z7SSNW10AQ8KY6DJT2
 effort: medium
-order: 107
+order: 30
 created: '2026-11-23T03:06:15.896Z'
-updated: '2026-11-23T03:06:15.896Z'
+updated: '2026-11-23T17:06:39.330Z'
 ---
 [[spec-familiar-squad]] §7, §8 (R20, R25, U30, U33).
 
