@@ -106,6 +106,24 @@ Mocks are built from real Nuxt UI and the app theme (`.claude/mocks/squad`), in 
 | U19 | **Owner:** the **app** drafts a new Familiar's file from your sentence, and no Familiar shapes its peers. *Proposed*, on the owner's "is a cheap model right?": the draft goes through Smart Routing as a `writing` task under the default routing profile, rather than a fixed cheap model. Routing profiles are already your option, so there is no new setting. |
 | U20 | **Owner:** Cecil uses **pastel stone** fur until the avatar kit gets a white. |
 | U21 | **Owner:** the click popover (U13) closes on **Escape or a click outside**, like other popovers. Its header holds Pause, Domain file, and Open thread in the Hub; job lines hold Open job. |
+| U22 | (P2 interview, 2026-11-22) The P2 bullet "The shared allowance and its Hub readout" shipped in P1 (WS37-11 and WS37-12). It is dropped from P2. Any gaps become fix cards. |
+| U23 | (P2 interview, 2026-11-22) Memory storage is **one markdown file per entry** at `~/.kleron/familiars/memory/<scope>/<id>.md`. The frontmatter holds `type`, `scope`, `keys`, `summary`, `usedAt` and `createdAt`, and the body is the markdown body. This replaces the "(proposed)" storage line in §9. |
+| U24 | (P2 interview, 2026-11-22) Memory is written through an MCP tool, `kleron_squad_remember`, which does add, update and retire. Main enforces the cap of 50 per Familiar and the merge-or-retire-first rule. "About you" writes become a `memory` ask in Needs you. The end-of-job checkpoint nudge prompts the Familiar to use the tool. |
+| U25 | (P2 interview, 2026-11-22) The U16 job brief always lists the matched entries as summary lines, up to about 1.5k tokens, ordered "about you" first and then by `usedAt`. Bodies come from a `kleron_squad_recall` tool, which bumps `usedAt`. An entry with no keys always matches within its scope. |
+| U26 | (P2 interview, 2026-11-22) The Familiar retires memory itself, silently. The end-of-job nudge lists entries unused for 20 or more jobs (so N = 20) and asks it to merge or retire them. You get no ask, but you can still see and delete entries. |
+| U27 | (P2 interview, 2026-11-22) The Settings → Squad tab gets a **Memory** section per Familiar. It lists summaries with type and scope badges. Clicking an entry opens its `.md` in the EditorPanel, and each entry has a delete action. No new panel. |
+| U28 | (P2 interview, 2026-11-22) A Familiar's ongoing Hub thread loads the same scoped summaries as a job, and also gets the remember tool. |
+| U29 | (P2 interview, 2026-11-22) Routing memory: Jev's routing prompt gets your last N `squad_routes` answers (card title, labels and workstream, mapped to the chosen Familiar) as few-shot examples. There is no new memory type and no new scope. |
+| U30 | (P2 interview, 2026-11-22) Discord identity is a **hybrid**. Chat replies go through a channel webhook with the Familiar's name and avatar. Asks post from the bot, with the Familiar's name and avatar as the embed author, because plain channel webhooks can't carry interactive buttons. Pairing needs the Manage Webhooks permission. |
+| U31 | (P2 interview, 2026-11-22) With `connector.allowApprove` on, every ask kind can be answered from Discord, merges included. Answering from your own Discord account counts as you, so R14 is satisfied. There is no extra confirm step on merge. |
+| U32 | (P2 interview, 2026-11-22) ntfy defaults: only "needs you" is on. Brief, done and stuck can each be switched on. |
+| U33 | (P2 interview, 2026-11-22) A reply to a message that came from Discord also posts to Discord. Thread messages sent from the Hub stay in the Hub. |
+| U34 | (P2 interview, 2026-11-22) The brief is **one Cid job in a Hub chat**, not tied to a space and with no worktree. It reads every space's board, PRs and last day of job chats through the Hub tools (the WS35-21 space arg), without waking cold spaces. The P1 per-space morning slots fold into it. |
+| U35 | (P2 interview, 2026-11-22) The brief has two parts only. First, Needs you across all spaces, ranked with the oldest or blocking asks first. Second, overnight results (PRs opened, cards done, jobs stuck), one line each with a link. No suggested picks and no spend line. |
+| U36 | (P2 interview, 2026-11-22) Today's brief is pinned in the Hub and posted to Cid's thread. If Discord is paired, it is also posted there as a webhook message. |
+| U37 | (P2 interview, 2026-11-22) P2 cards branch off and merge locally into a new `ws37/p2-integration` branch. It is cut from `0-28-0/integration`, because `ws37/integration` (P1) is already merged there. |
+| U38 | (P2 interview, 2026-11-22) The Jev routing confidence threshold is **0.67**: the `familiar.squad.routingConfidence` default moves from 0.7. |
+| U39 | (P2 interview, 2026-11-22) P2 skips design mocks. Its UI is small (the Squad-tab Memory list and the brief pin), so cards are cut straight from the spec. |
 
 ## 1. Concepts
 
@@ -357,11 +375,11 @@ It runs, and it is visible afterwards:
 - **Discord:** the existing transport (`connectors/discord/gateway.ts`, `rest.ts`).
   - `@vivi …` in the paired channel routes to Vivi's thread.
   - Asks post with buttons.
-  - Each Familiar posts as itself, via a channel webhook with a per-Familiar name and avatar (*proposed*).
+  - Each Familiar posts as itself. Chat replies go through a channel webhook with the Familiar's name and avatar, and asks post from the bot with the Familiar as the embed author, so the buttons work (U30).
 
 ## 9. Memory (R19)
 
-Memory is small typed entries, stored per Familiar plus a shared "about you" scope, in `~/.kleron/familiars/memory/` (*proposed*).
+Memory is small typed entries, stored per Familiar plus a shared "about you" scope, in `~/.kleron/familiars/memory/<scope>/<id>.md`, one markdown file per entry (U23). The frontmatter holds `type`, `scope`, `keys`, `summary`, `usedAt` and `createdAt`, and the body is the markdown body.
 
 ```ts
 interface MemoryEntry {
@@ -378,11 +396,11 @@ interface MemoryEntry {
 
 - **Load:**
   - A job gets the entries whose scope matches its Familiar and space, plus "you". Of those, it keeps the ones whose keys overlap the card's workstream, labels or touched paths.
-  - Over a small budget, it sees summaries only and pulls bodies by tool.
+  - Over about 1.5k tokens, it sees summaries only and pulls bodies by tool (U25).
   - Nothing is combed in bulk.
 - **Write:**
   - At a job's end, the Familiar adds or updates entries.
-  - At the cap it must merge or retire one first, and entries unused for N jobs are offered for retirement.
+  - At the cap it must merge or retire one first, and entries unused for 20 jobs are offered for retirement (U24, U26).
   - "About you" entries are proposed, and you accept them (R3).
 - **Harness memory:** `CLAUDE.md`, `AGENTS.md`, Claude auto memory and Codex memories still load in every job chat, through its CLI. The squad never copies repo conventions into its own memory. It proposes an edit to those files instead.
 
@@ -493,10 +511,20 @@ See [[explore-familiar-rethink]] §3 for the survey.
    - WS37-15: Switch Familiar over to the squad: settings migration, old panel and approvals retired
    - WS37-16: P1 acceptance: a week with Vivi and Cid
 2. **P2: Memory and reach.**
-   - Schema-fied memory.
-   - The shared allowance and its Hub readout.
-   - ntfy pings, and Discord with per-Familiar identity.
-   - Cid's morning pass as the brief.
+   - Schema-fied memory (U23 to U29).
+   - ntfy pings and Discord with per-Familiar identity (U30 to U33).
+   - Cid's morning pass as the cross-space brief (U34 to U36).
+   - The shared allowance and its Hub readout shipped in P1 (U22).
+   - Cards branch off `ws37/p2-integration` (U37), with no mocks (U39):
+   - WS37-19: Squad memory store: entry files, remember and recall tools, cap in main
+   - WS37-20: Jev routing learns from your answers: few-shot from squad_routes, threshold 0.67
+   - WS37-21: Discord per-Familiar identity: webhook replies, bot asks with buttons for every ask kind
+   - WS37-22: Memory in jobs and threads: brief summaries, end-of-job nudge, silent retirement
+   - WS37-23: Memory section in the Squad settings tab: list, open in editor, delete
+   - WS37-24: Discord @name messages route to the Familiar's thread and mirror the reply back
+   - WS37-25: ntfy squad pings: one event set, only "needs you" on by default
+   - WS37-26: Cid's cross-space brief: one Hub job, needs-you plus overnight results, pinned and posted
+   - WS37-27: P2 acceptance: a week with memory, Discord and the morning brief
 3. **P3: Port and retire.**
    - The event triggers (`ci-failed`, `pr-activity`, `issue-opened`, `release-tag`).
    - The off-by-default domains, and drafting a domain from a sentence (R11).
@@ -505,10 +533,10 @@ See [[explore-familiar-rethink]] §3 for the survey.
 
 ## Open questions
 
-1. **UX:** mocks for §3 and §7 before any card is cut.
-2. The Jev confidence threshold, and how a routing answer is stored as memory.
-3. The thread's compaction mechanism and token budget.
+1. ~~**UX:** mocks for §3 and §7 before any card is cut.~~: P1 cut after mocks; P2 skips mocks (U39).
+2. ~~The Jev confidence threshold, and how a routing answer is stored as memory.~~: routing answers settled as few-shot (U29), threshold 0.67 (U38).
+3. ~~The thread's compaction mechanism and token budget.~~: built in WS37-8 (30k threadTokenBudget).
 4. ~~Existing users' Familiar data~~: dropped (U11).
 5. ~~The Familiars for the two off-by-default domains.~~ Settled as Eiko and Cecil (U8).
-6. Discord per-Familiar identity: channel webhooks, or one bot with an embed per Familiar?
+6. ~~Discord per-Familiar identity: channel webhooks, or one bot with an embed per Familiar?~~: settled (U30).
 7. Release line: which version WS37 targets, and whether its P1 replaces the old Familiar behind a flag until P3.
