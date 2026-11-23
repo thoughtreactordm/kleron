@@ -471,12 +471,37 @@ export function composeLanguageServers(options: RegistryOptions): LanguageServer
  */
 let cached: LanguageServerConfig[] | null = null
 
+/**
+ * The `builtin` and `catalog` layers, kept between recomposes.
+ *
+ * Both are found by probing `PATH`, and a server that is not installed costs
+ * one `stat` per PATH directory per PATHEXT extension: about a thousand on a
+ * typical Windows machine, per server, all synchronous on the main process.
+ * Neither layer depends on the open project, so a recompose for a space switch
+ * reuses the last scan and only re-reads the `user` layer. A changed `PATH`
+ * re-scans by itself; a tool installed under an unchanged `PATH` needs
+ * `rescan`.
+ */
+let detected: { key: string; servers: LanguageServerConfig[] } | null = null
+
 function appRegistryOptions(): RegistryOptions {
   return { appDir: typeof __dirname === 'string' ? __dirname : process.cwd() }
 }
 
+function composeAppRegistry(rescan: boolean): LanguageServerConfig[] {
+  const key = `${process.env.PATH ?? ''}\n${process.env.PATHEXT ?? ''}`
+  if (rescan || detected?.key !== key) {
+    const options = appRegistryOptions()
+    detected = {
+      key,
+      servers: mergeRegistries(builtinLanguageServers(options), catalogLanguageServers(options))
+    }
+  }
+  return mergeRegistries(detected.servers, userLanguageServers())
+}
+
 export function defaultLanguageServers(): readonly LanguageServerConfig[] {
-  if (!cached) cached = composeLanguageServers(appRegistryOptions())
+  if (!cached) cached = composeAppRegistry(false)
   return cached
 }
 
@@ -487,13 +512,19 @@ export function defaultLanguageServers(): readonly LanguageServerConfig[] {
  * edited `lsp.json` recomposes here, and the manager reads the fresh set on its
  * next `configsForLanguage`. Toggling `editor.lsp.disabled` does *not* need this
  * — that is a filter over the composed set, applied per-read by the manager.
+ *
+ * `rescan` also probes `PATH` again for the builtin and catalog servers; without
+ * it only the `user` layer is re-read (see `detected`).
  */
-export function rebuildLanguageServers(): readonly LanguageServerConfig[] {
-  cached = composeLanguageServers(appRegistryOptions())
+export function rebuildLanguageServers(
+  options: { rescan?: boolean } = {}
+): readonly LanguageServerConfig[] {
+  cached = composeAppRegistry(options.rescan === true)
   return cached
 }
 
-/** Drop the memoised registry. Test-only. */
+/** Drop the memoised registry and the kept scan. Test-only. */
 export function _resetLanguageServers(): void {
   cached = null
+  detected = null
 }

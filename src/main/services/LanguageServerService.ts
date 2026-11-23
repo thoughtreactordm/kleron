@@ -1126,9 +1126,13 @@ export class LanguageServerManager extends EventEmitter {
    * `lsp.json` scopes the user servers). A recompose that changes nothing for a
    * session leaves it running, which is what lets a hop between spaces keep
    * tsserver (WS35-14).
+   *
+   * `rescan` also probes `PATH` again for installed servers. That is a few
+   * hundred milliseconds of synchronous `stat` calls on Windows, so the space
+   * switch leaves it off and reuses the last scan.
    */
-  rebuildRegistry(): void {
-    if (!this.injectedRegistry) rebuildLanguageServers()
+  rebuildRegistry(options: { rescan?: boolean } = {}): void {
+    if (!this.injectedRegistry) rebuildLanguageServers(options)
 
     const configs = new Map(this.registry.map((config) => [config.id, config]))
     for (const [key, session] of [...this.sessions]) {
