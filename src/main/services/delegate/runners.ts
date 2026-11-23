@@ -979,6 +979,15 @@ function toolTargetPath(input: unknown): string | undefined {
   return undefined
 }
 
+/** One stdout line as JSON, or undefined when it is not JSON. */
+function parseLine<T>(line: string): T | undefined {
+  try {
+    return JSON.parse(line) as T
+  } catch {
+    return undefined
+  }
+}
+
 interface OneShotSpec {
   /** Brand on the diagnostics lines. */
   brand: string
@@ -1328,24 +1337,20 @@ export function parseClaudeOutput(
  */
 export function claudeToolCalls(line: string): CliToolCall[] {
   if (!line.startsWith('{"type":"assistant"') || !line.includes('"tool_use"')) return []
-  try {
-    const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content
-    if (!Array.isArray(content)) return []
-    return content.flatMap(
-      (block: { type?: unknown; id?: unknown; name?: unknown; input?: unknown }) =>
-        block?.type === 'tool_use' && typeof block.name === 'string'
-          ? [
-              {
-                name: block.name,
-                ...(typeof block.id === 'string' && { callId: block.id }),
-                input: block.input
-              }
-            ]
-          : []
-    )
-  } catch {
-    return []
-  }
+  const content = parseLine<{ message?: { content?: unknown } }>(line)?.message?.content
+  if (!Array.isArray(content)) return []
+  return content.flatMap(
+    (block: { type?: unknown; id?: unknown; name?: unknown; input?: unknown }) =>
+      block?.type === 'tool_use' && typeof block.name === 'string'
+        ? [
+            {
+              name: block.name,
+              ...(typeof block.id === 'string' && { callId: block.id }),
+              input: block.input
+            }
+          ]
+        : []
+  )
 }
 
 /**
@@ -1354,34 +1359,30 @@ export function claudeToolCalls(line: string): CliToolCall[] {
  */
 export function claudeToolResults(line: string): CliToolResult[] {
   if (!line.startsWith('{"type":"user"') || !line.includes('"tool_result"')) return []
-  try {
-    const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content
-    if (!Array.isArray(content)) return []
-    return content.flatMap(
-      (block: { type?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown }) => {
-        if (block?.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return []
-        let text = ''
-        if (typeof block.content === 'string') {
-          text = block.content
-        } else if (Array.isArray(block.content)) {
-          text = block.content
-            .flatMap((item: { type?: unknown; text?: unknown }) =>
-              item?.type === 'text' && typeof item.text === 'string' ? [item.text] : []
-            )
-            .join('\n')
-        }
-        return [
-          {
-            callId: block.tool_use_id,
-            text,
-            isError: block.is_error === true
-          }
-        ]
+  const content = parseLine<{ message?: { content?: unknown } }>(line)?.message?.content
+  if (!Array.isArray(content)) return []
+  return content.flatMap(
+    (block: { type?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown }) => {
+      if (block?.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return []
+      let text = ''
+      if (typeof block.content === 'string') {
+        text = block.content
+      } else if (Array.isArray(block.content)) {
+        text = block.content
+          .flatMap((item: { type?: unknown; text?: unknown }) =>
+            item?.type === 'text' && typeof item.text === 'string' ? [item.text] : []
+          )
+          .join('\n')
       }
-    )
-  } catch {
-    return []
-  }
+      return [
+        {
+          callId: block.tool_use_id,
+          text,
+          isError: block.is_error === true
+        }
+      ]
+    }
+  )
 }
 
 /** The ids, grants, and step forwarder every one-shot spec repeats. */
@@ -1518,25 +1519,21 @@ function codexErrorMessage(message: string | undefined): string | undefined {
  */
 export function codexToolCalls(line: string): CliToolCall[] {
   if (!line.includes('"item.started"')) return []
-  try {
-    const ev = JSON.parse(line) as {
-      type?: string
-      item?: { id?: unknown; type?: unknown; changes?: Array<{ path?: unknown }> }
+  const ev = parseLine<{
+    type?: string
+    item?: { id?: unknown; type?: unknown; changes?: Array<{ path?: unknown }> }
+  }>(line)
+  const item = ev?.item
+  if (ev?.type !== 'item.started' || !item || typeof item.type !== 'string') return []
+  if (item.type === 'agent_message' || item.type === 'reasoning') return []
+  const path = Array.isArray(item.changes) ? item.changes[0]?.path : undefined
+  return [
+    {
+      name: item.type,
+      ...(typeof item.id === 'string' && { callId: item.id }),
+      ...(typeof path === 'string' && { input: { path } })
     }
-    const item = ev.item
-    if (ev.type !== 'item.started' || !item || typeof item.type !== 'string') return []
-    if (item.type === 'agent_message' || item.type === 'reasoning') return []
-    const path = Array.isArray(item.changes) ? item.changes[0]?.path : undefined
-    return [
-      {
-        name: item.type,
-        ...(typeof item.id === 'string' && { callId: item.id }),
-        ...(typeof path === 'string' && { input: { path } })
-      }
-    ]
-  } catch {
-    return []
-  }
+  ]
 }
 
 /**
@@ -1545,25 +1542,21 @@ export function codexToolCalls(line: string): CliToolCall[] {
  */
 export function codexToolResults(line: string): CliToolResult[] {
   if (!line.includes('"item.completed"')) return []
-  try {
-    const ev = JSON.parse(line) as {
-      type?: string
-      item?: { id?: unknown; type?: unknown; status?: unknown }
-    }
-    const item = ev.item
-    if (
-      ev.type !== 'item.completed' ||
-      !item ||
-      typeof item.id !== 'string' ||
-      typeof item.type !== 'string'
-    ) {
-      return []
-    }
-    if (item.type === 'agent_message' || item.type === 'reasoning') return []
-    return [{ callId: item.id, text: '', isError: item.status === 'failed' }]
-  } catch {
+  const ev = parseLine<{
+    type?: string
+    item?: { id?: unknown; type?: unknown; status?: unknown }
+  }>(line)
+  const item = ev?.item
+  if (
+    ev?.type !== 'item.completed' ||
+    !item ||
+    typeof item.id !== 'string' ||
+    typeof item.type !== 'string'
+  ) {
     return []
   }
+  if (item.type === 'agent_message' || item.type === 'reasoning') return []
+  return [{ callId: item.id, text: '', isError: item.status === 'failed' }]
 }
 
 /** Runs a Codex one-shot. Flags and sandboxing are in `codexDelegateArgs`. Never throws. */
@@ -1669,31 +1662,24 @@ export function parseCursorOutput(
  */
 export function cursorToolCalls(line: string): CliToolCall[] {
   if (!line.includes('"tool_call"') || !line.includes('"started"')) return []
-  try {
-    const ev = JSON.parse(line) as {
-      type?: string
-      subtype?: string
-      call_id?: unknown
-      tool_call?: Record<
-        string,
-        { args?: unknown; name?: unknown; arguments?: unknown } | undefined
-      >
+  const ev = parseLine<{
+    type?: string
+    subtype?: string
+    call_id?: unknown
+    tool_call?: Record<string, { args?: unknown; name?: unknown; arguments?: unknown } | undefined>
+  }>(line)
+  if (ev?.type !== 'tool_call' || ev.subtype !== 'started' || !ev.tool_call) return []
+  const key = Object.keys(ev.tool_call)[0]
+  const body = key ? ev.tool_call[key] : undefined
+  if (!key || !body) return []
+  const fn = key === 'function'
+  return [
+    {
+      name: fn && typeof body.name === 'string' ? body.name : key.replace(/ToolCall$/, ''),
+      ...(typeof ev.call_id === 'string' && { callId: ev.call_id }),
+      input: fn ? body.arguments : body.args
     }
-    if (ev.type !== 'tool_call' || ev.subtype !== 'started' || !ev.tool_call) return []
-    const key = Object.keys(ev.tool_call)[0]
-    const body = key ? ev.tool_call[key] : undefined
-    if (!key || !body) return []
-    const fn = key === 'function'
-    return [
-      {
-        name: fn && typeof body.name === 'string' ? body.name : key.replace(/ToolCall$/, ''),
-        ...(typeof ev.call_id === 'string' && { callId: ev.call_id }),
-        input: fn ? body.arguments : body.args
-      }
-    ]
-  } catch {
-    return []
-  }
+  ]
 }
 
 /**
@@ -1702,19 +1688,15 @@ export function cursorToolCalls(line: string): CliToolCall[] {
  */
 export function cursorToolResults(line: string): CliToolResult[] {
   if (!line.includes('"tool_call"') || !line.includes('"completed"')) return []
-  try {
-    const ev = JSON.parse(line) as {
-      type?: string
-      subtype?: string
-      call_id?: unknown
-    }
-    if (ev.type !== 'tool_call' || ev.subtype !== 'completed' || typeof ev.call_id !== 'string') {
-      return []
-    }
-    return [{ callId: ev.call_id, text: '', isError: false }]
-  } catch {
+  const ev = parseLine<{
+    type?: string
+    subtype?: string
+    call_id?: unknown
+  }>(line)
+  if (ev?.type !== 'tool_call' || ev.subtype !== 'completed' || typeof ev.call_id !== 'string') {
     return []
   }
+  return [{ callId: ev.call_id, text: '', isError: false }]
 }
 
 /**
