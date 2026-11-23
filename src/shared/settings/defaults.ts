@@ -302,7 +302,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
   'ollama.models': {},
-  'ollama.numCtx': 8192,
+  'ollama.numCtx': 16384,
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',

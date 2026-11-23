@@ -122,6 +122,27 @@ describe('parseOllamaNdjsonChunk (native fallback)', () => {
     expect(delta.thinkingDelta).toBe('17*23 is 391.')
     expect(delta.textDelta).toBe('391')
   })
+
+  it('keeps a native tool-call id and falls back to call_<index>', () => {
+    const withId = parseOllamaNdjsonChunk(
+      '{"message":{"content":"","tool_calls":[{"id":"call_abc","function":{"name":"read_file","arguments":{"path":"a.ts"}}}]}}\n',
+      createStreamState()
+    )
+    expect(withId.toolCalls?.[0].id).toBe('call_abc')
+    const withoutId = parseOllamaNdjsonChunk(
+      '{"message":{"content":"","tool_calls":[{"function":{"name":"read_file","arguments":{}}}]}}\n',
+      createStreamState()
+    )
+    expect(withoutId.toolCalls?.[0].id).toBe('call_0')
+  })
+
+  it('reports cached prompt tokens from the final chunk', () => {
+    const delta = parseOllamaNdjsonChunk(
+      '{"message":{"content":""},"done":true,"prompt_eval_count":860,"eval_count":38,"prompt_eval_cached_count":843}\n',
+      createStreamState()
+    )
+    expect(delta.usage).toEqual({ inputTokens: 860, outputTokens: 38, cachedInputTokens: 843 })
+  })
 })
 
 describe('buildChatBody', () => {

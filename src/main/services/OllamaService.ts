@@ -9,6 +9,10 @@ export interface OllamaModelProbe {
   tools: boolean
   /** `capabilities` includes `"vision"` — the model accepts image input. */
   vision?: boolean
+  /** `capabilities` includes `"thinking"` — the model streams `message.thinking`. */
+  thinking?: boolean
+  /** Model accepts `"low" | "medium" | "high"` for top-level `think` (true for `gpt-oss`). */
+  thinkLevels?: boolean
   /** Native context window (`model_info.*.context_length`); undefined = unknown. */
   contextLength?: number
 }
@@ -189,16 +193,18 @@ export class OllamaService {
    * (`"tools"`, `"vision"`, `"thinking"`, …). The native endpoint is the source
    * of truth; the OpenAI-compat `/v1` path exposes no such metadata.
    */
-  async showModel(
-    name: string
-  ): Promise<{ capabilities?: string[]; model_info?: Record<string, unknown> }> {
+  async showModel(name: string): Promise<{
+    capabilities?: string[]
+    details?: { family?: string; families?: string[] }
+    model_info?: Record<string, unknown>
+  }> {
     return this.callWithAutoStart(async () => {
       const res = await fetch(`${this.getBaseUrl()}/api/show`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name })
       })
-      if (!res.ok) throw new Error(`Ollama show failed: ${res.status}`)
+      if (!res.ok) throw new Error(`Failed to show model: ${res.status} ${await res.text()}`)
       return res.json()
     })
   }
@@ -216,9 +222,17 @@ export class OllamaService {
     try {
       const info = await this.showModel(model)
       const caps = Array.isArray(info.capabilities) ? info.capabilities : []
+      const details = info.details
+      const isGptOss =
+        details?.family === 'gpt-oss' ||
+        (Array.isArray(details?.families) && details.families.includes('gpt-oss')) ||
+        /^gpt-oss/i.test(model)
+      const thinking = caps.includes('thinking')
       const probe: OllamaModelProbe = {
         tools: caps.includes('tools'),
         vision: caps.includes('vision'),
+        thinking,
+        ...(thinking && isGptOss && { thinkLevels: true }),
         contextLength: parseOllamaContextLength(info)
       }
       this.probeCache.set(model, probe)

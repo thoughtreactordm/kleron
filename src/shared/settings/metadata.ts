@@ -2009,7 +2009,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'ollama.numCtx',
     label: 'Ollama Context Window (num_ctx)',
     valueType: 'number',
-    default: 8192,
+    default: 16384,
     min: 2048,
     max: 131072,
     step: 1024,

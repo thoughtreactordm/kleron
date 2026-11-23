@@ -89,7 +89,12 @@ describe('closeOpenToolCalls', () => {
     closeOpenToolCalls(messages)
     expect(messages.slice(2)).toEqual([
       { role: 'tool', tool_call_id: 'a', content: 'ok' },
-      { role: 'tool', tool_call_id: 'b', content: 'Interrupted before it finished.' }
+      {
+        role: 'tool',
+        tool_call_id: 'b',
+        tool_name: 'run_shell',
+        content: 'Interrupted before it finished.'
+      }
     ])
   })
 

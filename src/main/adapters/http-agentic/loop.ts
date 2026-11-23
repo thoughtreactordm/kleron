@@ -17,7 +17,7 @@
 // maps it to a clean turn end.
 
 import { createStreamState, type TurnUsage } from './stream'
-import { isToolRejection, ProviderHttpError } from './providerErrors'
+import { isMalformedToolCall, isToolRejection, ProviderHttpError } from './providerErrors'
 import {
   flushMarkerScan,
   initialMarkerScanState,
@@ -26,7 +26,7 @@ import {
 } from '../markerFallbackParser'
 import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { HttpProvider } from './providers/types'
-import type { ChatMessage, ToolCall, ToolDefinition } from './request'
+import type { ChatMessage, ToolCall, ToolDefinition, OllamaThinkSetting } from './request'
 import type { ToolResult, ToolResultImage } from './tools/coreTools'
 
 /** Callbacks the session passes in to receive turn output as it streams. */
@@ -40,6 +40,11 @@ export interface TurnEmitter {
    * tool-call arguments). Delegates use it to tell a working run from a hung one.
    */
   activity?(): void
+  /**
+   * Reasoning deltas emitted from the provider. The consumer may use this to
+   * provide live feedback on thinking content.
+   */
+  thinking?(delta: string): void
 }
 
 export interface RunLoopArgs {
@@ -72,12 +77,21 @@ export interface RunLoopArgs {
   /** Guard against runaway tool loops. */
   maxIterations?: number
   /**
+   * At the guard, give the model one more turn with no tools and an instruction
+   * to answer from what it has, instead of stopping with nothing (delegates).
+   */
+  wrapUpAtLimit?: boolean
+  /**
    * Owner instructions that came in during the turn (a steered Familiar run),
    * or undefined when there are none. Checked before every provider call and
    * once more when the model answers, so a steer lands between tool calls and
    * an answer that arrives first gets another round instead of ending the turn.
    */
   takeSteer?(): string | undefined
+  /** Optional Ollama thinking settings to forward to the provider. */
+  think?: OllamaThinkSetting
+  /** Optional keep-alive header value to forward to the provider. */
+  keepAlive?: string | number
 }
 
 const DEFAULT_MAX_ITERATIONS = 25
@@ -91,13 +105,22 @@ export type LoopOutcome =
       stop: 'answered'
       /** Reasoning chars the model streamed on its final turn (thinking models). */
       finalThinkingChars: number
+      /** Model calls the loop made, the answering one included. */
+      iterations: number
     }
-  | { stop: 'iteration-limit'; maxIterations: number }
+  | {
+      stop: 'iteration-limit'
+      maxIterations: number
+      /** The model answered in the one tool-less turn `wrapUpAtLimit` gave it. */
+      wrappedUp?: boolean
+    }
 
 interface OnceResult {
   text: string
   /** Length of the reasoning streamed alongside `text` (never kept in history). */
   thinkingChars: number
+  /** The raw reasoning string streamed from the provider. */
+  thinking: string
   toolCalls: ToolCall[]
   usage?: TurnUsage
 }
@@ -146,6 +169,7 @@ async function streamOnce(
   const state = createStreamState()
   let text = ''
   let thinkingChars = 0
+  let thinking = ''
   let usage: OnceResult['usage']
   const toolCalls: ToolCall[] = []
 
@@ -154,7 +178,11 @@ async function streamOnce(
     if (done) break
     emit.activity?.()
     const delta = provider.parseStreamChunk(decoder.decode(value, { stream: true }), state)
-    if (delta.thinkingDelta) thinkingChars += delta.thinkingDelta.length
+    if (delta.thinkingDelta) {
+      thinking += delta.thinkingDelta
+      thinkingChars += delta.thinkingDelta.length
+      emit.thinking?.(delta.thinkingDelta)
+    }
     if (delta.textDelta) {
       text += delta.textDelta
       const display = scanner ? scanner.scan(delta.textDelta) : delta.textDelta
@@ -169,7 +197,7 @@ async function streamOnce(
     if (tail) emit.text(tail)
   }
 
-  return { text, thinkingChars, toolCalls, usage }
+  return { text, thinking, thinkingChars, toolCalls, usage }
 }
 
 /**
@@ -185,24 +213,36 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     pushSteer(args)
-    const { text, thinkingChars, toolCalls, usage } = await streamWithReroute(args)
+    const { text, thinking, thinkingChars, toolCalls, usage } = await streamWithReroute(args)
     if (usage) emit.usage(usage)
 
     if (toolCalls.length === 0) {
       messages.push({ role: 'assistant', content: text })
-      if (!pushSteer(args)) return { stop: 'answered', finalThinkingChars: thinkingChars }
+      if (!pushSteer(args)) {
+        return { stop: 'answered', finalThinkingChars: thinkingChars, iterations: iteration + 1 }
+      }
       continue
     }
 
     // The assistant turn that requested tools must carry the `tool_calls` so the
     // provider can correlate the `tool`-role replies we append next.
     uniqueCallIds(messages, toolCalls)
-    messages.push({ role: 'assistant', content: text, tool_calls: toolCalls })
+    messages.push({
+      role: 'assistant',
+      content: text,
+      ...(thinking && { thinking }),
+      tool_calls: toolCalls
+    })
     const imageSources: string[] = []
     const images: ToolResultImage[] = []
     for (const call of toolCalls) {
       const result = await runTool(call)
-      messages.push({ role: 'tool', tool_call_id: call.id, content: result.content })
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        tool_name: call.function.name,
+        content: result.content
+      })
       if (args.visionInput && result.images?.length) {
         imageSources.push(call.function.name)
         images.push(...result.images)
@@ -211,7 +251,7 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
     if (images.length > 0) pushToolImages(messages, imageSources, images)
   }
 
-  return emitIterationLimit(emit, messages, maxIterations)
+  return finishAtLimit(args, maxIterations)
 }
 
 /**
@@ -221,7 +261,12 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
  * hand a later call an earlier call's verdict.
  */
 function uniqueCallIds(messages: ChatMessage[], calls: ToolCall[]): void {
-  const used = new Set(messages.flatMap((m) => m.tool_calls?.map((c) => c.id) ?? []))
+  const used = new Set<string>()
+  for (const m of messages) {
+    if (m.tool_calls) {
+      for (const c of m.tool_calls) used.add(c.id)
+    }
+  }
   for (const call of calls) {
     let id = call.id
     for (let n = 1; used.has(id); n++) id = `${call.id}_${n}`
@@ -270,6 +315,11 @@ function pushToolImages(
 /** Upstream reroutes attempted per provider call before giving up on native tools. */
 const MAX_TOOL_REROUTES = 3
 
+/** Sent with the one retry after the server could not parse the model's tool call. */
+const MALFORMED_TOOL_CALL_CORRECTION =
+  'Your last tool call could not be parsed: its arguments were not valid JSON. ' +
+  'Send the tool call again with complete, valid JSON arguments, every string quoted and escaped.'
+
 /**
  * One native-tools provider call. When an upstream rejects `tools[]` and the
  * provider can steer around it (`recoverToolRejection` — e.g. Vercel AI Gateway
@@ -279,11 +329,36 @@ const MAX_TOOL_REROUTES = 3
  */
 async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
   const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
+  // Set once the server has refused a tool call it could not parse: the retry
+  // carries a correction, which is never written into the session history.
+  let corrected = false
   for (let attempt = 0; ; attempt++) {
-    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
+    const body = provider.buildBody({
+      model,
+      messages: corrected
+        ? [...messages, { role: 'user', content: MALFORMED_TOOL_CALL_CORRECTION }]
+        : messages,
+      tools,
+      temperature,
+      numCtx,
+      think: args.think,
+      keepAlive: args.keepAlive
+    })
     try {
       return await streamOnce(provider, body, signal, emit)
     } catch (err) {
+      if (isMalformedToolCall(err)) {
+        if (corrected) {
+          throw new Error(
+            `${model} produced a malformed tool call twice in a row, so the turn was stopped. Send the message again to retry.`
+          )
+        }
+        console.warn(
+          `[http-agentic] ${provider.id} could not parse a tool call from ${model}; retrying once with a correction`
+        )
+        corrected = true
+        continue
+      }
       const reroute =
         attempt < MAX_TOOL_REROUTES &&
         tools.length > 0 &&
@@ -326,7 +401,15 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     pushSteer(args)
-    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
+    const body = provider.buildBody({
+      model,
+      messages,
+      tools,
+      temperature,
+      numCtx,
+      think: args.think,
+      keepAlive: args.keepAlive
+    })
     const directives: MarkerDirective[] = []
     const { text, thinkingChars, usage } = await streamOnce(
       provider,
@@ -343,7 +426,9 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       // of the bespoke ⟦KLERON:…⟧ grammar — scan for those before giving up.
       const jsonFallback = scanNativeJsonToolCalls(text)
       if (jsonFallback.directives.length === 0) {
-        if (!pushSteer(args)) return { stop: 'answered', finalThinkingChars: thinkingChars }
+        if (!pushSteer(args)) {
+          return { stop: 'answered', finalThinkingChars: thinkingChars, iterations: iteration + 1 }
+        }
         continue
       }
       directives.push(...jsonFallback.directives)
@@ -361,7 +446,54 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
     messages.push({ role: 'user', content: results.join('\n') })
   }
 
-  return emitIterationLimit(emit, messages, maxIterations)
+  return finishAtLimit(args, maxIterations)
+}
+
+/** The instruction for the one tool-less turn a capped loop gets (`wrapUpAtLimit`). */
+const WRAP_UP_INSTRUCTION =
+  'You have reached the tool-call limit for this job. Do not call any more tools. ' +
+  'Answer the original task now from what you have already gathered, and say plainly what you could not finish.'
+
+/**
+ * End a loop that hit its guard. With `wrapUpAtLimit` the model gets one
+ * tool-less turn to answer from the work done so far; an empty reply falls
+ * back to the plain stop.
+ */
+async function finishAtLimit(args: RunLoopArgs, maxIterations: number): Promise<LoopOutcome> {
+  const { provider, model, messages, temperature, numCtx, signal, emit } = args
+  if (!args.wrapUpAtLimit) return emitIterationLimit(emit, messages, maxIterations)
+  messages.push({ role: 'user', content: WRAP_UP_INSTRUCTION })
+  const body = provider.buildBody({
+    model,
+    messages,
+    tools: [],
+    temperature,
+    numCtx,
+    think: args.think,
+    keepAlive: args.keepAlive
+  })
+  let text: string
+  try {
+    const once = await streamOnce(provider, body, signal, emit)
+    if (once.usage) emit.usage(once.usage)
+    text = once.text
+  } catch (err) {
+    // Cancelled or timed out: the caller reports that. Any other failure of
+    // this extra call leaves the plain stop, which says why the run ended.
+    if (signal.aborted) throw err
+    return emitIterationLimit(emit, messages, maxIterations)
+  }
+  // A model without native tools may answer "no more tools" with one more
+  // directive. That is not an answer.
+  const stillCalling =
+    args.runMarkerDirective !== undefined &&
+    (scanMarkers(text, initialMarkerScanState()).directives.length > 0 ||
+      scanNativeJsonToolCalls(text).directives.length > 0)
+  if (text.trim().length === 0 || stillCalling) {
+    return emitIterationLimit(emit, messages, maxIterations)
+  }
+  messages.push({ role: 'assistant', content: text })
+  return { stop: 'iteration-limit', maxIterations, wrappedUp: true }
 }
 
 /** Shared runaway-loop stop: a user-visible note + a terse history marker. */

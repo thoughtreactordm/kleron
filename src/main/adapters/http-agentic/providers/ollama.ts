@@ -46,12 +46,22 @@ export class OllamaProvider implements HttpProvider {
       options.num_ctx = req.numCtx
     }
 
+    let lastUserIdx = -1
+    for (let i = req.messages.length - 1; i >= 0; i--) {
+      if (req.messages[i].role === 'user') {
+        lastUserIdx = i
+        break
+      }
+    }
+
     const body: Record<string, unknown> = {
       model: req.model,
-      messages: req.messages.map(toNativeMessage),
+      messages: req.messages.map((m, i) => toNativeMessage(m, i > lastUserIdx)),
       stream: true
     }
     if (req.tools && req.tools.length > 0) body.tools = req.tools
+    if (req.think !== undefined) body.think = req.think
+    if (req.keepAlive !== undefined && req.keepAlive !== '') body.keep_alive = req.keepAlive
     if (Object.keys(options).length > 0) body.options = options
     return body
   }
@@ -67,8 +77,15 @@ export class OllamaProvider implements HttpProvider {
    */
   async probeModel(model: string): Promise<ModelCapabilities> {
     const { ollamaService } = await import('../../../services/OllamaService')
-    const { tools, vision, contextLength } = await ollamaService.probeModel(model)
-    return { tools, vision, contextLength }
+    const { tools, vision, thinking, thinkLevels, contextLength } =
+      await ollamaService.probeModel(model)
+    return {
+      tools,
+      vision,
+      ...(thinking !== undefined && { thinking }),
+      ...(thinkLevels !== undefined && { thinkLevels }),
+      contextLength
+    }
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -86,19 +103,22 @@ export class OllamaProvider implements HttpProvider {
 }
 
 /** Map a loop `ChatMessage` to Ollama's native `/api/chat` message shape. */
-function toNativeMessage(m: ChatMessage): Record<string, unknown> {
+function toNativeMessage(m: ChatMessage, includeThinking = true): Record<string, unknown> {
   if (m.role === 'assistant' && m.tool_calls && m.tool_calls.length > 0) {
     // Native wants object-valued arguments and no id/type on replayed tool_calls.
+    // Only replay `thinking` after `lastUserIdx` (matches Harmony's `gt $i $lastUserIdx`).
     return {
       role: 'assistant',
       content: m.content ?? '',
+      ...(includeThinking && m.thinking && { thinking: m.thinking }),
       tool_calls: m.tool_calls.map((tc) => ({
         function: { name: tc.function.name, arguments: parseArguments(tc.function.arguments) }
       }))
     }
   }
   // Tool results: native uses {role:'tool', content}; tool_call_id is unused.
-  if (m.role === 'tool') return { role: 'tool', content: m.content }
+  if (m.role === 'tool')
+    return { role: 'tool', ...(m.tool_name && { tool_name: m.tool_name }), content: m.content }
   // Native takes raw base64 (no data: prefix) alongside the text.
   if (m.images?.length) {
     return { role: m.role, content: m.content, images: m.images.map((img) => img.base64) }

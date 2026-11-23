@@ -73,4 +73,13 @@ describe('accumulateUsage', () => {
     expect(fields.costUsd).toBe(0.01)
     expect(fields).not.toHaveProperty('turnCostUsd')
   })
+
+  it('accumulates cachedInputTokens across tool rounds when reported', () => {
+    const totals: UsageTotals = { inputTokens: 0, outputTokens: 0 }
+    const turn: UsageTotals = { inputTokens: 0, outputTokens: 0 }
+    accumulateUsage(totals, { inputTokens: 800, outputTokens: 50, cachedInputTokens: 720 }, turn)
+    accumulateUsage(totals, { inputTokens: 860, outputTokens: 61, cachedInputTokens: 843 }, turn)
+    expect(turn.cachedInputTokens).toBe(1563)
+    expect(totals.cachedInputTokens).toBe(1563)
+  })
 })

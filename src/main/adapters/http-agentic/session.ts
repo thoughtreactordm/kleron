@@ -474,6 +474,9 @@ export class HttpAgenticSession {
       text: (delta) => {
         this.emit(entry, { type: 'agent:reasoning', message: '', content: delta })
       },
+      thinking: (delta) => {
+        this.emit(entry, { type: 'agent:thinking', message: '', content: delta })
+      },
       usage: (u) => {
         const usageFields = accumulateUsage(entry.usageTotals, u, entry.turnTotals)
         // The chat HUD's context-window bar is driven by contextUsedTokens /
