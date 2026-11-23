@@ -16,12 +16,14 @@ import type {
 } from '../../../shared/familiar/squad'
 import {
   SQUAD_DELIVER_CHANNEL,
+  SQUAD_MIRROR_CHANNEL,
   SQUAD_THREAD_LINE_CHANNEL,
   jobLine,
   jobLineEvent,
   type SquadDeliverReply,
   type SquadAskView,
   type SquadDeliverRequest,
+  type SquadMirrorReply,
   type SquadFamiliarStatus,
   type SquadSummary,
   type SquadMessageRoute,
@@ -39,6 +41,7 @@ import { setSquadThreadToolsBackend } from '../../kleron-tools/squad'
 import { listSpaceEntries, resolveHubSpace } from '../../kleron-tools/spaces'
 import type { SquadHost } from './SquadHost'
 import type { SquadRoster } from './SquadRoster'
+import type { SquadConnector } from './squadConnector'
 import type { SquadRouting } from './SquadRouting'
 import { askNote, hubSquadSteer, setSquadThreadsBackend, threadSteer } from './squadThreads'
 
@@ -46,6 +49,8 @@ export interface ThreadDeps {
   roster: SquadRoster
   host: SquadHost
   routing: SquadRouting
+  /** The chat app's side, for replies mirrored back to it (U33). */
+  chatApp?: Pick<SquadConnector, 'mirror'>
 }
 
 /** The squad's thread side, while it runs: what the host calls on a job's change. */
@@ -73,8 +78,16 @@ function threadFamiliar(roster: SquadRoster, conversationId: string): Familiar |
   return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
 }
 
-/** Ask the window to deliver a message to the squad (`kleron_squad_message`). */
-function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutcome> {
+/**
+ * Ask the window to deliver a message to the squad: `kleron_squad_message`,
+ * or `@name …` from the chat app (`fromChatApp`, U33), whose reply the window
+ * mirrors back over {@link SQUAD_MIRROR_CHANNEL}.
+ */
+export function askWindow(
+  text: string,
+  familiar?: FamiliarId,
+  fromChatApp = false
+): Promise<SquadRouteOutcome> {
   const win = getMainWindow()
   if (!win || win.isDestroyed()) {
     return Promise.resolve({ error: 'The Kleron window is closed.' })
@@ -82,7 +95,8 @@ function askWindow(text: string, familiar?: FamiliarId): Promise<SquadRouteOutco
   const request: SquadDeliverRequest = {
     requestId: crypto.randomUUID(),
     text,
-    ...(familiar ? { familiar } : {})
+    ...(familiar ? { familiar } : {}),
+    ...(fromChatApp ? { fromChatApp } : {})
   }
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -265,6 +279,12 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
   )
   ipcMain.on(SQUAD_DELIVER_CHANNEL + '-reply', (_e, reply: SquadDeliverReply) => {
     pending.get(reply.requestId)?.(reply.outcome)
+  })
+  ipcMain.on(SQUAD_MIRROR_CHANNEL, (_e, reply: SquadMirrorReply) => {
+    if (typeof reply?.familiar !== 'string' || typeof reply.text !== 'string') return
+    get()
+      ?.chatApp?.mirror(reply.familiar, reply.text)
+      .catch((err) => console.warn('[squad] mirroring a reply to the chat app failed:', err))
   })
 }
 

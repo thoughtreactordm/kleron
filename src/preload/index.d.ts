@@ -382,6 +382,8 @@ declare global {
         callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
       ) => () => void
       squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply) => void
+      /** A Familiar's reply to a chat-app message, to post back there as it (U33). */
+      squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply) => void
       onSpacesChanged: (callback: () => void) => () => void
       /** The spaces live in main (WS35-9). */
       spaceList: () => Promise<LiveSpace[]>

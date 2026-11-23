@@ -12,6 +12,8 @@
 //   is routed by Jev in main, then delivered the same way;
 // - a message for a Familiar with a running job steers that job: it goes to
 //   the job chat the way typing there would (U15);
+// - `@name …` from the chat app is delivered the same way, and the turn it
+//   starts posts its reply back there as the Familiar (U33);
 // - past its token budget, a thread folds its older talk into a summary (R25).
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { FamiliarId, Job } from '@shared/familiar/squad'
@@ -46,6 +48,11 @@ const creating = new Map<FamiliarId, Promise<string>>()
 /** Threads compacting now, and ones whose loaded tail is stale after it. */
 const compacting = new Set<string>()
 const staleAfterCompaction = new Set<string>()
+/**
+ * Messages from the chat app whose turn's reply goes back there (U33), by
+ * message id. The origin is per turn: a later one sent from the Hub isn't here.
+ */
+const fromChatApp = new Map<string, { threadId: string; familiar: FamiliarId }>()
 let installed = false
 
 /** One line of plain text for a job line: the DB preview and full-text search read it. */
@@ -88,7 +95,8 @@ export interface SquadThreadsApi {
   deliver(
     text: string,
     familiar?: FamiliarId,
-    by?: 'name' | 'sole' | 'jev'
+    by?: 'name' | 'sole' | 'jev',
+    opts?: { fromChatApp?: boolean }
   ): Promise<SquadRouteOutcome>
   intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean>
   openThread(familiar: FamiliarId): Promise<void>
@@ -259,7 +267,8 @@ export function useSquadThreads(): SquadThreadsApi {
   async function deliver(
     text: string,
     familiar?: FamiliarId,
-    by: 'name' | 'sole' | 'jev' = 'name'
+    by: 'name' | 'sole' | 'jev' = 'name',
+    opts: { fromChatApp?: boolean } = {}
   ): Promise<SquadRouteOutcome> {
     let to = familiar
     let how = by
@@ -272,7 +281,10 @@ export function useSquadThreads(): SquadThreadsApi {
     }
     const threadId = await ensureThread(to)
     const queued = queuedFrom(text)
+    // A steer's answer is the job's, in its chat: the chat app was told where it went.
+    if (opts.fromChatApp) fromChatApp.set(queued.id, { threadId, familiar: to })
     const { steered } = await sendToThread(to, threadId, queued)
+    if (steered) fromChatApp.delete(queued.id)
     return {
       familiar: to,
       by: how,
@@ -395,6 +407,31 @@ export function useSquadThreads(): SquadThreadsApi {
     }
   }
 
+  /**
+   * Post a finished turn's reply to the chat app when the message that started
+   * it came from there (U33). A turn that ended without words isn't mirrored.
+   */
+  function mirrorReplies(threadId: string): void {
+    const messages = chat.getMessagesFor(threadId)
+    for (const [messageId, origin] of fromChatApp) {
+      if (origin.threadId !== threadId) continue
+      const at = messages.findIndex((m) => m.id === messageId)
+      // Still queued behind another turn.
+      if (at === -1) continue
+      const after = messages.slice(at + 1)
+      const next = after.findIndex((m) => m.role === 'user')
+      const turn = next === -1 ? after : after.slice(0, next)
+      if (turn.some((m) => m.streaming)) continue
+      const text = turn
+        .filter((m) => m.role === 'agent' && m.content.trim())
+        .map((m) => m.content.trim())
+        .join('\n\n')
+      if (!text && next === -1) continue
+      fromChatApp.delete(messageId)
+      if (text) window.api.squadMirrorReply({ familiar: origin.familiar, text })
+    }
+  }
+
   async function reloadIfStale(threadId: string): Promise<void> {
     if (!staleAfterCompaction.has(threadId) || chat.isStreamingFor(threadId)) return
     staleAfterCompaction.delete(threadId)
@@ -415,7 +452,9 @@ export function useSquadThreads(): SquadThreadsApi {
       postLine(line).catch((err) => console.warn(`[squad] ${SQUAD_THREAD_LINE_CHANNEL}:`, err))
     })
     window.api.onSquadDeliver((request: SquadDeliverRequest) => {
-      deliver(request.text, request.familiar, request.familiar ? 'name' : 'jev')
+      deliver(request.text, request.familiar, request.familiar ? 'name' : 'jev', {
+        fromChatApp: request.fromChatApp
+      })
         .catch(
           (err): SquadRouteOutcome => ({ error: err instanceof Error ? err.message : String(err) })
         )
@@ -440,12 +479,14 @@ export function useSquadThreads(): SquadThreadsApi {
       },
       { immediate: true }
     )
-    // A thread's turn just ended: it may be past the budget, or stale from a compaction.
+    // A thread's turn just ended: its reply may go to the chat app, and it may be
+    // past the budget, or stale from a compaction (mirrored first, before a fold).
     watch(
       () => [...threads.value.values()].filter((id) => !chat.isStreamingFor(id)),
       (idle, before) => {
         for (const id of idle) {
           if (before?.includes(id)) continue
+          mirrorReplies(id)
           void reloadIfStale(id).then(() => maybeCompact(id))
         }
       }

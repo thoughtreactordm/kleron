@@ -76,7 +76,7 @@ import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { landOnBase } from './landJob'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
-import { installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
+import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 
 const nodeRequire = createRequire(__filename)
 
@@ -411,7 +411,8 @@ function startSquad(): Running {
       route: (askId, familiar) => routing.answer(askId, familiar),
       toTodo: (jobId) => routing.moveStuckToTodo(jobId)
     },
-    routedTo: (askId) => store.listRoutes().find((r) => r.askId === askId)?.familiar ?? null
+    routedTo: (askId) => store.listRoutes().find((r) => r.askId === askId)?.familiar ?? null,
+    deliver: (text, familiar) => askWindow(text, familiar, true)
   })
 
   const host = new SquadHost({

@@ -553,6 +553,8 @@ const api = {
   },
   squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply): void =>
     ipcRenderer.send('squad:deliver-reply', reply),
+  squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply): void =>
+    ipcRenderer.send('squad:mirror-reply', reply),
   onSpacesChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('spaces:changed', handler)

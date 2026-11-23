@@ -149,6 +149,49 @@ export function fit(msg: OutboundMessage): OutboundMessage {
   return { ...msg, title, lines, ...(msg.prose?.length ? { prose: fitProse(msg.prose) } : {}) }
 }
 
+/**
+ * Text the Familiar wrote, formatted (`formatText`) and split into blocks of
+ * at most `limit` characters, one message each, on paragraph boundaries. A
+ * code fence stays in one block when it fits; a paragraph too long for a
+ * block splits at its lines, and a line too long at the limit.
+ */
+export function splitProse(text: string, limit = PROSE_LIMIT): string[] {
+  const paragraphs: string[] = []
+  for (const para of text.trim().split(/\n{2,}/)) {
+    const last = paragraphs.length - 1
+    // Inside an open fence a blank line is part of the code.
+    if (last >= 0 && (paragraphs[last].match(/```/g)?.length ?? 0) % 2) {
+      paragraphs[last] += `\n\n${para}`
+    } else if (para.trim()) {
+      paragraphs.push(para)
+    }
+  }
+  const blocks: string[] = []
+  let current = ''
+  const push = (piece: string, joiner: string): void => {
+    if (current && current.length + joiner.length + piece.length <= limit) {
+      current += joiner + piece
+      return
+    }
+    if (current) blocks.push(current)
+    current = piece
+  }
+  for (const para of paragraphs) {
+    const formatted = formatText(para)
+    if (formatted.length <= limit) {
+      push(formatted, '\n\n')
+      continue
+    }
+    for (const [i, line] of formatted.split('\n').entries()) {
+      for (let at = 0; at < Math.max(line.length, 1); at += limit) {
+        push(line.slice(at, at + limit), at === 0 ? (i === 0 ? '\n\n' : '\n') : '')
+      }
+    }
+  }
+  if (current) blocks.push(current)
+  return blocks
+}
+
 // ── Approval buttons (C9, §4) ─────────────────────────────────────────────────
 
 /** `fa:<approvalId>:<a|d>:<hash8>`: the approval, the decision, and the payload it saw. */

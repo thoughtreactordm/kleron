@@ -15,6 +15,8 @@ import type {
   OutboundMessage
 } from '../../connectors/types'
 import type { FamiliarDb } from '../../store'
+import type { SquadRouteOutcome } from '../../../../shared/familiar/squadThread'
+import { PROSE_LIMIT } from '../../connectors/render'
 import { SquadConnector } from '../squadConnector'
 import { SquadStore } from '../SquadStore'
 
@@ -91,6 +93,7 @@ interface Setup {
     toTodo: ReturnType<typeof vi.fn>
   }
   settings: { postAsks: boolean; answerAsks: boolean }
+  deliver: ReturnType<typeof vi.fn>
 }
 
 function setup(): Setup {
@@ -108,6 +111,14 @@ function setup(): Setup {
     }),
     toTodo: vi.fn()
   }
+  const deliver = vi.fn(
+    async (_text: string, familiar: string): Promise<SquadRouteOutcome> => ({
+      familiar,
+      by: 'name',
+      threadId: `thread-${familiar}`,
+      messageId: 'm1'
+    })
+  )
   const chat = new SquadConnector({
     hub: {
       live: () => BINDING,
@@ -126,9 +137,10 @@ function setup(): Setup {
     settings: () => settings,
     answer,
     routedTo: () => 'cid',
+    deliver,
     now: () => 9_000
   })
-  return { store, chat, posts, edits, answer, settings }
+  return { store, chat, posts, edits, answer, settings, deliver }
 }
 
 function click(actionId: string, acks: OutboundMessage[]): InboundEvent {
@@ -251,5 +263,68 @@ describe('SquadConnector: answering', () => {
     expect(answer.act).not.toHaveBeenCalled()
     expect(acks[0].actions).toBeUndefined()
     expect(acks[0].lines.at(-1)).toContain('Answering from Discord is off')
+  })
+})
+
+function said(text: string): InboundEvent {
+  return { kind: 'text', text, userId: OWNER, channelId: BINDING.channelId }
+}
+
+describe('SquadConnector: messages to a Familiar (U33)', () => {
+  it("delivers @name and !name to that Familiar's thread, and posts nothing yet", async () => {
+    const { chat, deliver, posts } = setup()
+    await chat.inbound(said("@cid what's stuck?"), BINDING)
+    await chat.inbound(said('!Vivi: is main green?'), BINDING)
+    expect(deliver.mock.calls).toEqual([
+      ["what's stuck?", 'cid'],
+      ['is main green?', 'vivi']
+    ])
+    // The reply comes back through mirror, once the thread's turn ends.
+    expect(posts).toHaveLength(0)
+  })
+
+  it('answers an unknown name with the switched-on Familiars, once', async () => {
+    const { chat, deliver, posts } = setup()
+    await chat.inbound(said('@bob hello'), BINDING)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(posts).toHaveLength(1)
+    expect(posts[0].title).toContain('bob')
+    expect(posts[0].lines[0]).toContain('Vivi, Cid')
+  })
+
+  it("leaves unaddressed chatter and Discord's own mentions alone", async () => {
+    const { chat, deliver, posts } = setup()
+    await chat.inbound(said('hello there'), BINDING)
+    await chat.inbound(said('@everyone look'), BINDING)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('says where a message went when it steered a running job, and why one failed', async () => {
+    const { chat, deliver, posts } = setup()
+    deliver.mockResolvedValueOnce({
+      familiar: 'vivi',
+      by: 'name',
+      threadId: 't',
+      messageId: 'm',
+      steered: { jobId: 'j1', spaceId: 's1', chatId: 'c1', title: 'Fix the build' }
+    })
+    await chat.inbound(said('@vivi use the other test'), BINDING)
+    expect(posts[0].speaker).toMatchObject({ id: 'vivi' })
+    expect(posts[0].prose?.[0]).toContain('Fix the build')
+    deliver.mockResolvedValueOnce({ error: 'The Kleron window is closed.' })
+    await chat.inbound(said('@vivi hi'), BINDING)
+    expect(posts[1].lines).toEqual(['The Kleron window is closed.'])
+  })
+
+  it('mirrors a reply as the Familiar, split on paragraphs past the limit', async () => {
+    const { chat, posts } = setup()
+    const para = 'x'.repeat(3_000)
+    await chat.mirror('cid', `${para}\n\n${para}\n\nShort end.`)
+    expect(posts).toHaveLength(2)
+    expect(posts.every((p) => p.speaker?.id === 'cid' && !p.actions)).toBe(true)
+    expect(posts[0].prose).toEqual([para])
+    expect(posts[1].prose).toEqual([`${para}\n\nShort end.`])
+    expect(posts.every((p) => p.prose![0].length <= PROSE_LIMIT)).toBe(true)
   })
 })

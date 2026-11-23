@@ -6,6 +6,7 @@ import {
   isJobLineMessage,
   jobLine,
   jobLineEvent,
+  addressOf,
   parseAddress,
   planCompaction,
   type ThreadMessageLike
@@ -74,6 +75,17 @@ describe('parseAddress', () => {
     expect(parseAddress('!cid', SQUAD)).toBeNull()
     expect(parseAddress('ask !cid about it', SQUAD)).toBeNull()
     expect(parseAddress('@cid what is next?', SQUAD)).toBeNull()
+  })
+
+  it("takes @ too where it's asked for (the chat app), and reads a name it doesn't know", () => {
+    expect(parseAddress('@cid what is next?', SQUAD, '@!')).toEqual({
+      familiar: 'cid',
+      text: 'what is next?'
+    })
+    expect(addressOf('@Bob hi there', '@!')).toEqual({ name: 'bob', text: 'hi there' })
+    expect(addressOf('@cid', '@!')).toEqual({ name: 'cid', text: '' })
+    expect(addressOf("@cid's thing", '@!')).toBeNull()
+    expect(addressOf('#cid hi', '@!')).toBeNull()
   })
 })
 

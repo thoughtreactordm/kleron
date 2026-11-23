@@ -189,6 +189,25 @@ export const SQUAD_THREAD_LINE_CHANNEL = 'squad:thread-line'
 
 // ── Addressing (R12) ─────────────────────────────────────────────────────────
 // `!name`, not `@name`: `@` stays the composer's file mention (owner's call, 2026-11-21).
+// The chat app takes `@name` too (§8, U30): there `@` mentions nothing of ours.
+
+/**
+ * A name after one of `sigils` at the start of a message, lowercased, and the
+ * rest of the text (trimmed, maybe empty). Null when it doesn't start with one.
+ */
+export function addressOf(text: string, sigils = '!'): { name: string; text: string } | null {
+  const m = /^(.)([\p{L}\p{N}_-]+)(?:[\s,:]+([\s\S]*))?$/u.exec(text.trim())
+  if (!m || !sigils.includes(m[1])) return null
+  return { name: m[2].toLowerCase(), text: (m[3] ?? '').trim() }
+}
+
+/** The Familiar a lowercased name is, by id or name. */
+export function familiarNamed<T extends Pick<SquadFamiliarRef, 'id' | 'name'>>(
+  name: string,
+  familiars: readonly T[]
+): T | undefined {
+  return familiars.find((f) => f.id === name || f.name.toLowerCase() === name)
+}
 
 /**
  * `!name …` at the start of a message: the Familiar it names (by id or name,
@@ -197,14 +216,13 @@ export const SQUAD_THREAD_LINE_CHANNEL = 'squad:thread-line'
  */
 export function parseAddress(
   text: string,
-  familiars: readonly Pick<SquadFamiliarRef, 'id' | 'name'>[]
+  familiars: readonly Pick<SquadFamiliarRef, 'id' | 'name'>[],
+  sigils = '!'
 ): { familiar: FamiliarId; text: string } | null {
-  const m = /^!([\p{L}\p{N}_-]+)[\s,:]+([\s\S]*)$/u.exec(text.trim())
-  if (!m) return null
-  const name = m[1].toLowerCase()
-  const familiar = familiars.find((f) => f.id === name || f.name.toLowerCase() === name)
-  const rest = m[2].trim()
-  return familiar && rest ? { familiar: familiar.id, text: rest } : null
+  const address = addressOf(text, sigils)
+  if (!address) return null
+  const familiar = familiarNamed(address.name, familiars)
+  return familiar && address.text ? { familiar: familiar.id, text: address.text } : null
 }
 
 /** Who an unaddressed message goes to (R12): routed like a card, by Jev. */
@@ -243,9 +261,22 @@ export interface SquadDeliverRequest {
   text: string
   /** Named by the Hub agent; unset routes it (R12). */
   familiar?: FamiliarId
+  /**
+   * It came from the chat app (U33): the turn it starts mirrors its reply
+   * back there. Only that turn: the next one sent from the Hub stays there.
+   */
+  fromChatApp?: boolean
 }
 
 export const SQUAD_DELIVER_CHANNEL = 'squad:deliver'
+
+/** renderer → main: a Familiar's reply to a chat-app message, to post there as it (U33). */
+export interface SquadMirrorReply {
+  familiar: FamiliarId
+  text: string
+}
+
+export const SQUAD_MIRROR_CHANNEL = 'squad:mirror-reply'
 
 // ── Compaction (R25) ─────────────────────────────────────────────────────────
 

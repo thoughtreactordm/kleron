@@ -7,8 +7,13 @@
 // themselves through `say`. Electron-free: the hub and the answers come in.
 
 import type { FamiliarId, SquadAskRecord, SquadSnapshot } from '../../../shared/familiar/squad'
+import {
+  addressOf,
+  familiarNamed,
+  type SquadRouteOutcome
+} from '../../../shared/familiar/squadThread'
 import type { ConnectorHub } from '../connectors/hub'
-import { clock, escapeText, fit, formatText } from '../connectors/render'
+import { clock, escapeText, fit, formatText, splitProse } from '../connectors/render'
 import type {
   ConnectorAction,
   ConnectorBinding,
@@ -48,6 +53,11 @@ export interface SquadConnectorDeps {
   }
   /** Who a route ask's card went to, once it's answered. */
   routedTo?: (askId: string) => FamiliarId | null
+  /**
+   * `@name …` from the chat app, to that Familiar's Hub thread (U33): the
+   * window delivers it the way the Hub's `!name` does, and mirrors the reply.
+   */
+  deliver?: (text: string, familiar: FamiliarId) => Promise<SquadRouteOutcome>
   now?: () => number
 }
 
@@ -74,6 +84,19 @@ export class SquadConnector {
     const speaker = this.speakerOf(familiar)
     if (!speaker || !this.deps.hub.live()) return Promise.resolve(null)
     return this.deps.hub.post({ title: '', lines: [], prose: [formatText(text)], speaker })
+  }
+
+  /**
+   * A Familiar's reply to a message from the chat app, posted back as it
+   * (U33): a long one goes as several messages, split on paragraphs.
+   */
+  async mirror(familiar: FamiliarId, text: string): Promise<void> {
+    const speaker = this.speakerOf(familiar)
+    if (!speaker) return
+    for (const block of splitProse(text)) {
+      if (this.disposed || !this.deps.hub.live()) return
+      await this.deps.hub.post({ title: '', lines: [], prose: [block], speaker })
+    }
   }
 
   /** Post and settle asks soon: called on every squad change. */
@@ -137,10 +160,12 @@ export class SquadConnector {
   // ── Buttons ─────────────────────────────────────────────────────────────────
 
   /**
-   * An inbound event that passed the hub's owner check. Buttons on an ask
-   * answer it; the squad's slash commands aren't wired yet, so they say so.
+   * An inbound event that passed the hub's owner check. `@name …` goes to that
+   * Familiar's thread, buttons on an ask answer it, and the squad's slash
+   * commands aren't wired yet, so they say so.
    */
   async inbound(event: InboundEvent, binding: ConnectorBinding): Promise<void> {
+    if (event.kind === 'text') return this.addressed(event.text)
     if (event.kind === 'command') {
       await event.reply({
         title: 'Not wired to the squad yet',
@@ -180,6 +205,52 @@ export class SquadConnector {
     const done = this.deps.store.getAsk(askId) ?? rec
     await event.ack(done.state === 'open' ? this.message(done, binding) : this.outcome(done))
     if (done.state !== 'open') this.settle(binding, askId)
+  }
+
+  // ── Messages to a Familiar (U33) ────────────────────────────────────────────
+
+  /**
+   * `@name …` or `!name …`: to that Familiar's thread, whose reply the window
+   * mirrors back. Text that names no one is the owner's own chatter and left
+   * alone; a name that isn't a switched-on Familiar gets the list of those.
+   */
+  private async addressed(text: string): Promise<void> {
+    const address = addressOf(text, '@!')
+    if (!address || NOT_NAMES.has(address.name)) return
+    const on = this.deps.squad().familiars.filter((f) => f.on)
+    const familiar = familiarNamed(address.name, on)
+    if (!familiar) {
+      const names = on.map((f) => escapeText(f.name))
+      await this.deps.hub.post({
+        title: `No Familiar here is called ${escapeText(address.name)}`,
+        lines: [
+          names.length
+            ? `Switched on: ${names.join(', ')}. Write @name and your message.`
+            : "None are switched on. Switch one on in Kleron's Settings → Squad."
+        ]
+      })
+      return
+    }
+    if (!address.text) {
+      await this.deps.hub.post({
+        title: `What should ${escapeText(familiar.name)} hear?`,
+        lines: [`Write your message after the name: @${escapeText(familiar.id)} what's stuck?`]
+      })
+      return
+    }
+    if (!this.deps.deliver) return
+    const outcome = await this.deps
+      .deliver(address.text, familiar.id)
+      .catch((err): SquadRouteOutcome => ({ error: errorText(err) }))
+    if ('error' in outcome) {
+      await this.deps.hub.post({
+        title: `Couldn't reach ${escapeText(familiar.name)}`,
+        lines: [escapeText(outcome.error)]
+      })
+    } else if ('steered' in outcome && outcome.steered) {
+      // A running job hears it instead of the thread (U15): its reply is in the job chat.
+      await this.say(familiar.id, `Passed to my running job, *${outcome.steered.title}*.`)
+    }
   }
 
   private async run(
@@ -344,6 +415,9 @@ function quoteOf(rec: SquadAskRecord): string | null {
   if (a.kind === 'memory') return a.entry.body ?? null
   return null
 }
+
+/** Discord's own mentions, never a Familiar's name. */
+const NOT_NAMES: ReadonlySet<string> = new Set(['everyone', 'here'])
 
 const ANSWER_IN_KLERON = "Answer it in Kleron's Needs you."
 const ANSWER_OFF =
