@@ -34,9 +34,14 @@ vi.mock('electron', () => ({
     showErrorBox: vi.fn()
   },
   ipcMain: {
-    on: vi.fn()
+    on: vi.fn(),
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => {
+      registeredHandlers.set(channel, fn)
+    }
   }
 }))
+
+const registeredHandlers = new Map<string, (...args: unknown[]) => unknown>()
 
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
@@ -133,6 +138,79 @@ describe('main-process stall probe', () => {
       .dump()
       .entries.find((e) => e.tag === 'main:stall')
     expect(stall?.data).toEqual({ ms: 600 })
+  })
+
+  it('summarises IPC activity per window and resets after each take', async () => {
+    const { createIpcActivityTracker } = await import('../mainDiagnostics')
+    let t = 0
+    const tracker = createIpcActivityTracker(() => t)
+    expect(tracker.take()).toBeNull()
+
+    let end = tracker.begin('git:status')
+    t += 40
+    end()
+    end = tracker.begin('git:status')
+    t += 10
+    end()
+    end = tracker.begin('fs:read')
+    t += 5
+    end()
+    let settle!: () => void
+    tracker.trackPending(
+      'chat:send',
+      new Promise<void>((resolve) => {
+        settle = resolve
+      }),
+      true
+    )
+    // A handled rejection clears its pending entry too.
+    tracker.trackPending('fs:write', Promise.reject(new Error('disk full')), true)
+    await Promise.resolve()
+    t += 300
+
+    expect(tracker.take()).toEqual({
+      calls: 3,
+      top: [
+        { channel: 'git:status', calls: 2, syncMs: 50, maxSyncMs: 40 },
+        { channel: 'fs:read', calls: 1, syncMs: 5, maxSyncMs: 5 }
+      ],
+      pending: [{ channel: 'chat:send', ageMs: 300 }]
+    })
+
+    // Ran-handler counts reset; the still-pending handler carries over until it settles.
+    expect(tracker.take()).toEqual({
+      calls: 0,
+      top: [],
+      pending: [{ channel: 'chat:send', ageMs: 300 }]
+    })
+    settle()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(tracker.take()).toBeNull()
+  })
+
+  it('attaches the IPC handlers that ran to the main:stall entry', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    settingsMock = { mode: 'on', consoleTee: false }
+    const { getDiagnosticsLog } = await installFresh()
+    const { ipcMain } = await import('electron')
+
+    const handler = vi.fn(() => 'ok')
+    ipcMain.handle('test:slow', handler)
+    const registered = registeredHandlers.get('test:slow')
+    expect(registered).not.toBe(handler)
+    expect(registered?.({}, 'arg')).toBe('ok')
+    expect(handler).toHaveBeenCalledWith({}, 'arg')
+
+    vi.setSystemTime(Date.now() + 600)
+    vi.advanceTimersByTime(250)
+    const stall = getDiagnosticsLog()
+      .dump()
+      .entries.find((e) => e.tag === 'main:stall')
+    expect(stall?.data).toMatchObject({
+      ms: 600,
+      ipc: { calls: 1, top: [{ channel: 'test:slow', calls: 1 }], pending: [] }
+    })
   })
 
   it('does not run when diagnostics are off', async () => {

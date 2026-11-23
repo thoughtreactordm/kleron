@@ -5,7 +5,8 @@
 //
 //   installMainDiagnostics()      tee main's console into the file, catch
 //                                 process-level failures, enable source maps,
-//                                 log main-process stalls over 100 ms
+//                                 log main-process stalls over 100 ms with
+//                                 the IPC handlers that ran meanwhile
 //   attachWindowDiagnostics(win)  forward a BrowserWindow's console and its
 //                                 load / crash lifecycle
 //   (ipc/diagnosticsHandlers.ts)  accept structured reports from the renderer
@@ -175,7 +176,9 @@ export function installMainDiagnostics(): void {
 // Electron's main process shares its thread with the browser UI, so a blocking
 // call here (a sync spawn, a sync file read) freezes input in every window.
 // A timer that measures its own lateness is the cheapest detector, and unlike
-// `monitorEventLoopDelay`'s histogram it gives each stall a timestamp.
+// `monitorEventLoopDelay`'s histogram it gives each stall a timestamp. Each
+// entry also carries the IPC handlers that ran during the late interval and
+// any still pending, since the stall itself is only seen once it is over.
 
 export const LOOP_PROBE_INTERVAL_MS = 250
 export const LOOP_STALL_THRESHOLD_MS = 100
@@ -193,13 +196,175 @@ export function loopStallMs(
   return late > thresholdMs ? Math.round(late) : null
 }
 
+/** Channels listed per stall entry, busiest first. */
+export const STALL_IPC_TOP = 5
+
+export interface IpcChannelActivity {
+  channel: string
+  calls: number
+  /** Synchronous time spent inside the handler (up to its first await). */
+  syncMs: number
+  maxSyncMs: number
+}
+
+export interface IpcPendingActivity {
+  channel: string
+  /** How long the handler's promise had been pending when the probe fired. */
+  ageMs: number
+}
+
+export interface IpcActivitySummary {
+  calls: number
+  top: IpcChannelActivity[]
+  pending: IpcPendingActivity[]
+}
+
+export interface IpcActivityTracker {
+  /** Call on handler entry; the returned function ends the synchronous part. */
+  begin(channel: string): () => void
+  /**
+   * Mark an async handler as pending until `settled` resolves or rejects.
+   * `rejectionIsHandled`: true for `handle` (Electron consumes the promise);
+   * false for `on`, whose rejections must still surface as unhandled.
+   */
+  trackPending(channel: string, settled: Promise<unknown>, rejectionIsHandled: boolean): void
+  /** What ran since the last take (or is still pending), then reset the window. */
+  take(): IpcActivitySummary | null
+}
+
+const MAX_PENDING_TRACKED = 500
+
+const round1 = (ms: number): number => Math.round(ms * 10) / 10
+
+/**
+ * IPC activity between two stall-probe ticks. The probe only learns of a stall
+ * after the blocking work has finished, so it needs a record of what ran in the
+ * meantime: handlers that ran (with their synchronous cost) and async handlers
+ * still pending, whose awaited continuations may have done the blocking.
+ */
+export function createIpcActivityTracker(
+  now: () => number = () => performance.now()
+): IpcActivityTracker {
+  let calls = 0
+  let byChannel = new Map<string, IpcChannelActivity>()
+  const pending = new Map<number, { channel: string; startedAt: number }>()
+  let nextId = 0
+
+  return {
+    begin(channel) {
+      const startedAt = now()
+      return () => {
+        const ms = now() - startedAt
+        calls++
+        const entry = byChannel.get(channel)
+        if (entry) {
+          entry.calls++
+          entry.syncMs += ms
+          entry.maxSyncMs = Math.max(entry.maxSyncMs, ms)
+        } else {
+          byChannel.set(channel, { channel, calls: 1, syncMs: ms, maxSyncMs: ms })
+        }
+      }
+    },
+    trackPending(channel, settled, rejectionIsHandled) {
+      // A handler whose promise never settles must not grow this forever.
+      if (pending.size >= MAX_PENDING_TRACKED) {
+        const oldest = pending.keys().next().value
+        if (oldest !== undefined) pending.delete(oldest)
+      }
+      const id = nextId++
+      pending.set(id, { channel, startedAt: now() })
+      const done = (): void => {
+        pending.delete(id)
+      }
+      if (rejectionIsHandled) {
+        settled.then(done, done)
+      } else {
+        // Nobody else awaits this promise: let a rejection stay unhandled so
+        // the process:unhandledRejection hook still logs it.
+        void settled.finally(done)
+      }
+    },
+    take() {
+      const at = now()
+      const top = [...byChannel.values()]
+        .sort((a, b) => b.syncMs - a.syncMs || b.calls - a.calls)
+        .slice(0, STALL_IPC_TOP)
+        .map((e) => ({ ...e, syncMs: round1(e.syncMs), maxSyncMs: round1(e.maxSyncMs) }))
+      const open = [...pending.values()]
+        .map((p) => ({ channel: p.channel, ageMs: Math.round(at - p.startedAt) }))
+        .sort((a, b) => b.ageMs - a.ageMs)
+        .slice(0, STALL_IPC_TOP)
+      const summary = calls || open.length ? { calls, top, pending: open } : null
+      calls = 0
+      byChannel = new Map()
+      return summary
+    }
+  }
+}
+
+function isPromiseLike(value: unknown): value is Promise<unknown> {
+  return typeof (value as { then?: unknown } | null)?.then === 'function'
+}
+
+/**
+ * Route every `ipcMain.handle` / `ipcMain.on` handler through the tracker.
+ * Installed before any handler registers (index.ts calls
+ * installMainDiagnostics() at module scope; every register*Handlers runs later).
+ */
+function instrumentIpcMain(tracker: IpcActivityTracker): void {
+  type Fn = (...args: unknown[]) => unknown
+  const wrap = (channel: string, fn: Fn, rejectionIsHandled: boolean): Fn =>
+    function (this: unknown, ...args: unknown[]) {
+      const end = tracker.begin(channel)
+      let result: unknown
+      try {
+        result = fn.apply(this, args)
+      } finally {
+        end()
+      }
+      if (isPromiseLike(result)) tracker.trackPending(channel, result, rejectionIsHandled)
+      return result
+    }
+
+  const ipc = ipcMain as unknown as Record<string, Fn | undefined>
+  const wrapped = new WeakMap<Fn, Fn>()
+  // Not handleOnce / once: Electron and EventEmitter route those through
+  // handle / on, so patching them too would wrap each listener twice.
+  for (const method of ['handle', 'on'] as const) {
+    const original = ipc[method]
+    if (typeof original !== 'function') continue
+    ipc[method] = function (this: unknown, channel: unknown, listener: unknown) {
+      if (typeof channel !== 'string' || typeof listener !== 'function') {
+        return original.call(this, channel, listener)
+      }
+      const fn = wrap(channel, listener as Fn, method === 'handle')
+      wrapped.set(listener as Fn, fn)
+      return original.call(this, channel, fn)
+    }
+  }
+  // Keep removal by the caller's own function reference working.
+  for (const method of ['removeListener', 'off'] as const) {
+    const original = ipc[method]
+    if (typeof original !== 'function') continue
+    ipc[method] = function (this: unknown, channel: unknown, listener: unknown) {
+      const fn = typeof listener === 'function' ? wrapped.get(listener as Fn) : undefined
+      return original.call(this, channel, fn ?? listener)
+    }
+  }
+}
+
 function installLoopStallProbe(diag: DiagnosticsLog): void {
   const budget = createReportBudget(12, 60_000)
+  const ipcActivity = createIpcActivityTracker()
+  instrumentIpcMain(ipcActivity)
   let expectedAt = Date.now() + LOOP_PROBE_INTERVAL_MS
   const timer = setInterval(() => {
     const now = Date.now()
     const stalled = loopStallMs(expectedAt, now)
     expectedAt = now + LOOP_PROBE_INTERVAL_MS
+    // Always drain, so each stall reports only its own interval.
+    const ipc = ipcActivity.take()
     if (stalled === null || !budget(now)) return
     // record() directly, not console: the console tee would log it twice.
     diag.record({
@@ -207,7 +372,7 @@ function installLoopStallProbe(diag: DiagnosticsLog): void {
       level: 'warn',
       tag: 'main:stall',
       msg: `main process blocked for ~${stalled} ms`,
-      data: { ms: stalled }
+      data: ipc ? { ms: stalled, ipc } : { ms: stalled }
     })
   }, LOOP_PROBE_INTERVAL_MS)
   timer.unref()
