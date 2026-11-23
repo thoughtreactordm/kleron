@@ -206,13 +206,69 @@ export const useChatStore = defineStore('chat', () => {
   function reportPersistFailure(context: string): (err: unknown) => void {
     return (err: unknown): void => {
       const { message } = reportCritical(`chat-persist: ${context}`, err)
-      useToast().add({
+      notifyError({
         title: 'Failed to save chat',
         description: `${context} could not be persisted — your data may be lost. ${message}`,
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
+        error: err
       })
     }
+  }
+
+  // Bumped on every `onSpaceClose` so in-flight DB writes that started before
+  // a switch/close can distinguish expected teardown drops from active writes.
+  let spaceEpoch = 0
+  const droppedConvIds = reactive(new Set<string>())
+  const closedSpaceConvIds = reactive(new Set<string>())
+
+  /**
+   * True once a conversation's project has closed or its DB write was dropped
+   * because its project is no longer open in this window. Keeps any lingering
+   * tab read-only instead of letting turns run and lose messages.
+   */
+  function isReadOnlyFor(convId: string | null): boolean {
+    if (!convId || isDraftKey(convId)) return false
+    return droppedConvIds.has(convId) || closedSpaceConvIds.has(convId)
+  }
+
+  function handleDroppedWrite(
+    convId: string,
+    context: string,
+    callEpoch: number,
+    hadLocalConv: boolean
+  ): void {
+    const isTeardown =
+      !inHub(convId) &&
+      (callEpoch !== spaceEpoch || (!hadLocalConv && !convStates.has(convId) && !summaryOf(convId)))
+    if (isTeardown) {
+      console.warn(`[chat-persist] ${context} dropped after project close (${convId})`)
+      return
+    }
+    droppedConvIds.add(convId)
+    const err = new Error(`Conversation ${convId} belongs to a project that is no longer open`)
+    reportCritical(`chat-persist: ${context}`, err)
+    notifyError({
+      title: 'Chat not saved — project is no longer open',
+      description: `${context} could not be saved because this conversation's project is closed. Reopen that project or start a new chat here.`,
+      error: err
+    })
+  }
+
+  /**
+   * Execute a conversation-scoped DB write and handle `null` (`dropped(...)`
+   * in main) consistently across callers.
+   */
+  async function runConvWrite<T>(
+    convId: string,
+    context: string,
+    call: () => Promise<T | null>
+  ): Promise<T | null> {
+    const callEpoch = spaceEpoch
+    const hadLocalConv = convStates.has(convId) || summaryOf(convId) !== undefined
+    const res = await call()
+    if (res === null) {
+      handleDroppedWrite(convId, context, callEpoch, hadLocalConv)
+    }
+    return res
   }
 
   // ── Per-conversation state (B2) ─────────────────────────────────────────
@@ -399,11 +455,11 @@ export const useChatStore = defineStore('chat', () => {
     if (isDraftKey(convKey)) return
     const state = convStates.get(convKey)
     if (!state) return
-    window.api
-      .chatUpdateConversation(convKey, {
+    runConvWrite(convKey, 'composer selection', () =>
+      window.api.chatUpdateConversation(convKey, {
         composerSelection: { agentId: state.agentId, effort: state.effort }
       })
-      .catch(reportPersistFailure('composer selection'))
+    ).catch(reportPersistFailure('composer selection'))
   }
 
   /**
@@ -450,9 +506,9 @@ export const useChatStore = defineStore('chat', () => {
     const state = ensureConvState(key)
     state.cwd = cwd
     if (!isDraftKey(key)) {
-      window.api
-        .chatUpdateConversation(key, { cwd })
-        .catch(reportPersistFailure('conversation cwd'))
+      runConvWrite(key, 'conversation cwd', () =>
+        window.api.chatUpdateConversation(key, { cwd })
+      ).catch(reportPersistFailure('conversation cwd'))
     }
   }
 
@@ -2497,9 +2553,7 @@ export const useChatStore = defineStore('chat', () => {
       addMessage(echo)
     }
     if (convKey !== DRAFT_KEY) {
-      persistMessage(convKey, echo).catch((err) =>
-        console.error('[chat] persist permission decision echo failed:', err)
-      )
+      persistMessage(convKey, echo).catch(reportPersistFailure('permission decision echo'))
     }
 
     // 3. Open a fresh agent bubble so the continuation renders below the echo.
@@ -2532,8 +2586,12 @@ export const useChatStore = defineStore('chat', () => {
     if (!conv || !agentIcons.size || conv.agentIcon === MULTI_AGENT_ICON) return
     const icon = agentIcons.size > 1 ? MULTI_AGENT_ICON : [...agentIcons][0]
     if (conv.agentIcon === icon) return
+    const prevIcon = conv.agentIcon
     conv.agentIcon = icon
-    await window.api.chatUpdateConversation(conversationId, { agentIcon: icon })
+    const res = await runConvWrite(conversationId, 'agent icon', () =>
+      window.api.chatUpdateConversation(conversationId, { agentIcon: icon })
+    )
+    if (res === null) conv.agentIcon = prevIcon
   }
 
   /**
@@ -2593,9 +2651,9 @@ export const useChatStore = defineStore('chat', () => {
       // A fork lands under a new id; from then on the chat resumes its own session.
       if (prev[brand] !== sessionId) delete ids[forkMarkerKey(brand)]
       state.chatSession.sessionIds = ids
-      window.api
-        .chatUpdateConversation(convKey, { sessionIds: ids })
-        .catch(reportPersistFailure('session ids'))
+      runConvWrite(convKey, 'session ids', () =>
+        window.api.chatUpdateConversation(convKey, { sessionIds: ids })
+      ).catch(reportPersistFailure('session ids'))
     }
   }
 
@@ -2700,7 +2758,10 @@ export const useChatStore = defineStore('chat', () => {
       // The delete waits for it, or the row would land afterwards and survive.
       const deleteAfterWrite = (id: string, what: string): void => {
         const pending = inflightPersist.get(id)
-        const remove = (): Promise<void> => window.api.chatDeleteMessage(convId, id)
+        const remove = (): Promise<void | null> =>
+          runConvWrite(convId, `retry cleanup (${what})`, () =>
+            window.api.chatDeleteMessage(convId, id)
+          )
         ;(pending ? pending.catch(() => undefined).then(remove) : remove()).catch(
           reportPersistFailure(`retry cleanup (${what})`)
         )
@@ -3159,13 +3220,13 @@ export const useChatStore = defineStore('chat', () => {
     return p
   }
 
-  function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+  function persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
     return trackPersist(msg.id, writeMessage(conversationId, msg))
   }
 
-  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
     // Synthetic executor session keys are not conversations rows — skip SQLite.
-    if (isExecutorSessionId(conversationId)) return
+    if (isExecutorSessionId(conversationId)) return true
     const rawMsg = toRaw(msg)
     const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
     const input: CreateMessageInput = {
@@ -3180,7 +3241,10 @@ export const useChatStore = defineStore('chat', () => {
       sortOrder: resolveMessageIndex(conversationId, msg),
       parts: rawParts
     }
-    await window.api.chatAddMessage(conversationId, input)
+    const res = await runConvWrite(conversationId, 'Saving message', () =>
+      window.api.chatAddMessage(conversationId, input)
+    )
+    if (res === null) return false
     // WS20-4: patch just this conversation's sidebar summary in memory instead
     // of re-fetching every summary once per persisted message. Mirrors the
     // main-process maintenance in createMessage: count bumps, the preview
@@ -3198,6 +3262,7 @@ export const useChatStore = defineStore('chat', () => {
     } else {
       await loadConversations()
     }
+    return true
   }
 
   // ── Auto-titling via Ollama ─────────────────────────────────────────────
@@ -3235,7 +3300,10 @@ export const useChatStore = defineStore('chat', () => {
         .slice(0, 80)
       if (!title) return
 
-      await window.api.chatUpdateConversation(conversationId, { title })
+      const updated = await runConvWrite(conversationId, 'Updating chat title', () =>
+        window.api.chatUpdateConversation(conversationId, { title })
+      )
+      if (updated === null) return
       const entry = summaryOf(conversationId)
       if (entry) entry.title = title
     } catch (err) {
@@ -3257,8 +3325,10 @@ export const useChatStore = defineStore('chat', () => {
     const title = rawTitle.trim().slice(0, 80)
     if (!title || title === conv.title) return
     try {
-      await window.api.chatUpdateConversation(conversationId, { title })
-      conv.title = title
+      const updated = await runConvWrite(conversationId, 'Updating agent chat title', () =>
+        window.api.chatUpdateConversation(conversationId, { title })
+      )
+      if (updated !== null) conv.title = title
     } catch (err) {
       console.debug('[agent-title] keeping the current title:', err)
     }
@@ -3354,6 +3424,16 @@ export const useChatStore = defineStore('chat', () => {
       if (spaceId) for (const c of space) convSpace.set(c.id, spaceId)
       hubConversations.value = hub
       for (const c of hub) hubConvIds.add(c.id)
+      // Once the active DB returns summaries for these conversations, they are
+      // writable again (e.g. a project was reopened or recovered).
+      for (const c of space) {
+        droppedConvIds.delete(c.id)
+        closedSpaceConvIds.delete(c.id)
+      }
+      for (const c of hub) {
+        droppedConvIds.delete(c.id)
+        closedSpaceConvIds.delete(c.id)
+      }
     } catch (err) {
       console.error('[chat-sidebar] failed to load conversations:', err)
       if (isInitialLoad) {
@@ -3373,13 +3453,20 @@ export const useChatStore = defineStore('chat', () => {
     conv.title = title
     conv.titleManuallySet = true
     try {
-      await window.api.chatUpdateConversation(conversationId, {
-        title,
-        titleManuallySet: true
-      })
-    } catch {
+      const res = await runConvWrite(conversationId, 'Renaming chat', () =>
+        window.api.chatUpdateConversation(conversationId, {
+          title,
+          titleManuallySet: true
+        })
+      )
+      if (res === null) {
+        conv.title = oldTitle
+        conv.titleManuallySet = wasManuallSet
+      }
+    } catch (err) {
       conv.title = oldTitle
       conv.titleManuallySet = wasManuallSet
+      reportPersistFailure('rename chat')(err)
     }
   }
 
@@ -3389,13 +3476,21 @@ export const useChatStore = defineStore('chat', () => {
     const newPinned = !conv.pinned
     conv.pinned = newPinned
     try {
-      await window.api.chatUpdateConversation(conversationId, { pinned: newPinned })
-    } catch {
+      const res = await runConvWrite(conversationId, 'Pinning chat', () =>
+        window.api.chatUpdateConversation(conversationId, { pinned: newPinned })
+      )
+      if (res === null) {
+        conv.pinned = !newPinned
+      }
+    } catch (err) {
       conv.pinned = !newPinned
+      reportPersistFailure('pin chat')(err)
     }
   }
 
   async function deleteConversation(conversationId: string): Promise<void> {
+    const callEpoch = spaceEpoch
+    const hadLocalConv = convStates.has(conversationId) || summaryOf(conversationId) !== undefined
     // Tear down any live stream/terminal session for this conversation.
     const state = convStates.get(conversationId)
     if (state) {
@@ -3443,8 +3538,12 @@ export const useChatStore = defineStore('chat', () => {
     unfocus(conversationId)
     hubConvIds.delete(conversationId)
 
-    await window.api.chatDeleteConversation(conversationId)
-    await loadConversations()
+    const deleted = await window.api.chatDeleteConversation(conversationId)
+    if (deleted === null) {
+      handleDroppedWrite(conversationId, 'Deleting chat', callEpoch, hadLocalConv)
+    } else {
+      await loadConversations()
+    }
 
     // The chat zone must never empty: closing its only chat drops the group and
     // the zone role (history sidebar) lands on another one. Put the replacement
@@ -3872,15 +3971,28 @@ export const useChatStore = defineStore('chat', () => {
     if (next) void loadConversations()
   })
   lifecycle.onSpaceClose((spaceId) => {
+    // A DB write that started before this close is an expected teardown drop.
+    spaceEpoch += 1
     // The Hub chat and the other spaces outlive it: drop only its threads.
     const owned = (key: string): boolean => convSpace.get(key) === spaceId
+    // A tab left showing one of its chats stays read-only until it reopens
+    // (`loadConversations` clears the mark).
+    for (const [key, sid] of convSpace) if (sid === spaceId) closedSpaceConvIds.add(key)
     for (const [key, state] of [...convStates]) {
       if (!owned(key)) continue
       // Main ended its agent sessions (WS35-15). A turn on a PTY is killed here.
       if (state.activeTerminalId) window.api.terminalKill({ id: state.activeTerminalId })
       convStates.delete(key)
     }
-    for (const [term, key] of [...terminalOwner]) if (owned(key)) terminalOwner.delete(term)
+    for (const [term, key] of [...terminalOwner]) {
+      if (!owned(key)) continue
+      terminalOwner.delete(term)
+      pendingParts.delete(term)
+    }
+    if (pendingParts.size === 0 && flushRafId !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(flushRafId)
+      flushRafId = null
+    }
     for (const key of [...persistentStreamConvIds]) {
       if (owned(key)) persistentStreamConvIds.delete(key)
     }
@@ -3960,6 +4072,9 @@ export const useChatStore = defineStore('chat', () => {
     ensureConversation,
     createConversation,
     persistMessage,
+    isReadOnlyFor,
+    runConvWrite,
+    reportPersistFailure,
     sidebarOpen,
     conversations,
     hubConversations,

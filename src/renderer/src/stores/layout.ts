@@ -1276,7 +1276,7 @@ export const useLayoutStore = defineStore('layout', () => {
           }
         }
       }
-      if (!restoredFromSnapshot) seedIncomingLayout(api)
+      if (!restoredFromSnapshot) await seedIncomingLayout(api)
       await finishRestore(
         api,
         { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
@@ -1304,13 +1304,13 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
-  function seedIncomingLayout(api: DockviewApi): void {
+  async function seedIncomingLayout(api: DockviewApi): Promise<void> {
     if (workspaceMode.value === 'editor') {
       rememberActivePreset(EDITOR_SEED_PRESET)
       buildPreset(api, EDITOR_SEED_PRESET)
       return
     }
-    buildDefaultLayout(api)
+    await buildDefaultLayout(api)
   }
 
   async function finishRestore(
@@ -1335,7 +1335,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
-  function buildDefaultLayout(api: DockviewApi): void {
+  function buildDefaultLayout(api: DockviewApi): Promise<void> | void {
     if (BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)) {
       buildPreset(api, activePreset.value as LayoutPresetName)
       return
@@ -1346,7 +1346,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const settings = useSettingsStore()
     const customs = settings.get(customLayoutsKey(workspaceMode.value)) as Record<string, unknown>
     if (customs?.[activePreset.value]) {
-      void applyCustomPreset(activePreset.value)
+      return applyCustomPreset(activePreset.value)
     } else {
       buildPreset(api, defaultPresetForMode())
     }

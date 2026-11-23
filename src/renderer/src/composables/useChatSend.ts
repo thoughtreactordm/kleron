@@ -105,6 +105,14 @@ export function useChatSend() {
     queued: QueuedChatMessage,
     opts: SendMessageOptions = {}
   ): Promise<void> {
+    if (target && chatStore.isReadOnlyFor(target)) {
+      notifyError({
+        title: 'Chat is read-only',
+        description:
+          'This conversation belongs to a closed project. Reopen that project or start a new chat here.'
+      })
+      return
+    }
     chatStore.setLastSubmittedPromptFor(target, queued.text)
     // A dispatch is the user taking the thread forward — any pause set by a
     // manual Stop is spent.
@@ -135,9 +143,11 @@ export function useChatSend() {
     chatStore.addMessageTo(target, userMsg)
 
     const convId = target ?? (await chatStore.ensureConversation(queued.text))
-    chatStore
-      .persistMessage(convId, userMsg)
-      .catch((err) => console.error('[chat-persist] user message:', err))
+    const persisted = await chatStore.persistMessage(convId, userMsg).catch((err) => {
+      chatStore.reportPersistFailure('saving your message')(err)
+      return false
+    })
+    if (persisted === false) return
 
     await opts.onConversation?.(convId)
 

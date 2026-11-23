@@ -146,6 +146,51 @@ describe('chat db routing', () => {
     warn.mockRestore()
   })
 
+  it('returns null and warns across all seven write handlers when the pinned project is closed', () => {
+    open(A)
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(invoke('chat:updateConversation', { id: 'c1', input: { title: 't' } })).toBeNull()
+    expect(invoke('chat:deleteConversation', 'c1')).toBeNull()
+    expect(addMessage('c1')).toBeNull()
+    expect(invoke('chat:deleteMessage', { conversationId: 'c1', messageId: 'm1' })).toBeNull()
+    expect(invoke('chat:upsertAgentRun', { conversationId: 'c1', model: 'sonnet' })).toBeNull()
+    expect(invoke('chat:deleteAgentRun', 'c1', 'sonnet')).toBeNull()
+    expect(invoke('chat:upsertSubagentRun', { conversationId: 'c1', id: 's1' })).toBeNull()
+
+    expect(h.writes.filter((w) => w.op !== 'createConversation')).toEqual([])
+    for (const op of [
+      'updateConversation',
+      'deleteConversation',
+      'addMessage',
+      'deleteMessage',
+      'upsertAgentRun',
+      'deleteAgentRun',
+      'upsertSubagentRun'
+    ]) {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${op} dropped`))
+    }
+    warn.mockRestore()
+  })
+
+  it('resumes routing writes to the pinned db once its project is open again', () => {
+    open(A)
+    invoke('chat:createConversation', { id: 'c1' })
+    open(B)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(addMessage('c1')).toBeNull()
+    warn.mockRestore()
+
+    open(A)
+    expect(addMessage('c1')).toBeUndefined()
+    expect(h.writes.filter((w) => w.op === 'addMessage')).toEqual([
+      { op: 'addMessage', project: A, id: 'c1' }
+    ])
+  })
+
   it('pins conversations learned from the list to the db they were listed from', () => {
     open(A, [A, B])
     invoke('chat:listConversationSummaries')

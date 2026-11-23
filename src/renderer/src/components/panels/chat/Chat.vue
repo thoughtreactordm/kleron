@@ -426,6 +426,16 @@
         />
 
         <UAlert
+          v-if="convReadOnly"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-lock"
+          title="This chat is read-only"
+          description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
+          class="mb-2"
+        />
+
+        <UAlert
           v-if="projectGit.isolationBlocked"
           color="warning"
           variant="subtle"
@@ -453,7 +463,7 @@
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
-          :disabled="chatStore.isReplayingHistory"
+          :disabled="chatStore.isReplayingHistory || convReadOnly"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
@@ -465,7 +475,7 @@
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  :disabled="chatStore.isReplayingHistory"
+                  :disabled="chatStore.isReplayingHistory || convReadOnly"
                   aria-label="Attach files"
                   @click="openFilePicker"
                 />
@@ -500,6 +510,7 @@
                       dictation.state.status === 'installing'
                   }"
                   :disabled="
+                    convReadOnly ||
                     convIsStreaming ||
                     dictation.state.status === 'transcribing' ||
                     dictation.state.status === 'installing'
@@ -806,13 +817,16 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 
 /** Empty composer is enough when pins carry the prompt (WS10-5). */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
+const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
 const canSubmit = computed(
   () =>
     !chatStore.isReplayingHistory &&
+    !convReadOnly.value &&
     !projectGit.isolationBlocked &&
     (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
+  if (convReadOnly.value) return 'This chat is read-only (project closed)...'
   if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
@@ -1427,6 +1441,14 @@ async function retryLastMessage(): Promise<void> {
 // ── D2: Stream-session retry with kill → respawn → replay ─────────────
 
 async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
+  if (chatStore.isReadOnlyFor(convId)) {
+    notifyError({
+      title: 'Chat is read-only',
+      description:
+        'This conversation belongs to a closed project. Reopen that project or start a new chat here.'
+    })
+    return
+  }
   const terminalId = `stream:${convId}`
 
   // 1. Kill existing process and drain its terminal events.
@@ -1546,9 +1568,14 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     timestamp: new Date().toISOString()
   }
   chatStore.addMessageTo(convId, newUserMsg)
-  chatStore
-    .persistMessage(convId, newUserMsg)
-    .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
+  const persisted = await chatStore.persistMessage(convId, newUserMsg).catch((err: unknown) => {
+    chatStore.reportPersistFailure('saving retry message')(err)
+    return false
+  })
+  if (persisted === false) {
+    restorePromptToInput()
+    return
+  }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
   const sent = await window.api.claudeStreamSendUser(convId, retryContent)
