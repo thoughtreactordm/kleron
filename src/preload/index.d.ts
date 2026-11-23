@@ -352,6 +352,13 @@ declare global {
       squadAddFamiliar: (file: string) => Promise<import('../shared/familiar/squad').SquadList>
       /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
       squadDomainFile: (familiar: string) => Promise<string>
+      /** Every squad memory entry with its file (U27): Settings → Squad lists them. */
+      squadMemory: () => Promise<import('../shared/familiar/squad').SquadMemoryItem[]>
+      /** Delete one memory entry's file; you confirm first (R14). */
+      squadForgetMemory: (input: {
+        id: string
+        scope: import('../shared/familiar/squad').SquadMemoryScope
+      }) => Promise<void>
       /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
       squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
       /** Who an unaddressed message to the squad goes to (R12). */

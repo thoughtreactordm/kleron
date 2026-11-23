@@ -20,7 +20,9 @@ import {
   type Job,
   type JobPrState,
   type SquadAvatar,
-  type SquadList
+  type SquadList,
+  type SquadMemoryItem,
+  type SquadMemoryScope
 } from '../../../shared/familiar/squad'
 import { FAMILIAR_IPC } from '../../../shared/familiar/types'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
@@ -424,7 +426,7 @@ function startSquad(): Running {
     }),
     space: getSpaceEntry,
     card: readCard,
-    memory: new SquadMemory(path.join(familiarsDir(), 'memory')),
+    memory: squadMemory(),
     fileCard: (spaceId, input) => {
       const card = fileBoardCard(spaceId, input)
       // Route it now, after the host records the hand-off, not on the board watcher's beat.
@@ -581,6 +583,19 @@ function apply(): void {
 }
 
 /** The roster the squad list reads while the squad is off (U7, U10). Never watched. */
+let memoryStore: SquadMemory | null = null
+
+/**
+ * The squad's memory, one instance for the host and Settings (U27). Every write
+ * tells the windows on `squad:changed`, whoever made it, so the list follows.
+ */
+function squadMemory(): SquadMemory {
+  memoryStore ??= new SquadMemory(path.join(familiarsDir(), 'memory'), Date.now, () =>
+    broadcast(SQUAD_CHANGED_CHANNEL)
+  )
+  return memoryStore
+}
+
 let coldRoster: SquadRoster | null = null
 
 /** The running squad's roster, or the folder read fresh while the squad is off. */
@@ -702,6 +717,16 @@ function installListIpc(): void {
   ipcMain.handle(
     'squad:domain-file',
     async (_e, familiar: FamiliarId): Promise<string> => (await listRoster()).fileFor(familiar)
+  )
+  // Settings → Squad's Memory section (U27): every entry with its file, and your delete.
+  ipcMain.handle('squad:memory', async (): Promise<SquadMemoryItem[]> => {
+    const memory = squadMemory()
+    return (await memory.list()).map((e) => ({ ...e, file: memory.fileFor(e) }))
+  })
+  ipcMain.handle(
+    'squad:forget-memory',
+    (_e, input: { id: string; scope: SquadMemoryScope }): Promise<void> =>
+      squadMemory().forget(input)
   )
 }
 

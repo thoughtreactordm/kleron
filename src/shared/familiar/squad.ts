@@ -278,6 +278,11 @@ export interface SquadMemoryEntry {
   createdAt: number
 }
 
+/** An entry as Settings → Squad lists it (U27), with the file the editor opens. */
+export interface SquadMemoryItem extends SquadMemoryEntry {
+  file: string
+}
+
 /** How many entries one Familiar keeps before it must merge or retire one (U24). */
 export const SQUAD_MEMORY_CAP = 50
 /** The longest body `kleron_squad_remember` writes, in characters. */

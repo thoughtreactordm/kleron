@@ -295,4 +295,32 @@ describe('SquadMemory', () => {
     // Another Familiar's job can't read it.
     expect((await memory.recall('cid', null, [e.id])).missing).toEqual([e.id])
   })
+
+  it('forget deletes the file you name, and only paths inside its folder (U27)', async () => {
+    const e = await add('Forget me')
+    const keep = await add('Keep me')
+    expect(memory.fileFor(e)).toBe(path.join(dir, 'vivi', `${e.id}.md`))
+    await memory.forget({ id: e.id, scope: e.scope })
+    expect(await memory.list()).toEqual([keep])
+    // Already gone is fine.
+    await memory.forget({ id: e.id, scope: e.scope })
+    await expect(memory.forget({ id: '../x', scope: e.scope })).rejects.toThrow()
+    await expect(
+      memory.forget({ id: keep.id, scope: { kind: 'space', spaceId: '../../etc' } })
+    ).rejects.toThrow()
+    expect(await memory.list()).toEqual([keep])
+  })
+
+  it('tells its listener after every write, delete and recall', async () => {
+    const onWrite = vi.fn()
+    memory = new SquadMemory(dir, () => clock, onWrite)
+    const e = await add('Watched')
+    expect(onWrite).toHaveBeenCalledTimes(1)
+    await memory.recall('vivi', null, [e.id])
+    expect(onWrite).toHaveBeenCalledTimes(2)
+    await memory.recall('vivi', null, ['nope'])
+    expect(onWrite).toHaveBeenCalledTimes(2)
+    await memory.forget(e)
+    expect(onWrite).toHaveBeenCalledTimes(3)
+  })
 })

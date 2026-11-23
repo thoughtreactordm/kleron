@@ -14,6 +14,7 @@ import {
   type FamiliarId,
   type SquadMemoryEntry,
   type SquadMemoryOp,
+  type SquadMemoryScope,
   type SquadMemoryType
 } from '../../../shared/familiar/squad'
 import {
@@ -22,6 +23,7 @@ import {
   matchMemory,
   memoryInScope,
   memoryScopeDir,
+  memoryScopeOf,
   oneLine,
   parseMemoryFile,
   sameScope,
@@ -74,12 +76,15 @@ const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.cod
 export class SquadMemory {
   readonly dir: string
   private readonly now: () => number
+  /** Called after anything on disk changes: an entry written, removed or marked used. */
+  private readonly onWrite?: () => void
   /** Writes run one at a time, so two adds can't both slip under the cap. */
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor(dir: string, now: () => number = Date.now) {
+  constructor(dir: string, now: () => number = Date.now, onWrite?: () => void) {
     this.dir = path.resolve(dir)
     this.now = now
+    this.onWrite = onWrite
   }
 
   /** Every entry on disk. Bad files are skipped with a warning. */
@@ -199,6 +204,7 @@ export class SquadMemory {
       const file = this.fileFor(entry)
       if (op === 'retire') {
         await fs.rm(file, { force: true })
+        this.onWrite?.()
         return entry
       }
       if (op === 'add' && entry.scope.kind === 'familiar') {
@@ -215,7 +221,16 @@ export class SquadMemory {
       const tmp = `${file}.tmp`
       await fs.writeFile(tmp, serializeMemoryEntry(entry))
       await fs.rename(tmp, file)
+      this.onWrite?.()
       return entry
+    })
+  }
+
+  /** Delete an entry's file: you, from Settings (U27). A file already gone is fine. */
+  forget(entry: Pick<SquadMemoryEntry, 'id' | 'scope'>): Promise<void> {
+    return this.serial(async () => {
+      await fs.rm(this.fileFor(entry), { force: true })
+      this.onWrite?.()
     })
   }
 
@@ -252,6 +267,7 @@ export class SquadMemory {
         }
         entries.push(used)
       }
+      if (entries.length) this.onWrite?.()
       return { entries, missing }
     })
   }
@@ -264,10 +280,12 @@ export class SquadMemory {
     }
   }
 
-  private fileFor(entry: SquadMemoryEntry): string {
+  /** The file an entry lives in. Throws for an id or scope that would leave the folder. */
+  fileFor(entry: { id: string; scope: SquadMemoryScope }): string {
     if (!MEMORY_ID_PATTERN.test(entry.id)) throw new Error(`"${entry.id}" isn't a memory id.`)
-    const file = path.join(this.dir, memoryScopeDir(entry.scope), `${entry.id}.md`)
-    if (path.dirname(path.dirname(file)) !== this.dir) {
+    const scopeDir = memoryScopeDir(entry.scope)
+    const file = path.join(this.dir, scopeDir, `${entry.id}.md`)
+    if (!memoryScopeOf(scopeDir) || path.dirname(path.dirname(file)) !== this.dir) {
       throw new Error(`"${memoryScopeDir(entry.scope)}" isn't a memory scope.`)
     }
     return file

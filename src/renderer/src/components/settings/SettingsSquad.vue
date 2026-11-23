@@ -56,6 +56,8 @@
         </UFormField>
       </div>
 
+      <SquadMemoryList v-show="!filter" />
+
       <SquadChatApp :filter="filter" />
     </div>
   </SettingsSection>
@@ -71,6 +73,7 @@ import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
 import SettingsSection from './SettingsSection.vue'
 import SquadChatApp from './SquadChatApp.vue'
+import SquadMemoryList from './SquadMemoryList.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

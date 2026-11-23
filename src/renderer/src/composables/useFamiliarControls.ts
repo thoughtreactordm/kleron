@@ -28,16 +28,14 @@ export interface FamiliarControls {
 }
 
 /**
- * Open a Familiar's domain file in Kleron's editor (the peek, the thread
- * popover and the squad list). The editor is a space's panel, so from the Hub
- * this enters the space behind it first. Throws with why.
+ * Open one of the squad's files (outside every repo, R21) in Kleron's editor:
+ * a domain file or a memory entry. The editor is a space's panel, so from the
+ * Hub this enters the space behind it first. Throws with why.
  */
-export function useOpenDomainFile(): (id: string) => Promise<void> {
-  const squad = useSquadStatusStore()
+export function useOpenSquadFile(): (file: string) => Promise<void> {
   const editor = useEditorPanel()
   const strip = useSpacesStrip()
-  return async (id) => {
-    const file = await squad.domainFile(id)
+  return async (file) => {
     if (strip.atHub.value) {
       const space = strip.currentId.value
       if (!space) throw new Error('Open a space first: the editor lives in a space.')
@@ -46,6 +44,13 @@ export function useOpenDomainFile(): (id: string) => Promise<void> {
     }
     await editor.openFile(file, { pin: true })
   }
+}
+
+/** Open a Familiar's domain file (the peek, the thread popover and the squad list). Throws with why. */
+export function useOpenDomainFile(): (id: string) => Promise<void> {
+  const squad = useSquadStatusStore()
+  const openSquadFile = useOpenSquadFile()
+  return async (id) => openSquadFile(await squad.domainFile(id))
 }
 
 export function useFamiliarControls(

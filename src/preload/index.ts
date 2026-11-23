@@ -505,6 +505,15 @@ const api = {
     >,
   squadDomainFile: (familiar: string) =>
     ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
+  // Settings → Squad's Memory section (U27).
+  squadMemory: () =>
+    ipcRenderer.invoke('squad:memory') as Promise<
+      import('../shared/familiar/squad').SquadMemoryItem[]
+    >,
+  squadForgetMemory: (input: {
+    id: string
+    scope: import('../shared/familiar/squad').SquadMemoryScope
+  }) => ipcRenderer.invoke('squad:forget-memory', input) as Promise<void>,
   squadJobs: (familiar: string) =>
     ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
   squadRouteMessage: (text: string) =>
