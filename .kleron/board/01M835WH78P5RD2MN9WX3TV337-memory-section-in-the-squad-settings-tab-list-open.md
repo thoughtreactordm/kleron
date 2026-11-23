@@ -1,7 +1,7 @@
 ---
 taskId: 01M835WH78P5RD2MN9WX3TV337
 title: 'Memory section in the Squad settings tab: list, open in editor, delete'
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS37-23
 dependsOn:
   - 01M835VWEFFJMBCAMNZK0B7HYP
 effort: medium
-order: 106
+order: 29
 created: '2026-11-23T03:06:11.046Z'
-updated: '2026-11-23T03:06:11.046Z'
+updated: '2026-11-23T16:45:54.323Z'
 ---
 [[spec-familiar-squad]] §9 (U27, U39). No mock (U39): follow the Squad tab's existing house style with Nuxt UI primitives.
 

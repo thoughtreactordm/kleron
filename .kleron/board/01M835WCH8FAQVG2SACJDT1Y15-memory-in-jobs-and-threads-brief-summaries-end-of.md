@@ -3,7 +3,7 @@ taskId: 01M835WCH8FAQVG2SACJDT1Y15
 title: >-
   Memory in jobs and threads: brief summaries, end-of-job nudge, silent
   retirement
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS37-22
 dependsOn:
   - 01M835VWEFFJMBCAMNZK0B7HYP
 effort: medium
-order: 105
+order: 28
 created: '2026-11-23T03:06:06.245Z'
-updated: '2026-11-23T03:06:06.245Z'
+updated: '2026-11-23T16:40:24.308Z'
 ---
 [[spec-familiar-squad]] §4, §9 (U16, U25, U26, U28).
 
