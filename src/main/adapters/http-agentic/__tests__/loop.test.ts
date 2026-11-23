@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runLoop, type LoopOutcome } from '../loop'
+import { OllamaProvider } from '../providers/ollama'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../request'
 import type { ProviderHttpError } from '../providerErrors'
@@ -194,6 +195,7 @@ describe('runLoop', () => {
       expect(messages[2]).toEqual({
         role: 'tool',
         tool_call_id: 'c1',
+        tool_name: 'kleron_preview_screenshot',
         content: '{"url":"http://x"}'
       })
       expect(messages[3]).toEqual({
@@ -475,5 +477,42 @@ describe('runLoop tool-rejection reroute', () => {
     const p = new ReroutingProvider(false)
     await expect(run(p, [{ role: 'user', content: 'hi' }])).rejects.toThrow(/HTTP 405/)
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('replays assistant thinking on tool-call turns and streams thinking deltas to emit.thinking', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"","thinking":"step 1: ","tool_calls":[{"id":"call_abc","function":{"name":"read_file","arguments":{"path":"a.ts"}}}]}}\n' +
+        '{"message":{"content":"","thinking":"read a.ts"},"done":true}\n',
+      '{"message":{"content":"all done","thinking":"final check"},"done":true}\n'
+    ])
+    const ollama = new OllamaProvider('http://localhost:11434')
+    const messages: ChatMessage[] = [{ role: 'user', content: 'check a.ts' }]
+    const thinkingDeltas: string[] = []
+    await runLoop({
+      provider: ollama,
+      model: 'gpt-oss:20b',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: {
+        text: () => {},
+        thinking: (d) => thinkingDeltas.push(d),
+        usage: () => {}
+      },
+      runTool: async () => ({ content: 'export const x = 1', isError: false })
+    })
+    expect(thinkingDeltas).toEqual(['step 1: read a.ts', 'final check'])
+    expect(messages[1]).toMatchObject({
+      role: 'assistant',
+      content: '',
+      thinking: 'step 1: read a.ts'
+    })
+    expect(messages[2]).toEqual({
+      role: 'tool',
+      tool_call_id: 'call_abc',
+      tool_name: 'read_file',
+      content: 'export const x = 1'
+    })
+    expect(messages[3]).toEqual({ role: 'assistant', content: 'all done' })
   })
 })

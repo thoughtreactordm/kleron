@@ -1514,9 +1514,9 @@ const api = {
       import('../shared/chatDb').ConversationSummary[]
     >,
   chatUpdateConversation: (id: string, input: import('../shared/chatDb').UpdateConversationInput) =>
-    ipcRenderer.invoke('chat:updateConversation', { id, input }) as Promise<void>,
+    ipcRenderer.invoke('chat:updateConversation', { id, input }) as Promise<void | null>,
   chatDeleteConversation: (id: string) =>
-    ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void>,
+    ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void | null>,
   chatAddMessage: (conversationId: string, input: import('../shared/chatDb').CreateMessageInput) =>
     ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
       import('../shared/chatDb').PersistedChatMessage | null
@@ -1534,7 +1534,7 @@ const api = {
     ): Promise<import('../shared/chatDb').ChatMessagesPage>
   },
   chatDeleteMessage: (conversationId: string, messageId: string) =>
-    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void>,
+    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void | null>,
   chatSearchMessages: (query: string, scope?: import('../shared/chatDb').ChatScope) =>
     ipcRenderer.invoke('chat:searchMessages', query, scope) as Promise<
       import('../shared/chatDb').ChatSearchResult[]
@@ -1542,15 +1542,15 @@ const api = {
   chatPruneConversations: (maxCount: number, scope?: import('../shared/chatDb').ChatScope) =>
     ipcRenderer.invoke('chat:pruneConversations', maxCount, scope) as Promise<number>,
   chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
-    ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
+    ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void | null>,
   chatListAgentRuns: () =>
     ipcRenderer.invoke('chat:listAgentRuns') as Promise<
       import('../shared/chatDb').PersistedAgentRun[]
     >,
   chatDeleteAgentRun: (conversationId: string, model: string) =>
-    ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void>,
+    ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void | null>,
   chatUpsertSubagentRun: (input: import('../shared/chatDb').UpsertSubagentRunInput) =>
-    ipcRenderer.invoke('chat:upsertSubagentRun', input) as Promise<void>,
+    ipcRenderer.invoke('chat:upsertSubagentRun', input) as Promise<void | null>,
   chatListSubagentRuns: (conversationId: string) =>
     ipcRenderer.invoke('chat:listSubagentRuns', conversationId) as Promise<
       import('../shared/chatDb').PersistedSubagentRun[]
@@ -1590,6 +1590,11 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamGetAgent: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:getAgent', conversationId) as Promise<{
+      brand: import('../shared/adapters/types').AgentBrand
+      model?: string
+    } | null>,
   claudeStreamLostResume: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:lostResume', conversationId) as Promise<boolean>,
   claudeStreamGetActiveTurn: (

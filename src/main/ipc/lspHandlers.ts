@@ -65,11 +65,23 @@ function debouncedRebuild(): void {
   rebuildTimer = setTimeout(() => {
     rebuildTimer = null
     setUserServersProjectRoot(getCurrentProjectPath())
-    languageServerManager.rebuildRegistry()
+    // Someone is configuring servers, so this is also the moment to notice one
+    // they just installed: probe PATH again rather than reuse the last scan.
+    languageServerManager.rebuildRegistry({ rescan: true })
     // A hand-edited lsp.json (fixed or freshly broken) changes the table — let
     // the settings UI re-read without the user reopening it.
     pushToRenderer('lsp:registryChanged', null)
   }, 500)
+}
+
+/** What a write to `filePath` changes; null while the file does not exist. */
+function writeStamp(filePath: string): string | null {
+  try {
+    const stat = fs.statSync(filePath)
+    return `${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return null
+  }
 }
 
 function watchLspJson(filePath: string): fs.FSWatcher | null {
@@ -77,8 +89,17 @@ function watchLspJson(filePath: string): fs.FSWatcher | null {
     const dir = path.dirname(filePath)
     const base = path.basename(filePath)
     if (!fs.existsSync(dir)) return null
+    // Windows also reports a *read* of the file as a change, when the read
+    // updates a stale last-access time. Loading lsp.json on a space switch does
+    // exactly that, so without this check the switch rebuilds the registry a
+    // second time half a second later. Only a write moves the stamp.
+    let stamp = writeStamp(filePath)
     return fs.watch(dir, (_eventType, filename) => {
-      if (filename === base) debouncedRebuild()
+      if (filename !== base) return
+      const next = writeStamp(filePath)
+      if (next === stamp) return
+      stamp = next
+      debouncedRebuild()
     })
   } catch {
     // Directory does not exist yet — the user hasn't created their config.

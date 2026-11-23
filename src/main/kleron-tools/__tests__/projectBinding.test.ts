@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -279,6 +279,12 @@ describe('delegate roots', () => {
     expect(delegateStart).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: worktree, projectRoot: A })
     )
+  })
+
+  it('runs in the project when the session only has the home-directory fallback', async () => {
+    await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, ctx({ cwd: homedir() }))
+
+    expect(delegateStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: A, projectRoot: A }))
   })
 })
 

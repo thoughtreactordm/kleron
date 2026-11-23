@@ -278,7 +278,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     // Executor sessions are not Agents-panel conversations.
     if (isExecutorStreamTerminalId(event.agentId)) return
     const convId = chatStore.convIdForTerminal(event.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',
@@ -357,7 +357,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       if (iso > m.updatedAt) m.updatedAt = iso
     }
     for (const convId of ids) {
-      if (openWaits.has(convId) || isExecutorSessionId(convId)) continue
+      if (openWaits.has(convId) || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) {
+        continue
+      }
       const model = currentModelOf(convId) ?? ''
       const m = ensureMetrics(convId, model, '', now, true)
       openWaits.set(convId, runKey(convId, model))
@@ -426,7 +428,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   function ingestCost(cost: AgentCostData): void {
     if (isExecutorStreamTerminalId(cost.agentId)) return
     const convId = chatStore.convIdForTerminal(cost.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(convId, currentModelOf(convId) ?? '', '', Date.now())
     m.costUsd = cost.costUsd
   }
@@ -434,7 +436,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   function ingestHandoff(handoff: HandoffData): void {
     if (isExecutorStreamTerminalId(handoff.agentId)) return
     const convId = chatStore.convIdForTerminal(handoff.agentId)
-    if (!convId || isExecutorSessionId(convId)) return
+    if (!convId || isExecutorSessionId(convId) || chatStore.isReadOnlyFor(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',
@@ -641,13 +643,15 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     if (chatStore.agentActivity.get(convId)?.model === model) {
       chatStore.agentActivity.delete(convId)
     }
-    void window.api.chatDeleteAgentRun(convId, model).catch((error) =>
-      notifyError({
-        title: "Couldn't delete the agent run record",
-        error,
-        description: `${errorMessage(error)}. It's gone from the panel but may come back when the project reloads.`
-      })
-    )
+    void useChatStore()
+      .runConvWrite(convId, 'agent run delete', () => window.api.chatDeleteAgentRun(convId, model))
+      .catch((error) =>
+        notifyError({
+          title: "Couldn't delete the agent run record",
+          error,
+          description: `${errorMessage(error)}. It's gone from the panel but may come back when the project reloads.`
+        })
+      )
   }
 
   /** Delete every run for a conversation — its whole panel row (D2). */
@@ -694,35 +698,39 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
 
   /** Persist a single run's snapshot to SQLite (fire-and-forget). */
   function persistRun(run: AgentRun): void {
-    window.api
-      .chatUpsertAgentRun({
-        conversationId: run.conversationId,
-        model: run.model,
-        agentLabel: run.agentLabel,
-        agentIcon: run.agentIcon ?? null,
-        worktreeId: run.worktreeId ?? null,
-        branch: run.branch,
-        status: run.status,
-        costUsd: run.costUsd,
-        turnCount: run.turnCount,
-        filesChanged: run.filesChanged,
-        inputTokens: run.inputTokens ?? null,
-        outputTokens: run.outputTokens ?? null,
-        cacheReadTokens: run.cacheReadTokens ?? null,
-        cacheCreateTokens: run.cacheCreateTokens ?? null,
-        usageSource: run.usageSource ?? null,
-        creditsUsed: run.creditsUsed ?? null,
-        creditUnit: run.creditUnit ?? null,
-        toolCalls: run.toolCalls ?? null,
-        toolErrors: run.toolErrors ?? null,
-        busyMs: run.busyMs ?? null,
-        waitingMs: run.waitingMs ?? null,
-        diffFiles: run.diffFiles ?? null,
-        linesAdded: run.linesAdded ?? null,
-        linesRemoved: run.linesRemoved ?? null,
-        startedAt: run.startedAt ?? null,
-        updatedAt: run.updatedAt ?? null
-      })
+    const chat = useChatStore()
+    if (chat.isReadOnlyFor(run.conversationId)) return
+    chat
+      .runConvWrite(run.conversationId, 'agent run', () =>
+        window.api.chatUpsertAgentRun({
+          conversationId: run.conversationId,
+          model: run.model,
+          agentLabel: run.agentLabel,
+          agentIcon: run.agentIcon ?? null,
+          worktreeId: run.worktreeId ?? null,
+          branch: run.branch,
+          status: run.status,
+          costUsd: run.costUsd,
+          turnCount: run.turnCount,
+          filesChanged: run.filesChanged,
+          inputTokens: run.inputTokens ?? null,
+          outputTokens: run.outputTokens ?? null,
+          cacheReadTokens: run.cacheReadTokens ?? null,
+          cacheCreateTokens: run.cacheCreateTokens ?? null,
+          usageSource: run.usageSource ?? null,
+          creditsUsed: run.creditsUsed ?? null,
+          creditUnit: run.creditUnit ?? null,
+          toolCalls: run.toolCalls ?? null,
+          toolErrors: run.toolErrors ?? null,
+          busyMs: run.busyMs ?? null,
+          waitingMs: run.waitingMs ?? null,
+          diffFiles: run.diffFiles ?? null,
+          linesAdded: run.linesAdded ?? null,
+          linesRemoved: run.linesRemoved ?? null,
+          startedAt: run.startedAt ?? null,
+          updatedAt: run.updatedAt ?? null
+        })
+      )
       .catch((err) => console.error('[agentRuns] persist failed:', err))
   }
 

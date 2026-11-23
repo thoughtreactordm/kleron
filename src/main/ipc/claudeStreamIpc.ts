@@ -77,6 +77,14 @@ export function registerClaudeStreamHandlers(): void {
     return agentSessionService.isAlive(conversationId)
   })
 
+  // The brand and model a conversation's LIVE session runs, or null when it has
+  // none. The renderer compares it with the composer's agent before reusing the
+  // session, so a model change always reaches the next turn.
+  ipcMain.handle('claudeStream:getAgent', (_event, conversationId: string) => {
+    if (!agentSessionService.isAlive(conversationId)) return null
+    return agentSessionService.getAgent(conversationId) ?? null
+  })
+
   ipcMain.handle('claudeStream:getActiveTurn', (_event, conversationId: string) => {
     return agentSessionService.getActiveTurn(conversationId)
   })

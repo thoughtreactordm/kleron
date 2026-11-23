@@ -412,13 +412,15 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       const plain = JSON.parse(
         JSON.stringify({ task, steps: steps.slice(-MAX_PERSISTED_SUBAGENT_STEPS) })
       ) as { task: BackgroundTask; steps: SubagentStep[] }
-      window.api
-        .chatUpsertSubagentRun({
-          conversationId: convId,
-          taskId,
-          task: plain.task,
-          steps: plain.steps
-        })
+      useChatStore()
+        .runConvWrite(convId, 'subagent run', () =>
+          window.api.chatUpsertSubagentRun({
+            conversationId: convId,
+            taskId,
+            task: plain.task,
+            steps: plain.steps
+          })
+        )
         .catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
     } catch (err) {
       console.error('[backgroundTasks] persist subagent run failed:', err)

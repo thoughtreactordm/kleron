@@ -501,6 +501,8 @@ export interface SettingsSchema {
   'agents.delegator.timeoutMinutes': number
   /** Stop a delegate that shows no activity (tokens, tool calls, CLI events) for this many seconds; 0 = off. HTTP-agentic delegates pause it while a tool runs */
   'agents.delegator.idleTimeoutSeconds': number
+  /** Tool rounds an Ollama, OpenRouter or Vercel Gateway delegate may take before it must answer from what it has */
+  'agents.delegator.maxIterations': number
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
   /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */
@@ -625,6 +627,8 @@ export interface SettingsSchema {
   'ollama.models': Record<string, string>
   /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
   'ollama.numCtx': number
+  /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
+  'ollama.keepAlive': string
 
   // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
   // via SecretsService — the renderer only ever sees a redacted empty string.

@@ -9,11 +9,13 @@ import {
   filterDisabledServers,
   findNearestMarker,
   mergeRegistries,
+  rebuildLanguageServers,
   resolveArgs,
   resolveInitializationOptions,
   resolveWorkspaceRoot,
   serverLanguageId,
   sessionKey,
+  _resetLanguageServers,
   RUST_SERVER_ID,
   TYPESCRIPT_SERVER_ID,
   VUE_SERVER_ID,
@@ -288,5 +290,44 @@ describe('composeLanguageServers', () => {
     const rustIdx = composed.indexOf(RUST_SERVER_ID)
     const goplsIdx = composed.indexOf('gopls')
     expect(rustIdx).toBeLessThan(goplsIdx)
+  })
+})
+
+describe('rebuildLanguageServers', () => {
+  const savedPath = process.env.PATH
+
+  afterEach(() => {
+    process.env.PATH = savedPath
+    _resetLanguageServers()
+  })
+
+  /** Install a fake `zls` into `dir`, the way the catalog would find it. */
+  function installZls(dir: string): void {
+    const file = path.join(dir, process.platform === 'win32' ? 'zls.exe' : 'zls')
+    fs.writeFileSync(file, '')
+    fs.chmodSync(file, 0o755)
+  }
+
+  const zlsFound = (registry: readonly LanguageServerConfig[]): boolean =>
+    !registry.find((config) => config.id === 'zls')?.unavailableReason
+
+  it('reuses the last PATH scan unless asked to rescan', () => {
+    process.env.PATH = scaffold('bin')
+    _resetLanguageServers()
+    expect(zlsFound(rebuildLanguageServers())).toBe(false)
+
+    installZls(path.join(root, 'bin'))
+    expect(zlsFound(rebuildLanguageServers())).toBe(false)
+    expect(zlsFound(rebuildLanguageServers({ rescan: true }))).toBe(true)
+  })
+
+  it('rescans by itself when PATH changes', () => {
+    process.env.PATH = scaffold('empty')
+    _resetLanguageServers()
+    expect(zlsFound(rebuildLanguageServers())).toBe(false)
+
+    installZls(scaffold('bin'))
+    process.env.PATH = path.join(root, 'bin')
+    expect(zlsFound(rebuildLanguageServers())).toBe(true)
   })
 })

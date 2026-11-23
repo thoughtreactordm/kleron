@@ -1499,6 +1499,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'delegation'
   },
   {
+    key: 'agents.delegator.maxIterations',
+    label: 'Tool Round Limit',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 50,
+    step: 1,
+    description:
+      'How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Raise it for jobs that read many files; a small local model rarely benefits from more than 15.',
+    group: 'delegation'
+  },
+  {
     key: 'agents.delegator.onStop',
     label: 'When a Chat Is Stopped',
     valueType: 'string',
@@ -2009,12 +2021,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'ollama.numCtx',
     label: 'Ollama Context Window (num_ctx)',
     valueType: 'number',
-    default: 8192,
+    default: 16384,
     min: 2048,
     max: 131072,
     step: 1024,
     description:
       'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
+    group: 'agents'
+  },
+  {
+    key: 'ollama.keepAlive',
+    label: 'Ollama Keep Alive (keep_alive)',
+    valueType: 'string',
+    default: 'default',
+    description:
+      'How long Ollama keeps a model loaded in memory after a request. Longer avoids the reload wait before the next chat turn or delegate job; shorter frees GPU memory sooner. "default" leaves it to Ollama (5 minutes, or the OLLAMA_KEEP_ALIVE environment variable); a model that is already loaded keeps its last value until it next loads. Applies to Ollama chat sessions and delegate jobs.',
     group: 'agents'
   },
   {

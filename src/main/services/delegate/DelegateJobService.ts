@@ -43,6 +43,8 @@ export type DelegateRunner = (opts: {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Task class hint, used to pick the delegate's reasoning effort. */
+  taskClass?: string
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -70,6 +72,8 @@ export interface DelegateJobParams {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Task class hint for reasoning effort selection. */
+  taskClass?: string
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -154,9 +158,18 @@ export class DelegateJobService {
   private running = new Map<string, number>()
   private seq = 0
 
+  /** jobId of each running job that holds an exclusive resource, and the resource's key. */
+  private heldKeys = new Map<string, string>()
+
+  /**
+   * `exclusiveKey` names a resource only one job may use at a time, or returns
+   * undefined for a job that shares nothing. A local Ollama server is one: it
+   * serves a single slot, and overlapping jobs evict each other's prompt cache.
+   */
   constructor(
     private readonly runner: DelegateRunner,
-    private readonly onFinished?: DelegateJobFinished
+    private readonly onFinished?: DelegateJobFinished,
+    private readonly exclusiveKey?: (model: string) => string | undefined
   ) {}
 
   /**
@@ -362,15 +375,40 @@ export class DelegateJobService {
   private pump(conversationId: string, jobId?: string): void {
     if (jobId) this.enqueue(conversationId, jobId)
     const queue = this.queues.get(conversationId)
-    while (
-      queue &&
-      queue.length > 0 &&
-      this.runningCount(conversationId) < CONCURRENCY_PER_CONVERSATION
-    ) {
-      const nextId = queue.shift()!
-      const job = this.jobs.get(nextId)
-      if (job) void this.run(job)
+    if (!queue) return
+    for (let i = 0; i < queue.length; ) {
+      if (this.runningCount(conversationId) >= CONCURRENCY_PER_CONVERSATION) return
+      const job = this.jobs.get(queue[i])
+      const key = job && this.exclusiveKey?.(job.model)
+      // Its resource is busy: it keeps its place, and jobs behind it that need
+      // nothing exclusive may start.
+      if (key && this.keyBusy(key)) {
+        i++
+        continue
+      }
+      queue.splice(i, 1)
+      if (!job) continue
+      if (key) this.heldKeys.set(job.jobId, key)
+      void this.run(job)
     }
+  }
+
+  private keyBusy(key: string): boolean {
+    for (const held of this.heldKeys.values()) if (held === key) return true
+    return false
+  }
+
+  /**
+   * Free the resource `job` held and start whatever was waiting for it, oldest
+   * job first across conversations (job ids count up).
+   */
+  private releaseKey(job: DelegateJob): void {
+    if (!this.heldKeys.delete(job.jobId)) return
+    const seqOf = (id: string): number => Number(id.slice(4))
+    const waiting = [...this.queues.entries()]
+      .filter(([, queue]) => queue.length > 0)
+      .sort(([, a], [, b]) => seqOf(a[0]) - seqOf(b[0]))
+    for (const [conversationId] of waiting) this.pump(conversationId)
   }
 
   private enqueue(conversationId: string, jobId: string): void {
@@ -417,6 +455,7 @@ export class DelegateJobService {
         projectRoot: job.params.projectRoot,
         ...(job.params.toolless && { toolless: true }),
         ...(job.params.writable && { writable: true }),
+        ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,
@@ -452,7 +491,37 @@ export class DelegateJobService {
     })
   }
 
+  /** Run a job to its end. Whatever happens, the exclusive resource it held is freed. */
   private async run(job: DelegateJob): Promise<void> {
+    try {
+      await this.runJob(job)
+    } catch (err) {
+      // The runner never throws; this is an emit or a hook failing around it.
+      console.warn(`[delegate] ${job.jobId} failed outside its runner:`, err)
+      if (!job.result) {
+        const result: DelegateRunResult = {
+          success: false,
+          text: '',
+          model: job.model,
+          durationMs: Date.now() - job.startedAt,
+          error: `Delegate job failed: ${err instanceof Error ? err.message : String(err)}`
+        }
+        job.status = 'failed'
+        job.finishedAt = Date.now()
+        job.result = result
+        job.settle(result)
+      }
+    } finally {
+      // Always: a job that failed here must still give back its slot and its
+      // exclusive resource, or its conversation and every later job stall.
+      this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
+      this.releaseKey(job)
+      this.evictCompleted(job.conversationId)
+      this.pump(job.conversationId)
+    }
+  }
+
+  private async runJob(job: DelegateJob): Promise<void> {
     this.running.set(job.conversationId, this.runningCount(job.conversationId) + 1)
     job.status = 'running'
     job.startedAt = Date.now()
@@ -524,10 +593,6 @@ export class DelegateJobService {
         }
       }
     })
-
-    this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
-    this.evictCompleted(job.conversationId)
-    this.pump(job.conversationId)
   }
 
   /** Hand a terminal job to `onFinished`; a throwing hook never breaks the job. */

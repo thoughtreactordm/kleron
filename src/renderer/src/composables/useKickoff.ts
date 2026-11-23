@@ -817,9 +817,15 @@ export function useKickoff() {
           timestamp: new Date().toISOString()
         }
         chatStore.addMessage(userMsg)
-        chatStore
+        const persisted = await chatStore
           .persistMessage(conversationId, userMsg)
-          .catch((err: unknown) => console.error('[kickoff-card] persist user message:', err))
+          .catch((err: unknown) => {
+            chatStore.reportPersistFailure('saving kickoff message')(err)
+            return false
+          })
+        if (persisted === false) {
+          return { status: 'error', message: 'Kickoff message could not be saved' }
+        }
 
         chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
         const sent = await window.api.claudeStreamSendUser(conversationId, payload)

@@ -41,6 +41,19 @@ export function isToolRejection(err: unknown): err is ProviderHttpError {
   )
 }
 
+/**
+ * True when the server could not parse the tool call the model just emitted
+ * (Ollama: HTTP 500 "error parsing tool call: raw='...'"). Nothing has streamed
+ * and no tool ran, so the same request can be sent again.
+ */
+export function isMalformedToolCall(err: unknown): err is ProviderHttpError {
+  return (
+    err instanceof ProviderHttpError &&
+    err.status === 500 &&
+    /error parsing tool call/i.test(err.detail)
+  )
+}
+
 /** A provider failure classified for the user (catalog IPC + delegate results). */
 export interface ProviderErrorPayload {
   type: 'NOT_CONFIGURED' | 'UNAUTHORIZED' | 'UNKNOWN'

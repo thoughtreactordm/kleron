@@ -1,5 +1,6 @@
 // delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
 
+import { homedir } from 'os'
 import { z } from 'zod'
 import {
   delegateJobService,
@@ -25,11 +26,14 @@ import { gateDelegator, gateRoutePreview } from './gate'
  * route log against its project. Frozen when the job is made: a queued job or
  * a retry may run after the user switched spaces, and must still read the
  * space it was asked from (WS35-11). Empty only with no project at all.
+ *
+ * The home directory is what a session falls back to when its folder is
+ * missing (`resolveAgentCwd`), so it never counts as the session's folder.
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)
   if (!root) return {}
-  return { cwd: ctx.cwd ?? root, projectRoot: root }
+  return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
 }
 
 /** The pin for this session's call (`delegatePin.ts`). */
@@ -162,6 +166,11 @@ export const delegate = defineTool({
     }
     const model = resolved.id
     const writable = args.needs?.includes('write') === true
+    // The caller's class wins. A write job with none takes the class the router
+    // gave it, so its think level follows the task. A read-only job keeps the
+    // read-digest default: the router classes many plain questions as reasoning,
+    // and a small local model at high thinking stalls on them.
+    const taskClass = args.taskClass ?? (writable ? resolved.route?.profile?.taskClass : undefined)
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
@@ -173,6 +182,7 @@ export const delegate = defineTool({
       source: resolved.source,
       ...delegateRoots(ctx),
       ...(writable && { writable: true }),
+      ...(taskClass && { taskClass }),
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation }),
       ...(readOnly && { toolless: true })
@@ -186,7 +196,7 @@ export const delegateAwait = defineTool({
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
     'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
-    '{ success:false, error }. Call once per jobId after starting the job(s), then fold the ' +
+    '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. Call once per jobId after starting the job(s), then fold the ' +
     'result into your work — you never had to read the source yourself.',
   inputSchema: {
     jobId: z.string().describe('The jobId returned by kleron_delegate'),
@@ -207,6 +217,7 @@ export const delegateAwait = defineTool({
     if (!result) {
       return textResult(
         JSON.stringify({
+          jobId: args.jobId,
           success: false,
           error: `No delegate job "${args.jobId}" for this conversation.`
         })
@@ -214,7 +225,8 @@ export const delegateAwait = defineTool({
     }
     // Rename `text` → `result` for the tool surface (design Q3); drop internals.
     const { text, ...rest } = result
-    return textResult(JSON.stringify({ ...rest, result: text }))
+    // The jobId rides every reply, so a caller awaiting several jobs can tell them apart.
+    return textResult(JSON.stringify({ jobId: args.jobId, ...rest, result: text }))
   }
 })
 

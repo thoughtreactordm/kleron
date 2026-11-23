@@ -895,8 +895,8 @@ declare global {
       chatUpdateConversation: (
         id: string,
         input: import('../shared/chatDb').UpdateConversationInput
-      ) => Promise<void>
-      chatDeleteConversation: (id: string) => Promise<void>
+      ) => Promise<void | null>
+      chatDeleteConversation: (id: string) => Promise<void | null>
       chatAddMessage: (
         conversationId: string,
         input: import('../shared/chatDb').CreateMessageInput
@@ -908,7 +908,7 @@ declare global {
           options: import('../shared/chatDb').ChatMessagesPageOptions
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
-      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
+      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void | null>
       chatSearchMessages: (
         query: string,
         scope?: import('../shared/chatDb').ChatScope
@@ -917,12 +917,14 @@ declare global {
         maxCount: number,
         scope?: import('../shared/chatDb').ChatScope
       ) => Promise<number>
-      chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
+      chatUpsertAgentRun: (
+        input: import('../shared/chatDb').UpsertAgentRunInput
+      ) => Promise<void | null>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
-      chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>
+      chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void | null>
       chatUpsertSubagentRun: (
         input: import('../shared/chatDb').UpsertSubagentRunInput
-      ) => Promise<void>
+      ) => Promise<void | null>
       chatListSubagentRuns: (
         conversationId: string
       ) => Promise<import('../shared/chatDb').PersistedSubagentRun[]>
@@ -971,6 +973,10 @@ declare global {
       ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      /** The brand and model a conversation's live session runs; null when it has none. */
+      claudeStreamGetAgent: (
+        conversationId: string
+      ) => Promise<{ brand: import('../shared/adapters/types').AgentBrand; model?: string } | null>
       /** True when the session was started to resume one its agent no longer has. */
       claudeStreamLostResume: (conversationId: string) => Promise<boolean>
       claudeStreamGetActiveTurn: (

@@ -234,6 +234,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
   'agents.delegator.timeoutMinutes': 30,
   'agents.delegator.idleTimeoutSeconds': 300,
+  'agents.delegator.maxIterations': 10,
   'agents.delegator.onStop': 'cancel-all',
   'agents.delegator.router.enabled': false,
   'agents.delegator.router.profiles': defaultRoutingProfiles(),
@@ -302,7 +303,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
   'ollama.models': {},
-  'ollama.numCtx': 8192,
+  'ollama.numCtx': 16384,
+  'ollama.keepAlive': 'default',
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',
