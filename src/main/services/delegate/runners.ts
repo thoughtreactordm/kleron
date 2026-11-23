@@ -767,7 +767,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   try {
     // A fixed context window does not reject an over-long prompt: the server
     // drops its front, which is the system prompt and the preload. Stop here.
-    const promptTokens = Math.ceil(Buffer.byteLength(messages[0].content + userMessage) / 4)
+    const promptTokens = Math.ceil(
+      (Buffer.byteLength(messages[0].content) + Buffer.byteLength(userMessage)) / 4
+    )
     if (params.numCtx && promptTokens > params.numCtx) {
       throw new Error(
         `Delegate prompt is about ${promptTokens} tokens, over the model's ${params.numCtx}-token context window. Shorten the prompt or preload fewer files.`
