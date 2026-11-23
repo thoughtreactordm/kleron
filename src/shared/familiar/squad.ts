@@ -199,6 +199,27 @@ export interface Job {
   endedAt?: number
 }
 
+/**
+ * A Hub job's `spaceId` (WS37-26, the first space-less job): it runs in a Hub
+ * chat, tied to no space and with no worktree, and reads every space through
+ * the Hub tools. Falsy, so a job line shows no space chip for it.
+ */
+export const HUB_JOB_SPACE = ''
+
+/** Whether a job runs in the Hub rather than in a space. */
+export const isHubJob = (job: Pick<Job, 'spaceId'>): boolean => job.spaceId === HUB_JOB_SPACE
+
+/** The morning brief (R22, U34–U36): a brief job's last reply, kept whole. */
+export interface SquadBrief {
+  jobId: string
+  familiar: FamiliarId
+  /** The Hub chat it ran in. */
+  chatId?: string
+  /** Markdown: Needs you, then overnight results. */
+  body: string
+  at: number
+}
+
 /** Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window. */
 export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
   'openrouter',

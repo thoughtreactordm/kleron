@@ -7,7 +7,7 @@
 // in the thread steers that job (U15). The thread is compacted past a token
 // budget, and job lines keep their links (R25).
 
-import type { FamiliarId, Job, JobState, SquadAsk, SquadFamiliarRef } from './squad'
+import type { FamiliarId, Job, JobState, SquadAsk, SquadBrief, SquadFamiliarRef } from './squad'
 
 /** A Familiar as the Hub's threads need it. */
 export interface SquadRosterEntry extends SquadFamiliarRef {
@@ -73,6 +73,8 @@ export interface SquadSummary {
   } | null
   /** The next schedule trigger of a switched-on Familiar. */
   next: { familiar: FamiliarId; at: number } | null
+  /** Today's morning brief, pinned in the Hub (U36); null until today's lands. */
+  brief: SquadBrief | null
 }
 
 // ── Needs you (§7: R23, U2) ──────────────────────────────────────────────────

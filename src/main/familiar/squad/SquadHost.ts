@@ -13,9 +13,11 @@ import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
   API_BILLED_BRANDS,
   HANDOFF_MAX_DEPTH,
+  HUB_JOB_SPACE,
   OPEN_JOB_STATES,
   TAKE_OVER_STATES,
   jobBranch,
+  isHubJob,
   scheduleKey,
   type CardHandoff,
   type Familiar,
@@ -27,6 +29,7 @@ import {
   type SquadAsk,
   type SquadAskRecord,
   type SquadAskState,
+  type SquadBrief,
   type SquadMemoryEntry,
   type SquadScheduleTrigger,
   type SquadSnapshot
@@ -38,12 +41,24 @@ import type {
 } from '../../../shared/familiar/squadThread'
 import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
 import type { SpaceEntry } from '../../../shared/spaces'
-import type { DispatchReport, HubDispatchInput, HubDispatchOutcome } from '../../kleron-tools/hub'
+import type {
+  DispatchReport,
+  HubDispatchInput,
+  HubDispatchOutcome,
+  HubJobDispatchInput
+} from '../../kleron-tools/hub'
+import {
+  BRIEF_LOOKBACK_MS,
+  briefFactsSection,
+  isBriefSlot,
+  type BriefAttention
+} from './crossSpaceBrief'
 import {
   MEMORY_UNUSED_JOBS,
   jobBrief,
   jobPrompt,
   withMemory,
+  withSection,
   type JobMemory,
   type JobOrigin,
   type JobSubject
@@ -112,6 +127,13 @@ export interface SquadHostDeps {
   fileCard?(spaceId: string, input: HandoffInput): SquadCard
   /** Hub dispatch (`HubChatsBackend.dispatch`). */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
+  /**
+   * Start a Hub job's chat in the Hub (`HubChatsBackend.dispatchHub`). Without
+   * it, a Hub job can't start.
+   */
+  dispatchHub?(input: HubJobDispatchInput): Promise<HubDispatchOutcome>
+  /** The live spaces' chats waiting on a prompt: the brief's Needs you lists them. */
+  attention?(): BriefAttention[]
   /** Null when no live space holds the chat. */
   readChat(chatId: string): JobChatState | null
   /** Stop the chat's running turn. */
@@ -171,6 +193,7 @@ export type AskAction = 'do' | 'dismiss'
 
 export interface StartJobInput {
   familiar: FamiliarId
+  /** {@link HUB_JOB_SPACE} for a Hub job: only the brief's schedule slot runs there (U34). */
   spaceId: string
   /** A card job. Without it, `message` is the job, or else `schedule`. */
   cardId?: string
@@ -233,6 +256,9 @@ const truncate = (text: string, max: number): string =>
 type Block = { reason: string; park?: JobParkedBy; spend?: boolean }
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
+
+/** The space a job reads memory in: its own, or every space's for a Hub job, as a thread does. */
+const memorySpaceOf = (job: Job): MemorySpace => (isHubJob(job) ? ANY_SPACE : job.spaceId)
 
 export class SquadHost {
   private timer: ReturnType<typeof setInterval> | null = null
@@ -403,6 +429,7 @@ export class SquadHost {
   startJob(input: StartJobInput): Job {
     const familiar = this.deps.squad().familiars.find((f) => f.id === input.familiar)
     if (!familiar) throw new Error(`No Familiar "${input.familiar}" in the squad.`)
+    if (input.spaceId === HUB_JOB_SPACE) return this.startHubJob(familiar, input)
     const space = this.deps.space(input.spaceId)
     if (!space) throw new Error(`No space "${input.spaceId}".`)
     let subject: JobSubject
@@ -467,10 +494,46 @@ export class SquadHost {
       tries: 0,
       createdAt: this.now()
     }
+    return this.queue(job)
+  }
+
+  private queue(job: Job): Job {
     this.deps.store.insertJob(job)
     this.deps.onChange?.()
     void this.pump()
     return job
+  }
+
+  /**
+   * The brief's slot (U34): one job in a Hub chat for every space, with no
+   * worktree and no branch. Only that slot runs in the Hub: a card or a
+   * message is always some space's work.
+   */
+  private startHubJob(familiar: Familiar, input: StartJobInput): Job {
+    const fired = input.schedule?.trigger
+    if (!fired || input.cardId || input.message || !isBriefSlot(familiar.id, fired)) {
+      throw new Error('Only the morning brief runs in the Hub: name a space for any other job.')
+    }
+    const waiting = this.openScheduleJob(familiar.id, HUB_JOB_SPACE, fired.schedule)
+    if (waiting) return waiting
+    const section = fired.section!
+    return this.queue({
+      id: ulid(),
+      familiar: familiar.id,
+      spaceId: HUB_JOB_SPACE,
+      trigger: fired,
+      title: section,
+      brief: jobBrief(familiar, { kind: 'brief', schedule: fired.schedule, section }),
+      branch: '',
+      worktree: null,
+      chatId: null,
+      state: 'queued',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      createdAt: this.now()
+    })
   }
 
   /** The Familiar's job for `schedule` in the space that hasn't ended yet. */
@@ -657,7 +720,8 @@ export class SquadHost {
       brandOf,
       usage,
       timezone: systemTimeZone(),
-      now
+      now,
+      brief: this.deps.store.latestBrief()
     })
   }
 
@@ -789,7 +853,7 @@ export class SquadHost {
     input: MemoryWrite
   ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
     const job = this.jobOf(jobId)
-    return this.rememberAs(job.familiar, job.spaceId, input, job)
+    return this.rememberAs(job.familiar, memorySpaceOf(job), input, job)
   }
 
   /**
@@ -833,7 +897,7 @@ export class SquadHost {
     ids: readonly string[]
   ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
     const job = this.jobOf(jobId)
-    return this.openMemory().recall(job.familiar, job.spaceId, ids)
+    return this.openMemory().recall(job.familiar, memorySpaceOf(job), ids)
   }
 
   /** Entry bodies by id for a Familiar's thread, which sees every space's (U28). */
@@ -869,7 +933,7 @@ export class SquadHost {
     const card = job.cardId ? this.deps.card(job.spaceId, job.cardId) : null
     const matched = await memory.match({
       familiar: job.familiar,
-      spaceId: job.spaceId,
+      spaceId: memorySpaceOf(job),
       ...(card ? { card: { workstream: card.workstream, labels: card.labels } } : {})
     })
     const started = this.deps.store
@@ -886,15 +950,39 @@ export class SquadHost {
     return { matched, unused }
   }
 
-  /** The brief a job first launches with: its memory joins it then. Never throws. */
+  /**
+   * The brief a job first launches with: its memory joins it then, and a Hub
+   * job's facts across every space (U34). Never throws.
+   */
   private async launchBrief(job: Job): Promise<string> {
     if (job.startedAt !== undefined) return job.brief
+    let brief = job.brief
+    if (isHubJob(job)) brief = withSection(brief, this.briefFacts())
     try {
       const mem = await this.jobMemory(job)
-      return mem ? withMemory(job.brief, mem) : job.brief
+      return mem ? withMemory(brief, mem) : brief
     } catch (err) {
       console.warn(`[squad] reading memory for job ${job.id} failed:`, err)
-      return job.brief
+      return brief
+    }
+  }
+
+  /** What the squad saw across every space since the last brief (U35). Never throws. */
+  private briefFacts(): string[] {
+    try {
+      const now = this.now()
+      const last = this.deps.store.latestBrief()?.at
+      return briefFactsSection({
+        asks: this.askViews(this.deps.squad().familiars),
+        attention: this.deps.attention?.() ?? [],
+        jobs: this.deps.store.listJobs(),
+        since: last ?? now - BRIEF_LOOKBACK_MS,
+        spaceName: (id) => this.deps.space(id)?.name ?? id,
+        now
+      })
+    } catch (err) {
+      console.warn("[squad] reading the brief's facts failed:", err)
+      return []
     }
   }
 
@@ -1117,6 +1205,10 @@ export class SquadHost {
         continue
       }
       if (report.status === 'done') {
+        if (isHubJob(job)) {
+          this.finishHubJob(job, report.reply ?? chat.lastReply, progress)
+          continue
+        }
         const { land } = this.deps
         if (job.base && job.worktree && land) {
           this.landing.add(job.id)
@@ -1163,6 +1255,35 @@ export class SquadHost {
         })
       }
     }
+  }
+
+  /**
+   * A Hub job's turn ended (U36): its reply is the brief, kept whole before the
+   * job is done, so the thread line, the pin and Discord all read it. Its reply
+   * names other jobs' PRs, so it is never read as its own.
+   */
+  private finishHubJob(job: Job, reply: string | null | undefined, progress: JobPatch): void {
+    const body = reply?.trim()
+    if (body) {
+      this.deps.store.saveBrief({
+        jobId: job.id,
+        familiar: job.familiar,
+        ...(job.chatId ? { chatId: job.chatId } : {}),
+        body,
+        at: this.now()
+      })
+    }
+    this.update(job.id, { ...progress, state: 'done', waitReason: null, endedAt: this.now() })
+  }
+
+  /** The newest morning brief, or null before the first. */
+  latestBrief(): SquadBrief | null {
+    return this.deps.store.latestBrief()
+  }
+
+  /** A brief job's kept reply. */
+  briefOf(jobId: string): SquadBrief | null {
+    return this.deps.store.briefFor(jobId)
   }
 
   /**
@@ -1366,8 +1487,9 @@ export class SquadHost {
 
   private async launch(job: Job): Promise<void> {
     const familiar = this.deps.squad().familiars.find((f) => f.id === job.familiar)
-    const entry = this.deps.space(job.spaceId)
     if (!familiar) return
+    if (isHubJob(job)) return this.launchInHub(job, familiar)
+    const entry = this.deps.space(job.spaceId)
     if (!entry) {
       const why = 'Its space is gone from the registry'
       this.stick(job, why, `"${job.title}" can't start: ${why.toLowerCase()}.`)
@@ -1390,35 +1512,67 @@ export class SquadHost {
           ...(job.base ? { base: job.base } : {})
         }
       })
-      if (!outcome.ok) {
-        // A space another instance holds, or one that can't be reached, stays
-        // that way: stuck for you, rather than starting the moment it frees up.
-        if (outcome.lasting) {
-          this.stick(job, outcome.error, `"${job.title}" can't start: ${outcome.error}`)
-        } else {
-          this.update(job.id, { waitReason: `Couldn't start: ${outcome.error}` })
-        }
-        return
-      }
-      const ranOn = outcome.brand ?? brand ?? null
-      this.update(job.id, {
-        state: 'running',
-        ...(brief !== job.brief ? { brief } : {}),
-        chatId: outcome.chatId,
-        branch: outcome.prepared?.branch ?? job.branch,
-        worktree: outcome.prepared?.path ?? job.worktree,
-        brand: ranOn,
-        paid: !!ranOn && API_BILLED_BRANDS.has(ranOn as AgentBrand),
-        // A new chat's cost starts at zero: carry what the earlier ones spent.
-        costBaseUsd: job.costUsd,
-        startedAt: job.startedAt ?? this.now(),
-        waitReason: null,
-        parkedBy: null
-      })
+      this.launched(job, brief, outcome, brand)
     } catch (err) {
       this.update(job.id, {
         waitReason: `Couldn't start: ${err instanceof Error ? err.message : String(err)}`
       })
     }
+  }
+
+  /** Start a Hub job's chat in the Hub (U34): no space to wake, no worktree to cut. */
+  private async launchInHub(job: Job, familiar: Familiar): Promise<void> {
+    try {
+      if (!this.deps.dispatchHub) throw new Error("Kleron can't start a chat in the Hub from here")
+      const { brand, model } = parseFamiliarAgent(familiar.agent)
+      const brief = await this.launchBrief(job)
+      const outcome = await this.deps.dispatchHub({
+        origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
+        prompt: jobPrompt({ ...job, brief }),
+        title: `${familiar.name}: ${job.title}`,
+        ...(brand ? { agent: brand } : {}),
+        ...(model ? { model } : {}),
+        permissionMode: UNATTENDED
+      })
+      this.launched(job, brief, outcome, brand)
+    } catch (err) {
+      this.update(job.id, {
+        waitReason: `Couldn't start: ${err instanceof Error ? err.message : String(err)}`
+      })
+    }
+  }
+
+  /** Record a dispatch: the job runs in its chat, or waits (or sticks) with why. */
+  private launched(
+    job: Job,
+    brief: string,
+    outcome: HubDispatchOutcome,
+    brand: string | undefined
+  ): void {
+    if (!outcome.ok) {
+      // A space another instance holds, or one that can't be reached, stays
+      // that way: stuck for you, rather than starting the moment it frees up.
+      if (outcome.lasting) {
+        this.stick(job, outcome.error, `"${job.title}" can't start: ${outcome.error}`)
+      } else {
+        this.update(job.id, { waitReason: `Couldn't start: ${outcome.error}` })
+      }
+      return
+    }
+    const ranOn = outcome.brand ?? brand ?? null
+    this.update(job.id, {
+      state: 'running',
+      ...(brief !== job.brief ? { brief } : {}),
+      chatId: outcome.chatId,
+      branch: outcome.prepared?.branch ?? job.branch,
+      worktree: outcome.prepared?.path ?? job.worktree,
+      brand: ranOn,
+      paid: !!ranOn && API_BILLED_BRANDS.has(ranOn as AgentBrand),
+      // A new chat's cost starts at zero: carry what the earlier ones spent.
+      costBaseUsd: job.costUsd,
+      startedAt: job.startedAt ?? this.now(),
+      waitReason: null,
+      parkedBy: null
+    })
   }
 }

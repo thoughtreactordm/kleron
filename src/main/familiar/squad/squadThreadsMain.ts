@@ -7,12 +7,13 @@
 import { app, ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import type {
-  Familiar,
-  FamiliarId,
-  Job,
-  JobState,
-  SquadAskRecord
+import {
+  isHubJob,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type JobState,
+  type SquadAskRecord
 } from '../../../shared/familiar/squad'
 import {
   SQUAD_DELIVER_CHANNEL,
@@ -78,6 +79,13 @@ function threadFamiliar(roster: SquadRoster, conversationId: string): Familiar |
   return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
 }
 
+/** The Familiar whose Hub job a Hub conversation is (the brief, U34). */
+function hubJobFamiliar(roster: SquadRoster, conversationId: string): Familiar | null {
+  const origin = getConversation(SCRATCH_PROJECT_KEY, conversationId)?.origin
+  if (origin?.kind !== 'squad-job') return null
+  return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
+}
+
 /**
  * Ask the window to deliver a message to the squad: `kleron_squad_message`,
  * or `@name …` from the chat app (`fromChatApp`, U33), whose reply the window
@@ -119,6 +127,7 @@ export function askWindow(
 export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
   setSquadThreadsBackend({
     familiarOf: (conversationId) => threadFamiliar(roster, conversationId),
+    hubJobOf: (conversationId) => hubJobFamiliar(roster, conversationId),
     steer: (conversationId) => {
       const familiar = threadFamiliar(roster, conversationId)
       if (familiar) {
@@ -131,6 +140,8 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
         )
       }
       if (!chatDbRouter.isHubChat(conversationId)) return null
+      // A Hub job has its brief: it isn't a chat passing messages to the squad.
+      if (hubJobFamiliar(roster, conversationId)) return null
       return hubSquadSteer(roster.squad.familiars.filter((f) => f.on))
     }
   })
@@ -177,12 +188,15 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       const note =
         event === 'stuck'
           ? job.waitReason
-          : // A job with no card has nowhere else to show what it found (R30).
-            event === 'done' && !job.cardId
-            ? job.checkpoint?.summary
-            : event === 'done' && job.landedOn
-              ? `Landed on ${job.landedOn}`
-              : undefined
+          : // The brief, whole: the checkpoint is cut short (U36).
+            event === 'done' && isHubJob(job)
+            ? (host.briefOf(job.id)?.body ?? job.checkpoint?.summary)
+            : // A job with no card has nowhere else to show what it found (R30).
+              event === 'done' && !job.cardId
+              ? job.checkpoint?.summary
+              : event === 'done' && job.landedOn
+                ? `Landed on ${job.landedOn}`
+                : undefined
       broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
     },
     onAsk(rec, job) {

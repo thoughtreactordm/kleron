@@ -32,6 +32,8 @@ export type JobSubject =
     }
   | { kind: 'message'; text: string }
   | { kind: 'schedule'; schedule: string; section?: string; space: string }
+  /** Cid's morning pass as the cross-space brief (U34): one Hub job for every space. */
+  | { kind: 'brief'; schedule: string; section: string }
 
 /** A scheduled job's task (WS37-18): its playbook section, in this one space. */
 function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[] {
@@ -44,6 +46,29 @@ function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[]
     '',
     `This job covers the space ${s.space} only: each open space gets its own job for this slot.`,
     'Report what you found in your last message. Open a pull request only if you changed code.'
+  ]
+}
+
+/**
+ * The brief job's task (U34, U35): every space at once, from the Hub, and a
+ * last message in two parts only, which Kleron pins and posts as it stands.
+ */
+function briefSection(s: Extract<JobSubject, { kind: 'brief' }>): string[] {
+  return [
+    `## Scheduled: ${s.section} (${s.schedule})`,
+    '',
+    `It's time for the "${s.section}" part of your playbook. This job runs in the Hub, not in a space, and covers every space at once: there is one brief, not one per space.`,
+    '',
+    "- Read each space's board, its pull requests and the last day of its job chats with the Kleron tools, passing `space` on every call. `kleron_spaces_list` lists the spaces. Cold spaces are read from disk: never dispatch to one or open it.",
+    '- "What the squad saw" below is Kleron\'s own record of the squad\'s asks and jobs across every space. Start from it, and add what the boards and PRs show (a card that moved, a PR someone else opened).',
+    '- Your last message is the brief. Kleron posts it as it stands to your thread, pins it in the Hub and sends it to Discord, so write nothing else in it: no preamble, no report of what you did.',
+    '',
+    'The brief has two parts, and only these two:',
+    '',
+    "1. `## Needs you`: what waits on the user across every space, blocking first, then oldest first. One line each, naming the space. A board move you'd propose (a merged card still open, a stale card, a card with no acceptance criteria) goes here too, as one line.",
+    '2. `## Overnight`: pull requests opened, cards done and jobs stuck since the last brief. One line each, naming the space, with a link: the PR, else the card as `[<id>](kleron://card/<id>)`.',
+    '',
+    'No suggested picks and no spend line. A part with nothing in it says so in one line.'
   ]
 }
 
@@ -91,6 +116,12 @@ const READ_ONLY_RULES = [
   '- Your last message is what the owner sees in your thread when the job ends, so put your result there, ready to read: not a report of what you did.'
 ]
 
+/** A Hub job (the brief): no worktree, no space, and it only reads (U34). */
+const HUB_JOB_RULES = [
+  '- You run unattended, in a Hub chat: no space, no worktree and no branch. Nobody answers questions mid-job: decide, or say in your last message what you need.',
+  '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.'
+]
+
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const base = subject.kind === 'card' ? subject.base : undefined
@@ -107,7 +138,15 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
         ]
       : subject.kind === 'schedule'
         ? scheduleSection(subject)
-        : ['## The message', '', subject.text.trim()]
+        : subject.kind === 'brief'
+          ? briefSection(subject)
+          : ['## The message', '', subject.text.trim()]
+  const hub = subject.kind === 'brief'
+  const rules = hub
+    ? HUB_JOB_RULES
+    : familiar.code === false
+      ? READ_ONLY_RULES
+      : codeRules(familiar, base)
   return [
     `# Job brief`,
     '',
@@ -121,12 +160,19 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '',
     '## How this job runs',
     '',
-    ...(familiar.code === false ? READ_ONLY_RULES : codeRules(familiar, base)),
-    "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
-    `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`,
-    ...(familiar.code === false
-      ? []
-      : ["- End with a short report: what you did, and what's left."])
+    ...rules,
+    ...(hub
+      ? [
+          // The Hub refuses the job tools that need a space: say it in the brief instead.
+          "- Work you find for another domain, and anything only the user can do, goes in the brief under Needs you. From the Hub you can't file cards or asks."
+        ]
+      : [
+          "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
+          `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`,
+          ...(familiar.code === false
+            ? []
+            : ["- End with a short report: what you did, and what's left."])
+        ])
   ].join('\n')
 }
 
@@ -230,12 +276,19 @@ function nudgeSection(unused: readonly SquadMemoryEntry[]): string[] {
  * Memory section goes before "How this job runs", the nudge at the end.
  */
 export function withMemory(brief: string, memory: JobMemory): string {
-  const section = memorySection(memory.matched)
   const nudge = ['', ...nudgeSection(memory.unused)].join('\n')
-  if (!section.length) return brief + '\n' + nudge
+  return withSection(brief, memorySection(memory.matched)) + '\n' + nudge
+}
+
+/**
+ * The brief with a section joined before "How this job runs": its memory, or
+ * the brief job's facts.
+ */
+export function withSection(brief: string, section: readonly string[]): string {
+  if (!section.length) return brief
   const at = brief.indexOf('\n## How this job runs')
   const block = '\n' + section.join('\n') + '\n'
-  return (at === -1 ? brief + block : brief.slice(0, at) + block + brief.slice(at)) + '\n' + nudge
+  return at === -1 ? brief + block : brief.slice(0, at) + block + brief.slice(at)
 }
 
 /**
@@ -250,7 +303,9 @@ export function jobPrompt(job: Job): string {
     '',
     '## Picking back up',
     '',
-    'This job stopped before it finished. Your worktree and branch are as you left them: check `git status` and `git log` there before carrying on.',
+    job.worktree
+      ? 'This job stopped before it finished. Your worktree and branch are as you left them: check `git status` and `git log` there before carrying on.'
+      : 'This job stopped before it finished. Start again from the brief above.',
     ...(where ? ['', 'Where it got to:', '', where] : []),
     ...(job.hint?.trim()
       ? ['', "It got stuck, and the user's hint for this attempt is:", '', job.hint.trim()]

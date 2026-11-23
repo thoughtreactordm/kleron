@@ -10,7 +10,7 @@ import type { AdapterCapabilities } from '../../shared/adapters/types'
 import type { KleronToolProfile } from '../../shared/familiar/types'
 import type { KleronTool } from './core'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
-import { squadThreadOf } from '../familiar/squad/squadThreads'
+import { squadHubJobOf, squadThreadOf } from '../familiar/squad/squadThreads'
 
 // ── Gating ───────────────────────────────────────────────────────────────────
 
@@ -121,7 +121,7 @@ export function kleronToolGateInput(opts: {
   const { cwd, conversationId, ...rest } = opts
   return {
     ...rest,
-    squadJob: !!squadWorktreeOf(cwd),
+    squadJob: !!squadWorktreeOf(cwd) || !!squadHubJobOf(conversationId),
     squadThread: !!squadThreadOf(conversationId),
     modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
@@ -228,7 +228,8 @@ export const gateChatFamiliar = (): boolean => false
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub && !isFamiliar(g)
 /** Dispatching work to a space: a Hub chat, but not a Familiar's thread, whose code changes are jobs (R25). */
-export const gateHubDispatch = (g: KleronToolGateInput): boolean => gateHub(g) && !g.squadThread
+export const gateHubDispatch = (g: KleronToolGateInput): boolean =>
+  gateHub(g) && !g.squadThread && !g.squadJob
 /** A squad job's own tools (`kleron_squad_ask`, `_file_card`): sessions in a squad worktree only. */
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** Squad memory (`kleron_squad_remember`, `kleron_squad_recall`): a job, or a Familiar's thread (U28). */
@@ -237,7 +238,7 @@ export const gateSquadMemory = (g: KleronToolGateInput): boolean => !!g.squadJob
 export const gateSquadThread = (g: KleronToolGateInput): boolean => !!g.squadThread
 /** Passing a message to the squad (`kleron_squad_message`): a plain Hub chat, while Familiar is on. */
 export const gateSquadMessage = (g: KleronToolGateInput): boolean =>
-  gateHub(g) && !g.squadThread && !!g.familiarEnabled
+  gateHub(g) && !g.squadThread && !g.squadJob && !!g.familiarEnabled
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal access. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled

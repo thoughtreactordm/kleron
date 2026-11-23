@@ -395,6 +395,19 @@ const api = {
       ipcRenderer.removeListener('hub:dispatch', handler)
     }
   },
+  // A squad Hub job (WS37-26): its chat is made in the Hub, answered on hub:dispatch-reply.
+  onHubJobDispatch: (
+    callback: (request: import('../shared/spaces').HubJobDispatchRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: import('../shared/spaces').HubJobDispatchRequest
+    ): void => callback(request)
+    ipcRenderer.on('hub:dispatch-hub', handler)
+    return () => {
+      ipcRenderer.removeListener('hub:dispatch-hub', handler)
+    }
+  },
   hubDispatchReply: (reply: import('../shared/spaces').HubDispatchReply): void =>
     ipcRenderer.send('hub:dispatch-reply', reply),
   hubDispatchStatus: (chatId: string) =>

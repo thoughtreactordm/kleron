@@ -17,6 +17,7 @@ import type {
   SquadAsk,
   SquadAskRecord,
   SquadAskState,
+  SquadBrief,
   SquadTrigger
 } from '../../../shared/familiar/squad'
 import {
@@ -72,6 +73,24 @@ interface AskRow {
   error: string | null
   created_at: number
   resolved_at: number | null
+}
+
+interface BriefRow {
+  job_id: string
+  familiar: string
+  chat_id: string | null
+  body: string
+  at: number
+}
+
+function rowToBrief(row: BriefRow): SquadBrief {
+  return {
+    jobId: row.job_id,
+    familiar: row.familiar,
+    ...(row.chat_id ? { chatId: row.chat_id } : {}),
+    body: row.body,
+    at: row.at
+  }
 }
 
 const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
@@ -558,6 +577,34 @@ export class SquadStore {
       .prepare('SELECT * FROM squad_handoffs WHERE space_id = ? ORDER BY created_at, id')
       .all(spaceId) as HandoffRow[]
     return rows.map(rowToHandoff)
+  }
+
+  // ── The morning brief (R22, U34–U36) ──────────────────────────────────────
+
+  /** Keep a brief job's reply whole. A retry's later reply replaces it. */
+  saveBrief(brief: SquadBrief): void {
+    this.db
+      .prepare(
+        `INSERT INTO squad_briefs (job_id, familiar, chat_id, body, at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(job_id) DO UPDATE SET chat_id = excluded.chat_id, body = excluded.body, at = excluded.at`
+      )
+      .run(brief.jobId, brief.familiar, brief.chatId ?? null, brief.body, brief.at)
+  }
+
+  /** The newest brief, or null before the first. */
+  latestBrief(): SquadBrief | null {
+    const row = this.db
+      .prepare('SELECT * FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1')
+      .get() as BriefRow | undefined
+    return row ? rowToBrief(row) : null
+  }
+
+  /** A brief job's kept reply, or null. */
+  briefFor(jobId: string): SquadBrief | null {
+    const row = this.db.prepare('SELECT * FROM squad_briefs WHERE job_id = ?').get(jobId) as
+      | BriefRow
+      | undefined
+    return row ? rowToBrief(row) : null
   }
 
   // ── Pauses (U18) ──────────────────────────────────────────────────────────

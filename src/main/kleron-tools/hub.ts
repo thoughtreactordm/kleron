@@ -157,6 +157,12 @@ export interface HubDispatchInput {
   worktree: boolean | NamedWorktree
 }
 
+/**
+ * A squad Hub job's chat (spec-familiar-squad U34): made in the Hub's own db,
+ * tied to no space and with no worktree, as a Familiar's thread is.
+ */
+export type HubJobDispatchInput = Omit<HubDispatchInput, 'entry' | 'worktree'>
+
 /** A worktree named for its branch (spec-familiar-squad R17). */
 export interface NamedWorktree {
   branch: string
@@ -200,6 +206,8 @@ export interface DispatchedChat {
 export interface HubChatsBackend {
   /** Wake the space if it isn't live, create the chat there and send the prompt. Resolves once the chat exists. */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
+  /** Create a chat in the Hub and send the prompt (a squad Hub job). Resolves once the chat exists. */
+  dispatchHub?(input: HubJobDispatchInput): Promise<HubDispatchOutcome>
   /** A chat by id, from any live space's db, or null. */
   read(chatId: string): DispatchedChat | null
 }

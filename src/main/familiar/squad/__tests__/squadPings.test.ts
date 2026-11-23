@@ -125,6 +125,19 @@ describe('SquadPings', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('pings the brief when its switch is on, and leaves the chat app line to the brief itself', () => {
+    const brief = {
+      ...JOB,
+      familiar: 'cid',
+      trigger: { schedule: 'weekdays 08:00', section: CID_BRIEF_SECTION },
+      state: 'done'
+    } as Job
+    const { pings, sent, said } = setup({ ...DEFAULTS, brief: true })
+    pings.jobChanged(brief, 'running')
+    expect(sent).toHaveLength(1)
+    expect(said).toHaveLength(0)
+  })
+
   it("pings a stuck job's ask under stuck alone", () => {
     const { pings, asks, sent } = setup({ ...DEFAULTS, 'needs-you': false, stuck: true })
     asks.push(POST, STUCK)

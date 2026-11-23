@@ -5,6 +5,7 @@ import type {
   DispatchStatusSnapshot,
   HubDispatchReply,
   HubDispatchRequest,
+  HubJobDispatchRequest,
   LiveSpace,
   SpaceRestoreFailure,
   SpaceEntry,
@@ -262,6 +263,8 @@ declare global {
       spacesReveal: (id: string) => Promise<void>
       /** Main asks this window to start a Hub dispatch's chat (WS35-24). Main window only. */
       onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
+      /** Main asks this window to start a squad Hub job's chat in the Hub (WS37-26). Main window only. */
+      onHubJobDispatch: (callback: (request: HubJobDispatchRequest) => void) => () => void
       /** Answer a dispatch once its chat exists (or why it couldn't be made). */
       hubDispatchReply: (reply: HubDispatchReply) => void
       /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */

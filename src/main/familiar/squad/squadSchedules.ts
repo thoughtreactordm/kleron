@@ -3,9 +3,12 @@
 // (`../scheduler.ts`), whose state lives in squad.db. The scheduler fires each
 // slot once, across restarts and sleep. A slot queues one job per live space
 // through `SquadHost.startJob`, which then goes through the usual caps, pause,
-// quota and allowance. Electron-free: the OS wake events come in from squadMain.
+// quota and allowance. Cid's morning pass is the exception (WS37-26, U34): it
+// queues one Hub job, the cross-space brief. Electron-free: the OS wake events
+// come in from squadMain.
 
 import {
+  HUB_JOB_SPACE,
   parseSquadSchedule,
   scheduleKey,
   type Familiar,
@@ -16,6 +19,7 @@ import {
 } from '../../../shared/familiar/squad'
 import { nextWallSlot, systemTimeZone } from '../../../shared/familiar/wallClock'
 import { Scheduler, type ScheduleSource, type ScheduleStateStore } from '../scheduler'
+import { isBriefSlot } from './crossSpaceBrief'
 import type { StartJobInput } from './SquadHost'
 
 export interface SquadSchedulesDeps {
@@ -125,6 +129,15 @@ export class SquadSchedules {
       fire: async (slot) => {
         const trigger = this.trigger(this.familiar(familiarId), key)
         if (!trigger) return
+        // The brief covers every space from the Hub, cold ones too, so it needs none open.
+        if (isBriefSlot(familiarId, trigger)) {
+          this.deps.startJob({
+            familiar: familiarId,
+            spaceId: HUB_JOB_SPACE,
+            schedule: { trigger, slot: slot.getTime() }
+          })
+          return
+        }
         const spaces = this.deps.spaces()
         if (!spaces.length) throw new Error('No space is open, so the slot had nowhere to run.')
         const failed: string[] = []

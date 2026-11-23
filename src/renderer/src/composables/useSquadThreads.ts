@@ -16,7 +16,7 @@
 //   starts posts its reply back there as the Familiar (U33);
 // - past its token budget, a thread folds its older talk into a summary (R25).
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import type { FamiliarId, Job } from '@shared/familiar/squad'
+import { HUB_JOB_SPACE, type FamiliarId, type Job } from '@shared/familiar/squad'
 import {
   SQUAD_THREAD_LINE_CHANNEL,
   THREAD_SUMMARY_HEADING,
@@ -357,9 +357,14 @@ export function useSquadThreads(): SquadThreadsApi {
     }
   }
 
-  /** Switch to the job's space and focus its chat there. */
+  /** Switch to the job's space and focus its chat there; a Hub job's chat opens in the Hub. */
   async function openJobChat(spaceId: string, chatId: string): Promise<void> {
     try {
+      if (spaceId === HUB_JOB_SPACE) {
+        if (!atHub.value) strip.goHub()
+        await chat.switchConversation(chatId)
+        return
+      }
       // enterSpace reports its own failures.
       if (!(await strip.enterSpace(spaceId))) return
       await layout.openConversationPanel(chatId)

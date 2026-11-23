@@ -11,6 +11,7 @@ import {
   type Job,
   type SquadAsk,
   type SquadAskRecord,
+  type SquadBrief,
   type SquadFamiliarRef
 } from '../../../shared/familiar/squad'
 import type {
@@ -18,7 +19,7 @@ import type {
   SquadFamiliarStatus,
   SquadSummary
 } from '../../../shared/familiar/squadThread'
-import { nextWallSlot } from '../../../shared/familiar/wallClock'
+import { localDay, nextWallSlot } from '../../../shared/familiar/wallClock'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import { askNote } from './squadThreads'
 
@@ -164,6 +165,8 @@ export interface SquadSummaryInput {
   usage: ReadonlyMap<string, ProviderUsageSnapshot | null>
   timezone: string
   now: number
+  /** The newest morning brief: the summary pins it while it is today's (U36). */
+  brief?: SquadBrief | null
 }
 
 /** An unnamed agent runs on the chat's default, which is Claude unless you set another. */
@@ -239,5 +242,11 @@ export function squadSummary(input: SquadSummaryInput): SquadSummary {
     }
   }
 
-  return { paused, allowance: { spentUsd, capUsd, resetsAt, holding }, quota, next }
+  // Today's only: yesterday's brief is stale by the time you read it.
+  const brief =
+    input.brief && localDay(new Date(input.brief.at)) === localDay(new Date(input.now))
+      ? input.brief
+      : null
+
+  return { paused, allowance: { spentUsd, capUsd, resetsAt, holding }, quota, next, brief }
 }

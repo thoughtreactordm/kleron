@@ -46,7 +46,17 @@
           class="shrink-0"
         />
       </div>
-      <p class="type-micro truncate text-muted">
+      <!-- A Hub job (the brief) has no space, branch or worktree: it reads every space. -->
+      <p
+        v-if="!job.spaceId"
+        class="type-micro truncate text-muted"
+      >
+        {{ jc.name.value }}'s job in the Hub · every space · read-only · unattended
+      </p>
+      <p
+        v-else
+        class="type-micro truncate text-muted"
+      >
         {{ jc.name.value }}'s job in {{ spaceName }} ·
         <UIcon
           name="i-lucide-git-branch"

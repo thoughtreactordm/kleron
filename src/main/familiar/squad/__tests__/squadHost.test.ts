@@ -4,16 +4,22 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  Familiar,
-  Job,
-  JobPrState,
-  JobState,
-  SquadSnapshot
+import {
+  HUB_JOB_SPACE,
+  type Familiar,
+  type Job,
+  type JobPrState,
+  type JobState,
+  type SquadSnapshot
 } from '../../../../shared/familiar/squad'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
 import type { SpaceEntry } from '../../../../shared/spaces'
-import type { HubDispatchInput, HubDispatchOutcome } from '../../../kleron-tools/hub'
+import type {
+  HubDispatchInput,
+  HubDispatchOutcome,
+  HubJobDispatchInput
+} from '../../../kleron-tools/hub'
+import type { BriefAttention } from '../crossSpaceBrief'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import type { FamiliarDb } from '../../store'
 import {
@@ -89,6 +95,10 @@ interface Harness {
   squad: SquadSnapshot
   caps: SquadCaps
   dispatched: HubDispatchInput[]
+  /** Hub jobs' chats (the brief, U34). */
+  hubDispatched: HubJobDispatchInput[]
+  /** The live spaces' chats waiting on a prompt. */
+  attention: BriefAttention[]
   chats: Map<string, JobChatState>
   stopped: string[]
   /** Chats whose session Take over ended, and worktrees it handed back. */
@@ -130,6 +140,8 @@ function harness(db = openDb()): Harness {
       maxTries: 3
     },
     dispatched: [],
+    hubDispatched: [],
+    attention: [],
     chats: new Map(),
     stopped: [],
     ended: [],
@@ -179,6 +191,18 @@ function harness(db = openDb()): Harness {
           self.dispatched.push(input)
           return self.dispatchResult(input)
         },
+        dispatchHub: async (input) => {
+          self.hubDispatched.push(input)
+          return {
+            ok: true,
+            chatId: `hub-chat-${++chatN}`,
+            agent: 'Claude Sonnet',
+            brand: 'claude',
+            worktree: false,
+            woke: false
+          }
+        },
+        attention: () => self.attention,
         readChat: (id) => self.chats.get(id) ?? null,
         stopChat: (id) => self.stopped.push(id),
         endChat: (id) => self.ended.push(id),
@@ -1173,5 +1197,104 @@ describe('memory (WS37-19)', () => {
     h.host = h.make()
     const j = await queue()
     await expect(h.host.recall(j.id, ['x'])).rejects.toThrow(/memory isn't open/)
+  })
+})
+
+describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
+  const BRIEF = { schedule: 'weekdays 08:00', section: 'Morning pass' }
+  const SLOT = Date.parse('2026-11-23T08:00:00Z')
+  const brief = (): Job =>
+    h.host.startJob({
+      familiar: 'cid',
+      spaceId: HUB_JOB_SPACE,
+      schedule: { trigger: BRIEF, slot: SLOT }
+    })
+
+  it('starts in a Hub chat: no space, no worktree, no branch, unattended', async () => {
+    const j = brief()
+    expect(j).toMatchObject({
+      spaceId: HUB_JOB_SPACE,
+      branch: '',
+      worktree: null,
+      title: 'Morning pass'
+    })
+    await h.host.pump()
+    expect(h.dispatched).toHaveLength(0)
+    expect(h.hubDispatched[0]).toMatchObject({
+      origin: { kind: 'squad-job', familiar: 'cid', jobId: j.id },
+      title: 'Cid: Morning pass',
+      permissionMode: 'auto'
+    })
+    expect(h.hubDispatched[0]).not.toHaveProperty('worktree')
+    expect(job(j.id)).toMatchObject({ state: 'running', chatId: 'hub-chat-1', worktree: null })
+  })
+
+  it("briefs it with every space's asks, waiting chats and overnight results", async () => {
+    // Overnight: one PR opened, one stuck, both in the space.
+    const pr = await queue('vivi', 'Fix the flaky test')
+    h.chats.set(
+      pr.chatId!,
+      running({
+        report: { status: 'done', reply: 'https://github.com/o/r/pull/7' }
+      })
+    )
+    await h.host.pump()
+    h.host.fileAsk(pr.id, { kind: 'post', target: 'pr:7', draft: 'Ready for review.' })
+    h.attention = [
+      { spaceId: SPACE.id, label: 'Allow Bash?', context: 'Fix login', createdAt: NOW - 60_000 }
+    ]
+    clock = NOW + 60_000
+    const j = brief()
+    await h.host.pump()
+    const prompt = h.hubDispatched[0].prompt
+    expect(prompt).toContain('covers every space at once')
+    expect(prompt).toContain('No suggested picks and no spend line.')
+    expect(prompt).toContain('## What the squad saw')
+    // The waiting chat blocks, so it leads; the post ask didn't stop its job.
+    const needs = prompt.slice(prompt.indexOf('Needs you, blocking first'))
+    expect(needs.indexOf('[blocking] Kleron · chat "Fix login": Allow Bash?')).toBeGreaterThan(-1)
+    expect(needs.indexOf('Allow Bash?')).toBeLessThan(needs.indexOf('post:'))
+    expect(prompt).toContain(
+      '- PR opened: Fix the flaky test (Kleron) · https://github.com/o/r/pull/7'
+    )
+    expect(job(j.id).brief).toContain('## What the squad saw')
+  })
+
+  it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {
+    const j = brief()
+    await h.host.pump()
+    const body = `## Needs you\n\n- Nothing.\n\n## Overnight\n\n- PR opened: https://github.com/o/r/pull/9\n${'x'.repeat(3000)}`
+    h.chats.set('hub-chat-1', running({ report: { status: 'done', reply: body }, lastReply: body }))
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'done' })
+    expect(job(j.id).prUrl).toBeUndefined()
+    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'cid' })
+    const summary = await h.host.summary(h.squad.familiars)
+    expect(summary.brief?.body).toBe(body)
+    // Tomorrow, it is no longer today's brief.
+    clock = NOW + 24 * 60 * 60_000
+    expect((await h.host.summary(h.squad.familiars)).brief).toBeNull()
+  })
+
+  it("folds a slot into the brief job that hasn't ended", () => {
+    h.squad = {
+      ...h.squad,
+      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'cid' }))
+    }
+    const first = brief()
+    expect(brief().id).toBe(first.id)
+  })
+
+  it('runs only the brief in the Hub', () => {
+    expect(() =>
+      h.host.startJob({ familiar: 'vivi', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
+    ).toThrow(/Only the morning brief runs in the Hub/)
+    expect(() =>
+      h.host.startJob({
+        familiar: 'vivi',
+        spaceId: HUB_JOB_SPACE,
+        schedule: { trigger: BRIEF, slot: SLOT }
+      })
+    ).toThrow(/Only the morning brief/)
   })
 })

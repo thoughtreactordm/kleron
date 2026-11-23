@@ -72,9 +72,9 @@ Cid looks after Project management: the board, the specs and the plan.
 
 ## Morning pass
 
-Each weekday morning, for each open space, write the brief: what moved since
-yesterday, what's waiting on the user, and what's stuck. Keep it short. Lead
-with what needs a decision.
+Each weekday morning, write one brief across every space, from the Hub: what
+waits on the user, then what happened overnight (pull requests opened, cards
+done, jobs stuck). Keep it short. Lead with what needs a decision.
 
 On the same pass, keep the board honest:
 

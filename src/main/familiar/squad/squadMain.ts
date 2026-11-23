@@ -13,7 +13,9 @@ import { createRequire } from 'module'
 import type Database from 'better-sqlite3'
 import {
   DOMAIN_CAP_HINT,
+  HUB_JOB_SPACE,
   OPEN_JOB_STATES,
+  isHubJob,
   SQUAD_CHANGED_CHANNEL,
   type FamiliarDraftCheck,
   type FamiliarId,
@@ -37,13 +39,18 @@ import { kanbanServiceFor } from '../../services/KanbanService'
 import { workstreamService } from '../../services/WorkstreamService'
 import { allowAppRoot } from '../../services/projectState'
 import { WikiService } from '../../services/WikiService'
-import { getConversationCostUsd } from '../../services/ChatDatabase'
+import {
+  getConversation,
+  getConversationCostUsd,
+  getMessagesByConversation
+} from '../../services/ChatDatabase'
+import { SCRATCH_PROJECT_KEY } from '../../services/chatDbRouting'
 import { getSpacePmRoot, listLiveSpaces } from '../../services/projectState'
 import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
-import { dispatchReport, getHubChatsBackend } from '../../kleron-tools/hub'
+import { dispatchReport, getHubChatsBackend, type DispatchedChat } from '../../kleron-tools/hub'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
 import { resolveHubSpace, spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
 import { runGh } from '../github'
@@ -67,6 +74,7 @@ import {
   type SquadCard
 } from './SquadHost'
 import { BUILT_IN_FAMILIARS, CID_BRIEF_SECTION } from './builtIns'
+import type { BriefAttention } from './crossSpaceBrief'
 import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
 import { withOn } from './familiarFile'
 import { SquadMemory } from './SquadMemory'
@@ -260,9 +268,48 @@ function claimBoardCard(spaceId: string, cardId: string, chatId: string): void {
 /** Live spaces: where a card can enter Agent To Do. */
 const liveSpaceIds = (): string[] => listLiveSpaces().map((s) => s.id)
 
+/** The messages a Hub job's read takes: the tail holds its prompt and its reply. */
+const HUB_JOB_TAIL = 24
+
+/**
+ * A Hub job's chat (U34), from the Hub's own db. The Hub sends no status
+ * report, so a turn the session journal holds open reads as running.
+ */
+function readHubJobChat(chatId: string): JobChatState | null {
+  const conversation = getConversation(SCRATCH_PROJECT_KEY, chatId)
+  if (conversation?.origin?.kind !== 'squad-job') return null
+  const { messages } = getMessagesByConversation(SCRATCH_PROJECT_KEY, chatId, {
+    limit: HUB_JOB_TAIL
+  })
+  // The Hub is never closed: a chat with no reply yet is starting, not orphaned.
+  const chat: DispatchedChat = { conversation, spaceId: HUB_JOB_SPACE, spaceName: null, messages }
+  const turn = agentSessionService.getActiveTurn(chatId)
+  const lastAgent = [...messages].reverse().find((m) => m.role === 'agent')
+  return {
+    report: dispatchReport(chat, {
+      id: HUB_JOB_SPACE,
+      status: turn ? 'running' : 'idle',
+      attention: [],
+      agents: turn ? [{ name: conversation.title, step: '', conversationId: chatId }] : [],
+      devServers: []
+    }),
+    costUsd: getConversationCostUsd(SCRATCH_PROJECT_KEY, chatId),
+    lastReply: lastAgent?.content ?? null
+  }
+}
+
+/** The live spaces' chats stopped on a prompt: the brief's Needs you (U35). Squad asks come from the host. */
+function liveAttention(): BriefAttention[] {
+  return listLiveSpaces().flatMap((s) =>
+    (spaceStatusReport(s.id)?.attention ?? [])
+      .filter((a) => a.kind !== 'squad')
+      .map((a) => ({ spaceId: s.id, label: a.label, context: a.context, createdAt: a.createdAt }))
+  )
+}
+
 function readJobChat(chatId: string): JobChatState | null {
   const chat = getHubChatsBackend()?.read(chatId)
-  if (!chat) return null
+  if (!chat) return readHubJobChat(chatId)
   const pmRoot = chat.spaceId ? getSpacePmRoot(chat.spaceId) : null
   const lastAgent = [...chat.messages].reverse().find((m) => m.role === 'agent')
   return {
@@ -468,6 +515,13 @@ function startSquad(): Running {
         ? backend.dispatch(input)
         : Promise.resolve({ ok: false as const, error: 'The Kleron window is not ready.' })
     },
+    dispatchHub: (input) => {
+      const backend = getHubChatsBackend()
+      return backend?.dispatchHub
+        ? backend.dispatchHub(input)
+        : Promise.resolve({ ok: false as const, error: 'The Kleron window is not ready.' })
+    },
+    attention: liveAttention,
     readChat: readJobChat,
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     endChat: (chatId) => agentSessionService.stop(chatId),
@@ -487,6 +541,7 @@ function startSquad(): Running {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
       pings.jobChanged(job, from)
+      if (isHubJob(job) && job.state === 'done' && from === 'running') deliverBrief(job)
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
   })
@@ -509,6 +564,19 @@ function startSquad(): Running {
     }
   })
   const threads = startThreads({ roster, host, routing })
+
+  /**
+   * Today's brief landed (U36). The thread line carries it and the Squad box
+   * pins it. Whenever the chat app is paired, it posts there whole, as the
+   * Familiar. The ntfy and OS ping is SquadPings', on its own "brief" switch.
+   */
+  const deliverBrief = (job: Job): void => {
+    const brief = store.briefFor(job.id)
+    if (!brief) return
+    chatApp
+      .say(job.familiar, brief.body)
+      .catch((err) => console.warn('[squad] posting the brief to the chat app failed:', err))
+  }
   // Schedule triggers (WS37-18). They wait for the roster: an empty squad would
   // drop every source, and a slot missed while quit would never catch up.
   const schedules = new SquadSchedules({

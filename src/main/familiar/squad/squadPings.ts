@@ -30,7 +30,10 @@ export interface SquadPingsDeps {
   spaceName: (spaceId: string) => string | undefined
   /** The notification layer's `notify`. */
   notify: (req: NotifyRequest) => void
-  /** Brief and done as a line in the chat app, as the Familiar. Asks post there on their own. */
+  /**
+   * Done as a line in the chat app, as the Familiar. Asks post there on their
+   * own, and the brief posts itself whole whenever the app is paired (WS37-26, U36).
+   */
   say?: (familiar: FamiliarId, text: string) => void
   now?: () => number
 }
@@ -72,7 +75,7 @@ export class SquadPings {
     const name = this.familiarName(job.familiar)
     const where = this.where(job.spaceId)
     const what = event === 'brief' ? 'Your brief is ready' : 'Finished a job'
-    this.deps.say?.(job.familiar, event === 'brief' ? 'Your brief is ready.' : `Done: ${job.title}`)
+    if (event === 'done') this.deps.say?.(job.familiar, `Done: ${job.title}`)
     this.ping({
       title: `${name}: ${what}${where}`,
       body: event === 'brief' ? undefined : job.title,
