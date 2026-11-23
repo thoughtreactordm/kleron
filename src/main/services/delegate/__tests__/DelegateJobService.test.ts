@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DelegateJobService,
+  isAwaitTimeout,
   type DelegateEmit,
   type DelegateJobRecord,
   type DelegateRunner
@@ -120,11 +121,36 @@ describe('DelegateJobService', () => {
     const jobId = svc.start(params('c1', 'slow'))
     const timedOut = await svc.await('c1', jobId, 0.02) // 20ms
     expect(timedOut?.success).toBe(false)
-    expect(timedOut?.error).toMatch(/timed out/)
+    expect(timedOut && isAwaitTimeout(timedOut)).toBe(true)
+    expect(timedOut).toMatchObject({ stillRunning: true, status: 'running' })
     // Job still completes; a later await sees the real result.
     settle(0, ok('eventually'))
     const later = await svc.await('c1', jobId)
     expect(later?.text).toBe('eventually')
+    expect(later && isAwaitTimeout(later)).toBe(false)
+  })
+
+  it('an await that ends first reports the job as still running, and a later await gets the result', async () => {
+    const { runner, settle } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const jobId = svc.start(params('c1', 'slow'))
+    const result = await svc.await('c1', jobId, 0.01)
+    expect(result?.success).toBe(false)
+    expect(isAwaitTimeout(result!)).toBe(true)
+    expect(result).toMatchObject({ stillRunning: true, status: 'running' })
+
+    settle(0, ok('done'))
+    const later = await svc.await('c1', jobId)
+    expect(later).toMatchObject({ success: true, text: 'done' })
+    expect(isAwaitTimeout(later!)).toBe(false)
+  })
+
+  it('an await that ends first on a queued job says queued', async () => {
+    const { runner } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const ids = Array.from({ length: 5 }, (_, i) => svc.start(params('c1', `job-${i}`)))
+    const result = await svc.await('c1', ids[4], 0.01)
+    expect(result).toMatchObject({ stillRunning: true, status: 'queued' })
   })
 
   it('returns null when awaiting an unknown job or another conversation’s job', async () => {

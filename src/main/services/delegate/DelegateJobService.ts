@@ -147,6 +147,20 @@ export interface DelegateCancelOutcome {
   alreadyFinished: string[]
 }
 
+/**
+ * What `await` returns when its own timeout ends before the job does. The job
+ * goes on. `success: false` keeps a caller that treats this as a result failing
+ * closed; a caller that can wait again checks `isAwaitTimeout` first.
+ */
+export interface DelegateAwaitTimeout extends DelegateRunResult {
+  stillRunning: true
+  status: 'queued' | 'running'
+}
+
+export function isAwaitTimeout(result: DelegateRunResult): result is DelegateAwaitTimeout {
+  return (result as Partial<DelegateAwaitTimeout>).stillRunning === true
+}
+
 const CONCURRENCY_PER_CONVERSATION = 4
 const COMPLETED_RETENTION_PER_CONVERSATION = 20
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
@@ -230,8 +244,9 @@ export class DelegateJobService {
 
   /**
    * Block until the job finishes (or the await timeout elapses). Returns the
-   * job's `DelegateRunResult`, a timeout failure, or null when the job is unknown
-   * for this conversation. An await timeout does NOT cancel the job — a later
+   * job's `DelegateRunResult`, a `DelegateAwaitTimeout` when the wait ends first
+   * (not a failure of the job), or null when the job is unknown for this
+   * conversation. An await timeout does NOT cancel the job — a later
    * await/status still sees it (the job self-terminates at its own wall-clock).
    */
   async await(
@@ -248,18 +263,22 @@ export class DelegateJobService {
         ? timeoutSeconds * 1000
         : DEFAULT_JOB_TIMEOUT_MS
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<DelegateRunResult>((resolve) => {
-      timer = setTimeout(
-        () =>
-          resolve({
-            success: false,
-            text: '',
-            model: job.model,
-            durationMs: Date.now() - job.startedAt,
-            error: `Await timed out after ${Math.round(timeoutMs / 1000)}s (the job may still be running — check kleron_delegate_status).`
-          }),
-        timeoutMs
-      )
+    const timeout = new Promise<DelegateAwaitTimeout>((resolve) => {
+      timer = setTimeout(() => {
+        const status = job.status === 'queued' ? 'queued' : 'running'
+        const seconds = Math.round(timeoutMs / 1000)
+        resolve({
+          success: false,
+          text: '',
+          model: job.model,
+          durationMs: Date.now() - job.startedAt,
+          stillRunning: true,
+          status,
+          error:
+            `Still ${status} after waiting ${seconds}s: the wait ended, the job did not. ` +
+            'Await it again.'
+        })
+      }, timeoutMs)
       timer.unref?.()
     })
     try {

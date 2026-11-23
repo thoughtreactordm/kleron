@@ -12,6 +12,7 @@ import {
   describeDelegateIds,
   type DelegateResolution
 } from '../services/delegate'
+import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
@@ -196,7 +197,10 @@ export const delegateAwait = defineTool({
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
     'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
-    '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. Call once per jobId after starting the job(s), then fold the ' +
+    '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. ' +
+    "If the wait ends before the job does, the reply is { jobId, status: 'running' | 'queued', " +
+    'elapsedMs, note } with no `success` field, and the caller should await the same jobId again. ' +
+    'Call once per jobId after starting the job(s), then fold the ' +
     'result into your work — you never had to read the source yourself.',
   inputSchema: {
     jobId: z.string().describe('The jobId returned by kleron_delegate'),
@@ -204,7 +208,8 @@ export const delegateAwait = defineTool({
       .number()
       .optional()
       .describe(
-        'Max seconds to block waiting (default 120); a timeout here does not cancel the job'
+        'Max seconds to block waiting (default 120). If it ends first the reply says the job ' +
+          'is still running; the job is not cancelled'
       )
   },
   gate: gateDelegator,
@@ -220,6 +225,21 @@ export const delegateAwait = defineTool({
           jobId: args.jobId,
           success: false,
           error: `No delegate job "${args.jobId}" for this conversation.`
+        })
+      )
+    }
+    // The wait ended, the job did not: say so without a `success` field, so
+    // neither the caller nor the chat card reads a healthy job as failed.
+    if (isAwaitTimeout(result)) {
+      return textResult(
+        JSON.stringify({
+          jobId: args.jobId,
+          status: result.status,
+          model: result.model,
+          elapsedMs: result.durationMs,
+          note:
+            `Still ${result.status}; nothing has failed. Call kleron_delegate_await again ` +
+            'with this jobId to keep waiting, or kleron_delegate_status to peek.'
         })
       )
     }
