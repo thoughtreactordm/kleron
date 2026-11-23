@@ -1,5 +1,6 @@
 // delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
 
+import { homedir } from 'os'
 import { z } from 'zod'
 import {
   delegateJobService,
@@ -25,11 +26,14 @@ import { gateDelegator, gateRoutePreview } from './gate'
  * route log against its project. Frozen when the job is made: a queued job or
  * a retry may run after the user switched spaces, and must still read the
  * space it was asked from (WS35-11). Empty only with no project at all.
+ *
+ * The home directory is what a session falls back to when its folder is
+ * missing (`resolveAgentCwd`), so it never counts as the session's folder.
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)
   if (!root) return {}
-  return { cwd: ctx.cwd ?? root, projectRoot: root }
+  return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
 }
 
 /** The pin for this session's call (`delegatePin.ts`). */
