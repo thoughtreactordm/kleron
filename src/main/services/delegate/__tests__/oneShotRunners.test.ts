@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import type { SubagentStep } from '../../../../shared/streamEvents'
 
 // See runners.test.ts: the Antigravity helper reads the electron-bound settings singleton.
 vi.mock('../../../adapters/antigravity/serverConfig', () => ({
@@ -582,5 +583,120 @@ describe('one-shot runner diagnostics', () => {
       name: 'file_change',
       target: '/tmp/dlgtest/inside.txt'
     })
+  })
+})
+
+describe('one-shot runner steps', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const toolCall = (id: string, name: string, input: unknown): string =>
+    JSON.stringify({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] }
+    }) + '\n'
+
+  const toolResult = (tool_use_id: string, content: unknown, is_error: boolean): string =>
+    JSON.stringify({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ tool_use_id, type: 'tool_result', content, is_error }]
+      }
+    }) + '\n'
+
+  const endLine = JSON.stringify({ type: 'result', result: 'done', is_error: false }) + '\n'
+
+  const writeCall = toolCall('toolu_1', 'Write', {
+    file_path: 'src/a.ts',
+    content: 'x'.repeat(5000)
+  })
+  const writeResult = toolResult('toolu_1', 'File created', false)
+  const unknownResult = toolResult('toolu_9', 'ignored', false)
+  const test1Lines = writeCall + writeCall + writeResult + unknownResult + endLine
+
+  it('sends each claude tool call once, with capped input, and its result', async () => {
+    const steps: SubagentStep[] = []
+    const run = runClaudeDelegate({
+      model: 'sonnet',
+      prompt: 'p',
+      writable: true,
+      onStep: (s) => steps.push(s)
+    })
+    const proc = await nextProc()
+    proc.finish(test1Lines, 0)
+
+    const result = await run
+    expect(result.success).toBe(true)
+    expect(steps).toHaveLength(2)
+    expect(steps[0]).toMatchObject({ kind: 'tool-use', toolName: 'Write', callId: 'toolu_1' })
+    const input = steps[0].toolInput as { file_path: string; content: string }
+    expect(input.file_path).toBe('src/a.ts')
+    expect(input.content).toHaveLength(2000)
+    expect(steps[1]).toMatchObject({
+      kind: 'tool-result',
+      callId: 'toolu_1',
+      text: 'File created',
+      isError: false
+    })
+  })
+
+  it('reads a claude tool result given as text blocks, and an error', async () => {
+    const steps: SubagentStep[] = []
+    const run = runClaudeDelegate({
+      model: 'sonnet',
+      prompt: 'p',
+      onStep: (s) => steps.push(s)
+    })
+    const proc = await nextProc()
+    const readCall = toolCall('toolu_2', 'Read', { file_path: 'missing.ts' })
+    const readResult = toolResult(
+      'toolu_2',
+      [
+        { type: 'text', text: 'line one' },
+        { type: 'text', text: 'line two' }
+      ],
+      true
+    )
+    proc.finish(readCall + readResult + endLine, 0)
+
+    const result = await run
+    expect(result.success).toBe(true)
+    expect(steps[1]).toMatchObject({
+      kind: 'tool-result',
+      callId: 'toolu_2',
+      text: 'line one\nline two',
+      isError: true
+    })
+  })
+
+  it('sends a codex file change and its completion', async () => {
+    const steps: SubagentStep[] = []
+    const run = runCodexDelegate({
+      model: 'gpt-5.3-codex',
+      prompt: 'p',
+      onStep: (s) => steps.push(s)
+    })
+    const proc = await nextProc()
+    proc.finish(fixture('codex-exec-success.jsonl'), 0)
+
+    const result = await run
+    expect(result.success).toBe(true)
+    expect(steps.map((s) => s.kind)).toEqual(['tool-use', 'tool-result'])
+    expect(steps[0]).toMatchObject({ toolName: 'file_change', callId: 'item_1' })
+    expect(steps[1]).toMatchObject({ callId: 'item_1', isError: false })
+  })
+
+  it('runs without a step listener', async () => {
+    const run = runClaudeDelegate({ model: 'sonnet', prompt: 'p' })
+    const proc = await nextProc()
+    proc.finish(test1Lines, 0)
+
+    const result = await run
+    expect(result).toMatchObject({ success: true, text: 'done' })
   })
 })

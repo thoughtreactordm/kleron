@@ -14,6 +14,7 @@
  */
 
 import { cleanSubagentTitle } from './useSubagentStatus'
+import type { SubagentStep } from '@shared/streamEvents'
 
 /** One subagent a tool call spawned, as parsed from its (persisted) tool input. */
 export interface SubagentSpec {
@@ -130,5 +131,64 @@ export function delegateJobIdFromToolResult(content: string | undefined): string
     return typeof parsed?.jobId === 'string' ? parsed.jobId : undefined
   } catch {
     return undefined
+  }
+}
+
+export interface SubagentProgress {
+  /** The newest tool call, with the file it names when it names one. */
+  lastTool?: { name: string; target?: string }
+  /** Files the job has written, in first-write order, without repeats. */
+  writtenFiles: string[]
+}
+
+const WRITE_TOOL_PATTERN = /write|edit|file_change|replace/i
+
+/**
+ * Summarize a running subagent's progress from its recorded steps.
+ */
+export function subagentProgress(steps: readonly SubagentStep[] = []): SubagentProgress {
+  if (!steps || steps.length === 0) {
+    return { writtenFiles: [] }
+  }
+
+  const failedCallIds = new Set<string>()
+  for (const step of steps) {
+    if (step.kind === 'tool-result' && step.callId && step.isError) {
+      failedCallIds.add(step.callId)
+    }
+  }
+
+  let lastTool: { name: string; target?: string } | undefined
+  const writtenFiles: string[] = []
+  const seenFiles = new Set<string>()
+
+  for (const step of steps) {
+    if (step.kind === 'tool-use' && typeof step.toolName === 'string' && step.toolName.length > 0) {
+      const target = pickStr(
+        asRecord(step.toolInput),
+        'file_path',
+        'path',
+        'notebook_path',
+        'TargetFile',
+        'AbsolutePath'
+      )
+      lastTool = { name: step.toolName, ...(target ? { target } : {}) }
+
+      if (
+        target &&
+        WRITE_TOOL_PATTERN.test(step.toolName) &&
+        (!step.callId || !failedCallIds.has(step.callId))
+      ) {
+        if (!seenFiles.has(target)) {
+          seenFiles.add(target)
+          writtenFiles.push(target)
+        }
+      }
+    }
+  }
+
+  return {
+    ...(lastTool ? { lastTool } : {}),
+    writtenFiles
   }
 }

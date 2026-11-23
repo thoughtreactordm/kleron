@@ -107,11 +107,9 @@ export interface RunDelegateOptions {
   /** Optional external abort (e.g. the job being cancelled). */
   signal?: AbortSignal
   /**
-   * Forwards the delegate's own activity live, as `SubagentStep`s. Only the KRA
-   * runner can supply these: `runClaudeDelegate` is a one-shot `claude -p`
-   * invocation and `runAntigravityDelegate` consumes a cascade it does not
-   * narrate per-step, so both stay silent here and their cards show prompt and
-   * result only.
+   * Forwards the delegate's own activity live, as `SubagentStep`s. The KRA runner
+   * sends prose, tool calls and results; the CLI runners send tool calls and
+   * results read from their output stream; Antigravity sends tool calls.
    */
   onStep?: (step: SubagentStep) => void
   /**
@@ -430,6 +428,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     timeoutMs,
     idleTimeoutMs,
     signal: opts.signal,
+    onStep: opts.onStep,
     toolless
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
@@ -474,7 +473,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         cwd,
         timeoutMs,
         idleTimeoutMs,
-        signal: opts.signal
+        signal: opts.signal,
+        onStep: opts.onStep
       })
     )
   }

@@ -961,6 +961,13 @@ export interface CliToolCall {
   input?: unknown
 }
 
+/** The outcome of a tool call a streaming CLI printed on one line of its stdout. */
+export interface CliToolResult {
+  callId: string
+  text: string
+  isError: boolean
+}
+
 /** The file a tool call names, for a diagnostics line: a path, never a command or a body. */
 function toolTargetPath(input: unknown): string | undefined {
   if (!input || typeof input !== 'object') return undefined
@@ -983,6 +990,8 @@ interface OneShotSpec {
    * it must reject the per-token lines before it parses anything.
    */
   toolCalls?(line: string): CliToolCall[]
+  /** The tool results one complete stdout line carries. Same rule as `toolCalls`: reject cheap lines first. */
+  toolResults?(line: string): CliToolResult[]
   /** Executable name, also used in error messages. */
   command: string
   args: string[]
@@ -1006,6 +1015,8 @@ interface OneShotSpec {
   signal?: AbortSignal
   /** Interprets a completed run; only called when not timed out/cancelled. */
   parse(stdout: string, stderr: string, code: number | null): OneShotOutcome
+  /** Forwards each tool call and its result to the job's card. */
+  onStep?: (step: SubagentStep) => void
 }
 
 /**
@@ -1075,13 +1086,14 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     let stdout = ''
     let stderr = ''
-    // With `retainLine` or `toolCalls`, stdout is framed into lines: each is
+    // With `retainLine`, `toolCalls` or `toolResults`, stdout is framed into lines: each is
     // scanned for tool calls and only the kept ones are stored. `pending` holds
     // the unterminated tail until its newline arrives.
-    const framed = !!(spec.retainLine || spec.toolCalls)
+    const framed = !!(spec.retainLine || spec.toolCalls || spec.toolResults)
     let pending = ''
     // A CLI can print one call on more than one line (a partial, then the whole message).
     const seenCalls = new Set<string>()
+    const seenResults = new Set<string>()
     const keep = (line: string): void => {
       for (const call of spec.toolCalls?.(line) ?? []) {
         if (call.callId) {
@@ -1091,6 +1103,27 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
         toolCalls++
         const target = toolTargetPath(call.input)
         dlog('tool', { name: call.name, ...(target !== undefined && { target }) })
+        spec.onStep?.({
+          kind: 'tool-use',
+          timestamp: Date.now(),
+          toolName: call.name,
+          ...(call.callId && { callId: call.callId }),
+          ...(call.input !== undefined && { toolInput: capToolInput(call.input) })
+        })
+      }
+      if (spec.onStep) {
+        for (const result of spec.toolResults?.(line) ?? []) {
+          // Only for a call this run announced, and only once.
+          if (!seenCalls.has(result.callId) || seenResults.has(result.callId)) continue
+          seenResults.add(result.callId)
+          spec.onStep({
+            kind: 'tool-result',
+            timestamp: Date.now(),
+            callId: result.callId,
+            text: result.text.slice(0, MAX_STEP_RESULT_CHARS),
+            isError: result.isError
+          })
+        }
       }
       if (!spec.retainLine || spec.retainLine(line)) stdout += line + '\n'
     }
@@ -1193,6 +1226,8 @@ export interface OneShotDelegateParams {
    * caller withholds the shell and points the run at a scratch directory.
    */
   toolless?: boolean
+  /** Forwards each tool call and its result to the job's card. */
+  onStep?: (step: SubagentStep) => void
 }
 
 /** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */
@@ -1313,11 +1348,47 @@ export function claudeToolCalls(line: string): CliToolCall[] {
   }
 }
 
-/** The ids and grants every one-shot spec repeats. */
+/**
+ * The tool results on one line of `claude -p --output-format stream-json`: the
+ * `tool_result` blocks of a user turn echoing tool outcomes.
+ */
+export function claudeToolResults(line: string): CliToolResult[] {
+  if (!line.startsWith('{"type":"user"') || !line.includes('"tool_result"')) return []
+  try {
+    const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content
+    if (!Array.isArray(content)) return []
+    return content.flatMap(
+      (block: { type?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown }) => {
+        if (block?.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return []
+        let text = ''
+        if (typeof block.content === 'string') {
+          text = block.content
+        } else if (Array.isArray(block.content)) {
+          text = block.content
+            .flatMap((item: { type?: unknown; text?: unknown }) =>
+              item?.type === 'text' && typeof item.text === 'string' ? [item.text] : []
+            )
+            .join('\n')
+        }
+        return [
+          {
+            callId: block.tool_use_id,
+            text,
+            isError: block.is_error === true
+          }
+        ]
+      }
+    )
+  } catch {
+    return []
+  }
+}
+
+/** The ids, grants, and step forwarder every one-shot spec repeats. */
 function oneShotDiagnostics(
   brand: string,
   params: OneShotDelegateParams
-): Pick<OneShotSpec, 'brand' | 'jobId' | 'grants'> {
+): Pick<OneShotSpec, 'brand' | 'jobId' | 'grants' | 'onStep'> {
   return {
     brand,
     jobId: params.jobId,
@@ -1325,7 +1396,8 @@ function oneShotDiagnostics(
       allowBash: params.allowBash === true,
       writable: params.writable === true,
       toolless: params.toolless === true
-    }
+    },
+    onStep: params.onStep
   }
 }
 
@@ -1345,6 +1417,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
   return runOneShotCli({
     ...oneShotDiagnostics('claude', params),
     toolCalls: claudeToolCalls,
+    toolResults: claudeToolResults,
     command: 'claude',
     args: [
       '-p',
@@ -1466,11 +1539,39 @@ export function codexToolCalls(line: string): CliToolCall[] {
   }
 }
 
+/**
+ * The tool outcome on one line of `codex exec --json`: an `item.completed` event
+ * for a previously started tool item.
+ */
+export function codexToolResults(line: string): CliToolResult[] {
+  if (!line.includes('"item.completed"')) return []
+  try {
+    const ev = JSON.parse(line) as {
+      type?: string
+      item?: { id?: unknown; type?: unknown; status?: unknown }
+    }
+    const item = ev.item
+    if (
+      ev.type !== 'item.completed' ||
+      !item ||
+      typeof item.id !== 'string' ||
+      typeof item.type !== 'string'
+    ) {
+      return []
+    }
+    if (item.type === 'agent_message' || item.type === 'reasoning') return []
+    return [{ callId: item.id, text: '', isError: item.status === 'failed' }]
+  } catch {
+    return []
+  }
+}
+
 /** Runs a Codex one-shot. Flags and sandboxing are in `codexDelegateArgs`. Never throws. */
 export function runCodexDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
     ...oneShotDiagnostics('codex', params),
     toolCalls: codexToolCalls,
+    toolResults: codexToolResults,
     command: CODEX_COMMAND,
     args: codexDelegateArgs(
       params.model,
@@ -1596,6 +1697,27 @@ export function cursorToolCalls(line: string): CliToolCall[] {
 }
 
 /**
+ * The tool outcome on one line of `agent -p --output-format stream-json`: a
+ * completed `tool_call` event.
+ */
+export function cursorToolResults(line: string): CliToolResult[] {
+  if (!line.includes('"tool_call"') || !line.includes('"completed"')) return []
+  try {
+    const ev = JSON.parse(line) as {
+      type?: string
+      subtype?: string
+      call_id?: unknown
+    }
+    if (ev.type !== 'tool_call' || ev.subtype !== 'completed' || typeof ev.call_id !== 'string') {
+      return []
+    }
+    return [{ callId: ev.call_id, text: '', isError: false }]
+  } catch {
+    return []
+  }
+}
+
+/**
  * Run a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate
  * is the `cli-config.json` written here, because Cursor has no flag for it. If
  * that config can't be written, the run is refused rather than run on the
@@ -1625,6 +1747,7 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
   return runOneShotCli({
     ...oneShotDiagnostics('cursor', params),
     toolCalls: cursorToolCalls,
+    toolResults: cursorToolResults,
     command: 'agent',
     args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
     model: params.model,
@@ -1665,6 +1788,8 @@ export interface AntigravityDelegateParams {
   /** No-event budget; 0 turns it off. */
   idleTimeoutMs?: number
   signal?: AbortSignal
+  /** Forwards each tool call and its result to the job's card. */
+  onStep?: (step: SubagentStep) => void
 }
 
 /** Walk `path` through nested objects, returning the value only if every hop
@@ -1871,6 +1996,13 @@ export async function runAntigravityDelegate(
             writtenFiles.push(target)
           }
           dlog('tool', { name: ev.name, target })
+          params.onStep?.({
+            kind: 'tool-use',
+            timestamp: Date.now(),
+            toolName: ev.name,
+            ...(typeof ev.id === 'string' && { callId: ev.id }),
+            ...(ev.args !== undefined && { toolInput: capToolInput(ev.args) })
+          })
           // Cascade's native file tools are not confined to the workspace and
           // do not park under 'ask' (see writeGuard.ts). The write has already
           // landed by the time it is announced, so the guard stops the cascade
