@@ -123,4 +123,16 @@ describe('OllamaProvider', () => {
     expect(body).toHaveProperty('keep_alive', '30m')
     expect('options' in body).toBe(false)
   })
+
+  it('sends a numeric keepAlive as a number and leaves keep_alive off when unset', () => {
+    const build = (keepAlive?: string | number): Record<string, unknown> =>
+      provider.buildBody({
+        model: 'm',
+        messages: [{ role: 'user', content: 'hi' }],
+        keepAlive
+      }) as Record<string, unknown>
+    expect(build(0)).toHaveProperty('keep_alive', 0)
+    expect(build(-1)).toHaveProperty('keep_alive', -1)
+    expect(build()).not.toHaveProperty('keep_alive')
+  })
 })

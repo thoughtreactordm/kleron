@@ -599,6 +599,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     maxIterations,
     numCtx: params.numCtx,
     think: params.think,
+    keepAlive: params.keepAlive,
     toolless,
     useMarkers,
     allowBash,

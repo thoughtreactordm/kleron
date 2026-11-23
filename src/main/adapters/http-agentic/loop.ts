@@ -90,7 +90,7 @@ export interface RunLoopArgs {
   takeSteer?(): string | undefined
   /** Optional Ollama thinking settings to forward to the provider. */
   think?: OllamaThinkSetting
-  /** Optional keep-alive header value to forward to the provider. */
+  /** Ollama `keep_alive` (how long the model stays loaded); forwarded to the provider. */
   keepAlive?: string | number
 }
 

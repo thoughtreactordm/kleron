@@ -38,6 +38,7 @@ import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
+import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { runLoop, type TurnEmitter } from './loop'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
@@ -326,6 +327,15 @@ export class HttpAgenticSession {
     }
   }
 
+  /** Ollama `keep_alive` from the `ollama.keepAlive` setting; undefined leaves it to Ollama. */
+  private keepAlive(): string | number | undefined {
+    try {
+      return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
+    } catch {
+      return undefined
+    }
+  }
+
   /**
    * The session's system prompt. Unlike the CLI brands (whose harness owns this),
    * the http loop sends none by default. The guardrails here matter most for the
@@ -532,6 +542,7 @@ export class HttpAgenticSession {
       visionInput: entry.capabilities.visionInput,
       temperature: this.samplingTemperature(),
       numCtx: entry.numCtx ?? this.contextWindow(),
+      keepAlive: entry.brand === 'ollama' ? this.keepAlive() : undefined,
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal),

@@ -244,7 +244,7 @@
     </div>
 
     <div
-      v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx')"
+      v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-1">Local Agent Loop</p>
@@ -268,7 +268,7 @@
         <UFormField
           v-show="vis('ollama.numCtx')"
           :label="label('ollama.numCtx')"
-          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 8192"
+          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 16384"
         >
           <UInput
             :model-value="numCtx"
@@ -278,6 +278,18 @@
             :step="1024"
             class="w-40"
             @update:model-value="setNumCtx($event)"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('ollama.keepAlive')"
+          :label="label('ollama.keepAlive')"
+          description="How long Ollama keeps the model in memory after a request. Longer avoids the reload wait before the next turn or delegate job; shorter frees GPU memory sooner. Switching back to the Ollama default applies the next time the model loads. Default: Ollama's own setting (5 minutes)"
+        >
+          <USelect
+            v-model="keepAlive"
+            :items="KEEP_ALIVE_ITEMS"
+            value-key="value"
+            class="w-64"
           />
         </UFormField>
       </div>
@@ -290,6 +302,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { KIRO_MIN_VERSION } from '@shared/capabilities'
+import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -450,4 +463,11 @@ function setNumCtx(value: string | number): void {
   if (!Number.isFinite(n)) return
   settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
 }
+
+const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
+
+const keepAlive = computed<string>({
+  get: () => settingsStore.get('ollama.keepAlive') as string,
+  set: (v: string) => settingsStore.set('ollama.keepAlive', v)
+})
 </script>

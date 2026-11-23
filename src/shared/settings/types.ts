@@ -627,6 +627,8 @@ export interface SettingsSchema {
   'ollama.models': Record<string, string>
   /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
   'ollama.numCtx': number
+  /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
+  'ollama.keepAlive': string
 
   // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
   // via SecretsService — the renderer only ever sees a redacted empty string.

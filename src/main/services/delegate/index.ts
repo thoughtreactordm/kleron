@@ -35,6 +35,7 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
+import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 // Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
 // KleronMcpService, but each side only touches the other's exports inside
@@ -352,6 +353,14 @@ function delegateNumCtx(): number | undefined {
   }
 }
 
+function delegateKeepAlive(): string | number | undefined {
+  try {
+    return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
@@ -496,6 +505,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       writable,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
+      keepAlive: target.brand === 'ollama' ? delegateKeepAlive() : undefined,
       think:
         target.brand === 'ollama'
           ? resolveOllamaDelegateThink(

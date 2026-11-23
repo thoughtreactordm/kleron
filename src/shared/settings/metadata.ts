@@ -2030,6 +2030,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'ollama.keepAlive',
+    label: 'Ollama Keep Alive (keep_alive)',
+    valueType: 'string',
+    default: 'default',
+    description:
+      'How long Ollama keeps a model loaded in memory after a request. Longer avoids the reload wait before the next chat turn or delegate job; shorter frees GPU memory sooner. "default" leaves it to Ollama (5 minutes, or the OLLAMA_KEEP_ALIVE environment variable); a model that is already loaded keeps its last value until it next loads. Applies to Ollama chat sessions and delegate jobs.',
+    group: 'agents'
+  },
+  {
     key: 'openrouter.apiKey',
     label: 'API Key',
     valueType: 'string',
