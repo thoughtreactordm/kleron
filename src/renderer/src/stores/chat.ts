@@ -3445,6 +3445,16 @@ export const useChatStore = defineStore('chat', () => {
 
     await window.api.chatDeleteConversation(conversationId)
     await loadConversations()
+
+    // The chat zone must never empty: closing its only chat drops the group and
+    // the zone role (history sidebar) lands on another one. Put the replacement
+    // in first; that swap also removes the deleted chat's panel. An open chat is
+    // never taken over, so with every other conversation open this is a new one.
+    const layout = useLayoutStore()
+    if (layout.chatZoneConvId === conversationId) {
+      const next = layout.unmountedConversationId() ?? (await createConversation())
+      await layout.replaceChatZoneConversation(next)
+    }
     closeConversationView(conversationId)
   }
 

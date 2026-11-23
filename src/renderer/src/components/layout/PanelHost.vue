@@ -90,6 +90,8 @@ import {
   cleanupEmptyEdgeGroups,
   autoHideEdges,
   chatZoneGroup,
+  chatZoneOccupant,
+  pinChatZone,
   lockChatZone,
   panelCapabilitiesFor,
   workspaceMode
@@ -328,8 +330,7 @@ function onReady(event: DockviewReadyEvent): void {
     if (isShownGrid()) layout.noteActiveGroup(group)
   })
 
-  // The chat-zone role follows Dockview's group iteration order (creation
-  // order — see chatZoneGroup), so group churn is what reorders it. Trace each
+  // The chat zone is pinned to one group (see chatZoneGroup). Trace each group
   // add/remove outside dock rebuilds; the restore/preset sync covers those.
   event.api.onDidAddGroup((group) => {
     if (isDockRebuilding() || !isShownGrid()) return
@@ -372,19 +373,22 @@ function onReady(event: DockviewReadyEvent): void {
         data: { removed: removed.id, zoneGone: !chatZoneGroup(event.api) }
       })
     }
-    // The chat-zone safety net below re-adds a chat for the same conversation
-    // when the last chat in the zone is removed in Chat Mode.
-    const zoneNeedsChat = isChatPanel && workspaceMode.value === 'chat' && !chatZoneGroup(event.api)
+    // The chat-zone safety net below puts a chat back when a removal leaves the
+    // zone without one in Chat Mode: inside the zone group while it still
+    // exists, so the role stays where it was.
+    const zone =
+      isChatPanel && workspaceMode.value === 'chat' ? chatZoneGroup(event.api) : undefined
+    const zoneNeedsChat =
+      isChatPanel && workspaceMode.value === 'chat' && !(zone && chatZoneOccupant(zone))
     let reAddedConv: string | undefined
     if (zoneNeedsChat) {
       const chat = useChatStore()
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
-      const convId = stillExists
-        ? removedConv
-        : (chat.spaceConversationId ?? chat.sortedConversations[0]?.id)
-      // Positioned through the ladder: a bare add goes to Dockview's active
-      // group, which can be an edge rail. The zone role still stops following
-      // the center position once the re-add lands, so record where it went.
+      // Never a conversation that is open elsewhere: its panel would be taken over.
+      const convId = stillExists ? removedConv : (layout.unmountedConversationId() ?? undefined)
+      // Inside the zone group when it survived the removal. Otherwise through
+      // the ladder (a bare add goes to Dockview's active group, which can be an
+      // edge rail), and the group it lands in becomes the pinned zone.
       if (convId) {
         reAddedConv = convId
         const activeGroupBefore = event.api.activeGroup?.api.id ?? null
@@ -395,8 +399,11 @@ function onReady(event: DockviewReadyEvent): void {
           title: 'Chat',
           tabComponent: 'panelTab',
           params: { conversationId: convId },
-          position: resolvePosition(event.api, 'center')
+          position: zone
+            ? { referenceGroup: zone, direction: 'within' }
+            : resolvePosition(event.api, 'center')
         })
+        if (!zone) pinChatZone(event.api, event.api.getPanel(reAddedId)?.group.api.id)
         lockChatZone(event.api)
         traceChatZone({
           event: 'safety-net:re-add',
@@ -413,15 +420,26 @@ function onReady(event: DockviewReadyEvent): void {
         })
       } else {
         void chat.createConversation().then((id) => {
-          if (chatZoneGroup(event.api)) return
+          // Dockview drops the emptied zone group while the conversation is
+          // being created. A search would then hand the role to another
+          // group's chat, so only the group captured above counts here.
+          const current = zone
+            ? event.api.groups.includes(zone)
+              ? zone
+              : undefined
+            : chatZoneGroup(event.api)
+          if (current && chatZoneOccupant(current)) return
           event.api.addPanel({
             id: chatPanelId(id),
             component: 'chatPanel',
             title: 'Chat',
             tabComponent: 'panelTab',
             params: { conversationId: id },
-            position: resolvePosition(event.api, 'center')
+            position: current
+              ? { referenceGroup: current, direction: 'within' }
+              : resolvePosition(event.api, 'center')
           })
+          if (!current) pinChatZone(event.api, event.api.getPanel(chatPanelId(id))?.group.api.id)
           lockChatZone(event.api)
           traceChatZone({
             event: 'safety-net:re-add-new',

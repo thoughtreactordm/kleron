@@ -6,9 +6,13 @@ import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
 import {
   useLayoutStore,
+  chatZoneGroup,
   dockviewApi,
   lockChatZone,
+  pinChatZone,
   repairChatPanels,
+  runDockRebuild,
+  serializeLayout,
   workspaceMode
 } from '../layout'
 import { chatPanelId } from '@shared/panelId'
@@ -81,17 +85,28 @@ function fakePanel(id: string, params?: Record<string, unknown>, group?: FakeGro
   return panel
 }
 
-function fakeApi(initial: FakePanel[]): {
+function fakeApi(
+  initial: FakePanel[],
+  fakeOpts?: { dock?: boolean }
+): {
   api: DockviewApi
   panels: FakePanel[]
   added: string[]
   removed: string[]
 } {
+  const dock = fakeOpts?.dock === true
+  let nextGroupNum = 1
   const panels = [...initial]
   const groups = [...new Set(initial.map((p) => p.group))]
   if (groups.length === 0) groups.push(fakeGroup())
   const added: string[] = []
   const removed: string[] = []
+  const wireClose = (panel: FakePanel): void => {
+    if (!dock) return
+    panel.api.close = vi.fn(() => {
+      api.removePanel(panel as unknown as Parameters<DockviewApi['removePanel']>[0])
+    })
+  }
   const api = {
     get panels() {
       return panels
@@ -105,10 +120,40 @@ function fakeApi(initial: FakePanel[]): {
     getPanel(id: string) {
       return panels.find((p) => p.id === id)
     },
-    addPanel(opts: { id: string; params?: Record<string, unknown> }) {
+    addPanel(opts: {
+      id: string
+      params?: Record<string, unknown>
+      position?: {
+        referenceGroup?: FakeGroup | string
+        referencePanel?: string
+        direction?: string
+      }
+    }) {
       const existing = panels.find((p) => p.id === opts.id)
       if (existing) return existing
-      const p = fakePanel(opts.id, opts.params, groups[0])
+      let targetGroup = groups[0]
+      if (dock) {
+        const pos = opts.position
+        if (pos?.direction === 'within' && pos.referenceGroup) {
+          targetGroup =
+            typeof pos.referenceGroup === 'string'
+              ? (groups.find((g) => g.id === pos.referenceGroup) ?? groups[0])
+              : pos.referenceGroup
+        } else if (pos?.direction === 'within' && pos.referencePanel) {
+          const refPanel = panels.find((p) => p.id === pos.referencePanel)
+          if (refPanel) {
+            targetGroup = refPanel.group
+          } else {
+            targetGroup = fakeGroup(`g-new-${nextGroupNum++}`)
+            groups.push(targetGroup)
+          }
+        } else {
+          targetGroup = fakeGroup(`g-new-${nextGroupNum++}`)
+          groups.push(targetGroup)
+        }
+      }
+      const p = fakePanel(opts.id, opts.params, targetGroup)
+      wireClose(p)
       panels.push(p)
       added.push(opts.id)
       return p
@@ -121,6 +166,10 @@ function fakeApi(initial: FakePanel[]): {
       }
       const gi = panel.group.panels.indexOf(panel)
       if (gi !== -1) panel.group.panels.splice(gi, 1)
+      if (dock && panel.group.panels.length === 0) {
+        const gIdx = groups.indexOf(panel.group)
+        if (gIdx !== -1) groups.splice(gIdx, 1)
+      }
     },
     clear() {
       panels.length = 0
@@ -139,6 +188,7 @@ function fakeApi(initial: FakePanel[]): {
     }),
     removeEdgeGroup: vi.fn()
   } as unknown as DockviewApi
+  for (const p of panels) wireClose(p)
   return { api, panels, added, removed }
 }
 
@@ -207,15 +257,34 @@ describe('layout — canonical chat panels', () => {
     expect(api.getPanel(chatPanelId('conv-b'))).toBeTruthy()
   })
 
-  it('deleteConversation closes the docked panel for that conversation', async () => {
+  it('deleteConversation replaces the zone chat instead of emptying the zone', async () => {
     const convId = 'conv-gone'
     const id = chatPanelId(convId)
     const panel = fakePanel(id, { conversationId: convId })
-    const { api } = fakeApi([panel])
+    const { api, removed } = fakeApi([panel])
     dockviewApi.value = api
+    layout.syncChatZoneConvId(api)
 
     await chat.deleteConversation(convId)
-    expect(panel.api.close).toHaveBeenCalled()
+    expect(api.getPanel(id)).toBeUndefined()
+    expect(removed).toContain(id)
+    expect(panel.group.panels).toHaveLength(1)
+    expect(panel.group.panels[0].id).not.toBe(id)
+    expect(panel.group.panels[0].id.startsWith('chat:')).toBe(true)
+  })
+
+  it('deleteConversation closes a docked panel outside the zone', async () => {
+    const zone = fakeGroup('g-zone')
+    const side = fakeGroup('g-side')
+    const zonePanel = fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    const sidePanel = fakePanel(chatPanelId('conv-gone'), { conversationId: 'conv-gone' }, side)
+    const { api, added } = fakeApi([zonePanel, sidePanel])
+    dockviewApi.value = api
+    layout.syncChatZoneConvId(api)
+
+    await chat.deleteConversation('conv-gone')
+    expect(sidePanel.api.close).toHaveBeenCalled()
+    expect(added).toEqual([])
   })
 })
 
@@ -299,6 +368,9 @@ describe('layout — one open chat (WS24-3)', () => {
       fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' })
     ])
     dockviewApi.value = api
+    // The zone was pinned before the prose tab joined it. Unpinned, the search
+    // would prefer conv-b's chat-only group (the flipped-layout repair).
+    pinChatZone(api, zone.id)
 
     settings._data['chat.allowMultipleChats'] = false
     await nextTick()
@@ -398,6 +470,34 @@ describe('layout — restore fallback & generation guard', () => {
     )
     expect(api.panels.length).toBeGreaterThan(0)
     errorSpy.mockRestore()
+  })
+
+  it('restores the pinned zone from the snapshot instead of searching', async () => {
+    openSpace()
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+      summary('conv-a'),
+      summary('conv-b')
+    ])
+    await chat.loadConversations()
+    // Neither group holds only chat and the right group's chat is listed
+    // first, so a search would pick g-right.
+    const right = fakeGroup('g-right')
+    const center = fakeGroup('g-center')
+    const { api } = fakeApi([
+      fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' }, right),
+      fakePanel('wiki', undefined, right),
+      fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, center),
+      fakePanel('prose', undefined, center)
+    ])
+    dockviewApi.value = api
+    layout.savedState = { chatZoneGroupId: 'g-center' } as unknown as SerializedDockview
+
+    await layout.restoreLiveLayout()
+
+    expect(center.panels.map((p) => p.id)).toEqual([chatPanelId('conv-a'), 'prose'])
+    expect(right.panels.map((p) => p.id)).toEqual([chatPanelId('conv-b'), 'wiki'])
+    expect(chatZoneGroup(api)).toBe(center)
+    expect(layout.chatZoneConvId).toBe('conv-a')
   })
 
   it('generation guard prevents stale async restore from mutating replaced api', async () => {
@@ -540,5 +640,154 @@ describe('layout — chat zone tab strip and conversation sync', () => {
     expect(removed).toEqual([chatPanelId('conv-a')])
     expect(api.getPanel('prose')).toBe(prose)
     expect(layout.chatZoneConvId).toBe('conv-b')
+  })
+})
+
+describe('layout — pinned chat zone', () => {
+  let h: ReturnType<typeof setupHarness>
+  let chat: ReturnType<typeof useChatStore>
+  let layout: ReturnType<typeof useLayoutStore>
+
+  beforeEach(() => {
+    h = setupHarness()
+    openSpace()
+    chat = useChatStore()
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  function setConversations(ids: string[]): void {
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue(
+      ids.map((id) => summary(id))
+    )
+  }
+
+  function buildStandardDock(withRightChatB = false): ReturnType<typeof fakeApi> & {
+    center: FakeGroup
+    right: FakeGroup
+  } {
+    const center = fakeGroup('g-center')
+    const right = fakeGroup('g-right')
+    const panels: FakePanel[] = [
+      fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, center),
+      fakePanel('kanban', undefined, right),
+      fakePanel('wiki', undefined, right)
+    ]
+    if (withRightChatB) {
+      panels.push(fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' }, right))
+    }
+    const res = fakeApi(panels, { dock: true })
+    dockviewApi.value = res.api
+    layout.syncChatZoneConvId(res.api)
+    return { ...res, center, right }
+  }
+
+  it('keeps the zone on the centre group through the trace sequence', async () => {
+    setConversations(['conv-a', 'conv-b', 'conv-c'])
+    await chat.loadConversations()
+    const { api, center, right } = buildStandardDock()
+
+    setConversations(['conv-b', 'conv-c'])
+    await chat.deleteConversation('conv-a')
+    expect(chatZoneGroup(api)).toBe(center)
+    expect(center.panels).toHaveLength(1)
+    expect(center.panels[0].id.startsWith('chat:')).toBe(true)
+    expect(layout.isChatZoneGroup('g-right')).toBe(false)
+
+    const nextConvId = layout.chatZoneConvId!
+    const remaining = ['conv-b', 'conv-c'].filter((id) => id !== nextConvId)
+    setConversations(remaining)
+    await chat.deleteConversation(nextConvId)
+    expect(chatZoneGroup(api)).toBe(center)
+    expect(center.panels).toHaveLength(1)
+    expect(center.panels[0].id.startsWith('chat:')).toBe(true)
+    expect(layout.isChatZoneGroup('g-right')).toBe(false)
+
+    await layout.openConversationPanel('conv-x', {
+      referenceGroup: right,
+      direction: 'within'
+    } as unknown as Parameters<typeof layout.openConversationPanel>[1])
+    expect(chatZoneGroup(api)).toBe(center)
+    expect(layout.isChatZoneGroup('g-right')).toBe(false)
+    expect(right.panels.map((p) => p.id)).toContain(chatPanelId('conv-x'))
+  })
+
+  it('keeps the zone on the centre group when another group already holds a chat', async () => {
+    setConversations(['conv-b', 'conv-a', 'conv-c'])
+    await chat.loadConversations()
+    const { api, center, right } = buildStandardDock(true)
+
+    setConversations(['conv-b', 'conv-c'])
+    await chat.deleteConversation('conv-a')
+
+    expect(chatZoneGroup(api)).toBe(center)
+    expect(center.panels.map((p) => p.id)).toEqual([chatPanelId('conv-c')])
+    expect(right.panels.map((p) => p.id)).toContain(chatPanelId('conv-b'))
+    expect(layout.isChatZoneGroup('g-right')).toBe(false)
+  })
+
+  it('opens a new conversation in the zone when every other conversation is already open', async () => {
+    setConversations(['conv-b', 'conv-a'])
+    await chat.loadConversations()
+    const { center, right } = buildStandardDock(true)
+
+    setConversations(['conv-b'])
+    await chat.deleteConversation('conv-a')
+
+    expect(h.api.chatCreateConversation).toHaveBeenCalled()
+    expect(center.panels).toHaveLength(1)
+    expect(center.panels[0].id.startsWith('chat:')).toBe(true)
+    expect(center.panels[0].id).not.toBe(chatPanelId('conv-a'))
+    expect(center.panels[0].id).not.toBe(chatPanelId('conv-b'))
+    expect(right.panels.map((p) => p.id)).toContain(chatPanelId('conv-b'))
+  })
+
+  it('resolves a flipped layout to the chat-only group', () => {
+    const right = fakeGroup('g-right')
+    const center = fakeGroup('g-center')
+    const { api } = fakeApi(
+      [
+        fakePanel('kanban', undefined, right),
+        fakePanel('wiki', undefined, right),
+        fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, right),
+        fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' }, center)
+      ],
+      { dock: true }
+    )
+    dockviewApi.value = api
+
+    expect(chatZoneGroup(api)).toBe(center)
+  })
+
+  it('the pin outlives a change in panel order', () => {
+    const { api, panels, center } = buildStandardDock(true)
+    expect(chatZoneGroup(api)).toBe(center)
+
+    const convBPanel = panels.find((p) => p.id === chatPanelId('conv-b'))!
+    panels.unshift(panels.splice(panels.indexOf(convBPanel), 1)[0])
+    panels.push(fakePanel('prose', undefined, center))
+
+    expect(chatZoneGroup(api)).toBe(center)
+  })
+
+  it('a dock rebuild drops the pin and the saved id restores it', () => {
+    const { api, panels, center, right } = buildStandardDock(true)
+    expect(chatZoneGroup(api)).toBe(center)
+
+    const convBPanel = panels.find((p) => p.id === chatPanelId('conv-b'))!
+    panels.unshift(panels.splice(panels.indexOf(convBPanel), 1)[0])
+    panels.push(fakePanel('prose', undefined, center))
+
+    expect((serializeLayout(api) as { chatZoneGroupId?: string }).chatZoneGroupId).toBe('g-center')
+
+    runDockRebuild(() => undefined)
+    expect(chatZoneGroup(api)).toBe(right)
+
+    pinChatZone(api, 'g-center')
+    expect(chatZoneGroup(api)).toBe(center)
+
+    pinChatZone(api, 'no-such-group')
+    expect(chatZoneGroup(api)).toBe(right)
   })
 })
