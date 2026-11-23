@@ -46,7 +46,7 @@ describe('code: false', () => {
       call('Read', { file_path: '/repo/a.ts' }),
       call('Bash', { command: 'git log --since=1.week --merges' }),
       call('mcp__kleron__kleron_wiki_create', { title: 'rydia-digest-2026-11-27' }),
-      call('mcp__kleron__kleron_wiki_update', { name: 'rydia-quiz-log' })
+      call('mcp__kleron__kleron_wiki_update', { name: 'personal/rydia-quiz-log' })
     ]) {
       expect(readOnlyVerdict(c, refuse).allow, c.tool).toBe(true)
     }

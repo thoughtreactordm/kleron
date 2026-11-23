@@ -14,6 +14,13 @@
 /** Vault directory, relative to the project root. */
 export const WIKI_DIR = '.kleron/wiki'
 
+/**
+ * Vault subfolder for docs that are the owner's alone (a Familiar's quiz log,
+ * say). Readable like any other doc, but the folder ignores itself in git, so
+ * nothing in it is committed or shows in `git status`.
+ */
+export const PERSONAL_WIKI_FOLDER = 'personal'
+
 /** Renderer ⇆ main broadcast channel fired when the on-disk vault changes. */
 export const WIKI_CHANGED_CHANNEL = 'wiki:changed'
 

@@ -38,6 +38,7 @@ import { archiveFile } from './archiveFile'
 import { KLERON_DIR, KANBAN_CARDS_DIR } from '../../shared/kanban'
 import {
   WIKI_DIR,
+  PERSONAL_WIKI_FOLDER,
   parseWikilinks,
   normalizeWikiKey as normalizeKey,
   wikiBaseName as baseName,
@@ -161,6 +162,18 @@ export class WikiService {
     fs.mkdirSync(this.vaultDir(), { recursive: true })
   }
 
+  /**
+   * Before a write under `personal/`, give that folder a `*` ignore file, so
+   * the owner's own docs never reach git. An ignore file already there is kept.
+   */
+  private ensurePersonalIgnored(abs: string): void {
+    if (this.nameForPath(abs).split('/')[0] !== PERSONAL_WIKI_FOLDER) return
+    const dir = path.join(this.vaultDir(), PERSONAL_WIKI_FOLDER)
+    fs.mkdirSync(dir, { recursive: true })
+    const ignore = path.join(dir, '.gitignore')
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
+  }
+
   /** Create the vault up front (Settings → Wiki → Auto-Create Vault). Idempotent. */
   init(): void {
     this.ensureVault()
@@ -205,6 +218,7 @@ export class WikiService {
     }
 
     this.ensureVault()
+    this.ensurePersonalIgnored(abs)
     const now = new Date().toISOString()
     const doc: WikiDoc = {
       name,
@@ -241,6 +255,7 @@ export class WikiService {
     }
     doc.updated = new Date().toISOString()
 
+    this.ensurePersonalIgnored(abs)
     atomicWrite(abs, serializeDoc(doc))
     this.indexFile(abs)
     return doc
