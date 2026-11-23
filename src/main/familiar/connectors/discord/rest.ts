@@ -278,6 +278,39 @@ export class DiscordRest {
   editOriginal(appId: string, token: string, payload: object): Promise<unknown> {
     return this.request('PATCH', `/webhooks/${appId}/${token}/messages/@original`, payload)
   }
+
+  /** A channel webhook (needs Manage Webhooks). `avatar` is a PNG data URI. */
+  createWebhook(
+    channelId: string,
+    body: { name: string; avatar?: string | null }
+  ): Promise<DiscordWebhook> {
+    return this.request('POST', `/channels/${channelId}/webhooks`, body)
+  }
+
+  /** Rename a webhook or replace its avatar (needs Manage Webhooks). */
+  modifyWebhook(
+    webhookId: string,
+    body: { name?: string; avatar?: string | null }
+  ): Promise<DiscordWebhook> {
+    return this.request('PATCH', `/webhooks/${webhookId}`, body)
+  }
+
+  /** Post through a webhook, waiting for the message so it can be referred to. */
+  executeWebhook(webhookId: string, token: string, payload: object): Promise<DiscordMessage> {
+    return this.request('POST', `/webhooks/${webhookId}/${token}?wait=true`, payload)
+  }
+}
+
+/** The slice of a webhook Kleron reads. `avatar` is the hash its CDN URL is built from. */
+export interface DiscordWebhook {
+  id: string
+  token?: string
+  avatar?: string | null
+}
+
+/** Where Discord serves a webhook's avatar: a URL it can fetch for an embed author's icon. */
+export function webhookAvatarUrl(hook: DiscordWebhook): string | null {
+  return hook.avatar ? `https://cdn.discordapp.com/avatars/${hook.id}/${hook.avatar}.png` : null
 }
 
 /** A bucket is shared per major parameter, so one channel's limit never holds up another's. */

@@ -5,6 +5,7 @@
 
 import { app, ipcMain, powerMonitor } from 'electron'
 import { execFile } from 'child_process'
+import { createHash } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -21,6 +22,7 @@ import {
   type SquadAvatar,
   type SquadList
 } from '../../../shared/familiar/squad'
+import { FAMILIAR_IPC } from '../../../shared/familiar/types'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
@@ -42,6 +44,12 @@ import { dispatchReport, getHubChatsBackend } from '../../kleron-tools/hub'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
 import { resolveHubSpace, spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
 import { runGh } from '../github'
+import { DiscordConnector } from '../connectors/discord'
+import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
+import { discordPairing } from '../connectors/pairing'
+import type { ConnectorConfig, ConnectorProvider, SpeakerAvatar } from '../connectors/types'
+import { getSecretsService } from '../../services/secretsHost'
+import { SquadConnector } from './squadConnector'
 import type { FamiliarDb } from '../store'
 import { postCommand } from './squadAsks'
 import {
@@ -82,7 +90,50 @@ interface Running {
   routing: SquadRouting
   threads: RunningThreads
   schedules: SquadSchedules
+  /** The chat app (spec-familiar-squad §8): the hub that talks to Discord, and the squad's side of it. */
+  chatHub: ConnectorHub
+  chatApp: SquadConnector
   close(): void
+}
+
+/** Each Familiar's avatar render, as the window last drew it (U30). Kept across a squad restart. */
+const avatarRenders = new Map<FamiliarId, SpeakerAvatar>()
+
+/** The chat app's settings, read per call so an edit applies at once. */
+function chatAppConfig(): ConnectorConfig {
+  const events = settingsService.get('familiar.connector.events')
+  return {
+    enabled: settingsService.get('familiar.connector.enabled'),
+    provider: settingsService.get('familiar.connector.provider'),
+    detail: 'summaries',
+    allowApprove: settingsService.get('familiar.connector.answerAsks'),
+    events: {
+      approval: events.includes('needs-you'),
+      parked: events.includes('stuck'),
+      finished: events.includes('done'),
+      brief: events.includes('brief')
+    }
+  }
+}
+
+const discordToken = (): string => getSecretsService().get('familiar.connector.discord.token')
+
+/**
+ * squad.db's chat app rows, as the hub reads them. The old engine's notices
+ * and approvals never reach it from the squad, so their reads are empty; P3
+ * deletes them from the hub with the old engine.
+ */
+function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
+  return {
+    ...store.connector,
+    listApprovals: () => [],
+    countRuns: () => 0,
+    addDelivery: () => {},
+    getApproval: () => null,
+    getRun: () => null,
+    getCard: () => null,
+    getBrief: () => null
+  }
 }
 
 let running: Running | null = null
@@ -328,6 +379,38 @@ function startSquad(): Running {
     }, 200)
   }
 
+  // The chat app (spec-familiar-squad §8, U30, U31). Built before the host so
+  // every change below can post; the answers reach the host and routing lazily.
+  const chatHub: ConnectorHub = new ConnectorHub({
+    store: chatAppStore(store),
+    settings: chatAppConfig,
+    platform: (provider) => (provider === 'discord' ? discordPairing(discordToken()) : null),
+    createAdapter: (provider, ctx) =>
+      provider === 'discord' ? new DiscordConnector({ token: discordToken(), ctx }) : null,
+    name: () => 'Kleron',
+    speakers: () => chatApp.speakers(),
+    onLive: () => chatApp.syncSoon(),
+    changed: () => broadcast(FAMILIAR_IPC.changed, { topic: 'connector' }),
+    inbound: (event, binding) => chatApp.inbound(event, binding)
+  })
+  const chatApp: SquadConnector = new SquadConnector({
+    hub: chatHub,
+    store,
+    squad: () => roster.squad,
+    avatar: (familiar) => avatarRenders.get(familiar),
+    settings: () => ({
+      postAsks: settingsService.get('familiar.connector.events').includes('needs-you'),
+      answerAsks: settingsService.get('familiar.connector.answerAsks')
+    }),
+    // Needs you's own answers: the same calls as squad:act-ask, answer-route and stuck-to-todo.
+    answer: {
+      act: (askId, action) => host.actOnAsk(askId, action),
+      route: (askId, familiar) => routing.answer(askId, familiar),
+      toTodo: (jobId) => routing.moveStuckToTodo(jobId)
+    },
+    routedTo: (askId) => store.listRoutes().find((r) => r.askId === askId)?.familiar ?? null
+  })
+
   const host = new SquadHost({
     store,
     squad: () => roster.squad,
@@ -361,7 +444,10 @@ function startSquad(): Running {
     usage: getProviderUsageService(),
     act: askActions,
     prState: readPrState,
-    onChange: reconcileSoon,
+    onChange: () => {
+      reconcileSoon()
+      chatApp.syncSoon()
+    },
     // Card jobs move their card (R27), and the thread hears of it (R25). Routing
     // and threads are built just below; no job changes before start().
     onJobState: (job, from, before) => {
@@ -382,7 +468,10 @@ function startSquad(): Running {
     moveCard: moveBoardCard,
     claimCard: claimBoardCard,
     decide: (req) => getDecisionService().decide(req),
-    onChange: changed
+    onChange: () => {
+      changed()
+      chatApp.syncSoon()
+    }
   })
   const threads = startThreads({ roster, host, routing })
   // Schedule triggers (WS37-18). They wait for the roster: an empty squad would
@@ -419,9 +508,12 @@ function startSquad(): Running {
     changed()
     sweep(liveSpaceIds())
     syncSchedules()
+    // A renamed or newly switched-on Familiar gets its webhook.
+    void chatHub.prepareSpeakers()
   })
 
   host.start()
+  void chatHub.sync()
   setSquadAsksBackend(host)
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
   // Read live, so an edit to `code:` applies to the next session (R35).
@@ -434,7 +526,11 @@ function startSquad(): Running {
     routing,
     threads,
     schedules,
+    chatHub,
+    chatApp,
     close: () => {
+      chatApp.dispose()
+      void chatHub.dispose()
       if (reconcileTimer) clearTimeout(reconcileTimer)
       clearInterval(scheduleTimer)
       powerMonitor.off('resume', wake)
@@ -471,6 +567,11 @@ function apply(): void {
     }
   } else if (!on && running) {
     stopSquad('off')
+  }
+  // The chat app follows its own switch and provider; Answer Asks changes the buttons.
+  if (running) {
+    void running.chatHub.sync()
+    running.chatApp.syncSoon()
   }
   // A raise lets the jobs the allowance held start now, not on the pump's next beat (U18).
   const next = settingsService.get('familiar.squad.allowanceUsdPerWeek')
@@ -678,6 +779,9 @@ export function installSquad(): void {
   })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
+  ipcMain.handle('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>
+    setAvatarRenders(Array.isArray(renders) ? renders : [])
+  )
   installListIpc()
   // A test seam for starting a job by hand, as a harness needs (a long job on cue).
   // The app's own starts are cards, thread messages and schedules (WS37-18).
@@ -708,6 +812,32 @@ export function getSquadRoster(): SquadRoster | null {
 /** The squad host, or null while Familiar is off. */
 export function getSquadHost(): SquadHost | null {
   return running?.host ?? null
+}
+
+/** The chat app's hub, or null while Familiar is off: Settings → Squad → Chat app drives it. */
+export function getSquadChatHub(): ConnectorHub | null {
+  return running?.chatHub ?? null
+}
+
+/** The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect. */
+export function squadChatTokenChanged(provider: ConnectorProvider): void {
+  void running?.chatHub.tokenChanged(provider)
+}
+
+/**
+ * The window's avatar renders (U30): Discord can't draw the kit's SVG, so the
+ * window rasterizes each Familiar's look and main uploads it to its webhook.
+ */
+function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): void {
+  let changedAny = false
+  for (const { familiar, png } of renders) {
+    if (typeof familiar !== 'string' || typeof png !== 'string' || !png) continue
+    const key = createHash('sha1').update(png).digest('hex').slice(0, 16)
+    if (avatarRenders.get(familiar)?.key === key) continue
+    avatarRenders.set(familiar, { key, png })
+    changedAny = true
+  }
+  if (changedAny) void running?.chatHub.prepareSpeakers()
 }
 
 /** Park running jobs and stop (call on app quit). They resume on the next launch. */

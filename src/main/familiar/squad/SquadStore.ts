@@ -19,6 +19,8 @@ import type {
   SquadAskState,
   SquadTrigger
 } from '../../../shared/familiar/squad'
+import { connectorTables, connectorWebhookTable } from '../connectors/connectorTables'
+import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
 import type { FamiliarDb } from '../store'
@@ -273,8 +275,44 @@ export class SquadStore {
   /** Each schedule trigger's last slot, for the scheduler (WS37-18). */
   readonly schedules: ScheduleStateStore
 
+  /** The chat app's pairing, thread map, floors and Familiars' webhooks (squad 008, WS37-21). */
+  readonly connector: ReturnType<typeof connectorTables> &
+    ReturnType<typeof connectorWebhookTable> & {
+      /** Asks posted to the chat app whose message doesn't yet say who answered. */
+      unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
+      /** Every message for an ask now says who answered it. */
+      settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
+    }
+
   constructor(private readonly db: FamiliarDb) {
     this.schedules = scheduleStateTable(db, 'squad_schedules')
+    this.connector = {
+      ...connectorTables(db),
+      ...connectorWebhookTable(db),
+      unsettledAskRefs: (provider) =>
+        (
+          db
+            .prepare(
+              `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
+               ORDER BY created_at, id`
+            )
+            .all(provider) as Record<string, unknown>[]
+        ).map((r) => ({
+          provider: String(r.provider) as ConnectorProvider,
+          kind: 'ask' as const,
+          itemId: String(r.item_id),
+          channelId: String(r.channel_id),
+          messageId: String(r.message_id),
+          threadId: r.thread_id == null ? null : String(r.thread_id),
+          createdAt: Number(r.created_at)
+        })),
+      settleAskRefs: (provider, askId, at) => {
+        db.prepare(
+          `UPDATE connector_refs SET settled_at = ? WHERE provider = ? AND kind = 'ask' AND item_id = ?
+           AND settled_at IS NULL`
+        ).run(at, provider, askId)
+      }
+    }
   }
 
   insertJob(job: Job): void {

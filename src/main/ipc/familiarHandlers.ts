@@ -23,6 +23,8 @@ import { briefDocument } from '../familiar/brief'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
+import type { ConnectorHub } from '../familiar/connectors/hub'
+import { getSquadChatHub } from '../familiar/squad/squadMain'
 import { knownMcpServers } from '../familiar/mcpServers'
 import {
   checkoutRunBranch,
@@ -280,10 +282,10 @@ function runningHost(what: string): FamiliarHost {
   return host
 }
 
-/** The chat app's hub, while Familiar runs. */
-function connectorHub(): NonNullable<FamiliarHost['connectors']> {
-  const hub = runningHost('use the chat app').connectors
-  if (!hub) throw new Error('This build of Kleron has no chat app connector.')
+/** The chat app's hub, while the squad runs (spec-familiar-squad §8). */
+function connectorHub(): ConnectorHub {
+  const hub = getSquadChatHub()
+  if (!hub) throw new Error('Familiars are off. Activate Familiars in Settings → Squad to use the chat app.')
   return hub
 }
 
