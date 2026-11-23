@@ -2,7 +2,7 @@ import { EventEmitter } from 'events'
 import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 
 // See runners.test.ts: the Antigravity helper reads the electron-bound settings singleton.
 vi.mock('../../../adapters/antigravity/serverConfig', () => ({
@@ -422,5 +422,140 @@ describe('one-shot runners', () => {
     const result = await runCodexDelegate({ model: 'm', prompt: 'p', signal: controller.signal })
     expect(result).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
     expect(spawned).toHaveLength(0)
+  })
+})
+
+// What a CLI delegate run leaves in diagnostics.jsonl (see runners.diagnostics.test.ts).
+describe('one-shot runner diagnostics', () => {
+  const PREFIX = '[delegate-runner] '
+  type Line = Record<string, unknown>
+  let log: MockInstance
+  let configRoot: string
+
+  const raw = (): string[] =>
+    log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(PREFIX))
+  const lines = (): Line[] => raw().map((l) => JSON.parse(l.slice(PREFIX.length)) as Line)
+
+  beforeEach(() => {
+    log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    configRoot = mkdtempSync(join(tmpdir(), 'kleron-cursor-delegate-'))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    rmSync(configRoot, { recursive: true, force: true })
+  })
+
+  const claudeLine = (o: unknown): string => JSON.stringify(o) + '\n'
+  const toolUse = (id: string, name: string, input: unknown): string =>
+    claudeLine({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] }
+    })
+
+  it('logs start, each tool call once and the end of a claude run, all with the job id', async () => {
+    const run = runClaudeDelegate({
+      model: 'sonnet',
+      jobId: 'dlg-k3f9-7',
+      prompt: 'PROMPT-BODY',
+      writable: true
+    })
+    const proc = await nextProc()
+    const write = toolUse('toolu_2', 'Write', { file_path: 'src/a.ts', content: 'FILE-BODY' })
+    proc.finish(
+      '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}\n' +
+        toolUse('toolu_1', 'Bash', { command: 'COMMAND-BODY' }) +
+        write +
+        // The whole message printed again must not count the call twice.
+        write +
+        '{"type":"result","result":"REPLY-BODY","is_error":false,"usage":{"input_tokens":5,"output_tokens":2}}\n',
+      0
+    )
+    expect(await run).toMatchObject({ success: true, text: 'REPLY-BODY' })
+
+    expect(lines().map((l) => l.event)).toEqual(['start', 'tool', 'tool', 'end'])
+    for (const l of lines()) {
+      expect(l).toMatchObject({ brand: 'claude', model: 'sonnet', jobId: 'dlg-k3f9-7' })
+      expect(typeof l.ms).toBe('number')
+    }
+    expect(lines()[0]).toMatchObject({
+      allowBash: false,
+      writable: true,
+      toolless: false,
+      messageBytes: 'PROMPT-BODY'.length
+    })
+    expect(lines()[1]).toMatchObject({ name: 'Bash' })
+    expect(lines()[1]).not.toHaveProperty('target')
+    expect(lines()[2]).toMatchObject({ name: 'Write', target: 'src/a.ts' })
+    expect(lines()[3]).toMatchObject({ ok: true, toolCalls: 2, inputTokens: 5, outputTokens: 2 })
+
+    const all = raw().join('\n')
+    for (const secret of ['PROMPT-BODY', 'FILE-BODY', 'COMMAND-BODY', 'REPLY-BODY']) {
+      expect(all).not.toContain(secret)
+    }
+  })
+
+  it('logs a failed claude run as a failed end', async () => {
+    const run = runClaudeDelegate({ model: 'sonnet', jobId: 'dlg-k3f9-8', prompt: 'p' })
+    const proc = await nextProc()
+    proc.finish('', 1, 'Individual quota reached')
+    expect((await run).success).toBe(false)
+    const end = lines().at(-1)!
+    expect(end).toMatchObject({ event: 'end', ok: false, jobId: 'dlg-k3f9-8', toolCalls: 0 })
+    expect(String(end.error)).toContain('Individual quota reached')
+  })
+
+  it('keeps unparseable output out of the log', async () => {
+    const run = runClaudeDelegate({ model: 'sonnet', prompt: 'p' })
+    const proc = await nextProc()
+    proc.finish('REPLY-BODY that is not JSON\n', 0)
+    expect((await run).error).toContain('REPLY-BODY')
+    expect(raw().join('\n')).not.toContain('REPLY-BODY')
+    expect(lines().at(-1)).toMatchObject({ error: 'claude produced unparseable output' })
+  })
+
+  it('logs a cursor run and its tool calls', async () => {
+    const run = runCursorDelegate({
+      model: 'composer-2.5',
+      jobId: 'dlg-k3f9-9',
+      prompt: 'hi',
+      configDir: configRoot
+    })
+    const proc = await nextProc()
+    const started = (call: unknown): string =>
+      JSON.stringify({ type: 'tool_call', subtype: 'started', call_id: 'c1', tool_call: call })
+    proc.finish(
+      started({ readToolCall: { args: { path: 'README.md' } } }) +
+        '\n' +
+        JSON.stringify({ type: 'tool_call', subtype: 'completed', call_id: 'c1', tool_call: {} }) +
+        '\n' +
+        fixture('cursor-print-success.json'),
+      0
+    )
+    expect((await run).success).toBe(true)
+    expect(lines().map((l) => l.event)).toEqual(['start', 'tool', 'end'])
+    for (const l of lines()) expect(l).toMatchObject({ brand: 'cursor', jobId: 'dlg-k3f9-9' })
+    expect(lines()[1]).toMatchObject({ name: 'read', target: 'README.md' })
+  })
+
+  it('logs a refused cursor run', async () => {
+    const blocker = join(configRoot, 'file')
+    await import('fs').then((fs) => fs.writeFileSync(blocker, ''))
+    await runCursorDelegate({ model: 'm', jobId: 'dlg-k3f9-10', prompt: 'hi', configDir: blocker })
+    expect(lines()).toHaveLength(1)
+    expect(lines()[0]).toMatchObject({ event: 'end', ok: false, jobId: 'dlg-k3f9-10' })
+  })
+
+  it('logs a codex run and the file it changed', async () => {
+    const run = runCodexDelegate({ model: 'gpt-5.3-codex', jobId: 'dlg-k3f9-11', prompt: 'p' })
+    const proc = await nextProc()
+    proc.finish(fixture('codex-exec-success.jsonl'), 0)
+    expect((await run).success).toBe(true)
+    expect(lines().map((l) => l.event)).toEqual(['start', 'tool', 'end'])
+    expect(lines()[1]).toMatchObject({
+      brand: 'codex',
+      jobId: 'dlg-k3f9-11',
+      name: 'file_change',
+      target: '/tmp/dlgtest/inside.txt'
+    })
   })
 })

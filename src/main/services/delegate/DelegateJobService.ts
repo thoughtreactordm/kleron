@@ -30,6 +30,8 @@ export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>)
 /** The runner the service drives — real impl is `runDelegate` from `./index`. */
 export type DelegateRunner = (opts: {
   id: string
+  /** The job's id, for the runner's diagnostics lines. */
+  jobId: string
   prompt: string
   files?: string[]
   wikiDocs?: string[]
@@ -458,6 +460,7 @@ export class DelegateJobService {
     try {
       return await this.runner({
         id: job.model,
+        jobId: job.jobId,
         prompt: job.params.prompt,
         files: job.params.files,
         wikiDocs: job.params.wikiDocs,

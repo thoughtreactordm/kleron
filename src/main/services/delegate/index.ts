@@ -73,6 +73,7 @@ import {
   runCodexDelegate,
   runCursorDelegate,
   runKraDelegate,
+  runnerLogger,
   resolveOllamaDelegateThink,
   runAntigravityDelegate,
   requireAnswer,
@@ -91,6 +92,8 @@ export { describeDelegateIds, type KnownDelegateIds, type DelegateModelId } from
 export interface RunDelegateOptions {
   /** Brand-qualified delegate id, e.g. `ollama:qwen3:8b`, `openrouter:x/y` or `claude:haiku`. */
   id: string
+  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
+  jobId?: string
   prompt: string
   /** Project-relative files preloaded into the delegate's context. */
   files?: string[]
@@ -369,13 +372,26 @@ function delegateKeepAlive(): string | number | undefined {
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
   const startedAt = Date.now()
-  const fail = (error: string): DelegateRunResult => ({
-    success: false,
-    text: '',
-    model: opts.id,
-    durationMs: Date.now() - startedAt,
-    error
-  })
+  // A job refused here never reaches a runner, so its only diagnostics line is this one.
+  const fail = (error: string): DelegateRunResult => {
+    runnerLogger(
+      opts.id.split(':')[0],
+      opts.id,
+      opts.jobId,
+      startedAt
+    )('end', {
+      ok: false,
+      stop: 'setup',
+      error
+    })
+    return {
+      success: false,
+      text: '',
+      model: opts.id,
+      durationMs: Date.now() - startedAt,
+      error
+    }
+  }
 
   let target: ReturnType<typeof parseDelegateId>
   try {
@@ -404,6 +420,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
   const oneShot = {
     model: target.model,
+    jobId: opts.jobId,
     prompt: opts.prompt,
     preload,
     allowBash,
@@ -447,6 +464,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     return requireAnswer(
       await runAntigravityDelegate({
         model: target.model,
+        jobId: opts.jobId,
         prompt: opts.prompt,
         preload,
         allowBash,
@@ -481,6 +499,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     return await runKraDelegate({
       provider,
       model: target.model,
+      jobId: opts.jobId,
       prompt: opts.prompt,
       preload,
       tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),

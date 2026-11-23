@@ -372,6 +372,8 @@ export function resolveIdleTimeoutMs(requested?: number): number {
 export interface KraDelegateParams {
   provider: HttpProvider
   model: string
+  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
+  jobId?: string
   prompt: string
   /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
@@ -533,13 +535,15 @@ const MAX_LOGGED_ERROR_CHARS = 500
 
 /**
  * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
- * main's console tee writes to diagnostics.jsonl. `ids` adds what a runner only
- * learns once it is under way (a cascade id). Pass counts, names and paths
- * only: never prompt, file or reply text.
+ * main's console tee writes to diagnostics.jsonl. `jobId` is the id on the
+ * job's card, so a line can be tied to what the user saw. `ids` adds what a
+ * runner only learns once it is under way (a cascade id). Pass counts, names
+ * and paths only: never prompt, file or reply text.
  */
-function runnerLogger(
+export function runnerLogger(
   brand: string,
   model: string,
+  jobId: string | undefined,
   startedAt: number,
   ids: () => Record<string, unknown> = () => ({})
 ): (event: string, data?: Record<string, unknown>) => void {
@@ -550,6 +554,7 @@ function runnerLogger(
         event,
         brand,
         model,
+        ...(jobId !== undefined && { jobId }),
         ...ids(),
         ms: Date.now() - startedAt,
         ...data,
@@ -573,7 +578,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs)
   const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)
   const startedAt = Date.now()
-  const dlog = runnerLogger(params.provider.id, params.model, startedAt)
+  const dlog = runnerLogger(params.provider.id, params.model, params.jobId, startedAt)
 
   const allowBash = params.allowBash === true
   const writable = params.writable === true
@@ -932,7 +937,36 @@ export type OneShotOutcome =
     >)
   | { ok: false; error: string }
 
+/** A tool call a streaming CLI announced on one line of its stdout. */
+export interface CliToolCall {
+  name: string
+  /** The CLI's own id for the call, when it prints one. */
+  callId?: string
+  input?: unknown
+}
+
+/** The file a tool call names, for a diagnostics line: a path, never a command or a body. */
+function toolTargetPath(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const fields = input as Record<string, unknown>
+  for (const key of ['file_path', 'path', 'notebook_path']) {
+    const value = fields[key]
+    if (typeof value === 'string') return value
+  }
+  return undefined
+}
+
 interface OneShotSpec {
+  /** Brand on the diagnostics lines. */
+  brand: string
+  jobId?: string
+  /** The grants in force, for the `start` diagnostics line. */
+  grants: { allowBash: boolean; writable: boolean; toolless: boolean }
+  /**
+   * The tool calls one complete stdout line announces. Runs on every line, so
+   * it must reject the per-token lines before it parses anything.
+   */
+  toolCalls?(line: string): CliToolCall[]
   /** Executable name, also used in error messages. */
   command: string
   args: string[]
@@ -976,12 +1010,35 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     ...spec.env
   }
   const startedAt = Date.now()
+  const dlog = runnerLogger(spec.brand, spec.model, spec.jobId, startedAt)
 
   const fail = (error: string): DelegateRunResult => failedResult(spec.model, startedAt, error)
 
   if (spec.signal?.aborted) return Promise.resolve(fail(CANCELLED))
 
-  const deadline = startDeadline(timeoutMs, resolveIdleTimeoutMs(spec.idleTimeoutMs), spec.signal)
+  const idleTimeoutMs = resolveIdleTimeoutMs(spec.idleTimeoutMs)
+  const deadline = startDeadline(timeoutMs, idleTimeoutMs, spec.signal)
+
+  let toolCalls = 0
+  const logEnd = (result: DelegateRunResult): DelegateRunResult => {
+    dlog('end', {
+      ok: result.success,
+      // A parse failure quotes the CLI's output, which can be reply text.
+      ...(result.error !== undefined && {
+        error: result.error.replace(/(produced unparseable output):[\s\S]*/, '$1')
+      }),
+      toolCalls,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens
+    })
+    return result
+  }
+  dlog('start', {
+    timeoutMs,
+    idleTimeoutMs,
+    ...spec.grants,
+    messageBytes: Buffer.byteLength(spec.stdin)
+  })
 
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
@@ -991,8 +1048,10 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     } catch (err) {
       deadline.dispose()
       resolve(
-        fail(
-          `Failed to launch ${spec.command}: ${err instanceof Error ? err.message : String(err)}`
+        logEnd(
+          fail(
+            `Failed to launch ${spec.command}: ${err instanceof Error ? err.message : String(err)}`
+          )
         )
       )
       return
@@ -1000,11 +1059,24 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     let stdout = ''
     let stderr = ''
-    // With `retainLine`, stdout is framed into lines and only the kept ones are
-    // stored; `pending` holds the unterminated tail until its newline arrives.
+    // With `retainLine` or `toolCalls`, stdout is framed into lines: each is
+    // scanned for tool calls and only the kept ones are stored. `pending` holds
+    // the unterminated tail until its newline arrives.
+    const framed = !!(spec.retainLine || spec.toolCalls)
     let pending = ''
+    // A CLI can print one call on more than one line (a partial, then the whole message).
+    const seenCalls = new Set<string>()
     const keep = (line: string): void => {
-      if (spec.retainLine!(line)) stdout += line + '\n'
+      for (const call of spec.toolCalls?.(line) ?? []) {
+        if (call.callId) {
+          if (seenCalls.has(call.callId)) continue
+          seenCalls.add(call.callId)
+        }
+        toolCalls++
+        const target = toolTargetPath(call.input)
+        dlog('tool', { name: call.name, ...(target !== undefined && { target }) })
+      }
+      if (!spec.retainLine || spec.retainLine(line)) stdout += line + '\n'
     }
     let settled = false
     const onAbort = (): void => {
@@ -1015,7 +1087,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       settled = true
       deadline.dispose()
       deadline.signal.removeEventListener('abort', onAbort)
-      resolve(result)
+      resolve(logEnd(result))
     }
 
     if (deadline.signal.aborted) {
@@ -1026,7 +1098,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     proc.stdout?.on('data', (chunk) => {
       deadline.touch()
-      if (!spec.retainLine) {
+      if (!framed) {
         stdout += chunk.toString()
         return
       }
@@ -1042,7 +1114,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       done(fail(`${spec.command} failed: ${err.message}`))
     })
     proc.on('close', (code) => {
-      if (spec.retainLine && pending) keep(pending)
+      if (framed && pending) keep(pending)
       if (deadline.timedOut()) {
         done(fail(deadline.timeoutMessage()))
         return
@@ -1078,6 +1150,8 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 /** Shared params for every one-shot CLI runner. */
 export interface OneShotDelegateParams {
   model: string
+  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
+  jobId?: string
   prompt: string
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`). */
@@ -1195,6 +1269,49 @@ export function parseClaudeOutput(
 }
 
 /**
+ * The tool calls on one line of `claude -p --output-format stream-json`: the
+ * `tool_use` blocks of a whole assistant message. The per-token `stream_event`
+ * lines are turned away by their prefix, unparsed.
+ */
+export function claudeToolCalls(line: string): CliToolCall[] {
+  if (!line.startsWith('{"type":"assistant"') || !line.includes('"tool_use"')) return []
+  try {
+    const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content
+    if (!Array.isArray(content)) return []
+    return content.flatMap(
+      (block: { type?: unknown; id?: unknown; name?: unknown; input?: unknown }) =>
+        block?.type === 'tool_use' && typeof block.name === 'string'
+          ? [
+              {
+                name: block.name,
+                ...(typeof block.id === 'string' && { callId: block.id }),
+                input: block.input
+              }
+            ]
+          : []
+    )
+  } catch {
+    return []
+  }
+}
+
+/** The ids and grants every one-shot spec repeats. */
+function oneShotDiagnostics(
+  brand: string,
+  params: OneShotDelegateParams
+): Pick<OneShotSpec, 'brand' | 'jobId' | 'grants'> {
+  return {
+    brand,
+    jobId: params.jobId,
+    grants: {
+      allowBash: params.allowBash === true,
+      writable: params.writable === true,
+      toolless: params.toolless === true
+    }
+  }
+}
+
+/**
  * Run a Claude CLI one-shot (`claude -p --output-format stream-json --model <m>`)
  * and return its result + real token/cost usage. It streams so the idle timer
  * sees every token (`--include-partial-messages`; a long tool input would
@@ -1208,6 +1325,8 @@ export function parseClaudeOutput(
  */
 export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
+    ...oneShotDiagnostics('claude', params),
+    toolCalls: claudeToolCalls,
     command: 'claude',
     args: [
       '-p',
@@ -1301,9 +1420,39 @@ function codexErrorMessage(message: string | undefined): string | undefined {
   }
 }
 
+/**
+ * The tool call on one line of `codex exec --json`: an `item.started` that is
+ * not prose. A file change names its first path; a command is counted by kind
+ * only, since its text stays out of the log.
+ */
+export function codexToolCalls(line: string): CliToolCall[] {
+  if (!line.includes('"item.started"')) return []
+  try {
+    const ev = JSON.parse(line) as {
+      type?: string
+      item?: { id?: unknown; type?: unknown; changes?: Array<{ path?: unknown }> }
+    }
+    const item = ev.item
+    if (ev.type !== 'item.started' || !item || typeof item.type !== 'string') return []
+    if (item.type === 'agent_message' || item.type === 'reasoning') return []
+    const path = Array.isArray(item.changes) ? item.changes[0]?.path : undefined
+    return [
+      {
+        name: item.type,
+        ...(typeof item.id === 'string' && { callId: item.id }),
+        ...(typeof path === 'string' && { input: { path } })
+      }
+    ]
+  } catch {
+    return []
+  }
+}
+
 /** Runs a Codex one-shot. Flags and sandboxing are in `codexDelegateArgs`. Never throws. */
 export function runCodexDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
+    ...oneShotDiagnostics('codex', params),
+    toolCalls: codexToolCalls,
     command: CODEX_COMMAND,
     args: codexDelegateArgs(
       params.model,
@@ -1394,6 +1543,41 @@ export function parseCursorOutput(
 }
 
 /**
+ * The tool call on one line of `agent -p --output-format stream-json`: a
+ * `tool_call` event with subtype `started`. Its `tool_call` object has one key
+ * naming the tool (`readToolCall`, `writeToolCall`, ...) over `{ args }`, or
+ * `function` over `{ name, arguments }`.
+ */
+export function cursorToolCalls(line: string): CliToolCall[] {
+  if (!line.includes('"tool_call"') || !line.includes('"started"')) return []
+  try {
+    const ev = JSON.parse(line) as {
+      type?: string
+      subtype?: string
+      call_id?: unknown
+      tool_call?: Record<
+        string,
+        { args?: unknown; name?: unknown; arguments?: unknown } | undefined
+      >
+    }
+    if (ev.type !== 'tool_call' || ev.subtype !== 'started' || !ev.tool_call) return []
+    const key = Object.keys(ev.tool_call)[0]
+    const body = key ? ev.tool_call[key] : undefined
+    if (!key || !body) return []
+    const fn = key === 'function'
+    return [
+      {
+        name: fn && typeof body.name === 'string' ? body.name : key.replace(/ToolCall$/, ''),
+        ...(typeof ev.call_id === 'string' && { callId: ev.call_id }),
+        input: fn ? body.arguments : body.args
+      }
+    ]
+  } catch {
+    return []
+  }
+}
+
+/**
  * Run a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate
  * is the `cli-config.json` written here, because Cursor has no flag for it. If
  * that config can't be written, the run is refused rather than run on the
@@ -1414,17 +1598,15 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
       JSON.stringify(cursorDelegateConfig(allowBash, writable), null, 2)
     )
   } catch (err) {
-    return {
-      success: false,
-      text: '',
-      model: params.model,
-      durationMs: 0,
-      error: `Refusing to run the Cursor delegate: could not write its permissions config (${
-        err instanceof Error ? err.message : String(err)
-      }).`
-    }
+    const error = `Refusing to run the Cursor delegate: could not write its permissions config (${
+      err instanceof Error ? err.message : String(err)
+    }).`
+    runnerLogger('cursor', params.model, params.jobId, Date.now())('end', { ok: false, error })
+    return { success: false, text: '', model: params.model, durationMs: 0, error }
   }
   return runOneShotCli({
+    ...oneShotDiagnostics('cursor', params),
+    toolCalls: cursorToolCalls,
     command: 'agent',
     args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
     model: params.model,
@@ -1443,6 +1625,8 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
 
 export interface AntigravityDelegateParams {
   model: string
+  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
+  jobId?: string
   prompt: string
   preload?: PreloadDoc[]
   /**
@@ -1589,16 +1773,23 @@ export async function runAntigravityDelegate(
   let cascadeId: string | undefined
   let completed = false
 
-  const dlog = runnerLogger('antigravity', params.model, startedAt, () => ({ cascadeId }))
+  const dlog = runnerLogger('antigravity', params.model, params.jobId, startedAt, () => ({
+    cascadeId
+  }))
+  // A cascade that never started has no `start` line; its failure is still logged.
+  const failStart = (error: string): DelegateRunResult => {
+    dlog('end', { ok: false, error, toolCalls: 0, writtenFiles: [] })
+    return fail(error)
+  }
 
   try {
     let started: { cascadeId: string }
     try {
       started = await client.startCascade(cwd, params.model, 30000, deadline.signal)
     } catch (err) {
-      if (deadline.timedOut()) return fail(deadline.timeoutMessage())
-      if (deadline.signal.aborted) return fail(CANCELLED)
-      return fail(`Failed to start cascade: ${err}`)
+      if (deadline.timedOut()) return failStart(deadline.timeoutMessage())
+      if (deadline.signal.aborted) return failStart(CANCELLED)
+      return failStart(`Failed to start cascade: ${err}`)
     }
     cascadeId = started.cascadeId
     dlog('start', { timeoutMs, idleTimeoutMs, allowBash })
