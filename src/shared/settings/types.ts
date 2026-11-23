@@ -501,6 +501,8 @@ export interface SettingsSchema {
   'agents.delegator.timeoutMinutes': number
   /** Stop a delegate that shows no activity (tokens, tool calls, CLI events) for this many seconds; 0 = off. HTTP-agentic delegates pause it while a tool runs */
   'agents.delegator.idleTimeoutSeconds': number
+  /** Tool rounds an Ollama, OpenRouter or Vercel Gateway delegate may take before it must answer from what it has */
+  'agents.delegator.maxIterations': number
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
   /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */

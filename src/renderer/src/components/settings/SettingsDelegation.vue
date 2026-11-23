@@ -10,6 +10,7 @@
           'agents.delegator.commandAllowlist',
           'agents.delegator.timeoutMinutes',
           'agents.delegator.idleTimeoutSeconds',
+          'agents.delegator.maxIterations',
           'agents.delegator.onStop'
         )
       "
@@ -118,6 +119,22 @@
           :disabled="!delegatorEnabled"
           class="w-32"
           @update:model-value="setDelegatorIdleTimeoutSeconds($event)"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.maxIterations')"
+        :label="label('agents.delegator.maxIterations')"
+        description="How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Default: 10"
+      >
+        <UInput
+          :model-value="delegatorMaxIterations"
+          type="number"
+          :min="1"
+          :max="50"
+          :step="1"
+          :disabled="!delegatorEnabled"
+          class="w-32"
+          @update:model-value="setDelegatorMaxIterations($event)"
         />
       </UFormField>
       <UFormField
@@ -370,6 +387,15 @@ function setDelegatorIdleTimeoutSeconds(value: string | number): void {
   const n = Math.round(Number(value))
   if (!Number.isFinite(n)) return
   settingsStore.set('agents.delegator.idleTimeoutSeconds', Math.min(3600, Math.max(0, n)))
+}
+
+const delegatorMaxIterations = computed(
+  () => settingsStore.get('agents.delegator.maxIterations') as number
+)
+function setDelegatorMaxIterations(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('agents.delegator.maxIterations', Math.min(50, Math.max(1, n)))
 }
 
 const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [

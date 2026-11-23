@@ -178,7 +178,7 @@ describe('runKraDelegate', () => {
       ],
       tools: [],
       runTool: async () => ({ content: '', isError: false }),
-      numCtx: 16_384 // (16384 − 8192) × 3 = 24 576-byte budget
+      numCtx: 16_384 // (16384 − 4096) × 3 = 36 864-byte budget
     })
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
       messages: Array<{ role: string; content: string }>
@@ -187,7 +187,7 @@ describe('runKraDelegate', () => {
     const user = body.messages.find((m) => m.role === 'user')!.content
     expect(body.options.num_ctx).toBe(16_384)
     expect(user).toContain('…(truncated)') // b.ts cut to what fits
-    expect(user.length).toBeLessThan(26_000)
+    expect(user.length).toBeLessThan(38_000)
   })
 
   it('fails cleanly when the external signal is already aborted', async () => {
@@ -222,6 +222,55 @@ describe('runKraDelegate', () => {
     expect(result.success).toBe(true)
     expect(result.text).toBe('direct answer')
     expect(noTools).toHaveLength(0)
+  })
+
+  it('sums the cached input tokens Ollama reports across turns', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"","tool_calls":[{"function":{"name":"read_file","arguments":{"path":"a"}}}]},' +
+        '"done":true,"prompt_eval_count":100,"eval_count":5,"prompt_eval_cached_count":40}\n',
+      '{"message":{"content":"the digest"},"done":true,"prompt_eval_count":120,"eval_count":8,"prompt_eval_cached_count":90}\n'
+    ])
+    const result = await runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'qwen3:8b',
+      prompt: 'summarize a',
+      tools: [],
+      runTool: async () => ({ content: 'file body', isError: false })
+    })
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('the digest')
+    expect(result.inputTokens).toBe(220)
+    expect(result.cachedInputTokens).toBe(130)
+  })
+
+  it('keeps the cached input tokens on a failed run', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"  "},"done":true,"prompt_eval_count":50,"eval_count":1,"prompt_eval_cached_count":30}\n'
+    ])
+    const result = await runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'qwen3:8b',
+      prompt: 'x',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(false)
+    expect(result.cachedInputTokens).toBe(30)
+  })
+
+  it('omits cachedInputTokens when the provider reports none', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"ok"},"done":true,"prompt_eval_count":9,"eval_count":2}\n'
+    ])
+    const result = await runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'qwen3:8b',
+      prompt: 'x',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(true)
+    expect(result).not.toHaveProperty('cachedInputTokens')
   })
 })
 
@@ -382,9 +431,32 @@ describe('preloadBudgetBytes', () => {
   })
 
   it('fits the budget inside a fixed window, net of the reserve', () => {
-    expect(preloadBudgetBytes(32_768)).toBe((32_768 - 8192) * 3)
+    expect(preloadBudgetBytes(8192)).toBe((8192 - 4096) * 3)
+    expect(preloadBudgetBytes(16_384)).toBe((16_384 - 4096) * 3)
+    expect(preloadBudgetBytes(32_768)).toBe((32_768 - 4096) * 3)
     expect(preloadBudgetBytes(4096)).toBe(0)
     expect(preloadBudgetBytes(262_144)).toBe(200_000) // never above the flat cap
+  })
+})
+
+describe('resolveOllamaDelegateThink', () => {
+  it('maps gpt-oss taskClass to low/medium/high and boolean thinking models to true', async () => {
+    const { resolveOllamaDelegateThink } = await import('../runners')
+    expect(resolveOllamaDelegateThink({ thinking: false })).toBeUndefined()
+    expect(resolveOllamaDelegateThink({ thinking: true }, 'codegen')).toBe(true)
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'search')).toBe('low')
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'read-digest')).toBe(
+      'low'
+    )
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'writing')).toBe(
+      'medium'
+    )
+    // Edits are mechanical for a small local model: high thinking stalls them.
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'codegen')).toBe('low')
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'reasoning')).toBe(
+      'high'
+    )
+    expect(resolveOllamaDelegateThink({ thinking: true, thinkLevels: true }, 'review')).toBe('high')
   })
 })
 

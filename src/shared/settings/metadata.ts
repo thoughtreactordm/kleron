@@ -1499,6 +1499,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'delegation'
   },
   {
+    key: 'agents.delegator.maxIterations',
+    label: 'Tool Round Limit',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 50,
+    step: 1,
+    description:
+      'How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Raise it for jobs that read many files; a small local model rarely benefits from more than 15.',
+    group: 'delegation'
+  },
+  {
     key: 'agents.delegator.onStop',
     label: 'When a Chat Is Stopped',
     valueType: 'string',

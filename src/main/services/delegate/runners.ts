@@ -55,6 +55,7 @@ import {
   revertEscapedWrite
 } from './writeGuard'
 import {
+  BASH_TOOL,
   DELEGATE_WRITE_TOOLS,
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
@@ -79,6 +80,8 @@ export interface DelegateRunResult {
   model: string
   inputTokens?: number
   outputTokens?: number
+  /** Prompt tokens the provider served from its cache (Ollama's KV cache). Absent when none. */
+  cachedInputTokens?: number
   /**
    * Real USD cost as reported by the provider: Claude one-shots, OpenRouter
    * (`usage.cost`), Vercel AI Gateway when it returns one. Never synthesized
@@ -93,12 +96,36 @@ export interface DelegateRunResult {
   durationMs: number
   /** Present when success is false: a surfaced, human-readable reason. */
   error?: string
+  /** Files the run's write tools changed, in first-write order. Absent when none. */
+  writtenFiles?: string[]
+  /** Present when docs were preloaded: what fitted and what did not. */
+  preload?: PreloadReport
 }
 
 /** A named blob preloaded into the delegate's context before the prompt. */
 export interface PreloadDoc {
   label: string
   content: string
+  /** Why the doc could not be loaded; `content` is then a placeholder. */
+  error?: string
+}
+
+/** What became of a run's preloaded docs, for the caller. */
+export interface PreloadReport {
+  /** Bytes the preload was allowed, after the prompt and the context window. */
+  budgetBytes: number
+  /** Bytes of preload actually sent. */
+  includedBytes: number
+  /** Docs cut short to fit. */
+  truncated: string[]
+  /** Docs left out entirely. */
+  omitted: string[]
+}
+
+interface PreloadLayout {
+  text: string
+  truncated: string[]
+  omitted: string[]
 }
 
 export const DELEGATE_DEFAULTS = {
@@ -132,9 +159,11 @@ export const DELEGATE_DEFAULTS = {
 
 /**
  * Tokens of a fixed context window held back from the preload for the system
- * prompt, tool catalog, a few tool turns and the answer itself.
+ * prompt, tool catalog, a few tool turns and the answer itself. 4096 leaves
+ * roughly 1,600 for the system prompt and tool catalog and the rest for tool
+ * turns and the answer; those figures are estimates, not measurements.
  */
-const PRELOAD_RESERVE_TOKENS = 8192
+const PRELOAD_RESERVE_TOKENS = 4096
 /** Conservative bytes-per-token for code/markdown (real ratio ≈ 3.5–4), so we undershoot. */
 const PRELOAD_BYTES_PER_TOKEN = 3
 
@@ -163,6 +192,31 @@ export function preloadBudgetBytes(numCtx?: number): number {
   if (typeof numCtx !== 'number' || numCtx <= 0) return DELEGATE_DEFAULTS.maxPreloadBytes
   const fits = (numCtx - PRELOAD_RESERVE_TOKENS) * PRELOAD_BYTES_PER_TOKEN
   return Math.max(0, Math.min(DELEGATE_DEFAULTS.maxPreloadBytes, fits))
+}
+
+/**
+ * Map a probed Ollama model's thinking capabilities and optional delegate
+ * `taskClass` to the top-level `think` parameter on `/api/chat`.
+ */
+export function resolveOllamaDelegateThink(
+  probe: { thinking?: boolean; thinkLevels?: boolean },
+  taskClass?: string
+): boolean | 'low' | 'medium' | 'high' | undefined {
+  if (!probe.thinking) return undefined
+  if (!probe.thinkLevels) return true
+  // codegen sits with the light classes: an edit is mechanical work for a small
+  // local model, and at 'high' it reasons at length and never makes the tool call.
+  switch (taskClass) {
+    case 'search':
+    case 'read-digest':
+    case 'codegen':
+      return 'low'
+    case 'review':
+    case 'reasoning':
+      return 'high'
+    default:
+      return 'medium'
+  }
 }
 
 /**
@@ -219,9 +273,15 @@ export function formatPreload(
   docs: PreloadDoc[] | undefined,
   maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
 ): string {
-  if (!docs || docs.length === 0) return ''
+  return layoutPreload(docs, maxBytes).text
+}
+
+/** `formatPreload`'s text, plus which docs were cut short or left out. */
+function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): PreloadLayout {
+  if (!docs || docs.length === 0) return { text: '', truncated: [], omitted: [] }
   const parts: string[] = []
   const dropped: string[] = []
+  const truncated: string[] = []
   let budget = maxBytes
   for (const doc of docs) {
     const head = `--- ${doc.label} ---\n`
@@ -230,6 +290,7 @@ export function formatPreload(
       dropped.push(doc.label)
       continue
     }
+    if (doc.content.length > room) truncated.push(doc.label)
     const body =
       doc.content.length > room ? doc.content.slice(0, room) + '\n…(truncated)' : doc.content
     parts.push(head + body)
@@ -239,8 +300,14 @@ export function formatPreload(
     dropped.length > 0
       ? `(Not preloaded — over the context budget; read them with your tools if needed: ${dropped.join(', ')})\n\n`
       : ''
-  if (parts.length === 0) return omitted
-  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n' + omitted
+  return {
+    truncated,
+    omitted: dropped,
+    text:
+      parts.length === 0
+        ? omitted
+        : 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n' + omitted
+  }
 }
 
 /**
@@ -254,18 +321,34 @@ export function composeDelegateMessage(
   prompt: string,
   maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
 ): string {
-  if (!docs || docs.length === 0) return prompt
+  return composeDelegate(docs, prompt, maxBytes).message
+}
+
+/** `composeDelegateMessage`, plus a report of what the preload budget did to each doc. */
+export function composeDelegate(
+  docs: PreloadDoc[] | undefined,
+  prompt: string,
+  maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
+): { message: string; preload?: PreloadReport } {
+  if (!docs || docs.length === 0) return { message: prompt }
+  const none: PreloadLayout = { text: '', truncated: [], omitted: docs.map((d) => d.label) }
   const promptBytes = Buffer.byteLength(prompt, 'utf8')
   const preloadBudget = Math.max(0, maxBytes - promptBytes - PRELOAD_WRAPPER_MARGIN_BYTES)
-  let preloadBlock = formatPreload(docs, preloadBudget)
-  const overflow = Buffer.byteLength(preloadBlock, 'utf8') + promptBytes - maxBytes
+  let laid = layoutPreload(docs, preloadBudget)
+  const overflow = Buffer.byteLength(laid.text, 'utf8') + promptBytes - maxBytes
   if (overflow > 0) {
-    preloadBlock = preloadBudget > overflow ? formatPreload(docs, preloadBudget - overflow) : ''
-    if (Buffer.byteLength(preloadBlock, 'utf8') + promptBytes > maxBytes) {
-      preloadBlock = ''
+    laid = preloadBudget > overflow ? layoutPreload(docs, preloadBudget - overflow) : none
+    if (Buffer.byteLength(laid.text, 'utf8') + promptBytes > maxBytes) laid = none
+  }
+  return {
+    message: laid.text + prompt,
+    preload: {
+      budgetBytes: preloadBudget,
+      includedBytes: Buffer.byteLength(laid.text, 'utf8'),
+      truncated: laid.truncated,
+      omitted: laid.omitted
     }
   }
-  return preloadBlock + prompt
 }
 
 /** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
@@ -311,6 +394,8 @@ export interface KraDelegateParams {
   commandAllowlist?: readonly string[]
   temperature?: number
   numCtx?: number
+  think?: boolean | 'low' | 'medium' | 'high'
+  keepAlive?: string | number
   timeoutMs?: number
   /** No-activity budget (`resolveIdleTimeoutMs`); 0 turns it off. */
   idleTimeoutMs?: number
@@ -443,6 +528,37 @@ function failedResult(
   }
 }
 
+/** Longest error text a diagnostics line carries: an upstream error can quote model output. */
+const MAX_LOGGED_ERROR_CHARS = 500
+
+/**
+ * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
+ * main's console tee writes to diagnostics.jsonl. `ids` adds what a runner only
+ * learns once it is under way (a cascade id). Pass counts, names and paths
+ * only: never prompt, file or reply text.
+ */
+function runnerLogger(
+  brand: string,
+  model: string,
+  startedAt: number,
+  ids: () => Record<string, unknown> = () => ({})
+): (event: string, data?: Record<string, unknown>) => void {
+  return (event, data = {}) => {
+    const error = typeof data.error === 'string' ? data.error : undefined
+    console.log(
+      `[delegate-runner] ${JSON.stringify({
+        event,
+        brand,
+        model,
+        ...ids(),
+        ms: Date.now() - startedAt,
+        ...data,
+        ...(error !== undefined && { error: error.slice(0, MAX_LOGGED_ERROR_CHARS) })
+      })}`
+    )
+  }
+}
+
 /**
  * Run one bounded delegate turn over the http-agentic loop and return its
  * result. Never throws — an abort, timeout, or provider error becomes a
@@ -454,11 +570,10 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   if (params.signal?.aborted) {
     return failedResult(params.model, Date.now(), CANCELLED)
   }
-  const deadline = startDeadline(
-    timeoutMs,
-    resolveIdleTimeoutMs(params.idleTimeoutMs),
-    params.signal
-  )
+  const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs)
+  const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)
+  const startedAt = Date.now()
+  const dlog = runnerLogger(params.provider.id, params.model, startedAt)
 
   const allowBash = params.allowBash === true
   const writable = params.writable === true
@@ -473,18 +588,36 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
         : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist, writable)
     }
   ]
-  messages.push({
-    role: 'user',
-    content: composeDelegateMessage(
-      params.preload,
-      params.prompt,
-      preloadBudgetBytes(params.numCtx)
-    )
+  const composed = composeDelegate(params.preload, params.prompt, preloadBudgetBytes(params.numCtx))
+  const userMessage = composed.message
+  const preload = composed.preload
+  messages.push({ role: 'user', content: userMessage })
+  const maxIterations = params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations
+  dlog('start', {
+    timeoutMs,
+    idleTimeoutMs,
+    maxIterations,
+    numCtx: params.numCtx,
+    think: params.think,
+    toolless,
+    useMarkers,
+    allowBash,
+    writable,
+    tools: params.tools.length,
+    preloadDocs: params.preload?.length ?? 0,
+    // What the caller supplied against what fitted the budget and was sent.
+    preloadBytes: (params.preload ?? []).reduce((n, d) => n + Buffer.byteLength(d.content), 0),
+    messageBytes: Buffer.byteLength(userMessage),
+    promptChars: params.prompt.length,
+    ...(preload && { preload })
   })
 
   let inputTokens = 0
   let outputTokens = 0
+  let cachedInputTokens = 0
   let costUsd: number | undefined
+  let toolCalls = 0
+  let toolErrors = 0
 
   // `TurnEmitter.text` fires per streamed token, but the established rail is one
   // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
@@ -497,13 +630,16 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   // answer twice, once as its last activity and once as its result.
   const onStep = params.onStep
   let pendingText = ''
+  let pendingThinking = ''
   const flushText = (): void => {
     if (!onStep) {
       pendingText = ''
+      pendingThinking = ''
       return
     }
-    const text = pendingText.trim()
+    const text = pendingText.trim() || pendingThinking.trim()
     pendingText = ''
+    pendingThinking = ''
     if (text.length === 0) return
     onStep({ kind: 'text', timestamp: Date.now(), text })
   }
@@ -512,9 +648,13 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     text: (delta) => {
       if (onStep) pendingText += delta
     },
+    thinking: (delta) => {
+      if (onStep) pendingThinking += delta
+    },
     usage: (u) => {
       inputTokens += u.inputTokens ?? 0
       outputTokens += u.outputTokens ?? 0
+      cachedInputTokens += u.cachedInputTokens ?? 0
       if (u.costUsd !== undefined) costUsd = (costUsd ?? 0) + u.costUsd
     },
     activity: deadline.touch
@@ -526,6 +666,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   // provider's own `call.id` so the renderer joins them into one tool card
   // exactly like any other subagent's.
   const writtenFiles: string[] = []
+  let ranCommand = false
   const runTool = async (call: ToolCall): Promise<ToolResult> => {
     flushText()
     let args: unknown
@@ -537,13 +678,8 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       args = undefined
     }
     const path = (args as { path?: unknown } | undefined)?.path
-    if (
-      DELEGATE_WRITE_TOOLS.has(call.function.name) &&
-      typeof path === 'string' &&
-      !writtenFiles.includes(path)
-    ) {
-      writtenFiles.push(path)
-    }
+    toolCalls++
+    dlog('tool', { name: call.function.name, ...(typeof path === 'string' && { target: path }) })
     const toolInput = args === undefined ? undefined : capToolInput(args)
     onStep?.({
       kind: 'tool-use',
@@ -553,6 +689,19 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       ...(toolInput !== undefined && { toolInput })
     })
     const result = await deadline.hold(params.runTool(call))
+    if (result.isError) toolErrors++
+    // A command can change files too, and its targets are not tracked.
+    if (!result.isError && call.function.name === BASH_TOOL) ranCommand = true
+    // Counted only once the write went through: a refused or failed write
+    // changed nothing.
+    if (
+      !result.isError &&
+      DELEGATE_WRITE_TOOLS.has(call.function.name) &&
+      typeof path === 'string' &&
+      !writtenFiles.includes(path)
+    ) {
+      writtenFiles.push(path)
+    }
     onStep?.({
       kind: 'tool-result',
       timestamp: Date.now(),
@@ -588,15 +737,41 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     tools: markers || toolless ? [] : params.tools,
     temperature: params.temperature,
     numCtx: params.numCtx,
+    think: params.think,
+    keepAlive: params.keepAlive,
     signal: deadline.signal,
     emit,
     runTool,
-    maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations,
+    maxIterations,
+    wrapUpAtLimit: true,
     ...(markers ? { runMarkerDirective } : {})
   })
 
-  const startedAt = Date.now()
+  const finish = (result: DelegateRunResult, how: Record<string, unknown>): DelegateRunResult => {
+    dlog('end', {
+      ok: result.success,
+      // The reason only. A rejected reply is quoted in the error for the caller,
+      // after a colon and a quote mark; reply text stays out of the log.
+      ...(result.error !== undefined && { error: result.error.split(': "')[0] }),
+      ...how,
+      toolCalls,
+      toolErrors,
+      inputTokens,
+      outputTokens,
+      cachedInputTokens,
+      writtenFiles
+    })
+    return result
+  }
   try {
+    // A fixed context window does not reject an over-long prompt: the server
+    // drops its front, which is the system prompt and the preload. Stop here.
+    const promptTokens = Math.ceil(Buffer.byteLength(messages[0].content + userMessage) / 4)
+    if (params.numCtx && promptTokens > params.numCtx) {
+      throw new Error(
+        `Delegate prompt is about ${promptTokens} tokens, over the model's ${params.numCtx}-token context window. Shorten the prompt or preload fewer files.`
+      )
+    }
     let outcome: LoopOutcome
     try {
       outcome = await runLoop(loopArgs(useMarkers))
@@ -605,6 +780,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       // provider couldn't reroute): continue on the marker grammar, as chat does.
       if (useMarkers || deadline.signal.aborted || !isToolRejection(err)) throw err
       useMarkers = true
+      dlog('markers-fallback')
       flattenToolHistory(messages)
       messages[0] = {
         role: 'system',
@@ -615,28 +791,53 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     const text = lastAssistantText(messages)
     // A loop that ends without a usable answer is a FAILED run, so a routed job
     // escalates instead of handing the caller an empty or placeholder "result".
+    // A capped run that wrapped up still answers; the caller is told it was cut short.
+    const limitNote =
+      outcome.stop === 'iteration-limit'
+        ? ` [Stopped at the ${outcome.maxIterations}-round tool limit: this answer is a wrap-up of the work done up to then.]`
+        : ''
     const unanswered = unansweredReason(outcome, text)
-    return {
-      success: unanswered === undefined,
-      text: unanswered === undefined ? text : '',
-      model: params.model,
-      inputTokens,
-      outputTokens,
-      ...(costUsd !== undefined && { costUsd }),
-      durationMs: Date.now() - startedAt,
-      ...(unanswered !== undefined && { error: unanswered + writtenFilesNote(writtenFiles) })
-    }
+    // A write job may rightly find nothing to change, so it is not failed (a
+    // failure would only escalate the same no-op). The caller is told instead.
+    const noWriteNote =
+      writable && !ranCommand && writtenFiles.length === 0 ? ' [No files were changed.]' : ''
+    return finish(
+      {
+        success: unanswered === undefined,
+        text: unanswered === undefined ? text + limitNote + noWriteNote : '',
+        model: params.model,
+        inputTokens,
+        outputTokens,
+        ...(cachedInputTokens > 0 && { cachedInputTokens }),
+        ...(costUsd !== undefined && { costUsd }),
+        durationMs: Date.now() - startedAt,
+        ...(writtenFiles.length > 0 && { writtenFiles }),
+        ...(preload && { preload }),
+        ...(unanswered !== undefined && { error: unanswered + writtenFilesNote(writtenFiles) })
+      },
+      {
+        stop: outcome.stop,
+        iterations: outcome.stop === 'answered' ? outcome.iterations : outcome.maxIterations,
+        textChars: text.length
+      }
+    )
   } catch (err) {
     const error = deadline.timedOut()
       ? deadline.timeoutMessage()
       : params.signal?.aborted
         ? CANCELLED
         : providerErrorPayload(params.provider.id, err).message
-    return failedResult(params.model, startedAt, error + writtenFilesNote(writtenFiles), {
-      inputTokens,
-      outputTokens,
-      ...(costUsd !== undefined && { costUsd })
-    })
+    return finish(
+      failedResult(params.model, startedAt, error + writtenFilesNote(writtenFiles), {
+        inputTokens,
+        outputTokens,
+        ...(cachedInputTokens > 0 && { cachedInputTokens }),
+        ...(costUsd !== undefined && { costUsd }),
+        ...(writtenFiles.length > 0 && { writtenFiles }),
+        ...(preload && { preload })
+      }),
+      { stop: deadline.timedOut() ? 'timeout' : params.signal?.aborted ? 'cancelled' : 'error' }
+    )
   } finally {
     deadline.dispose()
   }
@@ -650,25 +851,68 @@ function lastAssistantText(messages: ChatMessage[]): string {
   return ''
 }
 
+/** Longest reply the non-answer rules look at: a longer one did some work. */
+const MAX_NON_ANSWER_CHARS = 300
+const MAX_QUOTED_REPLY_CHARS = 300
+
+const REFUSAL =
+  /^(?:i'm |i am )?(?:sorry|afraid)\b[^.!?]*\bi(?: can't| cannot|'m unable| am unable| don't have| do not have)\b|\bi (?:can't|cannot) (?:access|read|open|view|browse|retrieve)\b|\bi(?:'m| am) unable to (?:access|read|open|view|browse|retrieve)\b|\bi (?:don't|do not) have (?:access|the ability)\b/i
+const QUESTION_BACK =
+  /\blet me know (?:what|which|how|where|when)\b|\bwhat would you like\b|\bhow can i (?:help|assist)\b|\b(?:could|can|would) you (?:please )?(?:provide|clarify|share|specify|tell me)\b|\bplease (?:provide|specify|share|clarify)\b/i
+const UNTAKEN_STEP =
+  /^(?:now,? )?(?:let's|let us|let me|i'll|i will|i need to)\s+(?:first )?(?:grep|search|read|open|check|look|inspect|examine|find|list|run|start|begin|proceed|call|use|try|edit|write|update|fix|apply|create|make|view|scan)\b(?![^.!?]*\b(?:if|once|when)\b)(?:[^.!?]|\.(?=\S)){0,80}[.!:]*$/i
+
+/** A reply quoted into an error, so the caller can judge a rejection for itself. */
+function quoteReply(text: string): string {
+  const cut = text.length > MAX_QUOTED_REPLY_CHARS ? '...' : ''
+  return `"${text.slice(0, MAX_QUOTED_REPLY_CHARS)}${cut}"`
+}
+
+/**
+ * Which kind of non-answer a short reply is, if any: the model declined, asked
+ * the caller something back, or said what it would do next and stopped. A
+ * heuristic over the reply's wording, kept narrow on purpose.
+ */
+export function nonAnswerKind(text: string): string | undefined {
+  if (text.length > MAX_NON_ANSWER_CHARS) return undefined
+  const plain = text.replace(/[‘’]/g, "'").trim()
+  // A reply that quotes text (a drafted message, a UI string) is about that text.
+  if (/["`“”]/.test(plain)) return undefined
+  if (REFUSAL.test(plain)) return 'a refusal'
+  if (QUESTION_BACK.test(plain)) return 'a question back to the caller'
+  const lastSentence = plain.split(/(?<=[.!?:])\s+/).pop() ?? ''
+  if (UNTAKEN_STEP.test(lastSentence)) return 'an announced step it never took'
+  return undefined
+}
+
+function nonAnswerReason(text: string): string | undefined {
+  const kind = nonAnswerKind(text)
+  return kind && `Delegate returned ${kind} instead of an answer: ${quoteReply(text)}`
+}
+
 /**
  * Why a completed loop produced no usable answer, or undefined when it did. The
  * thinking case is the common local-model one: Ollama thinking models stream
  * their reasoning into a separate field and can end the turn with no reply.
  */
 function unansweredReason(outcome: LoopOutcome, text: string): string | undefined {
-  if (outcome.stop === 'iteration-limit') {
+  if (outcome.stop === 'iteration-limit' && !outcome.wrappedUp) {
     return `Delegate hit the ${outcome.maxIterations}-iteration tool limit without a final answer.`
   }
-  if (text.length > 0) return undefined
-  if (outcome.finalThinkingChars > 0) {
+  // A wrap-up is asked to say what it could not finish, so its wording is not judged.
+  if (text.length > 0) return outcome.stop === 'answered' ? nonAnswerReason(text) : undefined
+  if (outcome.stop === 'answered' && outcome.finalThinkingChars > 0) {
     return `Delegate returned no answer: the model spent its output on reasoning (${outcome.finalThinkingChars} chars of thinking, empty reply).`
   }
   return 'Delegate returned an empty answer.'
 }
 
 /**
- * The same no-answer rule for the one-shot CLI runners: a "successful" run with
- * nothing to show fails, so it escalates like any other failed delegate.
+ * The no-answer rule for the one-shot CLI runners: a "successful" run with
+ * nothing to show fails, so it escalates like any other failed delegate. Only
+ * emptiness is checked here. The wording rules (`nonAnswerKind`) are for the
+ * HTTP runner's small local models; these runners drive full agents whose short
+ * replies are usually real answers.
  */
 export function requireAnswer(result: DelegateRunResult): DelegateRunResult {
   if (!result.success || result.text.trim().length > 0) return result
@@ -1342,11 +1586,7 @@ export async function runAntigravityDelegate(
   let cascadeId: string | undefined
   let completed = false
 
-  const dlog = (event: string, data: Record<string, unknown> = {}): void => {
-    console.log(
-      `[delegate-runner] ${JSON.stringify({ event, brand: 'antigravity', model: params.model, cascadeId, ms: Date.now() - startedAt, ...data })}`
-    )
-  }
+  const dlog = runnerLogger('antigravity', params.model, startedAt, () => ({ cascadeId }))
 
   try {
     let started: { cascadeId: string }
@@ -1392,7 +1632,8 @@ export async function runAntigravityDelegate(
           success: true,
           text: text.trim(),
           model: params.model,
-          durationMs: Date.now() - startedAt
+          durationMs: Date.now() - startedAt,
+          ...(writtenFiles.length > 0 && { writtenFiles })
         }
       return fail(`${error}${writtenFilesNote(writtenFiles)}`)
     }

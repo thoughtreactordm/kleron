@@ -20,7 +20,7 @@ import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
-import { resolveCapabilities } from '../../adapters/http-agentic/capabilities'
+import { resolveModelCapabilities } from '../../adapters/http-agentic/capabilities'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -72,6 +72,7 @@ import {
   runCodexDelegate,
   runCursorDelegate,
   runKraDelegate,
+  resolveOllamaDelegateThink,
   runAntigravityDelegate,
   requireAnswer,
   type DelegateRunResult,
@@ -121,6 +122,8 @@ export interface RunDelegateOptions {
    * Without it every runner is read-only.
    */
   writable?: boolean
+  /** Optional task class hint (e.g. 'search', 'read-digest', 'codegen', 'review', 'reasoning'). */
+  taskClass?: string
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -262,30 +265,53 @@ async function buildPreload(
   for (const rawPath of files ?? []) {
     const abs = confine(cwd, rawPath)
     if (!abs) {
-      docs.push({ label: rawPath, content: '(skipped: path escapes the project directory)' })
+      docs.push({
+        label: rawPath,
+        content: '(skipped: path escapes the project directory)',
+        error: 'is outside the project directory'
+      })
       continue
     }
     try {
       docs.push({ label: rawPath, content: await fs.readFile(abs, 'utf8') })
     } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
       docs.push({
         label: rawPath,
-        content: `(could not read: ${err instanceof Error ? err.message : String(err)})`
+        content: `(could not read: ${reason})`,
+        error: `could not be read (${reason})`
       })
     }
   }
   for (const name of wikiDocs ?? []) {
     try {
       const doc = wiki.read(name)
-      docs.push({ label: `wiki:${name}`, content: doc ? doc.body : '(wiki doc not found)' })
-    } catch (err) {
       docs.push({
         label: `wiki:${name}`,
-        content: `(could not read: ${err instanceof Error ? err.message : String(err)})`
+        content: doc ? doc.body : '(wiki doc not found)',
+        ...(!doc && { error: 'was not found' })
+      })
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      docs.push({
+        label: `wiki:${name}`,
+        content: `(could not read: ${reason})`,
+        error: `could not be read (${reason})`
       })
     }
   }
   return docs
+}
+
+/** The tool-round limit in force (`agents.delegator.maxIterations`), or the runner default. */
+function delegateMaxIterations(): number {
+  try {
+    const n = settingsService.get('agents.delegator.maxIterations')
+    if (typeof n === 'number' && Number.isFinite(n)) return Math.min(50, Math.max(1, Math.round(n)))
+  } catch {
+    // The default stands.
+  }
+  return DELEGATE_DEFAULTS.maxIterations
 }
 
 // ── Dispatch ─────────────────────────────────────────────────────────────────
@@ -353,6 +379,15 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
   const wiki = delegateWiki(opts.projectRoot)
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
+  // A doc the caller asked for and did not get fails the job here: a delegate
+  // that starts without it answers from nothing and looks like it succeeded.
+  const unloaded = preload.filter((d) => d.error !== undefined)
+  if (unloaded.length > 0) {
+    return fail(
+      `Preload failed: ${unloaded.map((d) => `${d.label} ${d.error}`).join('; ')}. ` +
+        'Fix or drop those entries and start the job again. Paths are relative to the project directory.'
+    )
+  }
   const toolless = opts.toolless === true
   const allowBash = !toolless && delegateAllowBash()
   const writable = !toolless && opts.writable === true
@@ -425,7 +460,11 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
   // Same probe chat runs at session start: a tool-less model is driven through
   // the marker grammar instead of native `tools[]` (probe failure → the floor).
-  const capabilities = await resolveCapabilities(provider, target.brand, target.model)
+  const { capabilities, thinking, thinkLevels } = await resolveModelCapabilities(
+    provider,
+    target.brand,
+    target.model
+  )
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
   opts.signal?.addEventListener('abort', onAbort, { once: true })
@@ -438,6 +477,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),
       toolless,
       useMarkers: capabilities.usesMarkerFallback,
+      maxIterations: delegateMaxIterations(),
       runTool: toolless
         ? async (call) => ({
             content: `Tool '${call.function.name}' is not available: this job has no tools.`,
@@ -456,6 +496,13 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       writable,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
+      think:
+        target.brand === 'ollama'
+          ? resolveOllamaDelegateThink(
+              { thinking, thinkLevels },
+              opts.taskClass ?? (writable ? 'codegen' : 'read-digest')
+            )
+          : undefined,
       timeoutMs,
       idleTimeoutMs,
       signal: opts.signal,
@@ -767,6 +814,22 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
 }
 
 /**
+ * The exclusive-resource key for a delegate id: set for a model served by an
+ * Ollama on this machine, so those jobs run one at a time (WS2-27). A remote
+ * Ollama and every other brand return undefined and keep running in parallel.
+ */
+function localOllamaKey(id: string): string | undefined {
+  try {
+    if (parseDelegateId(id).brand !== 'ollama') return undefined
+    const url = new URL(settingsService.get('ollama.baseUrl') || 'http://localhost:11434')
+    const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(url.hostname)
+    return local ? `ollama-local:${url.port || '11434'}` : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The app-wide delegate job registry, wired to the real (electron-bound) runner
  * and the route log. The class itself is electron-free + unit-tested with a fake runner.
  */
@@ -775,7 +838,8 @@ export const delegateJobService = new DelegateJobService(
   (record) =>
     void recordDelegateJob(record).catch((err) =>
       console.warn('[delegate] route log write failed:', err)
-    )
+    ),
+  localOllamaKey
 )
 
 export interface HostCompletionOptions {
