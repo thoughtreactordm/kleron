@@ -53,10 +53,21 @@ describe('DelegateJobService', () => {
   it('starts a job, returns a jobId immediately, and awaits its result', async () => {
     const svc = new DelegateJobService(async () => ok('the digest'))
     const jobId = svc.start(params('c1', 'summarize'))
-    expect(jobId).toMatch(/^dlg-/)
+    expect(jobId).toMatch(/^dlg-[a-z0-9]{4}-1$/)
     const result = await svc.await('c1', jobId)
     expect(result?.success).toBe(true)
     expect(result?.text).toBe('the digest')
+  })
+
+  it('never reuses a job id from an earlier app session', () => {
+    // Each app session builds its own service, and its counter restarts at 1.
+    const ids = new Set<string>()
+    for (let session = 0; session < 5; session++) {
+      const svc = new DelegateJobService(async () => ok('x'))
+      ids.add(svc.start(params('c1', 'first')))
+      ids.add(svc.start(params('c1', 'second')))
+    }
+    expect(ids.size).toBe(10)
   })
 
   it('returns a cached result for a late await after completion', async () => {

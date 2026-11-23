@@ -8,7 +8,7 @@
 // - Auto-detected forms in prose and inline code: workspace-relative paths,
 //   `[[doc]]` wikilinks, board static ids (`WS31-12`, only for the board's
 //   real workstream tags), card and artifact ids the board and artifact store
-//   know, delegate job ids (`dlg-3`) and tool names (`kleron_*`, `mcp__s__t`,
+//   know, delegate job ids (`dlg-k3f9-3`) and tool names (`kleron_*`, `mcp__s__t`,
 //   and an agent's built-in tools in backticks).
 // - Explicit `kleron://<kind>/<target>` links for anything else or ambiguous.
 //   They render as chips and never navigate the window.
@@ -123,7 +123,8 @@ export const BUILTIN_TOOLS: ReadonlySet<string> = new Set([
 
 const TOOL_SOURCE = String.raw`kleron_[a-z0-9_]+|mcp__[\w-]+?__[\w-]+`
 const TOOL_RE = new RegExp(`^(?:${TOOL_SOURCE})$`)
-const DELEGATE_SOURCE = String.raw`dlg-\d+`
+/** `dlg-<boot>-<n>`; chats stored before ids carried the boot marker hold `dlg-<n>`. */
+const DELEGATE_SOURCE = String.raw`dlg-(?:[a-z0-9]{4}-)?\d+`
 /** A ULID (26 Crockford chars), with an artifact's `-slug` after it when it is one. */
 const ULID_SOURCE = String.raw`[0-9A-Za-z]{26}(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?`
 /** A relative or rooted path with at least one separator; FILE_REF_RE has the last word. */

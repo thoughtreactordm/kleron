@@ -18,6 +18,7 @@
 // Every job reaching a terminal state is handed to the injected `onFinished`
 // hook — the route log (WS23-9) — with each runner call it made.
 
+import { randomBytes } from 'node:crypto'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runners'
@@ -104,6 +105,8 @@ export type DelegateJobFinished = (record: DelegateJobRecord) => void
 
 interface DelegateJob {
   jobId: string
+  /** Start order within this process; lower is older. */
+  seq: number
   conversationId: string
   emit: DelegateEmit
   model: string
@@ -157,6 +160,12 @@ export class DelegateJobService {
   private queues = new Map<string, string[]>()
   private running = new Map<string, number>()
   private seq = 0
+  /**
+   * Marks this process's ids (`dlg-<boot>-<n>`). `seq` restarts at 1 with the
+   * app, and the chat stores each job's card by conversation and job id, so a
+   * bare counter would hand a new job the stored result of an older one.
+   */
+  private readonly boot = randomBytes(4).readUInt32BE(0).toString(36).padStart(4, '0').slice(-4)
 
   /** jobId of each running job that holds an exclusive resource, and the resource's key. */
   private heldKeys = new Map<string, string>()
@@ -177,13 +186,15 @@ export class DelegateJobService {
    * Returns the jobId immediately — the caller awaits separately.
    */
   start(params: DelegateJobParams): string {
-    const jobId = `dlg-${++this.seq}`
+    const seq = ++this.seq
+    const jobId = `dlg-${this.boot}-${seq}`
     let settle!: (result: DelegateRunResult) => void
     const completion = new Promise<DelegateRunResult>((resolve) => {
       settle = resolve
     })
     const job: DelegateJob = {
       jobId,
+      seq,
       conversationId: params.conversationId,
       emit: params.emit,
       model: params.model,
@@ -400,11 +411,11 @@ export class DelegateJobService {
 
   /**
    * Free the resource `job` held and start whatever was waiting for it, oldest
-   * job first across conversations (job ids count up).
+   * job first across conversations.
    */
   private releaseKey(job: DelegateJob): void {
     if (!this.heldKeys.delete(job.jobId)) return
-    const seqOf = (id: string): number => Number(id.slice(4))
+    const seqOf = (id: string): number => this.jobs.get(id)?.seq ?? 0
     const waiting = [...this.queues.entries()]
       .filter(([, queue]) => queue.length > 0)
       .sort(([, a], [, b]) => seqOf(a[0]) - seqOf(b[0]))
