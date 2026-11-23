@@ -189,6 +189,44 @@ describe('main-process stall probe', () => {
     expect(tracker.take()).toBeNull()
   })
 
+  it('drain resets recorded calls without reporting them while preserving pending activity', async () => {
+    const { createIpcActivityTracker } = await import('../mainDiagnostics')
+    let t = 0
+    const tracker = createIpcActivityTracker(() => t)
+
+    let end = tracker.begin('git:status')
+    t += 20
+    end()
+    tracker.drain()
+    expect(tracker.take()).toBeNull()
+
+    end = tracker.begin('fs:read')
+    t += 10
+    end()
+    let settle!: () => void
+    tracker.trackPending(
+      'chat:send',
+      new Promise<void>((resolve) => {
+        settle = resolve
+      }),
+      true
+    )
+    t += 200
+
+    tracker.drain()
+
+    expect(tracker.take()).toEqual({
+      calls: 0,
+      top: [],
+      pending: [{ channel: 'chat:send', ageMs: 200 }]
+    })
+
+    settle()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(tracker.take()).toBeNull()
+  })
+
   it('attaches the IPC handlers that ran to the main:stall entry', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     settingsMock = { mode: 'on', consoleTee: false }

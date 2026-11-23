@@ -230,6 +230,8 @@ export interface IpcActivityTracker {
   trackPending(channel: string, settled: Promise<unknown>, rejectionIsHandled: boolean): void
   /** What ran since the last take (or is still pending), then reset the window. */
   take(): IpcActivitySummary | null
+  /** Reset the activity window without building a summary. */
+  drain(): void
 }
 
 const MAX_PENDING_TRACKED = 500
@@ -246,9 +248,14 @@ export function createIpcActivityTracker(
   now: () => number = () => performance.now()
 ): IpcActivityTracker {
   let calls = 0
-  let byChannel = new Map<string, IpcChannelActivity>()
+  const byChannel = new Map<string, IpcChannelActivity>()
   const pending = new Map<number, { channel: string; startedAt: number }>()
   let nextId = 0
+
+  const drain = (): void => {
+    calls = 0
+    byChannel.clear()
+  }
 
   return {
     begin(channel) {
@@ -285,6 +292,7 @@ export function createIpcActivityTracker(
         void settled.finally(done)
       }
     },
+    drain,
     take() {
       const at = now()
       const top = [...byChannel.values()]
@@ -296,8 +304,7 @@ export function createIpcActivityTracker(
         .sort((a, b) => b.ageMs - a.ageMs)
         .slice(0, STALL_IPC_TOP)
       const summary = calls || open.length ? { calls, top, pending: open } : null
-      calls = 0
-      byChannel = new Map()
+      drain()
       return summary
     }
   }
@@ -363,9 +370,12 @@ function installLoopStallProbe(diag: DiagnosticsLog): void {
     const now = Date.now()
     const stalled = loopStallMs(expectedAt, now)
     expectedAt = now + LOOP_PROBE_INTERVAL_MS
-    // Always drain, so each stall reports only its own interval.
+    // Always drain when not recording, so each stall reports only its own interval.
+    if (stalled === null || !budget(now)) {
+      ipcActivity.drain()
+      return
+    }
     const ipc = ipcActivity.take()
-    if (stalled === null || !budget(now)) return
     // record() directly, not console: the console tee would log it twice.
     diag.record({
       src: 'main',
