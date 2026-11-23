@@ -1590,6 +1590,11 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamGetAgent: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:getAgent', conversationId) as Promise<{
+      brand: import('../shared/adapters/types').AgentBrand
+      model?: string
+    } | null>,
   claudeStreamLostResume: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:lostResume', conversationId) as Promise<boolean>,
   claudeStreamGetActiveTurn: (

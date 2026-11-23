@@ -584,7 +584,11 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
-import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
+import {
+  endStreamSession,
+  useChatSend,
+  waitForParserEvent
+} from '@renderer/composables/useChatSend'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -1452,12 +1456,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   const terminalId = `stream:${convId}`
 
   // 1. Kill existing process and drain its terminal events.
-  const isAlive = await window.api.claudeStreamIsAlive(convId)
-  if (isAlive) {
-    const killDone = waitForParserEvent(terminalId, ['agent:complete', 'agent:error'], 5_000)
-    await window.api.claudeStreamEnd(convId)
-    await killDone.catch(() => {})
-  }
+  if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId)
 
   // 2. Remove last turn from in-memory + SQLite
   const { userMsg } = chatStore.removeLastTurn(convId)

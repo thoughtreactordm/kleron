@@ -39,6 +39,16 @@ export function waitForParserEvent(
 }
 
 /**
+ * Stop a conversation's live session and wait for its closing event, so that
+ * event cannot land on (and reap) the session started next.
+ */
+export async function endStreamSession(convId: string): Promise<void> {
+  const killDone = waitForParserEvent(`stream:${convId}`, ['agent:complete', 'agent:error'], 5_000)
+  await window.api.claudeStreamEnd(convId)
+  await killDone.catch(() => {})
+}
+
+/**
  * Build an XML conversation-history block from prior messages and prepend it
  * to the current prompt so a freshly spawned CLI session has full context.
  */
@@ -194,6 +204,22 @@ export function useChatSend() {
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
+
+    // A live session keeps answering on the brand and model it was started
+    // with, whatever the composer says now. Main knows what it runs (the store's
+    // own record of a live session can be missing after a reload), so ask it
+    // and end a session on another agent: the start below then runs this one.
+    // Before the placeholder, so the old session's closing event has no bubble
+    // to close.
+    const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
+    if (
+      live &&
+      (live.brand !== (agent.brand ?? 'claude') ||
+        live.model !== (agent.model?.trim() || undefined))
+    ) {
+      await endStreamSession(convId)
+      chatStore.persistentStreamConvIds.delete(convId)
+    }
 
     // Show the agent's generating placeholder up front so the UI reflects activity
     // during the (potentially slow) worktree-create + process-spawn below, rather
