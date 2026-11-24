@@ -23,6 +23,7 @@ import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
 import { errMessage } from '../kleron-tools/core'
 import { MissingBaseError, NotARepoError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
+import { isGitWorkTree } from '../git/WorktreeService'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
@@ -34,6 +35,7 @@ import {
 import {
   describeClaimHolder,
   localPath,
+  type FamiliarsSkip,
   type HubDispatchReply,
   type PreparedWorktree,
   type HubDispatchRequest,
@@ -60,6 +62,18 @@ export function defaultCwd(id: SpaceId): string | null {
   const repo = ws.activeRepo
   if (repo.kind === 'worktree') return repo.path
   return ws.folders.find((f) => f.id === repo.folderId && f.available)?.path ?? pmRoot
+}
+
+/**
+ * Why Familiars' automatic runs (schedule slots, Agent To Do pickups) skip a
+ * space, or null when they run there. A job cuts its worktree in `defaultCwd`,
+ * so that is the folder that needs git. No git comes first: the Hub greys the
+ * switch out for it, since switching on can't help.
+ */
+export async function familiarsSkip(id: SpaceId): Promise<FamiliarsSkip | null> {
+  const cwd = defaultCwd(id)
+  if (!cwd || !(await isGitWorkTree(cwd))) return 'no-git'
+  return getSpaceEntry(id)?.familiarsOff ? 'off' : null
 }
 
 /** Make the space live in main without showing it (H33). */
@@ -230,6 +244,10 @@ export function registerHubDispatchHandlers(): void {
   setHubChatsBackend({ dispatch, dispatchHub, read })
   ipcMain.handle('hub:dispatch-status', (_event, chatId: unknown) =>
     typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
+  )
+  // The Hub's space cards and Squad box show what automatic runs skip.
+  ipcMain.handle('spaces:familiarsSkip', (_event, id: unknown) =>
+    typeof id === 'string' ? familiarsSkip(id) : null
   )
   ipcMain.on('hub:dispatch-reply', (event, reply: HubDispatchReply) => {
     if (event.sender !== getMainWindow()?.webContents) return

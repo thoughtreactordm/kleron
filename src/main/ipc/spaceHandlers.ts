@@ -1,4 +1,4 @@
-// Space registry IPC (WS35-1): spaces:list / upsert / setPinned / reorderPins /
+// Space registry IPC (WS35-1): spaces:list / upsert / setPinned / setFamiliarsOff / reorderPins /
 // rename / remove / reveal. Every change broadcasts `spaces:changed` so each
 // window's mirror (useSpacesStrip) re-reads the list.
 import { existsSync } from 'fs'
@@ -101,6 +101,9 @@ export function registerSpaceHandlers(): void {
   ipcMain.handle('spaces:upsert', (_event, input: SpaceUpsert) => changed(registry.upsert(input)))
   ipcMain.handle('spaces:setPinned', (_event, id: string, pinned: boolean) =>
     changed(registry.setPinned(id, pinned))
+  )
+  ipcMain.handle('spaces:setFamiliarsOff', (_event, id: string, off: boolean) =>
+    changed(registry.setFamiliarsOff(id, off))
   )
   ipcMain.handle('spaces:reorderPins', (_event, ids: string[]) =>
     changed(registry.reorderPins(ids))

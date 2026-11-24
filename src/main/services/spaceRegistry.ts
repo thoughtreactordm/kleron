@@ -55,12 +55,12 @@ function compactPins(entries: SpaceEntry[]): SpaceEntry[] {
   })
 }
 
-/** The entry with `suspended` set, or without the key when it isn't. */
-function withSuspended(entry: SpaceEntry, suspended: boolean): SpaceEntry {
-  if (suspended) return { ...entry, suspended: true }
-  if (entry.suspended === undefined) return entry
+/** The entry with an optional flag set, or without the key when it isn't. */
+function withFlag(entry: SpaceEntry, key: 'suspended' | 'familiarsOff', on: boolean): SpaceEntry {
+  if (on) return { ...entry, [key]: true }
+  if (entry[key] === undefined) return entry
   const rest = { ...entry }
-  delete rest.suspended
+  delete rest[key]
   return rest
 }
 
@@ -73,6 +73,8 @@ export interface SpaceRegistry {
   setPinned(id: string, pinned: boolean): SpaceEntry
   /** Park a space after Suspend, or drop it back to Inactive (H24). */
   setSuspended(id: string, suspended: boolean): SpaceEntry
+  /** Stop or allow Familiars' automatic runs in a space. */
+  setFamiliarsOff(id: string, off: boolean): SpaceEntry
   reorderPins(ids: string[]): SpaceEntry[]
   rename(id: string, name: string): SpaceEntry
   remove(id: string): void
@@ -160,7 +162,7 @@ export function createSpaceRegistry(
         (e) => e.kind === input.kind && sameLocation(e.location, input.location)
       )
       if (existing) {
-        return update(existing.id, (e) => withSuspended({ ...e, lastOpened: now() }, false))
+        return update(existing.id, (e) => withFlag({ ...e, lastOpened: now() }, 'suspended', false))
       }
       const entry: SpaceEntry = {
         id: newId(),
@@ -184,7 +186,11 @@ export function createSpaceRegistry(
     },
 
     setSuspended(id: string, suspended: boolean): SpaceEntry {
-      return update(id, (e) => withSuspended(e, suspended))
+      return update(id, (e) => withFlag(e, 'suspended', suspended))
+    },
+
+    setFamiliarsOff(id: string, off: boolean): SpaceEntry {
+      return update(id, (e) => withFlag(e, 'familiarsOff', off))
     },
 
     /**

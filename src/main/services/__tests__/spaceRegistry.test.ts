@@ -231,6 +231,18 @@ describe('space registry operations', () => {
     expect(() => registry.setSuspended('nope', true)).toThrow()
   })
 
+  it('keeps Familiars off in a space until switched back on, across reopens', () => {
+    const registry = registryOn()
+    const location = { type: 'local', path: '/code/a' } as const
+    const { id } = registry.upsert({ kind: 'project', name: 'a', location })
+    expect(registry.list()[0]).not.toHaveProperty('familiarsOff')
+    expect(registry.setFamiliarsOff(id, true)).toMatchObject({ id, familiarsOff: true })
+    registry.upsert({ kind: 'project', name: 'a', location })
+    expect(registryOn(openStore()).list()).toMatchObject([{ id, familiarsOff: true }])
+    registry.setFamiliarsOff(id, false)
+    expect(registry.list()[0]).not.toHaveProperty('familiarsOff')
+  })
+
   it('remove forgets a space and ignores unknown ids', () => {
     const registry = registryOn()
     const { id } = registry.upsert({

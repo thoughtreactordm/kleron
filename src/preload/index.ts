@@ -374,6 +374,14 @@ const api = {
     ipcRenderer.invoke('spaces:setPinned', id, pinned) as Promise<
       import('../shared/spaces').SpaceEntry
     >,
+  spacesSetFamiliarsOff: (id: string, off: boolean) =>
+    ipcRenderer.invoke('spaces:setFamiliarsOff', id, off) as Promise<
+      import('../shared/spaces').SpaceEntry
+    >,
+  spacesFamiliarsSkip: (id: string) =>
+    ipcRenderer.invoke('spaces:familiarsSkip', id) as Promise<
+      import('../shared/spaces').FamiliarsSkip | null
+    >,
   spacesReorderPins: (ids: string[]) =>
     ipcRenderer.invoke('spaces:reorderPins', ids) as Promise<
       import('../shared/spaces').SpaceEntry[]

@@ -29,7 +29,7 @@ import {
 } from '../../../shared/familiar/squad'
 import { FAMILIAR_IPC } from '../../../shared/familiar/types'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
-import type { SpaceTag } from '../../../shared/spaces'
+import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
 import { hostCompletion } from '../../services/delegate'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
@@ -50,8 +50,7 @@ import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
-import { defaultCwd } from '../../ipc/hubDispatchHandlers'
-import { isGitWorkTree } from '../../git/WorktreeService'
+import { familiarsSkip } from '../../ipc/hubDispatchHandlers'
 import { dispatchReport, getHubChatsBackend, type DispatchedChat } from '../../kleron-tools/hub'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
 import { resolveHubSpace, spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
@@ -547,10 +546,14 @@ function startSquad(): Running {
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
   })
+  // Why Agent To Do pickups skip a space (switched off, no git). Routing reads
+  // it synchronously, so each sweep refreshes it for its spaces first.
+  const skips = new Map<string, FamiliarsSkip | null>()
   const routing = new SquadRouting({
     store,
     host,
     squad: () => roster.squad,
+    takesCards: (spaceId) => !skips.get(spaceId),
     caps: () => ({
       maxDomains: settingsService.get('familiar.squad.maxDomains'),
       routingConfidence: settingsService.get('familiar.squad.routingConfidence')
@@ -585,10 +588,7 @@ function startSquad(): Running {
     store: store.schedules,
     squad: () => roster.squad,
     spaces: liveSpaceIds,
-    canRunJobs: async (spaceId) => {
-      const cwd = defaultCwd(spaceId)
-      return !!cwd && (await isGitWorkTree(cwd))
-    },
+    canRunJobs: async (spaceId) => (await familiarsSkip(spaceId)) === null,
     startJob: (input) => host.startJob(input),
     onChange: changed
   })
@@ -603,11 +603,18 @@ function startSquad(): Running {
   powerMonitor.on('resume', wake)
   powerMonitor.on('unlock-screen', wake)
   const sweep = (spaceIds: string[]): void => {
-    if (rosterReady && running?.routing === routing) routing.sweep(spaceIds)
+    const ids = [...new Set(spaceIds)]
+    void Promise.all(
+      ids.map(async (id) => skips.set(id, await familiarsSkip(id).catch(() => null)))
+    ).then(() => {
+      if (rosterReady && running?.routing === routing) routing.sweep(ids)
+    })
   }
 
-  // A card enters Agent To Do on a board write in a live space (R9).
   const offBoards = onBroadcast((channel, args) => {
+    // A space switched back on picks up the cards waiting in its Agent To Do.
+    if (channel === 'spaces:changed') return sweep(liveSpaceIds())
+    // A card enters Agent To Do on a board write in a live space (R9).
     if (channel !== KANBAN_CHANGED_CHANNEL) return
     const tag = args[0] as Partial<SpaceTag> | undefined
     sweep([...(tag?.spaceIds ?? liveSpaceIds()), ...routing.openSpaces()])

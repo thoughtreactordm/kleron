@@ -128,7 +128,7 @@
                       aria-hidden="true"
                     />
                   </span>
-                  <!-- 2: where it runs, which branch -->
+                  <!-- 2: where it runs, which branch, and whether Familiars run here on their own -->
                   <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                     <UIcon
                       :name="locationIcon(row.space.location)"
@@ -142,6 +142,18 @@
                       />
                       <span class="truncate font-mono">{{ row.space.branch }}</span>
                     </template>
+                    <UTooltip
+                      v-if="row.space.familiarsSkip"
+                      :text="FAMILIARS_SKIP[row.space.familiarsSkip].why"
+                    >
+                      <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
+                        <UIcon
+                          name="i-lucide-paw-print"
+                          class="size-3.5"
+                        />
+                        <span>{{ FAMILIARS_SKIP[row.space.familiarsSkip].label }}</span>
+                      </span>
+                    </UTooltip>
                   </span>
                   <!-- 3: what's running, or what it needs from you -->
                   <span
@@ -300,7 +312,7 @@ import {
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 import { fileManagerName } from '@renderer/composables/useExplorerFileOps'
-import { dropPin, movePin, pinnedIds } from '@shared/spaces'
+import { dropPin, movePin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -492,6 +504,8 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
             ]
           ]
         : []),
+    // Familiars only run on their own in live spaces, and git is only checked there.
+    ...(live ? [[familiarsItem(row)]] : []),
     [...pinItems, { label: 'Rename…', icon: 'i-lucide-pencil', onSelect: () => startRename(row) }],
     [
       {
@@ -514,6 +528,32 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
           ]
         ])
   ]
+}
+
+/** What the card says when Familiars' automatic runs skip the space, and why. */
+const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
+  off: { label: 'Off', why: "Switched off, so Familiars don't run here on their own" },
+  'no-git': { label: 'No git', why: "Not a git repo, so Familiars don't run here on their own" }
+}
+
+/**
+ * The switch for Familiars' automatic runs: schedule slots and Agent To Do
+ * pickups. Sending one here yourself still works. No git greys it out.
+ */
+function familiarsItem(row: SpaceRowData): ContextMenuItem {
+  const { entry } = row
+  const noGit = row.space.familiarsSkip === 'no-git'
+  return {
+    type: 'checkbox',
+    label: 'Familiars work here',
+    icon: 'i-lucide-paw-print',
+    description: noGit
+      ? "Not a git repo: there's no worktree to work in."
+      : 'Scheduled runs and Agent To Do cards.',
+    disabled: noGit,
+    checked: !noGit && !entry.familiarsOff,
+    onUpdateChecked: (on: boolean) => void registry.setFamiliarsOff(entry.id, !on)
+  }
 }
 
 function reorder(ids: string[]): void {

@@ -202,6 +202,7 @@ describe('two live spaces side by side', () => {
       lastOpened
     })
     Object.assign(h.api, {
+      spacesFamiliarsSkip: vi.fn(async () => null),
       // Q was opened first, so with nothing pending it sorts ahead of P.
       spacesList: vi.fn(async () => [
         entry(P, '2026-11-14T03:00:00Z'),
@@ -454,6 +455,7 @@ describe('two live spaces side by side', () => {
         lastOpened
       })
       Object.assign(h.api, {
+        spacesFamiliarsSkip: vi.fn(async () => null),
         spacesList: vi.fn(async () => [
           entry(R, '2026-11-14T03:00:00Z'),
           entry(Q, '2026-11-14T02:00:00Z'),

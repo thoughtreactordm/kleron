@@ -152,6 +152,20 @@
         <span class="min-w-0 truncate">{{ next }}</span>
       </div>
 
+      <!-- The live spaces automatic runs skip, so a quiet space is explained here too. -->
+      <UTooltip
+        v-if="skipped.length"
+        :text="skipped.map((s) => `${s.name}: ${s.why}`).join(' · ')"
+      >
+        <div class="type-supporting flex items-center gap-2 text-toned">
+          <UIcon
+            name="i-lucide-circle-slash"
+            class="size-3.5 shrink-0 text-dimmed"
+          />
+          <span class="min-w-0 truncate">Skips {{ skipped.map((s) => s.name).join(', ') }}</span>
+        </div>
+      </UTooltip>
+
       <div
         v-for="meter in meters"
         :key="meter.label"
@@ -201,6 +215,7 @@ import SquadActivateModal from './SquadActivateModal.vue'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -210,6 +225,7 @@ const emit = defineEmits<{ collapse: [] }>()
 const settings = useSettingsStore()
 const squad = useSquadStatusStore()
 const threads = useSquadThreads()
+const strip = useSpacesStrip()
 
 const enabled = computed(() => !!settings.get('familiar.enabled'))
 watch(
@@ -252,6 +268,15 @@ const lines = computed(() =>
       // squadLook is memoized: a fresh look per render would rebuild the avatar.
       return { familiar, look: squadLook(familiar), expression: squadExpression(state), doing }
     })
+)
+
+/** Live spaces Familiars don't run in on their own (switched off, no git). */
+const skipped = computed(() =>
+  strip.spaces.value.flatMap((s) =>
+    s.live && s.familiarsSkip
+      ? [{ name: s.name, why: s.familiarsSkip === 'off' ? 'switched off' : 'not a git repo' }]
+      : []
+  )
 )
 
 /** Today's brief, pinned; open until you fold it. */

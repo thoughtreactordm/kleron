@@ -3,6 +3,7 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type {
   DispatchStatusSnapshot,
+  FamiliarsSkip,
   HubDispatchReply,
   HubDispatchRequest,
   HubJobDispatchRequest,
@@ -255,6 +256,10 @@ declare global {
       /** Record an open: bumps the matching entry's lastOpened or adds one. */
       spacesUpsert: (input: SpaceUpsert) => Promise<SpaceEntry>
       spacesSetPinned: (id: string, pinned: boolean) => Promise<SpaceEntry>
+      /** Stop or allow Familiars' automatic runs in a space. */
+      spacesSetFamiliarsOff: (id: string, off: boolean) => Promise<SpaceEntry>
+      /** Why Familiars' automatic runs skip the space, or null when they run there. */
+      spacesFamiliarsSkip: (id: string) => Promise<FamiliarsSkip | null>
       /** Pins in this order; unlisted pins follow. */
       spacesReorderPins: (ids: string[]) => Promise<SpaceEntry[]>
       spacesRename: (id: string, name: string) => Promise<SpaceEntry>

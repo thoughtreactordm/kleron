@@ -83,6 +83,8 @@ interface Harness {
   jev: (req: DecisionRequest) => Promise<DecisionResult>
   /** Off by default: jobs are moved by hand. On, dispatch starts a chat. */
   dispatchOk: boolean
+  /** The space takes Agent To Do cards on its own (not switched off, has git). */
+  takesCards: boolean
   chats: Map<string, JobChatState>
   pr: JobPrState | null
   clock: number
@@ -124,6 +126,7 @@ beforeEach(() => {
     asked: [] as DecisionRequest[],
     jev: async () => jevSays({ Vivi: 0.9, Cid: 0.1 }),
     dispatchOk: false,
+    takesCards: true,
     chats: new Map<string, JobChatState>(),
     pr: null,
     clock: Date.parse('2026-11-21T10:00:00Z')
@@ -199,6 +202,7 @@ beforeEach(() => {
       if (c) c.status = status
     },
     claimCard: (_s, cardId, chatId) => self.claims.push({ cardId, chatId }),
+    takesCards: () => self.takesCards,
     decide: (req) => {
       self.asked.push(req)
       return self.jev(req)
@@ -324,6 +328,20 @@ describe('routing a card into Agent To Do', () => {
     h.routing.sweep([SPACE])
     expect(h.asked).toHaveLength(1)
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
+  })
+
+  it('leaves the cards of a space Familiars are switched off in, until it is back on', async () => {
+    h.takesCards = false
+    h.cards.push(card('c1'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(h.store.listRoutes()).toEqual([])
+    expect(h.moves).toEqual([])
+
+    h.takesCards = true
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
   })
 
   it('leaves cards in other columns alone', async () => {

@@ -2,7 +2,7 @@
 // §4, WS37-18). Each Familiar's `schedule:` is a source on the ported scheduler
 // (`../scheduler.ts`), whose state lives in squad.db. The scheduler fires each
 // slot once, across restarts and sleep. A slot queues one job per live space
-// with a git repo (a plain folder has nothing to cut a job's worktree from)
+// that takes them (not one switched off, nor a plain folder with no git repo)
 // through `SquadHost.startJob`, which then goes through the usual caps, pause,
 // quota and allowance. Cid's morning pass is the exception (WS37-26, U34): it
 // queues one Hub job, the cross-space brief. Electron-free: the OS wake events
@@ -29,8 +29,8 @@ export interface SquadSchedulesDeps {
   /** The live spaces a slot's jobs run in, one each. */
   spaces(): string[]
   /**
-   * Whether a slot's job can run in the space: every job cuts a worktree, so
-   * a space with no git repo is skipped rather than given a job that can't start.
+   * Whether a slot's job runs in the space: not when you switched Familiars
+   * off there, and not without a git repo, since every job cuts a worktree.
    */
   canRunJobs?(spaceId: string): Promise<boolean>
   startJob(input: StartJobInput): Job
@@ -153,7 +153,9 @@ export class SquadSchedules {
             )
           : live
         if (!spaces.length) {
-          throw new Error('None of the open spaces is a git repo, so the slot had nowhere to run.')
+          throw new Error(
+            'Every open space is switched off or has no git repo, so the slot had nowhere to run.'
+          )
         }
         const failed: string[] = []
         for (const spaceId of spaces) {

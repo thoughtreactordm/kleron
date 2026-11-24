@@ -34,9 +34,20 @@ export interface SpaceEntry {
    * unlike `live`, because it is the user's choice, like a pin.
    */
   suspended?: boolean
+  /**
+   * Familiars don't run here on their own: no scheduled jobs, no Agent To Do
+   * pickups. Sending one here yourself still works. Absent means on.
+   */
+  familiarsOff?: boolean
   /** ISO-8601 */
   lastOpened: string
 }
+
+/**
+ * Why Familiars' automatic runs skip a space: switched off on its menu, or no
+ * git repo to cut a job's worktree from. Null when they run there.
+ */
+export type FamiliarsSkip = 'off' | 'no-git'
 
 // ── Live spaces (WS35-9, spec-hub P2) ────────────────────────────────────────
 // Frozen here first: the watcher card (WS35-10) and the per-space renderer

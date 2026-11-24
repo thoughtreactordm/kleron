@@ -209,7 +209,7 @@ describe('schedule triggers', () => {
     expect(started).toHaveLength(0)
     expect(
       store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
-    ).toMatchObject({ lastResult: expect.stringContaining('git repo') })
+    ).toMatchObject({ lastResult: expect.stringContaining('no git repo') })
     s.dispose('quit')
   })
 

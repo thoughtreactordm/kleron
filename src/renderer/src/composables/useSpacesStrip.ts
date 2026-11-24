@@ -30,6 +30,7 @@ import {
   liveSpaceId,
   localPath,
   type BoardCounts,
+  type FamiliarsSkip,
   type SpaceAttentionKind,
   type SpaceEntry,
   type SpaceId,
@@ -88,6 +89,8 @@ export interface StripSpace {
   live: boolean
   /** Parked by Suspend (H24): not live, its tile kept in the strip, dimmed, for a one-click resume. */
   suspended: boolean
+  /** Why Familiars' automatic runs skip it (switched off, no git); null when they run there. */
+  familiarsSkip: FamiliarsSkip | null
   /** epoch ms the space became live; tie-break for spaces with nothing pending */
   openedAt: number
   /** epoch ms the space was last opened, for the inactive peek */
@@ -292,6 +295,32 @@ function wireRegistry(): void {
   void loadRegistry()
 }
 
+// --- Familiars' automatic runs ------------------------------------------------
+//
+// Whether a live space's folder has git comes from main (the folder a job
+// would work in). Re-read whenever the registry or the live set changes, so a
+// `git init` shows up on the next open or switch.
+
+const gitless = reactive(new Map<SpaceId, boolean>())
+const gitChecking = new Set<SpaceId>()
+
+function checkGit(id: SpaceId): void {
+  if (gitChecking.has(id)) return
+  gitChecking.add(id)
+  window.api
+    .spacesFamiliarsSkip(id)
+    .then((skip) => gitless.set(id, skip === 'no-git'))
+    // A glance: a failed check keeps what was shown.
+    .catch(swallowTransient(undefined, 'space git check'))
+    .finally(() => gitChecking.delete(id))
+}
+
+/** Why Familiars' automatic runs skip the space; no git wins, as the switch can't help it. */
+function familiarsSkipOf(entry: SpaceEntry): FamiliarsSkip | null {
+  if (gitless.get(entry.id)) return 'no-git'
+  return entry.familiarsOff ? 'off' : null
+}
+
 // --- board counts (H7) -------------------------------------------------------
 //
 // The kanban store holds only the shown space's board, so the peek reads a
@@ -346,6 +375,7 @@ export function toStripSpace(entry: SpaceEntry, live: boolean): StripSpace {
     pinOrder: entry.pinOrder,
     live,
     suspended: !live && entry.suspended === true,
+    familiarsSkip: familiarsSkipOf(entry),
     openedAt: live ? lastOpened : 0,
     lastOpened,
     attention: [],
@@ -363,6 +393,8 @@ export interface SpaceRegistryApi {
   /** Derived, never stored. In P1 the live space is the one this window has open. */
   liveId: ComputedRef<string | null>
   setPinned: (id: string, pinned: boolean) => Promise<void>
+  /** Stop or allow Familiars' automatic runs in a space. */
+  setFamiliarsOff: (id: string, off: boolean) => Promise<void>
   /** Pins in this order; pins left out follow. */
   reorderPins: (ids: string[]) => Promise<void>
   rename: (id: string, name: string) => Promise<void>
@@ -403,6 +435,11 @@ export function useSpaceRegistry(): SpaceRegistryApi {
     setPinned: (id, pinned) =>
       change(pinned ? "Couldn't pin the space" : "Couldn't unpin the space", () =>
         window.api.spacesSetPinned(id, pinned)
+      ),
+    setFamiliarsOff: (id, off) =>
+      change(
+        off ? "Couldn't switch Familiars off here" : "Couldn't switch Familiars back on here",
+        () => window.api.spacesSetFamiliarsOff(id, off)
       ),
     reorderPins: (ids) =>
       change("Couldn't reorder pinned spaces", () => window.api.spacesReorderPins(ids)),
@@ -548,6 +585,14 @@ export function useSpacesStrip(): SpacesStripApi {
   watch(
     () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
     (paths) => paths.forEach(ensureIcon),
+    { immediate: true }
+  )
+  watch(
+    [
+      () => [...new Set([registry.liveId.value, ...appStore.liveSpaceIds])].join('\n'),
+      registry.entries
+    ],
+    ([ids]) => ids.split('\n').filter(Boolean).forEach(checkGit),
     { immediate: true }
   )
 

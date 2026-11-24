@@ -75,6 +75,12 @@ export interface SquadRoutingDeps {
   moveCard(spaceId: string, cardId: string, status: string): void
   /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does: a taken-over job's card is yours (U14). */
   claimCard?(spaceId: string, cardId: string, chatId: string): void
+  /**
+   * Whether Agent To Do cards in the space are picked up on their own. A space
+   * switched off, or with no git repo, keeps its cards where they are; handing
+   * one to a Familiar yourself still works. Absent means every space takes them.
+   */
+  takesCards?(spaceId: string): boolean
   /** Jev (DecisionService.decide). Without it every card with a choice to make asks you. */
   decide?(req: DecisionRequest): Promise<DecisionResult>
   now?: () => number
@@ -296,6 +302,7 @@ export class SquadRouting {
     if (!cards) return
     const byId = new Map(cards.map((c) => [c.id, c]))
     const held = new Set<string>()
+    const takesCards = this.deps.takesCards?.(spaceId) ?? true
     let touched = false
 
     for (const route of this.deps.store.listRoutes(OPEN_ROUTE_STATES, spaceId)) {
@@ -332,7 +339,12 @@ export class SquadRouting {
       } else if (route.state === 'routing' && !this.deciding.has(route.id)) {
         // Kleron stopped mid-route: decide again.
         void this.decide(route.id, card)
-      } else if (route.state === 'unrouted' && !route.askId && this.candidates().length > 0) {
+      } else if (
+        route.state === 'unrouted' &&
+        !route.askId &&
+        takesCards &&
+        this.candidates().length > 0
+      ) {
         // Nobody could take it; now somebody can.
         this.update(route.id, { state: 'routing', reason: null })
         void this.decide(route.id, card)
@@ -341,6 +353,7 @@ export class SquadRouting {
     }
 
     for (const card of cards) {
+      if (!takesCards) break
       if (card.status !== AGENT_TODO_STATUS || held.has(card.id)) continue
       const route = this.insertRoute(spaceId, card)
       touched = true
