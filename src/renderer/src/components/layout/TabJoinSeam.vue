@@ -1,5 +1,17 @@
 <template>
   <template v-if="join">
+    <!-- A sheet hung clear of its trigger (PeekPopover's `hang`): the tab's
+         surface and edge lines carried across the gap, so the trigger still
+         reaches the sheet. Its ends cover the trigger's ring on that side and
+         the sheet's, and the flares below paint over it where it meets the
+         sheet. -->
+    <span
+      v-if="join.reach >= 1"
+      aria-hidden="true"
+      class="pointer-events-none absolute border-default bg-default"
+      :class="bridgeClass"
+      :style="bridgeStyle"
+    />
     <!-- Erases the sheet's ring where it meets the open trigger, so the two
          read as one tab-and-sheet shape. -->
     <span
@@ -40,6 +52,26 @@ import { joinsAtEnd, joinsAtStart, type TabJoin } from '@renderer/composables/us
 
 /** Rendered inside a sheet positioned `relative` and not clipping its overflow. */
 const props = defineProps<{ join: TabJoin | null }>()
+
+const bridgeClass = computed(
+  () =>
+    ({
+      top: 'top-full border-x',
+      bottom: 'bottom-full border-x',
+      right: 'right-full border-y',
+      left: 'left-full border-y'
+    })[props.join?.side ?? 'bottom']
+)
+
+/** Lined up with the trigger's ring, which sits a pixel outside it. */
+const bridgeStyle = computed(() => {
+  const j = props.join
+  if (!j) return {}
+  const along = { start: `${j.offset - 1}px`, size: `${j.length + 2}px` }
+  return j.side === 'left' || j.side === 'right'
+    ? { top: along.start, height: along.size, width: `${j.reach}px` }
+    : { left: along.start, width: along.size, height: `${j.reach}px` }
+})
 
 const seamClass = computed(
   () =>

@@ -330,7 +330,7 @@ import { localSpaces } from '@shared/spaces'
 import { isSpacesMenuAction, type SpacesMenuItemKind } from '@shared/spacesMenu'
 import ProjectPicker from './ProjectPicker.vue'
 import TabJoinSeam from './layout/TabJoinSeam.vue'
-import { useTabJoin } from '@renderer/composables/useTabJoin'
+import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, markRaw, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
@@ -570,7 +570,7 @@ const {
 
 const menuContent = computed(() => ({
   align: 'start' as const,
-  sideOffset: 0,
+  sideOffset: TAB_JOIN_GAP,
   onCloseAutoFocus,
   // The root sheet only; sub-menus take `ui.content`. `relative` places the
   // seam, and the flare sits outside the sheet, so it must not clip.

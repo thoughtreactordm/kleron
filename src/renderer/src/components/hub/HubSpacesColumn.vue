@@ -35,8 +35,9 @@
          ring and the focus rings aren't cut off at its edges. -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
       <!-- Active: open spaces as cards (H5). Like the strip's tiles, hovering
-           or focusing one hangs its peek off it as a tab and sheet (H7), and a
-           click goes to it. -->
+           or focusing one hangs its peek off it as a tab and sheet (H7), the
+           sheet a gap clear of the card (the column has no edge of its own),
+           and a click goes to it. -->
       <section
         v-if="active.length"
         class="flex flex-col gap-1.5"
@@ -290,12 +291,22 @@
         </div>
       </section>
     </div>
+
+    <!-- The squad's tiles, as at the foot of the folded strip: the column
+         unfolding mustn't take your Familiars away. -->
+    <FamiliarTiles
+      horizontal
+      class="mx-2 border-t border-default pt-3"
+    >
+      <p class="type-section-label text-muted">Familiars</p>
+    </FamiliarTiles>
   </nav>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ButtonProps, ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import FamiliarTiles from './FamiliarTiles.vue'
 import SpaceMark from './SpaceMark.vue'
 import SpacePeekPopover from './SpacePeekPopover.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'

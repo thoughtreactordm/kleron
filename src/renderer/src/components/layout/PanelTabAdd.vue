@@ -7,7 +7,11 @@
       <UPopover
         v-model:open="open"
         :modal="false"
-        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom', sideOffset: 0 }"
+        :content="{
+          align: 'start',
+          side: isEdgeGroup ? 'top' : 'bottom',
+          sideOffset: TAB_JOIN_GAP
+        }"
         :ui="{ content: contentClass }"
       >
         <UTooltip text="Add panel">
@@ -147,7 +151,7 @@ import {
   type PanelOpenState
 } from '@renderer/composables/usePanelCatalog'
 import { bindingToKbds } from '@renderer/composables/useShortcuts'
-import { useTabJoin } from '@renderer/composables/useTabJoin'
+import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import TabJoinSeam from './TabJoinSeam.vue'
 
@@ -212,8 +216,8 @@ watch(
   }
 )
 
-// While open, the button becomes a tab and the popover hangs flush off it
-// (sideOffset 0), lifting the sheet over the strip line.
+// While open, the button becomes a tab and the popover hangs just clear of it
+// (TAB_JOIN_GAP), the tab reaching across, lifting the sheet over the strip line.
 const trigger = ref<{ $el: HTMLElement } | null>(null)
 const {
   join,

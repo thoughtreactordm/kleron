@@ -3,9 +3,11 @@
        U3): today's brief pinned (U36), what each Familiar is doing, the next
        schedule, the allowance and quota meters, and Pause squad. Tallies stay
        in the peek (U1). -->
+  <!-- data-peek-container: the rows' peeks hang off the box's edge. -->
   <section
     class="flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
     aria-label="Squad"
+    data-peek-container
   >
     <div class="flex items-center gap-2">
       <UIcon
@@ -115,24 +117,16 @@
         </template>
       </UCollapsible>
 
+      <!-- Pulled out by the rows' padding, so faces line up with the icons above. -->
       <ul
-        v-if="lines.length"
-        class="flex flex-col gap-1.5"
+        v-if="onFamiliars.length"
+        class="-mx-1.5 flex flex-col gap-0.5"
       >
-        <li
-          v-for="line in lines"
-          :key="line.familiar.id"
-          class="flex items-center gap-2"
-        >
-          <FamiliarAvatar
-            :look="line.look"
-            :expression="line.expression"
-            :size="20"
-            :badge="false"
-          />
-          <span class="text-sm font-medium text-highlighted">{{ line.familiar.name }}</span>
-          <span class="type-supporting min-w-0 flex-1 truncate text-muted">{{ line.doing }}</span>
-        </li>
+        <HubSquadRow
+          v-for="familiar in onFamiliars"
+          :key="familiar.id"
+          :familiar="familiar"
+        />
       </ul>
       <p
         v-else
@@ -209,11 +203,10 @@ import type { AgentBrand } from '@shared/adapters/types'
 import { HUB_JOB_SPACE } from '@shared/familiar/squad'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { renderMarkdown } from '@renderer/utils/markdown'
-import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import HubSquadRow from './HubSquadRow.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
 import SquadActivateModal from './SquadActivateModal.vue'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
-import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -245,30 +238,8 @@ const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 
 const clock = (at: number): string =>
   new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
-/** One line per switched-on Familiar: its face and what it's doing. */
-const lines = computed(() =>
-  threads.roster.value
-    .filter((f) => f.on)
-    .map((familiar) => {
-      const status = squad.statusFor(familiar.id)
-      const state = status?.state ?? 'idle'
-      const nextUp = status?.tally.nextUp ?? 0
-      const doing =
-        state === 'working'
-          ? (status?.job?.title ?? 'Working')
-          : state === 'needs-you'
-            ? `Needs you (${status?.asks.length ?? 0})`
-            : state === 'paused'
-              ? 'Paused'
-              : state === 'waiting'
-                ? (status?.waitReason ?? 'Waiting')
-                : nextUp
-                  ? `Idle · ${nextUp} next up`
-                  : 'Idle'
-      // squadLook is memoized: a fresh look per render would rebuild the avatar.
-      return { familiar, look: squadLook(familiar), expression: squadExpression(state), doing }
-    })
-)
+/** One row per switched-on Familiar: its face and what it's doing. */
+const onFamiliars = computed(() => threads.roster.value.filter((f) => f.on))
 
 /** Live spaces Familiars don't run in on their own (switched off, no git). */
 const skipped = computed(() =>

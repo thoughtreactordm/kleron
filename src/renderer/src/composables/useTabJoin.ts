@@ -15,7 +15,19 @@ export interface TabJoin {
   length: number
   /** The sheet's own extent along that edge, so a trigger at its end can be told apart. */
   extent: number
+  /**
+   * The gap between the trigger and the sheet, in px: 0 for a sheet flush off
+   * its trigger, wider for one hung clear of the trigger's container, which
+   * the seam bridges so the tab still reaches the sheet.
+   */
+  reach: number
 }
+
+/**
+ * How far a joined sheet hangs clear of its trigger (callers pass it as
+ * `sideOffset`); the tab reaches across the gap (`TabJoinSeam`'s bridge).
+ */
+export const TAB_JOIN_GAP = 8
 
 /** Whether the trigger meets the sheet flush at the joined edge's start, or its end. */
 export const joinsAtStart = (j: TabJoin): boolean => Math.abs(j.offset) < 1
@@ -26,9 +38,9 @@ const isHorizontal = (side: TabJoinSide): boolean => side === 'left' || side ===
 /**
  * Joins an open menu trigger to its sheet so the two read as one tab-and-sheet
  * shape, the way panel tabs sit on their card. The trigger becomes a tab and
- * the sheet hangs flush off it (callers pass `sideOffset: 0`); `TabJoinSeam`,
- * rendered inside the sheet, erases the ring between them and adds the tab
- * flare. Collision handling can flip or shift the sheet, so the join is
+ * the sheet hangs a small gap off it (callers pass `sideOffset: TAB_JOIN_GAP`);
+ * `TabJoinSeam`, rendered inside the sheet, bridges the gap with the tab's
+ * surface, erases the ring between them and adds the tab flare. Collision handling can flip or shift the sheet, so the join is
  * measured after Floating UI places it rather than assumed.
  *
  * - `active` is truthy while a sheet is open. A menu bar passes the open
@@ -108,9 +120,16 @@ export function useTabJoin(
     if (roundExtent(content, horizontal)) return
     const b = button.getBoundingClientRect()
     const w = wrapper.getBoundingClientRect()
+    const gap = {
+      right: w.left - b.right,
+      left: b.left - w.right,
+      bottom: w.top - b.bottom,
+      top: b.top - w.bottom
+    }[side]
+    const reach = Math.max(0, Math.round(gap))
     join.value = horizontal
-      ? { side, offset: b.top - w.top, length: b.height, extent: w.height }
-      : { side, offset: b.left - w.left, length: b.width, extent: w.width }
+      ? { side, offset: b.top - w.top, length: b.height, extent: w.height, reach }
+      : { side, offset: b.left - w.left, length: b.width, extent: w.width, reach }
   }
 
   watch(active, async (value) => {

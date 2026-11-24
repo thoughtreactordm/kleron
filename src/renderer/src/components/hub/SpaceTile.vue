@@ -13,7 +13,8 @@
     :ui="{ base: 'ring-0' }"
   >
     <!-- Rendered like the top menus and the panel "+": on hover or focus the
-         tile becomes a tab and the peek sheet hangs flush off its right edge. -->
+         tile becomes a tab reaching out to the peek sheet, hung just clear of
+         its right edge. -->
     <SpacePeekPopover
       :space="space"
       :current="current"

@@ -39,6 +39,12 @@
    */
   --shadow-sheet-end:
     6px 10px 15px -8px rgb(0 0 0 / 0.1), 3px 4px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
+  /* Mirrored for a sheet joined on its right edge (side 'left'): falls left and down. */
+  --shadow-sheet-start:
+    -6px 10px 15px -8px rgb(0 0 0 / 0.1), -3px 4px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
+  /* For a sheet joined on its bottom edge (side 'top'): rises, clear of the tab below. */
+  --shadow-sheet-top:
+    0 -6px 15px -8px rgb(0 0 0 / 0.1), 0 -3px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
 
   --animate-logo-nudge: logo-nudge 8s ease-in-out infinite;
   --animate-logo-sheen: logo-sheen 8s ease-in-out infinite;

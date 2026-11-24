@@ -17,7 +17,8 @@
     <PeekPopover
       v-model:pinned="threadOpen"
       :disabled="over"
-      align="end"
+      :side="side"
+      :align="side === 'top' ? 'start' : 'end'"
       @peek="onPeek"
     >
       <template #default="{ triggerRef, tabClass }">
@@ -73,30 +74,32 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { KANBAN_CARD_MIME, type KanbanCardDragPayload } from '@shared/kanban'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import PeekPopover from './PeekPopover.vue'
 import FamiliarPeek from './FamiliarPeek.vue'
 import FamiliarThreadPopover from './FamiliarThreadPopover.vue'
+import { useFamiliarDrop } from '@renderer/composables/useFamiliarDrop'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /** How long the happy face shows after a job finishes. */
 const DONE_MS = 4000
 
-const props = defineProps<{ familiar: SquadRosterEntry }>()
+const props = defineProps<{
+  familiar: SquadRosterEntry
+  /** Where its sheets open: `right` off the strip (the default), `top` off a row. */
+  side?: 'top' | 'right'
+}>()
 const emit = defineEmits<{ peek: [open: boolean] }>()
 
 const threads = useSquadThreads()
 const strip = useSpacesStrip()
 const squadStatus = useSquadStatusStore()
-const squadBoard = useSquadBoardStore()
 
 const status = computed(() => squadStatus.statusFor(props.familiar.id))
 // One object per Familiar: the avatar rebuilds its SVG on a new look, and a
@@ -185,43 +188,5 @@ watch([() => strip.atHub.value, () => strip.currentId.value], () => {
 
 // ── Drop a card to hand it over (R9) ─────────────────────────────────────────
 
-const over = ref(false)
-let depth = 0
-const carries = (e: DragEvent): boolean => !!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)
-
-function onDragenter(e: DragEvent): void {
-  if (!carries(e)) return
-  e.preventDefault()
-  depth++
-  over.value = true
-}
-
-function onDragover(e: DragEvent): void {
-  if (!carries(e)) return
-  e.preventDefault()
-  e.dataTransfer!.dropEffect = 'move'
-}
-
-function onDragleave(): void {
-  depth = Math.max(0, depth - 1)
-  if (!depth) over.value = false
-}
-
-async function onDrop(e: DragEvent): Promise<void> {
-  depth = 0
-  over.value = false
-  const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
-  if (!raw) return
-  e.preventDefault()
-  try {
-    const payload = JSON.parse(raw) as KanbanCardDragPayload
-    await squadBoard.assign(payload.taskIds ?? [payload.taskId], props.familiar.id)
-  } catch (error) {
-    notifyError({
-      title: `Couldn't hand that card to ${props.familiar.name}`,
-      error,
-      description: 'Try the drop again, or move the card to Agent To Do to have it routed.'
-    })
-  }
-}
+const { over, onDragenter, onDragover, onDragleave, onDrop } = useFamiliarDrop(() => props.familiar)
 </script>
