@@ -32,18 +32,30 @@
       v-if="pinned.length"
       class="flex flex-col items-center gap-1.5"
     >
-      <SpaceTile
+      <!-- Right-click: the same menu as the Hub column's cards, so a space's
+           settings are reachable with the column folded. Outside the tile's
+           peek trigger, on a real element (UContextMenu drops $attrs). -->
+      <UContextMenu
         v-for="space in pinned"
         :key="space.id"
-        :space="space"
-        :current="space.id === currentId"
-        :here="space.id === currentId && !atHub"
-        @peek="onPeek(space.id, $event)"
-        @select="emit('select', space.id)"
-        @toggle-pin="emit('toggle-pin', space.id)"
-        @suspend="emit('suspend', space.id)"
-        @close="emit('close-space', space.id)"
-      />
+        :items="menuFor(space)"
+        :content="{ onCloseAutoFocus: (e: Event) => e.preventDefault() }"
+        @update:open="onMenu(space.id, $event)"
+      >
+        <div>
+          <SpaceTile
+            :space="space"
+            :current="space.id === currentId"
+            :here="space.id === currentId && !atHub"
+            :quiet="menuId === space.id"
+            @peek="onPeek(space.id, $event)"
+            @select="emit('select', space.id)"
+            @toggle-pin="emit('toggle-pin', space.id)"
+            @suspend="emit('suspend', space.id)"
+            @close="emit('close-space', space.id)"
+          />
+        </div>
+      </UContextMenu>
     </div>
 
     <div
@@ -56,18 +68,30 @@
       v-if="others.length"
       class="flex flex-col items-center gap-1.5"
     >
-      <SpaceTile
+      <!-- Right-click: the same menu as the Hub column's cards, so a space's
+           settings are reachable with the column folded. Outside the tile's
+           peek trigger, on a real element (UContextMenu drops $attrs). -->
+      <UContextMenu
         v-for="space in others"
         :key="space.id"
-        :space="space"
-        :current="space.id === currentId"
-        :here="space.id === currentId && !atHub"
-        @peek="onPeek(space.id, $event)"
-        @select="emit('select', space.id)"
-        @toggle-pin="emit('toggle-pin', space.id)"
-        @suspend="emit('suspend', space.id)"
-        @close="emit('close-space', space.id)"
-      />
+        :items="menuFor(space)"
+        :content="{ onCloseAutoFocus: (e: Event) => e.preventDefault() }"
+        @update:open="onMenu(space.id, $event)"
+      >
+        <div>
+          <SpaceTile
+            :space="space"
+            :current="space.id === currentId"
+            :here="space.id === currentId && !atHub"
+            :quiet="menuId === space.id"
+            @peek="onPeek(space.id, $event)"
+            @select="emit('select', space.id)"
+            @toggle-pin="emit('toggle-pin', space.id)"
+            @suspend="emit('suspend', space.id)"
+            @close="emit('close-space', space.id)"
+          />
+        </div>
+      </UContextMenu>
     </div>
 
     <div class="flex-1" />
@@ -80,7 +104,9 @@
 import { computed, ref, watch } from 'vue'
 import HubGlyph from './HubGlyph.vue'
 import SpaceTile from './SpaceTile.vue'
+import type { ContextMenuItem } from '@nuxt/ui'
 import { orderStrip, type StripSpace } from '@renderer/composables/useSpacesStrip'
+import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
 
 const props = defineProps<{
   spaces: StripSpace[]
@@ -98,13 +124,27 @@ const emit = defineEmits<{
   'close-space': [id: string]
 }>()
 
+const spaceMenu = useSpaceMenu()
+const menuFor = (space: StripSpace): ContextMenuItem[][] =>
+  spaceMenu.items(space, { open: () => emit('select', space.id) })
+
+// The peek would hang half-hidden behind the menu: hold it shut meanwhile.
+// Closing doesn't hand focus back to the tile either, or focus would open it.
+const menuId = ref<string | null>(null)
+function onMenu(id: string, open: boolean): void {
+  if (open) menuId.value = id
+  else if (menuId.value === id) menuId.value = null
+}
+
 // Freeze the unpinned order while the user is aiming at the strip, so a tile
 // never moves just as it's clicked. The peek popover is portaled outside the
-// strip, so an open peek counts as "aiming" too.
+// strip, so an open peek (or right-click menu) counts as "aiming" too.
 const hovering = ref(false)
 const focusWithin = ref(false)
 const openPeek = ref<string | null>(null)
-const frozen = computed(() => hovering.value || focusWithin.value || openPeek.value !== null)
+const frozen = computed(
+  () => hovering.value || focusWithin.value || openPeek.value !== null || menuId.value !== null
+)
 
 function onFocusOut(e: FocusEvent): void {
   const next = e.relatedTarget as Node | null

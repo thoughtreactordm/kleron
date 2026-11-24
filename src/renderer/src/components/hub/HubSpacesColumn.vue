@@ -311,8 +311,8 @@ import {
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
-import { fileManagerName } from '@renderer/composables/useExplorerFileOps'
-import { dropPin, movePin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
+import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
+import { dropPin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -321,6 +321,7 @@ const emit = defineEmits<{ enter: [id: string] }>()
 
 const strip = useSpacesStrip()
 const registry = strip.registry
+const spaceMenu = useSpaceMenu()
 const appStore = useAppStore()
 const dialog = useDialog()
 
@@ -428,133 +429,16 @@ const emptyActions = computed<ButtonProps[]>(() => [
 // --- per-space actions -------------------------------------------------------
 
 function menuItems(row: SpaceRowData): ContextMenuItem[][] {
-  const { entry } = row
-  const live = row.space.live
-  const order = pinnedIds(registry.entries.value)
-  const slot = order.indexOf(entry.id)
-  const pinItems: ContextMenuItem[] = entry.pinned
-    ? [
-        {
-          label: 'Unpin',
-          icon: 'i-lucide-pin-off',
-          onSelect: () => void registry.setPinned(entry.id, false)
-        },
-        ...(slot > 0
-          ? [
-              {
-                label: 'Move up',
-                icon: 'i-lucide-arrow-up',
-                onSelect: () => reorder(movePin(registry.entries.value, entry.id, order[slot - 1]))
-              }
-            ]
-          : []),
-        ...(slot < order.length - 1
-          ? [
-              {
-                label: 'Move down',
-                icon: 'i-lucide-arrow-down',
-                onSelect: () =>
-                  reorder(movePin(registry.entries.value, entry.id, order[slot + 2] ?? null))
-              }
-            ]
-          : [])
-      ]
-    : [
-        {
-          label: 'Pin',
-          icon: 'i-lucide-pin',
-          onSelect: () => void registry.setPinned(entry.id, true)
-        }
-      ]
-  return [
-    [
-      {
-        label: live ? 'Go to space' : row.space.suspended ? 'Resume' : 'Open',
-        icon: 'i-lucide-arrow-right',
-        onSelect: () => void open(row)
-      }
-    ],
-    // H24: Suspend keeps the strip tile, Close drops it here. Each reports its own failures.
-    ...(live
-      ? [
-          [
-            {
-              label: 'Suspend',
-              description: 'Stops it and keeps its tile in the strip.',
-              icon: 'i-lucide-pause',
-              onSelect: () => void strip.suspend(entry.id)
-            },
-            {
-              label: 'Close',
-              description: 'Stops it.',
-              icon: 'i-lucide-power',
-              onSelect: () => void strip.close(entry.id)
-            }
-          ]
-        ]
-      : row.space.suspended
-        ? [
-            [
-              {
-                label: 'Close',
-                description: 'Drops its tile from the strip.',
-                icon: 'i-lucide-power',
-                onSelect: () => void strip.close(entry.id)
-              }
-            ]
-          ]
-        : []),
-    // On every row, so a space can be switched off before it next opens.
-    [familiarsItem(row)],
-    [...pinItems, { label: 'Rename…', icon: 'i-lucide-pencil', onSelect: () => startRename(row) }],
-    [
-      {
-        label: `Reveal in ${fileManagerName()}`,
-        icon: 'i-lucide-folder-search',
-        onSelect: () => void registry.reveal(entry.id)
-      }
-    ],
-    // The open space would come straight back on its next open, so it can't be removed.
-    ...(live
-      ? []
-      : [
-          [
-            {
-              label: 'Remove from Spaces',
-              description: 'Its files are untouched.',
-              icon: 'i-lucide-list-x',
-              onSelect: () => void registry.remove(entry.id)
-            }
-          ]
-        ])
-  ]
+  return spaceMenu.items(row.space, {
+    open: () => void open(row),
+    rename: () => startRename(row)
+  })
 }
 
 /** What the card says when Familiars' automatic runs skip the space, and why. */
 const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
   off: { label: 'Off', why: "Switched off, so Familiars don't run here on their own" },
   'no-git': { label: 'No git', why: "Not a git repo, so Familiars don't run here on their own" }
-}
-
-/**
- * The switch for Familiars' automatic runs: schedule slots and Agent To Do
- * pickups. Sending one here yourself still works. No git greys it out; git
- * is checked for live spaces (and remembered), so a closed one may not know yet.
- */
-function familiarsItem(row: SpaceRowData): ContextMenuItem {
-  const { entry } = row
-  const noGit = row.space.familiarsSkip === 'no-git'
-  return {
-    type: 'checkbox',
-    label: 'Familiars work here',
-    icon: 'i-lucide-paw-print',
-    description: noGit
-      ? "Not a git repo: there's no worktree to work in."
-      : 'Scheduled runs and Agent To Do cards.',
-    disabled: noGit,
-    checked: !noGit && !entry.familiarsOff,
-    onUpdateChecked: (on: boolean) => void registry.setFamiliarsOff(entry.id, !on)
-  }
 }
 
 function reorder(ids: string[]): void {

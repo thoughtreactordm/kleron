@@ -18,6 +18,7 @@
       :space="space"
       :current="current"
       :here="here"
+      :disabled="quiet"
       @peek="onPeek"
       @open="emit('select')"
       @toggle-pin="emit('toggle-pin')"
@@ -53,6 +54,8 @@ const props = defineProps<{
   current: boolean
   /** It is on screen (current, and not behind the Hub). */
   here: boolean
+  /** Keep the peek shut, as while the tile's right-click menu is open. */
+  quiet?: boolean
 }>()
 const emit = defineEmits<{
   peek: [open: boolean]
