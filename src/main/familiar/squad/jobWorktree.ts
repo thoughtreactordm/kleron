@@ -7,7 +7,7 @@
 import fs from 'fs'
 import path from 'path'
 import { createGit } from '../../git/gitService'
-import { ensureGitignore } from '../../git/WorktreeService'
+import { ensureGitignore, isGitWorkTree } from '../../git/WorktreeService'
 import { worktreeDirFor } from '../../../shared/familiar/squad'
 import type { PreparedWorktree } from '../../../shared/spaces'
 import { branchExists } from '../worktree'
@@ -26,6 +26,16 @@ export class MissingBaseError extends Error {
       `${base} isn't a local branch in ${path.basename(repo)}. Create it, or fix the workstream's integration branch, then retry.`
     )
     this.name = 'MissingBaseError'
+  }
+}
+
+/** The job's folder isn't in a git repo: retrying won't make it one. */
+export class NotARepoError extends Error {
+  constructor(repo: string) {
+    super(
+      `${path.basename(repo)} isn't a git repo, so a job has no worktree to work in. Run \`git init\` there and commit, then retry.`
+    )
+    this.name = 'NotARepoError'
   }
 }
 
@@ -66,10 +76,11 @@ async function cutOrReuse(
   }
 
   if (base && !(await branchExists(repo, base))) throw new MissingBaseError(repo, base)
-  // Worktrees need a commit to branch from.
+  // Worktrees need a repo, and a commit in it to branch from.
   try {
     await git.revparse(['--verify', 'HEAD'])
   } catch {
+    if (!(await isGitWorkTree(repo))) throw new NotARepoError(repo)
     throw new Error(`${repo} has no commits yet, so there's nothing to branch a job from.`)
   }
 

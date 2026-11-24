@@ -50,6 +50,8 @@ import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
+import { defaultCwd } from '../../ipc/hubDispatchHandlers'
+import { isGitWorkTree } from '../../git/WorktreeService'
 import { dispatchReport, getHubChatsBackend, type DispatchedChat } from '../../kleron-tools/hub'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
 import { resolveHubSpace, spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
@@ -583,6 +585,10 @@ function startSquad(): Running {
     store: store.schedules,
     squad: () => roster.squad,
     spaces: liveSpaceIds,
+    canRunJobs: async (spaceId) => {
+      const cwd = defaultCwd(spaceId)
+      return !!cwd && (await isGitWorkTree(cwd))
+    },
     startJob: (input) => host.startJob(input),
     onChange: changed
   })

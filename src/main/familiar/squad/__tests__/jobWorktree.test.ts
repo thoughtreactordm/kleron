@@ -5,7 +5,7 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { jobBranch, squadSlug, worktreeDirFor } from '../../../../shared/familiar/squad'
 import { listWorktrees } from '../../../git/WorktreeService'
-import { MissingBaseError, prepareJobWorktree } from '../jobWorktree'
+import { MissingBaseError, NotARepoError, prepareJobWorktree } from '../jobWorktree'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -94,6 +94,15 @@ describe('prepareJobWorktree (real repo)', () => {
       await expect(prepareJobWorktree(empty, 'vivi/x')).rejects.toThrow(/no commits/)
     } finally {
       fs.rmSync(empty, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a folder that is not a git repo, as a lasting failure', async () => {
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-plain-'))
+    try {
+      await expect(prepareJobWorktree(plain, 'vivi/x')).rejects.toBeInstanceOf(NotARepoError)
+    } finally {
+      fs.rmSync(plain, { recursive: true, force: true })
     }
   })
 })

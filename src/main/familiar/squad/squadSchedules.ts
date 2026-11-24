@@ -2,6 +2,7 @@
 // §4, WS37-18). Each Familiar's `schedule:` is a source on the ported scheduler
 // (`../scheduler.ts`), whose state lives in squad.db. The scheduler fires each
 // slot once, across restarts and sleep. A slot queues one job per live space
+// with a git repo (a plain folder has nothing to cut a job's worktree from)
 // through `SquadHost.startJob`, which then goes through the usual caps, pause,
 // quota and allowance. Cid's morning pass is the exception (WS37-26, U34): it
 // queues one Hub job, the cross-space brief. Electron-free: the OS wake events
@@ -27,6 +28,11 @@ export interface SquadSchedulesDeps {
   squad(): SquadSnapshot
   /** The live spaces a slot's jobs run in, one each. */
   spaces(): string[]
+  /**
+   * Whether a slot's job can run in the space: every job cuts a worktree, so
+   * a space with no git repo is skipped rather than given a job that can't start.
+   */
+  canRunJobs?(spaceId: string): Promise<boolean>
   startJob(input: StartJobInput): Job
   /** The zone slots are read in: the system's, as the Squad box's "Next" reads them. */
   timezone?: () => string
@@ -138,8 +144,17 @@ export class SquadSchedules {
           })
           return
         }
-        const spaces = this.deps.spaces()
-        if (!spaces.length) throw new Error('No space is open, so the slot had nowhere to run.')
+        const live = this.deps.spaces()
+        if (!live.length) throw new Error('No space is open, so the slot had nowhere to run.')
+        const canRun = this.deps.canRunJobs
+        const spaces = canRun
+          ? (await Promise.all(live.map(async (id) => ((await canRun(id)) ? id : null)))).filter(
+              (id): id is string => id !== null
+            )
+          : live
+        if (!spaces.length) {
+          throw new Error('None of the open spaces is a git repo, so the slot had nowhere to run.')
+        }
         const failed: string[] = []
         for (const spaceId of spaces) {
           try {

@@ -22,7 +22,7 @@ import { settingsService } from '../services/SettingsService'
 import { chatDbRouter } from '../services/chatDbRouting'
 import { getConversation, getMessagesByConversation } from '../services/ChatDatabase'
 import { errMessage } from '../kleron-tools/core'
-import { MissingBaseError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
+import { MissingBaseError, NotARepoError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
@@ -49,8 +49,11 @@ const RESULT_TAIL = 24
 
 const pending = new Map<string, (reply: HubDispatchReply) => void>()
 
-/** Where a new chat in the space works: what the composer would pin there (`chat.defaultCwd`). */
-function defaultCwd(id: SpaceId): string | null {
+/**
+ * Where a new chat in the space works: what the composer would pin there
+ * (`chat.defaultCwd`). A squad job cuts its worktree here.
+ */
+export function defaultCwd(id: SpaceId): string | null {
   const pmRoot = getSpacePmRoot(id)
   const ws = getSpaceWorkspace(id)
   if (!ws || settingsService.get('chat.defaultCwd') === 'pmRoot') return pmRoot
@@ -140,8 +143,10 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       return {
         ok: false,
         error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}`,
-        // A base that isn't there won't appear by retrying: it waits for you.
-        ...(err instanceof MissingBaseError ? { lasting: true as const } : {})
+        // A base that isn't there, or a folder with no repo, won't change by retrying: it waits for you.
+        ...(err instanceof MissingBaseError || err instanceof NotARepoError
+          ? { lasting: true as const }
+          : {})
       }
     }
   }

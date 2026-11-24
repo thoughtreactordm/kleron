@@ -55,6 +55,8 @@ let clock = START
 let store: SquadStore
 let squad: SquadSnapshot
 let liveSpaces: string[]
+/** The spaces with a git repo; null for all of them. */
+let gitSpaces: Set<string> | null
 let started: StartJobInput[]
 
 function make(): SquadSchedules {
@@ -62,6 +64,7 @@ function make(): SquadSchedules {
     store: store.schedules,
     squad: () => squad,
     spaces: () => liveSpaces,
+    canRunJobs: async (id) => gitSpaces === null || gitSpaces.has(id),
     startJob: (input) => {
       started.push(input)
       return { id: `job-${started.length}` } as Job
@@ -78,6 +81,7 @@ beforeEach(() => {
   store = new SquadStore(openDb() as unknown as FamiliarDb)
   squad = { familiars: [cid()], broken: [], removedBuiltIns: [] }
   liveSpaces = ['space-a', 'space-b']
+  gitSpaces = null
   started = []
 })
 
@@ -183,6 +187,29 @@ describe('schedule triggers', () => {
     expect(
       store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
     ).toMatchObject({ lastResult: expect.stringContaining('No space is open') })
+    s.dispose('quit')
+  })
+
+  it('skips an open space with no git repo', async () => {
+    gitSpaces = new Set(['space-b'])
+    const s = make()
+    await s.tick()
+    clock = SLOT + 10_000
+    await s.tick()
+    expect(started.map((j) => j.spaceId)).toEqual(['space-b'])
+    s.dispose('quit')
+  })
+
+  it("reports a slot whose open spaces have no git repo as the slot's error", async () => {
+    gitSpaces = new Set()
+    const s = make()
+    await s.tick()
+    clock = SLOT + 10_000
+    await s.tick()
+    expect(started).toHaveLength(0)
+    expect(
+      store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
+    ).toMatchObject({ lastResult: expect.stringContaining('git repo') })
     s.dispose('quit')
   })
 
