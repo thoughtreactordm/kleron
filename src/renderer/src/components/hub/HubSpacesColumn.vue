@@ -504,8 +504,8 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
             ]
           ]
         : []),
-    // Familiars only run on their own in live spaces, and git is only checked there.
-    ...(live ? [[familiarsItem(row)]] : []),
+    // On every row, so a space can be switched off before it next opens.
+    [familiarsItem(row)],
     [...pinItems, { label: 'Rename…', icon: 'i-lucide-pencil', onSelect: () => startRename(row) }],
     [
       {
@@ -538,7 +538,8 @@ const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
 
 /**
  * The switch for Familiars' automatic runs: schedule slots and Agent To Do
- * pickups. Sending one here yourself still works. No git greys it out.
+ * pickups. Sending one here yourself still works. No git greys it out; git
+ * is checked for live spaces (and remembered), so a closed one may not know yet.
  */
 function familiarsItem(row: SpaceRowData): ContextMenuItem {
   const { entry } = row

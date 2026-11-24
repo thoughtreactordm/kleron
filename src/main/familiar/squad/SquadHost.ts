@@ -40,7 +40,7 @@ import type {
   SquadSummary
 } from '../../../shared/familiar/squadThread'
 import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
-import type { SpaceEntry } from '../../../shared/spaces'
+import type { FamiliarsSkip, SpaceEntry } from '../../../shared/spaces'
 import type {
   DispatchReport,
   HubDispatchInput,
@@ -122,6 +122,11 @@ export interface SquadHostDeps {
   squad(): SquadSnapshot
   caps(): SquadCaps
   space(spaceId: string): SpaceEntry | null
+  /**
+   * Why Familiars' automatic runs skip the space (switched off, no git), or
+   * null. A schedule slot's job that never ran is dropped there, not stuck.
+   */
+  familiarsSkip?(spaceId: string): Promise<FamiliarsSkip | null>
   card(spaceId: string, cardId: string): SquadCard | null
   /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
   fileCard?(spaceId: string, input: HandoffInput): SquadCard
@@ -408,6 +413,38 @@ export class SquadHost {
       })
     }
     if (!this.timer) this.timer = setInterval(() => void this.pump(), SQUAD_PUMP_MS)
+    void this.dropSkippedSlots()
+  }
+
+  /**
+   * A schedule slot's job that never ran, in a space automatic runs now skip.
+   * You didn't ask for it there, so it goes without a Needs you.
+   */
+  private async skippedSlot(job: Job): Promise<boolean> {
+    if (typeof job.trigger !== 'object' || job.startedAt !== undefined || isHubJob(job)) {
+      return false
+    }
+    return !!(await this.deps.familiarsSkip?.(job.spaceId).catch(() => null))
+  }
+
+  /** Drop a slot's job that never ran, closing the asks it raised. */
+  private dropSlotJob(job: Job): void {
+    const open = this.deps.store.listAsks(['open'])
+    for (const ask of open.filter((a) => 'jobId' in a.ask && a.ask.jobId === job.id)) {
+      this.deps.store.setAskState(ask.id, 'done', this.now())
+    }
+    this.deps.store.deleteJob(job.id)
+    this.deps.onChange?.()
+  }
+
+  /**
+   * Slot jobs that stuck in a space automatic runs skip, from before the skip
+   * existed (a plain folder failed its worktree and asked for you): drop them.
+   */
+  private async dropSkippedSlots(): Promise<void> {
+    for (const job of this.deps.store.listJobs(['stuck'])) {
+      if (await this.skippedSlot(job)) this.dropSlotJob(job)
+    }
   }
 
   /**
@@ -1495,6 +1532,8 @@ export class SquadHost {
       this.stick(job, why, `"${job.title}" can't start: ${why.toLowerCase()}.`)
       return
     }
+    // Queued before the space was switched off, or before skipping existed.
+    if (await this.skippedSlot(job)) return this.dropSlotJob(job)
     try {
       const { brand, model } = parseFamiliarAgent(familiar.agent)
       const brief = await this.launchBrief(job)

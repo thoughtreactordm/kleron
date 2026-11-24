@@ -502,6 +502,7 @@ function startSquad(): Running {
       maxTries: settingsService.get('familiar.squad.maxTries')
     }),
     space: getSpaceEntry,
+    familiarsSkip,
     card: readCard,
     memory: squadMemory(),
     fileCard: (spaceId, input) => {

@@ -13,7 +13,7 @@ import {
   type SquadSnapshot
 } from '../../../../shared/familiar/squad'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
-import type { SpaceEntry } from '../../../../shared/spaces'
+import type { FamiliarsSkip, SpaceEntry } from '../../../../shared/spaces'
 import type {
   HubDispatchInput,
   HubDispatchOutcome,
@@ -120,6 +120,8 @@ interface Harness {
   landed: { branch: string; base: string; worktree: string }[]
   /** The squad's memory; unset, the host has none. */
   memory?: SquadMemory
+  /** Why automatic runs skip SPACE; unset, they run there. */
+  skip?: FamiliarsSkip | null
   make(): SquadHost
 }
 
@@ -172,6 +174,7 @@ function harness(db = openDb()): Harness {
         squad: () => self.squad,
         caps: () => self.caps,
         space: (id) => (id === SPACE.id ? SPACE : null),
+        familiarsSkip: async () => self.skip ?? null,
         card: (_space, cardId) =>
           cardId === 'card-1'
             ? {
@@ -903,6 +906,35 @@ describe('schedule slots (WS37-18)', () => {
     await h.host.pump()
     expect(job(first.id).state).toBe('done')
     expect(slot().id).not.toBe(first.id)
+  })
+
+  it('drops a slot job in a space automatic runs skip, without asking you', async () => {
+    h.skip = 'no-git'
+    const j = slot()
+    await h.host.pump()
+    expect(h.dispatched).toHaveLength(0)
+    expect(h.store.getJob(j.id)).toBeNull()
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+    // Sending one there yourself still goes.
+    await queue()
+    expect(h.dispatched).toHaveLength(1)
+  })
+
+  it('drops a slot job that stuck in a skipped space before skipping existed', async () => {
+    h.dispatchResult = () => ({ ok: false, lasting: true, error: "hypr isn't a git repo" })
+    const j = slot()
+    await h.host.pump()
+    expect(job(j.id).state).toBe('stuck')
+    const [ask] = h.store.listAsks(['open'])
+    expect(ask.ask.kind).toBe('stuck')
+
+    h.host.dispose('quit')
+    h.skip = 'no-git'
+    h.host = h.make()
+    h.host.start()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.store.getJob(j.id)).toBeNull()
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
   })
 
   it('parks while the squad is paused and runs once on resume', async () => {
