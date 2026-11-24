@@ -876,10 +876,16 @@ onBeforeUnmount(() => {
   color: var(--ui-text-highlighted);
 }
 
-/* Keyboard focus */
+/* Keyboard focus. An outline would close the active tab's open side, drawing
+   a bar across the line it covers. The active tab recolours its own outline
+   instead, and the flares follow through the same token. */
 .dockview-theme-kleron .dv-tab:focus-visible {
   outline: 1px solid var(--ui-border-accented);
   outline-offset: -1px;
+}
+.dockview-theme-kleron .dv-tab.dv-active-tab:focus-visible {
+  --kleron-tab-chrome: var(--ui-border-accented);
+  outline: none;
 }
 
 /* Dragging */
