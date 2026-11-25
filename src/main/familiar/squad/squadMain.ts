@@ -28,6 +28,7 @@ import {
   type SquadMemoryScope
 } from '../../../shared/familiar/squad'
 import { FAMILIAR_IPC } from '../../../shared/familiar/types'
+import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
@@ -148,8 +149,27 @@ const discordToken = (): string => getSecretsService().get('familiar.connector.d
  * deletes them from the hub with the old engine.
  */
 function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
+  let toldRefused = false
   return {
     ...store.connector,
+    // Refused once a session, said once (WS38-1): Familiars post through the bot until fixed.
+    canSaveConnectorWebhook: () => {
+      if (store.connector.canSaveConnectorWebhook()) {
+        toldRefused = false
+        return true
+      }
+      if (!toldRefused) {
+        toldRefused = true
+        broadcast(NOTIFICATIONS_IPC.toast, {
+          title: "Familiars can't post as themselves in Discord",
+          description:
+            "Kleron won't keep a webhook token unencrypted: no system keyring is reachable and the plaintext fallback is off. Set up a keyring, or allow the fallback in Settings. The bot posts for them until then.",
+          color: 'error',
+          icon: 'i-lucide-key-round'
+        })
+      }
+      return false
+    },
     listApprovals: () => [],
     countRuns: () => 0,
     addDelivery: () => {},
@@ -165,13 +185,35 @@ let unsubscribe: (() => void) | null = null
 /** The weekly allowance as last seen, to spot a raise. */
 let allowance: number | null = null
 
+/**
+ * squad.db and its WAL files, readable by the owner only (WS38-1): it holds
+ * the Familiars' webhooks. SQLite creates `-wal` and `-shm` with the main
+ * file's mode, so tightening it first covers files made later; ones left
+ * from an earlier launch are tightened here too.
+ */
+function restrictSquadDb(file: string): void {
+  fs.closeSync(fs.openSync(file, 'a', 0o600))
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      fs.chmodSync(f, 0o600)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(`[squad] couldn't make ${path.basename(f)} owner-only:`, err)
+      }
+    }
+  }
+}
+
 function openSquadDb(): Database.Database {
   const file = path.join(app.getPath('userData'), 'familiar', 'squad.db')
   fs.mkdirSync(path.dirname(file), { recursive: true })
+  restrictSquadDb(file)
   const BetterSqlite3 = nodeRequire('better-sqlite3') as typeof import('better-sqlite3')
   const db: Database.Database = new BetterSqlite3(file)
   try {
     db.pragma('journal_mode = WAL')
+    // A replaced webhook token is zeroed, not left in a free page (WS38-1).
+    db.pragma('secure_delete = ON')
     applyMigrations(db, squadSql)
   } catch (err) {
     db.close()
@@ -429,7 +471,7 @@ function startSquad(): Running {
       void carryBriefSchedule(roster)
     })
   const db = openSquadDb()
-  const store = new SquadStore(db as unknown as FamiliarDb)
+  const store = new SquadStore(db as unknown as FamiliarDb, getSecretsService())
 
   // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -630,7 +672,18 @@ function startSquad(): Running {
   })
 
   host.start()
-  void chatHub.sync()
+  // Webhook tokens decrypt (and plaintext ones encrypt, WS38-1) before the
+  // chat app reads one; a token not decrypted yet would make a new webhook.
+  void store.connector
+    .loadConnectorWebhooks()
+    .then((moved) => {
+      if (!moved) return
+      console.log(`[squad] encrypted ${moved} webhook token(s) kept as plaintext`)
+      // Older WAL frames may still hold the plaintext rows: fold them in and empty it.
+      db.pragma('wal_checkpoint(TRUNCATE)')
+    })
+    .catch((err) => console.warn('[squad] loading webhook tokens failed:', err))
+    .finally(() => void chatHub.sync())
   setSquadAsksBackend(host)
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
   // Read live, so an edit to `code:` applies to the next session (R35).

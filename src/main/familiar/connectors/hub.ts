@@ -624,9 +624,12 @@ export class ConnectorHub {
             : (store.getConnectorWebhook?.(provider, channelId, familiar) ?? null)
       }),
       ...(store.saveConnectorWebhook && {
-        saveWebhook: (hook) => {
-          if (!this.disposed) store.saveConnectorWebhook?.(hook)
+        saveWebhook: async (hook) => {
+          if (!this.disposed) await store.saveConnectorWebhook?.(hook)
         }
+      }),
+      ...(store.canSaveConnectorWebhook && {
+        canSaveWebhook: () => store.canSaveConnectorWebhook?.() ?? true
       }),
       ...(store.deleteConnectorWebhook && {
         dropWebhook: (channelId, familiar) => {
