@@ -1651,6 +1651,7 @@ const api = {
       port: number
       sessionToken: string
       bearerToken: string
+      headerAuthUrl: string
       configFilePath?: string
     }>,
   kleronMcpBindTerminal: (sessionToken: string, terminalId: string) =>

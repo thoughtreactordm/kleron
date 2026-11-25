@@ -565,8 +565,8 @@ export function useKickoff() {
           brand: adapter.brand,
           agentLabel: agent.label,
           transport: 'one-shot',
-          // Claude one-shot spawns are shell-quoted — inline --mcp-config JSON
-          // fights the quoting, so main pre-writes a temp config file instead.
+          // Main writes a temp config file for every Claude session anyway
+          // (WS38-4); shell-quoted one-shot spawns depend on it, so ask.
           wantsConfigFile: agent.brand === 'claude'
         })
         mcpFlags = adapter.mcpInjection
