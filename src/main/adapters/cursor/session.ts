@@ -4,25 +4,25 @@
 // system/init event; later turns spawn `agent --resume <sessionId> ...`.
 // Session lifecycle, MCP bridge, and idle expiry live in PerTurnCliSession.
 //
-// MCP attachment is via the workspace's `.cursor/mcp.json` — the one Kleron
-// integration that writes into the user's project. The agent CLI only reads
-// MCP servers from there or `~/.cursor/mcp.json` (CURSOR_CONFIG_DIR does not
-// carry it; a HOME override would break the agent's own shell commands), so
-// the `kleron` entry is merged in (other servers preserved), auto-approved via
-// `--approve-mcps`, and removed on stop.
+// MCP attachment never touches the user's project. Kleron keeps one local
+// Cursor plugin in its own data dir and passes it on every turn with
+// `--plugin-dir` (auto-approved via `--approve-mcps`). The plugin's `kleron`
+// server takes its URL from `${env:KLERON_MCP_URL}`, which each turn's spawn
+// env carries, so the file holds no token and two chats in one folder each
+// reach their own bridge (see CURSOR_MCP_PLUGIN_FILES).
 //
-// One fixed `kleron` key, deliberately: Cursor connects to EVERY server in the
-// file, so per-session keys would wire two chats in one folder to each other's
-// bridges. Instead each session owns the entry by its URL: it re-asserts its
-// URL before every turn's spawn (the CLI re-reads the file per turn) and only
-// removes the entry while it is still its own.
+// Earlier Kleron versions merged a token URL into `<cwd>/.cursor/mcp.json`; a
+// crash could leave it behind, so a session start sweeps such an entry away.
 
-import { writeFile, readFile, rm, mkdir } from 'fs/promises'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
-import { createHash } from 'crypto'
+import { readFile, writeFile, rm } from 'fs/promises'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { createHash, randomUUID } from 'crypto'
 import { homedir } from 'os'
-import { join, resolve } from 'path'
-import type { KleronMcpEndpoint } from '../../../shared/adapters/types'
+import { dirname, join, resolve } from 'path'
+import { app } from 'electron'
+import { CURSOR_MCP_PLUGIN_DIR, CURSOR_MCP_PLUGIN_FILES } from '../../../shared/adapters/cursor'
+import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
+import { resolveAgentCwd } from '../../util/resolveCwd'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
 
 /**
@@ -37,59 +37,72 @@ function cursorConfigDir(): string {
   return xdg?.trim() ? join(xdg, 'cursor') : join(homedir(), '.cursor')
 }
 
+/** Kleron's Cursor MCP plugin: one directory, shared by every session. */
+function mcpPluginDir(): string {
+  return join(app.getPath('userData'), 'cursor-plugins', CURSOR_MCP_PLUGIN_DIR)
+}
+
+/**
+ * Write the plugin's files where they are missing or differ. Each goes through
+ * a rename, so another session's spawn never reads half a file. Sync: it also
+ * runs just before a turn's spawn.
+ */
+function ensureMcpPlugin(dir: string): void {
+  for (const [rel, content] of Object.entries(CURSOR_MCP_PLUGIN_FILES)) {
+    const file = join(dir, rel)
+    try {
+      if (readFileSync(file, 'utf-8') === content) continue
+    } catch {
+      // Missing: write it.
+    }
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.${randomUUID()}.tmp`
+    writeFileSync(tmp, content, 'utf-8')
+    renameSync(tmp, file)
+  }
+}
+
 interface McpJsonFile {
   mcpServers?: Record<string, unknown>
   [key: string]: unknown
 }
 
-async function readMcpJson(path: string): Promise<McpJsonFile> {
-  try {
-    const raw = await readFile(path, 'utf-8')
-    return JSON.parse(raw) as McpJsonFile
-  } catch {
-    return {}
-  }
-}
+/** The URL earlier Kleron versions wrote: a loopback bridge with its session token. */
+const LEGACY_KLERON_URL = /^http:\/\/127\.0\.0\.1:\d+\/mcp\/[0-9a-f-]{36}$/i
 
-function kleronUrl(file: McpJsonFile): string | undefined {
-  const entry = file.mcpServers?.kleron as { url?: unknown } | undefined
-  return typeof entry?.url === 'string' ? entry.url : undefined
+/** A `kleron` entry exactly as an earlier Kleron wrote it, and nothing the user added. */
+function isLegacyKleronEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+  const url = (entry as { url?: unknown }).url
+  return Object.keys(entry).length === 1 && typeof url === 'string' && LEGACY_KLERON_URL.test(url)
 }
 
 /**
- * Point the `kleron` entry at `url` if another session took it over. Sync: it
- * runs just before a turn's spawn, inside `sendUser`'s in-flight guard.
+ * Remove a `kleron` entry an earlier Kleron left in `<cwd>/.cursor/mcp.json`,
+ * keeping the user's other servers, and the file itself unless nothing is left.
+ * Returns whether it removed one.
  */
-function assertKleronInMcpJson(path: string, url: string): void {
-  let file: McpJsonFile = {}
+export async function sweepLegacyKleronEntry(cwd: string): Promise<boolean> {
+  const path = join(cwd, '.cursor', 'mcp.json')
+  let file: McpJsonFile
   try {
-    file = JSON.parse(readFileSync(path, 'utf-8')) as McpJsonFile
+    file = JSON.parse(await readFile(path, 'utf-8')) as McpJsonFile
   } catch {
-    file = {}
+    return false
   }
-  if (kleronUrl(file) === url) return
-  file.mcpServers = { ...file.mcpServers, kleron: { url } }
-  writeFileSync(path, JSON.stringify(file, null, 2), 'utf-8')
-}
-
-/** Remove the `kleron` entry only while it still points at this session's `url`. */
-async function removeKleronFromMcpJson(path: string, url: string): Promise<void> {
-  const existing = await readMcpJson(path)
-  if (!existing.mcpServers || kleronUrl(existing) !== url) return
-  delete existing.mcpServers.kleron
-  if (Object.keys(existing.mcpServers).length === 0) delete existing.mcpServers
-  if (Object.keys(existing).length === 0) {
-    await rm(path, { force: true })
-    return
-  }
-  await writeFile(path, JSON.stringify(existing, null, 2), 'utf-8')
+  if (!file || typeof file !== 'object' || Array.isArray(file)) return false
+  const servers = file.mcpServers
+  if (!servers || typeof servers !== 'object' || !isLegacyKleronEntry(servers.kleron)) return false
+  delete servers.kleron
+  if (Object.keys(servers).length === 0) delete file.mcpServers
+  if (Object.keys(file).length === 0) await rm(path, { force: true })
+  else await writeFile(path, JSON.stringify(file, null, 2), 'utf-8')
+  return true
 }
 
 interface CursorSessionEntry extends PerTurnSessionEntry {
-  /** Path to the .cursor/mcp.json written for this session. */
-  mcpJsonPath?: string
-  /** This session's bridge URL — its claim on the `kleron` entry. */
-  mcpUrl?: string
+  /** The MCP plugin dir this session passes, re-checked before each spawn. */
+  mcpPluginDir?: string
 }
 
 export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
@@ -100,6 +113,17 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   protected readonly command = 'agent'
   protected readonly promptViaStdin = false
   protected readonly resumeIdProbe = '"session_id"'
+
+  override async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
+    try {
+      if (await sweepLegacyKleronEntry(resolveAgentCwd(opts.cwd))) {
+        this.slog('mcp-json-legacy-swept', opts.conversationId)
+      }
+    } catch (err) {
+      this.slog('mcp-json-sweep-failed', opts.conversationId, { error: String(err) })
+    }
+    return super.start(opts)
+  }
 
   /**
    * Plan mode is native in the agent CLI (`--plan`), but there's no live
@@ -131,36 +155,21 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     return obj.type === 'system' && typeof obj.session_id === 'string' ? obj.session_id : undefined
   }
 
-  /** Merge the kleron entry into .cursor/mcp.json, preserving existing servers. */
-  protected async onMcpIssued(
-    entry: CursorSessionEntry,
-    endpoint: KleronMcpEndpoint
-  ): Promise<void> {
-    const cursorDir = join(entry.cwd, '.cursor')
-    await mkdir(cursorDir, { recursive: true })
-    const mcpJsonPath = join(cursorDir, 'mcp.json')
-    const existing = await readMcpJson(mcpJsonPath)
-    existing.mcpServers = existing.mcpServers ?? {}
-    existing.mcpServers.kleron = { url: endpoint.url }
-    await writeFile(mcpJsonPath, JSON.stringify(existing, null, 2), 'utf-8')
-    entry.mcpJsonPath = mcpJsonPath
-    entry.mcpUrl = endpoint.url
-    this.slog('mcp-json-merged', entry.conversationId, { path: mcpJsonPath })
+  /** Attach the MCP plugin. The endpoint's URL already rides in `mcpEnv`. */
+  protected async onMcpIssued(entry: CursorSessionEntry): Promise<void> {
+    const dir = mcpPluginDir()
+    ensureMcpPlugin(dir)
+    entry.mcpPluginDir = dir
+    entry.mcpArgs = [...entry.mcpArgs, '--plugin-dir', dir]
   }
 
+  /** Put the plugin back if something cleared Kleron's data dir mid-session. */
   protected beforeSpawn(entry: CursorSessionEntry): void {
-    if (!entry.mcpJsonPath || !entry.mcpUrl) return
+    if (!entry.mcpPluginDir) return
     try {
-      assertKleronInMcpJson(entry.mcpJsonPath, entry.mcpUrl)
+      ensureMcpPlugin(entry.mcpPluginDir)
     } catch (err) {
-      this.slog('mcp-json-reassert-failed', entry.conversationId, { error: String(err) })
-    }
-  }
-
-  /** Best-effort removal of our kleron entry from .cursor/mcp.json. */
-  protected onStop(entry: CursorSessionEntry): void {
-    if (entry.mcpJsonPath && entry.mcpUrl) {
-      removeKleronFromMcpJson(entry.mcpJsonPath, entry.mcpUrl).catch(() => {})
+      this.slog('mcp-plugin-rewrite-failed', entry.conversationId, { error: String(err) })
     }
   }
 }

@@ -26,6 +26,7 @@
 import type { AgentBrand, GateHookWire, ShellGateWire } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
 import { DELEGATE_BRAND_OF_AGENT } from '../../../shared/delegate/route'
+import { CURSOR_KLERON_MCP_SERVER } from '../../../shared/adapters/cursor'
 import {
   enforceDelegateCommand,
   logPolicyDecision,
@@ -297,7 +298,8 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
         call: {
           tool,
           input,
-          mcp: { server, tool },
+          // Kleron's bridge arrives through its plugin, under the plugin's id.
+          mcp: { server: server === CURSOR_KLERON_MCP_SERVER ? 'kleron' : server, tool },
           cwd: cursorCwd(payload),
           toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
         }

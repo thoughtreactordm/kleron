@@ -125,7 +125,7 @@ export interface KleronMcpEndpoint {
 }
 
 export interface McpInjectionRecipe {
-  kind: 'claude-mcp-config' | 'codex-config-overrides' | 'cursor-mcp-json' | 'none'
+  kind: 'claude-mcp-config' | 'codex-config-overrides' | 'cursor-mcp-plugin' | 'none'
   /** Extra argv appended at spawn. Pure — caller provides a live endpoint. */
   buildArgs(endpoint: KleronMcpEndpoint): string[]
   /** Env vars merged into the spawn env (e.g. KLERON_MCP_TOKEN for Codex). */
