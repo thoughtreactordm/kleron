@@ -217,6 +217,12 @@ export interface ConnectorAdapterContext {
   caughtUp(): void
   /** A Familiar's webhook in a channel, or null (U30). Absent where the store keeps none. */
   webhook?(channelId: string, familiar: string): ConnectorWebhook | null
-  saveWebhook?(hook: ConnectorWebhook): void
+  /** Keep a webhook, its token encrypted (WS38-1). Rejects when the token can't be kept. */
+  saveWebhook?(hook: ConnectorWebhook): void | Promise<void>
   dropWebhook?(channelId: string, familiar: string): void
+  /**
+   * Whether a new webhook's token could be kept. False (no keyring, fallback
+   * off): make none, and the bot posts instead. Absent reads as true.
+   */
+  canSaveWebhook?(): boolean
 }

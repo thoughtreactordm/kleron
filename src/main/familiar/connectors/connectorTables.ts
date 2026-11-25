@@ -3,8 +3,11 @@
 // (`connector_cursors`), as familiar 029/030 shaped them. The old FamiliarStore
 // keeps them in familiar.db and the squad in squad.db (squad 008), so the old
 // engine can go without taking the squad's chat app with it. squad.db also
-// keeps each Familiar's channel webhook (`connector_webhooks`, WS37-21).
+// keeps each Familiar's channel webhook (`connector_webhooks`, WS37-21), its
+// token encrypted at rest (WS38-1).
 
+import { SECRET_ENC_PREFIX, plainSecretValue } from '../../../shared/settings/secrets'
+import type { SecretsService } from '../../services/SecretsService'
 import type {
   ConnectorBinding,
   ConnectorProvider,
@@ -68,13 +71,34 @@ export interface ConnectorTables {
 }
 
 export interface ConnectorWebhookTable {
+  /** The webhook with its token decrypted, or null when there's none or it won't decrypt. */
   getConnectorWebhook(
     provider: ConnectorProvider,
     channelId: string,
     familiar: string
   ): ConnectorWebhook | null
-  saveConnectorWebhook(hook: ConnectorWebhook): void
+  /** Encrypt the token and keep the webhook. Rejects when the token can't be kept. */
+  saveConnectorWebhook(hook: ConnectorWebhook): Promise<void>
   deleteConnectorWebhook(provider: ConnectorProvider, channelId: string, familiar: string): void
+  /** Whether a new token can be kept: a keyring, or the plaintext fallback allowed (WS38-1). */
+  canSaveConnectorWebhook(): boolean
+}
+
+/**
+ * How webhook tokens are kept at rest: SecretsService's `enc:v1:` blobs, or
+ * its `plain:v1:` fallback where the owner allowed it (WS38-1).
+ */
+export type WebhookTokenCodec = Pick<
+  SecretsService,
+  'isEncryptionAvailable' | 'canStoreSecret' | 'encodeSecret' | 'decodeSecret'
+>
+
+/** A codec that keeps nothing: for stores that never hold a webhook (tests). */
+export const NO_WEBHOOK_TOKENS: WebhookTokenCodec = {
+  isEncryptionAvailable: () => false,
+  canStoreSecret: () => false,
+  encodeSecret: () => Promise.reject(new Error('this store keeps no webhook tokens')),
+  decodeSecret: () => Promise.reject(new Error('this store keeps no webhook tokens'))
 }
 
 export function connectorTables(db: Db): ConnectorTables {
@@ -220,9 +244,74 @@ function toWebhook(r: Row): ConnectorWebhook {
   }
 }
 
-/** Each Familiar's channel webhook (squad 008, U30). squad.db only. */
-export function connectorWebhookTable(db: Db): ConnectorWebhookTable {
+/**
+ * Each Familiar's channel webhook (squad 008, U30). squad.db only.
+ *
+ * The token is a credential: anyone holding it posts as the Familiar. It's
+ * kept as a SecretsService `enc:v1:` blob in the `token` column (WS38-1), and
+ * reads stay synchronous the way SecretsService's do: `loadConnectorWebhooks()`
+ * decrypts every row once at startup into a cache, and each entry remembers
+ * the blob it came from, so a row changed underneath reads as a miss.
+ */
+export function connectorWebhookTable(
+  db: Db,
+  tokens: WebhookTokenCodec
+): ConnectorWebhookTable & {
+  /** Decrypt every token, and encrypt any kept as plaintext. Resolves with how many moved. */
+  loadConnectorWebhooks(): Promise<number>
+} {
+  const cache = new Map<string, { stored: string; plaintext: string }>()
+  const keyOf = (provider: string, channelId: string, familiar: string): string =>
+    JSON.stringify([provider, channelId, familiar])
+
+  /** The token a stored value holds, or null when it's ciphertext not decrypted. */
+  const tokenOf = (key: string, stored: string): string | null => {
+    if (!stored.startsWith(SECRET_ENC_PREFIX)) return plainSecretValue(stored)
+    const cached = cache.get(key)
+    return cached?.stored === stored ? cached.plaintext : null
+  }
+
   return {
+    async loadConnectorWebhooks(): Promise<number> {
+      const rows = db.prepare('SELECT * FROM connector_webhooks').all() as Row[]
+      let moved = 0
+      for (const r of rows) {
+        const row = toWebhook(r)
+        const key = keyOf(row.provider, row.channelId, row.familiar)
+        const stored = row.token
+        try {
+          const { plaintext, shouldReEncrypt } = await tokens.decodeSecret(stored)
+          const plain = !stored.startsWith(SECRET_ENC_PREFIX)
+          if ((plain || shouldReEncrypt) && tokens.isEncryptionAvailable()) {
+            const sealed = await tokens.encodeSecret(plaintext)
+            // Only over the value just read: a save that landed meanwhile wins.
+            const res = db
+              .prepare(
+                `UPDATE connector_webhooks SET token = ?
+                 WHERE provider = ? AND channel_id = ? AND familiar = ? AND token = ?`
+              )
+              .run(sealed, row.provider, row.channelId, row.familiar, stored) as {
+              changes?: number | bigint
+            }
+            if (Number(res.changes ?? 0) > 0) {
+              cache.set(key, { stored: sealed, plaintext })
+              moved++
+            }
+          } else if (!plain) {
+            cache.set(key, { stored, plaintext })
+          }
+        } catch (err) {
+          // Unreadable (the keyring changed): a miss, so the next post makes a new webhook.
+          cache.delete(key)
+          console.warn(
+            `[familiar] webhook token for ${row.familiar} won't decrypt:`,
+            err instanceof Error ? err.message : String(err)
+          )
+        }
+      }
+      return moved
+    },
+
     getConnectorWebhook(
       provider: ConnectorProvider,
       channelId: string,
@@ -233,10 +322,19 @@ export function connectorWebhookTable(db: Db): ConnectorWebhookTable {
           'SELECT * FROM connector_webhooks WHERE provider = ? AND channel_id = ? AND familiar = ?'
         )
         .get(provider, channelId, familiar) as Row | undefined
-      return r ? toWebhook(r) : null
+      if (!r) return null
+      const hook = toWebhook(r)
+      const token = tokenOf(keyOf(provider, channelId, familiar), hook.token)
+      return token ? { ...hook, token } : null
     },
 
-    saveConnectorWebhook(hook: ConnectorWebhook): void {
+    async saveConnectorWebhook(hook: ConnectorWebhook): Promise<void> {
+      const stored = await tokens.encodeSecret(hook.token)
+      // Cache first, so a read right after the write hits.
+      cache.set(keyOf(hook.provider, hook.channelId, hook.familiar), {
+        stored,
+        plaintext: hook.token
+      })
       db.prepare(
         `INSERT INTO connector_webhooks
            (provider, channel_id, familiar, webhook_id, token, avatar_key, avatar_url)
@@ -249,16 +347,19 @@ export function connectorWebhookTable(db: Db): ConnectorWebhookTable {
         hook.channelId,
         hook.familiar,
         hook.webhookId,
-        hook.token,
+        stored,
         hook.avatarKey,
         hook.avatarUrl
       )
     },
 
     deleteConnectorWebhook(provider: ConnectorProvider, channelId: string, familiar: string): void {
+      cache.delete(keyOf(provider, channelId, familiar))
       db.prepare(
         'DELETE FROM connector_webhooks WHERE provider = ? AND channel_id = ? AND familiar = ?'
       ).run(provider, channelId, familiar)
-    }
+    },
+
+    canSaveConnectorWebhook: () => tokens.canStoreSecret()
   }
 }

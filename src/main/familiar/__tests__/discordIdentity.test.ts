@@ -18,7 +18,7 @@ const BINDING: ConnectorBinding = {
 const VIVI: ConnectorSpeaker = { id: 'vivi', name: 'Vivi', avatar: { key: 'k1', png: 'UE5H' } }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the fakes' own types
-function setup(over: { refuse?: boolean } = {}) {
+function setup(over: { refuse?: boolean; cantKeep?: boolean } = {}) {
   const hooks = new Map<string, ConnectorWebhook>()
   let made = 0
   const rest = {
@@ -59,7 +59,8 @@ function setup(over: { refuse?: boolean } = {}) {
       caughtUp: () => {},
       webhook: (channel, familiar) => hooks.get(`${channel}:${familiar}`) ?? null,
       saveWebhook: (h) => void hooks.set(`${h.channelId}:${h.familiar}`, h),
-      dropWebhook: (channel, familiar) => void hooks.delete(`${channel}:${familiar}`)
+      dropWebhook: (channel, familiar) => void hooks.delete(`${channel}:${familiar}`),
+      canSaveWebhook: () => !over.cantKeep
     }
   })
   return { connector, rest, hooks }
@@ -133,6 +134,20 @@ describe('DiscordConnector: Familiar identity', () => {
     // Refused once: not asked again until WEBHOOK_RETRY_MS has passed.
     expect(rest.createWebhook).toHaveBeenCalledTimes(1)
     expect(rest.executeWebhook).not.toHaveBeenCalled()
+  })
+
+  it("makes no webhook, and the bot posts, when its token can't be kept (WS38-1)", async () => {
+    const { connector, rest, hooks } = setup({ cantKeep: true })
+    await connector.send({ title: '', lines: ['hi'], speaker: VIVI })
+    expect(rest.createWebhook).not.toHaveBeenCalled()
+    expect(rest.executeWebhook).not.toHaveBeenCalled()
+    expect(hooks.size).toBe(0)
+    const posts = rest.createMessage.mock.calls.map((c) => (c as unknown[])[1]) as Record<
+      string,
+      unknown
+    >[]
+    expect(posts).toHaveLength(1)
+    expect(posts[0].embeds).toEqual([{ author: { name: 'Vivi' }, description: 'hi' }])
   })
 
   it('posts a message with buttons from the bot, with the webhook avatar as the author icon', async () => {

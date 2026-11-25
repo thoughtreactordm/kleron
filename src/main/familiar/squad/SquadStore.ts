@@ -23,8 +23,10 @@ import type {
 import {
   connectorTables,
   connectorWebhookTable,
+  NO_WEBHOOK_TOKENS,
   type ConnectorTables,
-  type ConnectorWebhookTable
+  type ConnectorWebhookTable,
+  type WebhookTokenCodec
 } from '../connectors/connectorTables'
 import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
@@ -309,17 +311,26 @@ export class SquadStore {
   /** The chat app's pairing, thread map, floors and Familiars' webhooks (squad 008, WS37-21). */
   readonly connector: ConnectorTables &
     ConnectorWebhookTable & {
+      /** Decrypt the webhook tokens, and encrypt any kept as plaintext. Run once at startup. */
+      loadConnectorWebhooks(): Promise<number>
       /** Asks posted to the chat app whose message doesn't yet say who answered. */
       unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
       /** Every message for an ask now says who answered it. */
       settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
     }
 
-  constructor(private readonly db: FamiliarDb) {
+  /**
+   * `webhookTokens`: how the Familiars' webhook tokens are kept at rest
+   * (SecretsService in production). Without one the store keeps no webhooks.
+   */
+  constructor(
+    private readonly db: FamiliarDb,
+    webhookTokens: WebhookTokenCodec = NO_WEBHOOK_TOKENS
+  ) {
     this.schedules = scheduleStateTable(db, 'squad_schedules')
     this.connector = {
       ...connectorTables(db),
-      ...connectorWebhookTable(db),
+      ...connectorWebhookTable(db, webhookTokens),
       unsettledAskRefs: (provider) =>
         (
           db

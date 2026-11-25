@@ -46,6 +46,11 @@ export function isStoredSecretValue(value: unknown): boolean {
   )
 }
 
+/** A non-ciphertext stored value's plaintext: the `plain:v1:` fallback, or a legacy bare value. */
+export function plainSecretValue(stored: string): string {
+  return stored.startsWith(SECRET_PLAIN_PREFIX) ? stored.slice(SECRET_PLAIN_PREFIX.length) : stored
+}
+
 export function isSecretSettingKey(key: string): key is SecretSettingKey {
   return (SECRET_SETTING_KEYS as readonly string[]).includes(key)
 }

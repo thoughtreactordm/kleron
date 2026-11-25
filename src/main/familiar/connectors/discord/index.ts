@@ -325,6 +325,9 @@ export class DiscordConnector implements ChatConnector {
     if (this.webhooksRefusedAt !== null && now - this.webhooksRefusedAt < WEBHOOK_RETRY_MS) {
       return known
     }
+    // No keyring and no plaintext fallback: make no webhook whose token we'd
+    // have to drop or keep in the clear (WS38-1). The bot posts instead.
+    if (ctx.canSaveWebhook && !ctx.canSaveWebhook()) return known
     const picture = avatar ? `data:image/png;base64,${avatar.png}` : null
     const name = clip(speaker.name, WEBHOOK_NAME_LIMIT)
     try {
@@ -342,7 +345,7 @@ export class DiscordConnector implements ChatConnector {
         avatarUrl: webhookAvatarUrl(made)
       }
       if (!hook.token) return null
-      ctx.saveWebhook(hook)
+      await ctx.saveWebhook(hook)
       return hook
     } catch (err) {
       if (known && isHttpError(err, 404)) {
