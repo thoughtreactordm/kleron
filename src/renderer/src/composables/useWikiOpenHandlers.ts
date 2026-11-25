@@ -5,7 +5,9 @@
 // (`kleron:open-doc` { path } / `kleron:open-card` { taskId }, fired by
 // KleronMcpService when a live agent asks to surface a doc/card) into the
 // renderer WikiPanel:
-//   - open-doc:  open the absolute path directly.
+//   - open-doc:  `kleron_open_doc` documents its `path` as a vault-relative
+//                doc name ("about-page-direction"), so resolve that against the
+//                space's wiki. An absolute path still opens directly.
 //   - open-card: resolve the taskId → its board `.md` path, then open it.
 //
 // The preload bridge methods `onKleronOpenDoc` / `onKleronOpenCard` mirror the
@@ -17,11 +19,13 @@ import { useWikiPanel } from './useWikiPanel'
 import { useWikiIndex } from './useWikiIndex'
 
 export function useWikiOpenHandlers(): void {
-  const { openWiki } = useWikiPanel()
+  const { openWiki, openDoc } = useWikiPanel()
   const wikiIndex = useWikiIndex()
 
   window.api.onKleronOpenDoc(({ path }) => {
-    if (path) openWiki(path)
+    if (!path) return
+    if (isAbsolutePath(path)) openWiki(path)
+    else openDoc(path.replace(/\.md$/i, ''))
   })
 
   window.api.onKleronOpenCard(({ taskId }) => {
@@ -45,4 +49,9 @@ export function useWikiOpenHandlers(): void {
     const entry = wikiIndex.entryFor(taskId)
     return entry ? wikiIndex.pathForEntry(entry) : null
   }
+}
+
+/** POSIX root, Windows drive (`C:\` or `C:/`) or UNC share. */
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(path) || path.startsWith('\\\\')
 }
