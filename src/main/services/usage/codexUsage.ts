@@ -75,6 +75,8 @@ export interface CodexUsageFetcherOptions {
   listDir?: (path: string) => Promise<string[]>
   stat?: (path: string) => Promise<{ mtimeMs: number; isDirectory: boolean }>
   enableHttp?: boolean
+  /** Kleron's own `Kleron/<version>`, sent instead of posing as the Codex CLI. */
+  userAgent?: string
 }
 
 interface SessionScanResult {
@@ -502,6 +504,7 @@ export function createCodexUsageFetcher(
 
   return {
     brand: 'openai',
+    readsCliLogin: true,
     async checkSignedOut(ctx) {
       const { auth, apiKey, accessToken } = await readAuth(ctx)
       return !auth || (!accessToken && !apiKey) ? codexSignedOut(ctx) : null
@@ -530,7 +533,7 @@ export function createCodexUsageFetcher(
             const headers: Record<string, string> = {
               Authorization: `Bearer ${accessToken}`,
               Accept: 'application/json',
-              'User-Agent': 'codex-cli'
+              'User-Agent': options.userAgent ?? 'Kleron'
             }
             if (auth.tokens?.account_id?.trim()) {
               headers['chatgpt-account-id'] = auth.tokens.account_id.trim()

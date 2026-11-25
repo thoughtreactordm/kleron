@@ -299,7 +299,7 @@ describe('createClaudeUsageFetcher', () => {
   it('reports signed out without touching the network when no credentials exist', async () => {
     const fetch = vi.fn()
     const fetcher = createClaudeUsageFetcher({
-      userAgent: async () => 'claude-code/test',
+      userAgent: 'Kleron/test',
       readers: {
         readFile: async () => {
           throw new Error('ENOENT')
@@ -316,7 +316,7 @@ describe('createClaudeUsageFetcher', () => {
   it('sends the OAuth headers and normalizes the live body', async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify(LIVE_BODY), { status: 200 }))
     const fetcher = createClaudeUsageFetcher({
-      userAgent: async () => 'claude-code/2.1.281',
+      userAgent: 'Kleron/0.28.0',
       readers
     })
     const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
@@ -325,7 +325,7 @@ describe('createClaudeUsageFetcher', () => {
     expect(init.headers).toMatchObject({
       Authorization: 'Bearer tok',
       'anthropic-beta': 'oauth-2025-04-20',
-      'User-Agent': 'claude-code/2.1.281'
+      'User-Agent': 'Kleron/0.28.0'
     })
     expect(snap).toMatchObject({
       brand: 'claude',
@@ -341,7 +341,7 @@ describe('createClaudeUsageFetcher', () => {
 
   it('maps 401 to a signed-out error snapshot', async () => {
     const fetch = vi.fn(async () => new Response('{}', { status: 401 }))
-    const fetcher = createClaudeUsageFetcher({ userAgent: async () => 'ua', readers })
+    const fetcher = createClaudeUsageFetcher({ userAgent: 'ua', readers })
     const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
     expect(snap.available).toBe(false)
     expect(snap.signedOut).toBe(true)
@@ -361,7 +361,7 @@ describe('createClaudeUsageFetcher', () => {
     it('waits for the CLI to refresh instead of reporting a sign-out', async () => {
       const fetch = vi.fn()
       const fetcher = createClaudeUsageFetcher({
-        userAgent: async () => 'ua',
+        userAgent: 'ua',
         readers: readersWith({
           expiresAt: NOW - 1000,
           refreshToken: 'r',
@@ -378,7 +378,7 @@ describe('createClaudeUsageFetcher', () => {
     it('still fetches while the token is valid', async () => {
       const fetch = vi.fn(async () => new Response(JSON.stringify(LIVE_BODY), { status: 200 }))
       const fetcher = createClaudeUsageFetcher({
-        userAgent: async () => 'ua',
+        userAgent: 'ua',
         readers: readersWith({ expiresAt: NOW + 3_600_000, refreshToken: 'r' })
       })
       const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
@@ -389,7 +389,7 @@ describe('createClaudeUsageFetcher', () => {
     it('reports signed out once the refresh token has expired too', async () => {
       const fetch = vi.fn(async () => new Response('{}', { status: 401 }))
       const fetcher = createClaudeUsageFetcher({
-        userAgent: async () => 'ua',
+        userAgent: 'ua',
         readers: readersWith({
           expiresAt: NOW - 1000,
           refreshToken: 'r',

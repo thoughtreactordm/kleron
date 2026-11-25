@@ -1008,6 +1008,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
   {
+    key: 'usage.readCliLogins',
+    label: 'Read Claude Code and Codex Logins',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'To show plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage, and reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage. Read-only: Kleron never refreshes, copies or stores either token. Off, neither login is read, nothing is sent, and the usage bars for those two show "usage reading off".',
+    group: 'chat',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
     key: 'chat.maxConversations',
     label: 'Max Conversations',
     valueType: 'number',

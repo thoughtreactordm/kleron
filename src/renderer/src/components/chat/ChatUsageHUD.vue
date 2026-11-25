@@ -507,6 +507,7 @@ const usageNotice = computed<string | null>(() => {
   const p = provider.value
   if (!p) return null
   if (p.unmetered) return null
+  if (p.readingOff) return 'usage reading off'
   if (p.signedOut) return `${brandLabel.value}: not signed in`
   if (p.notStarted) return 'plan usage after first request'
   if (p.windows.length) return null

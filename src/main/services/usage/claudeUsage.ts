@@ -343,8 +343,8 @@ export function describeClaudePlan(
 }
 
 export interface ClaudeUsageFetcherOptions {
-  /** `claude-code/<version>` — resolved lazily so the CLI is probed at most once. */
-  userAgent: () => Promise<string>
+  /** Kleron's own `Kleron/<version>`; the endpoint does not require the CLI's UA. */
+  userAgent: string
   readers?: ClaudeCredentialReaders
 }
 
@@ -359,6 +359,7 @@ function claudeSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
 export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): ProviderUsageFetcher {
   return {
     brand: 'claude',
+    readsCliLogin: true,
     async checkSignedOut(ctx) {
       return (await readClaudeCredentials(ctx, options.readers)) ? null : claudeSignedOut(ctx)
     },
@@ -384,7 +385,7 @@ export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): Pr
             Accept: 'application/json',
             'Content-Type': 'application/json',
             'anthropic-beta': CLAUDE_OAUTH_BETA,
-            'User-Agent': await options.userAgent()
+            'User-Agent': options.userAgent
           }
         })
         const { windows, credits } = parseClaudeUsage(raw)
