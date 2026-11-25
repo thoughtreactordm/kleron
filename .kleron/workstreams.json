@@ -293,6 +293,14 @@
         "WS35"
       ],
       "integrationBranch": "ws37/p2-integration"
+    },
+    {
+      "tag": "WS38",
+      "name": "Credential Hygiene",
+      "description": "Fixes from the 2026-11-24 account and credential audit, prompted by the T3Code telemetry/credential controversy. The audit found no telemetry and no Kleron server, and every credential goes only to its own provider. What's left is local storage and optics: Discord webhook tokens in plaintext squad.db, the plaintext secrets fallback on by default plus settings:openFile sending raw settings.json to the renderer, Cursor sessions writing a token URL into the user's repo (.cursor/mcp.json), MCP bridge token hygiene (argv, 0644 temp file, no Host check), and a real off switch plus disclosure for the usage HUD reading CLI OAuth tokens. The public privacy page (kleron-site app/pages/privacy.vue) makes claims that depend on these. Update it as each card lands.",
+      "color": "red",
+      "order": 37,
+      "cardCounter": 5
     }
   ],
   "config": {
