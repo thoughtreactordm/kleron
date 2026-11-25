@@ -25,6 +25,11 @@ export interface UsageFetchContext {
 export interface ProviderUsageFetcher {
   brand: AgentBrand
   /**
+   * The fetcher reads a CLI's saved login (Claude Code, Codex) and sends it to
+   * the vendor. `usage.readCliLogins` off means the service never calls it.
+   */
+  readsCliLogin?: boolean
+  /**
    * Minimum gap between activity-triggered refreshes, for fetchers whose fetch
    * is costly or leaves state behind (Kiro spawns a CLI). Defaults to a minute.
    */

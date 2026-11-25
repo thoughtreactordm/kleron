@@ -377,6 +377,11 @@ export interface SettingsSchema {
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
+  /**
+   * Read the Claude Code and Codex CLI logins to fetch plan usage from each vendor.
+   * Off: no credential file or keychain reads and no usage requests for those brands.
+   */
+  'usage.readCliLogins': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**

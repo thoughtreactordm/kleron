@@ -90,6 +90,11 @@ export interface ProviderUsageSnapshot {
   notStarted?: boolean
   /** The brand has no metering at all (Ollama). The HUD renders nothing. */
   unmetered?: boolean
+  /**
+   * The user turned off reading this brand's CLI login (`usage.readCliLogins`),
+   * so nothing was read or sent. Not a sign-in state: the account may be fine.
+   */
+  readingOff?: boolean
   /** Plan or tier name when the provider reports one (`Pro`, `Max`, `plus`, `TEAMS_TIER_PRO`). */
   planName: string | null
   windows: ProviderUsageWindow[]
@@ -505,6 +510,7 @@ export function makeUsageSnapshot(
     ...(partial.signedOut != null && { signedOut: partial.signedOut }),
     ...(partial.notStarted != null && { notStarted: partial.notStarted }),
     ...(partial.unmetered != null && { unmetered: partial.unmetered }),
+    ...(partial.readingOff != null && { readingOff: partial.readingOff }),
     planName: partial.planName ?? null,
     windows,
     credits: partial.credits ?? [],

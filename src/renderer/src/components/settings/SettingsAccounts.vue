@@ -80,6 +80,7 @@ const STATE_BADGE: Record<
   'not-installed': { label: 'Not installed', color: 'neutral' },
   'no-key': { label: 'No key', color: 'neutral' },
   'not-running': { label: 'Not running', color: 'neutral' },
+  'reading-off': { label: 'Not read', color: 'neutral' },
   unchecked: { label: 'Checking…', color: 'neutral' },
   error: { label: "Couldn't check", color: 'error' }
 }

@@ -10,6 +10,10 @@
 // Concurrent refreshes for a brand share one in-flight promise. Every fresh
 // snapshot is handed to `publish` (main pushes it on `usage:update`).
 //
+// Fetchers that read a CLI's saved login (`readsCliLogin`) only run while
+// `readCliLogins()` says so. Off, the service answers with a `readingOff`
+// snapshot and never calls the fetcher: no credential reads, no requests.
+//
 // Pure by design: no Electron imports. providerUsageHost.ts wires the real
 // fetchers, secrets, and window broadcast.
 
@@ -45,6 +49,8 @@ export interface ProviderUsageServiceOptions {
   getSecret?: (key: SecretSettingKey) => string
   publish?: (snapshot: ProviderUsageSnapshot) => void
   log?: (message: string) => void
+  /** `usage.readCliLogins`: false stops every `readsCliLogin` fetcher. Default true. */
+  readCliLogins?: () => boolean
 }
 
 export class ProviderUsageService {
@@ -56,11 +62,13 @@ export class ProviderUsageService {
   private readonly ctxBase: Omit<UsageFetchContext, 'now' | 'log'>
   private readonly publish: (snapshot: ProviderUsageSnapshot) => void
   private readonly log: (message: string) => void
+  private readonly readCliLogins: () => boolean
 
   constructor(options: ProviderUsageServiceOptions = {}) {
     this.now = options.now ?? Date.now
     this.publish = options.publish ?? (() => {})
     this.log = options.log ?? ((message) => console.log(`[usage] ${message}`))
+    this.readCliLogins = options.readCliLogins ?? (() => true)
     this.ctxBase = {
       env: options.env ?? process.env,
       homeDir: options.homeDir ?? homedir(),
@@ -96,6 +104,7 @@ export class ProviderUsageService {
     const fetcher = this.fetchers.get(brand)
     if (!fetcher) return Promise.resolve(this.unmetered(brand))
     const state = this.state(brand)
+    if (this.readingOff(brand)) return Promise.resolve(this.publishReadingOff(brand, state))
     if (state.inflight) return state.inflight
     const ctx = this.context(brand)
     state.lastFetchAt = ctx.now
@@ -108,6 +117,9 @@ export class ProviderUsageService {
         })
       )
       .then((snapshot) => {
+        state.inflight = null
+        // Reading was turned off mid-fetch: its answer must not replace the off state.
+        if (this.readingOff(brand)) return this.publishReadingOff(brand, state)
         // Keep the last good windows visible through a transient failure, but
         // not through a sign-out or a not-started account: those are real states
         // the HUD has to show, not blips to paper over.
@@ -117,7 +129,6 @@ export class ProviderUsageService {
             ? { ...state.snapshot, error: snapshot.error, updatedAt: snapshot.updatedAt }
             : snapshot
         state.snapshot = merged
-        state.inflight = null
         this.publish(merged)
         return merged
       })
@@ -144,8 +155,12 @@ export class ProviderUsageService {
   async probeSignIn(): Promise<void> {
     await Promise.all(
       [...this.fetchers.values()].map(async (fetcher) => {
-        if (!fetcher.checkSignedOut) return
         const state = this.state(fetcher.brand)
+        if (this.readingOff(fetcher.brand)) {
+          if (!state.snapshot?.readingOff) this.publishReadingOff(fetcher.brand, state)
+          return
+        }
+        if (!fetcher.checkSignedOut) return
         if (state.snapshot || state.inflight) return
         const snapshot = await fetcher
           .checkSignedOut(this.context(fetcher.brand))
@@ -153,7 +168,7 @@ export class ProviderUsageService {
             this.log(`${fetcher.brand}: sign-in check failed: ${String(err)}`)
             return null
           })
-        if (!snapshot || state.snapshot || state.inflight) return
+        if (!snapshot || state.snapshot || state.inflight || this.readingOff(fetcher.brand)) return
         state.snapshot = snapshot
         this.publish(snapshot)
       })
@@ -172,6 +187,10 @@ export class ProviderUsageService {
     const fetcher = this.fetchers.get(brand)
     if (!fetcher) return
     const state = this.state(brand)
+    if (this.readingOff(brand)) {
+      if (!state.snapshot?.readingOff) this.publishReadingOff(brand, state)
+      return
+    }
     const now = this.now()
     state.lastActivityAt = now
     this.wake(brand, state)
@@ -194,6 +213,7 @@ export class ProviderUsageService {
     const fetchedAt = state.lastFetchAt
     state.trailing = setTimeout(() => {
       state.trailing = null
+      if (this.readingOff(brand)) return
       if (state.lastFetchAt !== fetchedAt) {
         // A fetch since then (the poll, a manual refresh) already has figures
         // that include the earlier activity, and another now would break the
@@ -217,20 +237,55 @@ export class ProviderUsageService {
   setBackgroundBrands(brands: readonly AgentBrand[]): void {
     this.background = new Set(brands.filter((b) => this.fetchers.has(b)))
     for (const brand of this.background) {
+      if (this.readingOff(brand)) continue
       const state = this.state(brand)
       this.wake(brand, state)
       if (this.now() - state.lastFetchAt >= this.backgroundGap(brand)) void this.refresh(brand)
     }
   }
 
+  /**
+   * `usage.readCliLogins` may have changed. Turned off: stop those brands'
+   * pollers and publish the off state. Turned back on: fetch once, and resume
+   * background polling where the bottom bar asked for it.
+   */
+  readCliLoginsChanged(): void {
+    for (const [brand, fetcher] of this.fetchers) {
+      if (!fetcher.readsCliLogin) continue
+      const state = this.state(brand)
+      if (this.readingOff(brand)) {
+        if (state.snapshot?.readingOff) continue
+        this.sleep(state)
+        this.publishReadingOff(brand, state)
+      } else if (state.snapshot?.readingOff) {
+        state.snapshot = null
+        if (this.background.has(brand)) this.wake(brand, state)
+        void this.refresh(brand)
+      }
+    }
+  }
+
   /** Stop every poller (app quit / tests). */
   dispose(): void {
-    for (const [, state] of this.states) {
-      if (state.timer) clearInterval(state.timer)
-      if (state.trailing) clearTimeout(state.trailing)
-      state.timer = null
-      state.trailing = null
-    }
+    for (const [, state] of this.states) this.sleep(state)
+  }
+
+  private sleep(state: BrandState): void {
+    if (state.timer) clearInterval(state.timer)
+    if (state.trailing) clearTimeout(state.trailing)
+    state.timer = null
+    state.trailing = null
+  }
+
+  private readingOff(brand: AgentBrand): boolean {
+    return this.fetchers.get(brand)?.readsCliLogin === true && !this.readCliLogins()
+  }
+
+  private publishReadingOff(brand: AgentBrand, state: BrandState): ProviderUsageSnapshot {
+    const snapshot = makeUsageSnapshot(brand, { updatedAt: this.now(), readingOff: true })
+    state.snapshot = snapshot
+    this.publish(snapshot)
+    return snapshot
   }
 
   /** Start the brand's poller if it is asleep. */
@@ -242,6 +297,10 @@ export class ProviderUsageService {
 
   private pollTick(brand: AgentBrand): void {
     const state = this.state(brand)
+    if (this.readingOff(brand)) {
+      this.sleep(state)
+      return
+    }
     const now = this.now()
     if (now - state.lastActivityAt <= IDLE_TIMEOUT_MS) {
       void this.refresh(brand)

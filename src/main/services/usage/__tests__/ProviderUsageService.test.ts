@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'
 import { IDLE_TIMEOUT_MS, POLL_INTERVAL_MS, ProviderUsageService } from '../ProviderUsageService'
+import { createClaudeUsageFetcher } from '../claudeUsage'
+import { createCodexUsageFetcher } from '../codexUsage'
 import type { ProviderUsageFetcher, UsageFetchContext } from '../types'
 
 function snapshotFor(brand: 'claude', now: number, percent: number): ProviderUsageSnapshot {
@@ -364,5 +366,123 @@ describe('ProviderUsageService', () => {
       await expect(service.probeSignIn()).resolves.toBeUndefined()
       expect(published).toHaveLength(0)
     })
+  })
+})
+
+describe('ProviderUsageService with usage.readCliLogins off', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_790_000_000_000)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The real Claude and Codex fetchers, every OS and network touchpoint spied. */
+  function buildReal(initiallyOn: boolean): {
+    service: ProviderUsageService
+    published: ProviderUsageSnapshot[]
+    fetch: ReturnType<typeof vi.fn>
+    reads: () => number
+    setOn: (v: boolean) => void
+  } {
+    let on = initiallyOn
+    const readFile = vi.fn(async (path: string): Promise<string> => {
+      if (path.endsWith('.credentials.json')) {
+        return JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } })
+      }
+      if (path.endsWith('auth.json')) return JSON.stringify({ tokens: { access_token: 'cdx' } })
+      throw new Error(`ENOENT ${path}`)
+    })
+    const readKeychain = vi.fn(async (): Promise<string> => '')
+    const listDir = vi.fn(async (): Promise<string[]> => [])
+    const stat = vi.fn(async () => ({ mtimeMs: 0, isDirectory: true }))
+    const fetch = vi.fn(async () => new Response('{}', { status: 200 }))
+    const published: ProviderUsageSnapshot[] = []
+    const service = new ProviderUsageService({
+      fetchers: [
+        createClaudeUsageFetcher({ userAgent: 'Kleron/test', readers: { readFile, readKeychain } }),
+        createCodexUsageFetcher({ userAgent: 'Kleron/test', readFile, listDir, stat })
+      ],
+      now: () => Date.now(),
+      env: {},
+      homeDir: '/home/u',
+      platform: 'darwin',
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      getSecret: () => '',
+      publish: (s) => published.push(s),
+      log: () => {},
+      readCliLogins: () => on
+    })
+    const reads = (): number =>
+      readFile.mock.calls.length +
+      readKeychain.mock.calls.length +
+      listDir.mock.calls.length +
+      stat.mock.calls.length
+    return {
+      service,
+      published,
+      fetch,
+      reads,
+      setOn: (v) => {
+        on = v
+      }
+    }
+  }
+
+  it('never reads a credential file or the keychain, and sends nothing', async () => {
+    const { service, published, fetch, reads } = buildReal(false)
+    await service.probeSignIn()
+    service.recordActivity('claude')
+    service.recordActivity('openai')
+    service.setBackgroundBrands(['claude', 'openai'])
+    const claude = await service.get('claude')
+    const openai = await service.refresh('openai')
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+
+    expect(reads()).toBe(0)
+    expect(fetch).not.toHaveBeenCalled()
+    for (const snap of [claude!, openai]) {
+      expect(snap).toMatchObject({ readingOff: true, available: false, error: null })
+      expect(snap.signedOut).toBeUndefined()
+    }
+    expect(published.every((s) => s.readingOff)).toBe(true)
+    service.dispose()
+  })
+
+  it('turning it off mid-poll stops reading; turning it on fetches again', async () => {
+    const { service, published, fetch, reads, setOn } = buildReal(true)
+    service.setBackgroundBrands(['claude'])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    setOn(false)
+    service.readCliLoginsChanged()
+    expect(published.filter((s) => s.readingOff).map((s) => s.brand)).toEqual(['claude', 'openai'])
+    const readsWhenOff = reads()
+    const fetchesWhenOff = fetch.mock.calls.length
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+    expect(reads()).toBe(readsWhenOff)
+    expect(fetch.mock.calls.length).toBe(fetchesWhenOff)
+
+    setOn(true)
+    service.readCliLoginsChanged()
+    await vi.advanceTimersByTimeAsync(0)
+    // One fetch per brand replaces each off state (Claude, then Codex).
+    expect(fetch.mock.calls.length).toBe(fetchesWhenOff + 2)
+    expect(published.findLast((s) => s.brand === 'claude')?.readingOff).toBeUndefined()
+    service.dispose()
+  })
+
+  it('leaves brands that read no CLI login alone', async () => {
+    const fetch = vi.fn(async () => snapshotFor('claude', Date.now(), 5))
+    const service = new ProviderUsageService({
+      fetchers: [{ brand: 'claude', fetch }],
+      readCliLogins: () => false,
+      log: () => {}
+    })
+    expect(await service.get('claude')).toMatchObject({ available: true })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
