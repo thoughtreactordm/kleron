@@ -46,6 +46,8 @@ describe('Hub dispatch in the window', () => {
         dispatch = cb
         return () => {}
       }),
+      // useHubDispatch also listens for squad jobs; these tests drive onHubDispatch.
+      onHubJobDispatch: vi.fn(() => () => {}),
       hubDispatchReply: replies
     })
     await useAppStore().openProject(A)
