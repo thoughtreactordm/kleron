@@ -79,6 +79,7 @@ import {
   type LanguageId
 } from '@renderer/codemirror'
 import { formatCode } from '@renderer/formatting'
+import { notifyError } from '@renderer/utils/notifyError'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
 import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
@@ -216,7 +217,12 @@ async function writeToDisk(content: string): Promise<boolean> {
     if (editorHandle) notifyDocumentSaved(editorHandle.view)
     return true
   } catch (err) {
-    console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+    // settings.json refuses invalid JSON and secret edits, with a reason to show.
+    if (props.tab.filepath === settingsFilePath) {
+      notifyError({ title: "Couldn't save settings.json", error: err })
+    } else {
+      console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+    }
     return false
   }
 }

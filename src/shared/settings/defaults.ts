@@ -325,7 +325,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.transport': 'auto',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,
-  'secrets.allowPlaintextFallback': true,
+  'secrets.allowPlaintextFallback': false,
 
   // Decision service
   'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],

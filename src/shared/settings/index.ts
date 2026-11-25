@@ -4,6 +4,7 @@ export {
   SECRET_SETTING_KEYS,
   isSecretSettingKey,
   redactSecrets,
+  restoreRedactedSecrets,
   EXPERIENCE_MODE_COPY,
   MODE_ORDER,
   MODE_SETTING_KEYS,

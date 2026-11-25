@@ -1,5 +1,4 @@
 import { ipcMain, BrowserWindow } from 'electron'
-import fs from 'fs'
 import { settingsService } from '../services/SettingsService'
 import { getSecretsService } from '../services/secretsHost'
 import { broadcast } from '../services/windowBroadcast'
@@ -53,8 +52,8 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   settingsService.on('openFile', (filePath: string) => {
     const win = getWindow()
     if (win && !win.isDestroyed()) {
-      const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '{}'
-      win.webContents.send('settings:openFile', filePath, content)
+      // Secrets blanked: the renderer never receives a stored key.
+      win.webContents.send('settings:openFile', filePath, settingsService.readFileForEditor())
     }
   })
 
@@ -71,6 +70,7 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   })
 
   // ── settings:writeFile invoke (save from the editor) ─────────────────────
+  // Blank secrets keep their stored values; changing one throws (see writeFileContent).
 
   ipcMain.handle('settings:writeFile', (_event, content: string) => {
     settingsService.writeFileContent(content)

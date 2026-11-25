@@ -14,7 +14,7 @@
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
 import { renameLegacyPanels } from '../panelId'
 import { SETTINGS_METADATA } from './metadata'
-import { isStoredSecretValue } from './secrets'
+import { SECRET_PLAIN_PREFIX, isStoredSecretValue } from './secrets'
 import type { RampSpec, ThemeOverrides } from '../theme'
 
 /** The pre-profile smart-routing keys, folded into the Default profile. */
@@ -434,6 +434,17 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
       raw[key] = migrated
       changed = true
     }
+  }
+
+  // WS38-2: the plaintext fallback now defaults off. An install that already
+  // saved keys under it keeps it on, so re-saving them still works and the
+  // Providers tab keeps warning that they sit in plaintext.
+  if (
+    raw['secrets.allowPlaintextFallback'] === undefined &&
+    Object.values(raw).some((v) => typeof v === 'string' && v.startsWith(SECRET_PLAIN_PREFIX))
+  ) {
+    raw['secrets.allowPlaintextFallback'] = true
+    changed = true
   }
 
   // Anything still unrecognised (a hand-typed typo, a key from a newer build)

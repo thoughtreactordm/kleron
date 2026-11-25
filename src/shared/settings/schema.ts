@@ -15,6 +15,7 @@ export {
   SECRET_PLAIN_PREFIX,
   isSecretSettingKey,
   redactSecrets,
+  restoreRedactedSecrets,
   type SecretSettingKey,
   type SecretsStatus
 } from './secrets'
