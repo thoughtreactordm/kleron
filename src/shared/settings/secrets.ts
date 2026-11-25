@@ -65,3 +65,46 @@ export function redactSecrets<T extends Record<string, unknown>>(settings: T): T
   }
   return out as T
 }
+
+/** The entries `redactSecrets` blanks: known secret keys and stored secret values. */
+function holdsSecret(key: string, value: unknown): boolean {
+  return isSecretSettingKey(key) || isStoredSecretValue(value)
+}
+
+/**
+ * Fold a settings.json edited in the editor, which only ever saw secrets
+ * blanked by `redactSecrets`, back over the file on disk. A secret left blank
+ * takes its stored value back. Setting, changing or removing a secret throws,
+ * naming the keys: secrets are written through SecretsService, not as text.
+ */
+export function restoreRedactedSecrets(
+  incoming: Record<string, unknown>,
+  current: Record<string, unknown>
+): { settings: Record<string, unknown>; restored: string[] } {
+  const settings = { ...incoming }
+  const restored: string[] = []
+  const changed: string[] = []
+
+  for (const [key, stored] of Object.entries(current)) {
+    if (typeof stored !== 'string' || stored === '' || !holdsSecret(key, stored)) continue
+    if (!(key in incoming) || (incoming[key] !== '' && incoming[key] !== stored)) {
+      changed.push(key)
+    } else if (incoming[key] === '') {
+      settings[key] = stored
+      restored.push(key)
+    }
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value === '' || restored.includes(key) || changed.includes(key)) continue
+    if (holdsSecret(key, value) && value !== current[key]) changed.push(key)
+  }
+
+  if (changed.length > 0) {
+    throw new Error(
+      `settings.json can't set or change keys and tokens (${changed.join(', ')}). ` +
+        'Leave them blank in the file, and set or clear them in Settings → Providers ' +
+        '(ntfy, GitHub and chat tokens have fields in their own sections).'
+    )
+  }
+  return { settings, restored }
+}

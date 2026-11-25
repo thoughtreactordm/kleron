@@ -2245,7 +2245,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',
-    default: true,
+    default: false,
     description:
       'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
     group: 'providers'

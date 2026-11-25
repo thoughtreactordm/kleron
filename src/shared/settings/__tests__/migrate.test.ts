@@ -237,7 +237,12 @@ describe('unrecognised-key sweep vs stored secrets', () => {
       'future.flag': true
     }
     expect(migrateStoredSettings(raw)).toBe(true)
-    expect(raw).toEqual({ 'future.apiKey': 'enc:v1:QUJD', 'other.apiKey': 'plain:v1:sk-test' })
+    expect(raw).toEqual({
+      'future.apiKey': 'enc:v1:QUJD',
+      'other.apiKey': 'plain:v1:sk-test',
+      // The plaintext value also keeps the fallback on (WS38-2).
+      'secrets.allowPlaintextFallback': true
+    })
   })
 
   it('redacts stored secret values under unknown keys', () => {
@@ -247,6 +252,36 @@ describe('unrecognised-key sweep vs stored secrets', () => {
       'chat.fontSize': 14
     })
     expect(out).toEqual({ 'openrouter.apiKey': '', 'future.apiKey': '', 'chat.fontSize': 14 })
+  })
+})
+
+// WS38-2: the plaintext fallback defaults off, but an install with keys already
+// saved under it keeps it on.
+describe('plaintext fallback default', () => {
+  it('defaults off', () => {
+    expect(SETTINGS_DEFAULTS['secrets.allowPlaintextFallback']).toBe(false)
+  })
+
+  it('turns the fallback on for an install holding plain:v1: keys', () => {
+    const raw: Record<string, unknown> = { 'openrouter.apiKey': 'plain:v1:sk-or' }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['secrets.allowPlaintextFallback']).toBe(true)
+    expect(raw['openrouter.apiKey']).toBe('plain:v1:sk-or')
+  })
+
+  it('leaves encrypted-only installs on the new default', () => {
+    const raw: Record<string, unknown> = { 'openrouter.apiKey': 'enc:v1:QUJD' }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect('secrets.allowPlaintextFallback' in raw).toBe(false)
+  })
+
+  it('keeps an explicit choice', () => {
+    const raw: Record<string, unknown> = {
+      'openrouter.apiKey': 'plain:v1:sk-or',
+      'secrets.allowPlaintextFallback': false
+    }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['secrets.allowPlaintextFallback']).toBe(false)
   })
 })
 
@@ -501,7 +536,9 @@ describe('Markdown → Prose panel rename', () => {
       'notifications.ntfy.familiar': false,
       'notifications.ntfy.server': 'enc:v1:c2VydmVy',
       'notifications.ntfy.topic': 'enc:v1:dG9waWM=',
-      'notifications.ntfy.token': 'plain:v1:tk'
+      'notifications.ntfy.token': 'plain:v1:tk',
+      // A plain:v1: value keeps the fallback on (WS38-2).
+      'secrets.allowPlaintextFallback': true
     })
   })
 

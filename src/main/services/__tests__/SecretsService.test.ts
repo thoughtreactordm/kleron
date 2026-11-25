@@ -4,7 +4,8 @@ import {
   SECRET_PLAIN_PREFIX,
   SECRET_SETTING_KEYS,
   isSecretSettingKey,
-  redactSecrets
+  redactSecrets,
+  restoreRedactedSecrets
 } from '../../../shared/settings/secrets'
 import { SETTINGS_DEFAULTS, SETTINGS_METADATA } from '../../../shared/settings/schema'
 import type { SettingsSchema } from '../../../shared/settings/types'
@@ -140,6 +141,16 @@ describe('SecretsService', () => {
     expect(settings.data['openrouter.apiKey']).toBeUndefined()
   })
 
+  it('refuses on a fresh install with no keyring, and says how to fix it', async () => {
+    const settings = memorySettings()
+    const secrets = await service(settings, mockCrypto(false))
+    await expect(secrets.set('openrouter.apiKey', 'sk-or-test')).rejects.toThrow(
+      /keyring.*Allow Plaintext Fallback/
+    )
+    expect(settings.data['openrouter.apiKey']).toBeUndefined()
+    expect(secrets.status().usingPlaintextFallback).toBe(false)
+  })
+
   it('clears on empty set and reset', async () => {
     const settings = memorySettings()
     const secrets = await service(settings)
@@ -195,6 +206,42 @@ describe('secret settings helpers', () => {
     expect(redacted['kimi.apiKey']).toBe('')
     expect(redacted['vercelGateway.apiKey']).toBe('')
     expect(redacted['ollama.baseUrl']).toBe('http://localhost:11434')
+  })
+
+  it('restores blanked secrets from the stored file', () => {
+    const current = {
+      'openrouter.apiKey': 'plain:v1:sk-or',
+      'future.apiKey': 'enc:v1:QUJD',
+      'chat.fontSize': 14
+    }
+    const { settings, restored } = restoreRedactedSecrets(
+      { ...redactSecrets(current), 'chat.fontSize': 16 },
+      current
+    )
+    expect(settings).toEqual({ ...current, 'chat.fontSize': 16 })
+    expect(restored.sort()).toEqual(['future.apiKey', 'openrouter.apiKey'])
+  })
+
+  it('refuses edits that set, change or remove a secret', () => {
+    const current = { 'openrouter.apiKey': 'plain:v1:sk-or', 'kimi.apiKey': 'enc:v1:QUJD' }
+    const blanked = redactSecrets(current)
+    expect(() =>
+      restoreRedactedSecrets({ ...blanked, 'openrouter.apiKey': 'sk-new' }, current)
+    ).toThrow(/openrouter\.apiKey.*Settings → Providers/)
+    expect(() => restoreRedactedSecrets({ 'kimi.apiKey': '' }, current)).toThrow(
+      /openrouter\.apiKey/
+    )
+    expect(() =>
+      restoreRedactedSecrets({ ...blanked, 'anthropic.apiKey': 'sk-ant' }, current)
+    ).toThrow(/anthropic\.apiKey/)
+    expect(() =>
+      restoreRedactedSecrets({ ...blanked, 'future.token': 'plain:v1:planted' }, current)
+    ).toThrow(/future\.token/)
+  })
+
+  it('passes files with no secrets through untouched', () => {
+    const incoming = { 'chat.fontSize': 16, 'openrouter.apiKey': '' }
+    expect(restoreRedactedSecrets(incoming, {})).toEqual({ settings: incoming, restored: [] })
   })
 
   it('keeps metadata.secret in lockstep with SECRET_SETTING_KEYS', () => {

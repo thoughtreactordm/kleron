@@ -8,36 +8,104 @@ import {
   legacyBriefSchedule,
   migrateStoredSettings,
   parseExperienceMode,
+  redactSecrets,
   resolveDefault,
   resolveModeDefaults,
+  restoreRedactedSecrets,
+  SECRET_SETTING_KEYS,
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
   type SettingsSchema,
   type StoredExperienceMode
 } from '@shared/settings'
+import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Strip single-line (//) and block (/* *\/) comments from a JSON string. */
+/**
+ * Strip single-line (//) and block (/* *\/) comments from a JSON string,
+ * leaving string literals alone: a URL value's `//` is not a comment.
+ */
 function stripJsonComments(text: string): string {
-  // Remove block comments first, then line comments
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch === '"') {
+      const start = i++
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1
+      out += text.slice(start, ++i)
+    } else if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++
+    } else if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      i = end === -1 ? text.length : end + 2
+    } else {
+      out += ch
+      i++
+    }
+  }
+  return out
+}
+
+/** Parse settings.json text. Throws when it isn't a JSON object. */
+export function parseSettingsText(text: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(stripJsonComments(text))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('settings.json must hold a JSON object')
+  }
+  return parsed as Record<string, unknown>
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {
   try {
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    return JSON.parse(stripJsonComments(raw)) as Record<string, unknown>
+    return parseSettingsText(fs.readFileSync(filePath, 'utf-8'))
   } catch {
     return {}
   }
 }
 
-function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
+const JSON_STRING = String.raw`"(?:[^"\\]|\\.)*"`
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** `"<secret key>": "<value>"` in raw text; `$1` is everything before the value. */
+const SECRET_KEY_ENTRY = new RegExp(
+  `("(?:${SECRET_SETTING_KEYS.map(escapeRegExp).join('|')})"\\s*:\\s*)${JSON_STRING}`,
+  'g'
+)
+/** A stored secret string literal (`"enc:v1:…"` / `"plain:v1:…"`) in raw text. */
+const STORED_SECRET_LITERAL = new RegExp(
+  `"(?:${escapeRegExp(SECRET_ENC_PREFIX)}|${escapeRegExp(SECRET_PLAIN_PREFIX)})(?:[^"\\\\]|\\\\.)*"`,
+  'g'
+)
+
+/** settings.json can hold keys in plaintext (the fallback): owner-only. */
+const SETTINGS_FILE_MODE = 0o600
+
+/**
+ * Write in place rather than temp + rename, so the fs.watch on the file keeps
+ * its inode. `mode` only applies on create, so an older file is tightened
+ * before the new content lands in it.
+ */
+function writeSettingsFile(filePath: string, text: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8')
+  tightenSettingsFile(filePath)
+  fs.writeFileSync(filePath, text, { encoding: 'utf-8', mode: SETTINGS_FILE_MODE })
+}
+
+function tightenSettingsFile(filePath: string): void {
+  try {
+    fs.chmodSync(filePath, SETTINGS_FILE_MODE)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn(`[SettingsService] could not chmod ${filePath}:`, err)
+    }
+  }
+}
+
+function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
+  writeSettingsFile(filePath, JSON.stringify(data, null, 2))
 }
 
 /** Validate a value against the metadata constraints for its key. Returns null if valid, error message if invalid. */
@@ -106,6 +174,9 @@ export class SettingsService extends EventEmitter {
       // and settings.json stops showing schema errors for keys we dropped.
       console.log('[SettingsService] Migrated settings.json to the current editor schema')
       this.persist()
+    } else {
+      // A file an older build wrote 0644 goes owner-only without waiting for a save.
+      tightenSettingsFile(this.filePath)
     }
   }
 
@@ -229,9 +300,46 @@ export class SettingsService extends EventEmitter {
     this.emit('openFile', this.filePath)
   }
 
-  /** Write raw content to settings.json (used when saving from the editor). */
+  /**
+   * settings.json as the editor shows it: every secret blanked, so the
+   * renderer never receives a stored key (plaintext under the fallback).
+   */
+  readFileForEditor(): string {
+    if (!fs.existsSync(this.filePath)) return '{}'
+    const raw = fs.readFileSync(this.filePath, 'utf-8')
+    try {
+      const parsed = parseSettingsText(raw)
+      const redacted = redactSecrets(parsed)
+      // Nothing to hide: show the user's text, comments and all.
+      const hidden = Object.keys(parsed).some((key) => redacted[key] !== parsed[key])
+      return hidden ? JSON.stringify(redacted, null, 2) : raw
+    } catch {
+      // Unparseable (a bad hand edit): blank secrets in the text itself.
+      return raw.replace(SECRET_KEY_ENTRY, '$1""').replace(STORED_SECRET_LITERAL, '""')
+    }
+  }
+
+  /**
+   * Save settings.json from the editor. The editor saw secrets blanked, so a
+   * blank secret keeps the value stored on disk; an edit that sets, changes or
+   * removes one is refused (they go through SecretsService). Content that
+   * doesn't parse is refused too: written as-is it would read back as `{}`, and
+   * the next save would wipe every setting and key.
+   */
   writeFileContent(content: string): void {
-    fs.writeFileSync(this.filePath, content, 'utf-8')
+    let incoming: Record<string, unknown>
+    try {
+      incoming = parseSettingsText(content)
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      throw new Error(`settings.json isn't valid JSON, so it wasn't saved: ${reason}`)
+    }
+    const { settings, restored } = restoreRedactedSecrets(incoming, readJsonFile(this.filePath))
+    // Nothing to put back: keep the user's text, comments and all.
+    writeSettingsFile(
+      this.filePath,
+      restored.length > 0 ? JSON.stringify(settings, null, 2) : content
+    )
   }
 
   /** Register a callback invoked whenever settings change. Returns an unsubscribe function. */

@@ -236,7 +236,7 @@ export class SecretsService {
     }
     if (!this.settings.get('secrets.allowPlaintextFallback')) {
       throw new Error(
-        'OS encryption is unavailable and plaintext fallback is disabled. Enable the fallback in Settings or set up a system keyring.'
+        'Not saved: no system keyring is reachable to encrypt it, and plaintext fallback is off. Install or unlock a Secret Service keyring (GNOME Keyring, KWallet, KeePassXC) and try again, or turn on Allow Plaintext Fallback in Settings → Providers.'
       )
     }
     return SECRET_PLAIN_PREFIX + plaintext
