@@ -25,7 +25,8 @@ vi.mock('../../../services/KleronMcpService', () => ({
       url: 'http://127.0.0.1:1/mcp/tok-123456789',
       port: 1,
       sessionToken: 'tok-123456789',
-      bearerToken: 'tok-123456789'
+      bearerToken: 'tok-123456789',
+      headerAuthUrl: 'http://127.0.0.1:1/mcp'
     }),
     waitForFirstRequest: vi.fn().mockResolvedValue(true),
     revoke: vi.fn(),
@@ -74,7 +75,8 @@ describe('AntigravitySession -- MCP warmup (WS21-15)', () => {
       url: 'http://127.0.0.1:1/mcp/tok-123456789',
       port: 1,
       sessionToken: 'tok-123456789',
-      bearerToken: 'tok-123456789'
+      bearerToken: 'tok-123456789',
+      headerAuthUrl: 'http://127.0.0.1:1/mcp'
     })
     vi.mocked(kleronMcpService.waitForFirstRequest).mockResolvedValue(true)
     kleronMcpInteractionBroker.cancelAll('test reset')

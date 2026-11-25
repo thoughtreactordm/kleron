@@ -118,8 +118,14 @@ export interface KleronMcpEndpoint {
   /** Same token, honored as `Authorization: Bearer` (Codex `bearer_token_env_var` path). */
   bearerToken: string
   /**
-   * Path to a temp `--mcp-config` JSON file (Claude one-shot/PTY spawns where
-   * inline JSON would fight shell quoting). Absent for argv-array spawns.
+   * Token-free URL, e.g. `http://127.0.0.1:<port>/mcp`. The bridge resolves the
+   * session from `Authorization: Bearer <bearerToken>` alone, so a brand that
+   * can send the header (Codex, via env) keeps the token off its argv (WS38-4).
+   */
+  headerAuthUrl: string
+  /**
+   * Path to a `--mcp-config` JSON file (mode 0600) under `<userData>/mcp`.
+   * Always set for Claude, so the token never rides on its argv (WS38-4).
    */
   configFilePath?: string
 }

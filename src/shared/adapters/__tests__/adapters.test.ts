@@ -7,7 +7,8 @@ const ENDPOINT: KleronMcpEndpoint = {
   url: 'http://127.0.0.1:43210/mcp/tok-abc',
   port: 43210,
   sessionToken: 'tok-abc',
-  bearerToken: 'tok-abc'
+  bearerToken: 'tok-abc',
+  headerAuthUrl: 'http://127.0.0.1:43210/mcp'
 }
 
 describe('adapter registry', () => {
@@ -72,12 +73,17 @@ describe('codex injection recipe', () => {
     const args = ADAPTERS.openai.mcpInjection.buildArgs(ENDPOINT)
     expect(args).toEqual([
       '-c',
-      `mcp_servers.kleron.url="${ENDPOINT.url}"`,
+      `mcp_servers.kleron.url="${ENDPOINT.headerAuthUrl}"`,
       '-c',
       'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
       '-c',
       'mcp_servers.kleron.tool_timeout_sec=14400'
     ])
+  })
+
+  it('keeps the session token off argv (it rides in env only)', () => {
+    const argv = ADAPTERS.openai.mcpInjection.buildArgs(ENDPOINT).join(' ')
+    expect(argv).not.toContain(ENDPOINT.sessionToken)
   })
 
   it('exports the bearer token via env', () => {

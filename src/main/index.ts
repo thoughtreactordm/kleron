@@ -189,6 +189,9 @@ app.whenReady().then(async () => {
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
 
+  // Token-bearing MCP config files a crash left behind (WS38-4)
+  void kleronMcpService.sweepStaleConfigFiles()
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
