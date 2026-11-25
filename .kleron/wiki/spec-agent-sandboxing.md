@@ -124,7 +124,7 @@ The per-session token keeps auth unchanged. The extra listener binds only while 
 |---|---|---|
 | Claude | Yes | S4 spawn move, MCP URL |
 | Codex | Yes | MCP URL. Gate hooks are needed for Familiar only. |
-| Cursor | Yes | MCP URL in `.cursor/mcp.json`. `--plugin-dir` hooks are needed for Familiar only. |
+| Cursor | Yes | MCP URL via `KLERON_MCP_URL`, read by Kleron's `--plugin-dir` MCP plugin (mount Kleron's data dir). `--plugin-dir` hooks are needed for Familiar only. |
 | Kiro | Phase 2 | Client-tool shell must run through the target (`docker exec … sh -c`). Fs writes are fine under same-path mounts once roots are confined. |
 | HTTP-agentic | Phase 2 | Same as Kiro for `coreTools` shell. |
 | Antigravity | No | Host language server |

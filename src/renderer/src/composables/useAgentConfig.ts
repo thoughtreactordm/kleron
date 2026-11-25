@@ -35,7 +35,7 @@ const AGENT_SHELL: ResolvedTerminalShellId =
 /** Claude Code headless flags — includes --dangerously-skip-permissions for non-interactive writes */
 const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
-/** Shared Cursor agent config — multi-turn via CursorExecSession, MCP via .cursor/mcp.json */
+/** Shared Cursor agent config — multi-turn via CursorExecSession, MCP via a Kleron-owned --plugin-dir */
 const CURSOR_AGENT_BASE = {
   cliCommand: 'agent',
   icon: 'simple-icons:cursor',
