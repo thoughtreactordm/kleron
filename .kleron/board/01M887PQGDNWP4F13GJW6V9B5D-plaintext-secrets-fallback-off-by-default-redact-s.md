@@ -3,7 +3,7 @@ taskId: 01M887PQGDNWP4F13GJW6V9B5D
 title: >-
   Plaintext secrets fallback off by default; redact settings.json sent to the
   editor
-status: in-review
+status: done
 priority: high
 labels:
   - security
@@ -11,9 +11,9 @@ labels:
   - settings
 workstream: WS38
 workstreamId: WS38-2
-order: 134
+order: 36
 created: '2026-11-25T02:14:10.186Z'
-updated: '2026-11-25T03:26:18.581Z'
+updated: '2026-11-25T14:40:48.647Z'
 ---
 ## Problem
 

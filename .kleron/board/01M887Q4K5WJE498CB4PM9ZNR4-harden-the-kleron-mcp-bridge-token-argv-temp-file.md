@@ -1,16 +1,16 @@
 ---
 taskId: 01M887Q4K5WJE498CB4PM9ZNR4
 title: 'Harden the Kleron MCP bridge token: argv, temp file mode, Host check'
-status: in-review
+status: done
 priority: medium
 labels:
   - security
   - mcp
 workstream: WS38
 workstreamId: WS38-4
-order: 132
+order: 35
 created: '2026-11-25T02:14:23.587Z'
-updated: '2026-11-25T03:16:48.557Z'
+updated: '2026-11-25T14:40:33.348Z'
 ---
 ## Problem
 

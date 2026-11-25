@@ -1,16 +1,16 @@
 ---
 taskId: 01M887PFMRDSWZ3QK12YNA221H
 title: Encrypt Discord webhook tokens in squad.db
-status: in-review
+status: done
 priority: high
 labels:
   - security
   - credentials
 workstream: WS38
 workstreamId: WS38-1
-order: 130
+order: 34
 created: '2026-11-25T02:14:02.133Z'
-updated: '2026-11-25T03:09:33.548Z'
+updated: '2026-11-25T14:40:18.482Z'
 ---
 ## Problem
 

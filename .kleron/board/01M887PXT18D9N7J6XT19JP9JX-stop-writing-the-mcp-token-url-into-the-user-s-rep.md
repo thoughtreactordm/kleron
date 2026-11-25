@@ -1,7 +1,7 @@
 ---
 taskId: 01M887PXT18D9N7J6XT19JP9JX
 title: Stop writing the MCP token URL into the user's repo for Cursor
-status: in-review
+status: done
 priority: medium
 labels:
   - security
@@ -9,9 +9,9 @@ labels:
   - cursor
 workstream: WS38
 workstreamId: WS38-3
-order: 128
+order: 33
 created: '2026-11-25T02:14:16.638Z'
-updated: '2026-11-25T02:59:03.515Z'
+updated: '2026-11-25T14:37:33.375Z'
 ---
 ## Problem
 

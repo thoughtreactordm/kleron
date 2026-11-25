@@ -1,7 +1,7 @@
 ---
 taskId: 01M887QBYWD99QSE6K15DPYD7Q
 title: 'Usage HUD: real off switch for reading CLI logins, plus disclosure'
-status: in-review
+status: done
 priority: medium
 labels:
   - privacy
@@ -9,9 +9,9 @@ labels:
   - usage
 workstream: WS38
 workstreamId: WS38-5
-order: 126
+order: 32
 created: '2026-11-25T02:14:31.130Z'
-updated: '2026-11-25T02:45:03.033Z'
+updated: '2026-11-25T14:37:18.411Z'
 ---
 ## Problem
 
