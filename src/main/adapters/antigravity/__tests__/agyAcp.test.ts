@@ -3,8 +3,12 @@
 // Shapes are from the WS40-4 probe (wiki `spike-agy-acp-probe`).
 import { describe, expect, it } from 'vitest'
 import type { RequestPermissionRequest, SessionConfigOption } from '@agentclientprotocol/sdk'
+import type { ClientConnection, InitializeResponse } from '@agentclientprotocol/sdk'
 import {
   AGY_ACP_ARGV,
+  agyAuthenticate,
+  agyAuthMethodId,
+  AgyStartError,
   agyDelegateMode,
   agyModelsOf,
   agyPermissionAnswer,
@@ -64,6 +68,51 @@ describe('agy argv', () => {
   it('never identifies as something else or skips permissions', () => {
     expect(AGY_ACP_ARGV).toEqual(['acp', '--disable-telemetry'])
     expect(AGY_ACP_ARGV.join(' ')).not.toMatch(/override_user_agent_name|dangerously/)
+  })
+})
+
+describe('agyAuthenticate', () => {
+  const init = (ids: string[]): InitializeResponse =>
+    ({ protocolVersion: 1, authMethods: ids.map((id) => ({ id, name: id })) }) as InitializeResponse
+  const connWith = (
+    request: (method: string, params: unknown) => Promise<unknown>
+  ): { conn: ClientConnection; sent: unknown[] } => {
+    const sent: unknown[] = []
+    const conn = {
+      agent: {
+        request: (method: string, params: unknown) => {
+          sent.push({ method, params })
+          return request(method, params)
+        }
+      }
+    } as unknown as ClientConnection
+    return { conn, sent }
+  }
+  const step = <T>(work: () => Promise<T>): Promise<T> => work()
+
+  it('asks agy to use its own Google login with oauth-personal, sending no token', async () => {
+    expect(agyAuthMethodId({ kind: 'google' })).toBe('oauth-personal')
+    const { conn, sent } = connWith(async () => ({}))
+    await agyAuthenticate(
+      { kind: 'google' },
+      init(['oauth-personal', 'gemini-api-key']),
+      step,
+      conn
+    )
+    expect(sent).toEqual([{ method: 'authenticate', params: { methodId: 'oauth-personal' } }])
+  })
+
+  it("leaves an agy that doesn't offer oauth-personal to its own Google sign-in", async () => {
+    const { conn, sent } = connWith(async () => ({}))
+    await agyAuthenticate({ kind: 'google' }, init(['gemini-api-key']), step, conn)
+    expect(sent).toEqual([])
+  })
+
+  it('gives up with the sign-in remedy when agy never answers', async () => {
+    const { conn } = connWith(() => new Promise(() => {}))
+    const run = agyAuthenticate({ kind: 'google' }, init(['oauth-personal']), step, conn, 20)
+    await expect(run).rejects.toBeInstanceOf(AgyStartError)
+    await expect(run).rejects.toThrow(/no answer in 0s.*sign in with Google/)
   })
 })
 

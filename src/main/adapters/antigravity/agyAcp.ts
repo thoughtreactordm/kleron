@@ -36,14 +36,30 @@ export type AgyApiSignIn = { kind: 'api-key'; apiKey: string } | { kind: 'vertex
 
 /**
  * Every way Kleron starts `agy acp`. `google` is the user's own Google sign-in
- * (a subscription), which `agy` owns: Kleron never sends `authenticate` for it
- * and never sees a token. Chat only, never a delegate.
+ * (a subscription), which `agy` owns: Kleron asks agy to use it
+ * (`authenticate` with `oauth-personal`) but never sees a token. Chat only,
+ * never a delegate.
  */
 export type AgySignIn = { kind: 'google' } | AgyApiSignIn
 
-export function agyAuthMethodId(signIn: AgyApiSignIn): 'gemini-api-key' | 'agent-platform' {
+/**
+ * The `authenticate` method for a sign-in. agy 1.5.18 answers `session/new`
+ * with "Authentication required" on a Google sign-in until the client picks
+ * `oauth-personal`, which signs in from agy's stored login with no browser
+ * (checked 2026-11-27, WS40-12).
+ */
+export function agyAuthMethodId(
+  signIn: AgySignIn
+): 'oauth-personal' | 'gemini-api-key' | 'agent-platform' {
+  if (signIn.kind === 'google') return 'oauth-personal'
   return signIn.kind === 'api-key' ? 'gemini-api-key' : 'agent-platform'
 }
+
+/**
+ * How long `authenticate` may take. A stored login answers at once; a
+ * signed-out agy may start a browser sign-in and wait on it indefinitely.
+ */
+export const AGY_AUTHENTICATE_TIMEOUT_MS = 15_000
 
 /** The env and secrets a sign-in spawns `agy` with. */
 export function agySpawnEnv(signIn: AgySignIn): Pick<AcpSpawnOptions, 'env' | 'secrets'> {
@@ -408,7 +424,7 @@ async function openAgy(
         clientInfo: { name: 'kleron', version: opts.clientVersion ?? '0.0.0' }
       })
     )
-    if (signIn.kind !== 'google') await agyAuthenticate(signIn, init, (work) => step(work()), conn)
+    await agyAuthenticate(signIn, init, (work) => step(work()), conn)
     let session: NewSessionResponse
     try {
       session = await step(
@@ -432,33 +448,49 @@ async function openAgy(
 }
 
 /**
- * Sign `agy` in with the key or Vertex (`authenticate`), after checking this
- * agy offers that method. Throws `AgyStartError` with the remedy. `step` runs
- * the request (racing the child's exit, in the caller's way).
+ * Sign `agy` in (`authenticate`): with the key or Vertex, or on Google from
+ * agy's own stored login. Checks this agy offers the method first; an agy
+ * that doesn't offer `oauth-personal` is left to its own Google sign-in, as
+ * before. Throws `AgyStartError` with the remedy, including when agy takes
+ * longer than {@link AGY_AUTHENTICATE_TIMEOUT_MS}. `step` runs the request
+ * (racing the child's exit, in the caller's way).
  */
 export async function agyAuthenticate(
-  signIn: AgyApiSignIn,
+  signIn: AgySignIn,
   init: InitializeResponse,
   step: <T>(work: () => Promise<T>) => Promise<T>,
-  conn: ClientConnection
+  conn: ClientConnection,
+  timeoutMs = AGY_AUTHENTICATE_TIMEOUT_MS
 ): Promise<void> {
   const methodId = agyAuthMethodId(signIn)
   if (init.authMethods && !init.authMethods.some((m) => m.id === methodId)) {
+    if (signIn.kind === 'google') return
     throw new AgyStartError(
       `This agy doesn't offer the ${methodId} sign-in. Update the Antigravity CLI, then retry.`,
       'auth'
     )
   }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`no answer in ${Math.round(timeoutMs / 1000)}s`)),
+      timeoutMs
+    )
+  })
   try {
-    await step(() => conn.agent.request('authenticate', { methodId }))
+    await Promise.race([step(() => conn.agent.request('authenticate', { methodId })), timedOut])
   } catch (err) {
     if (err instanceof AgyStartError) throw err
     throw new AgyStartError(
-      signIn.kind === 'api-key'
-        ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Agent runtimes → Antigravity.`
-        : `agy couldn't sign in to Vertex (${errorText(err)}). Run \`gcloud auth application-default login\` and check your project, then retry.`,
+      signIn.kind === 'google'
+        ? `agy couldn't use your Google sign-in (${errorText(err)}). ${AGY_SIGN_IN_REMEDY}`
+        : signIn.kind === 'api-key'
+          ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Agent runtimes → Antigravity.`
+          : `agy couldn't sign in to Vertex (${errorText(err)}). Run \`gcloud auth application-default login\` and check your project, then retry.`,
       'auth'
     )
+  } finally {
+    clearTimeout(timer)
   }
 }
 
