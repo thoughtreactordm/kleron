@@ -2181,9 +2181,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Lets Kleron drive Gemini through your Antigravity IDE's local language server. Using Antigravity through third-party software like Kleron breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended. Google may also have humans review your Interactions and use them to train its models, even with telemetry off. Off hides Antigravity from every model picker and Kleron never starts or looks for its language server.",
+      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy` or the Antigravity language server.",
     group: 'agents',
     tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
+  },
+  {
+    key: 'antigravity.chatTransport',
+    label: 'Chat Transport',
+    valueType: 'string',
+    default: 'acp',
+    description:
+      "How a new Gemini chat reaches Google. agy ACP runs Google's own Antigravity CLI. Cascade drives the Antigravity IDE's local language server, which breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended; it stays only until it is removed. A running chat keeps its transport until it ends.",
+    group: 'agents',
+    enum: ['acp', 'cascade'],
+    tier: 'ungated' // sub-setting of antigravity.enabled
   },
   {
     key: 'antigravity.overrideIdeVersion',
@@ -2203,7 +2214,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 600_000,
     step: 10_000,
     description:
-      'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
+      'agy ACP: how long a Gemini turn may go without progress before Kleron cancels it. Cascade: the wall-clock timeout for a single RPC call before it is treated as dead and retried.',
     group: 'agents'
   },
   {
@@ -2240,14 +2251,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'antigravity.apiAuth',
-    label: 'Gemini API Sign-in',
+    label: 'Sign-in',
     valueType: 'string',
-    default: 'off',
+    default: 'google',
     description:
-      'How Kleron signs Google’s `agy acp` in to run Gemini delegates: a Gemini API key, or Vertex through Application Default Credentials. Never your Google subscription, whose terms don’t allow delegates. Off keeps Gemini out of delegates.',
+      'How Kleron signs Google’s `agy acp` in. Google uses the sign-in the Antigravity CLI already has, so Kleron never sees a token; that is your subscription, which runs chat only, because its terms don’t allow delegates. A Gemini API key or Vertex (Application Default Credentials) runs chat and Gemini delegates.',
     group: 'agents',
-    enum: ['off', 'api-key', 'vertex'],
-    tier: 'ungated' // an opt-in that needs a key or Vertex credentials; off in every mode
+    enum: ['google', 'api-key', 'vertex'],
+    tier: 'ungated' // sub-setting of antigravity.enabled
   },
   {
     key: 'antigravity.geminiApiKey',

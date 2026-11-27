@@ -261,7 +261,8 @@ describe('runAgyDelegate on a Gemini API key', () => {
         { id: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)' },
         { id: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }
       ],
-      contextLength: 1_048_576
+      contextLength: 1_048_576,
+      tier: null
     })
   })
 })

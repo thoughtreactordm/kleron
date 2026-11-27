@@ -32,6 +32,11 @@ export interface AntigravityServerLike {
 
 export interface AntigravityUsageFetcherOptions {
   server: AntigravityServerLike
+  /**
+   * False when chats run on `agy acp` (WS40-5): the language server, the only
+   * source of plan quotas, never starts then, so there is nothing to wait for.
+   */
+  readable?: () => boolean
 }
 
 export interface ParsedAntigravityUserStatus {
@@ -320,6 +325,15 @@ export function createAntigravityUsageFetcher(
   return {
     brand: 'antigravity',
     async fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot> {
+      if (options.readable?.() === false) {
+        // agy reports no plan quotas, so there are none to show (and none pending).
+        return makeUsageSnapshot('antigravity', {
+          updatedAt: ctx.now,
+          available: false,
+          error: null,
+          source: 'language-server'
+        })
+      }
       const endpoint = options.server.currentEndpoint()
       if (endpoint === null || endpoint === undefined) {
         return makeUsageSnapshot('antigravity', {

@@ -1259,17 +1259,13 @@ const api = {
       Record<string, import('@shared/agents/runCost').RunPricing | null>
     >,
 
-  // Antigravity Cascade model catalog — discovered live off the local
-  // language server; falls back to a seed list (see ProviderCatalogHealth).
-  antigravityListModels: () =>
-    ipcRenderer.invoke('antigravity:listModels') as Promise<{
-      models: {
-        key: string
-        displayName: string
-        vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
-      }[]
-      health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
-    }>,
+  // Antigravity model catalog for the selected chat transport: a short
+  // `agy acp` session, or discovered live off Cascade's local language server
+  // (falls back to a seed list there; see ProviderCatalogHealth).
+  antigravityListModels: (force?: boolean) =>
+    ipcRenderer.invoke('antigravity:listModels', force === true) as Promise<
+      import('../shared/antigravityCatalog').AntigravityModelList
+    >,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
 
   // Kiro model/mode catalog — discovered through a throwaway ACP session in

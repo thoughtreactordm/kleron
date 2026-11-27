@@ -23,7 +23,7 @@ import {
 import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
-import { antigravitySession } from '../adapters/antigravity/session'
+import { antigravityChat } from '../adapters/antigravity/chatTransport'
 import { kiroAcpSession } from '../adapters/kiro/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand } from '../../shared/adapters'
@@ -116,7 +116,7 @@ export class AgentSessionService {
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'openai') return codexExecSession
     if (brand === 'cursor') return cursorExecSession
-    if (brand === 'antigravity') return antigravitySession
+    if (brand === 'antigravity') return antigravityChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
     if (brand === 'kiro') return kiroAcpSession
     return claudeStreamSessionService
@@ -243,7 +243,7 @@ export class AgentSessionService {
     codexExecSession.stopAll()
     cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
-    antigravitySession.stopAll()
+    antigravityChat.stopAll()
     kiroAcpSession.stopAll()
   }
 }

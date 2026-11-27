@@ -1,10 +1,10 @@
 /**
- * Google's `agy acp` server as Kleron sees it on a Gemini API key or Vertex
- * sign-in: the argv, sign-in, the subscription gate, the in-band error
- * mapping, model/mode selection from `configOptions`, and the handshake
- * (`initialize` → `authenticate` → `session/new`). Built on the shared ACP
- * plumbing (`../acp/acpProcess`); the delegate runner and the key catalog use
- * it, and the ACP chat transport (WS40-5) is meant to.
+ * Google's `agy acp` server as Kleron sees it: the argv, the three sign-ins,
+ * the subscription gate, the in-band error mapping, model/mode selection from
+ * `configOptions`, and the one-shot handshake (`initialize` → `authenticate`
+ * → `session/new`). Built on the shared ACP plumbing (`../acp/acpProcess`).
+ * The delegate runner and the model catalog use the handshake; the chat
+ * (`agyChat.ts`, WS40-5) runs the same steps inside `AcpChatSession`.
  *
  * Contract: wiki `spike-agy-acp-probe` (agy 1.5.18). Electron-free so vitest
  * reaches it; settings and secrets come in through `AgyApiSignIn`.
@@ -13,6 +13,7 @@ import {
   client,
   PROTOCOL_VERSION,
   type ClientConnection,
+  type InitializeResponse,
   type McpServer,
   type NewSessionResponse,
   type RequestPermissionRequest,
@@ -33,8 +34,38 @@ export const AGY_ACP_ARGV = ['acp', '--disable-telemetry']
 /** How Kleron signs `agy acp` in for API use. A Google subscription is never one of them. */
 export type AgyApiSignIn = { kind: 'api-key'; apiKey: string } | { kind: 'vertex' }
 
+/**
+ * Every way Kleron starts `agy acp`. `google` is the user's own Google sign-in
+ * (a subscription), which `agy` owns: Kleron never sends `authenticate` for it
+ * and never sees a token. Chat only, never a delegate.
+ */
+export type AgySignIn = { kind: 'google' } | AgyApiSignIn
+
 export function agyAuthMethodId(signIn: AgyApiSignIn): 'gemini-api-key' | 'agent-platform' {
   return signIn.kind === 'api-key' ? 'gemini-api-key' : 'agent-platform'
+}
+
+/** The env and secrets a sign-in spawns `agy` with. */
+export function agySpawnEnv(signIn: AgySignIn): Pick<AcpSpawnOptions, 'env' | 'secrets'> {
+  return signIn.kind === 'api-key'
+    ? { env: { GEMINI_API_KEY: signIn.apiKey }, secrets: [signIn.apiKey] }
+    : // An inherited key would make agy's own sign-in ambiguous; only the key sign-in sets one.
+      { env: { GEMINI_API_KEY: undefined }, secrets: [] }
+}
+
+/** Remedy for `agy` missing from PATH. */
+export const AGY_NOT_INSTALLED_REMEDY =
+  'Install the Antigravity CLI (`agy`) and make sure it is on your PATH, then retry.'
+
+/** Remedy for a Google sign-in `agy` doesn't have. */
+export const AGY_SIGN_IN_REMEDY =
+  'Run `agy` in a terminal and sign in with Google (or run `agy acp --login`), then retry.'
+
+/** True for an error or log line that says `agy` has no usable sign-in. */
+export function isAgySignInFailure(text: string): boolean {
+  return /\b(not (signed|logged) in|sign[ -]?in required|login required|unauthenticated|authenticat(e|ion) required|no credentials)\b/i.test(
+    text
+  )
 }
 
 /** The plan a session runs on, from `_meta.antigravity.tier`. */
@@ -82,8 +113,24 @@ export function isAgyExecutorError(text: string): boolean {
   return text.trimStart().startsWith(AGY_EXECUTOR_ERROR_PREFIX)
 }
 
+/** Where an executor error is reported: a delegate job (the default) or a chat turn, and on what. */
+export interface AgyFailureContext {
+  chat?: boolean
+  /** The session runs on a Google subscription, not a key's AI Studio project. */
+  subscription?: boolean
+}
+
 /** The remedy for a provider failure, keyed off its HTTP code and gRPC status. */
-function executorRemedy(code: number | undefined, status: string, message: string): string {
+function executorRemedy(
+  code: number | undefined,
+  status: string,
+  message: string,
+  { chat, subscription }: AgyFailureContext
+): string {
+  const again = chat ? 'Send your message again' : 'Retry the job'
+  if (subscription && (code === 429 || status === 'RESOURCE_EXHAUSTED')) {
+    return `Your Google plan's Gemini quota was hit. ${again} once it resets, or pick a model from another brand.`
+  }
   if (code === 402 || (status === 'RESOURCE_EXHAUSTED' && /credit|billing|prepay/i.test(message))) {
     return "Top up AI Studio billing for the key's project (https://ai.studio/projects), or pick a model from another brand."
   }
@@ -97,15 +144,19 @@ function executorRemedy(code: number | undefined, status: string, message: strin
     status === 'PERMISSION_DENIED' ||
     /api key/i.test(message)
   ) {
-    return 'Check the Gemini API key (or Vertex credentials) in Settings → Agent runtimes → Antigravity.'
+    return subscription
+      ? AGY_SIGN_IN_REMEDY
+      : 'Check the Gemini API key (or Vertex credentials) in Settings → Agent runtimes → Antigravity.'
   }
   if (code === 404 || status === 'NOT_FOUND') {
-    return "This model isn't available to the key's project. Pick another Gemini model."
+    return subscription
+      ? "This model isn't available on your Google plan. Pick another model."
+      : "This model isn't available to the key's project. Pick another Gemini model."
   }
   if ((code !== undefined && code >= 500) || status === 'UNAVAILABLE' || status === 'INTERNAL') {
-    return 'Gemini had a server error. Retry the job.'
+    return `Gemini had a server error. ${again}.`
   }
-  return 'Retry the job. If it keeps failing, run `agy` in a terminal to check the account.'
+  return `${again}. If it keeps failing, run \`agy\` in a terminal to check the account.`
 }
 
 /**
@@ -113,13 +164,13 @@ function executorRemedy(code: number | undefined, status: string, message: strin
  * 402: "⚠ agent executor error: generating and executing: Error 402, Message:
  * Your prepayment credits are depleted. … , Status: RESOURCE_EXHAUSTED, Details: []".
  */
-export function describeAgyExecutorError(text: string): string {
+export function describeAgyExecutorError(text: string, context: AgyFailureContext = {}): string {
   const body = text.trim().slice(AGY_EXECUTOR_ERROR_PREFIX.length).trim()
   const code = /\bError (\d{3})\b/.exec(body)?.[1]
   const status = /\bStatus: ([A-Z_]+)/.exec(body)?.[1] ?? ''
   const message = (/\bMessage: ([\s\S]*?)[\s,]*(?:Status:|$)/.exec(body)?.[1] ?? body).trim()
   const label = [code, status].filter(Boolean).join(' ')
-  const remedy = executorRemedy(code ? Number(code) : undefined, status, message)
+  const remedy = executorRemedy(code ? Number(code) : undefined, status, message, context)
   return `Gemini failed${label ? ` (${label})` : ''}: ${message || 'no detail given'} ${remedy}`
 }
 
@@ -261,6 +312,12 @@ export interface AgyApiSession {
   close(): Promise<void>
 }
 
+/** A live `agy acp` session on any sign-in, with the plan it runs on. */
+export interface AgyOpenSession extends AgyApiSession {
+  /** The subscription the session is on, or null on a key or Vertex. */
+  tier: AgyTier | null
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
@@ -271,13 +328,29 @@ function errorText(err: unknown): string {
  * session that came back on a Google subscription.
  */
 export async function openAgyApiSession(opts: AgySessionOptions): Promise<AgyApiSession> {
+  return openAgy(opts, true)
+}
+
+/**
+ * Open a session on any sign-in, a Google subscription included: the model
+ * catalog's read. Never for a delegate (use {@link openAgyApiSession}).
+ */
+export function openAgySession(
+  opts: Omit<AgySessionOptions, 'signIn'> & { signIn: AgySignIn }
+): Promise<AgyOpenSession> {
+  return openAgy(opts, false)
+}
+
+async function openAgy(
+  opts: Omit<AgySessionOptions, 'signIn'> & { signIn: AgySignIn },
+  refuseSubscription: boolean
+): Promise<AgyOpenSession> {
   const { signIn } = opts
   const proc = (opts.spawn ?? spawnAcpProcess)({
     command: AGY_COMMAND,
     args: AGY_ACP_ARGV,
     cwd: opts.cwd,
-    env: signIn.kind === 'api-key' ? { GEMINI_API_KEY: signIn.apiKey } : {},
-    secrets: signIn.kind === 'api-key' ? [signIn.apiKey] : [],
+    ...agySpawnEnv(signIn),
     onStderrLine: opts.onStderrLine ?? (() => {})
   })
   const onPermission =
@@ -305,9 +378,12 @@ export async function openAgyApiSession(opts: AgySessionOptions): Promise<AgyApi
     const exited = proc.exited.then((exit): never => {
       if (exit.spawnError) {
         throw new AgyStartError(
-          `Couldn't launch \`agy\` (${exit.spawnError}). Install the Antigravity CLI and check it's on your PATH, then retry.`,
+          `Couldn't launch \`agy\` (${exit.spawnError}). ${AGY_NOT_INSTALLED_REMEDY}`,
           'not-installed'
         )
+      }
+      if (signIn.kind === 'google' && proc.stderrTail().some(isAgySignInFailure)) {
+        throw new AgyStartError(`agy isn't signed in to Google. ${AGY_SIGN_IN_REMEDY}`, 'auth')
       }
       const last = proc.stderrTail().at(-1)
       throw new AgyStartError(
@@ -332,33 +408,71 @@ export async function openAgyApiSession(opts: AgySessionOptions): Promise<AgyApi
         clientInfo: { name: 'kleron', version: opts.clientVersion ?? '0.0.0' }
       })
     )
-    const methodId = agyAuthMethodId(signIn)
-    if (init.authMethods && !init.authMethods.some((m) => m.id === methodId)) {
-      throw new AgyStartError(
-        `This agy doesn't offer the ${methodId} sign-in. Update the Antigravity CLI, then retry.`,
-        'auth'
-      )
-    }
+    if (signIn.kind !== 'google') await agyAuthenticate(signIn, init, (work) => step(work()), conn)
+    let session: NewSessionResponse
     try {
-      await step(conn.agent.request('authenticate', { methodId }))
+      session = await step(
+        conn.agent.request('session/new', { cwd: opts.cwd, mcpServers: opts.mcpServers ?? [] })
+      )
     } catch (err) {
       if (err instanceof AgyStartError) throw err
-      throw new AgyStartError(
-        signIn.kind === 'api-key'
-          ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Agent runtimes → Antigravity.`
-          : `agy couldn't sign in to Vertex (${errorText(err)}). Run \`gcloud auth application-default login\` and check your project, then retry.`,
-        'auth'
-      )
+      const refusal = describeAgySessionError(err, signIn)
+      throw refusal ? new AgyStartError(refusal, 'auth') : err
     }
-    const session = await step(
-      conn.agent.request('session/new', { cwd: opts.cwd, mcpServers: opts.mcpServers ?? [] })
-    )
     const tier = agySubscriptionTier(session)
-    if (tier) throw new AgyStartError(agySubscriptionRefusal(tier), 'subscription')
-    return { proc, conn, sessionId: session.sessionId, session, close }
+    if (tier && refuseSubscription) {
+      throw new AgyStartError(agySubscriptionRefusal(tier), 'subscription')
+    }
+    return { proc, conn, sessionId: session.sessionId, session, tier, close }
   } catch (err) {
     await close()
     if (err instanceof AgyStartError) throw err
     throw new AgyStartError(`agy acp failed to start a session: ${errorText(err)}`, 'exited')
   }
+}
+
+/**
+ * Sign `agy` in with the key or Vertex (`authenticate`), after checking this
+ * agy offers that method. Throws `AgyStartError` with the remedy. `step` runs
+ * the request (racing the child's exit, in the caller's way).
+ */
+export async function agyAuthenticate(
+  signIn: AgyApiSignIn,
+  init: InitializeResponse,
+  step: <T>(work: () => Promise<T>) => Promise<T>,
+  conn: ClientConnection
+): Promise<void> {
+  const methodId = agyAuthMethodId(signIn)
+  if (init.authMethods && !init.authMethods.some((m) => m.id === methodId)) {
+    throw new AgyStartError(
+      `This agy doesn't offer the ${methodId} sign-in. Update the Antigravity CLI, then retry.`,
+      'auth'
+    )
+  }
+  try {
+    await step(() => conn.agent.request('authenticate', { methodId }))
+  } catch (err) {
+    if (err instanceof AgyStartError) throw err
+    throw new AgyStartError(
+      signIn.kind === 'api-key'
+        ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Agent runtimes → Antigravity.`
+        : `agy couldn't sign in to Vertex (${errorText(err)}). Run \`gcloud auth application-default login\` and check your project, then retry.`,
+      'auth'
+    )
+  }
+}
+
+/**
+ * A `session/new` (or `session/load`) refused for want of a sign-in, as the
+ * user can act on it; undefined for any other failure. ACP's
+ * `auth_required` is -32000; agy's own wording is matched too, since the
+ * probe could not produce a signed-out agy (its login lives in the keyring).
+ */
+export function describeAgySessionError(err: unknown, signIn: AgySignIn): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code
+  if (code !== -32000 && !isAgySignInFailure(errorText(err))) return undefined
+  if (signIn.kind === 'google') return `agy isn't signed in to Google. ${AGY_SIGN_IN_REMEDY}`
+  return signIn.kind === 'api-key'
+    ? 'agy refused the Gemini API key. Check the key in Settings → Agent runtimes → Antigravity.'
+    : "agy couldn't sign in to Vertex. Run `gcloud auth application-default login` and check your project, then retry."
 }
