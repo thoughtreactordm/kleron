@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { DelegateIdError, parseDelegateId, pickDelegateId } from '../delegateId'
+import {
+  ANTIGRAVITY_DELEGATE_NOTE,
+  DELEGATE_BRANDS,
+  DelegateIdError,
+  parseDelegateId,
+  pickDelegateId
+} from '../delegateId'
 
 describe('parseDelegateId', () => {
   it('splits on the first colon, preserving colons in the model id', () => {
@@ -31,6 +37,20 @@ describe('parseDelegateId', () => {
       brand: 'cursor',
       model: 'composer-2.5'
     })
+  })
+
+  it('refuses Antigravity as an excluded brand, naming the API key or Vertex remedy (WS40-1)', () => {
+    try {
+      parseDelegateId('antigravity:gemini-4-argon-medium')
+      expect.unreachable('antigravity ids must not parse')
+    } catch (err) {
+      expect(err).toBeInstanceOf(DelegateIdError)
+      expect((err as DelegateIdError).kind).toBe('excluded')
+      expect((err as DelegateIdError).note).toBe(ANTIGRAVITY_DELEGATE_NOTE)
+      expect((err as Error).message).toMatch(/Gemini API key or Vertex/)
+    }
+    expect(() => pickDelegateId(undefined, 'antigravity:gemini-3')).toThrow(/Gemini API key/)
+    expect(DELEGATE_BRANDS).not.toContain('antigravity')
   })
 
   it('still rejects HTTP brands without a wired delegate provider', () => {

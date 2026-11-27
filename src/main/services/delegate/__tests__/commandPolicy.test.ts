@@ -235,11 +235,11 @@ describe('enforceDelegateCommand', () => {
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const decision = enforceDelegateCommand('git status', { brand: 'antigravity' })
+      const decision = enforceDelegateCommand('git status', { brand: 'cursor' })
       expect(decision).toEqual(decideDelegateCommand('git status'))
       expect(warnSpy).toHaveBeenCalledTimes(1)
       const line = warnSpy.mock.calls[0][0] as string
-      expect(line.startsWith('[delegate-policy] refuse brand=antigravity "git status"')).toBe(true)
+      expect(line.startsWith('[delegate-policy] refuse brand=cursor "git status"')).toBe(true)
       expect(line).toContain(' — ')
       expect(infoSpy).not.toHaveBeenCalled()
     } finally {

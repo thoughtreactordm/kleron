@@ -20,20 +20,20 @@ describe('formatIdList', () => {
 
 describe('unavailableError', () => {
   it('names the reason and the brand with its exact runnable ids', () => {
-    const err = unavailableError('antigravity:argon-4', {
+    const err = unavailableError('openrouter:qwen/qwen4', {
       ok: false,
       reason: 'not in the catalog',
       available: [
-        { id: 'antigravity:gemini-4-argon-high', label: 'Gemini 4 Argon (High)' },
-        { id: 'antigravity:gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }
+        { id: 'openrouter:qwen/qwen3-coder', label: 'Qwen3 Coder' },
+        { id: 'openrouter:z-ai/glm-5', label: 'GLM 5' }
       ]
     })
     expect(err).toBeInstanceOf(DelegateIdError)
     expect(err.kind).toBe('unavailable')
     expect(err.message).toBe(
-      'Delegate "antigravity:argon-4" is not available: not in the catalog. Pass one of these ' +
-        'exact ids instead — antigravity can run: antigravity:gemini-4-argon-high ' +
-        '(Gemini 4 Argon (High)), antigravity:gemini-3.8-flash-high (Gemini 3.8 Flash (High)).'
+      'Delegate "openrouter:qwen/qwen4" is not available: not in the catalog. Pass one of these ' +
+        'exact ids instead — openrouter can run: openrouter:qwen/qwen3-coder ' +
+        '(Qwen3 Coder), openrouter:z-ai/glm-5 (GLM 5).'
     )
   })
 
@@ -46,9 +46,9 @@ describe('unavailableError', () => {
 describe('describeDelegateIds', () => {
   const KNOWN: KnownDelegateIds[] = [
     {
-      brand: 'antigravity',
+      brand: 'vercel-gateway',
       source: 'catalog',
-      ids: [{ id: 'antigravity:gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' }]
+      ids: [{ id: 'vercel-gateway:openai/gpt-5-nano', label: 'GPT-5 Nano' }]
     },
     { brand: 'ollama', source: 'catalog', ids: [] },
     { brand: 'openrouter', source: 'featured', ids: [{ id: 'openrouter:qwen/qwen3-coder' }] },
@@ -58,9 +58,7 @@ describe('describeDelegateIds', () => {
 
   it('lists each brand by source, saying when a catalog is not loaded or absent', () => {
     const text = describeDelegateIds(KNOWN)
-    expect(text).toContain(
-      'antigravity: antigravity:gemini-4-argon-medium (Gemini 4 Argon (Medium))'
-    )
+    expect(text).toContain('vercel-gateway: vercel-gateway:openai/gpt-5-nano (GPT-5 Nano)')
     expect(text).toContain('ollama: catalog not loaded yet')
     expect(text).toContain(
       'openrouter (featured; the full catalog has many more): openrouter:qwen/qwen3-coder'

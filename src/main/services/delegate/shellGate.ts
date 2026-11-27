@@ -8,7 +8,7 @@
 // `ShellGateRecipe` in `shared/adapters/types.ts`):
 //
 // - `in-process` brands call `gateShellCommand` directly — `makeRunTool` for
-//   the HTTP-agentic runner, `policyShellInteractionHandler` for Antigravity.
+//   the HTTP-agentic runner.
 // - hook brands (Claude, Codex, Cursor) run `shellHookScriptSource()` as their
 //   pre-shell hook. The script forwards the hook's stdin to the gate route on
 //   the Kleron MCP server, where `SHELL_HOOK_CODECS[wire]` parses it, this

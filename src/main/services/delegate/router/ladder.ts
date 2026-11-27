@@ -26,7 +26,8 @@ export function validateLadder(ladder: TierLadder): LadderIssue[] {
         issues.push({
           tier,
           id,
-          message: err instanceof DelegateIdError ? err.message : String(err)
+          message: err instanceof DelegateIdError ? err.message : String(err),
+          ...(err instanceof DelegateIdError && err.note && { note: err.note })
         })
         continue
       }

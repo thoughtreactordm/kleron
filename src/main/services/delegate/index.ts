@@ -75,7 +75,6 @@ import {
   runKraDelegate,
   runnerLogger,
   resolveOllamaDelegateThink,
-  runAntigravityDelegate,
   requireAnswer,
   type DelegateRunResult,
   type PreloadDoc
@@ -109,14 +108,14 @@ export interface RunDelegateOptions {
   /**
    * Forwards the delegate's own activity live, as `SubagentStep`s. The KRA runner
    * sends prose, tool calls and results; the CLI runners send tool calls and
-   * results read from their output stream; Antigravity sends tool calls.
+   * results read from their output stream.
    */
   onStep?: (step: SubagentStep) => void
   /**
    * A plain completion with no tools: no shell, no file tools, no marker
    * grammar (Familiar's brief summary, whose input is agent-written text).
-   * Claude and Codex lose their tools by flag; Cursor and Antigravity only
-   * lose the shell, so pass a scratch `cwd` alongside it.
+   * Claude and Codex lose their tools by flag; Cursor only loses the shell,
+   * so pass a scratch `cwd` alongside it.
    */
   toolless?: boolean
   /**
@@ -199,7 +198,7 @@ export function makeRunTool(
     if (name === BASH_TOOL) {
       const command = String(input.command ?? '')
       // This is the HTTP runner's `in-process` shell gate: the same decision
-      // (and `[delegate-policy]` line) Antigravity and the CLI hooks reach.
+      // (and `[delegate-policy]` line) the CLI hooks reach.
       const decision = gateShellCommand({ command }, { brand, root: cwd, allowlist })
       if (!decision.allow) return { content: decision.reason, isError: true }
     }
@@ -365,7 +364,7 @@ function delegateKeepAlive(): string | number | undefined {
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
- * context, and dispatches to the Claude, Codex, Cursor, Antigravity, or KRA (HTTP) runner.
+ * context, and dispatches to the Claude, Codex, Cursor, or KRA (HTTP) runner.
  * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
@@ -460,23 +459,6 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     } finally {
       await hook?.close()
     }
-  } else if (target.brand === 'antigravity') {
-    return requireAnswer(
-      await runAntigravityDelegate({
-        model: target.model,
-        jobId: opts.jobId,
-        prompt: opts.prompt,
-        preload,
-        allowBash,
-        writable,
-        commandAllowlist,
-        cwd,
-        timeoutMs,
-        idleTimeoutMs,
-        signal: opts.signal,
-        onStep: opts.onStep
-      })
-    )
   }
 
   // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.

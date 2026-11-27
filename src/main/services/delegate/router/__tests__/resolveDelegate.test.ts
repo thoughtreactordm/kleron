@@ -57,36 +57,79 @@ describe('resolveDelegate', () => {
     )
   })
 
+  describe('Antigravity is excluded (WS40-1)', () => {
+    it('an explicit Antigravity id is refused before the pre-flight or the router', async () => {
+      const available = vi.fn()
+      const prepare = vi.fn()
+      await expect(
+        resolveDelegate(
+          { explicit: 'antigravity:gemini-4-argon-medium', prompt: 'x' },
+          env({ available, prepare })
+        )
+      ).rejects.toMatchObject({
+        name: 'DelegateIdError',
+        kind: 'excluded',
+        message: expect.stringMatching(/Gemini API key or Vertex/)
+      })
+      expect(available).not.toHaveBeenCalled()
+      expect(prepare).not.toHaveBeenCalled()
+    })
+
+    it('a configured default naming Antigravity is refused with the same error', async () => {
+      await expect(
+        resolveDelegate(
+          { prompt: 'x' },
+          env({ router: null, defaultDelegate: 'antigravity:gemini-4-argon-medium' })
+        )
+      ).rejects.toMatchObject({ kind: 'excluded' })
+    })
+
+    it('a profile ladder naming Antigravity skips it with a note and routes to the next model', async () => {
+      const router = {
+        ...ROUTER,
+        ladder: { ...LADDER, cheap: ['antigravity:gemini-4-argon-medium', 'claude:haiku'] }
+      }
+      const got = await resolveDelegate(
+        { prompt: SUMMARIZE, hints: { minTier: 'cheap', maxTier: 'cheap' } },
+        env({ router })
+      )
+      expect(got).toMatchObject({ id: 'claude:haiku', source: 'router' })
+      expect(got?.route?.reasons.join('\n')).toContain(
+        'antigravity:gemini-4-argon-medium (delegates need a Gemini API key or Vertex)'
+      )
+    })
+  })
+
   describe('pre-flight through env.available (WS21-15)', () => {
     const miss = {
       ok: false,
       reason: 'not in the catalog',
-      available: [{ id: 'antigravity:gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' }]
+      available: [{ id: 'openrouter:qwen/qwen3-coder', label: 'Qwen3 Coder' }]
     }
 
     it('an explicit id the brand cannot run throws `unavailable`, naming the ids it can', async () => {
       const available = vi.fn().mockResolvedValue(miss)
       const promise = resolveDelegate(
-        { explicit: 'antigravity:argon-4', prompt: 'x' },
+        { explicit: 'openrouter:qwen/qwen4', prompt: 'x' },
         env({ available })
       )
       await expect(promise).rejects.toMatchObject({
         name: 'DelegateIdError',
         kind: 'unavailable',
         message: expect.stringMatching(
-          /"antigravity:argon-4" is not available: not in the catalog\. .*antigravity:gemini-4-argon-medium \(Gemini 4 Argon \(Medium\)\)/
+          /"openrouter:qwen\/qwen4" is not available: not in the catalog\. .*openrouter:qwen\/qwen3-coder \(Qwen3 Coder\)/
         )
       })
-      expect(available).toHaveBeenCalledWith('antigravity:argon-4')
+      expect(available).toHaveBeenCalledWith('openrouter:qwen/qwen4')
     })
 
     it('an explicit id that passes resolves as before', async () => {
       const available = vi.fn().mockResolvedValue({ ok: true })
       const got = await resolveDelegate(
-        { explicit: 'antigravity:gemini-4-argon-medium', prompt: 'x' },
+        { explicit: 'openrouter:qwen/qwen3-coder', prompt: 'x' },
         env({ available })
       )
-      expect(got).toEqual({ id: 'antigravity:gemini-4-argon-medium', source: 'explicit' })
+      expect(got).toEqual({ id: 'openrouter:qwen/qwen3-coder', source: 'explicit' })
     })
 
     it('the configured default is checked too', async () => {
@@ -105,8 +148,8 @@ describe('resolveDelegate', () => {
     })
 
     it('without env.available nothing is checked (pure callers, previews)', async () => {
-      const got = await resolveDelegate({ explicit: 'antigravity:argon-4', prompt: 'x' }, env())
-      expect(got).toEqual({ id: 'antigravity:argon-4', source: 'explicit' })
+      const got = await resolveDelegate({ explicit: 'openrouter:qwen/qwen4', prompt: 'x' }, env())
+      expect(got).toEqual({ id: 'openrouter:qwen/qwen4', source: 'explicit' })
     })
   })
 

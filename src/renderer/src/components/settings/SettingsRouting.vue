@@ -699,8 +699,7 @@ const BRAND_GROUP_LABEL: Record<string, string> = {
   codex: 'Codex CLI',
   cursor: 'Cursor CLI',
   openrouter: 'OpenRouter',
-  'vercel-gateway': 'Vercel AI Gateway',
-  antigravity: 'Antigravity'
+  'vercel-gateway': 'Vercel AI Gateway'
 }
 
 interface PickerItem {
