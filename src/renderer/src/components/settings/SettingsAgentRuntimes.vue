@@ -100,7 +100,9 @@
           'antigravity.turnTimeoutMs',
           'antigravity.backgroundWaitMaxSeconds',
           'antigravity.endCommandsOnClose',
-          'antigravity.transport'
+          'antigravity.transport',
+          'antigravity.apiAuth',
+          'antigravity.geminiApiKey'
         )
       "
       class="mt-8"
@@ -186,6 +188,25 @@
             value-key="value"
             class="w-48"
           />
+        </UFormField>
+        <UFormField
+          v-show="vis('antigravity.apiAuth')"
+          :label="label('antigravity.apiAuth')"
+          description="Lets Gemini models run as delegates through Google's own agy CLI (agy acp), which Google recommends for third-party agents. Kleron never runs a delegate on your Google subscription: if agy falls back to it, the job is stopped. Needs the Antigravity CLI (agy) installed."
+        >
+          <USelect
+            v-model="antigravityApiAuth"
+            :items="ANTIGRAVITY_API_AUTH_ITEMS"
+            value-key="value"
+            class="w-56"
+          />
+        </UFormField>
+        <UFormField
+          v-show="antigravityApiAuth === 'api-key' && vis('antigravity.geminiApiKey')"
+          :label="label('antigravity.geminiApiKey')"
+          description="A Gemini Developer API key from AI Studio. Delegates bill the key's project."
+        >
+          <SecretInput secret-key="antigravity.geminiApiKey" />
         </UFormField>
       </div>
     </div>
@@ -322,6 +343,7 @@ import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import SecretInput from './SecretInput.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -412,6 +434,18 @@ const ANTIGRAVITY_TRANSPORT_ITEMS: { label: string; value: 'auto' | 'poll'; icon
 const antigravityTransport = computed({
   get: () => settingsStore.get('antigravity.transport') as 'auto' | 'poll',
   set: (v: 'auto' | 'poll') => settingsStore.set('antigravity.transport', v)
+})
+
+type AntigravityApiAuth = 'off' | 'api-key' | 'vertex'
+const ANTIGRAVITY_API_AUTH_ITEMS: { label: string; value: AntigravityApiAuth; icon: string }[] = [
+  { label: 'Off', value: 'off', icon: 'i-lucide-circle-off' },
+  { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
+  { label: 'Vertex (ADC)', value: 'vertex', icon: 'i-lucide-cloud' }
+]
+
+const antigravityApiAuth = computed({
+  get: () => settingsStore.get('antigravity.apiAuth') as AntigravityApiAuth,
+  set: (v: AntigravityApiAuth) => settingsStore.set('antigravity.apiAuth', v)
 })
 
 // ── Kiro ──────────────────────────────────────────────────────────────────────

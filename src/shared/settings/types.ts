@@ -688,6 +688,15 @@ export interface SettingsSchema {
    */
   'antigravity.transport': 'auto' | 'poll'
   /**
+   * How Kleron signs `agy acp` in for API use (WS40-3): a Gemini API key, Vertex
+   * (Application Default Credentials), or 'off'. Never a Google subscription,
+   * which is what lets Gemini run delegates. The ACP chat transport (WS40-5)
+   * shares the key.
+   */
+  'antigravity.apiAuth': 'off' | 'api-key' | 'vertex'
+  /** Gemini API key for `agy acp` (encrypted at rest). */
+  'antigravity.geminiApiKey': string
+  /**
    * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
    * process stays alive. The turn is cancelled and surfaced as an error.
    */

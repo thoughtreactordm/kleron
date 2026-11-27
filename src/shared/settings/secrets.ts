@@ -10,6 +10,7 @@ export const SECRET_SETTING_KEYS = [
   'vercelGateway.apiKey',
   'typesafe.apiKey',
   'kimi.apiKey',
+  'antigravity.geminiApiKey',
   'familiar.githubToken',
   'notifications.ntfy.server',
   'notifications.ntfy.topic',
