@@ -40,7 +40,7 @@ import type {
   StreamSessionStartOpts
 } from '../../services/ClaudeStreamSession'
 import { clipToolResult, type StreamEvent, type BackgroundTask } from '../../../shared/streamEvents'
-import { AntigravityServerManager } from './AntigravityServerManager'
+import { AntigravityDisabledError, AntigravityServerManager } from './AntigravityServerManager'
 import { AntigravityCascadeClient, type CascadeInteractionMode } from './AntigravityCascadeClient'
 import {
   AntigravityCascadeProtocol,
@@ -427,6 +427,9 @@ export class AntigravitySession {
    */
   async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
     this.applyServerConfig()
+    // The opt-in (WS40-2) covers every caller (chat, kanban runs, squad jobs),
+    // not just the pickers that hide the brand.
+    if (!this.server.isEnabled()) throw new AntigravityDisabledError()
     const { conversationId } = opts
     const cwd = resolveAgentCwd(opts.cwd)
     const terminalId = makeTerminalId(conversationId)

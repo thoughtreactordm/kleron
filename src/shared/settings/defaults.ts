@@ -318,6 +318,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'typesafe.apiKey': '',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
+  'antigravity.enabled': false,
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,

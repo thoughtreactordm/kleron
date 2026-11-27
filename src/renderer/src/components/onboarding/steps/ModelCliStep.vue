@@ -237,7 +237,8 @@ const brands = computed<BrandRow[]>(() => {
       hint: available ? undefined : capStore.hintFor(cap)
     }
   })
-  rows.push(antigravityRow())
+  // Off by default (WS40-2): the opt-in lives in Settings, not onboarding.
+  if (antigravity.enabled.value) rows.push(antigravityRow())
   const hasOllama = ollama.installed.value.length > 0
   rows.push({
     key: 'ollama',

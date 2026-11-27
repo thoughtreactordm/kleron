@@ -656,6 +656,12 @@ export interface SettingsSchema {
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
   'kimi.baseUrl': string
+  /**
+   * Informed opt-in for the Antigravity Cascade adapter (WS40-2). Off hides the
+   * brand and never spawns or discovers the language server. Using Antigravity
+   * through third-party software breaches Google's terms.
+   */
+  'antigravity.enabled': boolean
   /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
   'antigravity.overrideIdeVersion': string
   /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */

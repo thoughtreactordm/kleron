@@ -432,6 +432,7 @@ describe('per-conversation composer selection', () => {
   })
 
   it('preserves Antigravity selection across reload when catalog is initially empty', async () => {
+    settings._data['antigravity.enabled'] = true
     const caps = useCapabilitiesStore()
     const antigravityModels = useAntigravityModels().models
 
@@ -461,5 +462,20 @@ describe('per-conversation composer selection', () => {
     await nextTick()
 
     expect(chat.selectedAgent?.label).toBe('Gemini 3.8 Flash (High)')
+  })
+
+  it('falls back from an Antigravity selection while the opt-in is off', async () => {
+    const caps = useCapabilitiesStore()
+    chat.currentConversationId = 'conv-ag-off'
+    settings._data['antigravity.enabled'] = true
+    chat.selectedAgent = catalogAgent('antigravity:gemini-3-flash-agent')
+    expect(chat.selectedAgent?.id).toBe('antigravity:gemini-3-flash-agent')
+
+    settings._data['antigravity.enabled'] = false
+    mockRefresh(h, CAP_ALL_AVAILABLE)
+    await caps.refresh()
+    await nextTick()
+
+    expect(chat.selectedAgent?.brand).not.toBe('antigravity')
   })
 })
