@@ -6,6 +6,8 @@
 import { app } from 'electron'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
+import { AGY_HOOK_PASS, agyChatHookAnswer } from '../../services/delegate/shellGate'
+import { openGateHook } from '../../services/gateHook'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
@@ -55,6 +57,22 @@ export const agyAcpChat = new AgyAcpChat({
       server: { type: 'http', name: 'kleron', url: endpoint.url, headers: [] },
       release: () => kleronMcpService.revoke(endpoint.sessionToken)
     }
+  },
+  // agy's Default mode asks before edits only in a trusted folder; the hook
+  // makes every write ask (WS40-11). One shared script, so every agy chat in
+  // a checkout writes the same `.agents/hooks.json` and they share it.
+  attachEditHook: async ({ cwd, mode }) => {
+    const hook = await openGateHook({
+      brand: 'antigravity',
+      scope: 'tools',
+      answer: (wire, payload) =>
+        wire === 'agy-pretooluse-hook' ? agyChatHookAnswer(payload, mode()) : AGY_HOOK_PASS,
+      dirName: 'agy-chat-hook',
+      cwd,
+      sharedScript: true
+    })
+    if (!hook) throw new Error("Antigravity's recipe has no tool hook")
+    return { env: hook.env, close: hook.close }
   },
   modeSteer: sessionSteer,
   onSessionEnd: (conversationId) => kleronMcpService.revokeByConversation(conversationId),
