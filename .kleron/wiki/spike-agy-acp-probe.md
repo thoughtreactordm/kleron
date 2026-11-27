@@ -7,7 +7,7 @@ WS40 spike, 2026-11-27. Probe: `scripts/spike-agy-acp-probe.mjs` (modelled on th
 
 **Question:** can Google's official `agy acp` server cover both Kleron use cases (interactive chat and delegates) for both subscription and API key users?
 
-**Answer, technically:** yes for subscriptions, and very likely for API keys (sign-in and sessions confirmed; turns not yet, see the gap below). Nothing in the binary blocks unattended or parallel use. Whether that use is *allowed* is a terms question the probe can't settle: see the table at the end.
+**Answer, technically:** yes, for both subscriptions and API keys (on a key, edits, shell, cancel and resume weren't run; see the gap below). Nothing in the binary blocks unattended or parallel use. Whether that use is *allowed* is a terms question the probe can't settle: see the table at the end.
 
 ## Contract
 
@@ -35,11 +35,21 @@ WS40 spike, 2026-11-27. Probe: `scripts/spike-agy-acp-probe.mjs` (modelled on th
 
 ## API key runs
 
-Sign-in and sessions work: `authenticate` succeeded, `tier` was absent, and the Gemini-only model list came back, so the key was used and there was no fallback to the subscription. **Every turn failed** because the key's AI Studio project had no prepaid credit left (`Error 402 … prepayment credits are depleted`, `RESOURCE_EXHAUSTED`).
+Sign-in and sessions work: `authenticate` succeeded, `tier` was absent, and the Gemini-only model list came back, so the key was used and there was no fallback to the subscription.
 
-The error arrives **in-band**: an `agent_message_chunk` whose text starts `⚠ agent executor error:`, followed by `stopReason: end_turn`. There is no JSON-RPC error and no stderr output. The adapter has to recognise that prefix and turn it into a real error (`agent:error` with a remedy such as "Top up AI Studio billing") rather than show it as the agent's reply.
+With credit on the key's project, turns behave like the subscription runs:
 
-**Gap:** tool use, MCP, cancel and resume on an API key are unverified until the key has credit. They are very likely identical, because it's the same binary and only auth differs. Rerun with `--auth=apikey basic tools mcp parallel`.
+| Scenario | Result |
+|---|---|
+| Plain turn | `end_turn`, reply "pong", about 3s (faster than the subscription's 24s cold start). |
+| MCP | The probe tool attached, asked permission and returned `ECHO:alpha`. |
+| Delegate shape | 3 unattended sessions in parallel with `--dangerously-skip-permissions`, each reading a file, 7–11s each, no throttling. |
+
+`agy` prefixes tool results with `Created At:` / `Completed At:` timestamp lines (seen on both auths), and the model may repeat them in its reply. That's cosmetic, but the adapter shouldn't treat those lines as part of the tool's output.
+
+**Billing errors.** The first key run, before credit was added, failed every turn with `Error 402 … prepayment credits are depleted` (`RESOURCE_EXHAUSTED`). That error arrives **in-band**: an `agent_message_chunk` whose text starts `⚠ agent executor error:`, followed by `stopReason: end_turn`. There is no JSON-RPC error and no stderr output. The adapter has to recognise that prefix and turn it into a real error (`agent:error` with a remedy such as "Top up AI Studio billing") rather than show it as the agent's reply.
+
+**Gap:** on a key, edits, shell, cancel and resume weren't run. They are very likely identical, because it's the same binary and only auth differs. Close it with `--auth=apikey tools cancel load` if the adapter card wants certainty.
 
 ## Adapter notes
 
@@ -55,6 +65,6 @@ The error arrives **in-band**: an `agent_message_chunk` whose text starts `⚠ a
 |---|---|---|
 | Subscription chat over ACP | Works | Likely (an unverified forum reply; ask Google in writing) |
 | Subscription delegates over ACP | Works, nothing blocks it | **No, as far as anyone can tell.** Kleron must enforce this itself. |
-| API key chat or delegates over ACP | Works (turns pending billing) | Yes. It's Google's recommended route for third-party agents. |
+| API key chat or delegates over ACP | Works | Yes. It's Google's recommended route for third-party agents. |
 
 So a single ACP adapter could serve every Google user. Delegates are allowed only on API key or Vertex sessions, gated on the `tier` field.
