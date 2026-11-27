@@ -61,7 +61,13 @@ export function vendorFromApiProvider(apiProvider: string | undefined): Antigrav
  */
 export interface ProviderCatalogHealth {
   state: 'ok' | 'degraded'
-  reason?: 'version-gated' | 'not-installed' | 'not-signed-in' | 'not-running' | 'seed-fallback'
+  reason?:
+    | 'disabled'
+    | 'version-gated'
+    | 'not-installed'
+    | 'not-signed-in'
+    | 'not-running'
+    | 'seed-fallback'
   detail?: string
   retryable?: boolean
 }

@@ -1,5 +1,24 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+
+const h = vi.hoisted(() => ({
+  enabled: null as unknown as { value: boolean },
+  notify: vi.fn(),
+  openSettings: vi.fn(),
+  storage: new Map<string, string>()
+}))
+
+vi.mock('@renderer/stores/settings', () => ({
+  useSettingsStore: () => ({
+    get: (key: string) => (key === 'antigravity.enabled' ? h.enabled.value : undefined)
+  })
+}))
+vi.mock('@renderer/utils/notifyError', () => ({ notifyError: h.notify }))
+vi.mock('@renderer/composables/openSettingsAt', () => ({ openSettingsAt: h.openSettings }))
+
+h.enabled = ref(true)
+
 import { useAntigravityModels, ensureModelsForAgent } from '../useAntigravityModels'
 
 // ---------------------------------------------------------------------------
@@ -19,8 +38,16 @@ function mockCatalog(): ReturnType<typeof vi.fn> {
 describe('useAntigravityModels', () => {
   beforeEach(() => {
     ;(globalThis as unknown as { window: { api: Record<string, unknown> } }).window.api = {
-      antigravityListModels: mockCatalog()
+      antigravityListModels: mockCatalog(),
+      antigravityIsInstalled: vi.fn().mockResolvedValue(true)
     }
+    ;(globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => h.storage.get(k) ?? null,
+      setItem: (k: string, v: string) => h.storage.set(k, v)
+    }
+    h.enabled.value = true
+    h.notify.mockClear()
+    h.storage.clear()
   })
 
   afterEach(() => {
@@ -151,5 +178,49 @@ describe('useAntigravityModels', () => {
 
     expect(api).toHaveBeenCalledTimes(1)
     expect(models.value).toHaveLength(1)
+  })
+
+  describe('while the antigravity.enabled opt-in is off', () => {
+    it('never asks main to probe or discover', async () => {
+      h.enabled.value = false
+      const { listModels, checkInstalled, installed, models } = useAntigravityModels()
+
+      await checkInstalled()
+      await listModels(true)
+      expect(window.api.antigravityIsInstalled).not.toHaveBeenCalled()
+      expect(window.api.antigravityListModels).not.toHaveBeenCalled()
+      expect(installed.value).toBe(false)
+      expect(models.value).toEqual([])
+    })
+
+    it('drops the catalog when turned off, and probes again when turned on', async () => {
+      const { listModels, models, installed } = useAntigravityModels()
+      await listModels()
+      expect(models.value).toHaveLength(1)
+
+      h.enabled.value = false
+      await nextTick()
+      expect(models.value).toEqual([])
+      expect(installed.value).toBe(false)
+
+      h.enabled.value = true
+      await vi.waitFor(() => expect(installed.value).toBe(true))
+    })
+
+    it('explains a restored Antigravity selection once per install, with an Open settings action', () => {
+      h.enabled.value = false
+
+      ensureModelsForAgent('antigravity:gemini-3-pro')
+      ensureModelsForAgent('antigravity:gemini-3-flash')
+      expect(window.api.antigravityListModels).not.toHaveBeenCalled()
+      expect(h.notify).toHaveBeenCalledTimes(1)
+
+      const action = h.notify.mock.calls[0][0].actions[0]
+      action.onClick()
+      expect(h.openSettings).toHaveBeenCalledWith({ query: 'antigravity.enabled' })
+
+      ensureModelsForAgent('claude-opus')
+      expect(h.notify).toHaveBeenCalledTimes(1)
+    })
   })
 })

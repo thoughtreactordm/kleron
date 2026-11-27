@@ -612,8 +612,13 @@ export function useAgentConfig() {
     ]
   })
 
-  /** Whether an agent's gating CLI is detected (fails open before detection). */
+  /**
+   * Whether an agent's gating CLI is detected (fails open before detection).
+   * Antigravity also needs its opt-in, so a restored Antigravity selection
+   * falls back to a runnable agent while it's off.
+   */
   function isAgentAvailable(agent: AgentConfig): boolean {
+    if (agent.brand === 'antigravity' && !antigravity.enabled.value) return false
     const cap = agentCapability(agent)
     return !cap || capStore.isAvailable(cap)
   }

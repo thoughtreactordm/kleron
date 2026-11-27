@@ -10,7 +10,7 @@ import type { AntigravityServerManager } from './AntigravityServerManager'
 
 /**
  * Apply Kleron settings to the (singleton) server manager. Reads
- * `antigravity.overrideIdeVersion` from settings and configures the server with
+ * `antigravity.enabled` and `antigravity.overrideIdeVersion` from settings and configures the server with
  * it (or undefined when unset). Safe to call repeatedly across sessions,
  * delegate runs, or catalog queries: `configure()` is idempotent, and early
  * calls where settings aren't ready fall back to the server manager's default.
@@ -18,7 +18,12 @@ import type { AntigravityServerManager } from './AntigravityServerManager'
 export function applyAntigravityServerConfig(server: AntigravityServerManager): void {
   try {
     const overrideIdeVersion = settingsService.get('antigravity.overrideIdeVersion')
-    server.configure({ overrideIdeVersion: overrideIdeVersion || undefined })
+    const enabled = settingsService.get('antigravity.enabled')
+    server.configure({
+      overrideIdeVersion: overrideIdeVersion || undefined,
+      // Only a real boolean gates: a stubbed settings read leaves it alone.
+      enabled: typeof enabled === 'boolean' ? enabled : undefined
+    })
   } catch {
     // Settings not ready yet (e.g. a very early call in tests) — the server
     // manager's hardcoded default still works, just without the override.

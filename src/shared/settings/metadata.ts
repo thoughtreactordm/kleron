@@ -2176,6 +2176,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true
   },
   {
+    key: 'antigravity.enabled',
+    label: 'Use Antigravity (Google)',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Lets Kleron drive Gemini through your Antigravity IDE's local language server. Using Antigravity through third-party software like Kleron breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended. Google may also have humans review your Interactions and use them to train its models, even with telemetry off. Off hides Antigravity from every model picker and Kleron never starts or looks for its language server.",
+    group: 'agents',
+    tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
+  },
+  {
     key: 'antigravity.overrideIdeVersion',
     label: 'Override IDE Version',
     valueType: 'string',

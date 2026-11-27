@@ -210,6 +210,24 @@ export interface AntigravityModelInfo {
 export interface AntigravityServerConfig {
   overrideIdeVersion?: string
   spawnPortCandidates?: readonly number[]
+  /**
+   * The `antigravity.enabled` opt-in (WS40-2). `false` stops our server and
+   * makes `ensureRunning()` refuse; omitted leaves the current value.
+   */
+  enabled?: boolean
+}
+
+export const ANTIGRAVITY_DISABLED_MESSAGE =
+  "Antigravity is turned off. Using it through Kleron breaches Google's terms and can get your " +
+  'Antigravity and Gemini accounts suspended. To use it anyway, turn on Settings → Agent ' +
+  'Runtimes → Use Antigravity (Google).'
+
+/** Thrown by `ensureRunning()` while the `antigravity.enabled` opt-in is off. */
+export class AntigravityDisabledError extends Error {
+  constructor() {
+    super(ANTIGRAVITY_DISABLED_MESSAGE)
+    this.name = 'AntigravityDisabledError'
+  }
 }
 
 export class AntigravityVersionGateError extends Error {
@@ -270,6 +288,9 @@ export class AntigravityServerManager {
   // string the gate wants -- marketing and build versions can differ.
   private detectedIdeVersionRejected = false
   private spawnPortCandidates: readonly number[] = DEFAULT_SPAWN_PORT_CANDIDATES
+  // Open until the host configures it, so the dev harness and unit tests run
+  // without settings. The app applies `antigravity.enabled` at boot.
+  private enabled = true
 
   static shared(): AntigravityServerManager {
     if (!this.instance) this.instance = new AntigravityServerManager()
@@ -292,6 +313,14 @@ export class AntigravityServerManager {
     if (Array.isArray(cfg.spawnPortCandidates) && cfg.spawnPortCandidates.length > 0) {
       // Defensive copy so the caller can't mutate our array after handoff.
       this.spawnPortCandidates = [...cfg.spawnPortCandidates]
+    }
+    if (typeof cfg.enabled === 'boolean') {
+      this.enabled = cfg.enabled
+      // Off drops an attached endpoint too, so nothing keeps talking to it.
+      if (!cfg.enabled) {
+        this.stop()
+        return
+      }
     }
     // Settings changes arrive here, so this is where a version change recycles
     // our own server; callRpc no longer health-checks on every call. Recycling
@@ -443,6 +472,11 @@ export class AntigravityServerManager {
     return candidates.find(existsSafe) ?? candidates[0]
   }
 
+  /** Whether the `antigravity.enabled` opt-in allows spawning or attaching. */
+  isEnabled(): boolean {
+    return this.enabled
+  }
+
   /** True if the Antigravity install (the language server binary) is present. */
   static isInstalled(): boolean {
     return this.binaryPathCandidates().some(existsSafe)
@@ -453,6 +487,7 @@ export class AntigravityServerManager {
    * present, otherwise spawns our own. Idempotent and concurrency-safe.
    */
   async ensureRunning(): Promise<AntigravityEndpoint> {
+    if (!this.enabled) throw new AntigravityDisabledError()
     if (this.endpoint && (await this.isHealthy(this.endpoint))) {
       return this.endpoint
     }

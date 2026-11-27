@@ -95,6 +95,7 @@
     <div
       v-show="
         anyVis(
+          'antigravity.enabled',
           'antigravity.overrideIdeVersion',
           'antigravity.turnTimeoutMs',
           'antigravity.backgroundWaitMaxSeconds',
@@ -111,7 +112,22 @@
       </p>
       <div class="space-y-6">
         <UFormField
-          v-show="vis('antigravity.overrideIdeVersion')"
+          v-show="vis('antigravity.enabled')"
+          :label="label('antigravity.enabled')"
+          description="Off by default. Off hides Antigravity from every model picker, and Kleron never starts or looks for its language server."
+        >
+          <UAlert
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-shield-alert"
+            title="This breaches Google's terms"
+            description="Using Antigravity through third-party software like Kleron breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended. Google may also have humans review your Interactions and use them to train its models, even with telemetry off. Turn this on only if you accept that risk."
+            class="mb-3"
+          />
+          <USwitch v-model="antigravityEnabled" />
+        </UFormField>
+        <UFormField
+          v-show="antigravityEnabled && vis('antigravity.overrideIdeVersion')"
           :label="label('antigravity.overrideIdeVersion')"
           description="Usually left blank. Only set this if the model picker shows a version-gated warning — Antigravity rejected this build as out of date."
         >
@@ -123,7 +139,7 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.turnTimeoutMs')"
+          v-show="antigravityEnabled && vis('antigravity.turnTimeoutMs')"
           :label="label('antigravity.turnTimeoutMs')"
           description="Wall-clock timeout for a single Cascade RPC call before it's treated as dead and retried. Default: 120000"
         >
@@ -138,7 +154,7 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.backgroundWaitMaxSeconds')"
+          v-show="antigravityEnabled && vis('antigravity.backgroundWaitMaxSeconds')"
           :label="label('antigravity.backgroundWaitMaxSeconds')"
           description="How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately. Default: 900"
         >
@@ -153,14 +169,14 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.endCommandsOnClose')"
+          v-show="antigravityEnabled && vis('antigravity.endCommandsOnClose')"
           :label="label('antigravity.endCommandsOnClose')"
           description="When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them."
         >
           <USwitch v-model="antigravityEndCommandsOnClose" />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.transport')"
+          v-show="antigravityEnabled && vis('antigravity.transport')"
           :label="label('antigravity.transport')"
           description="Auto follows a Gemini turn through the language server's push updates, so text appears as it's written and tool cards update at once, and falls back to polling if the stream is unavailable. Poll never subscribes. Applies from the next turn."
         >
@@ -356,6 +372,12 @@ const chatCodexMultiTurn = computed({
 })
 
 // ── Antigravity ───────────────────────────────────────────────────────────────
+
+// The informed opt-in (WS40-2); the runtime settings below only show while it's on.
+const antigravityEnabled = computed({
+  get: () => settingsStore.get('antigravity.enabled') === true,
+  set: (v: boolean) => settingsStore.set('antigravity.enabled', v)
+})
 
 const antigravityTurnTimeoutMs = computed(
   () => settingsStore.get('antigravity.turnTimeoutMs') as number
