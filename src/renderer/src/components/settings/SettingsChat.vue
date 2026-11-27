@@ -98,7 +98,7 @@
         <UFormField
           v-show="vis('usage.readCliLogins')"
           :label="label('usage.readCliLogins')"
-          description="Plan limits for Claude and Codex come from each vendor's own usage endpoint, using the login its CLI saved on this machine."
+          description="Plan limits for Claude, Codex and Antigravity come from each vendor, using the login its CLI saved on this machine."
         >
           <USwitch v-model="usageReadCliLogins" />
           <ul class="type-supporting mt-2 list-disc space-y-1 ps-4 text-muted">
@@ -110,9 +110,14 @@
               Codex: reads <code>~/.codex/auth.json</code> and sends the token only to
               <code>chatgpt.com/backend-api/wham/usage</code>.
             </li>
-            <li>Read-only: Kleron never refreshes, copies or stores either token.</li>
             <li>
-              Off: neither login is read and nothing is sent. Their usage bars say "usage reading
+              Antigravity (Google sign-in): runs <code>agy -p /usage</code> and
+              <code>agy -p /credits</code>, read-only commands that start no agent turn. agy uses
+              its own login; Kleron never sees it.
+            </li>
+            <li>Read-only: Kleron never refreshes, copies or stores any of these tokens.</li>
+            <li>
+              Off: no login is read, nothing is sent or run. Their usage bars say "usage reading
               off".
             </li>
           </ul>

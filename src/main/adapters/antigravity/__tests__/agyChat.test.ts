@@ -25,10 +25,24 @@ import {
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '__fixtures__', 'agy-acp')
 
 function fixture(name: string): FixtureEntry[] {
-  return readFileSync(join(FIXTURES, `${name}.ndjson`), 'utf8')
+  const entries = readFileSync(join(FIXTURES, `${name}.ndjson`), 'utf8')
     .split('\n')
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as FixtureEntry)
+  // The probe's Google transcripts open a session with no `authenticate`; agy
+  // 1.5.18 now asks for `oauth-personal` first (WS40-12), so Kleron sends it.
+  if (!name.startsWith('login-')) return entries
+  const initAt = entries.findIndex((e) => e.dir === 'agent' && e.msg.id === 1)
+  return [
+    ...entries.slice(0, initAt + 1),
+    {
+      dir: 'client',
+      t: 0,
+      msg: { jsonrpc: '2.0', id: 9001, method: 'authenticate' } as WireMessage
+    },
+    { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id: 9001, result: {} } as WireMessage },
+    ...entries.slice(initAt + 1)
+  ]
 }
 
 /** The recorded client `session/new` (or `session/load`) cwd: the probe's workspace. */
@@ -203,7 +217,6 @@ const say = (text: string): FixtureEntry => ({
 })
 
 function scripted(opts: {
-  auth?: boolean
   tier?: AgyTier
   turn?: FixtureEntry[]
   setConfig?: number
@@ -211,7 +224,9 @@ function scripted(opts: {
   return [
     request('initialize'),
     result(INIT),
-    ...(opts.auth ? [request('authenticate'), result({})] : []),
+    // Every sign-in authenticates: Google with `oauth-personal` (WS40-12).
+    request('authenticate'),
+    result({}),
     request('session/new'),
     result({
       sessionId: SESSION_ID,
@@ -305,6 +320,9 @@ describe('AgyAcpChat on the probe transcripts', () => {
     const tools = fixture('login-tools')
     const h = (current = harness([tools]))
     await h.chat.start({ conversationId: 'c', cwd: cwdOf(tools) })
+    const auth = h.spawned[0].fake.received.find((r) => r.method === 'authenticate')
+    expect(auth?.params).toEqual({ methodId: 'oauth-personal' })
+    expect(h.spawned[0].opts.env).toEqual({ GEMINI_API_KEY: undefined })
     expect(h.tiers).toEqual([
       {
         signIn: 'google',
@@ -397,7 +415,7 @@ describe('AgyAcpChat scripted', () => {
 
   it('warns once when a key sign-in comes back on a subscription', async () => {
     const h = (current = harness(
-      [scripted({ auth: true, setConfig: 1, tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } })],
+      [scripted({ setConfig: 1, tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } })],
       { signIn: () => ({ kind: 'api-key', apiKey: 'AIza-test-key-0001' }) }
     ))
     await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
@@ -623,7 +641,7 @@ describe('AgyAcpChat gated (a Familiar run)', () => {
 
   it('hands the gate to the hook on a key sign-in', async () => {
     const seen: Array<ToolGate | undefined> = []
-    const h = (current = harness([scripted({ auth: true, setConfig: 1 })], {
+    const h = (current = harness([scripted({ setConfig: 1 })], {
       signIn: KEY,
       attachEditHook: async (opts) => {
         seen.push(opts.gate)
@@ -638,7 +656,7 @@ describe('AgyAcpChat gated (a Familiar run)', () => {
 
   it('refuses a key session that agy opened on a subscription anyway', async () => {
     const h = (current = harness(
-      [scripted({ auth: true, setConfig: 1, tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } })],
+      [scripted({ setConfig: 1, tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } })],
       { signIn: KEY, attachEditHook: okHook }
     ))
     await expect(
@@ -647,7 +665,7 @@ describe('AgyAcpChat gated (a Familiar run)', () => {
   })
 
   it("fails closed when the gate hook can't be placed, or there is no hook", async () => {
-    const h = (current = harness([scripted({ auth: true, setConfig: 1 })], {
+    const h = (current = harness([scripted({ setConfig: 1 })], {
       signIn: KEY,
       attachEditHook: async () => {
         throw new Error('another Kleron run is using .agents/hooks.json')
@@ -660,7 +678,7 @@ describe('AgyAcpChat gated (a Familiar run)', () => {
     )
     expect(h.spawned).toEqual([])
     h.chat.stopAll()
-    const bare = (current = harness([scripted({ auth: true, setConfig: 1 })], { signIn: KEY }))
+    const bare = (current = harness([scripted({ setConfig: 1 })], { signIn: KEY }))
     await expect(
       bare.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
     ).rejects.toThrow(/couldn't attach its tool gate to Antigravity \(no hook is available\)/)

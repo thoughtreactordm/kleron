@@ -272,7 +272,6 @@ export function createAgyChatProfile(
     async afterInitialize(ctx, init) {
       const { signIn } = ctx.proc
       ctx.log('agy-sign-in', { kind: signIn.kind, agent: init.agentInfo?.version })
-      if (signIn.kind === 'google') return
       try {
         await agyAuthenticate(signIn, init, (work) => ctx.request(work), ctx.conn)
       } catch (err) {

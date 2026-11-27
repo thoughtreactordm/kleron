@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
 const h = vi.hoisted(() => ({
   enabled: null as unknown as { value: boolean },
@@ -139,9 +139,42 @@ describe('useAntigravityModels', () => {
     await listModels()
     expect(health.value).toMatchObject({ reason: 'not-running', retryable: true })
 
+    // Not straight away: callers re-run on every catalog change, so an
+    // immediate retry would loop (one `agy` spawn a second).
     await listModels()
+    expect(api).toHaveBeenCalledTimes(1)
+
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 31_000)
+    try {
+      await listModels()
+    } finally {
+      clock.mockRestore()
+    }
     expect(api).toHaveBeenCalledTimes(2)
     expect(models.value).toEqual([{ key: 'live-model', displayName: 'Live Model' }])
+  })
+
+  it('does not respawn agy in a loop when an empty degraded read re-fires a watcher', async () => {
+    const api = vi.fn().mockResolvedValue({
+      models: [],
+      health: { state: 'degraded', reason: 'not-signed-in', detail: 'no', retryable: true }
+    })
+    ;(window as unknown as { api: Record<string, unknown> }).api = { antigravityListModels: api }
+    const { listModels, health } = useAntigravityModels()
+
+    // The chat store's `availableAgents` watcher calls this on every health change.
+    const stop = watch(health, () => void listModels())
+    try {
+      await listModels()
+      for (let i = 0; i < 5; i++) await nextTick()
+    } finally {
+      stop()
+    }
+    expect(api).toHaveBeenCalledTimes(1)
+
+    await listModels(true)
+    expect(api).toHaveBeenCalledTimes(2)
   })
 
   it('does not re-fetch after a degraded result explicitly marked retryable: false (e.g. not-installed)', async () => {

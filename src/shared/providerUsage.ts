@@ -481,6 +481,8 @@ export type ProviderSignIn =
 export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
   claude: { kind: 'cli', command: 'claude auth login' },
   openai: { kind: 'cli', command: 'codex login' },
+  // A bare `agy` opens its TUI, which walks a first run through Google sign-in.
+  antigravity: { kind: 'cli', command: 'agy' },
   kiro: { kind: 'cli', command: 'kiro-cli login' },
   openrouter: {
     kind: 'api-key',
