@@ -114,7 +114,8 @@ describe('agy key catalog', () => {
     ])
     expect(a).toEqual({
       models: [{ id: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }],
-      contextLength: 1_048_576
+      contextLength: 1_048_576,
+      tier: null
     })
     expect(b).toBe(a)
     expect(spawns).toBe(1)

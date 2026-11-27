@@ -1,10 +1,11 @@
 /**
- * The models a Gemini API key (or Vertex) session offers, for the delegate
- * roster and router. Read from a real `agy acp` session's
- * `models.availableModels`, because the key and the subscription sign-ins
- * list different models (25 Gemini-only ids on a key in the probe), and
- * nothing is hard-coded. A catalog belongs to one sign-in: a new key or a
- * switch to Vertex reads it again.
+ * The models an `agy acp` session offers on one sign-in: for the chat's model
+ * picker (any sign-in) and the delegate roster and router (a key or Vertex).
+ * Read from a real session's `models.availableModels`, because the key and
+ * the subscription sign-ins list different models (25 Gemini-only ids on a
+ * key in the probe), and nothing is hard-coded. A catalog belongs to one
+ * sign-in: a new key or a switch to Vertex or Google reads it again. It also
+ * keeps the plan (`_meta.antigravity.tier`) the session said it was on.
  *
  * agy reports one context window per session (`usage_update.size`, 1,048,576
  * in the probe), not one per model, so `contextLength` is that window. agy
@@ -13,16 +14,21 @@
 import { createHash } from 'crypto'
 import {
   agyModelsOf,
+  agySubscriptionTier,
   openAgyApiSession,
-  type AgyApiSignIn,
+  openAgySession,
   type AgyModelInfo,
-  type AgySessionOptions
+  type AgySessionOptions,
+  type AgySignIn,
+  type AgyTier
 } from './agyAcp'
 
 export interface AgyCatalog {
   models: AgyModelInfo[]
   /** The session's context window, when agy reported one. */
   contextLength?: number
+  /** The subscription the session was on; null on a key or Vertex; unset when unknown. */
+  tier?: AgyTier | null
 }
 
 /** How long a catalog read waits for the `usage_update` that carries the window. */
@@ -32,18 +38,18 @@ const cache = new Map<string, AgyCatalog>()
 const inflight = new Map<string, Promise<AgyCatalog>>()
 
 /** Which sign-in a catalog belongs to, without keeping the key itself. */
-export function agySignInFingerprint(signIn: AgyApiSignIn): string {
-  if (signIn.kind === 'vertex') return 'vertex'
+export function agySignInFingerprint(signIn: AgySignIn): string {
+  if (signIn.kind === 'vertex' || signIn.kind === 'google') return signIn.kind
   return `api-key:${createHash('sha256').update(signIn.apiKey).digest('hex').slice(0, 16)}`
 }
 
-export function cachedAgyCatalog(signIn: AgyApiSignIn): AgyCatalog | null {
+export function cachedAgyCatalog(signIn: AgySignIn): AgyCatalog | null {
   return cache.get(agySignInFingerprint(signIn)) ?? null
 }
 
 /** Keep what a session (a delegate run, a catalog read) reported. */
 export function recordAgyCatalog(
-  signIn: AgyApiSignIn,
+  signIn: AgySignIn,
   session: unknown,
   contextLength?: number
 ): AgyCatalog | null {
@@ -51,7 +57,11 @@ export function recordAgyCatalog(
   if (models.length === 0) return null
   const key = agySignInFingerprint(signIn)
   const window = contextLength ?? cache.get(key)?.contextLength
-  const catalog: AgyCatalog = { models, ...(window !== undefined && { contextLength: window }) }
+  const catalog: AgyCatalog = {
+    models,
+    ...(window !== undefined && { contextLength: window }),
+    tier: agySubscriptionTier(session)
+  }
   cache.set(key, catalog)
   return catalog
 }
@@ -71,7 +81,7 @@ export function agyWindowOf(update: unknown): number | undefined {
  * fallback) for the caller to report or swallow.
  */
 export function loadAgyCatalog(
-  signIn: AgyApiSignIn,
+  signIn: AgySignIn,
   cwd: string,
   spawn?: AgySessionOptions['spawn']
 ): Promise<AgyCatalog> {
@@ -82,15 +92,16 @@ export function loadAgyCatalog(
     let window: number | undefined
     let sawWindow: () => void = () => {}
     const windowSeen = new Promise<void>((resolve) => (sawWindow = resolve))
-    const session = await openAgyApiSession({
-      signIn,
-      cwd,
-      spawn,
-      onUpdate: ({ update }) => {
-        window ??= agyWindowOf(update)
-        if (window !== undefined) sawWindow()
-      }
-    })
+    const onUpdate: AgySessionOptions['onUpdate'] = ({ update }) => {
+      window ??= agyWindowOf(update)
+      if (window !== undefined) sawWindow()
+    }
+    // A key or Vertex read refuses a session that fell back to the
+    // subscription: the delegate roster must never list those models.
+    const session =
+      signIn.kind === 'google'
+        ? await openAgySession({ signIn, cwd, spawn, onUpdate })
+        : await openAgyApiSession({ signIn, cwd, spawn, onUpdate })
     try {
       await Promise.race([windowSeen, new Promise((r) => setTimeout(r, WINDOW_WAIT_MS))])
       return recordAgyCatalog(signIn, session.session, window) ?? { models: [] }
@@ -100,6 +111,12 @@ export function loadAgyCatalog(
   })().finally(() => inflight.delete(key))
   inflight.set(key, run)
   return run
+}
+
+/** Note the plan a live chat session opened on, for the sign-in's catalog. */
+export function recordAgyTier(signIn: AgySignIn, tier: AgyTier | null): void {
+  const catalog = cache.get(agySignInFingerprint(signIn))
+  if (catalog) catalog.tier = tier
 }
 
 /** Tests only. */

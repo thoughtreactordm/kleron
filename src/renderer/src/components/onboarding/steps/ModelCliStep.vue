@@ -198,11 +198,14 @@ function antigravityRow(): BrandRow {
     icon: AGENT_BRAND_ICONS.antigravity
   }
   if (probingAntigravity.value || antigravity.loading.value) return { ...base, status: 'checking' }
+  const viaAgy = settingsStore.get('antigravity.chatTransport') !== 'cascade'
   if (!antigravity.installed.value) {
     return {
       ...base,
       status: 'missing',
-      hint: 'Requires the Antigravity IDE. Kleron reuses its sign-in, so no API key is needed.'
+      hint: viaAgy
+        ? "Requires Google's Antigravity CLI (`agy`), signed in with Google or set up with a Gemini API key."
+        : 'Requires the Antigravity IDE. Kleron reuses its sign-in, so no API key is needed.'
     }
   }
   const health = antigravity.health.value
@@ -212,7 +215,9 @@ function antigravityRow(): BrandRow {
       status: 'limited',
       hint:
         health.detail ??
-        'Model discovery is degraded. Open the Antigravity IDE and sign in, then re-check.'
+        (viaAgy
+          ? 'Model discovery is degraded. Run `agy` in a terminal and sign in, then re-check.'
+          : 'Model discovery is degraded. Open the Antigravity IDE and sign in, then re-check.')
     }
   }
   return { ...base, status: 'detected' }

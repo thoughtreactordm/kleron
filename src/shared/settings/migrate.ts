@@ -343,6 +343,13 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
 
   if (migrateRetiredFamiliar(raw)) changed = true
 
+  // WS40-5: `antigravity.apiAuth` gained the Google sign-in, which replaced
+  // 'off' (no delegates) as the default.
+  if (raw['antigravity.apiAuth'] === 'off') {
+    delete raw['antigravity.apiAuth']
+    changed = true
+  }
+
   // WS29-1: the Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']
   if (ollamaModels && typeof ollamaModels === 'object' && 'insights' in ollamaModels) {

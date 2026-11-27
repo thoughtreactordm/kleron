@@ -1,0 +1,292 @@
+/**
+ * Antigravity chat over Google's own `agy acp` (WS40-5): the compliant Google
+ * transport. Kleron spawns the unmodified binary and acts as an ACP client on
+ * the shared {@link AcpChatSession}. `agy` owns the Google sign-in, so Kleron
+ * never sees a token. This file is what agy does differently from plain ACP
+ * (contract: wiki `spike-agy-acp-probe`, agy 1.5.18):
+ *
+ * - **sign-in**: Google (the user's subscription; no `authenticate`), a Gemini
+ *   API key (`GEMINI_API_KEY` + `authenticate gemini-api-key`) or Vertex
+ *   (`authenticate agent-platform`). The sign-in is read at each spawn and
+ *   travels with the process, so a re-spawn after a settings change can't mix
+ *   one process's env with another's `authenticate`.
+ * - **plan**: `_meta.antigravity.tier` on new/load says which subscription a
+ *   session is on. A key or Vertex session that comes back on one is warned
+ *   about once (chat may run on a subscription; a delegate may not).
+ * - **models**: Kleron's model id is one of `models.availableModels` (model ×
+ *   thought level, `gemini-4-neon-high`), set as the `model` and
+ *   `thought_level` config options. Nothing is hard-coded: the two sign-ins
+ *   list different models.
+ * - **modes**: Default → `default`, Auto → `auto` (or `accept-edits` where a
+ *   key session has no `auto`), Plan → `plan`.
+ * - **tools**: agy reads, edits and runs commands itself (it never calls the
+ *   client's `fs/*`), so those capabilities are advertised off. Its tool calls
+ *   name their arguments `Path` / `CommandLine` / `Cwd`, MCP calls are
+ *   `mcp_<server>_<tool>`, and results open with `Created At:` / `Completed
+ *   At:` lines, which are stripped.
+ * - **failures**: a failed model call arrives as reply text opening with
+ *   `⚠ agent executor error:`; the turn ends with an error card and remedy.
+ *
+ * `--override_user_agent_name` is never passed: Google sees Kleron honestly.
+ * Electron-free; `agySession.ts` wires the app's deps.
+ */
+import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
+import {
+  spawnAcpProcess,
+  type AcpExit,
+  type AcpProcess,
+  type AcpSpawnOptions
+} from '../acp/acpProcess'
+import {
+  AcpChatSession,
+  AcpLinkError,
+  type AcpChatProfile,
+  type AcpConfig,
+  type AcpSessionDeps,
+  type AcpWanted
+} from '../acp/AcpChatSession'
+import type { AcpEventDialect, AcpToolCall } from '../acp/events'
+import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
+import {
+  AGY_ACP_ARGV,
+  AGY_COMMAND,
+  AGY_NOT_INSTALLED_REMEDY,
+  AGY_SIGN_IN_REMEDY,
+  agyAuthenticate,
+  agySpawnEnv,
+  agySubscriptionTier,
+  describeAgyExecutorError,
+  describeAgySessionError,
+  isAgyExecutorError,
+  isAgySignInFailure,
+  type AgySignIn,
+  type AgyTier
+} from './agyAcp'
+
+/** An `agy acp` child, with the sign-in it was spawned for. */
+export type AgyProcess = AcpProcess & { signIn: AgySignIn }
+
+// ── Dialect ─────────────────────────────────────────────────────────────────
+
+/** agy's argument names → the ones the shared normalizer reads. */
+const INPUT_KEYS: Record<string, string> = {
+  Path: 'path',
+  AbsolutePath: 'path',
+  TargetFile: 'targetFile',
+  CommandLine: 'command',
+  Cwd: 'cwd'
+}
+
+/** agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`. */
+function agyMcpTool(name: string): { server: string; tool: string } | undefined {
+  const m = /^mcp_([^_]+)_(.+)$/.exec(name)
+  return m ? { server: m[1], tool: m[2] } : undefined
+}
+
+/** The timestamp lines agy opens every tool result with, on both sign-ins. */
+const TIMESTAMP_LINE = /^(?:Created|Completed) At: .*(?:\r?\n|$)/
+
+export function stripAgyTimestamps(text: string): string {
+  let out = text
+  while (TIMESTAMP_LINE.test(out)) out = out.replace(TIMESTAMP_LINE, '')
+  return out
+}
+
+const AGY_EVENT_DIALECT: AcpEventDialect = {
+  agentName: 'Antigravity',
+  usageSource: 'antigravity',
+  patchToolCall(call: AcpToolCall, update: ToolCallUpdate): void {
+    // Non-standard: agy repeats its own tool name (`run_command`, `mcp_kleron_x`).
+    const name = (update as { name?: unknown }).name
+    if (typeof name !== 'string') return
+    const mcp = agyMcpTool(name)
+    if (mcp) {
+      call.serverName = mcp.server
+      call.mcpTool = mcp.tool
+    }
+  },
+  toolInput(input, call) {
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(input)) {
+      if (key === 'toolSummary') {
+        // agy's own one-line summary: the shell chip's description, noise elsewhere.
+        if (call.kind === 'execute') out.description = value
+        continue
+      }
+      if (key === 'WaitMsBeforeAsync') continue
+      if (key === 'Content' && call.kind === 'edit') {
+        out.text = value
+        continue
+      }
+      out[INPUT_KEYS[key] ?? key] = value
+    }
+    return out
+  },
+  resultText: (text) => stripAgyTimestamps(text)
+}
+
+export const AGY_DIALECT: AcpPermissionDialect = {
+  ...AGY_EVENT_DIALECT,
+  id: 'agy',
+  permissionMeta(_params, call): Partial<AcpPermissionMeta> | undefined {
+    if (call.serverName) {
+      return {
+        consent: { capability: 'mcp' },
+        mcpTool: { identity: { serverName: call.serverName, toolName: call.mcpTool } }
+      }
+    }
+    if (call.kind === 'execute') {
+      const input = (call.rawInput ?? {}) as Record<string, unknown>
+      return typeof input.CommandLine === 'string'
+        ? { command: input.CommandLine, consent: { capability: 'shell' } }
+        : undefined
+    }
+    return undefined
+  },
+  // agy names the server from the `mcpServers` entry Kleron declared on this process.
+  isOwnMcpCall: (call, meta, server) =>
+    meta?.consent?.capability === 'mcp' && call.serverName === server
+}
+
+// ── Config ──────────────────────────────────────────────────────────────────
+
+/**
+ * Split Kleron's model id (`gemini-4-neon-high`) into the `model` option value
+ * and the thought level, against the values the session offers. The longest
+ * matching base wins; an id that is itself a base has no thought level
+ * (`gpt-oss-120b-medium`).
+ */
+export function agySplitModel(
+  modelId: string,
+  config: Pick<AcpConfig, 'choices'>
+): { model: string; thought?: string } | null {
+  const bases = config.choices.get('model') ?? []
+  if (bases.includes(modelId)) return { model: modelId }
+  const base = bases
+    .filter((b) => modelId.startsWith(`${b}-`))
+    .sort((a, b) => b.length - a.length)[0]
+  return base ? { model: base, thought: modelId.slice(base.length + 1) } : null
+}
+
+/** The mode for Kleron's composer mode, among the ones this session offers. */
+function agyModeFor(mode: AcpWanted['mode'], offered: readonly string[]): string {
+  if (mode === 'plan') return 'plan'
+  if (mode === 'auto') return offered.includes('auto') ? 'auto' : 'accept-edits'
+  return 'default'
+}
+
+/** Model, then thought level (its values are per model), then mode. */
+export function agyConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]> {
+  const out: Array<[string, string]> = []
+  const split = wanted.model ? agySplitModel(wanted.model, config) : null
+  if (split) {
+    out.push(['model', split.model])
+    // After the model: the set response re-advertises that model's levels.
+    if (split.thought) out.push(['thought_level', split.thought])
+  }
+  out.push(['mode', agyModeFor(wanted.mode, config.choices.get('mode') ?? [])])
+  return out
+}
+
+// ── Profile ─────────────────────────────────────────────────────────────────
+
+function describeAgyExit(exit: AcpExit | null, stderr: string[], proc: AgyProcess): string {
+  if (exit?.spawnError)
+    return `Couldn't launch \`agy\` (${exit.spawnError}). ${AGY_NOT_INSTALLED_REMEDY}`
+  if (proc.signIn.kind === 'google' && stderr.some(isAgySignInFailure)) {
+    return `agy isn't signed in to Google. ${AGY_SIGN_IN_REMEDY}`
+  }
+  const how = exit?.signal
+    ? `was killed (${exit.signal})`
+    : exit?.code != null
+      ? `exited with code ${exit.code}`
+      : 'disconnected'
+  const last = stderr.at(-1)
+  return (
+    `agy acp ${how}.${last ? ` Last output: ${last}` : ''} ` +
+    'Send your message again to restart it and resume this session, or run `agy` in a terminal to check it.'
+  )
+}
+
+export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
+  /** The sign-in to spawn with, read fresh for each process. */
+  signIn(): AgySignIn
+  /** Tests inject the fake agent here. */
+  spawnProcess?(opts: AcpSpawnOptions): AcpProcess
+  /** The plan a session opened on (null: a key or Vertex), for the settings status line. */
+  onTier?(signIn: AgySignIn, tier: AgyTier | null): void
+}
+
+export function createAgyChatProfile(
+  deps: Pick<AgyChatDeps, 'onTier'>
+): AcpChatProfile<AgyProcess> {
+  /** Conversations already warned that a key sign-in came back on a subscription. */
+  const tierWarned = new Set<string>()
+  return {
+    dialect: AGY_DIALECT,
+    logTag: '[AgyAcpChat]',
+    turnTimeoutSetting: 'Settings → Agent runtimes → Antigravity → Turn Timeout',
+    // agy reads, edits and runs commands itself; it never called fs/* in the probe.
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    async afterInitialize(ctx, init) {
+      const { signIn } = ctx.proc
+      ctx.log('agy-sign-in', { kind: signIn.kind, agent: init.agentInfo?.version })
+      if (signIn.kind === 'google') return
+      try {
+        await agyAuthenticate(signIn, init, (work) => ctx.request(work), ctx.conn)
+      } catch (err) {
+        throw new AcpLinkError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    onSessionOpened(ctx, result) {
+      const { signIn } = ctx.proc
+      const tier = agySubscriptionTier(result)
+      ctx.log('agy-tier', { signIn: signIn.kind, tier: tier?.id ?? null })
+      deps.onTier?.(signIn, tier)
+      if (!tier || signIn.kind === 'google' || tierWarned.has(ctx.conversationId)) return
+      tierWarned.add(ctx.conversationId)
+      const plan = tier.name ? ` (${tier.name})` : ''
+      ctx.emit({
+        type: 'agent:warning',
+        message:
+          `agy started this chat on your Google subscription${plan}, not the ` +
+          `${signIn.kind === 'api-key' ? 'Gemini API key' : 'Vertex sign-in'} you chose. ` +
+          'Check the sign-in in Settings → Agent runtimes → Antigravity.'
+      })
+    },
+    configFor: agyConfigFor,
+    offeredModels: (config) => config.models,
+    describeExit: describeAgyExit,
+    describeStartError: (err, proc) => describeAgySessionError(err, proc.signIn),
+    turnFailure: {
+      matches: isAgyExecutorError,
+      describe: (text, proc) =>
+        describeAgyExecutorError(text, { chat: true, subscription: proc.signIn.kind === 'google' })
+    }
+  }
+}
+
+/** The Antigravity chat sessions over `agy acp`, one process per conversation. */
+export class AgyAcpChat extends AcpChatSession<AgyProcess> {
+  constructor(deps: AgyChatDeps) {
+    const { signIn, spawnProcess, onTier, ...rest } = deps
+    const spawn = spawnProcess ?? spawnAcpProcess
+    super(
+      {
+        ...rest,
+        spawn: (cwd, onStderrLine) => {
+          const current = signIn()
+          const proc = spawn({
+            command: AGY_COMMAND,
+            args: AGY_ACP_ARGV,
+            cwd,
+            ...agySpawnEnv(current),
+            onStderrLine
+          })
+          return Object.assign(proc, { signIn: current })
+        }
+      },
+      createAgyChatProfile({ onTier })
+    )
+  }
+}

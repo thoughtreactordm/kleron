@@ -657,14 +657,23 @@ export interface SettingsSchema {
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
   'kimi.baseUrl': string
   /**
-   * Informed opt-in for the Antigravity Cascade adapter (WS40-2). Off hides the
-   * brand and never spawns or discovers the language server. Using Antigravity
-   * through third-party software breaches Google's terms.
+   * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
+   * never spawns `agy` or discovers the language server. Covers both chat
+   * transports; the Cascade one breaches Google's terms.
    */
   'antigravity.enabled': boolean
+  /**
+   * How a new Gemini chat reaches Google (WS40-5): Google's own `agy acp`, or
+   * the Antigravity IDE's language server (Cascade, until it is deleted). A
+   * running chat keeps the transport it started on.
+   */
+  'antigravity.chatTransport': 'acp' | 'cascade'
   /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
   'antigravity.overrideIdeVersion': string
-  /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */
+  /**
+   * agy ACP: how long (ms) a turn may go without progress before it is
+   * cancelled. Cascade: the timeout of a single RPC call.
+   */
   'antigravity.turnTimeoutMs': number
   /**
    * How long (seconds) a Cascade turn that ended with background work still
@@ -688,12 +697,11 @@ export interface SettingsSchema {
    */
   'antigravity.transport': 'auto' | 'poll'
   /**
-   * How Kleron signs `agy acp` in for API use (WS40-3): a Gemini API key, Vertex
-   * (Application Default Credentials), or 'off'. Never a Google subscription,
-   * which is what lets Gemini run delegates. The ACP chat transport (WS40-5)
-   * shares the key.
+   * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
+   * already has (a subscription: chat only), a Gemini API key, or Vertex
+   * (Application Default Credentials). Only the last two run delegates.
    */
-  'antigravity.apiAuth': 'off' | 'api-key' | 'vertex'
+  'antigravity.apiAuth': 'google' | 'api-key' | 'vertex'
   /** Gemini API key for `agy acp` (encrypted at rest). */
   'antigravity.geminiApiKey': string
   /**

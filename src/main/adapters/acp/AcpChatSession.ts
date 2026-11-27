@@ -145,6 +145,10 @@ export interface AcpConfig {
   choices: Map<string, string[]>
   /** The last non-plan `mode`, to return to when Kleron leaves Plan. */
   baseMode: string | undefined
+  /** Standard ACP `models.availableModels` ids, when the agent lists them (agy does). */
+  models: string[] | undefined
+  /** Standard ACP `models.currentModelId`: the session's own default. */
+  currentModel: string | undefined
 }
 
 /** What Kleron asks of a session: the composer's model, effort and mode. */
@@ -217,9 +221,9 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
   /** The Kleron model ids this session offers, or undefined before it says. */
   offeredModels(config: AcpConfig): string[] | undefined
   /** An exit (or a failed spawn) as the user can act on it. */
-  describeExit(exit: AcpExit | null, stderr: string[]): string
-  /** A failed `session/new` / `session/load`, when the profile can say more. */
-  describeStartError?(err: unknown): string | undefined
+  describeExit(exit: AcpExit | null, stderr: string[], proc: P): string
+  /** A failed `session/new`, when the profile can say more. */
+  describeStartError?(err: unknown, proc: P): string | undefined
   /** Agent notifications under the profile's vendor prefix (`_kiro/`). */
   vendorPrefix?: string
   onVendorNotification?(
@@ -242,7 +246,7 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    * A reply the agent sends as text when the model call failed (agy's
    * `⚠ agent executor error:`). Such a turn ends with this card, not the text.
    */
-  turnFailure?: { matches(text: string): boolean; describe(text: string): string }
+  turnFailure?: { matches(text: string): boolean; describe(text: string, proc: P): string }
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
@@ -508,7 +512,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       gated: !!handler || !!toolGate,
       // The renderer pushes the real mode right after start; until then, ask.
       permissionMode: 'default',
-      config: { values: new Map(), choices: new Map(), baseMode: undefined },
+      config: {
+        values: new Map(),
+        choices: new Map(),
+        baseMode: undefined,
+        models: undefined,
+        currentModel: undefined
+      },
       configApplied: Promise.resolve(),
       planWarned: false,
       modelWarned: false,
@@ -778,6 +788,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
               link.conn.agent.request('session/fork', { ...common, sessionId: resumeId })
             )
             this.recordConfig(entry, forked?.configOptions)
+            this.recordModels(entry, forked)
             sessionId = forked.sessionId
             profile.onSessionOpened?.(ctx, forked)
             this.log('session-fork', conversationId, {})
@@ -793,6 +804,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
             link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
           )
           this.recordConfig(entry, loaded?.configOptions)
+          this.recordModels(entry, loaded)
           this.log('session-load', conversationId, { replayDropped: link.replayDropped })
           // Nothing replayed means nothing restored: open a new session, so the
           // id changes and a caller holding fallback context (a Familiar
@@ -818,6 +830,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
         // A fresh session has never seen the mode steer.
         entry.modeSteerSent = undefined
         this.recordConfig(entry, created.configOptions)
+        this.recordModels(entry, created)
         profile.onSessionOpened?.(ctx, created)
         this.log('session-new', conversationId, { resumeRequested: !!resumeId })
         if (entry.forkPending && resumeId) {
@@ -858,10 +871,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       if (!link.closing) this.closeLink(entry, link, 'connect-failed')
       if (err instanceof AcpLinkError) throw err
       if (transportDropped) {
-        throw new AcpLinkError(profile.describeExit(await link.downed, proc.stderrTail()))
+        throw new AcpLinkError(profile.describeExit(await link.downed, proc.stderrTail(), proc))
       }
       throw new AcpLinkError(
-        profile.describeStartError?.(err) ??
+        profile.describeStartError?.(err, proc) ??
           `${this.name} couldn't start a session: ${errorMessage(err)}`
       )
     }
@@ -1004,6 +1017,18 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /** Note the standard ACP `models` a new/load/fork result lists (unstable in ACP v1). */
+  private recordModels(entry: AcpEntry<P>, result: unknown): void {
+    const models = (result as { models?: { availableModels?: unknown; currentModelId?: unknown } })
+      ?.models
+    if (!models || !Array.isArray(models.availableModels)) return
+    entry.config.models = models.availableModels.flatMap((m) => {
+      const id = (m as { modelId?: unknown } | null)?.modelId
+      return typeof id === 'string' && id ? [id] : []
+    })
+    if (typeof models.currentModelId === 'string') entry.config.currentModel = models.currentModelId
+  }
+
   /** Queue a sync of the agent's config to the entry's mode. Never rejects. */
   private applyConfig(entry: AcpEntry<P>, link: AcpLink<P>): Promise<void> {
     entry.configApplied = entry.configApplied
@@ -1069,10 +1094,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private recoverStaleModel(entry: AcpEntry<P>): void {
     const models = this.profile.offeredModels(entry.config)
     if (!entry.model || !models?.length || models.includes(entry.model)) return
-    const preferred = this.deps.defaultModel?.()
-    const fallback =
-      (preferred && models.includes(preferred) ? preferred : undefined) ??
-      (models.includes('auto') ? 'auto' : models[0])
+    // The catalog's default, else the session's own, else `auto`, else the first.
+    const preferred = [this.deps.defaultModel?.(), entry.config.currentModel, 'auto']
+    const fallback = preferred.find((m) => m && models.includes(m)) ?? models[0]
     this.log('model-unavailable', entry.conversationId, { model: entry.model, fallback })
     const stale = entry.model
     entry.model = fallback
@@ -1182,7 +1206,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     entry.dead = true
     this.emit(entry, {
       type: 'agent:error',
-      message: this.profile.describeExit(exit, link.proc.stderrTail())
+      message: this.profile.describeExit(exit, link.proc.stderrTail(), link.proc)
     })
   }
 
@@ -1220,7 +1244,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       )
       this.emitPromptUsage(entry, res)
       const failure =
-        turn.failureText !== null ? this.profile.turnFailure?.describe(turn.failureText) : undefined
+        turn.failureText !== null
+          ? this.profile.turnFailure?.describe(turn.failureText, link.proc)
+          : undefined
       if (failure) this.log('turn-failed', entry.conversationId, { inBand: true })
       this.settleTurn(entry, turn, res.stopReason === 'cancelled' ? 'interrupted' : '', failure)
     } catch (err) {
@@ -1356,6 +1382,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
    * True when the chunk was taken.
    */
   private catchFailure(turn: AcpTurn, update: SessionNotification['update']): boolean {
+    if (!this.profile.turnFailure) return false
     if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') {
       return false
     }

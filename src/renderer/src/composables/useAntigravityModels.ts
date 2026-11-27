@@ -1,22 +1,30 @@
 // ---------------------------------------------------------------------------
-// useAntigravityModels — renderer seam for the Antigravity Cascade catalog
+// useAntigravityModels — renderer seam for the Antigravity model catalog
 // ---------------------------------------------------------------------------
 //
-// Lists models discovered live off the local Antigravity language server (no
-// API key — auth rides the user's existing Antigravity IDE login). Falls back
-// to a small seed list when discovery fails; `health` explains why.
+// Lists the models the selected chat transport offers (WS40-5): on agy ACP, a
+// short `agy acp` session on the configured sign-in (`agy` owns a Google
+// sign-in; a key or Vertex is passed through), with the plan it reported in
+// `account`; on Cascade, models discovered live off the local Antigravity
+// language server, falling back to a small seed list. `health` explains why a
+// list is short or empty.
 //
 // Everything here sits behind the `antigravity.enabled` opt-in (WS40-2): while
 // it's off the catalog is empty, `installed` is false, and nothing asks main
-// to probe, spawn or discover the language server.
+// to probe or spawn `agy` or the language server. Switching the transport or
+// the sign-in drops the catalog, since each lists different models.
 
 import { computed, effectScope, ref, watch, type ComputedRef } from 'vue'
-import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
+import type {
+  AntigravityAccount,
+  AntigravityCatalogHealth,
+  AntigravityModelVendor
+} from '@shared/antigravityCatalog'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 
-export type { AntigravityModelVendor }
+export type { AntigravityAccount, AntigravityCatalogHealth, AntigravityModelVendor }
 
 export interface AntigravityModelInfo {
   key: string
@@ -24,21 +32,10 @@ export interface AntigravityModelInfo {
   vendor?: AntigravityModelVendor
 }
 
-export interface AntigravityCatalogHealth {
-  state: 'ok' | 'degraded'
-  reason?:
-    | 'disabled'
-    | 'version-gated'
-    | 'not-installed'
-    | 'not-signed-in'
-    | 'not-running'
-    | 'seed-fallback'
-  detail?: string
-  retryable?: boolean
-}
-
 const models = ref<AntigravityModelInfo[]>([])
 const health = ref<AntigravityCatalogHealth>({ state: 'ok' })
+/** agy ACP only: the sign-in and the Google plan the last session reported. */
+const account = ref<AntigravityAccount | null>(null)
 const loading = ref(false)
 /**
  * Whether Antigravity is installed, known before discovery ever runs, so a
@@ -58,10 +55,21 @@ function isEnabled(): boolean {
   return useSettingsStore().get('antigravity.enabled') === true
 }
 
-/** Drop everything learned while the opt-in was on. */
+/** What decides which models the catalog lists: the opt-in, the transport, the sign-in. */
+function catalogKey(): string {
+  const settings = useSettingsStore()
+  return [
+    settings.get('antigravity.enabled') === true,
+    settings.get('antigravity.chatTransport'),
+    settings.get('antigravity.apiAuth')
+  ].join('|')
+}
+
+/** Drop everything learned for another opt-in, transport or sign-in. */
 function resetCatalog(): void {
   models.value = []
   health.value = { state: 'ok' }
+  account.value = null
   installed.value = false
   installProbe = null
 }
@@ -72,9 +80,9 @@ function watchOptIn(): void {
   if (optInWatched) return
   optInWatched = true
   effectScope(true).run(() => {
-    watch(isEnabled, (on) => {
+    watch(catalogKey, () => {
       resetCatalog()
-      if (on) void checkInstalled()
+      if (isEnabled()) void checkInstalled()
     })
   })
 }
@@ -126,11 +134,13 @@ async function listModels(force = false): Promise<void> {
   loading.value = true
   const run = (async () => {
     try {
-      const res = await window.api.antigravityListModels()
-      // Turned off while the call was in flight: keep the reset catalog.
-      if (!isEnabled()) return
+      const key = catalogKey()
+      const res = await window.api.antigravityListModels(force)
+      // Turned off or switched while the call was in flight: keep the reset catalog.
+      if (!isEnabled() || catalogKey() !== key) return
       models.value = res.models
       health.value = res.health
+      account.value = res.account ?? null
       installed.value = res.health.reason !== 'not-installed'
     } catch (err) {
       models.value = []
@@ -178,7 +188,7 @@ function noticeAntigravityOff(): void {
   notifyError({
     title: 'Antigravity is now off',
     description:
-      "Using Antigravity through Kleron breaches Google's terms and can get your Antigravity and Gemini accounts suspended, so it's off until you turn it on. Chats that used it now use your default agent.",
+      "Antigravity is off until you turn it on, because of Google's terms for third-party use. Kleron now chats through Google's own Antigravity CLI (`agy`). Chats that used it now use your default agent.",
     icon: 'i-lucide-shield-alert',
     actions: [
       {
@@ -206,6 +216,7 @@ export function useAntigravityModels(): {
   enabled: ComputedRef<boolean>
   models: typeof models
   health: typeof health
+  account: typeof account
   loading: typeof loading
   installed: typeof installed
   listModels: typeof listModels
@@ -216,6 +227,7 @@ export function useAntigravityModels(): {
     enabled: computed(isEnabled),
     models,
     health,
+    account,
     loading,
     installed,
     listModels,

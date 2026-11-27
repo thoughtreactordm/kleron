@@ -30,7 +30,7 @@ vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude 
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
-vi.mock('../../adapters/antigravity/session', () => ({ antigravitySession: h.antigravity }))
+vi.mock('../../adapters/antigravity/chatTransport', () => ({ antigravityChat: h.antigravity }))
 vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: h.kiro }))
 vi.mock('../windowBroadcast', () => ({ onBroadcast: () => () => {} }))
 vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: h.cancelAll } }))
