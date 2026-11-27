@@ -22,9 +22,10 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
   // No text stream to parse — session.ts synthesizes StreamEvents directly.
   parser: 'none',
   capabilities: {
-    // 'ask' mode was proven live to gate run_command; 'plan' is deliberately
-    // left out of permissionModes below since 'ask' does NOT gate
-    // write_to_file yet - see the note on toInteractionMode() in session.ts.
+    // Cascade: 'ask' mode was proven live to gate run_command; 'plan' is
+    // deliberately left out of permissionModes below since 'ask' does NOT
+    // gate write_to_file yet - see the note on toInteractionMode() in
+    // session.ts. agy ACP has its own variant below, with Plan.
     nativeInteractionTools: false,
     mcp: 'streamable-http',
     planFlow: 'none',
@@ -35,4 +36,21 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
   },
   mcpInjection: NO_MCP_INJECTION,
   shellGate: IN_PROCESS_SHELL_GATE
+}
+
+/**
+ * Antigravity on `agy acp` (WS40-5) where the session offers a `plan` mode:
+ * Plan maps onto it (`agyConfigFor`). Probed live (WS40-7, agy 1.5.18): in
+ * `plan`, every workspace edit, shell command and MCP call still asks, so it
+ * reaches the user as a permission card. An ordinary request stops after
+ * agy writes its own `implementation_plan.md` (in agy's data dir, not the
+ * workspace) and asks for approval in prose. agy sends no ACP `plan`
+ * updates, so `planFlow` stays `'none'`. Cascade keeps the adapter above.
+ */
+export const ANTIGRAVITY_AGY_ADAPTER: KleronAgentAdapter = {
+  ...ANTIGRAVITY_ADAPTER,
+  capabilities: {
+    ...ANTIGRAVITY_ADAPTER.capabilities,
+    permissionModes: ['default', 'auto', 'plan']
+  }
 }

@@ -36,6 +36,8 @@ const models = ref<AntigravityModelInfo[]>([])
 const health = ref<AntigravityCatalogHealth>({ state: 'ok' })
 /** agy ACP only: the sign-in and the Google plan the last session reported. */
 const account = ref<AntigravityAccount | null>(null)
+/** agy ACP only: the session's `mode` values, which decide whether Plan is offered. */
+const modes = ref<string[]>([])
 const loading = ref(false)
 /**
  * Whether Antigravity is installed, known before discovery ever runs, so a
@@ -70,6 +72,7 @@ function resetCatalog(): void {
   models.value = []
   health.value = { state: 'ok' }
   account.value = null
+  modes.value = []
   installed.value = false
   installProbe = null
 }
@@ -141,6 +144,7 @@ async function listModels(force = false): Promise<void> {
       models.value = res.models
       health.value = res.health
       account.value = res.account ?? null
+      modes.value = res.modes ?? []
       installed.value = res.health.reason !== 'not-installed'
     } catch (err) {
       models.value = []
@@ -217,6 +221,7 @@ export function useAntigravityModels(): {
   models: typeof models
   health: typeof health
   account: typeof account
+  modes: typeof modes
   loading: typeof loading
   installed: typeof installed
   listModels: typeof listModels
@@ -228,6 +233,7 @@ export function useAntigravityModels(): {
     models,
     health,
     account,
+    modes,
     loading,
     installed,
     listModels,

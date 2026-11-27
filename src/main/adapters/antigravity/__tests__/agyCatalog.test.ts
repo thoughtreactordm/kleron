@@ -61,6 +61,19 @@ function session(tier?: Record<string, unknown>): FixtureEntry[] {
           models: {
             availableModels: [{ modelId: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }]
           },
+          configOptions: [
+            {
+              id: 'mode',
+              name: 'Mode',
+              type: 'select',
+              currentValue: 'default',
+              options: [
+                { value: 'default', name: 'Default' },
+                { value: 'accept-edits', name: 'Accept edits' },
+                { value: 'plan', name: 'Plan' }
+              ]
+            }
+          ],
           ...(tier && { _meta: { antigravity: { tier } } })
         }
       }
@@ -114,6 +127,7 @@ describe('agy key catalog', () => {
     ])
     expect(a).toEqual({
       models: [{ id: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }],
+      modes: ['default', 'accept-edits', 'plan'],
       contextLength: 1_048_576,
       tier: null
     })

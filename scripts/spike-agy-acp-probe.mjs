@@ -528,7 +528,8 @@ async function hookRun(
     answer = 'allow',
     args = [],
     settings,
-    git = true
+    git = true,
+    prompt = ALL_TOOLS_PROMPT
   }
 ) {
   writeHookScript()
@@ -577,7 +578,7 @@ async function hookRun(
     mcpServers: [{ type: 'http', name: 'kleron-probe', url, headers: [] }]
   })
   if (mode && mode !== 'default') await p.setMode(mode)
-  if (p.sessionId) await p.prompt(ALL_TOOLS_PROMPT)
+  if (p.sessionId) await p.prompt(prompt)
   await ms(1500)
   p.note({ event: 'files-after', ...fileState(cwd) })
   const hookLines = existsSync(log)
@@ -758,6 +759,33 @@ Object.assign(SCENARIOS, {
       cwd: join(TRUSTED_ROOT, 'ws-gate-ae-deny'),
       policy: 'write_file=deny,edit_file=deny,*=ask',
       mode: 'accept-edits'
+    }),
+
+  // ── WS40-7: plan mode ──
+  /** Plan mode, no hooks, allow every ask: does the five-tool prompt write or run anything? */
+  'plan-allow': () =>
+    hookRun('plan-allow', {
+      cwd: join(TRUSTED_ROOT, 'ws-plan-allow'),
+      place: 'none',
+      mode: 'plan'
+    }),
+  /** Plan mode, reject every ask. */
+  'plan-reject': () =>
+    hookRun('plan-reject', {
+      cwd: join(TRUSTED_ROOT, 'ws-plan-reject'),
+      place: 'none',
+      mode: 'plan',
+      answer: 'reject'
+    }),
+  /** Plan mode, an ordinary change request: how does agy hand the plan off? */
+  'plan-natural': () =>
+    hookRun('plan-natural', {
+      cwd: join(TRUSTED_ROOT, 'ws-plan-natural'),
+      place: 'none',
+      mode: 'plan',
+      prompt:
+        'Change notes.txt so its second line reads "Edited line.", add a new file new.txt ' +
+        'that says hello, and check the result with `cat notes.txt new.txt`.'
     }),
 
   /** Q7b: sandboxed shell writing into $HOME outside the workspace, in default mode. */

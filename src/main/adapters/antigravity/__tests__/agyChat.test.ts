@@ -486,6 +486,15 @@ describe('agy config helpers', () => {
     expect(mode(key, 'default')).toBe('default')
   })
 
+  it('leaves Plan for default, not the mode the session was last in', () => {
+    const c = config(['m'], ['default', 'accept-edits', 'auto', 'plan'])
+    c.values.set('mode', 'plan')
+    c.baseMode = 'accept-edits'
+    expect(agyConfigFor({ mode: 'default', model: undefined, effort: undefined }, c)).toEqual([
+      ['mode', 'default']
+    ])
+  })
+
   it('strips the timestamp lines agy opens tool results with', () => {
     expect(
       stripAgyTimestamps(

@@ -143,6 +143,7 @@ describe('registerAntigravityHandlers on agy ACP', () => {
     models: Array<{ key: string; vendor?: string }>
     health: { state: string; reason?: string; detail?: string }
     account?: { signIn: string; plan: string | null }
+    modes?: string[]
   }> => (await h.handlers.get('antigravity:listModels')!()) as never
 
   it("lists agy's models with the plan, and never asks the language server", async () => {
@@ -151,6 +152,7 @@ describe('registerAntigravityHandlers on agy ACP', () => {
         { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
         { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' }
       ],
+      modes: ['default', 'accept-edits', 'auto', 'plan'],
       tier: { name: 'Google AI Pro', id: 'g1-pro-tier' }
     })
     const res = await list()
@@ -160,6 +162,7 @@ describe('registerAntigravityHandlers on agy ACP', () => {
     ])
     expect(res.health.state).toBe('ok')
     expect(res.account).toEqual({ signIn: 'google', plan: 'Google AI Pro' })
+    expect(res.modes).toEqual(['default', 'accept-edits', 'auto', 'plan'])
     expect(h.discover).not.toHaveBeenCalled()
     expect(h.handlers.get('antigravity:isInstalled')!()).toBe(true)
   })

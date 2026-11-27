@@ -5,7 +5,9 @@
  * the subscription sign-ins list different models (25 Gemini-only ids on a
  * key in the probe), and nothing is hard-coded. A catalog belongs to one
  * sign-in: a new key or a switch to Vertex or Google reads it again. It also
- * keeps the plan (`_meta.antigravity.tier`) the session said it was on.
+ * keeps the plan (`_meta.antigravity.tier`) the session said it was on, and
+ * the `mode` values it offers, so the composer offers Plan only where agy has
+ * a `plan` mode.
  *
  * agy reports one context window per session (`usage_update.size`, 1,048,576
  * in the probe), not one per model, so `contextLength` is that window. agy
@@ -14,6 +16,7 @@
 import { createHash } from 'crypto'
 import {
   agyModelsOf,
+  agyOptionValues,
   agySubscriptionTier,
   openAgyApiSession,
   openAgySession,
@@ -25,6 +28,8 @@ import {
 
 export interface AgyCatalog {
   models: AgyModelInfo[]
+  /** The session's `mode` values (`default`, `accept-edits`, `auto`, `plan`). */
+  modes: string[]
   /** The session's context window, when agy reported one. */
   contextLength?: number
   /** The subscription the session was on; null on a key or Vertex; unset when unknown. */
@@ -57,8 +62,11 @@ export function recordAgyCatalog(
   if (models.length === 0) return null
   const key = agySignInFingerprint(signIn)
   const window = contextLength ?? cache.get(key)?.contextLength
+  const options = (session as { configOptions?: Parameters<typeof agyOptionValues>[0] } | null)
+    ?.configOptions
   const catalog: AgyCatalog = {
     models,
+    modes: agyOptionValues(options, 'mode'),
     ...(window !== undefined && { contextLength: window }),
     tier: agySubscriptionTier(session)
   }
@@ -104,7 +112,7 @@ export function loadAgyCatalog(
         : await openAgyApiSession({ signIn, cwd, spawn, onUpdate })
     try {
       await Promise.race([windowSeen, new Promise((r) => setTimeout(r, WINDOW_WAIT_MS))])
-      return recordAgyCatalog(signIn, session.session, window) ?? { models: [] }
+      return recordAgyCatalog(signIn, session.session, window) ?? { models: [], modes: [] }
     } finally {
       await session.close()
     }

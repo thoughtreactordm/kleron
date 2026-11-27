@@ -37,11 +37,16 @@ export interface AntigravityAccount {
   plan: string | null
 }
 
-/** What `antigravity:listModels` answers. `account` is set on the agy ACP transport only. */
+/**
+ * What `antigravity:listModels` answers. `account` and `modes` are set on the
+ * agy ACP transport only.
+ */
 export interface AntigravityModelList {
   models: Array<{ key: string; displayName: string; vendor?: AntigravityModelVendor }>
   health: AntigravityCatalogHealth
   account?: AntigravityAccount
+  /** The agy session's `mode` values; Plan is offered only when one is `plan`. */
+  modes?: string[]
 }
 
 /** The vendor an agy model id names (`claude-opus-5-5-high`, `gpt-oss-120b-medium`). */
