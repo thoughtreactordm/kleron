@@ -324,6 +324,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.backgroundWaitMaxSeconds': 900,
   'antigravity.endCommandsOnClose': false,
   'antigravity.transport': 'auto',
+  'antigravity.apiAuth': 'off',
+  'antigravity.geminiApiKey': '',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': false,

@@ -42,6 +42,7 @@ import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 // functions, never at module load.
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
+import { agyApiSignIn } from '../../adapters/antigravity/agyApiAuth'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
@@ -75,6 +76,7 @@ import {
   runKraDelegate,
   runnerLogger,
   resolveOllamaDelegateThink,
+  runAgyDelegate,
   requireAnswer,
   type DelegateRunResult,
   type PreloadDoc
@@ -84,7 +86,7 @@ export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
-export { ladderStatus, suggestRouterLadder, knownDelegateIds } from './roster'
+export { ladderStatus, suggestRouterLadder, knownDelegateIds, geminiDelegateModels } from './roster'
 export { describeDelegateIds, type KnownDelegateIds, type DelegateModelId } from './modelIds'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
@@ -108,14 +110,14 @@ export interface RunDelegateOptions {
   /**
    * Forwards the delegate's own activity live, as `SubagentStep`s. The KRA runner
    * sends prose, tool calls and results; the CLI runners send tool calls and
-   * results read from their output stream.
+   * results read from their output stream; Antigravity sends them from its ACP updates.
    */
   onStep?: (step: SubagentStep) => void
   /**
    * A plain completion with no tools: no shell, no file tools, no marker
    * grammar (Familiar's brief summary, whose input is agent-written text).
-   * Claude and Codex lose their tools by flag; Cursor only loses the shell,
-   * so pass a scratch `cwd` alongside it.
+   * Claude and Codex lose their tools by flag; Cursor and Antigravity only
+   * lose the shell and writes, so pass a scratch `cwd` alongside it.
    */
   toolless?: boolean
   /**
@@ -364,7 +366,7 @@ function delegateKeepAlive(): string | number | undefined {
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
- * context, and dispatches to the Claude, Codex, Cursor, or KRA (HTTP) runner.
+ * context, and dispatches to the Claude, Codex, Cursor, Antigravity, or KRA (HTTP) runner.
  * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
@@ -459,6 +461,17 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     } finally {
       await hook?.close()
     }
+  }
+
+  if (target.brand === 'antigravity') {
+    // The gate in `parseDelegateId` passed, but the sign-in may have changed since.
+    const signIn = agyApiSignIn()
+    if (!signIn) {
+      return fail(
+        'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Agent runtimes → Antigravity.'
+      )
+    }
+    return requireAnswer(await runAgyDelegate({ ...oneShot, signIn }))
   }
 
   // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.

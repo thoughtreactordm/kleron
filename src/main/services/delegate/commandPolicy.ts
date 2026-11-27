@@ -26,8 +26,9 @@
 // Mirrors `artifactNetworkPolicy.ts`: `decideDelegateCommand` is deliberately
 // pure so it can be unit-tested without electron (see [[vitest-no-electron-stub]]),
 // and the hard tier holds no matter what the allowlist says. Every brand reaches
-// it through `./shellGate`: in-process for the HTTP runner (`makeRunTool`),
-// via a pre-shell hook for the Claude, Codex and Cursor CLIs (`adapter.shellGate`).
+// it through `./shellGate`: in-process for the HTTP runner (`makeRunTool`) and
+// Antigravity (`agyPermissionVerdict`), via a pre-shell hook for the Claude,
+// Codex and Cursor CLIs (`adapter.shellGate`).
 
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import type { DelegateBrand } from './delegateId'

@@ -771,6 +771,9 @@ const api = {
     ipcRenderer.invoke('delegator:suggestLadder') as Promise<
       import('../shared/delegate/route').TierLadder
     >,
+  // Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one.
+  delegatorGeminiModels: () =>
+    ipcRenderer.invoke('delegator:geminiModels') as Promise<Array<{ id: string; label?: string }>>,
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
   decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
     ipcRenderer.invoke('decision:test', transport) as Promise<

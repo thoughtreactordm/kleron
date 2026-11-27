@@ -699,7 +699,8 @@ const BRAND_GROUP_LABEL: Record<string, string> = {
   codex: 'Codex CLI',
   cursor: 'Cursor CLI',
   openrouter: 'OpenRouter',
-  'vercel-gateway': 'Vercel AI Gateway'
+  'vercel-gateway': 'Vercel AI Gateway',
+  antigravity: 'Gemini (API key)'
 }
 
 interface PickerItem {
@@ -709,6 +710,27 @@ interface PickerItem {
   disabled?: boolean
   type?: 'label'
 }
+
+/**
+ * Gemini models the API key or Vertex session lists (WS40-3). Not from the chat
+ * agents: the Antigravity chat may be on a subscription, which delegates never use.
+ */
+const geminiModels = ref<Array<{ id: string; label?: string }>>([])
+
+async function loadGeminiModels(): Promise<void> {
+  try {
+    geminiModels.value = await window.api.delegatorGeminiModels()
+  } catch {
+    // The row badges already say why a Gemini id can't run; the picker just offers none.
+    geminiModels.value = []
+  }
+}
+
+watch(
+  () => settingsStore.get('antigravity.apiAuth'),
+  () => void loadGeminiModels(),
+  { immediate: true }
+)
 
 /** Every delegate-capable model Kleron knows about, grouped by delegate brand. */
 const allCandidates = computed(() => {
@@ -728,6 +750,13 @@ const allCandidates = computed(() => {
       value: `${brand}:${agent.model}`,
       description: available ? agent.model : `${agent.model} · not installed`,
       disabled: !available
+    })
+  }
+  for (const m of geminiModels.value) {
+    push('antigravity', {
+      label: m.label ?? m.id,
+      value: m.id,
+      description: m.id.slice(m.id.indexOf(':') + 1)
     })
   }
   return groups

@@ -8,7 +8,7 @@
 // `ShellGateRecipe` in `shared/adapters/types.ts`):
 //
 // - `in-process` brands call `gateShellCommand` directly — `makeRunTool` for
-//   the HTTP-agentic runner.
+//   the HTTP-agentic runner, `agyPermissionVerdict` for Antigravity.
 // - hook brands (Claude, Codex, Cursor) run `shellHookScriptSource()` as their
 //   pre-shell hook. The script forwards the hook's stdin to the gate route on
 //   the Kleron MCP server, where `SHELL_HOOK_CODECS[wire]` parses it, this
@@ -37,6 +37,9 @@ import type { DelegateBrand } from './delegateId'
 
 /** The adapter a delegate brand runs on (`codex` → `openai`), or undefined if none. */
 export function adapterBrandOf(brand: DelegateBrand): AgentBrand | undefined {
+  // Gemini delegates use the Antigravity adapter's in-process gate, but the
+  // brand stays out of DELEGATE_BRAND_OF_AGENT: they never run as that chat agent.
+  if (brand === 'antigravity') return 'antigravity'
   return (Object.keys(DELEGATE_BRAND_OF_AGENT) as AgentBrand[]).find(
     (agent) => DELEGATE_BRAND_OF_AGENT[agent] === brand
   )

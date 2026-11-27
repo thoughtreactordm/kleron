@@ -14,12 +14,15 @@
 /**
  * Brands a delegate can run on. The HTTP-agentic ones (`ollama`, `openrouter`,
  * `vercel-gateway`) share the KRA runner; `claude`, `codex` and `cursor` are
- * one-shot CLI runners. Kimi joins once its provider is wired.
+ * one-shot CLI runners; `antigravity` is the `agy acp` runner. Kimi joins once
+ * its provider is wired.
  *
- * Antigravity is deliberately absent (WS40-1): a delegate is an agent loop,
- * and Antigravity's terms (Section 6) bar that on a Google subscription
- * whatever the transport. See `docs/provider-terms-audit.md` §2.5. Gemini
- * delegates return through an ACP runner gated to API key and Vertex sessions.
+ * Antigravity runs only on a Gemini API key or Vertex sign-in (WS40-3): a
+ * delegate is an agent loop, and Antigravity's terms (Section 6) bar that on a
+ * Google subscription whatever the transport. See
+ * `docs/provider-terms-audit.md` §2.5. Without one, its ids are `excluded`
+ * (`setAntigravityDelegateGate`), and the runner refuses a session that comes
+ * back on a subscription anyway.
  */
 export const DELEGATE_BRANDS = [
   'ollama',
@@ -27,7 +30,8 @@ export const DELEGATE_BRANDS = [
   'vercel-gateway',
   'claude',
   'codex',
-  'cursor'
+  'cursor',
+  'antigravity'
 ] as const
 export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
 
@@ -67,12 +71,23 @@ export const ANTIGRAVITY_DELEGATE_NOTE = 'delegates need a Gemini API key or Ver
 function antigravityExcluded(id: string): DelegateIdError {
   return new DelegateIdError(
     'excluded',
-    `"${id}" can't run as a delegate. Antigravity's terms don't allow an agent to drive a ` +
-      'Google subscription, so Gemini delegates need a Gemini API key or Vertex, which Kleron ' +
-      "doesn't support yet. Pick a model from another brand, or remove this one from the " +
-      'routing profile in Settings → Routing.',
+    `"${id}" can't run as a delegate yet. Antigravity's terms don't allow an agent to drive a ` +
+      'Google subscription, so Gemini delegates need a Gemini API key or Vertex: set one up ' +
+      'in Settings → Agent runtimes → Antigravity, pick a model from another brand, or remove ' +
+      'this one from the routing profile in Settings → Routing.',
     ANTIGRAVITY_DELEGATE_NOTE
   )
+}
+
+/**
+ * Whether a Gemini API key or Vertex sign-in is configured. Closed until main
+ * wires the real check (`delegate/index.ts`), so nothing runs Gemini
+ * delegates by default.
+ */
+let antigravityDelegateGate: () => boolean = () => false
+
+export function setAntigravityDelegateGate(gate: () => boolean): void {
+  antigravityDelegateGate = gate
 }
 
 function isDelegateBrand(value: string): value is DelegateBrand {
@@ -95,7 +110,7 @@ export function parseDelegateId(id: string): DelegateTarget {
   }
   const brand = trimmed.slice(0, colon).trim()
   const model = trimmed.slice(colon + 1).trim()
-  if (brand === 'antigravity') throw antigravityExcluded(trimmed)
+  if (brand === 'antigravity' && !antigravityDelegateGate()) throw antigravityExcluded(trimmed)
   if (!isDelegateBrand(brand)) {
     throw new DelegateIdError(
       'unknown-brand',

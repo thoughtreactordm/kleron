@@ -2,9 +2,12 @@
 // (WS23-8/11). One answer for every consumer — the router's eligibility deps,
 // the settings ladder editor's row badges, and the pre-flight check on an
 // explicit `kleron_delegate` model — built from the lists Kleron already
-// keeps: CLI detection, installed Ollama models and the (cached) keyed HTTP
-// catalogs. "Suggest from catalog" gathers from the same three. Antigravity
-// has no delegate brand (WS40-1), so its catalog is never read here.
+// keeps: CLI detection, installed Ollama models, the (cached) keyed HTTP
+// catalogs, and the models a Gemini API key or Vertex `agy acp` session lists
+// (WS40-3). "Suggest from catalog" gathers from the first three. Gemini ids
+// are runnable only with that sign-in, never on a Google subscription.
+
+import { tmpdir } from 'os'
 
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import {
@@ -23,7 +26,20 @@ import {
 import { cachedCapabilities, detectCapabilities } from '../CapabilityService'
 import { getDecisionService } from '../decision'
 import { ollamaService } from '../OllamaService'
-import { DELEGATE_BRANDS, DelegateIdError, parseDelegateId, type DelegateBrand } from './delegateId'
+import {
+  DELEGATE_BRANDS,
+  DelegateIdError,
+  parseDelegateId,
+  setAntigravityDelegateGate,
+  type DelegateBrand
+} from './delegateId'
+import { agyApiSignIn } from '../../adapters/antigravity/agyApiAuth'
+import { AgyStartError } from '../../adapters/antigravity/agyAcp'
+import {
+  cachedAgyCatalog,
+  loadAgyCatalog,
+  type AgyCatalog
+} from '../../adapters/antigravity/agyCatalog'
 import type { DelegateIdAvailability, DelegateModelId, KnownDelegateIds } from './modelIds'
 import { validateLadder } from './router/ladder'
 import { suggestLadder } from './router/suggestLadder'
@@ -67,6 +83,41 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
   return provider.listModels().catch(() => null)
 }
 
+// Gemini ids parse only while a Gemini API key or Vertex sign-in is configured.
+setAntigravityDelegateGate(() => agyApiSignIn() !== null)
+
+/** How long a roster pass waits for a key session's model list (one takes ~0.1 s). */
+const AGY_CATALOG_WAIT_MS = 10_000
+
+/**
+ * The Gemini sign-in's model list: cached, else read from a short `agy acp`
+ * session (no prompt, so nothing is billed). `'not-installed'` without agy,
+ * `{ error }` when agy refused the sign-in or fell back to a subscription,
+ * null when the read was slow or failed some other way (ids then count as
+ * runnable; the strict runner fails a miss at start, naming the real ids).
+ */
+async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { error: string }> {
+  const signIn = agyApiSignIn()
+  if (!signIn) return { error: 'no Gemini API key or Vertex sign-in' }
+  const cached = cachedAgyCatalog(signIn)
+  if (cached) return cached
+  try {
+    return await Promise.race([
+      loadAgyCatalog(signIn, tmpdir()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), AGY_CATALOG_WAIT_MS))
+    ])
+  } catch (err) {
+    if (err instanceof AgyStartError && err.kind === 'not-installed') return 'not-installed'
+    if (err instanceof AgyStartError && (err.kind === 'auth' || err.kind === 'subscription')) {
+      return { error: err.message }
+    }
+    console.warn(
+      `[delegate-roster] Gemini catalog read failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return null
+  }
+}
+
 /** Delegate brands gated by a detected CLI. */
 const CLI_CAPABILITY: Partial<Record<DelegateBrand, keyof typeof BRAND_CAPABILITY>> = {
   claude: 'claude',
@@ -80,19 +131,21 @@ interface BrandSources {
   /** Detected only when a CLI brand is asked about. */
   capabilities: Awaited<ReturnType<typeof detectCapabilities>> | null
   catalogs: Map<HttpCatalogBrand, CatalogModelInfo[] | null | 'no-key'>
+  antigravity: Awaited<ReturnType<typeof agyCatalog>> | null
 }
 
 async function loadBrandSources(brands: Set<DelegateBrand>): Promise<BrandSources> {
-  const [ollama, capabilities, catalogs] = await Promise.all([
+  const [ollama, capabilities, catalogs, antigravity] = await Promise.all([
     brands.has('ollama') ? installedOllama() : Promise.resolve(null),
     [...brands].some((b) => b in CLI_CAPABILITY)
       ? detectCapabilities(false)
       : Promise.resolve(null),
     Promise.all(
       [...brands].filter(isHttpCatalogBrand).map(async (b) => [b, await httpCatalog(b)] as const)
-    ).then((entries) => new Map(entries))
+    ).then((entries) => new Map(entries)),
+    brands.has('antigravity') ? agyCatalog() : Promise.resolve(null)
   ])
-  return { ollama, capabilities, catalogs }
+  return { ollama, capabilities, catalogs, antigravity }
 }
 
 /** One id's runnable status against loaded sources. */
@@ -122,6 +175,17 @@ function entryStatus(
       contextLength: info.contextLength,
       pricing: info.pricing
     }
+  }
+  if (brand === 'antigravity') {
+    const catalog = s.antigravity
+    if (catalog === 'not-installed') return { id, runnable: false, reason: 'agy CLI not installed' }
+    if (catalog && 'error' in catalog) return { id, runnable: false, reason: catalog.error }
+    if (!catalog) return { id, runnable: true }
+    if (!catalog.models.some((m) => m.id === model)) {
+      return { id, runnable: false, reason: 'not in the Gemini catalog' }
+    }
+    // agy's own tools drive every model; no prices are reported.
+    return { id, runnable: true, tools: true, contextLength: catalog.contextLength }
   }
   const cli = CLI_CAPABILITY[brand]
   if (cli && !s.capabilities?.[BRAND_CAPABILITY[cli]]?.available) {
@@ -187,7 +251,22 @@ function availableIds(brand: DelegateBrand, s: BrandSources): DelegateModelId[] 
     const catalog = s.catalogs.get(brand)
     return Array.isArray(catalog) ? catalog.map((m) => qualify(brand, m.id, m.label)) : undefined
   }
+  if (brand === 'antigravity') return agyIds(s.antigravity)
   return undefined
+}
+
+function agyIds(catalog: BrandSources['antigravity']): DelegateModelId[] | undefined {
+  return catalog && typeof catalog === 'object' && 'models' in catalog
+    ? catalog.models.map((m) => qualify('antigravity', m.id, m.name))
+    : undefined
+}
+
+/**
+ * The Gemini ids the ladder picker offers: what the API key or Vertex session
+ * lists. Empty without that sign-in, so a subscription's models never appear.
+ */
+export async function geminiDelegateModels(): Promise<DelegateModelId[]> {
+  return agyIds(await agyCatalog()) ?? []
 }
 
 /**
@@ -216,7 +295,8 @@ const CLAUDE_CLI_ALIASES = ['haiku', 'sonnet', 'opus'] as const
  * The delegate ids Kleron can name RIGHT NOW without touching the network or
  * spawning anything — the tool description is built from this on every
  * advertise (each MCP server build, each HTTP-agentic turn). Ollama reports
- * what its last listing found. Keyed HTTP brands advertise their featured subset (the catalogs
+ * what its last listing found; Gemini what the last key session listed, and
+ * only while a Gemini API key or Vertex sign-in is set. Keyed HTTP brands advertise their featured subset (the catalogs
  * run to hundreds of ids) once a key is set, and are omitted without one.
  * CLI brands are omitted once detection has found their CLI missing; before
  * detection runs they are advertised, since the pre-flight catches a miss.
@@ -243,6 +323,16 @@ export function knownDelegateIds(): KnownDelegateIds[] {
         brand,
         source: 'featured',
         ids: featuredCatalogModels(brand).map((m) => qualify(brand, m))
+      })
+    } else if (brand === 'antigravity') {
+      const signIn = agyApiSignIn()
+      if (!signIn) continue
+      const cached = cachedAgyCatalog(signIn)
+      if (cached?.models.length === 0) continue
+      out.push({
+        brand,
+        source: 'catalog',
+        ids: (cached?.models ?? []).map((m) => qualify(brand, m.id, m.name))
       })
     } else if (brand === 'claude') {
       out.push({ brand, source: 'aliases', ids: CLAUDE_CLI_ALIASES.map((a) => qualify(brand, a)) })

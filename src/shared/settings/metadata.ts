@@ -2239,6 +2239,28 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['auto', 'poll']
   },
   {
+    key: 'antigravity.apiAuth',
+    label: 'Gemini API Sign-in',
+    valueType: 'string',
+    default: 'off',
+    description:
+      'How Kleron signs Google’s `agy acp` in to run Gemini delegates: a Gemini API key, or Vertex through Application Default Credentials. Never your Google subscription, whose terms don’t allow delegates. Off keeps Gemini out of delegates.',
+    group: 'agents',
+    enum: ['off', 'api-key', 'vertex'],
+    tier: 'ungated' // an opt-in that needs a key or Vertex credentials; off in every mode
+  },
+  {
+    key: 'antigravity.geminiApiKey',
+    label: 'Gemini API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Gemini Developer API key from AI Studio, passed to `agy acp` as GEMINI_API_KEY. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'agents',
+    secret: true,
+    tier: 'ungated' // sub-setting of antigravity.apiAuth
+  },
+  {
     key: 'kiro.turnTimeoutMs',
     label: 'Turn Timeout (ms)',
     valueType: 'number',
