@@ -6,10 +6,12 @@ import { PROVIDER_SIGN_IN, type ProviderSignIn } from '@shared/providerUsage'
 import { useAppStore } from '@renderer/stores/app'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useUsageStore } from '@renderer/stores/usage'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openSettingsAt } from './openSettingsAt'
+import { useAntigravityModels } from './useAntigravityModels'
 import { useSecretsStatus } from './useSecretsStatus'
 
 /**
@@ -41,7 +43,7 @@ export interface ProviderAccount {
 
 /** Why a brand reads as `reading-off`, and where to turn it back on. */
 export const READING_OFF_DETAIL =
-  'Kleron is set not to read this login (Settings → Chat → Read Claude Code and Codex Logins).'
+  'Kleron is set not to read this login (Settings → Chat → Read CLI Logins for Plan Usage).'
 
 /** Brands with a sign-in remedy, in display order. */
 export const ACCOUNT_BRANDS = Object.keys(PROVIDER_SIGN_IN) as AgentBrand[]
@@ -62,6 +64,10 @@ export function useProviderAccounts(): {
   const usageStore = useUsageStore()
   const capStore = useCapabilitiesStore()
   const secrets = useSecretsStatus()
+  const settingsStore = useSettingsStore()
+  const antigravity = useAntigravityModels()
+  // Filesystem-only probe in main, shared and run once; a no-op while the opt-in is off.
+  void antigravity.checkInstalled()
 
   function accountFor(brand: AgentBrand): ProviderAccount | null {
     const signIn = PROVIDER_SIGN_IN[brand]
@@ -76,6 +82,16 @@ export function useProviderAccounts(): {
     // isAvailable honours the gating escape hatch for CLIs on a nonstandard PATH.
     if (capId && !capStore.isAvailable(capId)) {
       return { ...base, state: 'not-installed', detail: capStore.hintFor(capId) }
+    }
+    // Antigravity sits behind its opt-in, and `installed` stays false while it's off.
+    if (brand === 'antigravity' && !antigravity.installed.value) {
+      return {
+        ...base,
+        state: 'not-installed',
+        detail: settingsStore.get('antigravity.enabled')
+          ? 'Requires the Antigravity CLI (`agy`) on your PATH.'
+          : 'Turned off in Settings → Agent runtimes → Antigravity.'
+      }
     }
     if (signIn.kind === 'api-key' && secrets.value?.configured[signIn.secret] === false) {
       return { ...base, state: 'no-key', detail: 'No API key set.' }

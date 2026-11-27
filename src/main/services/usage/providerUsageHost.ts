@@ -7,6 +7,11 @@
 
 import { app } from 'electron'
 import { USAGE_IPC } from '@shared/providerUsage'
+import {
+  agyInstalled,
+  readAgyAuthKind,
+  readAntigravityEnabled
+} from '../../adapters/antigravity/agyApiAuth'
 import { openRouterAuthHeaders } from '../../adapters/http-agentic/providers/openrouter'
 import {
   resolveOpenRouterConfig,
@@ -15,6 +20,7 @@ import {
 import { getSecretsService } from '../secretsHost'
 import { settingsService } from '../SettingsService'
 import { broadcast } from '../windowBroadcast'
+import { createAntigravityUsageFetcher } from './antigravityUsage'
 import { createClaudeUsageFetcher } from './claudeUsage'
 import { createCodexUsageFetcher } from './codexUsage'
 import { createKiroUsageFetcher } from './kiroUsage'
@@ -35,6 +41,11 @@ export function createDefaultUsageFetchers(): ProviderUsageFetcher[] {
   return [
     createClaudeUsageFetcher({ userAgent }),
     createCodexUsageFetcher({ userAgent }),
+    createAntigravityUsageFetcher({
+      // Cheapest check first: the PATH probe is a filesystem walk.
+      gate: () =>
+        !readAntigravityEnabled() ? 'off' : !agyInstalled() ? 'not-installed' : readAgyAuthKind()
+    }),
     createKiroUsageFetcher(),
     createOpenRouterUsageFetcher({
       getBaseUrl: () => resolveOpenRouterConfig().baseUrl,
@@ -56,7 +67,22 @@ export function getProviderUsageService(): ProviderUsageService {
     publish: (snapshot) => broadcast(USAGE_IPC.update, snapshot),
     readCliLogins: () => settingsService.get('usage.readCliLogins') !== false
   })
-  unsubscribeSettings = settingsService.onChange(() => service.readCliLoginsChanged())
+  // Antigravity's gate reads the opt-in and the sign-in: a change to either
+  // makes the cached snapshot (off, a key's "no plan", a Google plan) wrong.
+  const agyGateKey = (s: ReturnType<typeof settingsService.getAll>): string =>
+    `${s['antigravity.enabled']}|${s['antigravity.apiAuth']}`
+  let agyGate = agyGateKey(settingsService.getAll())
+  unsubscribeSettings = settingsService.onChange((settings) => {
+    service.readCliLoginsChanged()
+    const next = agyGateKey(settings)
+    if (next === agyGate) return
+    agyGate = next
+    // Nothing cached means nothing stale: the next ask fetches anyway.
+    if (!service.getAll().some((s) => s.brand === 'antigravity')) return
+    service.refetch('antigravity').catch((err: unknown) => {
+      console.warn('[usage] antigravity refetch after a sign-in change failed:', err)
+    })
+  })
   singleton = service
   return service
 }

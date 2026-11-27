@@ -23,16 +23,25 @@ export function agyInstalled(): boolean {
   return resolveExecutable(AGY_COMMAND) !== null
 }
 
-/** The key or Vertex sign-in, or null for the Google sign-in or a key not yet saved. */
-export function agyApiSignIn(): AgyApiSignIn | null {
+/**
+ * The `antigravity.apiAuth` choice, without the key. Unreadable or unknown
+ * settings count as `google`: agy's own sign-in, which Kleron never touches.
+ */
+export function readAgyAuthKind(): AgySignIn['kind'] {
   let auth: unknown
   try {
     auth = settingsService.get('antigravity.apiAuth')
   } catch {
-    return null
+    return 'google'
   }
-  if (auth === 'vertex') return { kind: 'vertex' }
-  if (auth !== 'api-key') return null
+  return auth === 'api-key' || auth === 'vertex' ? auth : 'google'
+}
+
+/** The key or Vertex sign-in, or null for the Google sign-in or a key not yet saved. */
+export function agyApiSignIn(): AgyApiSignIn | null {
+  const kind = readAgyAuthKind()
+  if (kind === 'vertex') return { kind: 'vertex' }
+  if (kind !== 'api-key') return null
   const apiKey = getSecretsService().get('antigravity.geminiApiKey').trim()
   return apiKey ? { kind: 'api-key', apiKey } : null
 }
@@ -45,13 +54,7 @@ export class AgySignInMissingError extends Error {}
  * {@link AgySignInMissingError} when the key sign-in has no key saved.
  */
 export function agyChatSignIn(): AgySignIn {
-  let auth: unknown = 'google'
-  try {
-    auth = settingsService.get('antigravity.apiAuth')
-  } catch {
-    // Unreadable settings: agy's own sign-in, which Kleron never touches.
-  }
-  if (auth !== 'api-key' && auth !== 'vertex') return { kind: 'google' }
+  if (readAgyAuthKind() === 'google') return { kind: 'google' }
   const api = agyApiSignIn()
   if (!api) {
     throw new AgySignInMissingError(

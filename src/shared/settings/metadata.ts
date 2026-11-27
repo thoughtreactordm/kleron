@@ -1009,11 +1009,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'usage.readCliLogins',
-    label: 'Read Claude Code and Codex Logins',
+    label: 'Read CLI Logins for Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
-      'To show plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage, and reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage. Read-only: Kleron never refreshes, copies or stores either token. Off, neither login is read, nothing is sent, and the usage bars for those two show "usage reading off".',
+      'To show plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage, and reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage. For Antigravity on a Google sign-in, Kleron runs `agy -p /usage` and `agy -p /credits`, read-only commands that start no agent turn; agy uses its own login and Kleron never sees it. Read-only: Kleron never refreshes, copies or stores any of these tokens. Off, no login is read, nothing is sent or run, and the usage bars for those three show "usage reading off".',
     group: 'chat',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
