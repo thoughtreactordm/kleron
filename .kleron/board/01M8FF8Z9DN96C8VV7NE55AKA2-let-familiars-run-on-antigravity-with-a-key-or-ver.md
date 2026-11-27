@@ -43,3 +43,16 @@ node scripts/spike-agy-acp-probe.mjs --auth=apikey hook-deny gate-skip-deny
 ```
 
 Then pick the card back up.
+
+## Unblocked and built (2026-11-27)
+
+The key re-run behaved the same as the Google sign-in runs (wiki `spike-agy-acp-probe`, WS40-10 section). Vertex wasn't probed. Built on `ws40/agy-familiar-gate`.
+
+**Verified live** (`.claude/ws40-live/agyFamiliar.live.ts`, agy 1.5.18). These runs used the squad's real hard lines on a throwaway `vivi/*` worktree:
+
+- **Key:** the gated session started. agy's hook allowed creating `new.txt`, and `echo shell-ok` ran. It denied the edit to `.kleron/squad.json` ("…holds Kleron and its Familiars…") and `git push origin HEAD:main` ("a Familiar only pushes its own vivi/* branches, never main"). The model quoted both reasons, the protected file stayed untouched, and `.agents/` was removed afterwards.
+- **Google subscription:** refused before agy spawned, with the message saying why.
+
+**Not yet seen in the app:** a squad job's deny being filed as an approval through `kleron_squad_ask`. That step goes through the same gate for every brand, but this harness doesn't attach Kleron's MCP tools.
+
+"Tier decisions" doesn't exist in spec-familiar. I updated D22, the §5.7 brand table, the §14.1 launch-brands note, and spec-familiar-squad instead.
