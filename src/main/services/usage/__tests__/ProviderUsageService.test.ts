@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentBrand } from '@shared/adapters/types'
 import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'
 import { IDLE_TIMEOUT_MS, POLL_INTERVAL_MS, ProviderUsageService } from '../ProviderUsageService'
 import { createClaudeUsageFetcher } from '../claudeUsage'
@@ -369,7 +370,7 @@ describe('ProviderUsageService', () => {
   })
 })
 
-describe('ProviderUsageService with usage.readCliLogins off', () => {
+describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(1_790_000_000_000)
@@ -384,9 +385,10 @@ describe('ProviderUsageService with usage.readCliLogins off', () => {
     published: ProviderUsageSnapshot[]
     fetch: ReturnType<typeof vi.fn>
     reads: () => number
-    setOn: (v: boolean) => void
+    /** Flip one brand's switch, or every brand's when none is named. */
+    setOn: (v: boolean, brand?: AgentBrand) => void
   } {
-    let on = initiallyOn
+    const on: Partial<Record<AgentBrand, boolean>> = { claude: initiallyOn, openai: initiallyOn }
     const readFile = vi.fn(async (path: string): Promise<string> => {
       if (path.endsWith('.credentials.json')) {
         return JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } })
@@ -412,7 +414,7 @@ describe('ProviderUsageService with usage.readCliLogins off', () => {
       getSecret: () => '',
       publish: (s) => published.push(s),
       log: () => {},
-      readCliLogins: () => on
+      readCliLogin: (brand) => on[brand] ?? true
     })
     const reads = (): number =>
       readFile.mock.calls.length +
@@ -424,8 +426,8 @@ describe('ProviderUsageService with usage.readCliLogins off', () => {
       published,
       fetch,
       reads,
-      setOn: (v) => {
-        on = v
+      setOn: (v, brand) => {
+        for (const b of brand ? [brand] : (['claude', 'openai'] as const)) on[b] = v
       }
     }
   }
@@ -475,11 +477,25 @@ describe('ProviderUsageService with usage.readCliLogins off', () => {
     service.dispose()
   })
 
+  it('turning Claude off leaves Codex reading', async () => {
+    const { service, published, fetch, setOn } = buildReal(true)
+    setOn(false, 'claude')
+    service.readCliLoginsChanged()
+    service.setBackgroundBrands(['claude', 'openai'])
+    await vi.advanceTimersByTimeAsync(0)
+    const urls = fetch.mock.calls.map((call) => String((call as unknown[])[0]))
+    expect(urls.some((u) => u.includes('anthropic.com'))).toBe(false)
+    expect(urls.some((u) => u.includes('chatgpt.com'))).toBe(true)
+    expect(published.findLast((s) => s.brand === 'claude')?.readingOff).toBe(true)
+    expect(published.findLast((s) => s.brand === 'openai')?.readingOff).toBeUndefined()
+    service.dispose()
+  })
+
   it('leaves brands that read no CLI login alone', async () => {
     const fetch = vi.fn(async () => snapshotFor('claude', Date.now(), 5))
     const service = new ProviderUsageService({
       fetchers: [{ brand: 'claude', fetch }],
-      readCliLogins: () => false,
+      readCliLogin: () => false,
       log: () => {}
     })
     expect(await service.get('claude')).toMatchObject({ available: true })

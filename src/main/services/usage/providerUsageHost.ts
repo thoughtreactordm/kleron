@@ -6,7 +6,7 @@
 // secretsHost.ts.
 
 import { app } from 'electron'
-import { USAGE_IPC } from '@shared/providerUsage'
+import { USAGE_IPC, usageLoginSetting } from '@shared/providerUsage'
 import {
   agyInstalled,
   readAgyAuthKind,
@@ -65,7 +65,10 @@ export function getProviderUsageService(): ProviderUsageService {
     fetchers: createDefaultUsageFetchers(),
     getSecret: (key) => getSecretsService().get(key),
     publish: (snapshot) => broadcast(USAGE_IPC.update, snapshot),
-    readCliLogins: () => settingsService.get('usage.readCliLogins') !== false
+    readCliLogin: (brand) => {
+      const key = usageLoginSetting(brand)
+      return !key || settingsService.get(key) !== false
+    }
   })
   // Antigravity's gate reads the opt-in and the sign-in: a change to either
   // makes the cached snapshot (off, a key's "no plan", a Google plan) wrong.

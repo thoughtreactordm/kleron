@@ -1,7 +1,7 @@
 <template>
   <SettingsSection section="accounts">
     <div
-      v-show="vis('accounts.list')"
+      v-show="anyVis('accounts.list', ...LOGIN_SETTING_KEYS)"
       class="divide-y divide-default rounded-lg border border-default"
     >
       <div
@@ -26,7 +26,21 @@
           <p class="text-xs text-muted mt-0.5 line-clamp-2">
             {{ remedyText(account) }}
           </p>
+          <p
+            v-if="LOGIN_DISCLOSURE[account.brand]"
+            class="text-xs text-dimmed mt-0.5"
+          >
+            {{ LOGIN_DISCLOSURE[account.brand] }}
+          </p>
         </div>
+        <USwitch
+          v-if="usageLoginSetting(account.brand)"
+          :model-value="readsLogin(account.brand)"
+          label="Plan usage"
+          size="sm"
+          :aria-label="`Read the ${account.label} login for plan usage`"
+          @update:model-value="setReadsLogin(account.brand, $event)"
+        />
         <UButton
           v-if="showSignIn(account)"
           :label="account.signIn.kind === 'api-key' ? 'Add key' : 'Sign in'"
@@ -54,6 +68,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import type { AgentBrand } from '@shared/adapters/types'
+import { USAGE_LOGIN_SETTING, usageLoginSetting } from '@shared/providerUsage'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import {
@@ -67,9 +83,36 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis } = useSettingsFields(props)
+const { anyVis } = useSettingsFields(props)
+const settingsStore = useSettingsStore()
 const usageStore = useUsageStore()
 const { accounts, signIn, recheck } = useProviderAccounts()
+
+/** Each brand's plan-usage switch (`USAGE_LOGIN_SETTING`), spelled out so settings search finds them here. */
+const LOGIN_SETTING_KEYS: ReadonlyArray<
+  (typeof USAGE_LOGIN_SETTING)[keyof typeof USAGE_LOGIN_SETTING]
+> = ['usage.readLogin.claude', 'usage.readLogin.codex', 'usage.readLogin.antigravity']
+
+/** What the brand's "Plan usage" switch lets Kleron do, in one line. */
+const LOGIN_DISCLOSURE: Partial<Record<AgentBrand, string>> = {
+  claude:
+    'Plan usage reads the Claude Code login and sends it only to api.anthropic.com/api/oauth/usage.',
+  openai:
+    'Plan usage reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage.',
+  antigravity:
+    'Plan usage runs `agy -p /usage` on its own Google sign-in, which starts no agent turn.'
+}
+
+/** Whether the brand's usage may read its login; on unless the user turned it off. */
+function readsLogin(brand: AgentBrand): boolean {
+  const key = usageLoginSetting(brand)
+  return !key || settingsStore.get(key) !== false
+}
+
+function setReadsLogin(brand: AgentBrand, on: boolean): void {
+  const key = usageLoginSetting(brand)
+  if (key) settingsStore.set(key, on)
+}
 
 const STATE_BADGE: Record<
   AccountState,

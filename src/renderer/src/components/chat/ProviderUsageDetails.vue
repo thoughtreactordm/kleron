@@ -46,7 +46,7 @@
         color="neutral"
         variant="subtle"
         block
-        @click="openSettingsAt({ section: 'chat', query: 'usage.readCliLogins' })"
+        @click="openSettingsAt({ section: 'accounts' })"
       />
     </template>
     <UButton

@@ -378,10 +378,20 @@ export interface SettingsSchema {
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
   /**
-   * Read the Claude Code and Codex CLI logins to fetch plan usage from each vendor.
-   * Off: no credential file or keychain reads and no usage requests for those brands.
+   * Read the Claude Code login to fetch Claude's plan usage from Anthropic.
+   * Off: no credential file or keychain read and no usage request for Claude.
    */
-  'usage.readCliLogins': boolean
+  'usage.readLogin.claude': boolean
+  /**
+   * Read the Codex login to fetch Codex's plan usage from OpenAI.
+   * Off: no `auth.json` read and no usage request for Codex.
+   */
+  'usage.readLogin.codex': boolean
+  /**
+   * Run `agy -p /usage` (agy's own Google login) for Antigravity's plan usage.
+   * Off: agy is never run for usage.
+   */
+  'usage.readLogin.antigravity': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**

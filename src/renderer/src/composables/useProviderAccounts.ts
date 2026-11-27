@@ -17,7 +17,7 @@ import { useSecretsStatus } from './useSecretsStatus'
 /**
  * - `signed-out`: the only state that asks for attention (bottom bar, toast).
  * - `not-installed` / `no-key`: the brand isn't set up here, so it never nags.
- * - `reading-off`: `usage.readCliLogins` is off, so Kleron doesn't look.
+ * - `reading-off`: the brand's plan-usage switch (`USAGE_LOGIN_SETTING`) is off, so Kleron doesn't look.
  * - `unchecked`: nothing fetched yet; brands are checked lazily (first turn,
  *   the Accounts tab, or the cheap startup credential-file check).
  */
@@ -43,7 +43,7 @@ export interface ProviderAccount {
 
 /** Why a brand reads as `reading-off`, and where to turn it back on. */
 export const READING_OFF_DETAIL =
-  'Kleron is set not to read this login (Settings → Chat → Read CLI Logins for Plan Usage).'
+  "Plan usage is off for this account, so Kleron doesn't read its login (Settings → Accounts)."
 
 /** Brands with a sign-in remedy, in display order. */
 export const ACCOUNT_BRANDS = Object.keys(PROVIDER_SIGN_IN) as AgentBrand[]

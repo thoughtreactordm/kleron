@@ -1008,13 +1008,33 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
   {
-    key: 'usage.readCliLogins',
-    label: 'Read CLI Logins for Plan Usage',
+    key: 'usage.readLogin.claude',
+    label: 'Read Claude Login for Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
-      'To show plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage, and reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage. For Antigravity on a Google sign-in, Kleron runs `agy -p /usage` and `agy -p /credits`, read-only commands that start no agent turn; agy uses its own login and Kleron never sees it. Read-only: Kleron never refreshes, copies or stores any of these tokens. Off, no login is read, nothing is sent or run, and the usage bars for those three show "usage reading off".',
-    group: 'chat',
+      'To show Claude plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage. Read-only: Kleron never refreshes, copies or stores the token. Off, the login is not read, nothing is sent, and Claude usage shows "usage reading off".',
+    group: 'accounts',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
+    key: 'usage.readLogin.codex',
+    label: 'Read Codex Login for Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'To show Codex plan limits, Kleron reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage, alongside the rate limits in Codex session logs. Read-only: Kleron never refreshes, copies or stores the token. Off, the login is not read, nothing is sent, and Codex usage shows "usage reading off".',
+    group: 'accounts',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
+    key: 'usage.readLogin.antigravity',
+    label: 'Check Antigravity Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'On a Google sign-in, Kleron runs `agy -p /usage` and `agy -p /credits` to show Antigravity plan limits: read-only commands that start no agent turn. agy uses its own login; Kleron never sees it. Off, agy is never run for usage, and Antigravity usage shows "usage reading off".',
+    group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {

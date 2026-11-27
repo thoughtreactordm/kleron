@@ -26,7 +26,8 @@ export interface ProviderUsageFetcher {
   brand: AgentBrand
   /**
    * The fetcher reads a CLI's saved login (Claude Code, Codex) and sends it to
-   * the vendor. `usage.readCliLogins` off means the service never calls it.
+   * the vendor. The brand's `usage.readLogin.*` switch off means the service
+   * never calls it (see `USAGE_LOGIN_SETTING`).
    */
   readsCliLogin?: boolean
   /**

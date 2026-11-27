@@ -246,7 +246,7 @@ export function createAntigravityUsageFetcher(
   let refused: string | null = null
   return {
     brand: 'antigravity',
-    // agy reads its own Google sign-in to answer; `usage.readCliLogins` off stops it too.
+    // agy reads its own Google sign-in to answer; `usage.readLogin.antigravity` off stops it.
     readsCliLogin: true,
     async fetch(ctx) {
       const base = { updatedAt: ctx.now, source: 'cli-command' as const }

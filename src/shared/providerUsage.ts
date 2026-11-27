@@ -16,6 +16,7 @@
 
 import type { AgentBrand } from './adapters/types'
 import type { SecretSettingKey } from './settings/secrets'
+import type { SettingsSchema } from './settings/types'
 
 /** One rolling quota window (or per-model quota) on a provider account. */
 export interface ProviderUsageWindow {
@@ -90,7 +91,7 @@ export interface ProviderUsageSnapshot {
   /** The brand has no metering at all (Ollama). The HUD renders nothing. */
   unmetered?: boolean
   /**
-   * The user turned off reading this brand's CLI login (`usage.readCliLogins`),
+   * The user turned off reading this brand's CLI login (`USAGE_LOGIN_SETTING`),
    * so nothing was read or sent. Not a sign-in state: the account may be fine.
    */
   readingOff?: boolean
@@ -494,6 +495,22 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
     secret: 'vercelGateway.apiKey',
     keysUrl: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys'
   }
+}
+
+/**
+ * The switch for each brand whose plan usage reads its CLI's login (or, for
+ * Antigravity, runs agy on it). Off, the brand's fetcher never runs and its
+ * snapshot is `readingOff`. Shown on the brand's row in Settings → Accounts.
+ */
+export const USAGE_LOGIN_SETTING = {
+  claude: 'usage.readLogin.claude',
+  openai: 'usage.readLogin.codex',
+  antigravity: 'usage.readLogin.antigravity'
+} as const satisfies Partial<Record<AgentBrand, keyof SettingsSchema>>
+
+/** The brand's login-reading switch, or undefined when its usage reads no CLI login. */
+export function usageLoginSetting(brand: AgentBrand): keyof SettingsSchema | undefined {
+  return (USAGE_LOGIN_SETTING as Partial<Record<AgentBrand, keyof SettingsSchema>>)[brand]
 }
 
 /** Build a snapshot with sensible empties so fetchers only fill what they know. */

@@ -295,6 +295,22 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS40-13: the one CLI-login switch for plan usage became one per brand. A
+  // user who turned it off keeps every brand off, so nothing starts reading.
+  if (raw['usage.readCliLogins'] !== undefined) {
+    if (raw['usage.readCliLogins'] === false) {
+      for (const key of [
+        'usage.readLogin.claude',
+        'usage.readLogin.codex',
+        'usage.readLogin.antigravity'
+      ]) {
+        if (raw[key] === undefined) raw[key] = false
+      }
+    }
+    delete raw['usage.readCliLogins']
+    changed = true
+  }
+
   // WS34: notification settings moved into their own section. Familiar's switch
   // becomes the `familiar` type's (`attention` keeps its default), and the toast
   // position, which always applied to every toast, leaves Wellbeing.
