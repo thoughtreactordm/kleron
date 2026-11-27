@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSXTC3S9464FTHXA6Z1V9Z
 title: 'Local board: gitignore for new projects + opt-in migration banner'
-status: todo
+status: backlog
 priority: high
 labels:
   - kanban
@@ -11,9 +11,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-7
 effort: medium
-order: 42
+order: 21
 created: '2026-10-14T18:13:52.641Z'
-updated: '2026-11-10T22:10:38.054Z'
+updated: '2026-11-27T16:56:10.722Z'
 ---
 **Goal:** Kanban cards become developer-local microtasks that are not git-tracked. Spec: [[spec-kanban-upgrades]] decisions D1–D4.
 

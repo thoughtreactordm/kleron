@@ -1,7 +1,7 @@
 ---
 taskId: 01M810XQDP9D1QF8D6CWN27GEY
 title: 'Schedule triggers fire: a Familiar''s `schedule:` starts its job at the slot'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstreamId: WS37-18
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: medium
-order: 10
+order: 36
 created: '2026-11-22T07:00:58.419Z'
-updated: '2026-11-22T07:13:31.245Z'
+updated: '2026-11-27T16:57:33.078Z'
 ---
 [[spec-familiar-squad]] §2, §4, §12. `schedule` is a P1 trigger, but nothing fires it. Found during WS37-12: the Squad box shows "Next: Cid's schedule, tomorrow 08:00", and nothing runs at that time.
 

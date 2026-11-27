@@ -1,7 +1,7 @@
 ---
 taskId: 01M89X83JJ8JQMYS20TR6ZV0XK
 title: Support light mode across the site and product surfaces
-status: in-review
+status: done
 priority: high
 labels:
   - kleron-site
@@ -10,9 +10,9 @@ labels:
 workstream: WS39
 workstreamId: WS39-3
 effort: medium
-order: 13
+order: 39
 created: '2026-11-25T17:49:54.126Z'
-updated: '2026-11-25T18:13:59.423Z'
+updated: '2026-11-27T16:57:33.243Z'
 ---
 Repo: **kleron-site**.
 

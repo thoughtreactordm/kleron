@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWEER918JKY6JGAC1D4M0
 title: 'Widget SDK v2: model access, selection, panel params, space info'
-status: todo
+status: backlog
 priority: medium
 labels:
   - p3
@@ -10,9 +10,9 @@ workstreamId: WS3-18
 dependsOn:
   - 01M7WQVKYG7PM12QM5HKAN4DDB
   - 01M7WQW1YR30HY8MMEM5PWHXFV
-order: 81
+order: 38
 created: '2026-11-20T15:06:01.558Z'
-updated: '2026-11-20T15:06:01.558Z'
+updated: '2026-11-27T16:56:21.094Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.4, W2, W6, W7, W8).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HR134X34T6K4TX68Y8ZYE
 title: Kimi provider (direct Moonshot + via OpenRouter)
-status: todo
+status: backlog
 priority: medium
 labels:
   - kra
@@ -14,9 +14,9 @@ dependsOn:
   - 01KVAZC3D7T1NSJX8G4D1YYH98
   - 01KV8HQT7WEE8H1HT2S1SE5226
 effort: high
-order: 1
+order: 0
 created: '2026-06-16T15:45:34.819Z'
-updated: '2026-11-10T22:10:37.470Z'
+updated: '2026-11-27T16:57:13.574Z'
 ---
 **Agent:** _tbd_ (effort: high) · Kimi (Moonshot) as a full-agentic provider on the KRA core — direct adapter primary, plus available via OpenRouter.
 

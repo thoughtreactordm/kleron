@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWJR5HFMTYG30WZ6Z7H38
 title: 'Second-domain validation: worldbuilding vault, tree and timeline views'
-status: todo
+status: backlog
 priority: low
 labels:
   - p5
@@ -9,9 +9,9 @@ workstream: WS3
 workstreamId: WS3-19
 dependsOn:
   - 01M7WQW1YR30HY8MMEM5PWHXFV
-order: 82
+order: 39
 created: '2026-11-20T15:06:05.955Z'
-updated: '2026-11-20T15:06:05.955Z'
+updated: '2026-11-27T16:56:21.148Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (P5, W11). Direction: [[direction-positioning-and-design]] §4.3.
 

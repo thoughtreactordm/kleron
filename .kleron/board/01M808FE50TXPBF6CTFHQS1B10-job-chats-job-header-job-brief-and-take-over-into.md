@@ -1,7 +1,7 @@
 ---
 taskId: 01M808FE50TXPBF6CTFHQS1B10
 title: 'Job chats: job header, job brief and Take over into your own chat'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS37-13
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: medium
-order: 11
+order: 37
 created: '2026-11-21T23:53:44.350Z'
-updated: '2026-11-22T07:51:09.252Z'
+updated: '2026-11-27T16:57:33.134Z'
 ---
 [[spec-familiar-squad]] §4 (U14, U15, U16, U17). Mock: `scripts/mocks/squad2` tab C, `JobChat.vue` (first draft).
 

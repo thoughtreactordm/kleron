@@ -1,16 +1,16 @@
 ---
 taskId: 01M7WQV9MMBN5S5TZW5F5YT9YJ
 title: 'Spike: project model format, UForm schema coverage, SQLite read path'
-status: todo
+status: backlog
 priority: high
 labels:
   - p0
   - spike
 workstream: WS3
 workstreamId: WS3-12
-order: 75
+order: 32
 created: '2026-11-20T15:05:23.857Z'
-updated: '2026-11-20T15:05:23.857Z'
+updated: '2026-11-27T16:56:20.836Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (P0, §4.1, §6 Q1–Q3). Research only, no runtime change.
 

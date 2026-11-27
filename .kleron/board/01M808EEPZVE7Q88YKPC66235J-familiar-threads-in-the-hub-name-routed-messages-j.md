@@ -1,7 +1,7 @@
 ---
 taskId: 01M808EEPZVE7Q88YKPC66235J
 title: 'Familiar threads in the Hub: @name, routed messages, job lines and steering'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS37-8
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: high
-order: 0
+order: 20
 created: '2026-11-21T23:53:12.155Z'
-updated: '2026-11-22T05:12:24.322Z'
+updated: '2026-11-27T16:57:32.248Z'
 ---
 [[spec-familiar-squad]] §7 (R12, R23, R25, U15). Mock: `scripts/mocks/squad` Hub tab.
 

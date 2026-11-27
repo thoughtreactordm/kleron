@@ -1,7 +1,7 @@
 ---
 taskId: 01M89X7WPFAG46NS63RCQM46Q0
 title: Rewrite the homepage copy and content model to the homepage direction
-status: in-review
+status: done
 priority: high
 labels:
   - kleron-site
@@ -10,9 +10,9 @@ labels:
 workstream: WS39
 workstreamId: WS39-1
 effort: medium
-order: 0
+order: 22
 created: '2026-11-25T17:49:47.082Z'
-updated: '2026-11-25T18:02:43.810Z'
+updated: '2026-11-27T16:57:32.334Z'
 ---
 Repo: **kleron-site**.
 

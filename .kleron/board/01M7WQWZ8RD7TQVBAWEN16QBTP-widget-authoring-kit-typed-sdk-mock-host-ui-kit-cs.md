@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWZ8RD7TQVBAWEN16QBTP
 title: 'Widget authoring kit: typed SDK, mock host, UI kit CSS, dev-loop tools'
-status: todo
+status: backlog
 priority: medium
 labels:
   - p4
@@ -9,9 +9,9 @@ workstream: WS3
 workstreamId: WS3-21
 dependsOn:
   - 01M7WQWEER918JKY6JGAC1D4M0
-order: 84
+order: 41
 created: '2026-11-20T15:06:18.773Z'
-updated: '2026-11-20T15:06:18.773Z'
+updated: '2026-11-27T16:56:21.288Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.6 items 3–5).
 

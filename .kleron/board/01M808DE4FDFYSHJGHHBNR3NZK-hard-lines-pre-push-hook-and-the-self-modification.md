@@ -1,7 +1,7 @@
 ---
 taskId: 01M808DE4FDFYSHJGHHBNR3NZK
 title: 'Hard lines: pre-push hook and the self-modification gate'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS37-3
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: high
-order: 1
+order: 25
 created: '2026-11-21T23:52:38.796Z'
-updated: '2026-11-22T02:03:11.673Z'
+updated: '2026-11-27T16:57:32.472Z'
 ---
 [[spec-familiar-squad]] §6.1 (R3, R17).
 

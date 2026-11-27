@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSZMCAYCRYBEVT2DT5R6MF
 title: 'Agent context: auto-inject parent ticket + snapshot in MCP tools'
-status: todo
+status: backlog
 priority: high
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-15
 dependsOn:
   - 01M4XSYC0157149BTPXD2N75TZ
 effort: medium
-order: 50
+order: 29
 created: '2026-10-14T18:14:52.040Z'
-updated: '2026-11-10T22:10:38.158Z'
+updated: '2026-11-27T16:56:11.121Z'
 ---
 **Goal:** Agents working a microtask automatically see the ticket it belongs to. Spec: [[spec-kanban-upgrades]] decision D14, §8 flow 3.
 

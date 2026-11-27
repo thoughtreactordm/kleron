@@ -1,7 +1,7 @@
 ---
 taskId: 01M89X86BE6CPA01M53PBR7F5Y
 title: Add light and dark themes to the site's capture pipeline
-status: in-review
+status: done
 priority: high
 labels:
   - kleron-site
@@ -10,9 +10,9 @@ labels:
 workstream: WS39
 workstreamId: WS39-4
 effort: medium
-order: 3
+order: 29
 created: '2026-11-25T17:49:56.972Z'
-updated: '2026-11-25T18:49:13.343Z'
+updated: '2026-11-27T16:57:32.705Z'
 ---
 Repo: **kleron-site**.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M808F7VACG29YH7MS9BSR1MP
 title: Squad box in the Hub and pausing the squad or one Familiar
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS37-12
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: medium
-order: 9
+order: 35
 created: '2026-11-21T23:53:37.895Z'
-updated: '2026-11-22T06:52:26.056Z'
+updated: '2026-11-27T16:57:33.025Z'
 ---
 [[spec-familiar-squad]] §5, §7 (R26, U3, U18). Mock: `scripts/mocks/squad` Hub tab (`MockSquadBox.vue`) and `squad2` tab D.
 

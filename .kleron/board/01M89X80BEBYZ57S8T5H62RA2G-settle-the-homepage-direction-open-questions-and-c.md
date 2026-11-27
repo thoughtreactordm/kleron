@@ -1,7 +1,7 @@
 ---
 taskId: 01M89X80BEBYZ57S8T5H62RA2G
 title: Settle the homepage direction open questions and claim checks
-status: in-review
+status: done
 priority: high
 labels:
   - kleron-site
@@ -11,9 +11,9 @@ labels:
 workstream: WS39
 workstreamId: WS39-2
 effort: low
-order: 0
+order: 23
 created: '2026-11-25T17:49:50.827Z'
-updated: '2026-11-25T18:08:36.385Z'
+updated: '2026-11-27T16:57:32.381Z'
 ---
 ## Outcome
 

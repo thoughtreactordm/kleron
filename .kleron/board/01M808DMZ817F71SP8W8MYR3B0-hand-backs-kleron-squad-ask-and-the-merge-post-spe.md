@@ -1,7 +1,7 @@
 ---
 taskId: 01M808DMZ817F71SP8W8MYR3B0
 title: 'Hand-backs: kleron_squad_ask and the merge, post, spend and delete detectors'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS37-4
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: high
-order: 3
+order: 28
 created: '2026-11-21T23:52:45.797Z'
-updated: '2026-11-22T02:21:05.763Z'
+updated: '2026-11-27T16:57:32.640Z'
 ---
 [[spec-familiar-squad]] §6.2 (R13, R14, U18).
 

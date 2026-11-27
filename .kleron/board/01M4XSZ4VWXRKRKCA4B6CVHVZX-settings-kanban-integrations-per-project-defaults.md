@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSZ4VWXRKRKCA4B6CVHVZX
 title: Settings → Kanban → Integrations + per-project defaults
-status: todo
+status: backlog
 priority: medium
 labels:
   - kanban
@@ -13,9 +13,9 @@ workstreamId: WS30-13
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: medium
-order: 48
+order: 27
 created: '2026-10-14T18:14:36.154Z'
-updated: '2026-11-10T22:10:38.132Z'
+updated: '2026-11-27T16:56:10.971Z'
 ---
 **Goal:** Where users connect providers and set per-project defaults. Spec: [[spec-kanban-upgrades]] decision D11, §6, §8 flow 1.
 

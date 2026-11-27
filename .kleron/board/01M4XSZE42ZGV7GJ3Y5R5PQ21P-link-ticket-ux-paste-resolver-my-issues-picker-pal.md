@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSZE42ZGV7GJ3Y5R5PQ21P
 title: 'Link ticket UX: paste resolver, "My issues" picker, palette + slash command'
-status: todo
+status: backlog
 priority: high
 labels:
   - kanban
@@ -15,9 +15,9 @@ dependsOn:
   - 01M4XSYC0157149BTPXD2N75TZ
   - 01M4XSZ4VWXRKRKCA4B6CVHVZX
 effort: high
-order: 49
+order: 28
 created: '2026-10-14T18:14:45.632Z'
-updated: '2026-11-10T22:10:38.145Z'
+updated: '2026-11-27T16:56:11.049Z'
 ---
 **Goal:** Bind a ticket to a new workstream in a couple of clicks. Spec: [[spec-kanban-upgrades]] decisions D6, D12, §8 flow 2.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M808D7KKKS2MZSVYCGGMFRN5
 title: 'Squad host: jobs on Hub dispatch, caps and portable job state'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstreamId: WS37-2
 dependsOn:
   - 01M808CYGFC8YYJHYAVQ4YNF87
 effort: xhigh
-order: 2
+order: 27
 created: '2026-11-21T23:52:32.113Z'
-updated: '2026-11-22T01:38:48.998Z'
+updated: '2026-11-27T16:57:32.583Z'
 ---
 [[spec-familiar-squad]] §4, §5 (R7, R13, R15, R16, R17, R26, U16, U18).
 

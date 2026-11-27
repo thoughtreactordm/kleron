@@ -1,7 +1,7 @@
 ---
 taskId: 01M808E0V29V5QYS8EBEQY14H8
 title: 'Card lifecycle: PR to In Review, merge to Done, stuck after three tries'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
   - 01M808DWBA81BHC25XEXK10654
 effort: medium
-order: 4
+order: 30
 created: '2026-11-21T23:52:57.952Z'
-updated: '2026-11-22T03:16:57.562Z'
+updated: '2026-11-27T16:57:32.757Z'
 ---
 [[spec-familiar-squad]] §3, §4 (R27, R30, U17).
 

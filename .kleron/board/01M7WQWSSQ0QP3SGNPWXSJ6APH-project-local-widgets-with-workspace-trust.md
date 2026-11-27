@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWSSQ0QP3SGNPWXSJ6APH
 title: Project-local widgets with workspace trust
-status: todo
+status: backlog
 priority: medium
 labels:
   - p3
@@ -10,9 +10,9 @@ workstream: WS3
 workstreamId: WS3-20
 dependsOn:
   - 01M7WQWEER918JKY6JGAC1D4M0
-order: 83
+order: 40
 created: '2026-11-20T15:06:13.173Z'
-updated: '2026-11-20T15:06:13.173Z'
+updated: '2026-11-27T16:56:21.204Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (W4, §4.4 per-space). Security context: [[spec-security-hardening]] SEC-9.
 

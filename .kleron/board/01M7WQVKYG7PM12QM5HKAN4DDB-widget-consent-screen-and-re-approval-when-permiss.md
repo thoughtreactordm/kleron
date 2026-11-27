@@ -1,16 +1,16 @@
 ---
 taskId: 01M7WQVKYG7PM12QM5HKAN4DDB
 title: Widget consent screen and re-approval when permissions grow
-status: todo
+status: backlog
 priority: medium
 labels:
   - p1
   - hardening
 workstream: WS3
 workstreamId: WS3-14
-order: 77
+order: 34
 created: '2026-11-20T15:05:34.414Z'
-updated: '2026-11-20T15:05:34.414Z'
+updated: '2026-11-27T16:56:20.929Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (W5, P1).
 

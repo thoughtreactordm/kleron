@@ -1,7 +1,7 @@
 ---
 taskId: 01M808F1V3GKEBVJ89QZ8B6PV2
 title: 'Squad asks in Needs you, grouped by Familiar'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ dependsOn:
   - 01M808DMZ817F71SP8W8MYR3B0
   - 01M808DWBA81BHC25XEXK10654
 effort: medium
-order: 7
+order: 33
 created: '2026-11-21T23:53:31.744Z'
-updated: '2026-11-22T06:27:06.413Z'
+updated: '2026-11-27T16:57:32.918Z'
 ---
 [[spec-familiar-squad]] §7 (R10, R14, R23, U2). Mock: `scripts/mocks/squad`, `MockNeedsYou.vue` (first draft).
 

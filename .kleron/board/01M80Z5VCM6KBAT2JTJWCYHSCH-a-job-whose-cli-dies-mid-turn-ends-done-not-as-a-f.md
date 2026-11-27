@@ -1,7 +1,7 @@
 ---
 taskId: 01M80Z5VCM6KBAT2JTJWCYHSCH
 title: 'A job whose CLI dies mid-turn ends done, not as a failed try'
-status: in-review
+status: done
 priority: medium
 labels:
   - bug
@@ -9,9 +9,9 @@ labels:
   - squad
 workstream: WS37
 workstreamId: WS37-17
-order: 8
+order: 34
 created: '2026-11-22T06:30:27.472Z'
-updated: '2026-11-22T06:40:44.483Z'
+updated: '2026-11-27T16:57:32.971Z'
 ---
 Found while verifying WS37-11 in the headless harness (2026-11-22).
 

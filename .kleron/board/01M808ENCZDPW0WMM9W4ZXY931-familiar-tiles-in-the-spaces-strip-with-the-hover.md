@@ -1,7 +1,7 @@
 ---
 taskId: 01M808ENCZDPW0WMM9W4ZXY931
 title: Familiar tiles in the Spaces strip with the hover peek
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS37-9
 dependsOn:
   - 01M808D7KKKS2MZSVYCGGMFRN5
 effort: high
-order: 5
+order: 31
 created: '2026-11-21T23:53:19.004Z'
-updated: '2026-11-22T05:24:34.992Z'
+updated: '2026-11-27T16:57:32.811Z'
 ---
 [[spec-familiar-squad]] §7 (R24, U1, U6). Mock: `scripts/mocks/squad`, components `MockFamiliarTile.vue` and `MockFamiliarPeek.vue` (first drafts; reference tab for the states).
 
