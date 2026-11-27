@@ -1,0 +1,265 @@
+# Provider Terms of Service Audit
+
+**Date:** 2026-11-26
+**Scope:** every LLM/agent provider Kleron connects to, as implemented on `ccr-e882bdf8-t7nozr` (base `1d3ede6`).
+**Method:** read Kleron's integration code first, then read each provider's binding terms directly from the provider's own domain. Quotes below are verbatim from the primary source named. Where the only available evidence is a forum post or press report, it is labelled as such and **not** treated as binding.
+
+> [!CAUTION]
+> **Headline finding.** The Antigravity integration (`src/main/adapters/antigravity/`) is a clear, documented breach of Google's Antigravity Additional Terms of Service, and Google both says so by name and enforces it with automated account suspension. This is the one finding that needs action before anything else. Everything else in this audit is minor by comparison.
+
+---
+
+## 1. Executive summary
+
+| Provider | How Kleron connects | Risk | Verdict |
+|---|---|---|---|
+| **Google / Antigravity** | Spawns Google's private `language_server` with spoofed IDE identity, private Connect-RPC, IDE's own login state | 🔴 **Critical** | Breach of Section 6. Named in Google's FAQ. Automated suspension of the *user's* Google account. |
+| **Anthropic** (usage reader) | Reads Claude Code's OAuth token from keychain/`.credentials.json`, calls `api.anthropic.com/api/oauth/usage` | 🟠 **Medium** | Contradicts the "may not collect, store, or intermediate Claude.ai credentials or session tokens" rule. |
+| **Anthropic** (agent) | Spawns unmodified `claude` CLI; user signs in themselves | 🟢 **Low** | Explicitly permitted — *subject to* agreeing to Commercial Terms as a distributor. |
+| **OpenAI** (usage reader) | Reads `~/.codex/auth.json`, calls `chatgpt.com/backend-api/wham/usage` (undocumented) | 🟠 **Medium** | Squarely "Automatically or programmatically extract data". |
+| **OpenAI** (agent) | Spawns official `codex exec --json` | 🟢 **Low** | Documented first-party mode. |
+| **Cursor** | Spawns official `agent -p --output-format stream-json` | 🟢 **Low** | No clause reached. |
+| **Kiro** | Official binary over ACP/JSON-RPC | 🟢 **Low** | Open protocol, intended integration shape. |
+| **OpenRouter / Vercel AI Gateway / Moonshot** | User's own API key, documented REST | 🟢 **Low** | Compliant by construction. |
+| **Ollama** | `localhost:11434` | ⚪ **None** | Local. |
+
+**The pattern.** Kleron is in good shape wherever it *launches a vendor's own unmodified binary and lets that binary own authentication*, and in trouble wherever it *reaches around a vendor's client to talk to the vendor's backend itself*. Four of the five problems in this audit are the second shape. That is a useful design rule going forward (§6).
+
+---
+
+## 2. Google / Antigravity — 🔴 Critical
+
+### 2.1 What Kleron does
+
+From `src/main/adapters/antigravity/AntigravityServerManager.ts:1212`, Kleron spawns Google's language server binary with:
+
+```
+--standalone --subclient_type hub
+--override_ide_name        antigravity
+--override_ide_version     <version>
+--override_user_agent_name antigravity
+--api_server_url           https://generativelanguage.googleapis.com
+--cloud_code_endpoint      https://daily-cloudcode-pa.googleapis.com
+```
+
+and then drives the private `exa.language_server_pb.LanguageServerService` Connect-RPC service over loopback HTTPS with `rejectUnauthorized: false` and an `x-codeium-csrf-token` header (`:650`).
+
+Authentication is, by the file's own header comment:
+
+> Auth is owned by Antigravity; the language server consumes the IDE's current login state. Kleron stores no API key and triggers no browser flow.
+
+This is used both for interactive chat (`src/main/adapters/antigravity/session.ts`) **and** for automated orchestration fan-out (`src/main/services/delegate/runners.ts:27`, `src/main/services/delegate/roster.ts`).
+
+### 2.2 The binding clause
+
+Google Antigravity Additional Terms of Service, <https://antigravity.google/terms>, item 6 of the governing list:
+
+> You must not abuse, harm, interfere with, or disrupt the Service. This includes, but is not limited to, using the Service in connection with products not provided by us. **Using third party software, tools, or services to access the Service (e.g. using OpenClaw with Antigravity OAuth) is a breach of this Agreement.** Such actions may be grounds for suspension or termination of your Antigravity and/or Gemini CLI accounts.
+
+Google's own FAQ, <https://antigravity.google/docs/faq/>, under the heading *"Why can't I use third-party software (such as Claude Code, OpenClaw, or OpenCode) with my Antigravity login?"*:
+
+> Using third-party software, tools, or services to access Antigravity is a violation of our Terms of Service and severely degrades the experience for legitimate product users. Such actions can result in suspension or termination of your account. To use a third-party coding agent with Gemini, we recommend using a Gemini Enterprise or Google AI Studio API key.
+
+And under *"Can I use Antigravity CLI headless mode in third-party coding agents or automate account switching?"*:
+
+> Antigravity CLI headless mode ( agy -p ) is intended for direct scripting and CI workflows. **Wrapping agy inside third-party coding agents or applications**, or automating account rotation, **is not supported under consumer plans**.
+
+The Google Terms of Service (<https://policies.google.com/terms>) carry the same prohibition at the umbrella level ("You must not abuse, harm, interfere with, or disrupt our services or systems") plus a reverse-engineering clause.
+
+### 2.3 Assessment
+
+Kleron's integration is not a borderline case. It is worse than the example Google chose to name:
+
+1. **It is third-party software accessing the Service.** Element-for-element what Section 6 prohibits.
+2. **It runs on the user's consumer subscription login**, which is the specific thing the FAQ and Section 6 single out ("with Antigravity OAuth", "with my Antigravity login").
+3. **It misrepresents its identity to Google's backend.** `--override_ide_name antigravity` and `--override_user_agent_name antigravity` make Kleron's traffic indistinguishable from the first-party IDE. Nothing on the wire tells Google this is Kleron. That removes Google's ability to enforce its own terms and is an aggravating factor, not a neutral implementation detail.
+4. **It is used for automated orchestration**, not only interactive use — the delegate path fans out turns programmatically.
+5. **It targets a private RPC surface** that no public contract covers, so there is no stability or permission story for it at all.
+
+On the version gate, to be precise and fair: `resolveOverrideIdeVersion()` (`:308`) prefers the **genuinely detected** installed IDE version and only falls back to a hardcoded constant when detection fails. So the version reported is usually truthful. But the constant is deliberately maintained to track "the latest known-good install" so that Google's backend accepts the build (`:48`), and `AntigravityVersionGateError` treats clearing that server-side check as a goal. The *name* and *user agent*, by contrast, are unconditionally spoofed.
+
+### 2.4 Who bears the risk
+
+**The user's Google account, not Kleron's.** Suspension hits the Antigravity and/or Gemini CLI accounts of whoever runs Kleron. For a tool shipped to other people, that means Kleron can get its users banned from a Google subscription they pay for, for using a feature Kleron advertised. That is the sharp end of this finding.
+
+Enforcement is real and automated. The Google AI Developers Forum carries a steady stream of suspension threads (e.g. <https://discuss.ai.google.dev/t/paid-ultra-account-auto-banned/122685>, <https://discuss.ai.google.dev/t/please-allow-personal-use-of-antigravity-subscriptions-in-third-party-coding-tools/202740>), and users describe appeals as slow and largely automated. A reply in the latter thread describes the appeal path as: remove third-party proxies, revoke third-party OAuth access at Google Account Permissions, submit the official Appeal Form once, 24–72 hours, **one-time reinstatement policy**.
+
+### 2.5 There is a sanctioned path, and Kleron is most of the way to it
+
+Google documents an official ACP server. From <https://antigravity.google/docs/cli/acp/>:
+
+> Use Antigravity CLI as the coding agent inside your editor. The `agy acp` command starts an Agent Client Protocol (ACP) server, so editors that support ACP, such as Zed, JetBrains IDEs, Android Studio, and Xcode, can run the agent in their own chat panel.
+>
+> Your editor launches `agy acp` as a subprocess and talks to it with JSON-RPC over stdin and stdout. You don't run the command yourself. The agent, its tools, **your sign-in**, and your settings come from Antigravity CLI […]
+>
+> Sign in once with an interactive `agy` session, or run `agy acp --login`. `agy acp` reuses the cached credentials.
+
+This is the same shape as Kleron's existing Kiro adapter — `src/main/adapters/kiro/KiroAcpSession.ts` already does `initialize` → `session/new` → `session/prompt` over JSON-RPC against a spawned vendor binary (`src/main/adapters/kiro/kiroProcess.ts:53`). So the compliant architecture is already in the codebase; it needs a second client, not new infrastructure.
+
+Crucially, the sanctioned path **inverts the credential story**: Google's own binary owns sign-in, Kleron never touches a token, and Kleron's traffic is identifiable as an ACP client rather than disguised as the IDE.
+
+**Two caveats, stated honestly:**
+
+- **The published FAQ does not bless ACP clients by name.** The strongest evidence that an ACP client is permitted is a forum reply (<https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027>) stating that using T3 Code with a personal subscription "is permitted for your own single-user, interactive development, as long as it runs the official `antigravity-acp` binary […] and signs in through its native OAuth flow", and explaining the distinction architecturally — "it communicates over standard JSON-RPC with our unmodified `antigravity-acp` agent binary rather than scraping credentials or driving the desktop app externally". That reply reads as Google staff and quotes internal policy, but **I could not verify a staff badge** on the account, so treat it as strong indication, not a licence. The same thread notes model selection in ACP clients is limited to the Gemini models in the plan.
+- **ACP would cure interactive use, not necessarily orchestration.** The forum answers consistently permit "single-user, interactive development" and consistently prohibit "third-party agent loops" and "automated backend wrapper" use. Kleron's delegate/subagent fan-out is the second. An ACP migration plausibly legitimises the Chat panel; it does **not** obviously legitimise using an Antigravity subscription as a parallel orchestration backend.
+
+For orchestration and for anything headless, Google's stated answer is unambiguous and appears in both the FAQ and every forum reply: **a paid Google AI Studio API key (`GEMINI_API_KEY`), Vertex AI, or Gemini Enterprise.** Kleron already has the HTTP provider machinery (`src/main/adapters/http-agentic/`) to carry a BYO-key Gemini provider.
+
+### 2.6 Also worth knowing: Antigravity data handling
+
+Relevant to the privacy posture, from the same terms:
+
+> When you use the Service, we record and store your user data, interaction data pertaining to your usage of the Service, related metadata connected to the Service, and any feedback you provide ("Interactions").
+
+> We use Interactions to evaluate, develop, and improve Google and Alphabet research, products, services and machine learning technologies. […] Google employees and contractors may access, view, review and use Interactions. Please don't submit confidential information or any data you wouldn't want a reviewer to see […] **Even when your Telemetry is toggled off, Google still uses your data to provide the service**, process any feedback and help keep Antigravity safe.
+
+Whatever happens to the integration, users routing a codebase through Antigravity should be told this. It is materially weaker than Cursor's "ANYSPHERE WILL NOT USE CONTENT TO TRAIN […] UNLESS YOU'VE EXPLICITLY AGREED".
+
+---
+
+## 3. Anthropic
+
+### 3.1 Agent path — 🟢 Low, with a distributor obligation
+
+Kleron spawns the unmodified `claude` CLI over `--input-format stream-json`. Anthropic addresses this case directly, at <https://docs.claude.com/en/docs/claude-code/legal-and-compliance>:
+
+> **Can customers offer Claude Code in their products?**
+> Unless we've mutually agreed otherwise, preinstalling or running Claude Code in your products or services (e.g. in hosted sandboxes or other agent infrastructure) **requires agreeing to our Commercial Terms of Service** and complying with the conditions below:
+> - The Claude Code binary must not be modified. Claude Code must be installed and run as published by Anthropic, and customers may not remove, disable, or restrict any authentication method built into it […]
+> - Customers may not pay for, resell, or intermediate Claude usage on their end users' behalf. Each end user must authenticate with their own Anthropic API key, Claude subscription plan credentials, or 3P inference provider credential […]
+
+and in the credential section:
+
+> Nor does it prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription, including where a platform hosts Claude Code as described under *Can customers offer Claude Code in their products?* above.
+
+Kleron satisfies the substantive conditions: it does not modify or repackage the binary, does not restrict its auth methods, and does not pay for or intermediate usage — each user signs in themselves and is billed under their own agreement.
+
+**Action item (not a code change):** the permission is conditioned on *"agreeing to our Commercial Terms of Service"* as the party distributing Claude Code inside a product. Worth doing deliberately rather than by default. Note also:
+
+> Advertised usage limits for Pro, Max, and Ultra plans assume **ordinary, individual usage** of Claude Code and the Agent SDK.
+
+Heavy delegate fan-out across many parallel Claude sessions is a plausible stress point against "ordinary, individual usage", even though nothing prohibits it outright.
+
+### 3.2 Usage reader — 🟠 Medium
+
+`src/main/services/usage/claudeUsage.ts` reads the Claude Code OAuth access token from the macOS keychain item `Claude Code-credentials` or `<CLAUDE_CONFIG_DIR|~/.claude>/.credentials.json`, and calls `GET https://api.anthropic.com/api/oauth/usage` with it.
+
+Against the same page:
+
+> OAuth authentication is intended **exclusively** for purchasers of Claude Free, Pro, Max, Ultra, Team, and Enterprise subscription plans and is designed to support ordinary use of **Claude Code and other native Anthropic applications**.
+
+> […] **developers may not collect, store, or intermediate Claude.ai credentials or session tokens** — sign-in to a Claude account must complete through Anthropic's own flow.
+
+And the Consumer Terms (<https://www.anthropic.com/legal/consumer-terms>), which bar:
+
+> Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, to access the Services through automated or non-human means, whether through a bot, script, or otherwise.
+
+> To crawl, scrape, or otherwise harvest data or information from our Services other than as permitted under these Terms.
+
+**Assessment.** The carve-out that saves §3.1 is specifically about a user signing in to *the unmodified Claude Code binary*. It does not extend to Kleron reading that binary's token out of the credential store and making its own authenticated calls to Anthropic. Kleron is not a native Anthropic application, and the call is automated access not via an API key.
+
+Three genuine mitigations, which is why this is Medium and not Critical:
+
+- The token **never leaves the user's machine** — no third party receives it, so the "share credentials with anyone else" prohibition is *not* triggered.
+- Kleron sends its **own** `Kleron/<version>` User-Agent and explicitly does not pose as the CLI (`claudeUsage.ts:346` — *"Kleron's own `Kleron/<version>`; the endpoint does not require the CLI's UA"*). This is the honest opposite of the Antigravity adapter, and it is to the project's credit.
+- Kleron never refreshes or rotates the token; the CLI owns its lifecycle.
+
+Still, "may not collect […] session tokens" is about as direct as clause language gets, and the feature is a convenience HUD, not core function. Low value, non-zero risk.
+
+### 3.3 Trademark — 🟢 Low, one thing to keep an eye on
+
+> You can accurately say, in plain text, that your product has Claude Code preinstalled or that it runs Claude Code. But you can't use the Claude Code or Anthropic names or logos as part of your own product, feature, or company name, in your own logo, or in a way that suggests Anthropic built, endorses, or is partnered with your product.
+
+`src/shared/agentBrands.ts` uses `claude: 'Claude'` with icon `simple-icons:anthropic` as a picker group heading. Identifying which provider a model comes from is accurate descriptive use and fine. The thing to avoid is letting a *Kleron feature* carry a provider name in user-facing copy, or any framing that reads as partnership. Nothing in the current labels crosses that line.
+
+---
+
+## 4. OpenAI
+
+### 4.1 Agent path — 🟢 Low
+
+`src/main/adapters/codex/session.ts` spawns `codex exec --json [resume] …`, the official CLI's documented non-interactive mode, authenticated however the user logged in. OpenAI's Usage Policies (<https://openai.com/policies/usage-policies/>) require prior approval only for intermediary platforms, with an explicit carve-out that covers Kleron:
+
+> **Providing access to our models.** If you operate a model-access intermediary platform or other service that enables third parties to directly access OpenAI models, you must obtain our prior review and approval. **This requirement does not apply solely because an application integrates OpenAI models to power its features or functionality.**
+
+Kleron's users bring their own credentials; Kleron intermediates nothing.
+
+One note on `--dangerously-bypass-approvals-and-sandbox` (`src/main/adapters/codex/session.ts:26`): this is Codex's own supported flag, so it is not circumvention of OpenAI's protective measures under the ToU. It is however a **product safety** decision — Kleron unconditionally disables the agent's approval and sandbox layer and substitutes its own gating. That belongs in a security review rather than this audit, but it is worth a conscious decision and a user-visible setting rather than a hardcoded default.
+
+Press reporting describes a "Sign in with ChatGPT" partner programme that lets subscribers spend plan usage in approved third-party tools. If accurate, that would be the clean sanctioned route for subscription-backed OpenAI use in Kleron. I could not reach OpenAI's developer docs from this environment to confirm it, so treat it as a lead to verify, not a finding.
+
+### 4.2 Usage reader — 🟠 Medium
+
+`src/main/services/usage/codexUsage.ts` reads `<CODEX_HOME|~/.codex>/auth.json` for OAuth tokens and polls `GET https://chatgpt.com/backend-api/wham/usage` — which the file's own header comment candidly labels an *"(unverified endpoint)"*.
+
+OpenAI Terms of Use (<https://openai.com/policies/terms-of-use/>) prohibit:
+
+> **Automatically or programmatically extract data or Output** […]
+
+> Attempt to or assist anyone to reverse engineer, decompile or discover the source code or underlying components of our Services, including our models, algorithms, or systems […]
+
+**Assessment.** Polling an undocumented `backend-api` route on a cadence, with credentials lifted from another product's auth file, is the plainest possible reading of "programmatically extract data". It also has no contract behind it: `backend-api` is ChatGPT's internal surface and can change or start refusing non-browser clients without notice.
+
+Same mitigations as Anthropic: honest `Kleron/<version>` UA (`codexUsage.ts:536`, commented *"sent instead of posing as the Codex CLI"*), token stays local, read-only. And there is already a **compliant fallback in place** — Source B scans the CLI's own local `rollout-*.jsonl` session logs for `rate_limits` and `token_usage` telemetry. That path reads files on the user's own disk and touches no OpenAI endpoint. It makes the HTTP source removable at low product cost.
+
+---
+
+## 5. Lower-risk providers
+
+**Cursor — 🟢 Low.** `src/main/adapters/cursor/session.ts` spawns `agent -p --force --trust --output-format stream-json`, the documented headless interface. Cursor's Use Restrictions (§1.5, <https://cursor.com/terms-of-service>) bar reverse engineering and "harvest, scrape, or extract data from the Service"; Kleron does neither — it consumes the CLI's own structured output. `--force`/`--trust` are the vendor's flags, same safety-not-ToS note as Codex. Cursor's data stance is the strongest of the set: *"ANYSPHERE WILL NOT USE CONTENT TO TRAIN, OR ALLOW ANY THIRD PARTY TO TRAIN, ANY AI MODELS, UNLESS YOU'VE EXPLICITLY AGREED"* (§1.3).
+
+**Kiro — 🟢 Low.** Official binary, ACP/JSON-RPC, vendor owns auth. This is the model integration in the codebase and the template for §6.
+
+**OpenRouter / Vercel AI Gateway / Moonshot (Kimi) — 🟢 Low.** User-supplied API key against each vendor's documented REST endpoint via `src/main/adapters/http-agentic/`. Compliant by construction. Two notes on OpenRouter (<https://openrouter.ai/terms>): §5.7 makes accessing "Restricted Models" via third-party tools or proxies a material breach — Kleron circumvents nothing, so this is clean, but don't ever add provider-side routing tricks. And prompt logging grants OpenRouter a broad content licence *if the user opts in* — worth surfacing in the OpenRouter settings copy, since it is the one provider in this set where a user toggle changes the data-licensing picture.
+
+**Ollama — ⚪ None.** `http://localhost:11434`.
+
+---
+
+## 6. What Kleron already gets right
+
+Worth recording, because it is the standard the Antigravity adapter should be held to:
+
+- **Secrets handling is solid.** `src/shared/settings/secrets.ts` stores BYO keys via `safeStorage` with an `enc:v1:` prefix, the renderer never receives plaintext (`settings:get`/`getAll`/`changed` redact to `''`), and the Linux plaintext fallback is now **off by default**. This substantiates the project's privacy claim.
+- **No credential proxying.** Nothing is ever routed through a Kleron-operated server. Every provider call is the user's own credential from the user's own machine. This is what keeps §3.2 and §4.2 at Medium rather than Critical, and it keeps Kleron clear of the "intermediary platform" clauses that would otherwise require OpenAI's and Anthropic's prior approval.
+- **Honest self-identification in the usage readers** — both send `Kleron/<version>` with explicit comments refusing to impersonate the vendor CLI. The right instinct, and it makes the Antigravity adapter's spoofing look like the outlier it is.
+- **No API-key-from-env-var smuggling for Antigravity** — the adapter deliberately stores no key and triggers no browser flow. The intent was clearly to stay out of the credential business; the problem is the layer it chose instead.
+
+**Design rule worth adopting:** *integrate with a vendor by launching the vendor's own unmodified binary and letting that binary own authentication; never speak to a vendor's backend on the user's credentials yourself, and never claim to be a client you are not.* Every green row above follows it. Every amber or red row breaks it.
+
+---
+
+## 7. Remediation, in priority order
+
+### P0 — Antigravity
+
+The current adapter should not ship enabled. Options, cheapest first:
+
+1. **Disable by default, behind an explicit informed opt-in** *(hours)*. Minimum viable risk reduction: a settings gate, defaulted off, whose description states plainly that third-party access breaches Antigravity's terms and can get the user's Google account suspended. This does not make Kleron compliant — it makes the risk the user's informed choice rather than a surprise. Treat it as a stopgap, not a destination.
+2. **Add a BYO-key Gemini provider** *(days)*. Google's own recommended answer, in the FAQ and every forum reply: `GEMINI_API_KEY` from AI Studio, or Vertex AI. Fits `src/main/adapters/http-agentic/` with no new abstraction, and it is the only option that is unambiguously clean for **orchestration and delegate fan-out**. This is the one I'd do first for real.
+3. **Migrate interactive use to `agy acp`** *(days–weeks)*. Reuse the `KiroAcpSession` pattern against `agy acp`: Google's binary, Google's OAuth, JSON-RPC over stdio, no spoofing, no token handling. The best available answer for the Chat panel specifically, with the §2.5 caveats — it is not blessed by name in published docs, and it probably does not cover orchestration.
+4. **Delete the Cascade/language-server adapter** *(cleanup)*. ~8,800 lines across 19 files whose only purpose is an access path Google prohibits by name. Once (2) and/or (3) land, this is dead weight carrying legal risk. Per the DRY golden rule, keeping two Antigravity transports would be exactly the kind of parallel abstraction `AGENTS.md` warns against.
+
+Regardless of path: **remove `--override_ide_name` / `--override_user_agent_name` spoofing immediately** if any version of this adapter survives. Misrepresenting the client is the single hardest fact to defend and the easiest to fix.
+
+### P1 — Usage readers
+
+5. **Drop the Anthropic OAuth usage HTTP call.** No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".
+6. **Drop the `chatgpt.com/backend-api/wham/usage` call and keep Source B.** The local `rollout-*.jsonl` scan already provides rate-limit and token telemetry with no OpenAI endpoint and no token read. Deleting Source A costs little and removes the clearest "programmatically extract data" exposure in the codebase.
+
+### P2 — Housekeeping
+
+7. **Agree to Anthropic's Commercial Terms** as the party shipping Claude Code inside a product (§3.1). Paperwork, but it is the stated condition on a permission Kleron is relying on.
+8. **Make the Codex/Cursor sandbox bypass a visible setting** rather than a hardcoded flag — safety hygiene, and it keeps Kleron clear of "may not remove, disable, or restrict" style conditions if a vendor ever adds one.
+9. **Surface per-provider data handling in Settings.** Antigravity's terms permit human review of Interactions and use for training with telemetry off; OpenRouter's opt-in logging grants a broad content licence; Cursor disclaims training by default. Users choosing a provider in a tool like Kleron are making a data decision and currently have nothing in the UI telling them so.
+10. **Add this audit to the release checklist.** These terms move fast — Anthropic's OAuth language and Google's Section 6 both changed during 2026. Re-read before each release that touches an adapter.
+
+---
+
+## 8. Confidence and limits
+
+- **High confidence, primary sources:** Antigravity Section 6 and FAQ; Anthropic Claude Code legal page and Consumer Terms; OpenAI Terms of Use and Usage Policies; Cursor §1.3/§1.5; OpenRouter terms; Google universal ToS. All read directly from the vendor's domain on 2026-11-26 and quoted above.
+- **Indicative only:** the Google forum replies in §2.5 and §2.4. They are consistent with each other and with the written terms, and they quote the FAQ accurately, but I could not confirm staff status on the responding accounts. **Do not rely on them as a licence for the ACP path** — if Antigravity support matters commercially, ask Google directly via <https://discuss.ai.google.dev/c/antigravity/64> and get a written answer naming Kleron.
+- **Unverified:** OpenAI's "Sign in with ChatGPT" partner programme (press reports only; `developers.openai.com` was unreachable from this environment).
+- **Not covered:** Antigravity's own Privacy Policy and the Gemini API Additional Terms (both behind hosts I could not reach), per-model terms for third-party models served through Antigravity, Vercel AI Gateway and Moonshot terms beyond their BYO-key posture, and export-control/jurisdiction clauses. None of these change the P0 conclusion.
+- **This is an engineering compliance review, not legal advice.** The Antigravity finding is clear enough that I would act on it without a lawyer; the Anthropic and OpenAI usage-reader findings are the kind of judgment call where counsel might reasonably land differently.
