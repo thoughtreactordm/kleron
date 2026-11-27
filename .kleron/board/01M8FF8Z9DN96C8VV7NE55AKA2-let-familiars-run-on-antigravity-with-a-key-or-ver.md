@@ -1,7 +1,7 @@
 ---
 taskId: 01M8FF8Z9DN96C8VV7NE55AKA2
 title: Let Familiars run on Antigravity with a key or Vertex sign-in
-status: blocked
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -12,9 +12,9 @@ workstream: WS40
 workstreamId: WS40-10
 dependsOn:
   - 01M8FF8Q0RCTEHFZWSERK7VFCP
-order: 0
+order: 7
 created: '2026-11-27T21:41:09.034Z'
-updated: '2026-11-27T22:38:13.964Z'
+updated: '2026-11-27T22:55:00.561Z'
 ---
 ## Why
 

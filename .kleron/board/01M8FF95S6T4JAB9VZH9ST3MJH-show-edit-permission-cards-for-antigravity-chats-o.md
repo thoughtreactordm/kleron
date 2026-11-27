@@ -1,7 +1,7 @@
 ---
 taskId: 01M8FF95S6T4JAB9VZH9ST3MJH
 title: Show edit permission cards for Antigravity chats on agy acp
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -12,9 +12,9 @@ workstream: WS40
 workstreamId: WS40-11
 dependsOn:
   - 01M8FF8Q0RCTEHFZWSERK7VFCP
-order: 0
+order: 6
 created: '2026-11-27T21:41:15.684Z'
-updated: '2026-11-27T22:07:45.156Z'
+updated: '2026-11-27T22:18:37.699Z'
 ---
 ## Why
 
