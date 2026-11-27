@@ -6,7 +6,7 @@
 import { app } from 'electron'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
-import { AGY_HOOK_PASS, agyChatHookAnswer } from '../../services/delegate/shellGate'
+import { AGY_HOOK_PASS, agyChatHookAnswer, answerToolHook } from '../../services/delegate/shellGate'
 import { openGateHook } from '../../services/gateHook'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
@@ -59,14 +59,20 @@ export const agyAcpChat = new AgyAcpChat({
     }
   },
   // agy's Default mode asks before edits only in a trusted folder; the hook
-  // makes every write ask (WS40-11). One shared script, so every agy chat in
-  // a checkout writes the same `.agents/hooks.json` and they share it.
-  attachEditHook: async ({ cwd, mode }) => {
+  // makes every write ask (WS40-11). A Familiar's run answers from its gate
+  // instead: `deny` with the reason, or `ask` (WS40-10). One shared script,
+  // so every agy session in a checkout writes the same `.agents/hooks.json`
+  // and they share it; the gate URL is per process, in its env.
+  attachEditHook: async ({ cwd, mode, gate }) => {
     const hook = await openGateHook({
       brand: 'antigravity',
       scope: 'tools',
       answer: (wire, payload) =>
-        wire === 'agy-pretooluse-hook' ? agyChatHookAnswer(payload, mode()) : AGY_HOOK_PASS,
+        gate
+          ? answerToolHook(wire, payload, gate)
+          : wire === 'agy-pretooluse-hook'
+            ? agyChatHookAnswer(payload, mode())
+            : AGY_HOOK_PASS,
       dirName: 'agy-chat-hook',
       cwd,
       sharedScript: true

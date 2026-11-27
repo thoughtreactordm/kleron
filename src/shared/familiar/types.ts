@@ -409,7 +409,8 @@ export interface RunRoute {
  * Kiro joined in WS31-81, Cursor in WS31-82, Ollama and OpenRouter in WS31-83
  * (per brand; each run's model must still call tools and hold
  * FAMILIAR_MIN_CONTEXT_TOKENS). Codex, Vercel AI Gateway and Kimi passed the
- * WS31-1 gate probe only. Antigravity never joins: no gate can hold its writes (D22).
+ * WS31-1 gate probe only. Antigravity can be gated on a key or Vertex sign-in since
+ * WS40-10, but hasn't had that live Familiar run.
  */
 export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = [
   'claude',

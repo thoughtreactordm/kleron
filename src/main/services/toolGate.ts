@@ -28,7 +28,8 @@ export type ToolGateLedger = 'ids' | 'count' | 'none'
 
 /** How a brand's finished tools are matched to gate decisions. */
 export function ledgerFor(brand: AgentBrand): ToolGateLedger {
-  if (brand === 'claude') return 'ids'
+  // agy's hook carries the ACP tool-call id on every call (WS40-8, WS40-10).
+  if (brand === 'claude' || brand === 'antigravity') return 'ids'
   if (brand === 'openai' || brand === 'cursor') return 'count'
   return 'none'
 }

@@ -604,22 +604,21 @@ describe('LocalAgentExecutor', () => {
       expect(warn).toHaveBeenCalled()
     })
 
-    it('refuses Antigravity at dispatch (D22)', async () => {
-      const session = makeSession()
+    it('hands Antigravity its gate at dispatch now that agy holds it (D22, WS40-10)', async () => {
+      const bus = streamBus()
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      })
       const executor = createLocalAgentExecutor({
         sessions: session,
-        onStreamEvents: streamBus().onStreamEvents,
+        onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
       })
-      await expect(
-        executor.dispatch({
-          runId: 'ag',
-          prompt: 'hi',
-          agentId: 'antigravity',
-          toolGate: allowAll()
-        })
-      ).rejects.toThrow(/can't run a gated run/)
-      expect(session.starts).toEqual([])
+      const toolGate = allowAll()
+      await executor.dispatch({ runId: 'ag', prompt: 'hi', agentId: 'antigravity', toolGate })
+      expect(session.starts).toHaveLength(1)
+      expect(session.starts[0]).toMatchObject({ toolGate })
     })
 
     it("tells Kiro's model what a reasonless rejection means", async () => {

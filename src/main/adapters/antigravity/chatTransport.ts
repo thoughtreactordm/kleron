@@ -17,7 +17,10 @@ export const antigravityChat = new AntigravityChatRouter<StartOpts>(
     // Cascade's facade takes no images and answers no permission replies.
     cascade: {
       start: async (opts) => {
-        // Only `agy acp` asks before edits (WS40-11); Cascade can't honour a handler.
+        // Only `agy acp` asks before edits (WS40-11) and holds a gate (WS40-10).
+        if (opts.toolGate) {
+          throw new Error("Antigravity's Cascade transport can't route tool calls through a gate")
+        }
         if (opts.permissionHandler) {
           throw new Error(
             "Antigravity's Cascade transport can't route permission requests to a handler"

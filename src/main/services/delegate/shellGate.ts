@@ -243,20 +243,24 @@ export const AGY_HOOK_PASS = agyHookAnswer('ask')
  * reason Claude's is silence: an explicit allow would skip agy's own checks,
  * including the user's deny rules. A deny's reason reaches the model, and the
  * turn carries on.
+ *
+ * Calls reach the gate under the names agy's ACP permission requests get
+ * (`acpGateCalls`): `fs_write {path}`, `read {path}`, `shell {command}` and
+ * the MCP tool's own name (WS40-10). So the gate's policy reads them like any
+ * brand's, and a request agy raises after the hook said `ask` (same call id)
+ * gets the hook's verdict back from the ledger instead of a second decision.
  */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
     const toolCall = field(payload, 'toolCall')
     const tool = nonEmptyString(field(toolCall, 'name'))
     if (!tool) return null
-    const mcp = agyMcpTool(tool)
+    const args = field(toolCall, 'args') ?? {}
+    const cwd = nonEmptyString(field(payload, 'cwd'))
     return {
       kind: 'tool',
       call: {
-        tool,
-        input: field(toolCall, 'args') ?? {},
-        ...(mcp && { mcp }),
-        cwd: nonEmptyString(field(payload, 'cwd')),
+        ...agyGateCall(tool, args, cwd),
         toolUseId: nonEmptyString(field(toolCall, 'id')),
         sessionId: nonEmptyString(field(payload, 'conversationId'))
       }
@@ -268,6 +272,43 @@ const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
 
 /** agy's file-writing tools: `write_file` creates a file, `edit_file` changes one. */
 const AGY_WRITE_TOOLS = new Set(['write_file', 'edit_file'])
+
+/** agy's file-reading tools. */
+const AGY_READ_TOOLS = new Set(['read_file', 'view_file'])
+
+/** agy's capitalised argument names → the ones every gate policy reads. */
+const AGY_ARG_KEYS: Record<string, string> = {
+  Path: 'path',
+  AbsolutePath: 'path',
+  TargetFile: 'path',
+  CommandLine: 'command',
+  Cwd: 'cwd'
+}
+
+/** One agy tool call as the gate sees it (see {@link AGY_PRETOOLUSE_CODEC}). */
+function agyGateCall(
+  tool: string,
+  args: unknown,
+  cwd: string | undefined
+): Pick<ToolGateCall, 'tool' | 'input' | 'mcp' | 'cwd'> {
+  const input: Record<string, unknown> = {}
+  if (args && typeof args === 'object') {
+    for (const [key, value] of Object.entries(args)) {
+      // agy's own one-line summary of the call: not part of what it does.
+      if (key !== 'toolSummary') input[AGY_ARG_KEYS[key] ?? key] = value
+    }
+  }
+  const mcp = agyMcpTool(tool)
+  if (mcp) return { tool: mcp.tool, input, mcp, cwd }
+  const path = typeof input.path === 'string' ? input.path : undefined
+  if (AGY_WRITE_TOOLS.has(tool)) return { tool: 'fs_write', input: path ? { path } : input, cwd }
+  if (AGY_READ_TOOLS.has(tool)) return { tool: 'read', input: path ? { path } : input, cwd }
+  if (tool === 'run_command') {
+    const runIn = typeof input.cwd === 'string' && input.cwd ? input.cwd : cwd
+    return { tool: 'shell', input: { command: input.command }, cwd: runIn }
+  }
+  return { tool, input, cwd }
+}
 
 /**
  * The Antigravity chat's hook answer (WS40-11). agy's `default` mode asks

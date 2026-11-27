@@ -11,12 +11,15 @@ import type { AcpConfig } from '../../acp/AcpChatSession'
 import { createFakeAcpAgent, type FakeAcpAgent } from '../../kiro/__tests__/fakeAcpAgent'
 import type { FixtureEntry, WireMessage } from '../../kiro/__tests__/fixtures'
 import type { AgySignIn, AgyTier } from '../agyAcp'
+import type { ToolGate } from '../../../../shared/permissions'
 import {
+  AGY_FAMILIAR_SUBSCRIPTION_REFUSAL,
   AgyAcpChat,
   agyConfigFor,
   agySplitModel,
   stripAgyTimestamps,
-  type AgyChatDeps
+  type AgyChatDeps,
+  type AgyEditHook
 } from '../agyChat'
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '__fixtures__', 'agy-acp')
@@ -594,6 +597,73 @@ describe('AgyAcpChat edit approvals', () => {
       )
     ])
     expect(h.chat.isAlive('c')).toBe(true)
+  })
+})
+
+// ── Familiar runs: a gated session (WS40-10) ───────────────────────────────
+
+const GATE: ToolGate = {
+  decide: () => ({ allow: true, reason: 'ok' }),
+  covers: () => true
+}
+const KEY = (): AgySignIn => ({ kind: 'api-key', apiKey: 'AIza-test-key-0001' })
+const okHook = async (): Promise<AgyEditHook> => ({
+  env: { KLERON_SHELL_GATE_URL: 'http://g' },
+  close: async () => {}
+})
+
+describe('AgyAcpChat gated (a Familiar run)', () => {
+  it('refuses the Google subscription before spawning agy', async () => {
+    const h = (current = harness([scripted({ setConfig: 1 })], { attachEditHook: okHook }))
+    await expect(
+      h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
+    ).rejects.toThrow(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)
+    expect(h.spawned).toEqual([])
+  })
+
+  it('hands the gate to the hook on a key sign-in', async () => {
+    const seen: Array<ToolGate | undefined> = []
+    const h = (current = harness([scripted({ auth: true, setConfig: 1 })], {
+      signIn: KEY,
+      attachEditHook: async (opts) => {
+        seen.push(opts.gate)
+        return okHook()
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
+    expect(seen).toEqual([GATE])
+    expect(h.spawned[0].opts.env).toMatchObject({ KLERON_SHELL_GATE_URL: 'http://g' })
+    expect(h.chat.isAlive('c')).toBe(true)
+  })
+
+  it('refuses a key session that agy opened on a subscription anyway', async () => {
+    const h = (current = harness(
+      [scripted({ auth: true, setConfig: 1, tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } })],
+      { signIn: KEY, attachEditHook: okHook }
+    ))
+    await expect(
+      h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
+    ).rejects.toThrow(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)
+  })
+
+  it("fails closed when the gate hook can't be placed, or there is no hook", async () => {
+    const h = (current = harness([scripted({ auth: true, setConfig: 1 })], {
+      signIn: KEY,
+      attachEditHook: async () => {
+        throw new Error('another Kleron run is using .agents/hooks.json')
+      }
+    }))
+    await expect(
+      h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
+    ).rejects.toThrow(
+      "Kleron couldn't attach its tool gate to Antigravity (another Kleron run is using .agents/hooks.json), so this run can't start."
+    )
+    expect(h.spawned).toEqual([])
+    h.chat.stopAll()
+    const bare = (current = harness([scripted({ auth: true, setConfig: 1 })], { signIn: KEY }))
+    await expect(
+      bare.chat.start({ conversationId: 'c', cwd: EDIT_CWD, toolGate: GATE })
+    ).rejects.toThrow(/couldn't attach its tool gate to Antigravity \(no hook is available\)/)
   })
 })
 

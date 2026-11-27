@@ -190,6 +190,8 @@ export interface AcpClientSide {
 export interface AcpLinkContext<P extends AcpProcess> {
   conversationId: string
   proc: P
+  /** A permission handler or tool gate answers this session (a Familiar's run). */
+  gated: boolean
   conn: ClientConnection
   emit(partial: AcpEvent): void
   log(event: string, meta?: Record<string, unknown>): void
@@ -420,6 +422,8 @@ interface AcpEntry<P extends AcpProcess> {
   permissions: AcpPermissions
   /** A permission handler or tool gate answers this session, so no mode may skip it. */
   gated: boolean
+  /** The session's tool gate, for a profile that also gates through a hook (agy). */
+  toolGate: ToolGate | undefined
   permissionMode: AcpPermissionMode
   config: AcpConfig
   /** Settles once queued `session/set_config_option` calls are done. A turn waits on it. */
@@ -523,6 +527,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       client: clientSide,
       permissions,
       gated: !!handler || !!toolGate,
+      toolGate,
       // The renderer pushes the real mode right after start; until then, ask.
       permissionMode: 'default',
       config: {
@@ -678,6 +683,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return this.sessions.get(conversationId)?.sessionId
   }
 
+  /** Whether a session is gated, and its tool gate if it has one. */
+  protected gateOf(conversationId: string): { gated: boolean; toolGate?: ToolGate } {
+    const entry = this.sessions.get(conversationId)
+    return { gated: !!entry?.gated, toolGate: entry?.toolGate }
+  }
+
   /** A session config option's current value, as the agent last reported it. */
   protected configValue(conversationId: string, id: string): string | undefined {
     return this.sessions.get(conversationId)?.config.values.get(id)
@@ -771,6 +782,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const ctx: AcpLinkContext<P> = {
       conversationId,
       proc,
+      gated: entry.gated,
       conn: link.conn,
       emit: (partial) => this.emit(entry, partial),
       log: (event, meta) => this.log(event, conversationId, meta),

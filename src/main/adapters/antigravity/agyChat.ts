@@ -35,6 +35,7 @@
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { agyMcpTool } from '../../../shared/adapters/antigravity'
+import type { ToolGate } from '../../../shared/permissions'
 import {
   spawnAcpProcess,
   type AcpExit,
@@ -66,6 +67,15 @@ import {
   type AgySignIn,
   type AgyTier
 } from './agyAcp'
+
+/**
+ * Why a Familiar's run (a gated session) won't start on agy's Google sign-in:
+ * the subscription's terms don't allow unattended work (WS40-10).
+ */
+export const AGY_FAMILIAR_SUBSCRIPTION_REFUSAL =
+  "Antigravity is signed in with your Google subscription, and a Familiar can't run on it: " +
+  "the subscription's terms don't allow unattended work. Choose a Gemini API key or Vertex in " +
+  'Settings → Agent runtimes → Antigravity, or give this Familiar another agent.'
 
 /**
  * An `agy acp` child, with the sign-in it was spawned for and, when its chat
@@ -231,6 +241,11 @@ export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
     conversationId: string
     cwd: string
     mode(): string | undefined
+    /**
+     * A Familiar's gate (WS40-10): the hook answers from it instead, `deny`
+     * with the reason or `ask`, and never `force_ask`.
+     */
+    gate?: ToolGate
   }): Promise<AgyEditHook>
 }
 
@@ -259,6 +274,10 @@ export function createAgyChatProfile(
     },
     onSessionOpened(ctx, result) {
       const { signIn, editHookIssue } = ctx.proc
+      // A tier means a subscription, whatever the sign-in asked for (WS40-10).
+      if (ctx.gated && agySubscriptionTier(result)) {
+        throw new AcpLinkError(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)
+      }
       if (editHookIssue && !hookWarned.has(ctx.conversationId)) {
         hookWarned.add(ctx.conversationId)
         ctx.emit({
@@ -302,22 +321,37 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
     const { signIn, spawnProcess, onTier, attachEditHook, ...rest } = deps
     const spawn = spawnProcess ?? spawnAcpProcess
     // Bound once super() returns; the hook only asks for the mode after that.
-    const late: { mode?: (conversationId: string) => string | undefined } = {}
+    const late: {
+      mode?: (conversationId: string) => string | undefined
+      gate?: (conversationId: string) => { gated: boolean; toolGate?: ToolGate }
+    } = {}
     super(
       {
         ...rest,
         spawn: async (cwd, onStderrLine, conversationId) => {
           const current = signIn()
+          const { gated, toolGate } = late.gate?.(conversationId) ?? { gated: false }
+          if (gated && current.kind === 'google') {
+            throw new AcpLinkError(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)
+          }
           let hook: AgyEditHook | undefined
           let editHookIssue: string | undefined
           try {
             hook = await attachEditHook?.({
               conversationId,
               cwd,
-              mode: () => late.mode?.(conversationId)
+              mode: () => late.mode?.(conversationId),
+              ...(toolGate && { gate: toolGate })
             })
+            if (!hook && gated) throw new Error('no hook is available')
           } catch (err) {
             editHookIssue = err instanceof Error ? err.message : String(err)
+          }
+          // A gated run fails closed: without the hook, agy's writes go unchecked.
+          if (gated && editHookIssue) {
+            throw new AcpLinkError(
+              `Kleron couldn't attach its tool gate to Antigravity (${editHookIssue}), so this run can't start.`
+            )
           }
           const base = agySpawnEnv(current)
           let proc: AcpProcess
@@ -342,5 +376,6 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
       createAgyChatProfile({ onTier })
     )
     late.mode = (conversationId) => this.configValue(conversationId, 'mode')
+    late.gate = (conversationId) => this.gateOf(conversationId)
   }
 }
