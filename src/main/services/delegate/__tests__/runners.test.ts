@@ -6,19 +6,8 @@ import { VercelGatewayProvider } from '../../../adapters/http-agentic/providers/
 import type { ToolCall } from '../../../adapters/http-agentic/request'
 import type { SubagentStep } from '../../../../shared/streamEvents'
 
-// `runners.ts` pulls in the Antigravity runner's `applyAntigravityServerConfig`
-// helper, which (like `AntigravitySession`) reads the real `settingsService`
-// singleton -- constructing it touches `app.getPath()`, which has no stub in
-// this electron-free vitest run. None of the
-// KRA-runner tests below exercise the Antigravity path, so the whole helper
-// module is stubbed out rather than pulling SettingsService's mock in here too.
-vi.mock('../../../adapters/antigravity/serverConfig', () => ({
-  applyAntigravityServerConfig: vi.fn()
-}))
-
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
-  ANTIGRAVITY_MAX_MESSAGE_BYTES,
   DELEGATE_DEFAULTS,
   capToolInput,
   composeDelegateMessage,
@@ -362,6 +351,9 @@ describe('formatPreload', () => {
 })
 
 describe('composeDelegateMessage', () => {
+  /** An explicit total cap, below the default, for the cap tests. */
+  const CAP = 150_000
+
   it('keeps the complete prompt at the end when the preload is well over the cap', () => {
     const prompt = 'Task: summarize the key exports and return a 5-line report.'
     const out = composeDelegateMessage(
@@ -378,18 +370,17 @@ describe('composeDelegateMessage', () => {
     expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(DELEGATE_DEFAULTS.maxPreloadBytes)
   })
 
-  it('caps an Antigravity user message at 150_000 bytes', () => {
-    expect(ANTIGRAVITY_MAX_MESSAGE_BYTES).toBe(150_000)
-    const prompt = 'Task: verify the Antigravity preload cap.'
+  it('holds the whole message under an explicit byte cap', () => {
+    const prompt = 'Task: verify the preload cap.'
     const out = composeDelegateMessage(
       [
         { label: 'large-a.ts', content: 'x'.repeat(120_000) },
         { label: 'large-b.ts', content: 'y'.repeat(120_000) }
       ],
       prompt,
-      ANTIGRAVITY_MAX_MESSAGE_BYTES
+      CAP
     )
-    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(ANTIGRAVITY_MAX_MESSAGE_BYTES)
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(CAP)
     expect(out).toContain('…(truncated)')
     expect(out.endsWith(prompt)).toBe(true)
   })
@@ -399,7 +390,7 @@ describe('composeDelegateMessage', () => {
     const out = composeDelegateMessage(
       [{ label: 'small.ts', content: 'export const x = 1' }],
       prompt,
-      ANTIGRAVITY_MAX_MESSAGE_BYTES
+      CAP
     )
     expect(out).toContain('--- small.ts ---')
     expect(out).toContain('export const x = 1')
@@ -410,17 +401,17 @@ describe('composeDelegateMessage', () => {
   })
 
   it('drops the preload entirely when the prompt alone is near the cap and keeps the prompt intact', () => {
-    const prompt = 'p'.repeat(ANTIGRAVITY_MAX_MESSAGE_BYTES - 200)
+    const prompt = 'p'.repeat(CAP - 200)
     const out = composeDelegateMessage(
       [{ label: 'a.ts', content: 'export const skipped = true' }],
       prompt,
-      ANTIGRAVITY_MAX_MESSAGE_BYTES
+      CAP
     )
     expect(out).not.toContain('Reference material')
     expect(out).not.toContain('export const skipped = true')
     expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
     expect(out.endsWith(prompt)).toBe(true)
-    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(ANTIGRAVITY_MAX_MESSAGE_BYTES)
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(CAP)
   })
 })
 

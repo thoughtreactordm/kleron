@@ -62,7 +62,6 @@ describe('every delegate brand declares a shell gate', () => {
     ['claude', 'pretooluse-hook'],
     ['codex', 'pretooluse-hook'],
     ['cursor', 'before-shell-hook'],
-    ['antigravity', 'in-process'],
     ['ollama', 'in-process'],
     ['openrouter', 'in-process'],
     ['vercel-gateway', 'in-process']
