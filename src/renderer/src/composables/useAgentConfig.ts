@@ -18,6 +18,7 @@ import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
 import { displayableModel } from '@renderer/composables/useSubagentStatus'
 import { KIRO_ADAPTER } from '@shared/adapters/kiro'
+import { ANTIGRAVITY_ADAPTER, ANTIGRAVITY_AGY_ADAPTER } from '@shared/adapters/antigravity'
 import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCatalog'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
@@ -370,15 +371,18 @@ export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
  * `antigravity` is intentionally absent from BRAND_CAPABILITY, so
  * `isAgentAvailable` fails open; discovery itself reports install/sign-in
  * problems via `health` rather than gating the brand out of the picker.
+ * `adapter` says whether Plan is offered (`antigravityAdapterFor`).
  */
 function buildAntigravityAgents(
-  models: { key: string; displayName: string; vendor?: AntigravityModelVendor }[]
+  models: { key: string; displayName: string; vendor?: AntigravityModelVendor }[],
+  adapter: KleronAgentAdapter = ANTIGRAVITY_ADAPTER
 ): AgentConfig[] {
   return models.map((m) => ({
     id: `${ANTIGRAVITY_AGENT_PREFIX}${m.key}`,
     label: m.displayName,
     model: m.key,
     brand: 'antigravity' as const,
+    adapter,
     // Google's glyph for the whole group. Pickers draw the vendor's
     // glyph with a Google badge for a third party; chat and other surfaces show Google.
     icon: 'simple-icons:google',
@@ -392,6 +396,22 @@ function buildAntigravityAgents(
     supportsVision: false,
     supportsToolUse: true
   }))
+}
+
+/**
+ * Plan for Antigravity only on the agy ACP transport, and only where the
+ * session offers a `plan` mode. Like Kiro, Plan stays offered until the
+ * catalog has loaded, so a restored Plan chat isn't reset on boot. Cascade
+ * never offers it (see `ANTIGRAVITY_ADAPTER`).
+ */
+export function antigravityAdapterFor(
+  transport: unknown,
+  catalog: { loaded: boolean; modes: readonly string[] }
+): KleronAgentAdapter {
+  if (transport === 'cascade') return ANTIGRAVITY_ADAPTER
+  return !catalog.loaded || catalog.modes.includes('plan')
+    ? ANTIGRAVITY_AGY_ADAPTER
+    : ANTIGRAVITY_ADAPTER
 }
 
 /** Kiro without Plan, for an account that doesn't advertise a `plan` mode. */
@@ -600,6 +620,13 @@ export function useAgentConfig() {
   const antigravity = useAntigravityModels()
   const kiro = useKiroModels()
 
+  const antigravityAdapter = computed(() =>
+    antigravityAdapterFor(settingsStore.get('antigravity.chatTransport'), {
+      loaded: antigravity.models.value.length > 0,
+      modes: antigravity.modes.value
+    })
+  )
+
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
@@ -607,7 +634,7 @@ export function useAgentConfig() {
       ...PHASE1_AGENTS,
       ...buildOllamaAgents(ollama.installed.value),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
-      ...buildAntigravityAgents(antigravity.models.value),
+      ...buildAntigravityAgents(antigravity.models.value, antigravityAdapter.value),
       ...buildKiroAgents(kiro.catalog.value)
     ]
   })
@@ -647,7 +674,10 @@ export function useAgentConfig() {
     // the user's Antigravity selection to a fallback CLI agent.
     if (id.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
       const modelKey = id.slice(ANTIGRAVITY_AGENT_PREFIX.length)
-      return buildAntigravityAgents([{ key: modelKey, displayName: modelKey }])[0]
+      return buildAntigravityAgents(
+        [{ key: modelKey, displayName: modelKey }],
+        antigravityAdapter.value
+      )[0]
     }
 
     // Same for Kiro, but only until its catalog lists models: after that an

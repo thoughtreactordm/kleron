@@ -59,6 +59,18 @@ With credit on the key's project, turns behave like the subscription runs:
 - `--process-per-session` exists (isolated worker per session) if one long-lived process ends up serving several chats.
 - Show the tier in the UI, and refuse delegate dispatch whenever `tier` is present (see below).
 
+## WS40-7: what `plan` mode does
+
+Probed 2026-11-27 on agy 1.5.18 with the Google sign-in in a trusted git workspace (`scripts/spike-agy-acp-probe.mjs plan-allow plan-reject plan-natural`), then through Kleron's own `AgyAcpChat` in the gitignored `.claude/ws40-live/agyPlan.live.ts`.
+
+- **Plan mode doesn't block tools.** agy can still read, edit, run commands and call MCP tools in `plan`.
+- **Every workspace edit, shell command and MCP call asks first** (`session/request_permission`), including a new file, which doesn't ask in `default`. Reads don't ask. So in Kleron each one is a permission card, and allowing one lets the write happen. With an "allow everything" client and a prompt that says "do these five things, one tool call each", agy ran all five.
+- **Hand-off:** with an ordinary request (or any rejected ask), agy reads and inspects, writes its own plan to `~/.gemini/antigravity-cli/brain/<session>/implementation_plan.md` (outside the workspace, no ask, `ArtifactMetadata.RequestFeedback: true`), then ends the turn and asks for approval in prose. Leaving Plan (composer back to Default) and saying "go ahead" runs it.
+- **No ACP `plan` updates.** agy sometimes calls its own `update_steps` tool (a step list in `rawInput.steps`), which shows as a generic tool chip. Neither feeds Kleron's plan card, and this card left that alone.
+- **Live in Kleron:** with Plan and every card denied, the workspace stayed unchanged in all three runs. A denied ask ends agy's turn.
+
+Result: the composer offers Plan for Antigravity on agy ACP when the session's `mode` option lists `plan` (`ANTIGRAVITY_AGY_ADAPTER`, chosen by `antigravityAdapterFor` from the catalog's `modes`). Cascade still doesn't offer it.
+
 ## What the terms allow (unchanged by the probe)
 
 | Case | Technically | Allowed |

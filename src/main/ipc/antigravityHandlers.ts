@@ -83,7 +83,8 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
             detail: 'agy listed no models.',
             retryable: true
           },
-      account: { signIn: signIn.kind, plan: catalog.tier?.name ?? catalog.tier?.id ?? null }
+      account: { signIn: signIn.kind, plan: catalog.tier?.name ?? catalog.tier?.id ?? null },
+      modes: catalog.modes
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
