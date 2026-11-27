@@ -1,7 +1,7 @@
 ---
 taskId: 01M8ET87QD8NK6QHKFZXK4CSQB
 title: Delete the Antigravity Cascade adapter
-status: backlog
+status: todo
 priority: low
 labels:
   - antigravity
@@ -12,9 +12,9 @@ dependsOn:
   - 01M8ET7ZFNWDHPW3420YDEK7M7
   - 01M8ET7FGN9HNYS2SV12HZ9D37
   - 01M8ET730RW4QFNJRB5YPX0BH4
-order: 20
+order: 4
 created: '2026-11-27T15:33:44.810Z'
-updated: '2026-11-27T16:56:24.985Z'
+updated: '2026-11-27T16:59:22.010Z'
 ---
 ## Why
 

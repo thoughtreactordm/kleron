@@ -1,7 +1,7 @@
 ---
 taskId: 01M8ET7FGN9HNYS2SV12HZ9D37
 title: Add an ACP delegate runner for Antigravity API key sessions
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -11,9 +11,9 @@ workstream: WS40
 workstreamId: WS40-3
 dependsOn:
   - 01M8ET7ZFNWDHPW3420YDEK7M7
-order: 18
+order: 2
 created: '2026-11-27T15:33:20.018Z'
-updated: '2026-11-27T16:48:34.465Z'
+updated: '2026-11-27T16:59:21.965Z'
 ---
 ## Why
 

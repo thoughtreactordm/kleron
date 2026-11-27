@@ -1,7 +1,7 @@
 ---
 taskId: 01M8ET7ZFNWDHPW3420YDEK7M7
 title: Run Antigravity chat over agy acp
-status: backlog
+status: todo
 priority: high
 labels:
   - antigravity
@@ -10,9 +10,9 @@ workstream: WS40
 workstreamId: WS40-5
 dependsOn:
   - 01M8ET7NJMDKYQBKGDA4S85VD6
-order: 20
+order: 3
 created: '2026-11-27T15:33:36.371Z'
-updated: '2026-11-27T16:48:58.936Z'
+updated: '2026-11-27T16:59:21.987Z'
 ---
 ## Why
 
