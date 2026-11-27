@@ -1,8 +1,8 @@
 <template>
   <div class="space-y-6">
     <p class="text-sm text-muted">
-      Kleron drives coding agents through their CLIs, the Antigravity IDE, a local Ollama, or hosted
-      models behind an API gateway. Connect at least one to continue.
+      Kleron drives coding agents through their CLIs, a local Ollama, or hosted models behind an API
+      gateway. Connect at least one to continue.
     </p>
 
     <!-- Agents detected on this machine -->

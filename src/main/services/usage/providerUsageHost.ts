@@ -7,6 +7,7 @@
 
 import { app } from 'electron'
 import { USAGE_IPC } from '@shared/providerUsage'
+import { readAntigravityTransport } from '../../adapters/antigravity/agyApiAuth'
 import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
 import { openRouterAuthHeaders } from '../../adapters/http-agentic/providers/openrouter'
 import {
@@ -37,7 +38,10 @@ export function createDefaultUsageFetchers(): ProviderUsageFetcher[] {
   return [
     createClaudeUsageFetcher({ userAgent }),
     createCodexUsageFetcher({ userAgent }),
-    createAntigravityUsageFetcher({ server: AntigravityServerManager.shared() }),
+    createAntigravityUsageFetcher({
+      server: AntigravityServerManager.shared(),
+      readable: () => readAntigravityTransport() === 'cascade'
+    }),
     createKiroUsageFetcher(),
     createOpenRouterUsageFetcher({
       getBaseUrl: () => resolveOpenRouterConfig().baseUrl,

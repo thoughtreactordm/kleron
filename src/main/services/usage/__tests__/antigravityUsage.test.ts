@@ -424,6 +424,20 @@ describe('parseAntigravityQuotaSummary', () => {
 })
 
 describe('createAntigravityUsageFetcher', () => {
+  it('reports nothing pending and never touches the server while chats run on agy acp', async () => {
+    const server = {
+      currentEndpoint: vi.fn().mockReturnValue({ port: 1 }),
+      getUserStatus: vi.fn()
+    }
+    const fetcher = createAntigravityUsageFetcher({ server, readable: () => false })
+    const snapshot = await fetcher.fetch(createFakeContext())
+    expect(server.currentEndpoint).not.toHaveBeenCalled()
+    expect(server.getUserStatus).not.toHaveBeenCalled()
+    expect(snapshot.available).toBe(false)
+    expect(snapshot.notStarted).toBeFalsy()
+    expect(snapshot.error).toBeNull()
+  })
+
   it('returns notStarted snapshot and never calls getUserStatus when endpoint is null', async () => {
     const server = {
       currentEndpoint: vi.fn().mockReturnValue(null),
