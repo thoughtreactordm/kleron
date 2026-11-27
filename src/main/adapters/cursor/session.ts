@@ -23,6 +23,7 @@ import { app } from 'electron'
 import { CURSOR_MCP_PLUGIN_DIR, CURSOR_MCP_PLUGIN_FILES } from '../../../shared/adapters/cursor'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
 import { resolveAgentCwd } from '../../util/resolveCwd'
+import { settingsService } from '../../services/SettingsService'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
 
 /**
@@ -133,6 +134,7 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     const args: string[] = []
     if (entry.resumeId) args.push('--resume', entry.resumeId)
     args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
+    if (settingsService.get('chat.cursorSandbox') === true) args.push('--sandbox', 'enabled')
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     args.push(prompt)

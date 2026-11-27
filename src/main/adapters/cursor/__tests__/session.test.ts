@@ -47,7 +47,7 @@ vi.mock('../../../services/windowBroadcast', () => ({
   broadcast: () => {},
   onBroadcast: () => () => {}
 }))
-const flags = vi.hoisted(() => ({ mcp: false, userData: '' }))
+const flags = vi.hoisted(() => ({ mcp: false, userData: '', sandbox: false }))
 vi.mock('electron', () => ({ app: { getPath: () => flags.userData } }))
 vi.mock('../../../services/SettingsService', () => ({
   settingsService: {
@@ -56,7 +56,9 @@ vi.mock('../../../services/SettingsService', () => ({
         ? 30
         : key === 'agents.mcp.enabled'
           ? flags.mcp
-          : false
+          : key === 'chat.cursorSandbox'
+            ? flags.sandbox
+            : false
   }
 }))
 const TOKEN = '0f4e2b8a-6c1d-4e9f-a3b7-5d2c8e1f9a60'
@@ -98,6 +100,7 @@ afterEach(() => {
   procs.length = 0
   vi.unstubAllEnvs()
   flags.mcp = false
+  flags.sandbox = false
 })
 
 function newSession(): InstanceType<typeof CursorExecSession> {
@@ -105,6 +108,24 @@ function newSession(): InstanceType<typeof CursorExecSession> {
   sessions.push(s)
   return s
 }
+
+describe('Cursor chat sandbox (chat.cursorSandbox)', () => {
+  it('adds --sandbox enabled only when the setting is on', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const off = newSession()
+    await off.start({ conversationId: 's1', cwd })
+    off.sendUser('s1', 'hi')
+    expect(procs[0].args).toEqual(expect.arrayContaining(['--force', '--trust']))
+    expect(procs[0].args).not.toContain('--sandbox')
+
+    flags.sandbox = true
+    const on = newSession()
+    await on.start({ conversationId: 's2', cwd })
+    on.sendUser('s2', 'hi')
+    const args = procs[1].args
+    expect(args[args.indexOf('--sandbox') + 1]).toBe('enabled')
+  })
+})
 
 describe('CursorExecSession (WS31-82)', () => {
   it("holds a prompt sent while the turn's process is still running, then resumes with it", async () => {

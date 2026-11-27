@@ -1656,6 +1656,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
     group: 'agents'
   },
+  {
+    key: 'chat.codexSandbox',
+    label: 'Sandbox Codex Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Codex chat turns in Codex's workspace-write sandbox: edits and commands stay inside the project folder, with no network for commands. Off, Codex runs with --dangerously-bypass-approvals-and-sandbox and can touch anything your user can, though Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
+  },
+  {
+    key: 'chat.cursorSandbox',
+    label: 'Sandbox Cursor Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Cursor chat turns with --sandbox enabled, which confines the writes of the commands it runs. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
+  },
 
   // ── Project Management — Kanban ───────────────────────────────────────────
   {

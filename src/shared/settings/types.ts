@@ -539,6 +539,13 @@ export interface SettingsSchema {
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
   'chat.codexMultiTurn': boolean
+  /**
+   * Run Codex chat turns in Codex's workspace-write sandbox instead of
+   * `--dangerously-bypass-approvals-and-sandbox` (provider terms audit §7 item 8).
+   */
+  'chat.codexSandbox': boolean
+  /** Add `--sandbox enabled` to Cursor chat turns, which run with `--force`. */
+  'chat.cursorSandbox': boolean
 
   // Project Management — Kanban (.kleron/ store)
   /** Expose the git-tracked kanban store and its `kleron_kanban_*` agent tools */

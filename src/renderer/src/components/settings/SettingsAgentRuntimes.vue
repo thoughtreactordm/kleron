@@ -78,16 +78,31 @@
     </div>
 
     <div
-      v-show="vis('chat.codexMultiTurn')"
+      v-show="anyVis('chat.codexMultiTurn', 'chat.codexSandbox', 'chat.cursorSandbox')"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">Codex &amp; Cursor</p>
       <div class="space-y-6">
         <UFormField
+          v-show="vis('chat.codexMultiTurn')"
           :label="label('chat.codexMultiTurn')"
           description="Keep chat context across turns by resuming the agent's session (`codex exec resume` for Codex). Off → each message is an independent one-shot run."
         >
           <USwitch v-model="chatCodexMultiTurn" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.codexSandbox')"
+          :label="label('chat.codexSandbox')"
+          description="Run Codex chats in Codex's workspace-write sandbox: edits and commands stay inside the project folder, and commands get no network. Off → Codex runs with --dangerously-bypass-approvals-and-sandbox and can reach anything your user can. Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+        >
+          <USwitch v-model="chatCodexSandbox" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.cursorSandbox')"
+          :label="label('chat.cursorSandbox')"
+          description="Add --sandbox enabled to Cursor chats, which confines where the commands Cursor runs can write. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+        >
+          <USwitch v-model="chatCursorSandbox" />
         </UFormField>
       </div>
     </div>
@@ -369,6 +384,16 @@ const agentsMcpStrictClaudeConfig = computed({
 const chatCodexMultiTurn = computed({
   get: () => settingsStore.get('chat.codexMultiTurn') as boolean,
   set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
+})
+
+const chatCodexSandbox = computed({
+  get: () => settingsStore.get('chat.codexSandbox') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.codexSandbox', v)
+})
+
+const chatCursorSandbox = computed({
+  get: () => settingsStore.get('chat.cursorSandbox') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.cursorSandbox', v)
 })
 
 // ── Antigravity ───────────────────────────────────────────────────────────────

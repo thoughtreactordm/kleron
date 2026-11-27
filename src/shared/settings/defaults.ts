@@ -251,6 +251,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Agents — Codex
   'chat.codexMultiTurn': true,
+  'chat.codexSandbox': false,
+  'chat.cursorSandbox': false,
 
   // Project Management — Kanban
   'kanban.enabled': true,
