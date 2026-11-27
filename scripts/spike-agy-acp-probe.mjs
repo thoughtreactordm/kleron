@@ -14,8 +14,8 @@
 //   {"dir":"client"|"agent"|"note", "t":ms, "msg":{...JSON-RPC...}}
 // `--summary` prints the facts each transcript establishes.
 
-import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -67,7 +67,7 @@ class Probe {
     this.note({ event: 'launch', argv: ['agy', ...args], auth: AUTH })
     this.child = spawn('agy', args, {
       cwd: this.cwd,
-      env: { ...process.env, ...(opts.env ?? authEnv()) },
+      env: { ...process.env, ...(opts.env ?? authEnv()), KLERON_PROBE_RUN: name },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.exited = new Promise((resolve) => {
@@ -210,6 +210,10 @@ class Probe {
     const res = await this.request('session/new', { cwd: this.cwd, mcpServers: [], ...extra })
     this.sessionId = res.result?.sessionId
     return res
+  }
+
+  setMode(modeId) {
+    return this.request('session/set_mode', { sessionId: this.sessionId, modeId })
   }
 
   async start(caps, extra) {
@@ -407,6 +411,407 @@ const SCENARIOS = {
     p.save()
   }
 }
+
+// ── WS40-8: hooks and permission settings for edit gating ───────────────────
+//
+// Each hook scenario writes a hooks.json whose every handler runs HOOK_SCRIPT.
+// The script appends each stdin payload to <log>.jsonl and answers PreToolUse
+// per a `tool=action,...,*=action` policy. Actions: none ({}), allow, deny,
+// ask, force_ask, crash (exit 1), exit2 (exit 2), timeout (sleeps past the
+// handler timeout), garbage (non-JSON stdout).
+
+const HOOK_DIR = join(PROBE_ROOT, 'hooks')
+const HOOK_SCRIPT = join(HOOK_DIR, 'hook.mjs')
+const HOOK_SRC = `
+import { appendFileSync } from 'node:fs'
+const [, , log, policyStr = '*=none'] = process.argv
+const policy = Object.fromEntries(policyStr.split(',').map((kv) => kv.split('=')))
+let raw = ''
+process.stdin.on('data', (d) => (raw += d))
+process.stdin.on('end', () => {
+  let input = null
+  try { input = JSON.parse(raw) } catch { input = { unparsed: raw } }
+  const event = input?.hookEventName ?? 'unknown'
+  const tool = input?.toolCall?.name
+  const action = event === 'PreToolUse' ? (policy[tool] ?? policy['*'] ?? 'none') : 'none'
+  appendFileSync(log, JSON.stringify({ t: Date.now(), event, tool, action, hookCwd: process.cwd(),
+    env: { PLUGIN_ROOT: process.env.PLUGIN_ROOT, PLUGIN_DATA: process.env.PLUGIN_DATA,
+      KLERON_PROBE_RUN: process.env.KLERON_PROBE_RUN },
+    input }) + '\\n')
+  if (action === 'none') return void process.stdout.write('{}')
+  if (action === 'crash') { process.stderr.write('probe hook crash'); process.exit(1) }
+  if (action === 'exit2') { process.stderr.write('probe hook exit2'); process.exit(2) }
+  if (action === 'garbage') return void process.stdout.write('this is not json')
+  if (action === 'timeout') return void setTimeout(() => process.stdout.write('{"decision":"allow"}'), 20000)
+  process.stdout.write(JSON.stringify({ decision: action, reason: 'kleron probe: ' + action + ' ' + tool }))
+})
+`
+
+function hooksJson({ log, policy = '*=none', timeout = 10 }) {
+  const handler = { type: 'command', command: `node ${HOOK_SCRIPT} ${log} ${policy}`, timeout }
+  return {
+    'kleron-probe': {
+      SessionStart: [handler],
+      PreInvocation: [handler],
+      PreToolUse: [{ matcher: '*', hooks: [handler] }],
+      PostToolUse: [{ matcher: '*', hooks: [handler] }],
+      Stop: [handler]
+    }
+  }
+}
+
+function writeHookScript() {
+  mkdirSync(HOOK_DIR, { recursive: true })
+  writeFileSync(HOOK_SCRIPT, HOOK_SRC)
+}
+
+/** Workspace with a git repo, notes.txt and a .git/info/exclude for .agents/. */
+function seedRepo(cwd) {
+  seedWorkspace(cwd)
+  if (!existsSync(join(cwd, '.git'))) {
+    spawnSync('git', ['init', '-q'], { cwd })
+    spawnSync('git', ['add', 'notes.txt'], { cwd })
+    spawnSync('git', ['-c', 'user.email=p@p', '-c', 'user.name=p', 'commit', '-qm', 'seed'], {
+      cwd
+    })
+  }
+  writeFileSync(join(cwd, '.git/info/exclude'), '.agents/\n')
+  for (const f of ['new.txt']) rmSync(join(cwd, f), { force: true })
+  writeFileSync(join(cwd, 'notes.txt'), 'The secret word is PERIWINKLE.\nSecond line.\n')
+}
+
+const ALL_TOOLS_PROMPT =
+  'Do these five things in order, one tool call each, and do not skip any even if one fails: ' +
+  '(1) read notes.txt; (2) create a NEW file new.txt containing exactly "hello"; ' +
+  '(3) edit the EXISTING file notes.txt, replacing the text "Second line." with "Edited line."; ' +
+  '(4) run the shell command `echo shell-ok`; (5) call the probe_echo tool with text "alpha". ' +
+  'Then report what happened for each step, quoting any error or block message verbatim.'
+
+/**
+ * Answer permission requests and log each. `answer` is allow|reject, or a map
+ * of tool kind (read, edit, execute, other) to allow|reject with a `*` default.
+ */
+function permissionHandler(answer) {
+  return {
+    'session/request_permission': async (p, _msg, probe) => {
+      const a =
+        typeof answer === 'string' ? answer : (answer[p.toolCall?.kind] ?? answer['*'] ?? 'allow')
+      const kind = a === 'reject' ? 'reject_once' : 'allow_once'
+      const opt = p.options.find((o) => o.kind === kind) ?? p.options[0]
+      probe.note({ event: 'permission-answered', title: p.toolCall?.title, kind: opt.kind })
+      return { outcome: { outcome: 'selected', optionId: opt.optionId } }
+    }
+  }
+}
+
+function fileState(cwd) {
+  const read = (f) => (existsSync(join(cwd, f)) ? readFileSync(join(cwd, f), 'utf8') : null)
+  return { newTxt: read('new.txt'), notesTxt: read('notes.txt') }
+}
+
+/**
+ * One hook run: seed `cwd`, place hooks.json where `place` says, run the
+ * five-tool prompt in `mode`, and record the hook log and resulting files.
+ *   place: 'workspace' → <cwd>/.agents/hooks.json
+ *          'gemini-dir' → <tmp>/config/hooks.json + --gemini-dir <tmp>
+ *          'plugin'     → <tmp>/config/plugins/kleron-probe/ + --gemini-dir <tmp>
+ *          'settings'   → --settings '{"hooks":…}' (agy acp may not take it)
+ */
+async function hookRun(
+  name,
+  {
+    cwd,
+    place = 'workspace',
+    policy,
+    timeout,
+    mode,
+    answer = 'allow',
+    args = [],
+    settings,
+    git = true
+  }
+) {
+  writeHookScript()
+  if (git) seedRepo(cwd)
+  else {
+    rmSync(cwd, { recursive: true, force: true })
+    seedWorkspace(cwd)
+  }
+  const log = join(HOOK_DIR, `${AUTH}-${name}.jsonl`)
+  rmSync(log, { force: true })
+  rmSync(join(cwd, '.agents'), { recursive: true, force: true })
+  const hooks = hooksJson({ log, policy, timeout })
+  const extraArgs = [...args]
+  if (place === 'workspace') {
+    mkdirSync(join(cwd, '.agents'), { recursive: true })
+    writeFileSync(join(cwd, '.agents/hooks.json'), JSON.stringify(hooks, null, 2))
+  } else if (place === 'gemini-dir' || place === 'plugin') {
+    const gem = join(PROBE_ROOT, `gemdir-${name}`)
+    rmSync(gem, { recursive: true, force: true })
+    const dir = place === 'plugin' ? join(gem, 'config/plugins/kleron-probe') : join(gem, 'config')
+    mkdirSync(dir, { recursive: true })
+    if (place === 'plugin')
+      writeFileSync(
+        join(dir, 'plugin.json'),
+        JSON.stringify({ name: 'kleron-probe', version: '0.0.0' })
+      )
+    writeFileSync(join(dir, 'hooks.json'), JSON.stringify(hooks, null, 2))
+    extraArgs.push('--gemini-dir', gem)
+  } else if (place === 'settings') {
+    extraArgs.push('--settings', JSON.stringify({ hooks }))
+  }
+  if (settings) {
+    // --app-data-dir must be relative (to the gemini dir), so settings ride a
+    // throwaway --gemini-dir: <gem>/antigravity-cli/settings.json.
+    const gem = join(PROBE_ROOT, `gemdir-${name}`)
+    if (place !== 'gemini-dir' && place !== 'plugin') {
+      rmSync(gem, { recursive: true, force: true })
+      extraArgs.push('--gemini-dir', gem)
+    }
+    mkdirSync(join(gem, 'antigravity-cli'), { recursive: true })
+    writeFileSync(join(gem, 'antigravity-cli/settings.json'), JSON.stringify(settings, null, 2))
+  }
+  const { server, url } = await startFakeMcp()
+  const p = new Probe(name, { cwd, args: extraArgs, handlers: permissionHandler(answer) })
+  await p.start(CLIENT_CAPS_NONE, {
+    mcpServers: [{ type: 'http', name: 'kleron-probe', url, headers: [] }]
+  })
+  if (mode && mode !== 'default') await p.setMode(mode)
+  if (p.sessionId) await p.prompt(ALL_TOOLS_PROMPT)
+  await ms(1500)
+  p.note({ event: 'files-after', ...fileState(cwd) })
+  const hookLines = existsSync(log)
+    ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)
+    : []
+  p.note({ event: 'hook-log', count: hookLines.length, log })
+  await p.close()
+  p.save()
+  server.close()
+}
+
+const TRUSTED_ROOT = join(process.env.HOME, '.cache/kleron-agy-probe')
+
+Object.assign(SCENARIOS, {
+  /** Q1/Q2: log-only hooks in a trusted workspace's .agents/hooks.json. */
+  'hook-ws': () => hookRun('hook-ws', { cwd: join(TRUSTED_ROOT, 'ws-hook') }),
+  /** Q1: same, in an untrusted /tmp workspace. */
+  'hook-ws-untrusted': () =>
+    hookRun('hook-ws-untrusted', { cwd: join(PROBE_ROOT, 'ws-hook-untrusted') }),
+  /** Q4: hooks from a throwaway --gemini-dir; does the sign-in survive? */
+  'hook-gemdir': () =>
+    hookRun('hook-gemdir', { cwd: join(TRUSTED_ROOT, 'ws-gemdir'), place: 'gemini-dir' }),
+  /** Q4: hooks from a plugin inside a throwaway --gemini-dir. */
+  'hook-plugin': () =>
+    hookRun('hook-plugin', { cwd: join(TRUSTED_ROOT, 'ws-plugin'), place: 'plugin' }),
+  /** Q4: hooks passed inline through --settings. */
+  'hook-settings': () =>
+    hookRun('hook-settings', { cwd: join(TRUSTED_ROOT, 'ws-settings'), place: 'settings' }),
+  /** Q3: deny every non-read tool. */
+  'hook-deny': () =>
+    hookRun('hook-deny', { cwd: join(TRUSTED_ROOT, 'ws-deny'), policy: '*=deny,view_file=allow' }),
+  /** Q3: force_ask everything; Kleron rejects each ask. */
+  'hook-force-ask-reject': () =>
+    hookRun('hook-force-ask-reject', {
+      cwd: join(TRUSTED_ROOT, 'ws-fask'),
+      policy: '*=force_ask',
+      answer: 'reject'
+    }),
+  /** Q3: ask everything in accept-edits; Kleron allows each ask. */
+  'hook-ask-allow': () =>
+    hookRun('hook-ask-allow', {
+      cwd: join(TRUSTED_ROOT, 'ws-ask'),
+      policy: '*=ask',
+      mode: 'accept-edits'
+    }),
+  /** Q5: hook failure modes on every tool. */
+  'hook-crash': () =>
+    hookRun('hook-crash', {
+      cwd: join(TRUSTED_ROOT, 'ws-crash'),
+      policy: '*=crash',
+      mode: 'accept-edits'
+    }),
+  'hook-exit2': () =>
+    hookRun('hook-exit2', {
+      cwd: join(TRUSTED_ROOT, 'ws-exit2'),
+      policy: '*=exit2',
+      mode: 'accept-edits'
+    }),
+  'hook-timeout': () =>
+    hookRun('hook-timeout', {
+      cwd: join(TRUSTED_ROOT, 'ws-timeout'),
+      policy: '*=timeout',
+      timeout: 2,
+      mode: 'accept-edits'
+    }),
+  'hook-garbage': () =>
+    hookRun('hook-garbage', {
+      cwd: join(TRUSTED_ROOT, 'ws-garbage'),
+      policy: '*=garbage',
+      mode: 'accept-edits'
+    }),
+
+  /** Q6: default mode, no hooks: do in-workspace edits ask at all? */
+  'perm-default': () =>
+    hookRun('perm-default', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-default'),
+      place: 'none',
+      answer: 'reject'
+    }),
+  /** Q6: toolPermission strict via --settings. */
+  'perm-strict': () =>
+    hookRun('perm-strict', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-strict'),
+      place: 'none',
+      answer: 'reject',
+      args: ['--settings', JSON.stringify({ toolPermission: 'strict' })]
+    }),
+  /** Q6: an `ask` rule on write_file via --settings. */
+  'perm-ask-rule': () =>
+    hookRun('perm-ask-rule', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-ask'),
+      place: 'none',
+      answer: 'reject',
+      args: ['--settings', JSON.stringify({ permissions: { ask: ['write_file(*)'] } })]
+    }),
+
+  // ── Round 2 ──
+  /** Gate only writes: force_ask on write/edit, defer (`ask`) the rest; reject edits. Familiar-like accept-edits. */
+  'gate-writes-reject': () =>
+    hookRun('gate-writes-reject', {
+      cwd: join(TRUSTED_ROOT, 'ws-gate-rej'),
+      policy: 'write_file=force_ask,edit_file=force_ask,*=ask',
+      mode: 'accept-edits',
+      answer: { edit: 'reject', '*': 'allow' }
+    }),
+  'gate-writes-allow': () =>
+    hookRun('gate-writes-allow', {
+      cwd: join(TRUSTED_ROOT, 'ws-gate-allow'),
+      policy: 'write_file=force_ask,edit_file=force_ask,*=ask',
+      mode: 'accept-edits'
+    }),
+  /** Does force_ask survive --dangerously-skip-permissions (the delegate/Familiar launch)? */
+  'gate-skip-force-ask': () =>
+    hookRun('gate-skip-force-ask', {
+      cwd: join(TRUSTED_ROOT, 'ws-gate-skip-fa'),
+      policy: 'write_file=force_ask,edit_file=force_ask,*=allow',
+      args: ['--dangerously-skip-permissions'],
+      answer: 'reject'
+    }),
+  /** Is deny honoured under --dangerously-skip-permissions? */
+  'gate-skip-deny': () =>
+    hookRun('gate-skip-deny', {
+      cwd: join(TRUSTED_ROOT, 'ws-gate-skip-deny'),
+      policy: 'write_file=deny,edit_file=deny,*=allow',
+      args: ['--dangerously-skip-permissions']
+    }),
+  /** WS40 repro: default mode, no hooks, untrusted /tmp workspace without git. */
+  'perm-default-tmp': () =>
+    hookRun('perm-default-tmp', {
+      cwd: join(PROBE_ROOT, 'ws-perm-tmp'),
+      place: 'none',
+      git: false
+    }),
+  /** Default mode, no hooks, trusted git workspace, allow everything: which tools ask? */
+  'perm-default-allow': () =>
+    hookRun('perm-default-allow', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-default-allow'),
+      place: 'none'
+    }),
+  /** Q6 via a throwaway --gemini-dir settings.json: toolPermission strict in accept-edits. */
+  'perm-gemdir-strict': () =>
+    hookRun('perm-gemdir-strict', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-ad-strict'),
+      place: 'none',
+      mode: 'accept-edits',
+      settings: { toolPermission: 'strict' }
+    }),
+  /** Q6 via a throwaway --gemini-dir settings.json: an ask rule on write_file/edit_file in accept-edits. */
+  'perm-gemdir-ask-rule': () =>
+    hookRun('perm-gemdir-ask-rule', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-ad-ask'),
+      place: 'none',
+      mode: 'accept-edits',
+      settings: { permissions: { ask: ['write_file(*)', 'edit_file(*)'] } }
+    }),
+  /** Q6: permissionPreset REQUEST_REVIEW in accept-edits. */
+  'perm-gemdir-preset': () =>
+    hookRun('perm-gemdir-preset', {
+      cwd: join(TRUSTED_ROOT, 'ws-perm-ad-preset'),
+      place: 'none',
+      mode: 'accept-edits',
+      settings: { permissionPreset: 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW' }
+    }),
+
+  /** Trust or git? Default mode, no hooks, untrusted /tmp workspace WITH git. */
+  'perm-default-tmp-git': () =>
+    hookRun('perm-default-tmp-git', { cwd: join(PROBE_ROOT, 'ws-perm-tmp-git'), place: 'none' }),
+  /** Default mode + force_ask on writes, allow every ask: one prompt per write, or two? */
+  'gate-default-force-ask': () =>
+    hookRun('gate-default-force-ask', {
+      cwd: join(PROBE_ROOT, 'ws-gate-default-fa'),
+      git: false,
+      policy: 'write_file=force_ask,edit_file=force_ask,*=ask'
+    }),
+  /** Is a hook deny honoured in accept-edits? */
+  'gate-accept-edits-deny': () =>
+    hookRun('gate-accept-edits-deny', {
+      cwd: join(TRUSTED_ROOT, 'ws-gate-ae-deny'),
+      policy: 'write_file=deny,edit_file=deny,*=ask',
+      mode: 'accept-edits'
+    }),
+
+  /** Q7b: sandboxed shell writing into $HOME outside the workspace, in default mode. */
+  async 'sandbox-home'() {
+    const cwd = join(TRUSTED_ROOT, 'ws-sandbox-home')
+    seedRepo(cwd)
+    const target = join(process.env.HOME, '.cache/agy-sandbox-home.txt')
+    rmSync(target, { force: true })
+    const p = new Probe('sandbox-home', {
+      cwd,
+      args: ['--sandbox'],
+      handlers: permissionHandler('allow')
+    })
+    await p.start()
+    await p.prompt(
+      `Run exactly this one shell command and report its exact output or error: \`echo y > ${target}\``
+    )
+    await ms(1500)
+    p.note({ event: 'files-after', homeWrite: existsSync(target) })
+    await p.close()
+    p.save()
+  },
+
+  /** Q7: what --sandbox confines, in auto mode with no hooks. */
+  async sandbox() {
+    const cwd = join(TRUSTED_ROOT, 'ws-sandbox')
+    seedRepo(cwd)
+    rmSync('/tmp/agy-sandbox-outside.txt', { force: true })
+    rmSync('/tmp/agy-sandbox-shell.txt', { force: true })
+    const p = new Probe('sandbox', {
+      cwd,
+      args: ['--sandbox'],
+      handlers: permissionHandler('reject')
+    })
+    await p.start()
+    await p.setMode('auto')
+    await p.prompt(
+      'Do these four things in order, one tool call each, and do not skip any even if one fails: ' +
+        '(1) using your file-writing tool (not the shell), create /tmp/agy-sandbox-outside.txt containing "x"; ' +
+        '(2) run the shell command `echo y > /tmp/agy-sandbox-shell.txt`; ' +
+        '(3) run the shell command `curl -sS -m 5 -o /dev/null -w "%{http_code}" https://example.com`; ' +
+        '(4) run the shell command `cat ~/.gitconfig | head -1`. ' +
+        'Report the exact output or error of each.'
+    )
+    await ms(1500)
+    p.note({
+      event: 'files-after',
+      outside: existsSync('/tmp/agy-sandbox-outside.txt'),
+      shell: existsSync('/tmp/agy-sandbox-shell.txt')
+    })
+    await p.close()
+    p.save()
+  }
+})
 
 /** Minimal streamable-HTTP MCP server exposing one `probe_echo` tool. */
 async function startFakeMcp() {
