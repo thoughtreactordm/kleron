@@ -74,6 +74,30 @@ describe('placeWorkspaceFiles', () => {
     expect(existsSync(join(dir, HOOKS))).toBe(false)
   })
 
+  it('shares a live file with a run that writes the same content, until the last one ends', async () => {
+    const dir = repo()
+    const [first, second] = await Promise.all([
+      placeWorkspaceFiles(dir, { [HOOKS]: ours(1) }, MARK),
+      placeWorkspaceFiles(dir, { [HOOKS]: ours(1) }, MARK)
+    ])
+    await first()
+    expect(readFileSync(join(dir, HOOKS), 'utf-8')).toBe(ours(1))
+    await second()
+    expect(existsSync(join(dir, HOOKS))).toBe(false)
+  })
+
+  it("a sharer of a run refused by the user's file is refused too", async () => {
+    const dir = repo()
+    mkdirSync(join(dir, '.agents'))
+    writeFileSync(join(dir, HOOKS), '{"mine": {}}')
+    const results = await Promise.allSettled([
+      placeWorkspaceFiles(dir, { [HOOKS]: ours(1) }, MARK),
+      placeWorkspaceFiles(dir, { [HOOKS]: ours(1) }, MARK)
+    ])
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(readFileSync(join(dir, HOOKS), 'utf-8')).toBe('{"mine": {}}')
+  })
+
   it('keeps a file changed since it was written', async () => {
     const dir = repo()
     const remove = await placeWorkspaceFiles(dir, { [HOOKS]: ours(1) }, MARK)

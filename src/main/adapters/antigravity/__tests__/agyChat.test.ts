@@ -439,6 +439,164 @@ describe('AgyAcpChat scripted', () => {
   })
 })
 
+// ── Edit approval cards (WS40-11) ──────────────────────────────────────────
+
+const EDIT_CWD = '/tmp/agy-edit'
+const EDIT_CALL = 'call_edit_1'
+
+/** agy's `edit_file` as the hook's `force_ask` raises it: rawInput plus a diff block. */
+function editAsk(answer: 'allow' | 'deny'): FixtureEntry[] {
+  const path = `${EDIT_CWD}/notes.txt`
+  const args = { Path: path, Target: 'old line', Replacement: 'new line' }
+  const toolCall = {
+    sessionUpdate: 'tool_call',
+    toolCallId: EDIT_CALL,
+    name: 'edit_file',
+    args,
+    status: 'pending',
+    kind: 'edit',
+    title: 'File notes.txt',
+    locations: [{ path }],
+    rawInput: args,
+    content: [{ type: 'diff', path, oldText: 'a\nold line\nb', newText: 'a\nnew line\nb' }]
+  }
+  return [
+    {
+      dir: 'agent',
+      t: 0,
+      msg: {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: SESSION_ID, update: toolCall }
+      } as WireMessage
+    },
+    {
+      dir: 'agent',
+      t: 0,
+      msg: {
+        jsonrpc: '2.0',
+        id: 'p1',
+        method: 'session/request_permission',
+        params: {
+          sessionId: SESSION_ID,
+          toolCall,
+          options: [
+            { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+          ]
+        }
+      } as WireMessage
+    },
+    {
+      dir: 'client',
+      t: 0,
+      msg: {
+        jsonrpc: '2.0',
+        id: 'p1',
+        result: { outcome: { outcome: 'selected', optionId: answer } }
+      } as WireMessage
+    }
+  ]
+}
+
+describe('AgyAcpChat edit approvals', () => {
+  it('shows an edit request as an Edit card with the changed region', async () => {
+    const cards: Array<{ toolName: string; toolInput: unknown }> = []
+    const h = (current = harness(
+      [scripted({ setConfig: 1, turn: [...editAsk('allow'), say('Done.')] })],
+      {
+        requestDecision: async ({ request }) => {
+          cards.push({ toolName: request.toolName, toolInput: request.toolInput })
+          return { requestId: 'r', behavior: 'allow' }
+        }
+      }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    h.chat.sendUser('c', 'change the line')
+    await until(() => h.of('turn:end').length === 1)
+    expect(cards).toEqual([
+      {
+        toolName: 'Edit',
+        toolInput: { file_path: 'notes.txt', old_string: 'old line', new_string: 'new line' }
+      }
+    ])
+    const answered = h.spawned[0].fake.exchanges.find(
+      (x) => x.method === 'session/request_permission'
+    )
+    expect(answered?.reply).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    expect(h.of('agent:warning')).toEqual([])
+  })
+
+  it('says a declined edit ended the turn', async () => {
+    const h = (current = harness([scripted({ setConfig: 1, turn: editAsk('deny') })], {
+      requestDecision: async () => ({ requestId: 'r', behavior: 'deny' })
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    h.chat.sendUser('c', 'change the line')
+    await until(() => h.of('turn:end').length === 1)
+    const answered = h.spawned[0].fake.exchanges.find(
+      (x) => x.method === 'session/request_permission'
+    )
+    expect(answered?.reply).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+    expect(h.of('agent:warning').map((e) => e.message)).toEqual([
+      '“File notes.txt” was declined, so Antigravity ended its turn. ' +
+        'Send a message to tell it what to do instead.'
+    ])
+  })
+
+  it('stays quiet when agy carries on after a declined request', async () => {
+    const h = (current = harness(
+      [scripted({ setConfig: 1, turn: [...editAsk('deny'), say('OK, I left it.')] })],
+      { requestDecision: async () => ({ requestId: 'r', behavior: 'deny' }) }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    h.chat.sendUser('c', 'change the line')
+    await until(() => h.of('turn:end').length === 1)
+    expect(h.of('agent:warning')).toEqual([])
+  })
+
+  it("puts the chat hook's env on agy, answers by the session's mode, and closes it on exit", async () => {
+    let mode: (() => string | undefined) | undefined
+    let closed = 0
+    const h = (current = harness([scripted({ setConfig: 1 })], {
+      attachEditHook: async (opts) => {
+        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD })
+        mode = opts.mode
+        return {
+          env: { KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t' },
+          close: async () => void closed++
+        }
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    expect(h.spawned[0].opts.env).toMatchObject({
+      KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t',
+      GEMINI_API_KEY: undefined
+    })
+    expect(mode?.()).toBe('default')
+    h.chat.stop('c')
+    await h.chat.whenIdle()
+    await until(() => closed === 1)
+    expect(h.of('agent:warning')).toEqual([])
+  })
+
+  it("warns once, and still chats, when the hook can't be placed", async () => {
+    const h = (current = harness([scripted({ setConfig: 1 })], {
+      attachEditHook: async () => {
+        throw new Error(".agents/hooks.json already exists in /tmp/agy-edit and is not Kleron's")
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    expect(h.spawned[0].opts.env?.KLERON_SHELL_GATE_URL).toBeUndefined()
+    expect(h.of('agent:warning').map((e) => e.message)).toEqual([
+      expect.stringMatching(
+        /^Antigravity's edits in this chat won't ask for approval: \.agents\/hooks\.json already exists/
+      )
+    ])
+    expect(h.chat.isAlive('c')).toBe(true)
+  })
+})
+
 describe('agy config helpers', () => {
   const config = (models: string[], modes: string[]): AcpConfig => ({
     values: new Map(),

@@ -14,6 +14,7 @@ import type { GateHookWire } from '../../../../shared/adapters/types'
 import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
+  agyChatHookAnswer,
   answerShellHook,
   gateShellCommand,
   SHELL_GATE_URL_ENV,
@@ -319,5 +320,28 @@ describe('the generated hook script', () => {
   it('fails closed when the gate is unreachable', async () => {
     const out = await runHook('pretooluse-hook', claudeBash('npm run lint'), 'http://127.0.0.1:9/x')
     expect(out).toBe(shellHookRefusal('pretooluse-hook'))
+  })
+})
+
+describe('agyChatHookAnswer (WS40-11)', () => {
+  const call = (name: string): unknown => ({ toolCall: { id: 't1', name, args: {} } })
+  const FORCE = '{"decision":"force_ask"}'
+  const PASS = '{"decision":"ask"}'
+
+  it('forces an ask for every write in default mode, and an unknown mode counts as default', () => {
+    for (const mode of ['default', undefined]) {
+      expect(agyChatHookAnswer(call('write_file'), mode)).toBe(FORCE)
+      expect(agyChatHookAnswer(call('edit_file'), mode)).toBe(FORCE)
+    }
+  })
+
+  it("defers everything else, and every call in another mode, to agy's own policy", () => {
+    expect(agyChatHookAnswer(call('run_command'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer(call('read_file'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer(call('mcp_kleron_x'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer({}, 'default')).toBe(PASS)
+    for (const mode of ['accept-edits', 'auto', 'plan']) {
+      expect(agyChatHookAnswer(call('write_file'), mode)).toBe(PASS)
+    }
   })
 })

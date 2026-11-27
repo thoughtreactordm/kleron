@@ -81,9 +81,14 @@ interface AgentSessionImpl {
 /**
  * Brands whose session answers permission requests through a start-time
  * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
- * ungated.
+ * ungated. Antigravity only on `agy acp`, whose chat hook makes edits ask
+ * (WS40-11); its Cascade transport refuses a handler itself.
  */
-const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set(['claude', 'kiro'])
+const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
+  'claude',
+  'kiro',
+  'antigravity'
+])
 
 export class AgentSessionService {
   /** conversationId → brand, set at start(), retained until the next start(). */

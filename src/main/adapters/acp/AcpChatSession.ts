@@ -247,11 +247,19 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    * `⚠ agent executor error:`). Such a turn ends with this card, not the text.
    */
   turnFailure?: { matches(text: string): boolean; describe(text: string, proc: P): string }
+  /**
+   * The agent ends its turn, without a reply, when a permission request is
+   * rejected (agy, WS40-8). The chat then says so instead of looking stalled.
+   */
+  rejectionEndsTurn?: boolean
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
-  /** Spawn the agent in `cwd`. Tests hand back the fake ACP agent. */
-  spawn(cwd: string, onStderrLine: (line: string) => void): P
+  /**
+   * Spawn the agent in `cwd` for `conversationId`. Tests hand back the fake
+   * ACP agent. May be async (agy places its chat hook first, WS40-11).
+   */
+  spawn(cwd: string, onStderrLine: (line: string) => void, conversationId: string): P | Promise<P>
   emit(event: StreamEvent): void
   /** Renderer broadcast for non-parser channels (`terminal:exit`). */
   broadcast(channel: string, payload: unknown): void
@@ -372,6 +380,11 @@ interface AcpTurn {
   sawProse: boolean
   /** The in-band failure text the profile's `turnFailure` caught, accumulating. */
   failureText: string | null
+  /**
+   * The tool whose request was just declined, until the agent shows anything
+   * after it. Still set when the turn ends: the rejection ended it.
+   */
+  declined: { toolCallId: string; label: string } | null
   done: Promise<void>
   resolveDone: () => void
 }
@@ -579,6 +592,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       inboundSeen: 0,
       sawProse: false,
       failureText: null,
+      declined: null,
       done: new Promise<void>((r) => (resolveDone = r)),
       resolveDone
     }
@@ -664,6 +678,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return this.sessions.get(conversationId)?.sessionId
   }
 
+  /** A session config option's current value, as the agent last reported it. */
+  protected configValue(conversationId: string, id: string): string | undefined {
+    return this.sessions.get(conversationId)?.config.values.get(id)
+  }
+
   stopAll(): void {
     for (const conversationId of Array.from(this.sessions.keys())) this.stop(conversationId)
   }
@@ -685,7 +704,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   private async connect(entry: AcpEntry<P>): Promise<AcpLink<P>> {
     const { conversationId } = entry
-    const proc = this.deps.spawn(entry.cwd, (line) => this.log('stderr', conversationId, { line }))
+    const proc = await this.deps.spawn(
+      entry.cwd,
+      (line) => this.log('stderr', conversationId, { line }),
+      conversationId
+    )
+    // Stopped while an async spawn was setting up: nothing will reap this child.
+    if (entry.dead || this.sessions.get(conversationId) !== entry) {
+      void proc.terminate()
+      throw new AcpLinkError(`${this.name} was stopped before it started.`)
+    }
     let markDown!: (exit: AcpExit | null) => void
     const link: AcpLink<P> = {
       proc,
@@ -988,6 +1016,18 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const response = await entry.permissions.answer(params, rpcId)
     // Recorded before the reply goes out: a `terminal/create` may follow it.
     entry.client?.onPermissionAnswered(params, response)
+    const { outcome } = response
+    const chosen =
+      outcome.outcome === 'selected'
+        ? params.options.find((o) => o.optionId === outcome.optionId)
+        : undefined
+    if (entry.turn && chosen?.kind.startsWith('reject')) {
+      const title = params.toolCall.title?.trim()
+      entry.turn.declined = {
+        toolCallId: params.toolCall.toolCallId,
+        label: title ? `“${title}”` : 'A permission request'
+      }
+    }
     return response
   }
 
@@ -1130,6 +1170,17 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     } else if (update.sessionUpdate === 'current_mode_update') {
       entry.config.values.set('mode', update.currentModeId)
     }
+    // Anything the agent shows after a declined request means it carried on.
+    const declined = entry.turn?.declined
+    if (
+      declined &&
+      ((update.sessionUpdate === 'agent_message_chunk' &&
+        update.content.type === 'text' &&
+        update.content.text.trim()) ||
+        (update.sessionUpdate === 'tool_call' && update.toolCallId !== declined.toolCallId))
+    ) {
+      entry.turn!.declined = null
+    }
     // A `session_info_update` of kind `turn_end` is informational: only the
     // `session/prompt` response settles a turn.
     // Transcript outside a turn has no bubble to land in; titles, usage and
@@ -1248,7 +1299,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           ? this.profile.turnFailure?.describe(turn.failureText, link.proc)
           : undefined
       if (failure) this.log('turn-failed', entry.conversationId, { inBand: true })
-      this.settleTurn(entry, turn, res.stopReason === 'cancelled' ? 'interrupted' : '', failure)
+      this.settleTurn(
+        entry,
+        turn,
+        res.stopReason === 'cancelled' ? 'interrupted' : '',
+        failure ?? this.declinedNotice(turn, res)
+      )
     } catch (err) {
       // A dropped transport is onLinkDown's to report.
       if (turn.settled || link.down) return
@@ -1399,6 +1455,15 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     if (!this.profile.turnFailure?.matches(text)) return false
     turn.failureText = text
     return true
+  }
+
+  /** The card for a turn the agent ended because a request was declined (`rejectionEndsTurn`). */
+  private declinedNotice(turn: AcpTurn, res: PromptResponse): string | undefined {
+    if (!this.profile.rejectionEndsTurn || !turn.declined || res.stopReason !== 'end_turn') return
+    return (
+      `${turn.declined.label} was declined, so ${this.name} ended its turn. ` +
+      'Send a message to tell it what to do instead.'
+    )
   }
 
   /** The prompt response's token usage (agy reports it; Kiro bills in `_meta.kiro` instead). */

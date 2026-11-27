@@ -266,6 +266,23 @@ const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   pass: AGY_HOOK_PASS
 }
 
+/** agy's file-writing tools: `write_file` creates a file, `edit_file` changes one. */
+const AGY_WRITE_TOOLS = new Set(['write_file', 'edit_file'])
+
+/**
+ * The Antigravity chat's hook answer (WS40-11). agy's `default` mode asks
+ * before a write only in a trusted folder, so there the hook forces exactly
+ * one `session/request_permission` per write, with its diff, trusted or not.
+ * Everything else, and every call in another mode, defers to agy (`ask`):
+ * `accept-edits` ignores `force_ask` on writes anyway, and `plan` already
+ * asks. An unknown mode counts as `default`, the one a session opens in.
+ */
+export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
+  if (mode && mode !== 'default') return AGY_HOOK_PASS
+  const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
+  return tool && AGY_WRITE_TOOLS.has(tool) ? agyHookAnswer('force_ask') : AGY_HOOK_PASS
+}
+
 /**
  * Tool-scope codecs. Claude and Codex share the PreToolUse wire: every tool
  * arrives with `tool_name`, `tool_input` and `tool_use_id`, and Claude's MCP

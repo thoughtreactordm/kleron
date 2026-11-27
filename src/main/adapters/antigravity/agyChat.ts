@@ -24,6 +24,9 @@
  *   name their arguments `Path` / `CommandLine` / `Cwd`, MCP calls are
  *   `mcp_<server>_<tool>`, and results open with `Created At:` / `Completed
  *   At:` lines, which are stripped.
+ * - **edits**: `default` mode asks before a write only in a trusted folder, so
+ *   the chat's hook (`attachEditHook`, `.agents/hooks.json`) forces one ask
+ *   per write in `default`; a rejected ask ends agy's turn, which the chat says.
  * - **failures**: a failed model call arrives as reply text opening with
  *   `⚠ agent executor error:`; the turn ends with an error card and remedy.
  *
@@ -64,8 +67,17 @@ import {
   type AgyTier
 } from './agyAcp'
 
-/** An `agy acp` child, with the sign-in it was spawned for. */
-export type AgyProcess = AcpProcess & { signIn: AgySignIn }
+/**
+ * An `agy acp` child, with the sign-in it was spawned for and, when its chat
+ * hook couldn't be placed, why (warned about once the session opens).
+ */
+export type AgyProcess = AcpProcess & { signIn: AgySignIn; editHookIssue?: string }
+
+/** The chat's `PreToolUse` hook for one process: env for `agy acp`, closed when it exits. */
+export interface AgyEditHook {
+  env: Record<string, string>
+  close(): Promise<void>
+}
 
 // ── Dialect ─────────────────────────────────────────────────────────────────
 
@@ -210,6 +222,16 @@ export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
   spawnProcess?(opts: AcpSpawnOptions): AcpProcess
   /** The plan a session opened on (null: a key or Vertex), for the settings status line. */
   onTier?(signIn: AgySignIn, tier: AgyTier | null): void
+  /**
+   * Place the chat's hook (WS40-11) for one process in `cwd`: it answers each
+   * tool call by the session's current agy mode (`agyChatHookAnswer`). Throws
+   * with the reason when it can't, and the chat runs without it.
+   */
+  attachEditHook?(opts: {
+    conversationId: string
+    cwd: string
+    mode(): string | undefined
+  }): Promise<AgyEditHook>
 }
 
 export function createAgyChatProfile(
@@ -217,6 +239,8 @@ export function createAgyChatProfile(
 ): AcpChatProfile<AgyProcess> {
   /** Conversations already warned that a key sign-in came back on a subscription. */
   const tierWarned = new Set<string>()
+  /** Conversations already warned that their edits won't ask. */
+  const hookWarned = new Set<string>()
   return {
     dialect: AGY_DIALECT,
     logTag: '[AgyAcpChat]',
@@ -234,7 +258,16 @@ export function createAgyChatProfile(
       }
     },
     onSessionOpened(ctx, result) {
-      const { signIn } = ctx.proc
+      const { signIn, editHookIssue } = ctx.proc
+      if (editHookIssue && !hookWarned.has(ctx.conversationId)) {
+        hookWarned.add(ctx.conversationId)
+        ctx.emit({
+          type: 'agent:warning',
+          message:
+            `Antigravity's edits in this chat won't ask for approval: ${editHookIssue}. ` +
+            'They show as diffs once made. Fix that and start a new chat to get approval cards back.'
+        })
+      }
       const tier = agySubscriptionTier(result)
       ctx.log('agy-tier', { signIn: signIn.kind, tier: tier?.id ?? null })
       deps.onTier?.(signIn, tier)
@@ -253,6 +286,8 @@ export function createAgyChatProfile(
     offeredModels: (config) => config.models,
     describeExit: describeAgyExit,
     describeStartError: (err, proc) => describeAgySessionError(err, proc.signIn),
+    // A rejected request ends agy's turn with no reply (WS40-8).
+    rejectionEndsTurn: true,
     turnFailure: {
       matches: isAgyExecutorError,
       describe: (text, proc) =>
@@ -264,24 +299,48 @@ export function createAgyChatProfile(
 /** The Antigravity chat sessions over `agy acp`, one process per conversation. */
 export class AgyAcpChat extends AcpChatSession<AgyProcess> {
   constructor(deps: AgyChatDeps) {
-    const { signIn, spawnProcess, onTier, ...rest } = deps
+    const { signIn, spawnProcess, onTier, attachEditHook, ...rest } = deps
     const spawn = spawnProcess ?? spawnAcpProcess
+    // Bound once super() returns; the hook only asks for the mode after that.
+    const late: { mode?: (conversationId: string) => string | undefined } = {}
     super(
       {
         ...rest,
-        spawn: (cwd, onStderrLine) => {
+        spawn: async (cwd, onStderrLine, conversationId) => {
           const current = signIn()
-          const proc = spawn({
-            command: AGY_COMMAND,
-            args: AGY_ACP_ARGV,
-            cwd,
-            ...agySpawnEnv(current),
-            onStderrLine
-          })
-          return Object.assign(proc, { signIn: current })
+          let hook: AgyEditHook | undefined
+          let editHookIssue: string | undefined
+          try {
+            hook = await attachEditHook?.({
+              conversationId,
+              cwd,
+              mode: () => late.mode?.(conversationId)
+            })
+          } catch (err) {
+            editHookIssue = err instanceof Error ? err.message : String(err)
+          }
+          const base = agySpawnEnv(current)
+          let proc: AcpProcess
+          try {
+            proc = spawn({
+              command: AGY_COMMAND,
+              args: AGY_ACP_ARGV,
+              cwd,
+              ...base,
+              // The hook script reads its gate URL from agy's env (WS40-9).
+              env: { ...base.env, ...hook?.env },
+              onStderrLine
+            })
+          } catch (err) {
+            await hook?.close().catch(() => {})
+            throw err
+          }
+          if (hook) void proc.exited.then(() => hook.close()).catch(() => {})
+          return Object.assign(proc, { signIn: current, editHookIssue })
         }
       },
       createAgyChatProfile({ onTier })
     )
+    late.mode = (conversationId) => this.configValue(conversationId, 'mode')
   }
 }

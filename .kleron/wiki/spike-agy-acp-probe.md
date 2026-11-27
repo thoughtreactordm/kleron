@@ -129,3 +129,7 @@ Hook `deny` holds in every mode tested: `default`, `accept-edits`, and `default`
 - The hook command line runs through a shell: the quoted `/usr/bin/env ELECTRON_RUN_AS_NODE=1 "<exec>" "<script>" <wire>` form works as written.
 - **Empty stdout with exit 0 lets the call through.** A broken debug wrapper (a pipeline whose node step failed while the last `tee` exited 0) printed nothing, and the writes landed. That differs from `{}`, which denies. The relay script always prints, and a failed exec exits non-zero, which fails closed. Never wrap the hook in a pipeline.
 - **The env var has to go on the `agy acp` process env**, not on `AcpSessionDeps.spawnEnv`, which only reaches client terminals. The follow-up cards need a seam that puts `OpenGateHook.env` onto the agy spawn.
+
+## WS40-11: chat edit cards, checked live
+
+Chat keeps the hook in the checkout's `.agents/hooks.json` (not `--gemini-dir`). Every agy chat shares one script and one `hooks.json` per folder, and the gate URL is in each process's env. In `default` mode the hook answers `force_ask` for `write_file`/`edit_file` and `ask` for everything else; in any other mode it answers `ask`. On agy 1.5.18, trusted and untrusted folders alike, that gave exactly one card per write with its change. A deny ended the turn with no reply, and the chat now says so. In `auto`, writes ran with no card. See the WS40-11 card for the details.

@@ -16,7 +16,15 @@ export const antigravityChat = new AntigravityChatRouter<StartOpts>(
     acp: agyAcpChat,
     // Cascade's facade takes no images and answers no permission replies.
     cascade: {
-      start: (opts) => antigravitySession.start(opts),
+      start: async (opts) => {
+        // Only `agy acp` asks before edits (WS40-11); Cascade can't honour a handler.
+        if (opts.permissionHandler) {
+          throw new Error(
+            "Antigravity's Cascade transport can't route permission requests to a handler"
+          )
+        }
+        return antigravitySession.start(opts)
+      },
       sendUser: (id, text) => antigravitySession.sendUser(id, text),
       interrupt: (id, opts) => antigravitySession.interrupt(id, opts),
       setPermissionMode: (id, mode) => antigravitySession.setPermissionMode(id, mode),
