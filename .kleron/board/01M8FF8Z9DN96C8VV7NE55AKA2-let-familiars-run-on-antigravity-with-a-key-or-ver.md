@@ -1,0 +1,45 @@
+---
+taskId: 01M8FF8Z9DN96C8VV7NE55AKA2
+title: Let Familiars run on Antigravity with a key or Vertex sign-in
+status: blocked
+priority: medium
+labels:
+  - antigravity
+  - acp
+  - familiar
+  - permissions
+workstream: WS40
+workstreamId: WS40-10
+dependsOn:
+  - 01M8FF8Q0RCTEHFZWSERK7VFCP
+order: 0
+created: '2026-11-27T21:41:09.034Z'
+updated: '2026-11-27T22:38:13.964Z'
+---
+## Why
+
+D22 in spec-familiar keeps Antigravity out of `TOOL_GATE_BRANDS` (`src/shared/permissions.ts`) because nothing held its writes. The WS40-8 spike found a hook `deny` that holds in `default`, `accept-edits`, and under `--dangerously-skip-permissions`, so D22 no longer has to stand for agy. Every spike run used the Google sign-in, though, and Familiars must not run on a subscription: its terms don't allow unattended work.
+
+## What
+
+- **Key re-run first:** rerun `hook-deny` and `gate-skip-deny` from `scripts/spike-agy-acp-probe.mjs` with `--auth=apikey` (and on Vertex if available), and add the result to wiki `spike-agy-acp-probe`. If hooks behave differently on a key, stop and report.
+- Add `antigravity` to `TOOL_GATE_BRANDS` for key or Vertex sign-ins only. Refuse the squad launch when `session/new` returns `_meta.antigravity.tier`, which means a subscription.
+- Wire the run's `ToolGate` through the agy hook from the codec card. Answer **only `allow` or `deny` + `reason`**: never `force_ask`, because a rejected permission request ends the turn silently and `accept-edits` ignores `force_ask` anyway. With a deny, the model keeps going and sees why, which fits the existing deny → approval → resume flow (WS31-11).
+- Update D22 and the Tier decisions in spec-familiar.
+
+## Done when
+
+- A Familiar job on an API key runs on agy and its out-of-policy writes are denied and filed as approvals.
+- A Familiar launch on a subscription sign-in is refused, with a message that says why.
+
+## Blocked (2026-11-27)
+
+Waiting on a Gemini API key for the first step. There's none in the environment, and the user chose not to supply one for now. Vertex isn't available, so the re-run will cover the key only and the wiki will say Vertex wasn't probed. Nothing else has started: `TOOL_GATE_BRANDS`, D22 and the gate wiring stay as they are until the key re-run shows hooks behave the same on a key.
+
+To unblock, export `GEMINI_API_KEY` and run:
+
+```
+node scripts/spike-agy-acp-probe.mjs --auth=apikey hook-deny gate-skip-deny
+```
+
+Then pick the card back up.

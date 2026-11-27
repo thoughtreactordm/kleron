@@ -261,7 +261,7 @@ export class LocalAgentExecutor implements Executor {
       throw new Error(`A gated run can't use ${permissionMode} mode`)
     }
     const agent = resolveLocalAgent(execution.agentId, execution.context)
-    // Antigravity writes anywhere under home without asking, so no gate holds it (D22).
+    // A brand whose tool calls no gate can hold (D22). Antigravity is in on agy acp (WS40-10).
     if (toolGate && !TOOL_GATE_BRANDS.has(agent.brand)) {
       throw new Error(`${agent.label} can't run a gated run: no gate can hold its tool calls`)
     }

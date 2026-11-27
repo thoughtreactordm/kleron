@@ -220,8 +220,12 @@ export interface SquadBrief {
   at: number
 }
 
-/** Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window. */
+/**
+ * Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window.
+ * Antigravity runs a Familiar only on a Gemini API key or Vertex, never on the subscription (WS40-10).
+ */
 export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
+  'antigravity',
   'openrouter',
   'vercel-gateway',
   'kimi'

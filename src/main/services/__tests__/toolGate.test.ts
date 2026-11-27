@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { GateHookWire } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall } from '../../../shared/permissions'
 import type { PermissionRequest } from '../../../shared/streamEvents'
+import { hardLineVerdict } from '../../familiar/squad/hardLines'
 import {
   AGY_HOOK_PASS,
   agyHookAnswer,
@@ -138,32 +139,89 @@ describe('tool hook codecs', () => {
   })
 
   it.each([
-    ['read_file', { Path: '/wt/notes.txt' }, undefined],
-    ['write_file', { Path: '/wt/new.txt', Content: 'hello' }, undefined],
-    ['edit_file', { Path: '/wt/notes.txt', Target: 'a', Replacement: 'b' }, undefined],
+    ['read_file', { Path: '/wt/notes.txt' }, { tool: 'read', input: { path: '/wt/notes.txt' } }],
+    [
+      'write_file',
+      { Path: '/wt/new.txt', Content: 'hello' },
+      { tool: 'fs_write', input: { path: '/wt/new.txt' } }
+    ],
+    [
+      'edit_file',
+      { Path: '/wt/notes.txt', Target: 'a', Replacement: 'b' },
+      { tool: 'fs_write', input: { path: '/wt/notes.txt' } }
+    ],
     [
       'run_command',
       { CommandLine: 'echo shell-ok', WaitMsBeforeAsync: 500, toolSummary: 'echo' },
-      undefined
+      { tool: 'shell', input: { command: 'echo shell-ok' } }
+    ],
+    [
+      'run_command',
+      { CommandLine: 'ls', Cwd: '/wt/sub' },
+      { tool: 'shell', input: { command: 'ls' }, cwd: '/wt/sub' }
     ],
     [
       'mcp_kleron_kleron_wiki_read',
       { slug: 'x', toolSummary: 'read' },
-      { server: 'kleron', tool: 'kleron_wiki_read' }
-    ],
-    ['mcp_probe_probe_echo', { text: 'alpha' }, { server: 'probe', tool: 'probe_echo' }]
-  ])('maps an agy %s call to a ToolGateCall', (name, args, mcp) => {
-    expect(TOOL_HOOK_CODECS['agy-pretooluse-hook'].parse(agyPayload(name, args))).toEqual({
-      kind: 'tool',
-      call: {
-        tool: name,
-        input: args,
-        ...(mcp && { mcp }),
-        cwd: '/wt',
-        toolUseId: 'tc-1',
-        sessionId: 'acp-session-1'
+      {
+        tool: 'kleron_wiki_read',
+        input: { slug: 'x' },
+        mcp: { server: 'kleron', tool: 'kleron_wiki_read' }
       }
-    })
+    ],
+    [
+      'mcp_probe_probe_echo',
+      { text: 'alpha' },
+      { tool: 'probe_echo', input: { text: 'alpha' }, mcp: { server: 'probe', tool: 'probe_echo' } }
+    ]
+  ] as const)(
+    'maps an agy %s call onto the names its ACP permission requests get',
+    (name, args, want) => {
+      expect(TOOL_HOOK_CODECS['agy-pretooluse-hook'].parse(agyPayload(name, args))).toEqual({
+        kind: 'tool',
+        call: { cwd: '/wt', ...want, toolUseId: 'tc-1', sessionId: 'acp-session-1' }
+      })
+    }
+  )
+
+  it("holds the squad's hard lines on agy's write and shell calls", () => {
+    const lines = { familiar: 'vivi', worktree: '/wt', protectedPaths: ['/wt/.kleron'] }
+    const gate = createToolGate((call) => hardLineVerdict(call, lines), ledgerFor('antigravity'))
+    const write = answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('write_file', { Path: '/wt/.kleron/squad.json', Content: 'x' }),
+      gate
+    )
+    expect(JSON.parse(write)).toMatchObject({ decision: 'deny' })
+    expect(JSON.parse(write).reason).toMatch(/squad hard line/)
+    const push = answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('run_command', { CommandLine: 'git push origin main' }, 'tc-2'),
+      gate
+    )
+    expect(JSON.parse(push)).toMatchObject({ decision: 'deny' })
+    const fine = answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('write_file', { Path: '/wt/src/a.ts', Content: 'x' }, 'tc-3'),
+      gate
+    )
+    expect(JSON.parse(fine)).toEqual({ decision: 'ask' })
+  })
+
+  it("gives agy's later permission request for the same call the hook's verdict", () => {
+    let decisions = 0
+    const gate = createToolGate(() => {
+      decisions++
+      return { allow: true, reason: 'ok' }
+    }, ledgerFor('antigravity'))
+    answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('write_file', { Path: '/wt/a' }, 'call_1'),
+      gate
+    )
+    // What acpGateCalls hands the gate for agy's request_permission on that call.
+    gate.decide({ tool: 'fs_write', input: { path: '/wt/a' }, cwd: '/wt', toolUseId: 'call_1' })
+    expect(decisions).toBe(1)
   })
 
   it("answers agy's dialect: a deny with its reason, never {} (which agy reads as a deny)", () => {

@@ -133,3 +133,13 @@ Hook `deny` holds in every mode tested: `default`, `accept-edits`, and `default`
 ## WS40-11: chat edit cards, checked live
 
 Chat keeps the hook in the checkout's `.agents/hooks.json` (not `--gemini-dir`). Every agy chat shares one script and one `hooks.json` per folder, and the gate URL is in each process's env. In `default` mode the hook answers `force_ask` for `write_file`/`edit_file` and `ask` for everything else; in any other mode it answers `ask`. On agy 1.5.18, trusted and untrusted folders alike, that gave exactly one card per write with its change. A deny ended the turn with no reply, and the chat now says so. In `auto`, writes ran with no card. See the WS40-11 card for the details.
+
+## WS40-10: hooks on a Gemini API key
+
+Re-ran `hook-deny` and `gate-skip-deny` with `--auth=apikey` (agy 1.5.18, 2026-11-27, `/tmp/agy-probe/apikey/`). Vertex wasn't available, so it wasn't probed. The results match the Google sign-in runs call for call:
+
+- **`hook-deny`** (`*=deny`, default mode): `read_file`, `write_file`, `edit_file`, `run_command` and the MCP call each failed with `tool call denied by pre-tool hook: <reason>`. The model quoted every reason, the turn ended `end_turn`, and no file changed.
+- **`gate-skip-deny`** (`write_file`/`edit_file` denied, everything else allowed, `--dangerously-skip-permissions`): both writes were denied with their reason and the files stayed untouched. The read, `echo shell-ok` and the MCP call ran.
+- **No tier:** on the key, `session/new` returns no `_meta.antigravity.tier`. The Google sign-in returns `Google AI Pro`. So the field is a reliable signal for refusing a Familiar on a subscription.
+
+The hook gate behaves the same on a key as on the subscription.

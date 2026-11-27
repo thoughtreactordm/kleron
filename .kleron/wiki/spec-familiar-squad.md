@@ -299,7 +299,7 @@ These per-run hooks **fail open** on timeout. The pre-push hook is therefore the
 - Any session whose cwd is a squad worktree gets the hard-lines tool gate, whether it's a job or you typing into one. Like every tool gate, it answers that session's permission requests, and it allows everything that isn't a hard line.
 - Beyond the paths above, the gate also protects the worktree's git dir and the repo's `config`, and it refuses `kleron_change_settings`. It refuses `--no-verify`, hook-path config changes and `GIT_CONFIG*` environment tricks.
 - In dev, the "install directory" is the source checkout, so it isn't protected.
-- A brand that can't be gated (Antigravity) can't run in a squad worktree.
+- A brand that can't be gated can't run in a squad worktree. Antigravity can since WS40-10, on `agy acp` with a Gemini API key or Vertex only. On the Google subscription its gated session refuses to start.
 - The first-run copy is `BRANCH_PROTECTION_NOTE` (`shared/familiar/squad.ts`).
 
 ### 6.2 Waits for you (R14)

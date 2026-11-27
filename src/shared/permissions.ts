@@ -142,15 +142,18 @@ export interface ToolGate {
 }
 
 /**
- * Brands whose sessions accept a {@link ToolGate}. Antigravity is out: file
- * writes anywhere under home land without asking, so no gate can hold it
- * (spec-familiar D22).
+ * Brands whose sessions accept a {@link ToolGate}. Antigravity joined in
+ * WS40-10: on `agy acp` its `PreToolUse` hook holds every call, writes
+ * included, and its session refuses a gate on the Google subscription, whose
+ * terms don't allow unattended work (spec-familiar D22). Its Cascade
+ * transport refuses a gate too.
  */
 export const TOOL_GATE_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
   'claude',
   'openai',
   'cursor',
   'kiro',
+  'antigravity',
   'ollama',
   'openrouter',
   'vercel-gateway',
