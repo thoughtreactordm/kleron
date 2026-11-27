@@ -18,7 +18,7 @@ import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
 import { displayableModel } from '@renderer/composables/useSubagentStatus'
 import { KIRO_ADAPTER } from '@shared/adapters/kiro'
-import { ANTIGRAVITY_ADAPTER, ANTIGRAVITY_AGY_ADAPTER } from '@shared/adapters/antigravity'
+import { ANTIGRAVITY_ADAPTER, ANTIGRAVITY_PLAN_ADAPTER } from '@shared/adapters/antigravity'
 import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCatalog'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
@@ -365,9 +365,9 @@ function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): Agen
 export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
 
 /**
- * Synthesize an AgentConfig per discovered Antigravity Cascade model. No CLI
- * (the in-process Cascade session drives the language server directly) —
- * `cliCommand` is nominal and unused, same as Ollama/OpenRouter. No API key —
+ * Synthesize an AgentConfig per discovered Antigravity model. The chat runs on
+ * `agy acp` through its own session, so `cliCommand` is nominal and unused,
+ * same as Ollama/OpenRouter. No API key gate —
  * `antigravity` is intentionally absent from BRAND_CAPABILITY, so
  * `isAgentAvailable` fails open; discovery itself reports install/sign-in
  * problems via `health` rather than gating the brand out of the picker.
@@ -399,18 +399,16 @@ function buildAntigravityAgents(
 }
 
 /**
- * Plan for Antigravity only on the agy ACP transport, and only where the
- * session offers a `plan` mode. Like Kiro, Plan stays offered until the
- * catalog has loaded, so a restored Plan chat isn't reset on boot. Cascade
- * never offers it (see `ANTIGRAVITY_ADAPTER`).
+ * Plan for Antigravity only where the session offers a `plan` mode. Like Kiro,
+ * Plan stays offered until the catalog has loaded, so a restored Plan chat
+ * isn't reset on boot.
  */
-export function antigravityAdapterFor(
-  transport: unknown,
-  catalog: { loaded: boolean; modes: readonly string[] }
-): KleronAgentAdapter {
-  if (transport === 'cascade') return ANTIGRAVITY_ADAPTER
+export function antigravityAdapterFor(catalog: {
+  loaded: boolean
+  modes: readonly string[]
+}): KleronAgentAdapter {
   return !catalog.loaded || catalog.modes.includes('plan')
-    ? ANTIGRAVITY_AGY_ADAPTER
+    ? ANTIGRAVITY_PLAN_ADAPTER
     : ANTIGRAVITY_ADAPTER
 }
 
@@ -621,7 +619,7 @@ export function useAgentConfig() {
   const kiro = useKiroModels()
 
   const antigravityAdapter = computed(() =>
-    antigravityAdapterFor(settingsStore.get('antigravity.chatTransport'), {
+    antigravityAdapterFor({
       loaded: antigravity.models.value.length > 0,
       modes: antigravity.modes.value
     })

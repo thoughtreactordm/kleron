@@ -2,12 +2,9 @@
 // `delegateAvailability`, the cache-only `knownDelegateIds` behind the tool
 // description, and Antigravity: without a Gemini API key or Vertex sign-in
 // no `antigravity:*` id is ever runnable or advertised (WS40-1); with one, ids
-// come from the key session's catalog (WS40-3). The Cascade server is never
-// touched either way.
-// Electron-bound neighbours are mocked; AntigravityServerManager's statics are
-// spied so a regression that reads its catalog again shows up as a call.
+// come from the key session's catalog (WS40-3).
+// Electron-bound neighbours are mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AntigravityServerManager } from '../../../adapters/antigravity/AntigravityServerManager'
 import { ANTIGRAVITY_DELEGATE_NOTE } from '../delegateId'
 import { AgyStartError, type AgyApiSignIn } from '../../../adapters/antigravity/agyAcp'
 import { resetAgyCatalogCache } from '../../../adapters/antigravity/agyCatalog'
@@ -58,8 +55,6 @@ beforeEach(() => {
   resolveProvider.mockImplementation(() => {
     throw new Error('no key')
   })
-  vi.spyOn(AntigravityServerManager, 'isInstalled').mockReturnValue(true)
-  vi.spyOn(AntigravityServerManager, 'shared')
   agyApiSignIn.mockReturnValue(null)
   loadAgyCatalog.mockRejectedValue(new Error('loadAgyCatalog not stubbed'))
   resetAgyCatalogCache()
@@ -101,12 +96,10 @@ describe('Antigravity without a Gemini API key or Vertex is excluded from delega
     expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
   })
 
-  it('never reads the Cascade server or its catalog', async () => {
+  it('never starts agy to read a catalog', async () => {
     await ladderRoster(['antigravity:gemini-4-argon-medium'])
     await delegateAvailability('antigravity:x').catch(() => undefined)
     knownDelegateIds()
-    expect(AntigravityServerManager.isInstalled).not.toHaveBeenCalled()
-    expect(AntigravityServerManager.shared).not.toHaveBeenCalled()
     expect(loadAgyCatalog).not.toHaveBeenCalled()
   })
 })
@@ -186,12 +179,6 @@ describe('Antigravity on a Gemini API key (WS40-3)', () => {
     expect(knownDelegateIds().find((k) => k.brand === 'antigravity')?.ids).toHaveLength(2)
     agyApiSignIn.mockReturnValue(null)
     expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
-  })
-
-  it('never touches the Cascade server', async () => {
-    await ladderRoster(['antigravity:gemini-3.1-pro-low'])
-    expect(AntigravityServerManager.isInstalled).not.toHaveBeenCalled()
-    expect(AntigravityServerManager.shared).not.toHaveBeenCalled()
   })
 })
 

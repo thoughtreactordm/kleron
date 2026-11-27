@@ -90,7 +90,7 @@ export function useProviderAccounts(): {
       return {
         ...base,
         state: 'not-running',
-        detail: signIn.kind === 'app' ? 'Open Antigravity to check its sign-in.' : snap.error
+        detail: snap.error
       }
     }
     if (snap.available) return { ...base, state: 'signed-in', detail: snap.planName }

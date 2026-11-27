@@ -198,14 +198,11 @@ function antigravityRow(): BrandRow {
     icon: AGENT_BRAND_ICONS.antigravity
   }
   if (probingAntigravity.value || antigravity.loading.value) return { ...base, status: 'checking' }
-  const viaAgy = settingsStore.get('antigravity.chatTransport') !== 'cascade'
   if (!antigravity.installed.value) {
     return {
       ...base,
       status: 'missing',
-      hint: viaAgy
-        ? "Requires Google's Antigravity CLI (`agy`), signed in with Google or set up with a Gemini API key."
-        : 'Requires the Antigravity IDE. Kleron reuses its sign-in, so no API key is needed.'
+      hint: "Requires Google's Antigravity CLI (`agy`), signed in with Google or set up with a Gemini API key."
     }
   }
   const health = antigravity.health.value
@@ -215,9 +212,7 @@ function antigravityRow(): BrandRow {
       status: 'limited',
       hint:
         health.detail ??
-        (viaAgy
-          ? 'Model discovery is degraded. Run `agy` in a terminal and sign in, then re-check.'
-          : 'Model discovery is degraded. Open the Antigravity IDE and sign in, then re-check.')
+        'Model discovery is degraded. Run `agy` in a terminal and sign in, then re-check.'
     }
   }
   return { ...base, status: 'detected' }
@@ -355,8 +350,8 @@ onMounted(async () => {
   // before that settles (or after the user installs something) — refresh here so
   // detection reflects reality. Capabilities are hydrated at app start.
   if (ollama.installed.value.length === 0) void ollama.listInstalled()
-  // Antigravity discovery is lazy (it can spawn the language server), so only
-  // run it once the cheap install probe says the IDE is there.
+  // Antigravity discovery is lazy (it spawns `agy`), so only run it once the
+  // cheap install probe says `agy` is on PATH.
   try {
     await antigravity.checkInstalled()
     if (antigravity.installed.value) antigravity.ensureModelsLoaded()

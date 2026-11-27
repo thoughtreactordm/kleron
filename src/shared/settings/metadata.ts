@@ -1472,7 +1472,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+      "Let delegates run shell commands via the `bash` tool (or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
     group: 'delegation'
   },
   {
@@ -2181,29 +2181,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy` or the Antigravity language server.",
+      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy`.",
     group: 'agents',
     tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
-  },
-  {
-    key: 'antigravity.chatTransport',
-    label: 'Chat Transport',
-    valueType: 'string',
-    default: 'acp',
-    description:
-      "How a new Gemini chat reaches Google. agy ACP runs Google's own Antigravity CLI. Cascade drives the Antigravity IDE's local language server, which breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended; it stays only until it is removed. A running chat keeps its transport until it ends.",
-    group: 'agents',
-    enum: ['acp', 'cascade'],
-    tier: 'ungated' // sub-setting of antigravity.enabled
-  },
-  {
-    key: 'antigravity.overrideIdeVersion',
-    label: 'Override IDE Version',
-    valueType: 'string',
-    default: '',
-    description:
-      'Explicit Antigravity IDE version to identify as when talking to the local language server. Leave empty to auto-detect the installed app version.',
-    group: 'agents'
   },
   {
     key: 'antigravity.turnTimeoutMs',
@@ -2213,41 +2193,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
-    description:
-      'agy ACP: how long a Gemini turn may go without progress before Kleron cancels it. Cascade: the wall-clock timeout for a single RPC call before it is treated as dead and retried.',
+    description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
     group: 'agents'
-  },
-  {
-    key: 'antigravity.backgroundWaitMaxSeconds',
-    label: 'Background Wait Max (seconds)',
-    valueType: 'number',
-    default: 900,
-    min: 0,
-    max: 7200,
-    step: 60,
-    description:
-      'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
-    group: 'agents'
-  },
-  {
-    key: 'antigravity.endCommandsOnClose',
-    label: 'End commands when a chat closes',
-    valueType: 'boolean',
-    default: false,
-    description:
-      "When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them.",
-    group: 'agents',
-    tier: { min: 'nimble' }
-  },
-  {
-    key: 'antigravity.transport',
-    label: 'Turn Updates',
-    valueType: 'string',
-    default: 'auto',
-    description:
-      'How Kleron follows a Gemini turn. Auto subscribes to the language server’s push updates (live text, faster tool cards) and falls back to polling when the stream is unavailable. Poll never subscribes.',
-    group: 'agents',
-    enum: ['auto', 'poll']
   },
   {
     key: 'antigravity.apiAuth',

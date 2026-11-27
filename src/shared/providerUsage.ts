@@ -71,7 +71,6 @@ export interface ProviderUsageCredits {
 export type ProviderUsageSource =
   | 'oauth-api'
   | 'session-log'
-  | 'language-server'
   | 'api-key'
   | 'ide-state'
   | 'cli-command'
@@ -86,7 +85,7 @@ export interface ProviderUsageSnapshot {
   limitsAvailable: boolean
   /** No credentials found for this brand on this machine. */
   signedOut?: boolean
-  /** The brand's local server is not running and polling must not start it (Antigravity). */
+  /** Nothing readable until the brand runs once (Claude's login awaiting refresh). */
   notStarted?: boolean
   /** The brand has no metering at all (Ollama). The HUD renders nothing. */
   unmetered?: boolean
@@ -468,12 +467,11 @@ export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
 /**
  * How a user signs back in to a brand. Kleron never handles the credentials
  * itself: CLI brands run their own login command in a terminal, key brands
- * point at the key field in Settings, and Antigravity rides its IDE's login.
+ * point at the key field in Settings.
  */
 export type ProviderSignIn =
   | { kind: 'cli'; command: string }
   | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
-  | { kind: 'app'; hint: string }
 
 /**
  * Sign-in remedy per brand with a usage fetcher, in Accounts-list order.
@@ -484,7 +482,6 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
   claude: { kind: 'cli', command: 'claude auth login' },
   openai: { kind: 'cli', command: 'codex login' },
   kiro: { kind: 'cli', command: 'kiro-cli login' },
-  antigravity: { kind: 'app', hint: 'Sign in from the Antigravity IDE, then re-check.' },
   openrouter: {
     kind: 'api-key',
     secret: 'openrouter.apiKey',

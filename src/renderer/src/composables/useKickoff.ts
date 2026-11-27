@@ -447,7 +447,7 @@ export function useKickoff() {
     // route through the persistent stream-json transport instead of a
     // one-shot terminal process.
     //
-    // `hasNoCliTransport` brands (Antigravity: drives a Cascade RPC client
+    // `hasNoCliTransport` brands (Antigravity, Kiro: drive an ACP session
     // directly via AgentSessionService) must never fall through to the
     // terminal-spawn path below, which would shell out a nonexistent
     // `cliCommand`. Unconditional on `mode`/the stream-input flag, unlike

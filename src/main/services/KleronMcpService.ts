@@ -199,10 +199,6 @@ export class KleronMcpService {
   private port = 0
   private starting: Promise<number> | null = null
   private bindings = new Map<string, McpSessionBinding>()
-  /** Session tokens whose bridge has served at least one request. */
-  private readonly seenTokens = new Set<string>()
-  /** Callers waiting for a session's first request (see waitForFirstRequest). */
-  private readonly firstRequestWaiters = new Map<string, Array<(seen: boolean) => void>>()
 
   private gates = new Map<string, GateHandler>()
   /** The once-per-process sweep of crash-leftover config files. */
@@ -331,48 +327,6 @@ export class KleronMcpService {
     kleronMcpInteractionBroker.cancelBySessionToken(sessionToken)
     if (binding.configFilePath) void rm(binding.configFilePath, { force: true })
     slog('session-revoked', { conversationId: binding.conversationId })
-    this.seenTokens.delete(sessionToken)
-    const waiters = this.firstRequestWaiters.get(sessionToken)
-    this.firstRequestWaiters.delete(sessionToken)
-    for (const w of waiters ?? []) w(false)
-  }
-
-  /**
-   * Resolve true once the bridge has served a request for `sessionToken` (at
-   * once if it already has), or false after `timeoutMs` or on revoke. The
-   * Antigravity warm-up uses this to learn that the language server has
-   * connected to this session's MCP server.
-   */
-  waitForFirstRequest(sessionToken: string, timeoutMs: number): Promise<boolean> {
-    if (this.seenTokens.has(sessionToken)) return Promise.resolve(true)
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = (seen: boolean): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        const list = this.firstRequestWaiters.get(sessionToken)
-        if (list) {
-          const rest = list.filter((w) => w !== finish)
-          if (rest.length) this.firstRequestWaiters.set(sessionToken, rest)
-          else this.firstRequestWaiters.delete(sessionToken)
-        }
-        resolve(seen)
-      }
-      const timer = setTimeout(() => finish(false), timeoutMs)
-      const list = this.firstRequestWaiters.get(sessionToken) ?? []
-      list.push(finish)
-      this.firstRequestWaiters.set(sessionToken, list)
-    })
-  }
-
-  private noteRequest(sessionToken: string): void {
-    if (this.seenTokens.has(sessionToken)) return
-    this.seenTokens.add(sessionToken)
-    const waiters = this.firstRequestWaiters.get(sessionToken)
-    if (!waiters) return
-    this.firstRequestWaiters.delete(sessionToken)
-    for (const w of [...waiters]) w(true)
   }
 
   revokeByConversation(conversationId: string): void {
@@ -505,7 +459,6 @@ export class KleronMcpService {
         res.writeHead(401).end()
         return
       }
-      this.noteRequest(token)
       if (req.method !== 'POST') {
         // Stateless mode: no standalone SSE stream / session teardown.
         res.writeHead(405, { Allow: 'POST' }).end()

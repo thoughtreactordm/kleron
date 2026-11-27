@@ -86,7 +86,6 @@ const STATE_BADGE: Record<
 }
 
 function showSignIn(account: ProviderAccount): boolean {
-  if (account.signIn.kind === 'app') return false
   return account.state === 'signed-out' || account.state === 'no-key'
 }
 
@@ -98,8 +97,7 @@ function remedyText(account: ProviderAccount): string {
   if (account.state === 'signed-in') return account.detail ?? 'Plan not reported'
   if (account.detail) return account.detail
   if (account.signIn.kind === 'cli') return `Signs in with \`${account.signIn.command}\`.`
-  if (account.signIn.kind === 'api-key') return 'Uses an API key from Providers & Keys.'
-  return account.signIn.hint
+  return 'Uses an API key from Providers & Keys.'
 }
 
 const checking = ref(new Set<AgentBrand>())

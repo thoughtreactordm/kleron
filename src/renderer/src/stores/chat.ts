@@ -1434,8 +1434,8 @@ export const useChatStore = defineStore('chat', () => {
     // instead of keeping one alive — there is no live control channel to push a
     // mode change into, so the mode is store-only there (Codex prepends its plan
     // prompt at send time instead). Skip the IPC to avoid a no-op round-trip.
-    // Claude and Antigravity are both `'stream-session'` (a persistent process /
-    // Cascade the mode change can reach immediately) and always sync. This used
+    // Claude and Antigravity are both `'stream-session'` (a persistent process
+    // the mode change can reach immediately) and always sync. This used
     // to key off `nativeInteractionTools`, which meant "brand ships its own
     // AskUserQuestion-equivalent" — true for Claude, but Antigravity flipped
     // that to false (Step 1 of the orchestration plan, to unlock kleron_ask_user

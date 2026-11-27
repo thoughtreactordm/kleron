@@ -7,7 +7,7 @@
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
-//   - antigravity                → AntigravitySession         (Cascade RPC to the Antigravity language server)
+//   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
 //   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
 //   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
@@ -23,7 +23,7 @@ import {
 import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
-import { antigravityChat } from '../adapters/antigravity/chatTransport'
+import { agyAcpChat } from '../adapters/antigravity/agySession'
 import { kiroAcpSession } from '../adapters/kiro/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand } from '../../shared/adapters'
@@ -51,7 +51,7 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
 
 /**
  * `endCommands`: the user pressed Stop, so a brand that can end the background
- * commands its turn started should (Antigravity, WS21-37), and every brand's
+ * commands its turn started should, and every brand's
  * `kleron_delegate` jobs for the conversation are cancelled as
  * `agents.delegator.onStop` says. Pushing a queued message interrupts without
  * it: the next message goes to the same session, which may still await those jobs.
@@ -81,8 +81,7 @@ interface AgentSessionImpl {
 /**
  * Brands whose session answers permission requests through a start-time
  * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
- * ungated. Antigravity only on `agy acp`, whose chat hook makes edits ask
- * (WS40-11); its Cascade transport refuses a handler itself.
+ * ungated. Antigravity's `agy acp` chat hook makes edits ask (WS40-11).
  */
 const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'claude',
@@ -121,7 +120,7 @@ export class AgentSessionService {
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'openai') return codexExecSession
     if (brand === 'cursor') return cursorExecSession
-    if (brand === 'antigravity') return antigravityChat
+    if (brand === 'antigravity') return agyAcpChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
     if (brand === 'kiro') return kiroAcpSession
     return claudeStreamSessionService
@@ -248,7 +247,7 @@ export class AgentSessionService {
     codexExecSession.stopAll()
     cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
-    antigravityChat.stopAll()
+    agyAcpChat.stopAll()
     kiroAcpSession.stopAll()
   }
 }

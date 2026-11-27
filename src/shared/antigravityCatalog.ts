@@ -1,12 +1,8 @@
 // Antigravity model catalog shapes shared by main (discovery), the preload
-// bridge and the renderer picker. On Cascade, main derives `vendor` from the
-// language server's `apiProvider`; on agy ACP, from the model id
-// (`antigravityVendorOfModelId`). The renderer only displays it.
+// bridge and the renderer picker. Main derives `vendor` from the agy model id
+// (`antigravityVendorOfModelId`); the renderer only displays it.
 
-/**
- * Display vendor derived from the language server's `apiProvider` enum
- * (`API_PROVIDER_GOOGLE_GEMINI`, `API_PROVIDER_ANTHROPIC`, `API_PROVIDER_OPENAI`, …).
- */
+/** Display vendor of an Antigravity model; Antigravity fronts several. */
 export type AntigravityModelVendor = 'Google' | 'Anthropic' | 'OpenAI' | 'Other'
 
 /** One entry of the chat picker's Antigravity model list. */
@@ -16,16 +12,10 @@ export interface AntigravityCatalogModel {
   vendor: AntigravityModelVendor
 }
 
-/** Why a catalog is degraded, as main reports it (`ProviderCatalogHealth`). */
+/** Why a catalog is degraded, as main reports it. */
 export interface AntigravityCatalogHealth {
   state: 'ok' | 'degraded'
-  reason?:
-    | 'disabled'
-    | 'version-gated'
-    | 'not-installed'
-    | 'not-signed-in'
-    | 'not-running'
-    | 'seed-fallback'
+  reason?: 'disabled' | 'not-installed' | 'not-signed-in' | 'not-running'
   detail?: string
   retryable?: boolean
 }
@@ -37,10 +27,7 @@ export interface AntigravityAccount {
   plan: string | null
 }
 
-/**
- * What `antigravity:listModels` answers. `account` and `modes` are set on the
- * agy ACP transport only.
- */
+/** What `antigravity:listModels` answers. `account` and `modes` are unset when degraded. */
 export interface AntigravityModelList {
   models: Array<{ key: string; displayName: string; vendor?: AntigravityModelVendor }>
   health: AntigravityCatalogHealth

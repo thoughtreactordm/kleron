@@ -78,7 +78,7 @@ export function isHttpAgenticBrand(brand: AgentBrand | undefined): boolean {
 
 /**
  * Brands with no one-shot CLI transport — they drive an RPC client or session
- * directly (Antigravity's Cascade transport, Kiro's ACP process) and must never
+ * directly (Antigravity's and Kiro's ACP processes) and must never
  * fall through to a one-shot terminal spawn, which would shell out a
  * nonexistent or wrong `cliCommand`.
  */

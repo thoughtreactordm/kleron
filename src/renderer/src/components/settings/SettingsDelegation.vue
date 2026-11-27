@@ -55,7 +55,7 @@
       <UFormField
         v-show="vis('agents.delegator.allowBash')"
         :label="label('agents.delegator.allowBash')"
-        description="Let delegates run shell commands (the `bash` tool, or Cascade's native run_command for Antigravity delegates). Off → every command is refused with an explanatory message. On → the shell is still governed: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files inside the project root."
+        description="Let delegates run shell commands (the `bash` tool, or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → the shell is still governed: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files inside the project root."
       >
         <USwitch
           v-model="delegatorAllowBash"

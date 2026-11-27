@@ -59,13 +59,13 @@ export interface ActiveTurnSnapshot {
 }
 
 /** A background task an agent is running out-of-band (a `run_in_background` Bash
- *  command, a `Task`/sub-agent, an Antigravity timer or child cascade, or a
- *  `kleron_delegate` job). Derived from each brand's own task signals (Claude's
- *  `system/task_*` events, Cascade steps, DelegateJobService). The turn that
+ *  command, a `Task`/sub-agent, or a `kleron_delegate` job). Derived from each
+ *  brand's own task signals (Claude's `system/task_*` events,
+ *  DelegateJobService). The turn that
  *  spawned it can end while the task is still in flight — the conversation
  *  auto-resumes when the task completes. */
 export interface BackgroundTask {
-  /** Brand task id (CLI `task_id`, child cascade id, delegate job id) — stable across events. */
+  /** Brand task id (CLI `task_id`, delegate job id) — stable across events. */
   id: string
   /** Tool call id of the spawning tool call — matches the tool-use part's `callId`. */
   toolUseId?: string

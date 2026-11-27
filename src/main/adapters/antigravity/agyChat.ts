@@ -48,6 +48,7 @@ import {
   type AcpChatProfile,
   type AcpConfig,
   type AcpSessionDeps,
+  type AcpStartOpts,
   type AcpWanted
 } from '../acp/AcpChatSession'
 import type { AcpEventDialect, AcpToolCall } from '../acp/events'
@@ -225,9 +226,15 @@ function describeAgyExit(exit: AcpExit | null, stderr: string[], proc: AgyProces
   )
 }
 
+/** Why a chat didn't start: the WS40-2 opt-in is off. */
+export const AGY_DISABLED_MESSAGE =
+  'Antigravity is turned off. To chat with Gemini through Google’s Antigravity CLI (`agy`), turn on Settings → Agent Runtimes → Use Antigravity (Google).'
+
 export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
   /** The sign-in to spawn with, read fresh for each process. */
   signIn(): AgySignIn
+  /** `antigravity.enabled`, read at each start; off refuses with {@link AGY_DISABLED_MESSAGE}. */
+  enabled?(): boolean
   /** Tests inject the fake agent here. */
   spawnProcess?(opts: AcpSpawnOptions): AcpProcess
   /** The plan a session opened on (null: a key or Vertex), for the settings status line. */
@@ -317,8 +324,10 @@ export function createAgyChatProfile(
 
 /** The Antigravity chat sessions over `agy acp`, one process per conversation. */
 export class AgyAcpChat extends AcpChatSession<AgyProcess> {
+  private readonly enabled?: () => boolean
+
   constructor(deps: AgyChatDeps) {
-    const { signIn, spawnProcess, onTier, attachEditHook, ...rest } = deps
+    const { signIn, spawnProcess, onTier, attachEditHook, enabled, ...rest } = deps
     const spawn = spawnProcess ?? spawnAcpProcess
     // Bound once super() returns; the hook only asks for the mode after that.
     const late: {
@@ -377,5 +386,11 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
     )
     late.mode = (conversationId) => this.configValue(conversationId, 'mode')
     late.gate = (conversationId) => this.gateOf(conversationId)
+    this.enabled = enabled
+  }
+
+  override async start(opts: AcpStartOpts): Promise<string> {
+    if (this.enabled && !this.enabled()) throw new Error(AGY_DISABLED_MESSAGE)
+    return super.start(opts)
   }
 }

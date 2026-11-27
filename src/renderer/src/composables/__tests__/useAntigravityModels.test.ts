@@ -144,10 +144,10 @@ describe('useAntigravityModels', () => {
     expect(models.value).toEqual([{ key: 'live-model', displayName: 'Live Model' }])
   })
 
-  it('does not re-fetch after a degraded result explicitly marked retryable: false (e.g. seed-fallback)', async () => {
+  it('does not re-fetch after a degraded result explicitly marked retryable: false (e.g. not-installed)', async () => {
     const api = vi.fn().mockResolvedValue({
       models: [{ key: 'cascade-test', displayName: 'Cascade Test' }],
-      health: { state: 'degraded', reason: 'seed-fallback', retryable: false }
+      health: { state: 'degraded', reason: 'not-installed', retryable: false }
     })
     ;(window as unknown as { api: Record<string, unknown> }).api = { antigravityListModels: api }
     const { listModels } = useAntigravityModels()

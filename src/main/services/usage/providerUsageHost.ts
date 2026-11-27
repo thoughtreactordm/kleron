@@ -2,13 +2,11 @@
 //
 // The service class itself is pure (see ProviderUsageService.ts) so it can be
 // unit-tested without Electron; everything that touches the OS, the secrets
-// store, the Antigravity server, or the windows lives here, mirroring
+// store, or the windows lives here, mirroring
 // secretsHost.ts.
 
 import { app } from 'electron'
 import { USAGE_IPC } from '@shared/providerUsage'
-import { readAntigravityTransport } from '../../adapters/antigravity/agyApiAuth'
-import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
 import { openRouterAuthHeaders } from '../../adapters/http-agentic/providers/openrouter'
 import {
   resolveOpenRouterConfig,
@@ -17,7 +15,6 @@ import {
 import { getSecretsService } from '../secretsHost'
 import { settingsService } from '../SettingsService'
 import { broadcast } from '../windowBroadcast'
-import { createAntigravityUsageFetcher } from './antigravityUsage'
 import { createClaudeUsageFetcher } from './claudeUsage'
 import { createCodexUsageFetcher } from './codexUsage'
 import { createKiroUsageFetcher } from './kiroUsage'
@@ -38,10 +35,6 @@ export function createDefaultUsageFetchers(): ProviderUsageFetcher[] {
   return [
     createClaudeUsageFetcher({ userAgent }),
     createCodexUsageFetcher({ userAgent }),
-    createAntigravityUsageFetcher({
-      server: AntigravityServerManager.shared(),
-      readable: () => readAntigravityTransport() === 'cascade'
-    }),
     createKiroUsageFetcher(),
     createOpenRouterUsageFetcher({
       getBaseUrl: () => resolveOpenRouterConfig().baseUrl,

@@ -13,7 +13,7 @@ import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
-import { agyChatSignIn } from './agyApiAuth'
+import { agyChatSignIn, readAntigravityEnabled } from './agyApiAuth'
 import { recordAgyTier } from './agyCatalog'
 import { AgyAcpChat } from './agyChat'
 
@@ -22,6 +22,7 @@ const IDLE_TIMEOUT_MS = 30 * 60_000
 
 export const agyAcpChat = new AgyAcpChat({
   signIn: agyChatSignIn,
+  enabled: readAntigravityEnabled,
   onTier: recordAgyTier,
   emit: (event) => broadcast('parser:event', [event]),
   broadcast,
