@@ -31,6 +31,7 @@
  * Electron-free; `agySession.ts` wires the app's deps.
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
+import { agyMcpTool } from '../../../shared/adapters/antigravity'
 import {
   spawnAcpProcess,
   type AcpExit,
@@ -75,12 +76,6 @@ const INPUT_KEYS: Record<string, string> = {
   TargetFile: 'targetFile',
   CommandLine: 'command',
   Cwd: 'cwd'
-}
-
-/** agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`. */
-function agyMcpTool(name: string): { server: string; tool: string } | undefined {
-  const m = /^mcp_([^_]+)_(.+)$/.exec(name)
-  return m ? { server: m[1], tool: m[2] } : undefined
 }
 
 /** The timestamp lines agy opens every tool result with, on both sign-ins. */

@@ -118,3 +118,14 @@ Hook `deny` holds in every mode tested: `default`, `accept-edits`, and `default`
 1. **agy gate codec + hook script:** the `agy` entry in `TOOL_HOOK_CODECS`/`SHELL_HOOK_CODECS`, an env-guarded hook script, `.agents/hooks.json` written into the worktree plus `.git/info/exclude`, and the `{}`-denies rule covered by tests.
 2. **Familiar gate on Antigravity:** add `antigravity` to `TOOL_GATE_BRANDS` for key/Vertex sign-ins only (refuse when there's a `tier`), wire the run's `ToolGate` through the hook with `allow`/`deny` only, and revisit D22 in spec-familiar. This card depends on the key re-run above.
 3. **Chat edit cards on agy acp:** a `force_ask` hook in `default` mode so edits raise permission cards with diffs, the chat's hook placement (worktree `.agents/` vs a Kleron `--gemini-dir`), the "rejection ended the turn" UX, and adding Antigravity to `PERMISSION_HANDLER_BRANDS` once edits ask.
+
+## WS40-9: the gate transport, checked live
+
+2026-11-27, `agy` 1.5.18, Google sign-in, `default` mode. The harness is `.claude/ws40-live/agyHook.live.ts` (gitignored). It runs `AgyAcpChat` in a temp git repo whose `.agents/hooks.json` comes from `ANTIGRAVITY_ADAPTER.shellGate.buildWorkspaceFiles`, with the real relay script and a real gate route behind `answerToolHook`. Every permission card is allowed, so only the hook can block.
+
+- **Gated:** `write_file` and `edit_file` came back `tool call denied by pre-tool hook: <reason>`. The model quoted the reason, the turn carried on, and `echo shell-ok` ran. Both files stayed untouched. `read_file` and `run_command` were answered `ask` and ran. The payload's `conversationId` equalled the ACP `sessionId`, and `toolCall.id` arrived on every call.
+- **Unguarded** (no `KLERON_SHELL_GATE_URL` in agy's env): the script answered `ask` without calling the gate, and the run behaved as if no hook were installed. Both writes landed.
+- `.agents/` was hidden by `.git/info/exclude` (`git status` stayed clean), and the folder was gone after close.
+- The hook command line runs through a shell: the quoted `/usr/bin/env ELECTRON_RUN_AS_NODE=1 "<exec>" "<script>" <wire>` form works as written.
+- **Empty stdout with exit 0 lets the call through.** A broken debug wrapper (a pipeline whose node step failed while the last `tee` exited 0) printed nothing, and the writes landed. That differs from `{}`, which denies. The relay script always prints, and a failed exec exits non-zero, which fails closed. Never wrap the hook in a pipeline.
+- **The env var has to go on the `agy acp` process env**, not on `AcpSessionDeps.spawnEnv`, which only reaches client terminals. The follow-up cards need a seam that puts `OpenGateHook.env` onto the agy spawn.
