@@ -81,7 +81,11 @@
       v-show="anyVis('chat.codexMultiTurn', 'chat.codexSandbox', 'chat.cursorSandbox')"
       class="mt-8"
     >
-      <p class="type-section-label text-muted mb-4">Codex &amp; Cursor</p>
+      <p class="type-section-label text-muted mb-2">Codex &amp; Cursor</p>
+      <p class="type-supporting text-muted mb-4">
+        Your data: Cursor's terms say it won't use your content to train AI models, or let anyone
+        else, unless you've explicitly agreed.
+      </p>
       <div class="space-y-6">
         <UFormField
           v-show="vis('chat.codexMultiTurn')"
