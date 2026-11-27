@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXQ1WG4X8J6D4QT0QA579Q
 title: 'chat: let the user dismiss an agent question without answering'
-status: todo
+status: done
 priority: medium
 labels:
   - chat-ui
@@ -9,9 +9,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-18
 effort: low
-order: 18
+order: 44
 created: '2026-09-24T23:58:49.219Z'
-updated: '2026-11-10T22:10:37.718Z'
+updated: '2026-11-27T15:50:46.623Z'
 ---
 **The "The agent needs your input" card has no way to decline.** It offers only its options, an optional note and Submit.
 
@@ -43,3 +43,7 @@ Reuse the deny path; no new IPC.
   - Skip with a note sends the note
   - the card closes
 - **Live:** raise a question, dismiss it, and confirm the agent continues and can raise a new approval prompt immediately.
+
+## Resolution (2026-11-27)
+
+Landed in `16ee0c0f`: Skip button and Esc on question cards in `ChatPermissionPrompt.vue` (`dismissQuestion`, `questionDismiss`). Closed in the 2026-11-27 ticket hygiene pass.

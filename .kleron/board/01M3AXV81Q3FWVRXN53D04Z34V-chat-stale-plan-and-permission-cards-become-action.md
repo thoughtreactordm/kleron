@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXV81Q3FWVRXN53D04Z34V
 title: 'chat: stale plan and permission cards become actionable again after a reload'
-status: todo
+status: done
 priority: high
 labels:
   - chat-ui
@@ -10,9 +10,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-19
 effort: medium
-order: 19
+order: 45
 created: '2026-09-25T00:01:06.601Z'
-updated: '2026-11-10T22:10:37.731Z'
+updated: '2026-11-27T15:50:47.725Z'
 ---
 **After a renderer reload (Ctrl+R), old plan cards in a conversation came back with live Approve / Reject buttons, and clicking one re-sent an approval the agent had already acted on.**
 
@@ -49,3 +49,7 @@ The user reports the buttons were enabled on more than one earlier card ("existi
 ## Related
 
 - WS21-18: dismiss a question without answering. It removes the reason the user had to reload.
+
+## Resolution (2026-11-27)
+
+Landed in `16ee0c0f`: `isPlanPartLive` in `stores/chat.ts` makes a plan card actionable only while it is the live request (tests in `chat.planCardLive.test.ts`), and an errored ExitPlanMode no longer becomes a pending card. Permission prompts are live in-memory requests and do not come back after a reload. Closed in the 2026-11-27 ticket hygiene pass.

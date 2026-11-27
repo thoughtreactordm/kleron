@@ -1,16 +1,16 @@
 ---
 taskId: 01M3M8AX6F2C60JSG274QDASF2
 title: Stop marker system message on turn stop
-status: todo
+status: done
 priority: medium
 labels:
   - chat
   - ux
 workstream: WS10
 workstreamId: WS10-16
-order: 37
+order: 48
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-11-10T22:10:37.984Z'
+updated: '2026-11-27T15:50:50.875Z'
 ---
 **Stopping a turn leaves the partial reply sitting in the transcript with no indication the user cut it off.**
 
@@ -32,3 +32,7 @@ updated: '2026-11-10T22:10:37.984Z'
 
 ## Open questions
 - Should the marker be undoable/removed if the user's very next action is "retry" on the interrupted bubble, or does it just stay in history like any other message?
+
+## Resolution (2026-11-27)
+
+Landed in PR #204 (with red badges from PR #211): `src/shared/chatStopMarker.ts` gives `cancelled` and `stopped` kinds, the "Stopped by you" marker is persisted and rendered in `AgentMessage.vue` / `UserMessage.vue`, a push writes no marker, and Retry removes the marker (tests in `chat.stopMarkers.test.ts`). The badge reads "Stopped by you" without the card's "Prompt restored to composer." clause; telling the user the prompt came back is covered by WS10-15 (toast). Closed in the 2026-11-27 ticket hygiene pass.

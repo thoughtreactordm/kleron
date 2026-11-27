@@ -1,7 +1,7 @@
 ---
 taskId: 01M4KCGNYXJE7ZBFK4WF36K2GP
 title: Queued messages only send when their chat panel is open
-status: in-progress
+status: done
 priority: high
 labels:
   - chat
@@ -10,9 +10,9 @@ labels:
   - alpha14
 triageKind: bug
 workstream: WS21
-order: 124
+order: 47
 created: '2026-10-10T17:07:06.333Z'
-updated: '2026-10-27T17:52:01.938Z'
+updated: '2026-11-27T15:50:49.928Z'
 ---
 **Found in:** WS21 phase 3 QA, build 0.26.0-alpha14 (`91e0f267`).
 
@@ -40,3 +40,7 @@ Queue state is already keyed per conversation in `chatStore` (`dequeueMessage`, 
 2. Switch to chat B before chat A's turn ends and stay there.
 3. Wait for chat A's turn to end. The queued message does not send.
 4. Switch back to chat A. It sends only now.
+
+## Resolution (2026-11-27)
+
+The main bug is fixed by `b6efbb1e`: `useQueueDrain` in `composables/useChatSend.ts` is mounted once in `App.vue` and drains every idle chat's queue, whether or not its panel is open (tests in `useQueueDrain.test.ts`). The two related queue issues moved to their own card, "Queue bar says sending… while the queue is idle, and a new submit can jump the queue". Closed in the 2026-11-27 ticket hygiene pass.

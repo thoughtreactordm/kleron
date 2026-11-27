@@ -1,7 +1,7 @@
 ---
 taskId: 01M35QJ5YNRN9K8003QDSKDJEM
 title: 'cascade: consume RUNNING launch steps so background work actually resumes'
-status: todo
+status: done
 priority: high
 labels:
   - antigravity
@@ -12,9 +12,9 @@ workstreamId: WS21-8
 dependsOn:
   - 01M35QHTJT496MYH0JHQ3GZ53N
 effort: high
-order: 8
+order: 38
 created: '2026-09-22T23:35:05.933Z'
-updated: '2026-11-10T22:10:37.576Z'
+updated: '2026-11-27T15:50:40.227Z'
 ---
 **Real background launches are never registered at all, so a parked turn never resumes.**
 
@@ -48,3 +48,7 @@ Because detection currently lives under `status === STATUS_DONE`, this is a cont
 ## Note
 
 Touches `AntigravityCascadeProtocol.ts` — coordinate with in-flight Linux discovery work.
+
+## Resolution (2026-11-27)
+
+Landed in `85b20b7d` (PR #104, 0.23.2). `isBackgroundLaunchStep` consumes RUNNING launch steps; other RUNNING steps still stop the batch, and `TERMINAL_STATUSES` is unchanged. Closed in the 2026-11-27 ticket hygiene pass.
