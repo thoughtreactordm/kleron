@@ -96,13 +96,8 @@
       v-show="
         anyVis(
           'antigravity.enabled',
-          'antigravity.chatTransport',
           'antigravity.status',
-          'antigravity.overrideIdeVersion',
           'antigravity.turnTimeoutMs',
-          'antigravity.backgroundWaitMaxSeconds',
-          'antigravity.endCommandsOnClose',
-          'antigravity.transport',
           'antigravity.apiAuth',
           'antigravity.geminiApiKey'
         )
@@ -110,28 +105,17 @@
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-1">Antigravity</p>
-      <p
-        v-if="antigravityChatTransport === 'acp'"
-        class="text-xs text-muted mb-4"
-      >
+      <p class="text-xs text-muted mb-4">
         Gemini chat through Google's own Antigravity CLI (<code>agy acp</code>), one process per
         chat. <code>agy</code> owns your Google sign-in; Kleron never sees a token.
-      </p>
-      <p
-        v-else
-        class="text-xs text-muted mb-4"
-      >
-        Google Cascade agent via the local Antigravity language server. No API key — auth rides your
-        existing Antigravity IDE sign-in.
       </p>
       <div class="space-y-6">
         <UFormField
           v-show="vis('antigravity.enabled')"
           :label="label('antigravity.enabled')"
-          description="Off by default. Off hides Antigravity from every model picker, and Kleron never starts agy or looks for the Antigravity language server."
+          description="Off by default. Off hides Antigravity from every model picker, and Kleron never starts agy."
         >
           <UAlert
-            v-if="antigravityChatTransport === 'acp'"
             color="info"
             variant="subtle"
             icon="i-lucide-info"
@@ -139,40 +123,10 @@
             description="Google documents ACP clients like Kleron, and a Gemini API key is the documented way to use one. Chat on your Google subscription works through agy, but Google's docs don't yet say it's allowed for third-party clients. Google may also have humans review your Interactions and use them to train its models."
             class="mb-3"
           />
-          <UAlert
-            v-else
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-shield-alert"
-            title="This breaches Google's terms"
-            description="Using Antigravity through third-party software like Kleron breaches Google's terms of service and can get your Antigravity and Gemini accounts suspended. Google may also have humans review your Interactions and use them to train its models, even with telemetry off. Turn this on only if you accept that risk."
-            class="mb-3"
-          />
           <USwitch v-model="antigravityEnabled" />
         </UFormField>
         <UFormField
-          v-show="antigravityEnabled && vis('antigravity.chatTransport')"
-          :label="label('antigravity.chatTransport')"
-          description="How a new Gemini chat reaches Google. A running chat keeps its transport until it ends."
-        >
-          <USelect
-            v-model="antigravityChatTransport"
-            :items="ANTIGRAVITY_CHAT_TRANSPORT_ITEMS"
-            value-key="value"
-            class="w-72"
-          />
-          <p
-            v-if="antigravityChatTransport === 'cascade'"
-            class="text-xs text-warning mt-2"
-          >
-            Cascade breaches Google's terms and will be removed. Switch back to agy ACP to stay on
-            Google's own CLI.
-          </p>
-        </UFormField>
-        <UFormField
-          v-show="
-            antigravityEnabled && antigravityChatTransport === 'acp' && vis('antigravity.status')
-          "
+          v-show="antigravityEnabled && vis('antigravity.status')"
           label="Status"
         >
           <UAlert
@@ -198,29 +152,9 @@
           </p>
         </UFormField>
         <UFormField
-          v-show="
-            antigravityEnabled &&
-            antigravityChatTransport === 'cascade' &&
-            vis('antigravity.overrideIdeVersion')
-          "
-          :label="label('antigravity.overrideIdeVersion')"
-          description="Usually left blank. Only set this if the model picker shows a version-gated warning — Antigravity rejected this build as out of date."
-        >
-          <UInput
-            :model-value="settingsStore.get('antigravity.overrideIdeVersion') as string"
-            placeholder="Auto-detect installed version"
-            class="w-64"
-            @update:model-value="settingsStore.set('antigravity.overrideIdeVersion', $event)"
-          />
-        </UFormField>
-        <UFormField
           v-show="antigravityEnabled && vis('antigravity.turnTimeoutMs')"
           :label="label('antigravity.turnTimeoutMs')"
-          :description="
-            antigravityChatTransport === 'acp'
-              ? 'How long a Gemini turn may go without progress before Kleron cancels it. Default: 120000'
-              : 'Wall-clock timeout for a single Cascade RPC call before it\'s treated as dead and retried. Default: 120000'
-          "
+          description="How long a Gemini turn may go without progress before Kleron cancels it. Default: 120000"
         >
           <UInput
             :model-value="antigravityTurnTimeoutMs"
@@ -230,52 +164,6 @@
             :step="10000"
             class="w-40"
             @update:model-value="setAntigravityTurnTimeoutMs($event)"
-          />
-        </UFormField>
-        <UFormField
-          v-show="
-            antigravityEnabled &&
-            antigravityChatTransport === 'cascade' &&
-            vis('antigravity.backgroundWaitMaxSeconds')
-          "
-          :label="label('antigravity.backgroundWaitMaxSeconds')"
-          description="How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately. Default: 900"
-        >
-          <UInput
-            :model-value="antigravityBackgroundWaitMaxSeconds"
-            type="number"
-            :min="0"
-            :max="7200"
-            :step="60"
-            class="w-40"
-            @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
-          />
-        </UFormField>
-        <UFormField
-          v-show="
-            antigravityEnabled &&
-            antigravityChatTransport === 'cascade' &&
-            vis('antigravity.endCommandsOnClose')
-          "
-          :label="label('antigravity.endCommandsOnClose')"
-          description="When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them."
-        >
-          <USwitch v-model="antigravityEndCommandsOnClose" />
-        </UFormField>
-        <UFormField
-          v-show="
-            antigravityEnabled &&
-            antigravityChatTransport === 'cascade' &&
-            vis('antigravity.transport')
-          "
-          :label="label('antigravity.transport')"
-          description="Auto follows a Gemini turn through the language server's push updates, so text appears as it's written and tool cards update at once, and falls back to polling if the stream is unavailable. Poll never subscribes. Applies from the next turn."
-        >
-          <USelect
-            v-model="antigravityTransport"
-            :items="ANTIGRAVITY_TRANSPORT_ITEMS"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -501,52 +389,12 @@ function setAntigravityTurnTimeoutMs(value: string | number): void {
   settingsStore.set('antigravity.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
 }
 
-const antigravityBackgroundWaitMaxSeconds = computed(
-  () => settingsStore.get('antigravity.backgroundWaitMaxSeconds') as number
-)
-
-function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
-}
-
-const antigravityEndCommandsOnClose = computed({
-  get: () => settingsStore.get('antigravity.endCommandsOnClose') as boolean,
-  set: (v: boolean) => settingsStore.set('antigravity.endCommandsOnClose', v)
-})
-
-const ANTIGRAVITY_TRANSPORT_ITEMS: { label: string; value: 'auto' | 'poll'; icon: string }[] = [
-  { label: 'Auto (push, poll fallback)', value: 'auto', icon: 'i-lucide-radio' },
-  { label: 'Poll only', value: 'poll', icon: 'i-lucide-timer-reset' }
-]
-
-const antigravityTransport = computed({
-  get: () => settingsStore.get('antigravity.transport') as 'auto' | 'poll',
-  set: (v: 'auto' | 'poll') => settingsStore.set('antigravity.transport', v)
-})
-
 type AntigravityApiAuth = 'google' | 'api-key' | 'vertex'
 const ANTIGRAVITY_API_AUTH_ITEMS: { label: string; value: AntigravityApiAuth; icon: string }[] = [
   { label: 'Google (chat only)', value: 'google', icon: 'simple-icons:google' },
   { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
   { label: 'Vertex (ADC)', value: 'vertex', icon: 'i-lucide-cloud' }
 ]
-
-type AntigravityChatTransport = 'acp' | 'cascade'
-const ANTIGRAVITY_CHAT_TRANSPORT_ITEMS: {
-  label: string
-  value: AntigravityChatTransport
-  icon: string
-}[] = [
-  { label: "agy ACP (Google's Antigravity CLI)", value: 'acp', icon: 'i-lucide-terminal' },
-  { label: 'Cascade (language server, breaches terms)', value: 'cascade', icon: 'i-lucide-server' }
-]
-
-const antigravityChatTransport = computed({
-  get: () => settingsStore.get('antigravity.chatTransport') as AntigravityChatTransport,
-  set: (v: AntigravityChatTransport) => settingsStore.set('antigravity.chatTransport', v)
-})
 
 const antigravityModels = useAntigravityModels()
 

@@ -154,22 +154,13 @@ describe('Antigravity Plan', () => {
   const modesOf = (adapter: ReturnType<typeof antigravityAdapterFor>): unknown =>
     adapter.capabilities.permissionModes
 
-  it('offers Plan on agy ACP only when the session has a plan mode', () => {
+  it('offers Plan only when the session has a plan mode', () => {
     const withPlan = { loaded: true, modes: ['default', 'accept-edits', 'auto', 'plan'] }
     const noPlan = { loaded: true, modes: ['default', 'accept-edits', 'auto'] }
-    expect(modesOf(antigravityAdapterFor('acp', withPlan))).toEqual(['default', 'auto', 'plan'])
-    expect(modesOf(antigravityAdapterFor('acp', noPlan))).toEqual(['default', 'auto'])
+    expect(modesOf(antigravityAdapterFor(withPlan))).toEqual(['default', 'auto', 'plan'])
+    expect(modesOf(antigravityAdapterFor(noPlan))).toEqual(['default', 'auto'])
     // Until the catalog answers, Plan stays, so a restored Plan chat isn't reset.
-    expect(modesOf(antigravityAdapterFor('acp', { loaded: false, modes: [] }))).toContain('plan')
-  })
-
-  it('never offers Plan on Cascade', () => {
-    for (const catalog of [
-      { loaded: true, modes: ['plan'] },
-      { loaded: false, modes: [] }
-    ]) {
-      expect(modesOf(antigravityAdapterFor('cascade', catalog))).toEqual(['default', 'auto'])
-    }
+    expect(modesOf(antigravityAdapterFor({ loaded: false, modes: [] }))).toContain('plan')
   })
 
   it('gives discovered and provisional agents the adapter the catalog decides', () => {

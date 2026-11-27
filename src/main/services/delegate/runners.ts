@@ -548,7 +548,7 @@ const MAX_LOGGED_ERROR_CHARS = 500
  * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
  * main's console tee writes to diagnostics.jsonl. `jobId` is the id on the
  * job's card, so a line can be tied to what the user saw. `ids` adds what a
- * runner only learns once it is under way (a cascade id). Pass counts, names
+ * runner only learns once it is under way (a session id). Pass counts, names
  * and paths only: never prompt, file or reply text.
  */
 export function runnerLogger(
@@ -1886,7 +1886,7 @@ function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResu
  *   permission request is answered by `agyPermissionVerdict`. agy writes files
  *   itself and a new file in the workspace doesn't ask, so a write the job may
  *   not make (read-only, or outside the project) cancels the turn and is
- *   reverted, as the Cascade runner did.
+ *   reverted.
  * - agy's in-band `⚠ agent executor error:` reply fails the job with the
  *   provider error and a remedy instead of passing as the answer.
  * - The run costs money on the key's project, and agy reports tokens but no

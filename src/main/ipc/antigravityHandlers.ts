@@ -2,6 +2,7 @@ import { tmpdir } from 'os'
 import { ipcMain } from 'electron'
 import {
   antigravityVendorOfModelId,
+  type AntigravityCatalogHealth,
   type AntigravityModelList
 } from '../../shared/antigravityCatalog'
 import {
@@ -12,33 +13,10 @@ import {
 import {
   agyChatSignIn,
   agyInstalled,
-  readAntigravityTransport
+  readAntigravityEnabled
 } from '../adapters/antigravity/agyApiAuth'
 import { cachedAgyCatalog, loadAgyCatalog } from '../adapters/antigravity/agyCatalog'
-import {
-  ANTIGRAVITY_DISABLED_MESSAGE,
-  AntigravityServerManager
-} from '../adapters/antigravity/AntigravityServerManager'
-import { applyAntigravityServerConfig } from '../adapters/antigravity/serverConfig'
-import { discoverGeminiCatalog, type ProviderCatalogHealth } from '../adapters/antigravity/models'
-import { settingsService } from '../services/SettingsService'
-
-/** The `antigravity.enabled` opt-in (WS40-2); unreadable settings count as off. */
-function readEnabled(): boolean {
-  try {
-    return settingsService.get('antigravity.enabled') === true
-  } catch {
-    return false
-  }
-}
-
-function readOverrideIdeVersion(): string {
-  try {
-    return settingsService.get('antigravity.overrideIdeVersion') || ''
-  } catch {
-    return ''
-  }
-}
+import { AGY_DISABLED_MESSAGE } from '../adapters/antigravity/agyChat'
 
 export interface AntigravityModelInfo {
   key: string
@@ -51,7 +29,7 @@ export interface AntigravityModelInfo {
  */
 async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
   const degraded = (
-    reason: ProviderCatalogHealth['reason'],
+    reason: AntigravityCatalogHealth['reason'],
     detail: string,
     retryable: boolean
   ): AntigravityModelList => ({
@@ -99,69 +77,29 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
 }
 
 export function registerAntigravityHandlers(): void {
-  // configure() is where a version change recycles our own language server,
-  // so apply a changed override now: otherwise a live chat keeps hitting the
-  // version gate until a new chat, delegate run or model-picker query.
-  // The opt-in is applied the same way, and once at boot, so turning it off
-  // stops our server and the manager refuses to spawn or attach until it's on.
-  let lastOverride = readOverrideIdeVersion()
-  let lastEnabled = readEnabled()
-  applyAntigravityServerConfig(AntigravityServerManager.shared())
-  settingsService.onChange(() => {
-    const override = readOverrideIdeVersion()
-    const enabled = readEnabled()
-    if (override === lastOverride && enabled === lastEnabled) return
-    lastOverride = override
-    lastEnabled = enabled
-    applyAntigravityServerConfig(AntigravityServerManager.shared())
-  })
-
-  // Filesystem-only probe (never touches the language server) so pickers can
-  // reserve the Antigravity slot at boot while discovery itself stays lazy.
-  // Off reads as not installed, so nothing even probes for the binary.
-  // agy ACP: `agy` on PATH. Cascade: the IDE's language server on disk.
+  // Filesystem-only probe (`agy` on PATH, never spawned) so pickers can reserve
+  // the Antigravity slot at boot while discovery itself stays lazy. Off reads
+  // as not installed, so nothing even probes for the binary.
   ipcMain.handle(
     'antigravity:isInstalled',
-    (): boolean =>
-      readEnabled() &&
-      (readAntigravityTransport() === 'acp'
-        ? agyInstalled()
-        : AntigravityServerManager.isInstalled())
+    (): boolean => readAntigravityEnabled() && agyInstalled()
   )
 
   ipcMain.handle(
     'antigravity:listModels',
     async (_event, force?: unknown): Promise<AntigravityModelList> => {
-      if (!readEnabled()) {
+      if (!readAntigravityEnabled()) {
         return {
           models: [],
           health: {
             state: 'degraded',
             reason: 'disabled',
-            detail: ANTIGRAVITY_DISABLED_MESSAGE,
+            detail: AGY_DISABLED_MESSAGE,
             retryable: false
           }
         }
       }
-      if (readAntigravityTransport() === 'acp') return listAgyModels(force === true)
-      // Cheap existence check first — mirrors Ollama/OpenRouter's "empty list
-      // hides the brand" convention instead of showing a seed catalog nobody
-      // installed here can use. Only an install probes the language server
-      // (and, on discoverGeminiCatalog's ensureRunning(), may spawn one).
-      if (!AntigravityServerManager.isInstalled()) {
-        return {
-          models: [],
-          health: {
-            state: 'degraded',
-            reason: 'not-installed',
-            detail: 'Antigravity is not installed.',
-            retryable: false
-          }
-        }
-      }
-      const server = AntigravityServerManager.shared()
-      applyAntigravityServerConfig(server)
-      return discoverGeminiCatalog(server)
+      return listAgyModels(force === true)
     }
   )
 }

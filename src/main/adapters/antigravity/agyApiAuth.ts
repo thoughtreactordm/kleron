@@ -8,14 +8,13 @@ import { resolveExecutable } from '../../platform/executable'
 import { settingsService } from '../../services/SettingsService'
 import { getSecretsService } from '../../services/secretsHost'
 import { AGY_COMMAND, type AgyApiSignIn, type AgySignIn } from './agyAcp'
-import type { AntigravityTransport } from './chatRouter'
 
-/** `antigravity.chatTransport`: where a new Gemini chat starts (WS40-5). */
-export function readAntigravityTransport(): AntigravityTransport {
+/** The `antigravity.enabled` opt-in (WS40-2); unreadable settings count as off. */
+export function readAntigravityEnabled(): boolean {
   try {
-    return settingsService.get('antigravity.chatTransport') === 'cascade' ? 'cascade' : 'acp'
+    return settingsService.get('antigravity.enabled') === true
   } catch {
-    return 'acp'
+    return false
   }
 }
 

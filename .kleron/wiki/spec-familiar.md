@@ -683,11 +683,11 @@ At most it is optional defense in depth for mandates that need no network.
 5. **Get the Kiro deny reason to the model.** It can't travel in the ACP reply. Familiar's run prompt should say that a rejected tool call means the action was queued for approval, so carry on without it. The inbox item carries the real reason.
 6. **Keep Claude `can_use_tool` as a backup.** Run Familiar's Claude sessions in `default` mode and answer `can_use_tool` main-side, so a request the hook allowed still goes through a second check, never a silent allow.
 
-**Launch brands (D22):** Claude, Codex, Cursor, Kiro, and the HTTP brands (Ollama, OpenRouter, Vercel, Kimi). Antigravity stays out until its file writes can be gated. *WS40-10:* they can now, on `agy acp` with a Gemini API key or Vertex (see D22). The Cascade row above is history.
+**Launch brands (D22):** Claude, Codex, Cursor, Kiro, and the HTTP brands (Ollama, OpenRouter, Vercel, Kimi). Antigravity stays out until its file writes can be gated. *WS40-10:* they can now, on `agy acp` with a Gemini API key or Vertex (see D22). The Cascade row above is history: WS40-6 deleted the Cascade adapter.
 
 **Not covered by this probe:**
 
-- Antigravity was not re-run live. Its row comes from the existing live probes in `src/main/adapters/antigravity/PROTOCOL.md` (Cascade 2.15–2.19) and the delegate's in-process gate.
+- Antigravity was not re-run live. Its row comes from the Cascade live probes (`src/main/adapters/antigravity/PROTOCOL.md` §2.15–2.19, deleted in WS40-6; see git history) and the delegate's in-process gate.
 - Codex was 0.144.0, older than the 0.153.2 that [[cli-per-run-shell-hooks]] verified. The newer model ids (`gpt-6*`) were refused, so `gpt-5.6-luna` was used.
 - Only Linux was tested. The hook command lines differ on Windows (`PowerShell` tool, `cmd.exe` quoting), which is WS22.
 

@@ -1,24 +1,17 @@
 // @vitest-environment node
 //
-// Regression coverage for the cross-conversation MCP tool-call routing fix
-// (see src/main/adapters/antigravity/session.ts header comment). Antigravity's
-// language server caches ONE MCP client connection per server name across the
-// whole IDE process, not per conversation, so `AntigravitySession` mints a
-// unique server name per conversation derived from that conversation's Kleron
-// MCP session token. The mechanism this actually depends on lives in
-// `KleronMcpService`: each `issueSession()` call must hand back a distinct
-// token, and an inbound tool call on session A's URL must resolve back to
-// session A's conversation — never session B's, however recently B was issued
-// or called, or however the two calls interleave. That is the exact bug class
-// this fix exists to prevent (a call succeeding but acting on the wrong
-// session — the original incident was a `rename` landing on the wrong one).
+// Regression coverage for per-conversation MCP tool-call routing: each
+// `issueSession()` call must hand back a distinct token, and an inbound tool
+// call on session A's URL must resolve back to session A's conversation, never
+// session B's, however recently B was issued or called, or however the two
+// calls interleave. The original incident (on Antigravity's Cascade transport,
+// since removed) was a `rename` landing on the wrong conversation.
 //
-// These tests drive the REAL http server `KleronMcpService` binds (the actual
-// entry point an external MCP client — Antigravity's language server — talks
-// to), not a reimplementation of its token lookup. Only the Electron shell and
-// the renderer-window broadcast are stubbed; everything else (session
-// issuance, HTTP routing, auth, the real MCP server + `kleron_report_progress`
-// tool handler) runs for real.
+// These tests drive the REAL http server `KleronMcpService` binds, not a
+// reimplementation of its token lookup. Only the Electron shell and the
+// renderer-window broadcast are stubbed; everything else (session issuance,
+// HTTP routing, auth, the real MCP server + `kleron_report_progress` tool
+// handler) runs for real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as os from 'os'
 
@@ -85,7 +78,7 @@ function broadcastAgentIds(): string[] {
   return broadcastEvents().map((e) => e.agentId)
 }
 
-describe('KleronMcpService — per-conversation session routing (antigravity dual-conversation)', () => {
+describe('KleronMcpService — per-conversation session routing (two live conversations)', () => {
   beforeEach(() => {
     vi.mocked(broadcast).mockClear()
   })
@@ -110,9 +103,8 @@ describe('KleronMcpService — per-conversation session routing (antigravity dua
 
     expect(epA.sessionToken).not.toBe(epB.sessionToken)
 
-    // Mirrors session.ts's exact derivation (`kleron-${sessionToken.slice(0, 8)}`)
-    // — the whole point of the fix is that this per-conversation name differs,
-    // so Antigravity's server-name-keyed client cache can't collide the two.
+    // A client that keys its MCP connections by server name (as Cascade did)
+    // gets a distinct per-conversation name from the token, so two can't collide.
     const serverNameA = `kleron-${epA.sessionToken.slice(0, 8)}`
     const serverNameB = `kleron-${epB.sessionToken.slice(0, 8)}`
     expect(serverNameA).not.toBe(serverNameB)
@@ -153,7 +145,7 @@ describe('KleronMcpService — per-conversation session routing (antigravity dua
   })
 
   it('resolves two concurrently in-flight tool calls to their own conversations', async () => {
-    // Antigravity's own client caching bug was a race — the collision only
+    // The original bug was a race — the collision only
     // shows up when both conversations are live and calling at once, not when
     // they're called strictly one after another.
     const epA = await kleronMcpService.issueSession({

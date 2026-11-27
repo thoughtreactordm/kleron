@@ -133,8 +133,8 @@
     },
     {
       "tag": "WS21",
-      "name": "Antigravity Cascade",
-      "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
+      "name": "Antigravity Cascade (retired)",
+      "description": "RETIRED 2026-11-27: WS40-6 deleted the Cascade adapter, because driving the Antigravity IDE's language server breaches Google's terms (docs/provider-terms-audit.md). Antigravity now runs only on `agy acp` (WS40). Five open cards are still tagged WS21: Cascade-era chat and waiting-bar bugs that may still apply to other brands. Re-home or close them. Original scope: hardening the Cascade protocol and session lifecycle (the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts and the background-task + tool-discovery epic).",
       "color": "sky",
       "order": 20,
       "cardCounter": 40

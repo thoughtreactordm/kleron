@@ -84,11 +84,7 @@ import {
 } from '../../../shared/permissions'
 import type { KleronToolProfile } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
-import {
-  initialCascadeStallState,
-  planCascadeStallResponse,
-  type CascadeStallState
-} from '../antigravity/cascadeStallWatchdog'
+import { initialStallState, planStallResponse, type StallState } from './stallWatchdog'
 import type { AcpExit, AcpProcess } from './acpProcess'
 import {
   acpConfigOptions,
@@ -376,7 +372,7 @@ interface AcpTurn {
   /** Set by the watchdog; becomes the settle warning. */
   stallMessage: string | null
   watchdog: ReturnType<typeof setInterval> | null
-  stall: CascadeStallState
+  stall: StallState
   inboundSeen: number
   /** The turn has shown reply text (so a later failure prefix is just text). */
   sawProse: boolean
@@ -593,7 +589,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       cancelRequested: false,
       stallMessage: null,
       watchdog: null,
-      stall: initialCascadeStallState(Date.now()),
+      stall: initialStallState(Date.now()),
       inboundSeen: 0,
       sawProse: false,
       failureText: null,
@@ -1371,12 +1367,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   private armWatchdog(entry: AcpEntry<P>, turn: AcpTurn, link: AcpLink<P>): void {
     const timeoutMs = this.deps.turnTimeoutMs()
-    turn.stall = initialCascadeStallState(Date.now())
+    turn.stall = initialStallState(Date.now())
     turn.inboundSeen = link.inbound
     const tickMs = this.deps.watchdogTickMs ?? Math.min(5000, Math.max(50, timeoutMs / 4))
     turn.watchdog = setInterval(() => {
       if (turn.settled || turn.cancelRequested) return
-      const plan = planCascadeStallResponse(
+      const plan = planStallResponse(
         {
           now: Date.now(),
           consumed: link.inbound - turn.inboundSeen,

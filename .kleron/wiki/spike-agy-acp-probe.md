@@ -69,7 +69,7 @@ Probed 2026-11-27 on agy 1.5.18 with the Google sign-in in a trusted git workspa
 - **No ACP `plan` updates.** agy sometimes calls its own `update_steps` tool (a step list in `rawInput.steps`), which shows as a generic tool chip. Neither feeds Kleron's plan card, and this card left that alone.
 - **Live in Kleron:** with Plan and every card denied, the workspace stayed unchanged in all three runs. A denied ask ends agy's turn.
 
-Result: the composer offers Plan for Antigravity on agy ACP when the session's `mode` option lists `plan` (`ANTIGRAVITY_AGY_ADAPTER`, chosen by `antigravityAdapterFor` from the catalog's `modes`). Cascade still doesn't offer it.
+Result: the composer offers Plan for Antigravity on agy ACP when the session's `mode` option lists `plan` (`ANTIGRAVITY_PLAN_ADAPTER`, chosen by `antigravityAdapterFor` from the catalog's `modes`). Cascade never offered it; WS40-6 deleted it.
 
 ## What the terms allow (unchanged by the probe)
 

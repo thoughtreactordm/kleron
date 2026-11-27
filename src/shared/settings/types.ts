@@ -658,44 +658,11 @@ export interface SettingsSchema {
   'kimi.baseUrl': string
   /**
    * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
-   * never spawns `agy` or discovers the language server. Covers both chat
-   * transports; the Cascade one breaches Google's terms.
+   * never spawns `agy`.
    */
   'antigravity.enabled': boolean
-  /**
-   * How a new Gemini chat reaches Google (WS40-5): Google's own `agy acp`, or
-   * the Antigravity IDE's language server (Cascade, until it is deleted). A
-   * running chat keeps the transport it started on.
-   */
-  'antigravity.chatTransport': 'acp' | 'cascade'
-  /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
-  'antigravity.overrideIdeVersion': string
-  /**
-   * agy ACP: how long (ms) a turn may go without progress before it is
-   * cancelled. Cascade: the timeout of a single RPC call.
-   */
+  /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
-  /**
-   * How long (seconds) a Cascade turn that ended with background work still
-   * running (timers, background commands, native subagents) stays parked waiting
-   * for the cascade to wake itself. 0 = never wait; the turn ends as soon as the
-   * model stops talking.
-   */
-  'antigravity.backgroundWaitMaxSeconds': number
-  /**
-   * When a Gemini chat's session ends (you close its tab, delete it, switch its
-   * model, or it idles out), also end the background commands it started. Off
-   * leaves them running, which is what a dev server or a long build expects.
-   * The Stop button always ends them. App quit is not claimed: the process
-   * listing takes a second or two and the app may exit first.
-   */
-  'antigravity.endCommandsOnClose': boolean
-  /**
-   * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
-   * the language server's push stream and falls back to polling when it is
-   * unavailable; 'poll' never subscribes.
-   */
-  'antigravity.transport': 'auto' | 'poll'
   /**
    * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
    * already has (a subscription: chat only), a Gemini API key, or Vertex

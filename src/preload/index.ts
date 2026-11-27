@@ -1259,9 +1259,7 @@ const api = {
       Record<string, import('@shared/agents/runCost').RunPricing | null>
     >,
 
-  // Antigravity model catalog for the selected chat transport: a short
-  // `agy acp` session, or discovered live off Cascade's local language server
-  // (falls back to a seed list there; see ProviderCatalogHealth).
+  // Antigravity model catalog: a short `agy acp` session on the configured sign-in.
   antigravityListModels: (force?: boolean) =>
     ipcRenderer.invoke('antigravity:listModels', force === true) as Promise<
       import('../shared/antigravityCatalog').AntigravityModelList

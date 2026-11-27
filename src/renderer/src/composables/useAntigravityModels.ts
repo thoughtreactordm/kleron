@@ -2,17 +2,15 @@
 // useAntigravityModels — renderer seam for the Antigravity model catalog
 // ---------------------------------------------------------------------------
 //
-// Lists the models the selected chat transport offers (WS40-5): on agy ACP, a
-// short `agy acp` session on the configured sign-in (`agy` owns a Google
-// sign-in; a key or Vertex is passed through), with the plan it reported in
-// `account`; on Cascade, models discovered live off the local Antigravity
-// language server, falling back to a small seed list. `health` explains why a
+// Lists the models `agy acp` offers (WS40-5), from a short session on the
+// configured sign-in (`agy` owns a Google sign-in; a key or Vertex is passed
+// through), with the plan it reported in `account`. `health` explains why a
 // list is short or empty.
 //
 // Everything here sits behind the `antigravity.enabled` opt-in (WS40-2): while
 // it's off the catalog is empty, `installed` is false, and nothing asks main
-// to probe or spawn `agy` or the language server. Switching the transport or
-// the sign-in drops the catalog, since each lists different models.
+// to probe or spawn `agy`. Switching the sign-in drops the catalog, since each
+// lists different models.
 
 import { computed, effectScope, ref, watch, type ComputedRef } from 'vue'
 import type {
@@ -34,9 +32,9 @@ export interface AntigravityModelInfo {
 
 const models = ref<AntigravityModelInfo[]>([])
 const health = ref<AntigravityCatalogHealth>({ state: 'ok' })
-/** agy ACP only: the sign-in and the Google plan the last session reported. */
+/** The sign-in and the Google plan the last session reported. */
 const account = ref<AntigravityAccount | null>(null)
-/** agy ACP only: the session's `mode` values, which decide whether Plan is offered. */
+/** The session's `mode` values, which decide whether Plan is offered. */
 const modes = ref<string[]>([])
 const loading = ref(false)
 /**
@@ -57,17 +55,15 @@ function isEnabled(): boolean {
   return useSettingsStore().get('antigravity.enabled') === true
 }
 
-/** What decides which models the catalog lists: the opt-in, the transport, the sign-in. */
+/** What decides which models the catalog lists: the opt-in and the sign-in. */
 function catalogKey(): string {
   const settings = useSettingsStore()
-  return [
-    settings.get('antigravity.enabled') === true,
-    settings.get('antigravity.chatTransport'),
-    settings.get('antigravity.apiAuth')
-  ].join('|')
+  return [settings.get('antigravity.enabled') === true, settings.get('antigravity.apiAuth')].join(
+    '|'
+  )
 }
 
-/** Drop everything learned for another opt-in, transport or sign-in. */
+/** Drop everything learned for another opt-in or sign-in. */
 function resetCatalog(): void {
   models.value = []
   health.value = { state: 'ok' }
@@ -90,7 +86,7 @@ function watchOptIn(): void {
   })
 }
 
-/** Boot-time install probe — a filesystem check in main, never a server spawn. */
+/** Boot-time install probe — a filesystem check in main, never an `agy` spawn. */
 function checkInstalled(): Promise<void> {
   watchOptIn()
   if (!isEnabled()) return Promise.resolve()
@@ -107,13 +103,10 @@ function checkInstalled(): Promise<void> {
 /**
  * Whether the cached catalog can be trusted without re-fetching. A successful
  * discovery always qualifies. A degraded one only qualifies when main marked
- * it `retryable: false` (`not-installed`, `version-gated`, `seed-fallback` —
- * causes that won't change on the next picker open, so there is no point
- * respawning a ~120MB language-server process to ask again). A `not-running`/
- * `not-signed-in` degradation is the opposite case: discovery failed because
- * the Antigravity IDE was closed or signed out at that moment, which the user
- * can fix without restarting Kleron, so the next picker open should try
- * again rather than show a stale "could not reach the language server"
+ * it `retryable: false` (`not-installed`, a key sign-in with no key: causes
+ * that won't change on the next picker open). A `not-running`/`not-signed-in`
+ * degradation is the opposite case: the user can fix it without restarting
+ * Kleron, so the next picker open should try again rather than show a stale
  * banner indefinitely.
  */
 function cachedCatalogIsAuthoritative(): boolean {
@@ -125,9 +118,9 @@ function cachedCatalogIsAuthoritative(): boolean {
  * alone (no re-fetch) unless `force` is passed, or the cached result came
  * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`) —
  * mirrors useCatalogModels.ts's `listModels(force = false)` shape — so
- * opening several pickers in one session doesn't round-trip through IPC
- * (spawn/attach + a Heartbeat RPC) on every open for a catalog that
- * essentially never changes mid-session.
+ * opening several pickers in one session doesn't start a short `agy acp`
+ * session on every open for a catalog that essentially never changes
+ * mid-session.
  */
 async function listModels(force = false): Promise<void> {
   watchOptIn()
@@ -139,7 +132,7 @@ async function listModels(force = false): Promise<void> {
     try {
       const key = catalogKey()
       const res = await window.api.antigravityListModels(force)
-      // Turned off or switched while the call was in flight: keep the reset catalog.
+      // Turned off or re-signed while the call was in flight: keep the reset catalog.
       if (!isEnabled() || catalogKey() !== key) return
       models.value = res.models
       health.value = res.health
@@ -166,9 +159,9 @@ async function listModels(force = false): Promise<void> {
  * The lazy-discovery trigger every picker (AgentSelector,
  * CommandPalette, the two Kanban pickers) should call from its own open/mount
  * hook, instead of hand-rolling `void listModels()` plus a duplicated
- * explanatory comment. Discovery stays deliberately lazy here — it can spawn
- * a ~120MB local language-server process — this only centralizes the trigger
- * and the "already loaded" guard, it does not make discovery eager.
+ * explanatory comment. Discovery stays deliberately lazy here — it spawns
+ * `agy` — this only centralizes the trigger and the "already loaded" guard, it
+ * does not make discovery eager.
  */
 function ensureModelsLoaded(): void {
   void listModels()

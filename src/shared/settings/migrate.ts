@@ -344,7 +344,11 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   if (migrateRetiredFamiliar(raw)) changed = true
 
   // WS40-5: `antigravity.apiAuth` gained the Google sign-in, which replaced
-  // 'off' (no delegates) as the default.
+  // 'off' (no delegates) as the default. WS40-6 removed the Cascade transport:
+  // `antigravity.chatTransport` and Cascade's own keys (`overrideIdeVersion`,
+  // `backgroundWaitMaxSeconds`, `endCommandsOnClose`, `transport`) fall to the
+  // unrecognised-key sweep below, so a saved 'cascade' chat transport reads as
+  // `agy acp`, the only one left.
   if (raw['antigravity.apiAuth'] === 'off') {
     delete raw['antigravity.apiAuth']
     changed = true
