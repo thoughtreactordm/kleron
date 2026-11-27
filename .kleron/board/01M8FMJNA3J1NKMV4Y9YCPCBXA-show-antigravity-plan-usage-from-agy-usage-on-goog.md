@@ -1,7 +1,7 @@
 ---
 taskId: 01M8FMJNA3J1NKMV4Y9YCPCBXA
 title: Show Antigravity plan usage from agy /usage on Google sign-in
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -10,9 +10,9 @@ workstream: WS40
 workstreamId: WS40-12
 dependsOn:
   - 01M8ET87QD8NK6QHKFZXK4CSQB
-order: 0
+order: 1
 created: '2026-11-27T23:13:49.376Z'
-updated: '2026-11-27T23:14:10.884Z'
+updated: '2026-11-27T23:24:18.919Z'
 ---
 ## Why
 
@@ -60,4 +60,7 @@ On a Google sign-in, the bottom bar and Accounts show Gemini's 5-hour and weekly
 - Key and Vertex sign-ins get an `unmetered` snapshot (plan name "Gemini API key" / "Vertex AI"). Accounts shows them as signed in, and the bottom bar skips them.
 - Accounts shows Antigravity as not set up while the opt-in is off or `agy` is missing, using the shared `useAntigravityModels().installed` probe.
 - The `usage.readCliLogins` label is now "Read CLI Logins for Plan Usage", and its copy covers agy.
-- Not tried in the running app yet.
+- Tried in the running app: switching to the Google sign-in brings in the bottom-bar entry.
+- Found while trying it (both fixed on this branch):
+  - The Settings status sat on "Checking agy…" because the chat store's `availableAgents` watcher re-ran the catalog read on every failed result, respawning `agy acp` about once a second. A degraded result now stands for 30 s, or until a forced Re-check (ee410f0a).
+  - `agy acp` refused the Google sign-in ("Authentication required") because Kleron never sent `authenticate`. It now sends `oauth-personal` with a 15 s timeout. The user approved the reversal of the WS40 rule on 2026-11-27. The live catalog read then returned Google AI Pro with 27 models (5ac0862d). See the update in `spike-agy-acp-probe`.
