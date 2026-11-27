@@ -42,7 +42,7 @@ From `src/main/adapters/antigravity/AntigravityServerManager.ts:1212`, Kleron sp
 --cloud_code_endpoint      https://daily-cloudcode-pa.googleapis.com
 ```
 
-and then drives the private `exa.language_server_pb.LanguageServerService` Connect-RPC service over loopback HTTPS with `rejectUnauthorized: false` and an `x-codeium-csrf-token` header (`:650`).
+and then drives the private `exa.language_server_pb.LanguageServerService` Connect-RPC service over loopback HTTPS with `rejectUnauthorized: false` and an `x-codeium-csrf-token` header (`:666`/`:671`, and again at `:812`/`:816`).
 
 Authentication is, by the file's own header comment:
 
@@ -76,7 +76,7 @@ Kleron's integration is not a borderline case. It is worse than the example Goog
 4. **It is used for automated orchestration**, not only interactive use — the delegate path fans out turns programmatically.
 5. **It targets a private RPC surface** that no public contract covers, so there is no stability or permission story for it at all.
 
-On the version gate, to be precise and fair: `resolveOverrideIdeVersion()` (`:308`) prefers the **genuinely detected** installed IDE version and only falls back to a hardcoded constant when detection fails. So the version reported is usually truthful. But the constant is deliberately maintained to track "the latest known-good install" so that Google's backend accepts the build (`:48`), and `AntigravityVersionGateError` treats clearing that server-side check as a goal. The *name* and *user agent*, by contrast, are unconditionally spoofed.
+On the version gate, to be precise and fair: `resolveOverrideIdeVersion()` (`:308`) resolves in the order explicit setting (`antigravity.overrideIdeVersion`, empty by default), then the **genuinely detected** installed IDE version, then a hardcoded constant when detection fails. So the version reported is usually truthful, though the setting lets a user claim any version. But the constant is deliberately maintained to track "the latest known-good install" so that Google's backend accepts the build (`:48-52`), and `AntigravityVersionGateError` treats clearing that server-side check as a goal. The *name* and *user agent*, by contrast, are unconditionally spoofed.
 
 ### 2.4 Who bears the risk
 
@@ -94,7 +94,7 @@ Google documents an official ACP server. From <https://antigravity.google/docs/c
 >
 > Sign in once with an interactive `agy` session, or run `agy acp --login`. `agy acp` reuses the cached credentials.
 
-This is the same shape as Kleron's existing Kiro adapter — `src/main/adapters/kiro/KiroAcpSession.ts` already does `initialize` → `session/new` → `session/prompt` over JSON-RPC against a spawned vendor binary (`src/main/adapters/kiro/kiroProcess.ts:53`). So the compliant architecture is already in the codebase; it needs a second client, not new infrastructure.
+This is the same shape as Kleron's existing Kiro adapter — `src/main/adapters/kiro/KiroAcpSession.ts` already does `initialize` → `session/new` → `session/prompt` over JSON-RPC against a spawned vendor binary (`src/main/adapters/kiro/kiroProcess.ts:54`). So the compliant architecture is already in the codebase; it needs a second client, not new infrastructure.
 
 Crucially, the sanctioned path **inverts the credential story**: Google's own binary owns sign-in, Kleron never touches a token, and Kleron's traffic is identifiable as an ACP client rather than disguised as the IDE.
 
@@ -200,7 +200,7 @@ OpenAI Terms of Use (<https://openai.com/policies/terms-of-use/>) prohibit:
 
 **Assessment.** Polling an undocumented `backend-api` route on a cadence, with credentials lifted from another product's auth file, is the plainest possible reading of "programmatically extract data". It also has no contract behind it: `backend-api` is ChatGPT's internal surface and can change or start refusing non-browser clients without notice.
 
-Same mitigations as Anthropic: honest `Kleron/<version>` UA (`codexUsage.ts:536`, commented *"sent instead of posing as the Codex CLI"*), token stays local, read-only. And there is already a **compliant fallback in place** — Source B scans the CLI's own local `rollout-*.jsonl` session logs for `rate_limits` and `token_usage` telemetry. That path reads files on the user's own disk and touches no OpenAI endpoint. It makes the HTTP source removable at low product cost.
+Same mitigations as Anthropic: honest `Kleron/<version>` UA (sent at `codexUsage.ts:536`, documented at `:78`, *"sent instead of posing as the Codex CLI"*), token stays local, read-only. And there is already a **compliant fallback in place** — Source B scans the CLI's own local `rollout-*.jsonl` session logs for `rate_limits` and `token_usage` telemetry. That path reads files on the user's own disk and touches no OpenAI endpoint. It makes the HTTP source removable at low product cost.
 
 ---
 
@@ -236,9 +236,9 @@ Worth recording, because it is the standard the Antigravity adapter should be he
 The current adapter should not ship enabled. Options, cheapest first:
 
 1. **Disable by default, behind an explicit informed opt-in** *(hours)*. Minimum viable risk reduction: a settings gate, defaulted off, whose description states plainly that third-party access breaches Antigravity's terms and can get the user's Google account suspended. This does not make Kleron compliant — it makes the risk the user's informed choice rather than a surprise. Treat it as a stopgap, not a destination.
-2. **Add a BYO-key Gemini provider** *(days)*. Google's own recommended answer, in the FAQ and every forum reply: `GEMINI_API_KEY` from AI Studio, or Vertex AI. Fits `src/main/adapters/http-agentic/` with no new abstraction, and it is the only option that is unambiguously clean for **orchestration and delegate fan-out**. This is the one I'd do first for real.
+2. **Add a BYO-key Gemini provider** *(days)*. Google's own recommended answer, in the FAQ and every forum reply: `GEMINI_API_KEY` from AI Studio, or Vertex AI. No Gemini provider exists in `http-agentic/providers/` today (only `ollama`, `openrouter`, `vercelGateway`, `openaiCompat`), so this is a new provider, but it fits `src/main/adapters/http-agentic/` with no new abstraction, and it is the only option that is unambiguously clean for **orchestration and delegate fan-out**. This is the one I'd do first for real.
 3. **Migrate interactive use to `agy acp`** *(days–weeks)*. Reuse the `KiroAcpSession` pattern against `agy acp`: Google's binary, Google's OAuth, JSON-RPC over stdio, no spoofing, no token handling. The best available answer for the Chat panel specifically, with the §2.5 caveats — it is not blessed by name in published docs, and it probably does not cover orchestration.
-4. **Delete the Cascade/language-server adapter** *(cleanup)*. ~8,800 lines across 19 files whose only purpose is an access path Google prohibits by name. Once (2) and/or (3) land, this is dead weight carrying legal risk. Per the DRY golden rule, keeping two Antigravity transports would be exactly the kind of parallel abstraction `AGENTS.md` warns against.
+4. **Delete the Cascade/language-server adapter** *(cleanup)*. ~8,800 lines across 19 source files (about 25k with tests, fixtures and live harnesses) whose only purpose is an access path Google prohibits by name. Once (2) and/or (3) land, this is dead weight carrying legal risk. Per the DRY golden rule, keeping two Antigravity transports would be exactly the kind of parallel abstraction `AGENTS.md` warns against.
 
 Regardless of path: **remove `--override_ide_name` / `--override_user_agent_name` spoofing immediately** if any version of this adapter survives. Misrepresenting the client is the single hardest fact to defend and the easiest to fix.
 
@@ -259,6 +259,7 @@ Regardless of path: **remove `--override_ide_name` / `--override_user_agent_name
 ## 8. Confidence and limits
 
 - **High confidence, primary sources:** Antigravity Section 6 and FAQ; Anthropic Claude Code legal page and Consumer Terms; OpenAI Terms of Use and Usage Policies; Cursor §1.3/§1.5; OpenRouter terms; Google universal ToS. All read directly from the vendor's domain on 2026-11-26 and quoted above.
+- **Code claims verified locally** on 2026-11-27 against `3a84e42`: every file, flag, endpoint and comment cited above was confirmed in the codebase; line references were corrected where they had drifted.
 - **Indicative only:** the Google forum replies in §2.5 and §2.4. They are consistent with each other and with the written terms, and they quote the FAQ accurately, but I could not confirm staff status on the responding accounts. **Do not rely on them as a licence for the ACP path** — if Antigravity support matters commercially, ask Google directly via <https://discuss.ai.google.dev/c/antigravity/64> and get a written answer naming Kleron.
 - **Unverified:** OpenAI's "Sign in with ChatGPT" partner programme (press reports only; `developers.openai.com` was unreachable from this environment).
 - **Not covered:** Antigravity's own Privacy Policy and the Gemini API Additional Terms (both behind hosts I could not reach), per-model terms for third-party models served through Antigravity, Vercel AI Gateway and Moonshot terms beyond their BYO-key posture, and export-control/jurisdiction clauses. None of these change the P0 conclusion.
