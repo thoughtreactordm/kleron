@@ -1,17 +1,17 @@
 ---
 title: 'Homepage Direction: A Workshop, Not a Factory'
 created: '2026-11-25T14:05:55.853Z'
-updated: '2026-11-25T15:00:00.000Z'
+updated: '2026-11-25T18:08:24.480Z'
 ---
 # Homepage Direction: A Workshop, Not a Factory
 
-Draft 2026-11-25, for review. It covers the homepage structure and copy only; no layout work has been done yet. It builds on [[direction-positioning-and-design]] and follows its category, promise, pillars and Use/Avoid table. For the `kleron-site` homepage it replaces the earlier "stock Nuxt UI components, no bespoke visuals" rule.
+Draft 2026-11-25, for review. It covers the homepage structure and copy only; no layout work has been done yet. It builds on [[direction-positioning-and-design]] and follows its category, promise, pillars and Use/Avoid table. For the `kleron-site` homepage it replaces the earlier "stock Nuxt UI components, no bespoke visuals" rule. The open questions were settled on 2026-11-25 (WS39-2); see **Settled questions** at the end.
 
 ## The idea
 
 Kleron can take you most of the way to a software factory. What sets it apart is that **you choose how far to go**, from typing every line to a squad of Familiars picking up cards. Throughout, it keeps the parts that make you the engineer: understanding your code, deciding what ships, and making the commit.
 
-- **Category:** *development engine* (§2.1). It has to pass the search for existing uses first.
+- **Category:** *development engine* (§2.1). It passed the search for existing uses (see Settled questions).
 - **Promise:** *You stay the engineer.* (§2.2)
 - **Spine:** the dial, from hands-on to hands-off. Each stop on it is a section of the page.
 - **Voice:** *keep your craft*, and *a workshop, not a factory*. Calm, plain, short sentences (§3).
@@ -50,9 +50,11 @@ Section surfaces alternate on purpose. **Dark is reserved for "you're looking at
 
 ## 0. Hero
 
-**Title:** A workshop, not a factory.
+**Title:** A workshop, not a factory. *(Owner's decision, 2026-11-25.)*
 
-**Description:** Kleron is a development engine for people who write code. Work by hand, pair with an agent, or hand whole cards off, and move between them whenever you like. Whatever you hand off, you see every step, and nothing lands until you say so. You stay the engineer.
+**Description:** Kleron is a development engine for people who write code. Work by hand, pair with an agent, or hand whole cards off, and move between them whenever you like. Whatever you hand off, you see every step, and nothing lands until you say so.
+
+"You stay the engineer." moved to the manifesto band directly below, so the description no longer ends on it.
 
 **Links:** Download · Read the docs
 
@@ -69,9 +71,9 @@ The dial starts on **Side by side**. It respects reduced motion by skipping the 
 
 ## 1. Manifesto band
 
-**Keep your craft.**
+**You stay the engineer.**
 
-Agents can write a lot of code. Kleron is built so you keep what matters: knowing what's in your repo, deciding what ships, and the commit with your name on it. Use as much help as the job needs, and no more than you want.
+Agents can write a lot of code. Kleron is built so you keep your craft: knowing what's in your repo, deciding what ships, and the commit with your name on it. Use as much help as the job needs, and no more than you want.
 
 ## 2. Stop 1: By hand
 
@@ -121,7 +123,7 @@ Agents can write a lot of code. Kleron is built so you keep what matters: knowin
 - Keep the docs true to the code, and explain every release
 - Keep you fluent in your own codebase as it changes
 
-**Make your own:** Describe an outcome in a sentence, and Kleron drafts a Familiar you can read and edit before turning it on. *(Verify this ships in the 0.28 UI. `squad:draft-familiar` is wired up.)*
+**Make your own:** Describe an outcome in a sentence, and Kleron drafts a Familiar you can read and edit before turning it on. *(Ships in 0.28: the Squad list's **New Familiar** button opens `SquadNewFamiliarModal.vue`, which calls `squad:draft-familiar` and shows the draft to check and edit before you add it. The modal asks for "the domain it should own"; "outcome" matches the built-ins' `outcome:` lines, so either word is accurate.)*
 
 **Lines it won't cross** (feature grid):
 
@@ -140,10 +142,10 @@ An editorial layout: a large statement on the left and four numbered proofs on t
 
 **Title:** Help that doesn't cost you your edge
 
-1. **The commit is yours.** Agent changes are staged in your project. Familiars never push to main, and chats never commit for you.
+1. **Their work stays isolated.** By default, agents work in their own Git worktrees, so nothing reaches your checkout until you apply it. Familiars never push to main. *(Don't claim agents never commit: a chat agent commits whenever it's asked to, or decides to.)*
 2. **See and shape what agents touch.** Plans, diffs, tool calls and the running app are all in view and all editable. You correct the work directly instead of re-prompting.
 3. **Interruptions in one place.** Every question and permission prompt, from every project, collects under Needs you. You answer on your schedule, not theirs.
-4. **Stay fluent.** An optional Familiar sends digests and short quizzes on what changed, so you still know your codebase when you open a file. *(Rydia is off by default. Verify it ships.)*
+4. **Stay fluent.** An optional Familiar sends digests and short quizzes on what changed, so you still know your codebase when you open a file. *(Ships in 0.28 and is off by default: Rydia is a built-in in `builtIns.ts` with `on: false` and `code: false`, a Friday "Weekly digest" and a weekday "Daily questions" schedule.)*
 
 Small footnote line: *Wellbeing reminders and timers are there too, if you want them.* Per §4.1, nudges are seasoning and don't lead.
 
@@ -156,7 +158,7 @@ This is the "How it's different" section from §6 of the direction doc, built fr
 - **See and shape:** Diff cards, Preview with element picking, the Hub and Spaces.
 - **Keep your place across projects:** Spaces keep running when you leave them, and Needs you gathers what's waiting.
 
-This section replaces the current Home step and the agents feature grid.
+This section **replaces the current Hub step (labelled "Home") entirely**, along with the agents feature grid. There is no separate Hub section; see Settled questions for where its content goes.
 
 ## 8. Start simple
 
@@ -164,13 +166,15 @@ Keep the current modes section, with a new title: **Grows with you, not ahead of
 
 ## 9. Agents + Local-first
 
-Keep both as they are. The local-first title is **Your machine, your accounts, your code.** "No telemetry" and the privacy link wait for the [[spec-security-hardening]] claim gate (§2.4). The current site already states them, so flag that before launch.
+Keep both as they are. The local-first title is **Your machine, your accounts, your code.** "No telemetry" and the privacy link both pass the [[spec-security-hardening]] claim gate and stay. See Settled questions for the evidence.
 
 ## 10. CTA
 
 **Title:** Kleron 1.0 is on its way
 
 **Description:** Built for people who write code. Signed builds for macOS, Windows and Linux, and the source, arrive with 1.0.
+
+*(Flag: the claim gate marks "Signed builds" as **No** until SEC-7, and the signing budget is still an open question in [[spec-security-hardening]]. Here it's a 1.0 promise, not a present claim, so it stays. If signing slips past 1.0, cut "Signed" rather than softening it.)*
 
 ---
 
@@ -182,9 +186,18 @@ Keep both as they are. The local-first title is **Your machine, your accounts, y
 4. `ProductShot.vue`: pick the variant from `useColorMode()`.
 5. Re-shoot both themes against 0.28, and add the new Editor Mode capture.
 
-## Open questions
+## Settled questions
 
-- Does the Familiar drafting UI ship in 0.28? Does Rydia?
-- Hero: "A workshop, not a factory." as the H1, or "You stay the engineer."? The other line could move to the manifesto band.
-- Does "development engine" survive the search for existing uses (§8 of the direction doc)?
-- Should the bento replace the current Hub step entirely?
+Settled 2026-11-25 for WS39-2. App checks were run against the `kleron` repo on `0-28-0/integration` at `1d3ede62` (`0.28.0-rc.6`), reading the source. The running app wasn't driven for these checks.
+
+| Question | Answer | Checked against |
+|---|---|---|
+| Does the Familiar drafting UI ("Make your own") ship in 0.28? | **Yes.** The Squad list has a **New Familiar** button and menu item that open a two-step modal: describe it in a sentence, then check and edit the draft before adding it. | `src/renderer/src/components/hub/SquadList.vue:22,149,394`; `SquadNewFamiliarModal.vue` (last changed `c8c0e880`, 2026-11-22) calls `window.api.squadDraftFamiliar` → `squad:draft-familiar` (`src/main/familiar/squad/squadMain.ts:812,868`) |
+| Does Rydia ship, and is it off by default? | **Yes, and yes.** It's the fifth built-in, with `on: false`, `code: false` and outcome "Keeps you fluent in your own codebase, as it changes under you." | `src/main/familiar/squad/builtIns.ts:1-4,192-203,277` |
+| H1 | **"A workshop, not a factory."** (owner's decision). "You stay the engineer." becomes the manifesto band's title, and the hero description drops its closing line so it isn't repeated. | Owner, 2026-11-25 |
+| Does "development engine" survive the search for existing uses? | **Yes.** No developer tool or AI coding product uses it as its category; current listings say "agentic development environment", "AI-native development platform" or similar. USPTO: "DEVELOPMENT ENGINE" (serial 75939944) is **abandoned**. "PRODUCT DEVELOPMENT ENGINE" (CoreObjects, 78658191) covers development services for others, a different mark and use; its live status wasn't confirmed. The phrase also reads as "game development engine", so the hero keeps "for people who write code" right after it. This was a web search, not legal clearance; a USPTO check before 1.0 would close it. | Web searches, 2026-11-25 (Justia trademark records 75939944 and 78658191; SourceForge, Slashdot and Product Hunt listings) |
+| Does the bento replace the current Hub step entirely? | **Yes.** The Hub step's content is all covered elsewhere. The full-window `hub` capture is the hero dial's Step away visual. "Spaces keep running" and "Needs you" are the bento's "Keep your place across projects" cell, and "See and shape" names the Hub and Spaces. The only thing that goes is the "Spaces strip" feature, which is too small for a homepage claim. Delete the `loop.steps` `hub` entry with the deprecated `loop` section. | `kleron-site` `app/data/homepage.ts:81,185-218` (working tree on `w2/release-refresh`) |
+| "No telemetry" vs the claim gate | **Passes, keep it.** The gate row "No Kleron account. No telemetry." is *Can say now: Yes* (V1, V2). Re-checked at rc.6: there's no analytics or crash-reporting library and no update checker in `package.json` or `src/`. | [[spec-security-hardening]] §4; `kleron` `1d3ede62` |
+| Privacy link vs the claim gate | **Passes, keep it.** The spec's privacy-page card depends on SEC-1 to SEC-3. The page claims only SEC-1 (keys encrypted by the OS keychain), and that's in the code: `src/main/services/SecretsService.ts` uses `safeStorage`, and WS38-1 to WS38-5 are all Done. The page makes no SEC-2 or SEC-3 claims (browser reachability, Preview isolation). Its connection list matches the code: PokéAPI is listed, `open-meteo` is only in the CSP with no fetch, and there's no update check. **Follow-up:** the gate table still says SEC-1 is "No" because it was validated at `0.28.0-beta.2`, so update that row in [[spec-security-hardening]]. | `kleron-site` `app/pages/privacy.vue:22-77,83,130-143`; board WS38 |
+
+**Claims cut:** none. Every claim checked here ships in 0.28 or passes the gate. The CTA's "Signed builds" is a 1.0 promise with an open dependency (§10 flag), not a present claim.

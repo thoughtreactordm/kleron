@@ -301,6 +301,18 @@
       "color": "red",
       "order": 37,
       "cardCounter": 5
+    },
+    {
+      "tag": "WS39",
+      "name": "Site Homepage",
+      "description": "Rebuild the kleron-site homepage to [[homepage-direction]] (\"A workshop, not a factory\"): the hands-on dial from By hand to Step away, alternating section surfaces with dark reserved for the app, the manifesto, the four stops, Keep your craft, the How it's different bento, light mode across the site, and light + dark captures of Kleron 0.28. All code lives in the kleron-site repo; the plan lives here.",
+      "color": "sky",
+      "order": 38,
+      "cardCounter": 12,
+      "dependsOn": [
+        "WS35",
+        "WS37"
+      ]
     }
   ],
   "config": {
