@@ -156,11 +156,14 @@ export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hoo
  * adds two to Cursor's shell hook (spec-familiar §14.1):
  * - 'cursor-pre-tool-hook' — Cursor's `preToolUse`, which sees every tool.
  * - 'before-mcp-hook'      — Cursor's `beforeMCPExecution`, which names the MCP server.
+ * - 'agy-pretooluse-hook'  — agy's `PreToolUse` (`.agents/hooks.json`), which
+ *                            sees every tool under `agy acp` (WS40-8).
  */
 export type GateHookWire =
   | Exclude<ShellGateWire, 'in-process'>
   | 'cursor-pre-tool-hook'
   | 'before-mcp-hook'
+  | 'agy-pretooluse-hook'
 
 /**
  * What a hook covers: `shell` for a delegate (its command policy), `tools`
@@ -182,10 +185,22 @@ export interface ShellHookInvocation {
 
 export interface ShellGateRecipe {
   wire: ShellGateWire
+  /**
+   * The hook a `tools`-scope run uses when it differs from `wire`: agy gates a
+   * delegate's shell in-process, but a gated run needs its `PreToolUse` hook.
+   */
+  toolWire?: GateHookWire
   /** Extra argv that registers the hook for one spawn. Pure. */
   buildArgs?(hook: ShellHookInvocation): string[]
   /** Files to write under `hook.hookDir` before the spawn, keyed by relative path. Pure. */
   buildFiles?(hook: ShellHookInvocation): Record<string, string>
+  /**
+   * Files to write under the run's working directory, keyed by relative path,
+   * for a CLI that only reads hooks from its workspace (agy). Each file's top
+   * folder is added to `.git/info/exclude`, and the files are removed when the
+   * hook closes. Pure.
+   */
+  buildWorkspaceFiles?(hook: ShellHookInvocation): Record<string, string>
 }
 
 /** Shared recipe for brands whose shell Kleron runs in-process. */

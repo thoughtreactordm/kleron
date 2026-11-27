@@ -272,6 +272,7 @@ describe('toPolicyCall', () => {
 // The codecs the scenario relies on stay registered for every wire.
 it('every hook wire has a codec', () => {
   expect(Object.keys(TOOL_HOOK_CODECS).sort()).toEqual([
+    'agy-pretooluse-hook',
     'before-mcp-hook',
     'before-shell-hook',
     'cursor-pre-tool-hook',

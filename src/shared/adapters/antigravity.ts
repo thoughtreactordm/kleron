@@ -1,4 +1,40 @@
-import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
+import {
+  GATE_HOOK_TIMEOUT_S,
+  NO_MCP_INJECTION,
+  type KleronAgentAdapter,
+  type ShellHookInvocation
+} from './types'
+
+/** agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`. */
+export function agyMcpTool(name: string): { server: string; tool: string } | undefined {
+  const m = /^mcp_([^_]+)_(.+)$/.exec(name)
+  return m ? { server: m[1], tool: m[2] } : undefined
+}
+
+/** Where `agy acp` reads a workspace's hooks, relative to its cwd (WS40-8). */
+export const AGY_WORKSPACE_HOOKS_FILE = '.agents/hooks.json'
+
+/** The hook set Kleron names its entry in a `hooks.json`. */
+export const AGY_GATE_HOOK_SET = 'kleron-gate'
+
+/**
+ * A `hooks.json` that sends every tool call (`"matcher": "*"`) through the
+ * gate script. A crash or a timeout fails the call closed in agy, so the
+ * handler timeout (under the 60 s MCP tool-call ceiling) only bounds a stuck
+ * relay, whose own deadline is shorter.
+ */
+export function agyGateHooksJson(hook: ShellHookInvocation): string {
+  const handler = {
+    type: 'command',
+    command: hook.command('agy-pretooluse-hook'),
+    timeout: GATE_HOOK_TIMEOUT_S
+  }
+  return JSON.stringify(
+    { [AGY_GATE_HOOK_SET]: { PreToolUse: [{ matcher: '*', hooks: [handler] }] } },
+    null,
+    2
+  )
+}
 
 /**
  * Antigravity (Google's Cascade agent loop, reached via a local
@@ -35,7 +71,17 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false
   },
   mcpInjection: NO_MCP_INJECTION,
-  shellGate: IN_PROCESS_SHELL_GATE
+  // A delegate's shell is gated in-process (`agyPermissionVerdict`). A gated
+  // run under `agy acp` needs the `PreToolUse` hook, which agy reads only from
+  // its workspace (or a whole replacement `--gemini-dir`), so the recipe writes
+  // it into the run's worktree.
+  shellGate: {
+    wire: 'in-process',
+    toolWire: 'agy-pretooluse-hook',
+    buildWorkspaceFiles: (hook): Record<string, string> => ({
+      [AGY_WORKSPACE_HOOKS_FILE]: agyGateHooksJson(hook)
+    })
+  }
 }
 
 /**

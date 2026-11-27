@@ -107,6 +107,8 @@ export interface ToolGateCall {
   cwd?: string
   /** The brand's own id for this call. Hook payloads, Claude's `can_use_tool` and Kiro carry one. */
   toolUseId?: string
+  /** The CLI session the call belongs to, when the payload names it (agy's `conversationId`, the ACP `sessionId`). */
+  sessionId?: string
 }
 
 /** A gate's answer. `reason` is shown to the model on a deny. */

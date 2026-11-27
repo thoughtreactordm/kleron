@@ -13,6 +13,8 @@ import type { GateHookWire } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall } from '../../../shared/permissions'
 import type { PermissionRequest } from '../../../shared/streamEvents'
 import {
+  AGY_HOOK_PASS,
+  agyHookAnswer,
   answerToolHook,
   GATE_WIRE_HEADER,
   SHELL_GATE_URL_ENV,
@@ -53,6 +55,19 @@ const claudePayload = (tool_name: string, tool_input: unknown, extra = {}): unkn
   tool_input,
   tool_use_id: 'toolu_1',
   ...extra
+})
+
+/** A live agy `PreToolUse` stdin (WS40-8 probe), trimmed. */
+const agyPayload = (name: string, args: unknown, id = 'tc-1'): unknown => ({
+  hookEventName: 'PreToolUse',
+  toolCall: { id, name, args },
+  cwd: '/wt',
+  conversationId: 'acp-session-1',
+  stepIdx: 3,
+  modelName: 'gemini-3-pro',
+  workspacePaths: ['/wt'],
+  transcriptPath: '/tmp/t.jsonl',
+  lastUserInput: 'do it'
 })
 
 describe('tool hook codecs', () => {
@@ -123,6 +138,60 @@ describe('tool hook codecs', () => {
   })
 
   it.each([
+    ['read_file', { Path: '/wt/notes.txt' }, undefined],
+    ['write_file', { Path: '/wt/new.txt', Content: 'hello' }, undefined],
+    ['edit_file', { Path: '/wt/notes.txt', Target: 'a', Replacement: 'b' }, undefined],
+    [
+      'run_command',
+      { CommandLine: 'echo shell-ok', WaitMsBeforeAsync: 500, toolSummary: 'echo' },
+      undefined
+    ],
+    [
+      'mcp_kleron_kleron_wiki_read',
+      { slug: 'x', toolSummary: 'read' },
+      { server: 'kleron', tool: 'kleron_wiki_read' }
+    ],
+    ['mcp_probe_probe_echo', { text: 'alpha' }, { server: 'probe', tool: 'probe_echo' }]
+  ])('maps an agy %s call to a ToolGateCall', (name, args, mcp) => {
+    expect(TOOL_HOOK_CODECS['agy-pretooluse-hook'].parse(agyPayload(name, args))).toEqual({
+      kind: 'tool',
+      call: {
+        tool: name,
+        input: args,
+        ...(mcp && { mcp }),
+        cwd: '/wt',
+        toolUseId: 'tc-1',
+        sessionId: 'acp-session-1'
+      }
+    })
+  })
+
+  it("answers agy's dialect: a deny with its reason, never {} (which agy reads as a deny)", () => {
+    const gate = recordingGate()
+    const allow = answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('read_file', { Path: 'a' }),
+      gate
+    )
+    // An allow defers to agy's own policy, like Claude's silence.
+    expect(JSON.parse(allow)).toEqual({ decision: 'ask' })
+    const deny = answerToolHook(
+      'agy-pretooluse-hook',
+      agyPayload('write_file', { Path: 'DENYME', Content: 'x' }),
+      gate
+    )
+    expect(JSON.parse(deny)).toEqual({ decision: 'deny', reason: 'Denied: DENYME' })
+    const codec = TOOL_HOOK_CODECS['agy-pretooluse-hook']
+    for (const out of [allow, deny, codec.pass, AGY_HOOK_PASS]) {
+      expect(out).not.toBe('{}')
+      expect(JSON.parse(out).decision).toMatch(/^(allow|deny|ask|force_ask)$/)
+    }
+    expect(JSON.parse(agyHookAnswer('force_ask'))).toEqual({ decision: 'force_ask' })
+  })
+
+  it.each([
+    ['agy-pretooluse-hook', { toolCall: { args: {} } }],
+    ['agy-pretooluse-hook', { hookEventName: 'PreToolUse' }],
     ['pretooluse-hook', { tool_input: {} }],
     ['cursor-pre-tool-hook', {}],
     ['before-shell-hook', { command: '' }],
@@ -323,9 +392,11 @@ describe('the relay script fails closed', () => {
     return new Promise<void>((r) => server.close(() => r()))
   })
 
-  function runHook(wire: GateHookWire, payload: unknown, gateUrl: string): Promise<string> {
+  /** `gateUrl` undefined leaves the variable unset, as in the user's own CLI. */
+  function runHook(wire: GateHookWire, payload: unknown, gateUrl?: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const env: NodeJS.ProcessEnv = { ...process.env, [SHELL_GATE_URL_ENV]: gateUrl }
+      if (gateUrl === undefined) delete env[SHELL_GATE_URL_ENV]
       delete env.ELECTRON_RUN_AS_NODE
       const child = spawn(shellHookCommand(process.execPath, scriptPath, wire), {
         shell: true,
@@ -354,11 +425,38 @@ describe('the relay script fails closed', () => {
     expect(JSON.parse(out).permission).toBe('deny')
   })
 
+  it("relays agy's payload and prints the gate's answer", async () => {
+    const deny = await runHook(
+      'agy-pretooluse-hook',
+      agyPayload('edit_file', { Path: 'DENYME', Target: 'a', Replacement: 'b' }),
+      `${base}/ok`
+    )
+    expect(wires.at(-1)).toBe('agy-pretooluse-hook')
+    expect(JSON.parse(deny)).toEqual({ decision: 'deny', reason: 'Denied: DENYME' })
+  })
+
+  it("answers ask for agy when the gate variable is unset (the user's own agy)", async () => {
+    const before = wires.length
+    expect(await runHook('agy-pretooluse-hook', agyPayload('write_file', {}))).toBe(AGY_HOOK_PASS)
+    expect(wires.length).toBe(before)
+  })
+
+  it.each(['agy-pretooluse-hook', 'pretooluse-hook'] as const)(
+    'still refuses %s when the gate variable is set but empty (the preflight)',
+    async (wire) => {
+      expect(await runHook(wire, agyPayload('write_file', {}), '')).toBe(shellHookRefusal(wire))
+    }
+  )
+
   it.each([
     ['a 500', '/500'],
     ['a closed gate (401)', '/closed']
   ])('prints the refusal on %s', async (_label, path) => {
-    for (const wire of ['pretooluse-hook', 'cursor-pre-tool-hook'] as const) {
+    for (const wire of [
+      'pretooluse-hook',
+      'cursor-pre-tool-hook',
+      'agy-pretooluse-hook'
+    ] as const) {
       expect(await runHook(wire, claudePayload('Read', {}), `${base}${path}`)).toBe(
         shellHookRefusal(wire)
       )

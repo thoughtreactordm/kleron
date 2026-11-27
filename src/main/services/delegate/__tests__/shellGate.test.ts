@@ -208,6 +208,25 @@ describe('adapter recipes', () => {
     })
   })
 
+  it('antigravity gates its delegate shell in-process and a gated run through .agents/hooks.json', () => {
+    const recipe = getAdapter('antigravity').shellGate
+    expect(recipe.wire).toBe('in-process')
+    expect(recipe.toolWire).toBe('agy-pretooluse-hook')
+    expect(recipe.buildArgs).toBeUndefined()
+    const files = recipe.buildWorkspaceFiles!(tools)
+    expect(Object.keys(files)).toEqual(['.agents/hooks.json'])
+    expect(JSON.parse(files['.agents/hooks.json'])).toEqual({
+      'kleron-gate': {
+        PreToolUse: [
+          {
+            matcher: '*',
+            hooks: [{ type: 'command', command: command('agy-pretooluse-hook'), timeout: 30 }]
+          }
+        ]
+      }
+    })
+  })
+
   it('cursor adds preToolUse and beforeMCPExecution for a Familiar run', () => {
     const files = getAdapter('cursor').shellGate.buildFiles!(tools)
     expect(JSON.parse(files['hooks/hooks.json']).hooks).toEqual({
