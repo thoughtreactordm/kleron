@@ -46,6 +46,16 @@ const installed = ref(false)
 
 let inFlight: Promise<void> | null = null
 let installProbe: Promise<void> | null = null
+/** When the last discovery came back degraded (0: not since the last reset). */
+let failedAt = 0
+/**
+ * How long a degraded result stands before an unforced call tries again.
+ * Callers that re-run whenever the catalog changes (the chat store's
+ * `availableAgents` watcher, for each chat on an Antigravity model) otherwise
+ * turn one failed read into a loop: each failure writes a fresh `health`,
+ * which re-fires them, and each try spawns `agy`.
+ */
+const RETRY_GAP_MS = 30_000
 
 /**
  * The `antigravity.enabled` opt-in. Read through the store on every call, not
@@ -71,6 +81,7 @@ function resetCatalog(): void {
   modes.value = []
   installed.value = false
   installProbe = null
+  failedAt = 0
 }
 
 // Detached so a watcher first set up inside a component outlives its unmount.
@@ -127,6 +138,13 @@ async function listModels(force = false): Promise<void> {
   if (!isEnabled()) return
   if (inFlight) return inFlight
   if (!force && models.value.length > 0 && cachedCatalogIsAuthoritative()) return
+  if (
+    !force &&
+    health.value.state === 'degraded' &&
+    (health.value.retryable === false || Date.now() - failedAt < RETRY_GAP_MS)
+  ) {
+    return
+  }
   loading.value = true
   const run = (async () => {
     try {
@@ -139,6 +157,7 @@ async function listModels(force = false): Promise<void> {
       account.value = res.account ?? null
       modes.value = res.modes ?? []
       installed.value = res.health.reason !== 'not-installed'
+      if (res.health.state === 'degraded') failedAt = Date.now()
     } catch (err) {
       models.value = []
       health.value = {
@@ -146,6 +165,7 @@ async function listModels(force = false): Promise<void> {
         reason: 'not-running',
         detail: err instanceof Error ? err.message : String(err)
       }
+      failedAt = Date.now()
     } finally {
       loading.value = false
       inFlight = null
