@@ -1,7 +1,7 @@
 ---
 taskId: 01M8ET787WWGS7B40S6ZE3G88R
 title: Put the Antigravity Cascade adapter behind an informed opt-in
-status: backlog
+status: todo
 priority: high
 labels:
   - p0
@@ -9,9 +9,9 @@ labels:
   - stopgap
 workstream: WS40
 workstreamId: WS40-2
-order: 17
+order: 1
 created: '2026-11-27T15:33:12.569Z'
-updated: '2026-11-27T15:33:12.569Z'
+updated: '2026-11-27T16:59:21.942Z'
 ---
 ## Why
 

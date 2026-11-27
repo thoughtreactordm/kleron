@@ -1,7 +1,7 @@
 ---
 taskId: 01M8ET730RW4QFNJRB5YPX0BH4
 title: Exclude Antigravity from delegate routing and the roster
-status: backlog
+status: in-progress
 priority: urgent
 labels:
   - p0
@@ -9,9 +9,9 @@ labels:
   - delegate
 workstream: WS40
 workstreamId: WS40-1
-order: 16
+order: 0
 created: '2026-11-27T15:33:07.220Z'
-updated: '2026-11-27T16:48:46.621Z'
+updated: '2026-11-27T16:59:58.339Z'
 ---
 ## Why
 
