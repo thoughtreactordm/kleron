@@ -2,8 +2,8 @@
 // Phase X — WS-E — useInsightsFeedStore
 // =============================================================================
 // Pinia store for the Insights Strip feed. Ingests InsightEvents from the
-// main-process InsightsBridge via IPC, applies category/severity/search
-// filtering, and provides the reactive state for the InsightsStrip UI.
+// main-process InsightsBridge via IPC, applies the search to the active tab,
+// and provides the reactive state for the Insights panel.
 //
 // Named `insightsFeed` to avoid collision with the existing `insights` store
 // (File Explorer insights mode — a separate feature).
@@ -13,19 +13,9 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type {
-  InsightCategory,
-  InsightEvent,
-  InsightEventUpdate,
-  InsightSeverity
-} from '@shared/preview/insights'
+import type { InsightBatchItem, InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-
-const SEVERITY_ORDER: Record<InsightSeverity, number> = {
-  info: 0,
-  warn: 1,
-  error: 2
-}
+import { spaceSlots } from '../composables/spaceScope'
 
 /** Fields searched per category (beyond the universal `summary`). */
 function getSearchableDetailText(event: InsightEvent): string {
@@ -45,13 +35,18 @@ function getSearchableDetailText(event: InsightEvent): string {
 export type InsightsTab = 'console' | 'network' | 'storage'
 
 export const useInsightsFeedStore = defineStore('insightsFeed', () => {
-  const events = ref<InsightEvent[]>([])
+  // Each live space keeps its own feed (WS35-11); `events` and the selection
+  // are the shown space's, and events land in it. The tab, search and cap are
+  // panel preferences, shared.
+  const slots = spaceSlots(() => ({
+    events: [] as InsightEvent[],
+    selectedEventId: null as string | null
+  }))
+  const events = slots.field('events')
   const activeTab = ref<InsightsTab>('console')
-  const activeCategories = ref<Set<InsightCategory>>(new Set<InsightCategory>())
-  const severityFloor = ref<InsightSeverity>('info')
   const searchQuery = ref('')
   const retentionCap = ref(1000)
-  const selectedEventId = ref<string | null>(null)
+  const selectedEventId = slots.field('selectedEventId')
 
   const consoleEvents = computed<InsightEvent[]>(() =>
     events.value.filter((e) => e.category === 'console' || e.category === 'error')
@@ -61,8 +56,9 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     events.value.filter((e) => e.category === 'network')
   )
 
+  // The active tab's events matching the search. The tabs add their own
+  // filters (console levels, HTTP status) on top.
   const filteredEvents = computed<InsightEvent[]>(() => {
-    const floorOrd = SEVERITY_ORDER[severityFloor.value]
     const query = searchQuery.value.toLowerCase()
 
     const base =
@@ -72,38 +68,39 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
           ? networkEvents.value
           : []
 
-    return base.filter((e) => {
-      if (SEVERITY_ORDER[e.severity] < floorOrd) return false
-      if (query) {
-        const haystack = (e.summary + ' ' + getSearchableDetailText(e)).toLowerCase()
-        if (!haystack.includes(query)) return false
-      }
-      return true
-    })
+    if (!query) return base
+    return base.filter((e) =>
+      (e.summary + ' ' + getSearchableDetailText(e)).toLowerCase().includes(query)
+    )
   })
 
-  const consoleEventCount = computed<number>(
-    () => events.value.filter((e) => e.category === 'console' || e.category === 'error').length
-  )
-
-  const networkEventCount = computed<number>(
-    () => events.value.filter((e) => e.category === 'network').length
-  )
-
-  const categoryCounts = computed<Record<InsightCategory, number>>(() => {
-    const counts: Record<InsightCategory, number> = { error: 0, network: 0, console: 0, a11y: 0 }
-    for (const e of events.value) {
-      counts[e.category]++
-    }
-    return counts
-  })
+  // The tab badges, off the per-tab lists rather than another pass each.
+  const consoleEventCount = computed<number>(() => consoleEvents.value.length)
+  const networkEventCount = computed<number>(() => networkEvents.value.length)
 
   const selectedEvent = computed<InsightEvent | null>(() => {
     if (!selectedEventId.value) return null
     return events.value.find((e) => e.id === selectedEventId.value) ?? null
   })
 
+  /** Add one event and enforce the cap. */
   function ingest(event: InsightEvent): void {
+    insert(event)
+    evictOverflow()
+  }
+
+  // A dev server's first load can push ~1000 requests in a few batches, so a
+  // batch inserts everything, then trims once: one splice instead of a shift
+  // (which re-indexes the whole reactive array) per event past the cap.
+  function applyBatch(items: InsightBatchItem[]): void {
+    for (const item of items) {
+      if (item.kind === 'event') insert(item.event)
+      else update(item.update.id, item.update.patch)
+    }
+    evictOverflow()
+  }
+
+  function insert(event: InsightEvent): void {
     // Insert in timestamp order (events usually arrive in order, so
     // appending is the common case). Binary search only if out of order.
     if (
@@ -122,15 +119,17 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
       }
       events.value.splice(lo, 0, event)
     }
+  }
 
-    // FIFO eviction
-    while (events.value.length > retentionCap.value) {
-      events.value.shift()
-    }
+  /** FIFO eviction down to the retention cap, in one splice. */
+  function evictOverflow(): void {
+    const overflow = events.value.length - retentionCap.value
+    if (overflow > 0) events.value.splice(0, overflow)
   }
 
   function update(id: string, patch: InsightEventUpdate['patch']): void {
-    const idx = events.value.findIndex((e) => e.id === id)
+    // Updates patch recent requests, so search from the newest end.
+    const idx = events.value.findLastIndex((e) => e.id === id)
     if (idx === -1) return
     const event = events.value[idx]
 
@@ -159,10 +158,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     searchQuery.value = query
   }
 
-  function setSeverityFloor(severity: InsightSeverity): void {
-    severityFloor.value = severity
-  }
-
   function select(id: string | null): void {
     // Toggle off if re-selecting the same event
     selectedEventId.value = selectedEventId.value === id ? null : id
@@ -170,18 +165,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
 
   function setRetentionCap(n: number): void {
     retentionCap.value = n
-    // Enforce cap immediately
-    while (events.value.length > retentionCap.value) {
-      events.value.shift()
-    }
-  }
-
-  function toggleCategory(category: InsightCategory): void {
-    if (activeCategories.value.has(category)) {
-      activeCategories.value.delete(category)
-    } else {
-      activeCategories.value.add(category)
-    }
+    evictOverflow()
   }
 
   function clearAll(): void {
@@ -189,11 +173,14 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     selectedEventId.value = null
   }
 
+  /** Forget a closed space's feed. */
+  function dropSpace(spaceId: string): void {
+    slots.drop(spaceId)
+  }
+
   return {
     events,
     activeTab,
-    activeCategories,
-    severityFloor,
     searchQuery,
     retentionCap,
     selectedEventId,
@@ -202,24 +189,21 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     filteredEvents,
     consoleEventCount,
     networkEventCount,
-    categoryCounts,
     selectedEvent,
     ingest,
+    applyBatch,
     update,
     resetForSession,
     setActiveTab,
     setSearchQuery,
-    setSeverityFloor,
     select,
     setRetentionCap,
-    toggleCategory,
-    clearAll
+    clearAll,
+    dropSpace
   }
 })
 
-// Register project lifecycle cleanup
-const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  const store = useInsightsFeedStore()
-  store.clearAll()
+// A switch keeps every space's feed; a space's close drops its own.
+useProjectLifecycle().onSpaceClose((spaceId) => {
+  useInsightsFeedStore().dropSpace(spaceId)
 })

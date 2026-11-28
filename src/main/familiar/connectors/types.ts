@@ -33,6 +33,46 @@ export interface OutboundMessage {
   actions?: ConnectorAction[]
   /** Approvals and parked runs: forces a phone ping. */
   mentionOwner?: boolean
+  /**
+   * The Familiar who says it (spec-familiar-squad U30). On Discord a message
+   * without buttons goes through that Familiar's channel webhook, so it shows
+   * under its name and avatar. One with buttons, or one sent while webhooks
+   * can't be used, comes from the bot with the Familiar as the embed author.
+   */
+  speaker?: ConnectorSpeaker
+}
+
+/** A Familiar as the chat app shows it. */
+export interface ConnectorSpeaker {
+  /** The Familiar's id: its webhook's key. */
+  id: string
+  name: string
+  /** Its avatar kit render, when the window has drawn one. */
+  avatar?: SpeakerAvatar
+}
+
+/** An avatar render: a PNG, and a key that changes when the picture does. */
+export interface SpeakerAvatar {
+  key: string
+  /** Base64, without a data: prefix. */
+  png: string
+}
+
+/**
+ * A Familiar's channel webhook (U30). Its avatar is uploaded to the chat app
+ * once, which then serves it from its own CDN: that URL is the embed author's
+ * icon on the bot's posts too, so Kleron serves nothing itself.
+ */
+export interface ConnectorWebhook {
+  provider: ConnectorProvider
+  channelId: string
+  familiar: string
+  webhookId: string
+  token: string
+  /** The `SpeakerAvatar.key` last uploaded, or null when it has none yet. */
+  avatarKey: string | null
+  /** The chat app's URL for that avatar, or null. */
+  avatarUrl: string | null
 }
 
 export interface ConnectorAction {
@@ -111,6 +151,11 @@ export interface ChatConnector {
   send(msg: OutboundMessage): Promise<MessageRef>
   edit(ref: MessageRef, msg: OutboundMessage): Promise<void>
   status(): ConnectorStatus
+  /**
+   * Make sure each Familiar can post as itself: create its webhook in the
+   * paired channel, or upload a changed avatar to it. Never rejects.
+   */
+  prepareSpeakers?(speakers: ConnectorSpeaker[]): Promise<void>
 }
 
 /** The pairing (C8): one owner in one channel; every other user and channel is ignored. */
@@ -123,8 +168,8 @@ export interface ConnectorBinding {
   pairedAt: number
 }
 
-/** What a thread-map row points at (§3.2). */
-export type ConnectorRefKind = 'approval' | 'request' | 'brief'
+/** What a thread-map row points at (§3.2); `ask` is a squad ask (spec-familiar-squad U31). */
+export type ConnectorRefKind = 'approval' | 'request' | 'brief' | 'ask'
 
 /** One sent message in the thread map (`connector_refs`). */
 export interface ConnectorRef {
@@ -150,7 +195,7 @@ export type RequestNote =
 export interface ConnectorConfig {
   enabled: boolean
   provider: ConnectorProvider
-  detail: SettingsSchema['familiar.connector.detail']
+  detail: 'summaries' | 'counts'
   allowApprove: boolean
   /** Each event's own switch. */
   events: Record<FamiliarPushEvent, boolean>
@@ -170,4 +215,14 @@ export interface ConnectorAdapterContext {
    * still pending from before it, since clicks made while away were lost (§7).
    */
   caughtUp(): void
+  /** A Familiar's webhook in a channel, or null (U30). Absent where the store keeps none. */
+  webhook?(channelId: string, familiar: string): ConnectorWebhook | null
+  /** Keep a webhook, its token encrypted (WS38-1). Rejects when the token can't be kept. */
+  saveWebhook?(hook: ConnectorWebhook): void | Promise<void>
+  dropWebhook?(channelId: string, familiar: string): void
+  /**
+   * Whether a new webhook's token could be kept. False (no keyring, fallback
+   * off): make none, and the bot posts instead. Absent reads as true.
+   */
+  canSaveWebhook?(): boolean
 }

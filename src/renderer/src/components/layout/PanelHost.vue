@@ -1,5 +1,8 @@
 <template>
-  <div class="panel-host dockview-theme-kleron">
+  <div
+    ref="hostEl"
+    class="panel-host dockview-theme-kleron"
+  >
     <DockviewVue
       class="panel-host__dock"
       :theme="kleronTheme"
@@ -34,7 +37,6 @@ import PreviewPanel from '../panels/PreviewPanel.vue'
 import MediaPanel from '../panels/MediaPanel.vue'
 import ArtifactPanel from '../panels/ArtifactPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
-import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
@@ -56,7 +58,6 @@ export default {
     mediaPanel: MediaPanel,
     artifactPanel: ArtifactPanel,
     insightsPanel: InsightsPanel,
-    familiarPanel: FamiliarPanel,
     wellbeingPanel: WellbeingPanel,
     settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,
@@ -70,9 +71,14 @@ export default {
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, useTemplateRef } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewReadyEvent, DockviewTheme, EdgeGroupPosition } from 'dockview-core'
+import type {
+  DockviewApi,
+  DockviewReadyEvent,
+  DockviewTheme,
+  EdgeGroupPosition
+} from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
@@ -84,6 +90,8 @@ import {
   cleanupEmptyEdgeGroups,
   autoHideEdges,
   chatZoneGroup,
+  chatZoneOccupant,
+  pinChatZone,
   lockChatZone,
   panelCapabilitiesFor,
   workspaceMode
@@ -91,28 +99,77 @@ import {
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { currentTheme } from '@renderer/composables/useThemeSync'
+import { panelGapPx } from '@shared/theme'
+import { SPACE_GRID, type SpaceGrid } from '@renderer/composables/spaceGrids'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { spaceVeiled } from '@renderer/composables/useSpacesStrip'
+import type { SpaceId } from '@shared/spaces'
+
+const props = defineProps<{
+  /** The space this grid shows. App.vue mounts one per warm space (spec-hub H21). */
+  spaceId: SpaceId
+}>()
 
 const layout = useLayoutStore()
 
-const kleronTheme: DockviewTheme = {
-  name: 'kleron',
-  className: 'dockview-theme-kleron'
+// The layout store flips `shown`; the panels inject this for their veil and
+// to tell a teardown from a close.
+const shown = ref(props.spaceId === shownSpaceId.value)
+const grid: SpaceGrid = {
+  spaceId: props.spaceId,
+  shown,
+  veiled: computed(() => !shown.value || spaceVeiled.value),
+  tearingDown: false
 }
+provide(SPACE_GRID, grid)
+
+/** This grid's API, once Dockview is ready. */
+let gridApi: DockviewApi | null = null
+
+// Its own computed so a theme change that leaves the gap alone does not hand
+// Dockview a new theme object and re-run its layout.
+const panelGap = computed(() => panelGapPx(currentTheme.value.resolved.tokens))
+
+// `gap` only, not Dockview's stock `.dockview-spaced` class, which would
+// override the strip height, radius and content background (spec S3).
+const kleronTheme = computed<DockviewTheme>(() => ({
+  name: 'kleron',
+  className: 'dockview-theme-kleron',
+  gap: panelGap.value,
+  dndPanelOverlay: 'content'
+}))
+
+const hostEl = useTemplateRef<HTMLElement>('hostEl')
+
+/**
+ * Ends the listeners `onReady` adds outside Dockview's own disposables. Their
+ * closures hold the ready event, so one left on `document` kept the unmounted
+ * grid's whole Dockview API, panels and DOM alive (WS35-5: ~30 MB per remount).
+ */
+let readyListeners: AbortController | null = null
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
+function cancelPendingPersist(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+}
+
 function debouncedPersist(): void {
-  if (layoutFlipInProgress.value) return
-  if (persistTimer !== null) clearTimeout(persistTimer)
+  if (layoutFlipInProgress.value || isDockRebuilding()) return
+  cancelPendingPersist()
   persistTimer = setTimeout(() => {
     persistTimer = null
-    layout.persistLayout()
+    // The store persists the shown grid, under the shown space.
+    if (isShownGrid()) layout.persistLayout()
   }, 500)
 }
 
@@ -195,9 +252,21 @@ function beginDrag(panelId: string | null): void {
   }
 }
 
+/**
+ * The store drives the shown grid only. A hidden grid's own Dockview events
+ * (a window resize relayouts every grid) must not write the shown one's state.
+ */
+function isShownGrid(): boolean {
+  return gridApi !== null && dockviewApi.value === gridApi
+}
+
 function onReady(event: DockviewReadyEvent): void {
-  dockviewApi.value = event.api
-  void layout.restoreLiveLayout()
+  gridApi = event.api
+  readyListeners?.abort()
+  readyListeners = new AbortController()
+  const { signal } = readyListeners
+  // Restores this grid's layout once it is the shown space's.
+  layout.attachGrid(grid, event.api, hostEl.value)
 
   event.api.onWillDragPanel((e) => {
     if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
@@ -220,7 +289,7 @@ function onReady(event: DockviewReadyEvent): void {
   // Deferred so Dockview finishes positioning before we re-check.
   let ejecting = false
   event.api.onDidAddPanel((added) => {
-    if (ejecting) return
+    if (ejecting || !isShownGrid()) return
     if (panelKind(added.id) === 'chat') {
       layout.syncChatZoneConvId(event.api, 'onDidAddPanel')
       return
@@ -252,25 +321,25 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidActivePanelChange((panel) => {
+    if (!isShownGrid()) return
     layout.setActivePanel(panel?.id ?? null)
     const convId = panel ? parsePanelId(panel.id).conversationId : undefined
-    if (convId) useChatStore().setCurrentConversation(convId)
+    if (convId && !isDockRebuilding()) useChatStore().setCurrentConversation(convId)
     layout.syncChatZoneConvId(event.api, 'onDidActivePanelChange')
   })
-  // Seed the initial active panel — onDidActivePanelChange only fires on change,
-  // so without this the very first active panel isn't recorded until a switch.
-  layout.setActivePanel(event.api.activePanel?.id ?? null)
+  // The store seeds the active panel and group when it shows the grid:
+  // onDidActivePanelChange only fires on change.
 
   // Tracks the last standard group so the panel-picker shortcut has a target
   // when fired from the chat zone.
-  event.api.onDidActiveGroupChange((group) => layout.noteActiveGroup(group))
-  layout.noteActiveGroup(event.api.activeGroup)
+  event.api.onDidActiveGroupChange((group) => {
+    if (isShownGrid()) layout.noteActiveGroup(group)
+  })
 
-  // The chat-zone role follows Dockview's group iteration order (creation
-  // order — see chatZoneGroup), so group churn is what reorders it. Trace each
+  // The chat zone is pinned to one group (see chatZoneGroup). Trace each group
   // add/remove outside dock rebuilds; the restore/preset sync covers those.
   event.api.onDidAddGroup((group) => {
-    if (isDockRebuilding()) return
+    if (isDockRebuilding() || !isShownGrid()) return
     traceChatZone({
       event: 'group:add',
       api: event.api,
@@ -280,7 +349,7 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
   event.api.onDidRemoveGroup((group) => {
-    if (isDockRebuilding()) return
+    if (isDockRebuilding() || !isShownGrid()) return
     traceChatZone({
       event: 'group:remove',
       api: event.api,
@@ -294,7 +363,10 @@ function onReady(event: DockviewReadyEvent): void {
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   // Skipped mid-rebuild: the store re-seeds the zone once the new tree is built,
   // and re-adding here would corrupt the clear in progress (see runDockRebuild).
+  // Only the shown grid closes panels: a hidden one is frozen and inert, and a
+  // grid's teardown (eviction, a space close) is not closing its panels.
   event.api.onDidRemovePanel((removed) => {
+    if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
     const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
     const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
@@ -307,21 +379,22 @@ function onReady(event: DockviewReadyEvent): void {
         data: { removed: removed.id, zoneGone: !chatZoneGroup(event.api) }
       })
     }
-    // The chat-zone safety net below re-adds a chat for the same conversation
-    // when the last chat in the zone is removed in Chat Mode.
-    const zoneNeedsChat = isChatPanel && workspaceMode.value === 'chat' && !chatZoneGroup(event.api)
-    let reAddedConv: string | undefined
+    // The chat-zone safety net below puts a chat back when a removal leaves the
+    // zone without one in Chat Mode: inside the zone group while it still
+    // exists, so the role stays where it was.
+    const zone =
+      isChatPanel && workspaceMode.value === 'chat' ? chatZoneGroup(event.api) : undefined
+    const zoneNeedsChat =
+      isChatPanel && workspaceMode.value === 'chat' && !(zone && chatZoneOccupant(zone))
     if (zoneNeedsChat) {
       const chat = useChatStore()
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
-      const convId = stillExists
-        ? removedConv
-        : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
-      // Positioned through the ladder: a bare add goes to Dockview's active
-      // group, which can be an edge rail. The zone role still stops following
-      // the center position once the re-add lands, so record where it went.
+      // Never a conversation that is open elsewhere: its panel would be taken over.
+      const convId = stillExists ? removedConv : (layout.unmountedConversationId() ?? undefined)
+      // Inside the zone group when it survived the removal. Otherwise through
+      // the ladder (a bare add goes to Dockview's active group, which can be an
+      // edge rail), and the group it lands in becomes the pinned zone.
       if (convId) {
-        reAddedConv = convId
         const activeGroupBefore = event.api.activeGroup?.api.id ?? null
         const reAddedId = chatPanelId(convId)
         event.api.addPanel({
@@ -330,8 +403,11 @@ function onReady(event: DockviewReadyEvent): void {
           title: 'Chat',
           tabComponent: 'panelTab',
           params: { conversationId: convId },
-          position: resolvePosition(event.api, 'center')
+          position: zone
+            ? { referenceGroup: zone, direction: 'within' }
+            : resolvePosition(event.api, 'center')
         })
+        if (!zone) pinChatZone(event.api, event.api.getPanel(reAddedId)?.group.api.id)
         lockChatZone(event.api)
         traceChatZone({
           event: 'safety-net:re-add',
@@ -348,15 +424,26 @@ function onReady(event: DockviewReadyEvent): void {
         })
       } else {
         void chat.createConversation().then((id) => {
-          if (chatZoneGroup(event.api)) return
+          // Dockview drops the emptied zone group while the conversation is
+          // being created. A search would then hand the role to another
+          // group's chat, so only the group captured above counts here.
+          const current = zone
+            ? event.api.groups.includes(zone)
+              ? zone
+              : undefined
+            : chatZoneGroup(event.api)
+          if (current && chatZoneOccupant(current)) return
           event.api.addPanel({
             id: chatPanelId(id),
             component: 'chatPanel',
             title: 'Chat',
             tabComponent: 'panelTab',
             params: { conversationId: id },
-            position: resolvePosition(event.api, 'center')
+            position: current
+              ? { referenceGroup: current, direction: 'within' }
+              : resolvePosition(event.api, 'center')
           })
+          if (!current) pinChatZone(event.api, event.api.getPanel(chatPanelId(id))?.group.api.id)
           lockChatZone(event.api)
           traceChatZone({
             event: 'safety-net:re-add-new',
@@ -372,25 +459,6 @@ function onReady(event: DockviewReadyEvent): void {
         })
       }
     }
-    // `antigravity.endCommandsOnClose`: closing a Gemini chat's tab ends its
-    // session, and the main process then ends the background commands it
-    // started. Dock rebuilds and preset switches remove and re-add panels, and
-    // the safety net above re-adds the same chat, so neither counts as closing.
-    if (isChatPanel && removedConv && reAddedConv !== removedConv) {
-      const settings = useSettingsStore()
-      if (settings.get('antigravity.endCommandsOnClose') === true) {
-        const chat = useChatStore()
-        // The composer's selected agent first; a conversation whose composer
-        // state is not loaded falls back to the brand of its last message.
-        const brand = chat.agentConfigFor(removedConv)?.brand ?? chat.conversationBrand(removedConv)
-        // Straight to main rather than chat.endSession(): the store only knows a
-        // session is live while a turn streams or after a hydrate, and a turn
-        // parked on background work is neither. Main no-ops when nothing is
-        // alive, and the store's bookkeeping follows the session-end events.
-        if (brand === 'antigravity') void window.api.claudeStreamEnd(removedConv)
-      }
-    }
-
     // Clean up spawned (non-primary) multi-instance panels by base type
     const baseId = panelKind(removed.id)
     if (removed.id !== baseId) {
@@ -457,6 +525,7 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidLayoutChange(() => {
+    if (!isShownGrid()) return
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
     layout.syncChatZoneConvId(event.api, 'onDidLayoutChange')
@@ -500,6 +569,7 @@ function onReady(event: DockviewReadyEvent): void {
       collapseTimer = null
     }, 600)
   }
+  signal.addEventListener('abort', cancelCollapse)
 
   document.addEventListener(
     'mousedown',
@@ -509,7 +579,7 @@ function onReady(event: DockviewReadyEvent): void {
         cancelCollapse()
       }
     },
-    true
+    { capture: true, signal }
   )
 
   document.addEventListener(
@@ -522,22 +592,53 @@ function onReady(event: DockviewReadyEvent): void {
         }
       }
     },
-    true
+    { capture: true, signal }
   )
 
-  const dockEl = document.querySelector('.panel-host')
+  // This host's own element: a document query would find whichever grid
+  // mounted first once several are kept (spec-hub H21).
+  const dockEl = hostEl.value
   if (dockEl) {
-    dockEl.addEventListener('mouseover', (ev: Event) => {
-      const target = ev.target as HTMLElement
-      const pos = edgePositionFromEl(target)
-      const isOnSash = !!target.closest('.dv-sash')
+    dockEl.addEventListener(
+      'mouseover',
+      (ev: Event) => {
+        const target = ev.target as HTMLElement
+        const pos = edgePositionFromEl(target)
+        const isOnSash = !!target.closest('.dv-sash')
 
-      if (isOnSash && hoveredEdge) {
+        if (isOnSash && hoveredEdge) {
+          cancelCollapse()
+          return
+        }
+
+        if (!pos || !autoHideEdges.value.has(pos)) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const leaving = hoveredEdge
+            hoveredEdge = null
+            scheduleCollapse(leaving)
+          } else {
+            hoveredEdge = null
+          }
+          return
+        }
+
         cancelCollapse()
-        return
-      }
+        if (pos !== hoveredEdge) {
+          if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+            const prevApi = event.api.getEdgeGroup(hoveredEdge)
+            if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
+          }
+          hoveredEdge = pos
+          const edgeApi = event.api.getEdgeGroup(pos)
+          if (edgeApi?.isCollapsed()) edgeApi.expand()
+        }
+      },
+      { signal }
+    )
 
-      if (!pos || !autoHideEdges.value.has(pos)) {
+    dockEl.addEventListener(
+      'mouseleave',
+      () => {
         if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const leaving = hoveredEdge
           hoveredEdge = null
@@ -545,44 +646,30 @@ function onReady(event: DockviewReadyEvent): void {
         } else {
           hoveredEdge = null
         }
-        return
-      }
-
-      cancelCollapse()
-      if (pos !== hoveredEdge) {
-        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-          const prevApi = event.api.getEdgeGroup(hoveredEdge)
-          if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
-        }
-        hoveredEdge = pos
-        const edgeApi = event.api.getEdgeGroup(pos)
-        if (edgeApi?.isCollapsed()) edgeApi.expand()
-      }
-    })
-
-    dockEl.addEventListener('mouseleave', () => {
-      if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
-        const leaving = hoveredEdge
-        hoveredEdge = null
-        scheduleCollapse(leaving)
-      } else {
-        hoveredEdge = null
-      }
-    })
+      },
+      { signal }
+    )
   }
 }
 
 onBeforeUnmount(() => {
+  // Before Dockview disposes the panels, so they keep their space's state.
+  grid.tearingDown = true
   if (persistTimer !== null) {
     clearTimeout(persistTimer)
-    layout.persistLayout()
+    if (isShownGrid()) layout.persistLayout()
   }
   // A drag in flight would otherwise leave document listeners and the
-  // native-view-hiding flag behind.
-  releaseDragListeners?.()
-  releaseDragListeners = null
-  isPanelDragging.value = false
-  dockviewApi.value = null
+  // native-view-hiding flag behind. Only this grid's: another may be dragging.
+  if (releaseDragListeners) {
+    releaseDragListeners()
+    releaseDragListeners = null
+    isPanelDragging.value = false
+  }
+  readyListeners?.abort()
+  readyListeners = null
+  if (gridApi) layout.detachGrid(props.spaceId, gridApi)
+  gridApi = null
 })
 </script>
 
@@ -618,13 +705,21 @@ onBeforeUnmount(() => {
   --dv-active-sash-transition-delay: 0.2s;
   --dv-transition-duration: 150ms;
 
-  /* Active-tab outline. Dark uses 800 on a ~900 surface — a one-step-lighter
-     edge, not a semantic border. Light mirrors that with 200 on a ~50 surface. */
-  --kleron-tab-chrome: var(--color-neutral-800);
+  /* Active-tab and card outline. An alias for `border.base` in both colour
+     modes, so themes own it (spec S13). The tab matrix and rail rules below
+     keep using the alias. */
+  --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Surfaces */
-  --dv-group-view-background-color: var(--ui-bg);
-  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 91.5%, black);
+  /* Flare outward offset (§9.4). `--kleron-tab-radius` and
+     `--kleron-flare-size` live on :root in theme/bridge.css, so tab joins
+     outside the dock (the top menu, portaled sheets) share them. */
+  --kleron-flare-out: calc(-1 * var(--kleron-flare-size));
+
+  /* Surfaces. The canvas is painted by the host, and the group and strip are
+     transparent over it, in both modes (spec S16). A transparent strip is what
+     lets the 1px strip shift below open the line under the active tab only. */
+  --dv-group-view-background-color: transparent;
+  --dv-tabs-and-actions-container-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg);
@@ -652,13 +747,8 @@ onBeforeUnmount(() => {
   --dv-tabs-container-scrollbar-color: var(--ui-border-accented);
   --dv-scrollbar-background-color: color-mix(in oklab, var(--ui-text) 20%, transparent);
   --dv-floating-box-shadow: 0 8px 24px color-mix(in oklab, black 50%, transparent);
-}
 
-html:not(.dark) .dockview-theme-kleron {
-  --kleron-tab-chrome: var(--color-neutral-200);
-  /* Same mix-toward-black as dark, but 8.5% black on a ~50 surface reads as
-     stone-200 and swallows the tab outline. A 3% mix keeps the recess. */
-  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 97%, black);
+  background-color: var(--kleron-surface-canvas);
 }
 
 /* Content + void containers */
@@ -676,13 +766,9 @@ html:not(.dark) .dockview-theme-kleron {
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
-/* Smooth transitions on all tabs */
-.dockview-theme-kleron .dv-tab:first-child {
-  margin-left: 5px;
-}
-
+/* Corners, open side and margin come from the strip geometry table below. */
 .dockview-theme-kleron .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+  border-radius: var(--kleron-tab-corners);
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
@@ -697,7 +783,7 @@ html:not(.dark) .dockview-theme-kleron {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border: 1px solid var(--kleron-tab-chrome) !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
 }
 .dockview-theme-kleron
   .dv-groupview.dv-active-group
@@ -713,7 +799,7 @@ html:not(.dark) .dockview-theme-kleron {
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
   box-shadow: none;
 }
 .dockview-theme-kleron
@@ -730,7 +816,7 @@ html:not(.dark) .dockview-theme-kleron {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border: 1px solid var(--kleron-tab-chrome) !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
 }
 .dockview-theme-kleron
   .dv-groupview.dv-inactive-group
@@ -746,7 +832,7 @@ html:not(.dark) .dockview-theme-kleron {
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
-  border-bottom: none !important;
+  border-width: var(--kleron-tab-border) !important;
   box-shadow: none;
 }
 .dockview-theme-kleron
@@ -768,10 +854,16 @@ html:not(.dark) .dockview-theme-kleron {
   color: var(--ui-text-highlighted);
 }
 
-/* Keyboard focus */
+/* Keyboard focus. An outline would close the active tab's open side, drawing
+   a bar across the line it covers. The active tab recolours its own outline
+   instead, and the flares follow through the same token. */
 .dockview-theme-kleron .dv-tab:focus-visible {
   outline: 1px solid var(--ui-border-accented);
   outline-offset: -1px;
+}
+.dockview-theme-kleron .dv-tab.dv-active-tab:focus-visible {
+  --kleron-tab-chrome: var(--ui-border-accented);
+  outline: none;
 }
 
 /* Dragging */
@@ -779,6 +871,165 @@ html:not(.dark) .dockview-theme-kleron {
   background-color: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
   opacity: 0.85;
+}
+
+/* ── Strip line and flares (every strip side) ─────────────────────────── */
+/* The line between strip and content is the content container's edge on   */
+/* the strip side, in both modes: a border in flush, the card outline in    */
+/* spaced. The strip is transparent and shifted 1px over that edge, so the  */
+/* line shows under inactive tabs and header buttons and the opaque active  */
+/* tab covers it (spec §5.4, §9.3). The active tab's outline then meets the */
+/* line through two concave flares (§9.4). Rails (left, right, bottom) are  */
+/* the top strip rotated, so every side-dependent value lives in one table: */
+/*   strip-shift   which way the strip moves to sit on the line             */
+/*   strip-line    the flush content border, on the strip side only         */
+/*   tab-border    tab border widths; the panel-facing side stays open      */
+/*   tab-corners   rounded on the side away from the panel                  */
+/*   flare-*       the start (top/left) and end (bottom/right) flares: the  */
+/*                 inset that hangs each off the tab's panel-facing corners, */
+/*                 and the one corner they scoop, with its two borders       */
+/* The root carries the top-strip values, so a tab outside any group (a     */
+/* drag ghost) still resolves. Physical values throughout: vertical rails   */
+/* set writing-mode on the tabs container, and these must not rotate.       */
+
+.dockview-theme-kleron {
+  --kleron-strip-shift: 0 1px;
+  --kleron-strip-line: 1px 0 0;
+  --kleron-tab-border: 1px 1px 0;
+  --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
+  --kleron-flare-start-inset: auto auto 0 var(--kleron-flare-out);
+  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-radius: 100% 0 0 0;
+  --kleron-flare-end-inset: auto var(--kleron-flare-out) 0 auto;
+  --kleron-flare-end-border: 1px 1px 0 0;
+  --kleron-flare-end-radius: 0 100% 0 0;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-bottom {
+  --dv-tab-margin: 0 1px 3px;
+  --kleron-strip-shift: 0 -1px;
+  --kleron-strip-line: 0 0 1px;
+  --kleron-tab-border: 0 1px 1px;
+  --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
+  --kleron-flare-start-inset: 0 auto auto var(--kleron-flare-out);
+  --kleron-flare-start-border: 0 0 1px 1px;
+  --kleron-flare-start-radius: 0 0 0 100%;
+  --kleron-flare-end-inset: 0 var(--kleron-flare-out) auto auto;
+  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-radius: 0 0 100% 0;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-left {
+  --dv-tab-margin: 1px 0 1px 3px;
+  --kleron-strip-shift: 1px 0;
+  --kleron-strip-line: 0 0 0 1px;
+  --kleron-tab-border: 1px 0 1px 1px;
+  --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
+  --kleron-flare-start-inset: var(--kleron-flare-out) 0 auto auto;
+  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-radius: 100% 0 0 0;
+  --kleron-flare-end-inset: auto 0 var(--kleron-flare-out) auto;
+  --kleron-flare-end-border: 0 0 1px 1px;
+  --kleron-flare-end-radius: 0 0 0 100%;
+}
+
+.dockview-theme-kleron .dv-groupview.dv-groupview-header-right {
+  --dv-tab-margin: 1px 3px 1px 0;
+  --kleron-strip-shift: -1px 0;
+  --kleron-strip-line: 0 1px 0 0;
+  --kleron-tab-border: 1px 1px 1px 0;
+  --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
+  --kleron-flare-start-inset: var(--kleron-flare-out) auto auto 0;
+  --kleron-flare-start-border: 1px 1px 0 0;
+  --kleron-flare-start-radius: 0 100% 0 0;
+  --kleron-flare-end-inset: auto auto var(--kleron-flare-out) 0;
+  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-radius: 0 0 100% 0;
+}
+
+/* A collapsed rail hides its content, so there is no line for the active tab
+   to open into (S15): close its outline and round every corner instead. Must
+   follow the side rules above, which tie on specificity. */
+.dockview-theme-kleron .dv-groupview.dv-edge-collapsed {
+  --kleron-tab-border: 1px;
+  --kleron-tab-corners: var(--kleron-tab-radius);
+}
+
+.dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container {
+  position: relative;
+  z-index: 1;
+  translate: var(--kleron-strip-shift);
+}
+
+/* The tabs container clips, so the first and last tabs' flares need room
+   inside it. Logical padding, so it runs down a vertical rail's tabs (their
+   container is vertical-rl) and across every other strip. */
+.dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container .dv-tabs-container {
+  box-sizing: border-box;
+  padding-inline: max(4px, var(--kleron-tab-radius));
+}
+
+/* Spaced cards already carry a full outline. A collapsed rail's content is
+   hidden, so it has no line (S15). */
+html:not([data-panel-spacing='spaced'])
+  .dockview-theme-kleron
+  .dv-groupview
+  > .dv-content-container {
+  border: 0 solid var(--kleron-tab-chrome);
+  border-width: var(--kleron-strip-line);
+}
+
+/* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
+   content container's border box, above the strip. The overlay doesn't know
+   its group's strip side, so a transparent border on every side lets the
+   line, and the active tab covering it, show through wherever the widget is
+   docked. Spaced mode adds the card radius, further down. */
+html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overlay {
+  border: 1px solid transparent;
+}
+
+/* Flares: each a square of side r + min(r, 1px) at one of the tab's
+   panel-facing corners, offset outward along the strip by the same amount so
+   it covers the tab's own 1px side border. A scoop corner turns the square
+   into a concave fillet whose border runs from the tab side into the line. At
+   radius 0 the side is 0 and the join is square. They hang off the tab part,
+   not the tab: dockview owns `.dv-tab::before` (divider) and `::after` (focus
+   ring). Hidden while dragging, and on a collapsed rail, which has no line to
+   rise out of. */
+.dockview-theme-kleron
+  .dv-groupview:not(.dv-edge-collapsed)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::before,
+.dockview-theme-kleron
+  .dv-groupview:not(.dv-edge-collapsed)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::after {
+  content: '';
+  position: absolute;
+  inset: var(--kleron-flare-start-inset);
+  width: var(--kleron-flare-size);
+  height: var(--kleron-flare-size);
+  border: 0 solid var(--kleron-tab-chrome);
+  border-width: var(--kleron-flare-start-border);
+  border-radius: var(--kleron-flare-start-radius);
+  background-color: var(--ui-bg);
+  corner-shape: scoop;
+  pointer-events: none;
+}
+
+.dockview-theme-kleron
+  .dv-groupview:not(.dv-edge-collapsed)
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
+  > .dv-vue-part::after {
+  inset: var(--kleron-flare-end-inset);
+  border-width: var(--kleron-flare-end-border);
+  border-radius: var(--kleron-flare-end-radius);
 }
 
 /* Sash styling — 1px visible line, 4px drag target */
@@ -816,112 +1067,7 @@ html:not(.dark) .dockview-theme-kleron {
   background-color: var(--ui-secondary);
 }
 
-/* ── Edge group tab overrides ────────────────────────────────────────── */
-/* data-testid and .dv-groupview are on the SAME element — no space.     */
-/* Tabs jut off the panel the way top tabs do: rounded corners + air on */
-/* the outer side, open border + flush against the panel-facing side.   */
-
-/* Radius + gap — rounded/air away from the panel, flush toward it */
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-left'] .dv-tab {
-  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
-  margin: 1px 0 1px 3px;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-right'] .dv-tab {
-  border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
-  margin: 1px 3px 1px 0;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
-  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
-  margin: 0 1px 3px;
-}
-.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-top'] .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
-  margin: 3px 1px 0;
-}
-
-/* Left — open on the right (panel), chrome on the left (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-right: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-left']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-right: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Right — open on the left (panel), chrome on the right (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-left: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-right']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-left: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Bottom — open on the top (panel), chrome on the bottom (outer) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-top: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-.dockview-theme-kleron
-  .dv-groupview[data-testid='dv-edge-group-edge-bottom']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-inactive-tab {
-  border-top: none !important;
-  border-bottom: 1px solid transparent !important;
-}
-
-/* Top — same as default top tabs (open on the bottom / panel) */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-top']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab,
-.dockview-theme-kleron
-  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-top']
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab {
-  border-bottom: none !important;
-}
-
+/* ── Vertical rail tabs ───────────────────────────────────────────────── */
 /* Vertical edge tabs use writing-mode: vertical-rl. Physical margin-right on
    the icon becomes a cross-axis shift, so the glyph sits left of the text
    column. Keep icons as horizontal-tb squares and center them on the label. */
@@ -936,6 +1082,125 @@ html:not(.dark) .dockview-theme-kleron {
 .dockview-theme-kleron .dv-tabs-container-vertical .dv-tab svg {
   writing-mode: horizontal-tb;
 }
+
+/* ── Spaced mode (shape.panelGap above 0) ─────────────────────────────── */
+/* Each group becomes a card on the canvas: the strip sits on the canvas and */
+/* the card is the content area. Nothing here matches in flush mode, so     */
+/* flush keeps square, touching panels (spec S5). No shadows (S12).         */
+/* Dockview puts the theme class on its root and `.dv-shell` as well as the */
+/* host, so overrides target the class rather than `.panel-host` alone.     */
+
+html[data-panel-spacing='spaced'] .dockview-theme-kleron {
+  /* The card radius, from the shared ladder (S4). */
+  --kleron-panel-radius: var(--radius-xl);
+}
+
+/* A collapsed edge rail is a bare strip on the canvas (S15). Dockview hides
+   its content container already; hover-expanded rails drop the class and get
+   the card like any other group. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview:not(.dv-edge-collapsed)
+  > .dv-content-container {
+  border: 1px solid var(--kleron-tab-chrome);
+  border-radius: var(--kleron-panel-radius);
+  overflow: hidden;
+}
+
+/* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
+   content container's border box. A transparent border keeps the card's own
+   outline visible through it. */
+html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
+  border: 1px solid transparent;
+  border-radius: var(--kleron-panel-radius);
+  overflow: hidden;
+}
+
+/* Keep tabs and header actions clear of the card's rounded corners on the
+   strip side. Padding on the strip, outside the clipping tabs container, so
+   overflowing tabs cannot scroll over a corner. The flares' own room is the
+   tabs container's padding above. Vertical rail strips pad along their
+   length. Collapsed rails keep it too, so an auto-hide hover doesn't shift
+   the tabs. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container {
+  padding-inline: var(--kleron-panel-radius);
+}
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container.dv-groupview-header-vertical {
+  padding-block: var(--kleron-panel-radius);
+  padding-inline: 0;
+}
+
+/* Drop targets inside a card take its radius. The card clips the outer
+   corners; this rounds the inner edges of a half-panel selection. */
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-content-container
+  .dv-drop-target-selection:not(.dv-drop-target-selection-line),
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-drop-target-anchor.dv-drop-target-content {
+  border-radius: var(--kleron-panel-radius);
+}
+
+/* Sashes (§5.5). The gap separates the cards, so there is no resting line:
+   clear Kleron's `::after`, Dockview's separator (`.dv-view::before`) and its
+   delayed 4px hover fill. Dockview centres the 4px sash in the gap (main grid
+   and the shell's rail splitviews alike), so the hover/drag bar centres on the
+   sash: half the gap wide, inset by the card radius so it ends where the
+   cards' straight edges do. Disabled sashes (collapsed rails) stay bare.
+   The bar's ends take the card radius too, so a square theme (radius 0)
+   gets a square bar and a rounded one a pill (the radius clamps to half the
+   bar). The inset is capped at a quarter of the sash, so a radius larger
+   than a short sash can't eat the bar. */
+html[data-panel-spacing='spaced'] .dockview-theme-kleron {
+  --dv-separator-border: transparent;
+  --dv-active-sash-color: transparent;
+  --kleron-sash-bar: max(2px, calc(var(--kleron-panel-gap-px, 0px) / 2));
+  --kleron-sash-inset: min(var(--kleron-panel-radius), 25%);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container
+  > .dv-sash-container
+  > .dv-sash::after {
+  background-color: transparent;
+  border-radius: var(--kleron-panel-radius);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container.dv-horizontal
+  > .dv-sash-container
+  > .dv-sash::after {
+  top: var(--kleron-sash-inset);
+  bottom: var(--kleron-sash-inset);
+  width: var(--kleron-sash-bar);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash::after {
+  left: var(--kleron-sash-inset);
+  right: var(--kleron-sash-inset);
+  height: var(--kleron-sash-bar);
+}
+
+html[data-panel-spacing='spaced']
+  .dockview-theme-kleron
+  .dv-split-view-container
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled):is(:hover, :active)::after {
+  background-color: var(--ui-secondary);
+}
 </style>
 
 <style scoped>
@@ -946,7 +1211,13 @@ html:not(.dark) .dockview-theme-kleron {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--ui-bg);
+  /* The canvas, under the transparent groups and strips (spec §9.3). */
+  background: var(--kleron-surface-canvas);
+  /* Dockview's gap only runs between groups; this puts the same gap between
+     the outer cards and the window's sides and bottom. 0px in flush mode. The
+     top stays at 0: the header and tab strip already sit on the canvas, so a
+     gap there only adds dead space above the cards. */
+  padding: 0 var(--kleron-panel-gap-px, 0px) var(--kleron-panel-gap-px, 0px);
 }
 
 .panel-host__dock {

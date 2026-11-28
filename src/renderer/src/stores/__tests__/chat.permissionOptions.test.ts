@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
@@ -112,5 +112,33 @@ describe('option-list permission requests', () => {
       optionId: 'opt-reject',
       message: 'blocked by policy'
     })
+  })
+
+  // WS35-22 (H36): the Hub's inbox answers off the card, so it needs to know
+  // whether the decision landed, came too late, or found no session.
+  it.each([
+    [{ delivered: true, needsResume: false }, 'delivered'],
+    [{ delivered: false, needsResume: true }, 'resume'],
+    [{ delivered: false, needsResume: false }, 'lost']
+  ])('decidePermission reports %o as %s', async (result, delivery) => {
+    useSettingsStore().set('chat.permissionMode', 'default')
+    emit({ options: OPTIONS })
+    const respond = h.api.claudeStreamRespondToPermission as Mock
+    respond.mockResolvedValueOnce(result)
+
+    expect(await chat.decidePermission(convId, 'p1', true)).toBe(delivery)
+    expect(lastDecision()).toMatchObject({ behavior: 'allow', optionId: 'opt-allow' })
+    expect(chat.focusedPermissions).toHaveLength(0)
+  })
+
+  it('decidePermission reports an IPC failure as lost', async () => {
+    useSettingsStore().set('chat.permissionMode', 'default')
+    emit({})
+    const respond = h.api.claudeStreamRespondToPermission as Mock
+    respond.mockRejectedValueOnce(new Error('gone'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await chat.decidePermission(convId, 'p1', false)).toBe('lost')
+    expect(lastDecision()).toMatchObject({ behavior: 'deny' })
   })
 })

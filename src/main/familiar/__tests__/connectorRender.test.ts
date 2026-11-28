@@ -18,6 +18,7 @@ import {
   joinRendered,
   parseApprovalAction,
   renderNotice,
+  splitProse,
   type RenderStore
 } from '../connectors/render'
 import type { ConnectorConfig } from '../connectors/types'
@@ -315,7 +316,9 @@ describe('escaping and clipping (§4)', () => {
   })
 
   it('formatText keeps markdown and code but makes links and mentions inert', () => {
-    expect(formatText('**Done** and *tidy*\n- one\n- two')).toBe('**Done** and *tidy*\n- one\n- two')
+    expect(formatText('**Done** and *tidy*\n- one\n- two')).toBe(
+      '**Done** and *tidy*\n- one\n- two'
+    )
     expect(formatText('see [the PR](https://evil.example/x) now')).toBe(
       'see the PR (<https://evil.example/x>) now'
     )
@@ -399,5 +402,28 @@ describe('joinRendered: coalescing', () => {
     ])
     expect(msg.prose).toEqual(['The fix is on familiar/ws31-70.'])
     expect(msg.mentionOwner).toBe(true)
+  })
+})
+
+describe('splitProse (spec-familiar-squad U33)', () => {
+  it('keeps a short reply whole, formatted', () => {
+    expect(splitProse('Hi @everyone\n\nAll green.')).toEqual(['Hi @\u200beveryone\n\nAll green.'])
+  })
+
+  it('splits on paragraphs, never past the limit', () => {
+    const blocks = splitProse('aaaa\n\nbbbb\n\ncccc', 10)
+    expect(blocks).toEqual(['aaaa\n\nbbbb', 'cccc'])
+  })
+
+  it('keeps a code fence with blank lines in one block', () => {
+    const text = 'Intro\n\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nOutro'
+    const blocks = splitProse(text, 40)
+    expect(blocks).toEqual(['Intro', '```ts\nconst a = 1\n\nconst b = 2\n```', 'Outro'])
+  })
+
+  it('splits a paragraph too long for one block at its lines, then at the limit', () => {
+    const blocks = splitProse(`${'a'.repeat(8)}\n${'b'.repeat(25)}`, 10)
+    expect(blocks.every((b) => b.length <= 10)).toBe(true)
+    expect(blocks.join('').replace(/\n/g, '')).toBe('a'.repeat(8) + 'b'.repeat(25))
   })
 })

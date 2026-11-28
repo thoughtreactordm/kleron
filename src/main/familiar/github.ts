@@ -16,10 +16,11 @@ export type GhAuthResult = { ok: true } | { ok: false; error: string }
 function gh(
   args: string[],
   cwd: string,
-  maxBuffer = 1024 * 1024
+  maxBuffer = 1024 * 1024,
+  stdin?: string
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'gh',
       args,
       {
@@ -34,7 +35,20 @@ function gh(
         else resolve({ stdout: String(stdout), stderr: String(stderr) })
       }
     )
+    if (stdin !== undefined) child.stdin?.end(stdin)
   })
+}
+
+/**
+ * Run `gh <args>` in `cwd` on your own auth, with `stdin` piped in (a
+ * `--body-file -`). Throws gh's complaint. A squad ask's Send runs it (§6.2).
+ */
+export async function runGh(args: string[], cwd: string, stdin?: string): Promise<string> {
+  try {
+    return (await gh(args, cwd, undefined, stdin)).stdout
+  } catch (err) {
+    throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${ghError(err)}`)
+  }
 }
 
 /** The first line of gh's complaint, or why gh didn't run. */

@@ -3,7 +3,7 @@ taskId: 01M3CFTKRE52MJC2KBXW82YBRQ
 title: >-
   upstream: permission log volume, stale MCP bindings, agentRuns eviction,
   login-shell PATH retries
-status: backlog
+status: todo
 priority: low
 labels:
   - upstream
@@ -13,10 +13,14 @@ labels:
 workstream: WS25
 workstreamId: WS25-16
 effort: medium
-order: 113
+order: 22
 created: '2026-09-25T14:34:34.624Z'
-updated: '2026-09-25T14:34:34.624Z'
+updated: '2026-11-10T22:10:37.771Z'
 ---
+## Status (2026-11-27 hygiene pass)
+
+**Status:** item 4 has changed partly. `platform/environment.ts` now caches a failed login-shell PATH lookup, so the per-call retries are gone, but there is no short TTL. Items 1, 2, 3 and 5 are still open: the permission log lines in `claudeStreamIpc.ts` and `ClaudeStreamSession.ts`, MCP bindings pruned only on revoke in `KleronMcpService.ts`, `evictStaleConversations` not calling `agentRuns.dropConversation`, and uncapped `stdout +=` / `stderr +=` in `delegate/runners.ts`. Items 6 and 7 were not re-checked.
+
 **For Michael.** These findings are in his code. They came from the 2026-09-25 review and are listed here for his decision; they aren't Stephen's to change unilaterally.
 
 ## Findings

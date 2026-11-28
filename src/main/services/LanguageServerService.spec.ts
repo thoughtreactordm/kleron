@@ -5,7 +5,12 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { LspDiagnosticsPayload, LspServerStatus, LspTextDocument } from '@shared/lsp'
+import type {
+  LspDiagnosticsPayload,
+  LspReleasedPayload,
+  LspServerStatus,
+  LspTextDocument
+} from '@shared/lsp'
 import { LanguageServerManager } from './LanguageServerService'
 import type { LanguageServerConfig } from './lsp/serverRegistry'
 
@@ -692,6 +697,123 @@ describe('disabled servers (editor.lsp.disabled)', () => {
     manager.setDisabledServerIds([]) // already empty from construction
     expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
     expect(statuses).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Servers follow the visible space (WS35-14, spec-hub H23)
+// ---------------------------------------------------------------------------
+
+describe('servers follow the visible space', () => {
+  const GRACE_MS = 150
+  let released: LspReleasedPayload[]
+
+  beforeEach(() => {
+    manager.shutdownAll()
+    manager = new LanguageServerManager({
+      registry: [stubConfig()],
+      resolveProjectRoot: () => root,
+      hiddenGraceMs: GRACE_MS
+    })
+    manager.onStatus((status) => statuses.push(status))
+    released = []
+    manager.onReleased((payload) => released.push(payload))
+  })
+
+  const stopped = (target: LanguageServerManager): Promise<LspServerStatus> =>
+    awaitStatus(target, (status) => status.state === 'stopped')
+  const pastGrace = (): Promise<void> => new Promise((r) => setTimeout(r, GRACE_MS * 3))
+
+  async function openIn(space: string): Promise<void> {
+    manager.setVisibleSpace(space)
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+  }
+
+  it('releases a space hidden past the grace, and reattaches its files on show', async () => {
+    await openIn('a')
+
+    statuses.length = 0
+    manager.setVisibleSpace(null)
+    await stopped(manager)
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+    expect(released).toEqual([
+      {
+        sessions: [{ serverId: 'stub', root: fs.realpathSync(root), uris: [document('', 1).uri] }]
+      }
+    ])
+
+    statuses.length = 0
+    manager.setVisibleSpace('a')
+    await running(manager)
+    expect(methodsIn(await trace(manager))).toContain('textDocument/didOpen')
+  }, 15_000)
+
+  it('keeps the server through a Hub peek shorter than the grace', async () => {
+    await openIn('a')
+    const before = manager.sessionFor(filePath, 'stub-lang')
+
+    manager.setVisibleSpace(null)
+    manager.setVisibleSpace('a')
+    await pastGrace()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
+    expect(released).toEqual([])
+  })
+
+  it('keeps it across a hop to another space and back', async () => {
+    await openIn('a')
+    const before = manager.sessionFor(filePath, 'stub-lang')
+
+    manager.setVisibleSpace('b')
+    manager.setVisibleSpace('a')
+    await pastGrace()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
+  })
+
+  it('keeps a server another live space still has the file open in', async () => {
+    await openIn('a')
+    manager.setVisibleSpace('b')
+    manager.notify({ kind: 'didChange', document: document('alpha beta gamma\n', 2) })
+    const before = manager.sessionFor(filePath, 'stub-lang')
+
+    // `a` is hidden past its grace, but `b` is visible and shares the file.
+    await pastGrace()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
+    expect(released).toEqual([])
+  })
+
+  it('does not start servers for a released space when the registry rebuilds', async () => {
+    await openIn('a')
+    manager.setVisibleSpace(null)
+    await stopped(manager)
+
+    statuses.length = 0
+    manager.rebuildRegistry()
+    await pastGrace()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+    expect(statuses.filter((status) => status.state === 'starting')).toEqual([])
+  })
+
+  it('leaves running servers alone on a rebuild that changes nothing', async () => {
+    await openIn('a')
+    const before = manager.sessionFor(filePath, 'stub-lang')
+
+    manager.rebuildRegistry()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
+  })
+
+  it('stops a closed space’s servers at once and forgets its files', async () => {
+    await openIn('a')
+
+    statuses.length = 0
+    manager.closeSpace('a')
+    await stopped(manager)
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+
+    // Showing an id that comes back has nothing to replay.
+    manager.setVisibleSpace('a')
+    await pastGrace()
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
   })
 })
 

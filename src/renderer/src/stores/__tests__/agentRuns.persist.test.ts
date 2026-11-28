@@ -277,7 +277,7 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
     storeGet.mockResolvedValue([{ runId: 'old', events: [] }])
 
     const lifecycle = useProjectLifecycle()
-    await lifecycle.emitOpen(project('/home/user/proj'))
+    await lifecycle.emitOpen(project('/home/user/proj'), 'space-a')
 
     // The legacy key was read and then cleared (set to null).
     const expectedKey = 'timeline__home_user_proj'
@@ -291,6 +291,6 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
     storeGet.mockRejectedValue(new Error('corrupted store'))
 
     const lifecycle = useProjectLifecycle()
-    await expect(lifecycle.emitOpen(project('/some/where'))).resolves.toBeUndefined()
+    await expect(lifecycle.emitOpen(project('/some/where'), 'space-a')).resolves.toBeUndefined()
   })
 })

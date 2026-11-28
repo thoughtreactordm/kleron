@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div
+      class="flex size-full flex-col overflow-hidden"
+      data-panel-body
+    >
       <div class="flex flex-col h-full overflow-hidden">
         <!--
           `activation-mode="manual"`: Reka activates a tab on focus by default, so
@@ -93,6 +96,7 @@
 import type { TabsItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
@@ -139,9 +143,12 @@ onMounted(() => {
   }
 })
 
+const grid = useSpaceGrid()
+
 onUnmounted(() => {
   disposeActiveWatch?.dispose()
-  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID) {
+  // An evicted or closing grid unmounts the panel of a space whose tabs stay.
+  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID && !grid?.tearingDown) {
     codeStore.removeInstance(instanceId.value)
   }
 })
@@ -238,13 +245,3 @@ function confirmClose(): void {
   closeConfirmOpen.value = false
 }
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-</style>

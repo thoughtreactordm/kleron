@@ -6,9 +6,10 @@ import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } 
  * through the stream-json control protocol, so Kleron registers no parity
  * tools for it — only `kleron_report_progress` + domain tools.
  *
- * MCP attachment is ephemeral: `--mcp-config` with inline JSON for argv-array
- * spawns (stream sessions), or a temp config file for shell-quoted one-shot
- * spawns (`endpoint.configFilePath`).
+ * MCP attachment is ephemeral: `--mcp-config` pointing at the 0600 temp config
+ * file the bridge writes for every Claude session (`endpoint.configFilePath`),
+ * so the token-bearing URL stays off the world-readable argv (WS38-4). Inline
+ * JSON is only the fallback for an endpoint issued without one.
  */
 export const CLAUDE_ADAPTER: KleronAgentAdapter = {
   brand: 'claude',

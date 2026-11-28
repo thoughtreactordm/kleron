@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeProc extends EventEmitter {
   args: string[]
+  env: Record<string, string | undefined>
   stdout: EventEmitter
   stderr: EventEmitter
   stdin: { write: () => boolean; end: () => void }
@@ -21,10 +22,11 @@ const procs: FakeProc[] = []
 
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
-  spawn: (_command: string, args: string[]) => {
+  spawn: (_command: string, args: string[], opts?: { env?: FakeProc['env'] }) => {
     const proc = new EventEmitter() as FakeProc
     Object.assign(proc, {
       args: [...args],
+      env: opts?.env ?? {},
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
       stdin: { write: () => true, end: () => {} },
@@ -45,13 +47,31 @@ vi.mock('../../../services/windowBroadcast', () => ({
   broadcast: () => {},
   onBroadcast: () => () => {}
 }))
+const flags = vi.hoisted(() => ({ mcp: false, userData: '', sandbox: false }))
+vi.mock('electron', () => ({ app: { getPath: () => flags.userData } }))
 vi.mock('../../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'chat.claudeSessionIdleTimeoutMinutes' ? 30 : false)
+    get: (key: string) =>
+      key === 'chat.claudeSessionIdleTimeoutMinutes'
+        ? 30
+        : key === 'agents.mcp.enabled'
+          ? flags.mcp
+          : key === 'chat.cursorSandbox'
+            ? flags.sandbox
+            : false
   }
 }))
+const TOKEN = '0f4e2b8a-6c1d-4e9f-a3b7-5d2c8e1f9a60'
 vi.mock('../../../services/KleronMcpService', () => ({
-  kleronMcpService: { revokeByConversation: () => {} }
+  kleronMcpService: {
+    revokeByConversation: () => {},
+    issueSession: async () => ({
+      url: `http://127.0.0.1:43210/mcp/${TOKEN}`,
+      port: 43210,
+      sessionToken: TOKEN,
+      bearerToken: TOKEN
+    })
+  }
 }))
 vi.mock('../../../services/KleronMcpInteractionBroker', () => ({
   kleronMcpInteractionBroker: { hasPendingFor: () => false }
@@ -65,7 +85,10 @@ vi.mock('../../../services/StreamParserService', () => ({
     completeStaleTurn: () => {}
   }
 }))
-vi.mock('../../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
+vi.mock('../../../kleron-tools/modeSteer', () => ({
+  currentExperienceModeSteer: () => null,
+  sessionSteer: () => null
+}))
 vi.mock('../../../services/gateHook', () => ({ openGateHook: async () => null }))
 
 const { CursorExecSession } = await import('../session')
@@ -76,6 +99,8 @@ afterEach(() => {
   sessions.length = 0
   procs.length = 0
   vi.unstubAllEnvs()
+  flags.mcp = false
+  flags.sandbox = false
 })
 
 function newSession(): InstanceType<typeof CursorExecSession> {
@@ -83,6 +108,24 @@ function newSession(): InstanceType<typeof CursorExecSession> {
   sessions.push(s)
   return s
 }
+
+describe('Cursor chat sandbox (chat.cursorSandbox)', () => {
+  it('adds --sandbox enabled only when the setting is on', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const off = newSession()
+    await off.start({ conversationId: 's1', cwd })
+    off.sendUser('s1', 'hi')
+    expect(procs[0].args).toEqual(expect.arrayContaining(['--force', '--trust']))
+    expect(procs[0].args).not.toContain('--sandbox')
+
+    flags.sandbox = true
+    const on = newSession()
+    await on.start({ conversationId: 's2', cwd })
+    on.sendUser('s2', 'hi')
+    const args = procs[1].args
+    expect(args[args.indexOf('--sandbox') + 1]).toBe('enabled')
+  })
+})
 
 describe('CursorExecSession (WS31-82)', () => {
   it("holds a prompt sent while the turn's process is still running, then resumes with it", async () => {
@@ -152,5 +195,79 @@ describe('CursorExecSession (WS31-82)', () => {
     mkdirSync(join(home, '.cursor', 'chats', project), { recursive: true })
     await session.start({ conversationId: 'home', cwd, resumeSessionId: 'chat-gone' })
     expect(session.lostResume('home')).toBe(true)
+  })
+})
+
+describe('Kleron MCP outside the working tree (WS38-3)', () => {
+  const legacy = { url: `http://127.0.0.1:41234/mcp/${TOKEN}` }
+  const mcpJson = (cwd: string): string => join(cwd, '.cursor', 'mcp.json')
+  const writeMcpJson = (cwd: string, value: unknown): void => {
+    mkdirSync(join(cwd, '.cursor'), { recursive: true })
+    writeFileSync(mcpJson(cwd), JSON.stringify(value))
+  }
+
+  it('passes a token-free plugin dir and carries the URL in the spawn env', async () => {
+    flags.mcp = true
+    flags.userData = mkdtempSync(join(tmpdir(), 'kleron-userdata-'))
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const session = newSession()
+    await session.start({ conversationId: 'm', cwd })
+    session.sendUser('m', 'hi')
+
+    const dir = join(flags.userData, 'cursor-plugins', 'kleron-mcp')
+    const args = procs[0].args
+    expect(args).toContain('--approve-mcps')
+    expect(args[args.indexOf('--plugin-dir') + 1]).toBe(dir)
+    expect(procs[0].env.KLERON_MCP_URL).toBe(`http://127.0.0.1:43210/mcp/${TOKEN}`)
+    expect(args.join(' ')).not.toContain(TOKEN)
+
+    const plugin = readFileSync(join(dir, 'mcp.json'), 'utf-8')
+    expect(plugin).not.toContain(TOKEN)
+    expect(existsSync(join(dir, '.cursor-plugin', 'plugin.json'))).toBe(true)
+    // Nothing lands in the project, during the chat or after it.
+    expect(existsSync(join(cwd, '.cursor'))).toBe(false)
+    session.stop('m')
+    expect(existsSync(join(cwd, '.cursor'))).toBe(false)
+  })
+
+  it('puts the plugin back before a turn if it was cleared', async () => {
+    flags.mcp = true
+    flags.userData = mkdtempSync(join(tmpdir(), 'kleron-userdata-'))
+    const session = newSession()
+    await session.start({ conversationId: 'r', cwd: mkdtempSync(join(tmpdir(), 'cursor-wt-')) })
+    const file = join(flags.userData, 'cursor-plugins', 'kleron-mcp', 'mcp.json')
+    writeFileSync(file, 'stale')
+    session.sendUser('r', 'hi')
+    expect(readFileSync(file, 'utf-8')).toContain('${env:KLERON_MCP_URL}')
+  })
+
+  it("sweeps an earlier Kleron's token entry, keeping the user's servers", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    writeMcpJson(cwd, { mcpServers: { kleron: legacy, linear: { url: 'https://mcp.linear.app' } } })
+    await newSession().start({ conversationId: 's1', cwd })
+    expect(JSON.parse(readFileSync(mcpJson(cwd), 'utf-8'))).toEqual({
+      mcpServers: { linear: { url: 'https://mcp.linear.app' } }
+    })
+  })
+
+  it('removes the file when the stale entry was all it held', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    writeMcpJson(cwd, { mcpServers: { kleron: legacy } })
+    await newSession().start({ conversationId: 's2', cwd })
+    expect(existsSync(mcpJson(cwd))).toBe(false)
+  })
+
+  it("leaves a `kleron` entry the user wrote, and a file it can't read", async () => {
+    const mine = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const userEntry = { mcpServers: { kleron: { ...legacy, headers: { 'X-A': 'b' } } } }
+    writeMcpJson(mine, userEntry)
+    const broken = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    mkdirSync(join(broken, '.cursor'))
+    writeFileSync(mcpJson(broken), '{ not json')
+    const session = newSession()
+    await session.start({ conversationId: 'u1', cwd: mine })
+    await session.start({ conversationId: 'u2', cwd: broken })
+    expect(JSON.parse(readFileSync(mcpJson(mine), 'utf-8'))).toEqual(userEntry)
+    expect(readFileSync(mcpJson(broken), 'utf-8')).toBe('{ not json')
   })
 })

@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+import { includeIgnoreFile } from '@eslint/compat'
 import { defineConfig } from 'eslint/config'
 import tseslint from '@electron-toolkit/eslint-config-ts'
 import eslintConfigPrettier from '@electron-toolkit/eslint-config-prettier'
@@ -5,6 +7,9 @@ import eslintPluginVue from 'eslint-plugin-vue'
 import vueParser from 'vue-eslint-parser'
 
 export default defineConfig(
+  // Whatever git ignores, lint ignores: local-only files (docs/plans/*,
+  // build output, scratch) must never fail a clean checkout's lint.
+  includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url))),
   {
     ignores: [
       '**/node_modules',
@@ -78,5 +83,10 @@ export default defineConfig(
       ]
     }
   },
-  eslintConfigPrettier
+  eslintConfigPrettier,
+  {
+    // Unformatted code is an error, not a warning: as a warning it landed in
+    // feature commits and came back as churn on the next format-on-save.
+    rules: { 'prettier/prettier': 'error' }
+  }
 )

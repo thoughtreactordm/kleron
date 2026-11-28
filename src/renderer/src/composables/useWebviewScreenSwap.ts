@@ -31,6 +31,11 @@ export function useWebviewScreenSwap(
      * modals, panel drags) — e.g. an open toast over this view's area.
      */
     extraSwap?: Ref<boolean>
+    /**
+     * The view's grid is veiled: not the shown space's, or fading to or from
+     * the Hub (`SpaceGrid.veiled`).
+     */
+    veiled?: Ref<boolean>
   } = {}
 ): {
   screenshotUri: Ref<string | null>
@@ -42,8 +47,14 @@ export function useWebviewScreenSwap(
   const screenshotUri = ref<string | null>(null)
   const { overlayActive } = useOverlayObserver()
 
+  // veiled: the grid is fading to or from the Hub, so the still frame moves
+  // with it; behind the Hub or in a hidden grid, nothing shows.
   const shouldSwap = computed(
-    () => overlayActive.value || isPanelDragging.value || (options.extraSwap?.value ?? false)
+    () =>
+      overlayActive.value ||
+      isPanelDragging.value ||
+      (options.veiled?.value ?? false) ||
+      (options.extraSwap?.value ?? false)
   )
   const isSwapped = computed(() => screenshotUri.value !== null)
 

@@ -5,12 +5,12 @@ import { clearPreviewGrants, hasAnyPreviewGrant } from './previewGrants'
 import { delegateJobService } from '../services/delegate'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
 import type { KanbanCard } from '../../shared/kanban'
-import { kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
+import { boundRoot, kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
 import { safeBool } from './gate'
 import { broadcastPreviewControl, readyPreviewSession } from './preview'
 
 /** The context fields the card-binding lookups need. */
-type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot'>
+type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot' | 'spaceRoot'>
 
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
 
@@ -115,7 +115,7 @@ export function nudgeBlocks(tool: KleronTool, ctx: CardCtx): string[] {
     const n = lifecycleNudge(ctx)
     if (n) blocks.push(`[Kleron lifecycle] ${n}`)
     // The preview belongs to the window's project, not a bound one.
-    const p = ctx.projectRoot ? null : previewNudge()
+    const p = boundRoot(ctx) ? null : previewNudge()
     if (p) blocks.push(`[Kleron preview] ${p}`)
   }
   return blocks

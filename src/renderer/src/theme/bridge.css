@@ -9,7 +9,8 @@
  *
  * Nothing here declares a value. Every right-hand side is a `--kleron-*`
  * custom property that `applyTheme.ts` writes at runtime, so there is exactly
- * one place a colour can enter the app.
+ * one place a colour can enter the app. The one exception is the `@property`
+ * floor for the length tokens below.
  *
  * The variable block is deliberately unlayered: Nuxt UI declares its own
  * `--ui-*` defaults inside `@layer theme`, and an unlayered declaration beats
@@ -17,6 +18,31 @@
  * bottom are the opposite case and sit in `@layer base`, so a component's own
  * `font-bold` or `font-mono` utility still wins over the role default.
  */
+
+/*
+ * The length tokens the ladders below multiply. Unregistered, a value that is
+ * not a length (a bare `0`, junk from an old cache) makes every `calc()` built
+ * on it invalid at computed-value time, which drops each consumer to its
+ * initial value: square corners by accident, and a 0px-long sash bar wherever a
+ * radius is used as an inset. Registered as `<length>`, an invalid value falls
+ * back to `initial-value` instead, so the ladders always compute.
+ *
+ * `resolveTheme` already rejects non-lengths before they get here; this is the
+ * floor for the boot replay of a stale cache and anything else that bypasses
+ * it. The initial values are the default theme's (0.25rem and 1rem), in px
+ * because `initial-value` must be computationally independent.
+ */
+@property --kleron-shape-radius {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 4px;
+}
+
+@property --kleron-type-base-size {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 16px;
+}
 
 :root {
   /*
@@ -124,6 +150,8 @@
   --ui-bg-elevated: var(--kleron-surface-elevated);
   --ui-bg-accented: var(--kleron-surface-accented);
   --ui-bg-inverted: var(--kleron-surface-inverted);
+  /* Kleron's own: behind the panels. Registered as `bg-canvas` below. */
+  --ui-bg-canvas: var(--kleron-surface-canvas);
 
   --ui-text-dimmed: var(--kleron-text-dimmed);
   --ui-text-muted: var(--kleron-text-muted);
@@ -153,6 +181,18 @@
   --radius-4xl: calc(var(--kleron-shape-radius) * 8);
 
   /*
+   * Tab corners and their flares share one radius: a step up the ladder from
+   * the base, so they sit between the controls and the card. Capped so a large
+   * base radius cannot round a 29px tab into a pill, or push a flare past the
+   * next tab's padding into its label. The flare side, r + min(r, 1px), covers
+   * the tab's 1px side border, and min() makes the flare vanish at radius 0
+   * (spaced-panels §9.4). On :root, not the dock, so tab joins elsewhere (the
+   * top menu, portaled sheets) inherit them.
+   */
+  --kleron-tab-radius: min(var(--radius-lg), 10px);
+  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
+
+  /*
    * Type scale, on Tailwind's ratios against its 1rem `--text-base`. Tailwind's
    * `--text-*--line-height` values are unitless ratios, so line height follows
    * the size without being restated here.
@@ -178,6 +218,15 @@
 
   --font-sans: var(--kleron-type-body-family);
   --font-mono: var(--kleron-type-mono-family);
+}
+
+/*
+ * `bg-canvas`, registered the way Nuxt UI registers `bg-default` — an inline
+ * theme variable pointing at a `--ui-*` one, so the utility compiles to a live
+ * variable reference rather than a build-time colour.
+ */
+@theme inline {
+  --background-color-canvas: var(--ui-bg-canvas);
 }
 
 /*

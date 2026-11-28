@@ -107,27 +107,36 @@ export interface FamiliarStoreHandle {
 export type FamiliarSettings = Pick<
   SettingsSchema,
   | 'familiar.enabled'
-  | 'familiar.name'
-  | 'familiar.role'
-  | 'familiar.maxConcurrentRuns'
-  | 'familiar.defaultDailyCapUsd'
-  | 'familiar.runTimeoutMinutes'
-  | 'familiar.approvalExpiryHours'
-  | 'familiar.maxApprovalResumes'
-  | 'familiar.chain.checkTimeoutMinutes'
-  | 'familiar.chain.retries'
-  | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.keepAwake'
-  | 'familiar.brief.enabled'
-  | 'familiar.brief.time'
-  | 'familiar.brief.weekdays'
   | 'familiar.catalogRefresh.enabled'
   | 'familiar.linkPreviews.enabled'
-  | 'familiar.summary.hostFallback'
-  | 'familiar.summary.quietMinutes'
-  | 'familiar.filing.timeoutMs'
   | 'familiar.events.dailyCap'
->
+> &
+  RetiredFamiliarSettings
+
+/**
+ * The host's own settings, which left the schema with it (WS37-15, spec-familiar-squad
+ * §10.1). The host no longer starts; `familiarHostMain.ts` fills these with their
+ * last defaults until the code goes at parity (P3).
+ */
+export interface RetiredFamiliarSettings {
+  'familiar.name': string
+  'familiar.role': string
+  'familiar.maxConcurrentRuns': number
+  'familiar.defaultDailyCapUsd': number
+  'familiar.runTimeoutMinutes': number
+  'familiar.approvalExpiryHours': number
+  'familiar.maxApprovalResumes': number
+  'familiar.chain.checkTimeoutMinutes': number
+  'familiar.chain.retries': number
+  'familiar.chain.maxCoordinatorTurns': number
+  'familiar.brief.enabled': boolean
+  'familiar.brief.time': string
+  'familiar.brief.weekdays': string[]
+  'familiar.summary.hostFallback': boolean
+  'familiar.summary.quietMinutes': number
+  'familiar.filing.timeoutMs': number
+}
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
 export interface FamiliarPower {

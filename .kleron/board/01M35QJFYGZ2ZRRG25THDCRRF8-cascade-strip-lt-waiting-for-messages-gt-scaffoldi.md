@@ -1,7 +1,7 @@
 ---
 taskId: 01M35QJFYGZ2ZRRG25THDCRRF8
 title: 'cascade: strip &lt;WAITING_FOR_MESSAGES&gt; scaffolding from agent replies'
-status: backlog
+status: done
 priority: medium
 labels:
   - antigravity
@@ -11,9 +11,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-9
 effort: low
-order: 90
+order: 39
 created: '2026-09-22T23:35:16.167Z'
-updated: '2026-09-23T15:10:14.757Z'
+updated: '2026-11-27T15:50:41.328Z'
 ---
 When Gemini 3.8 Flash delegates to a subagent and finishes its tool calls, it emits internal scaffolding into `pr.response`:
 
@@ -38,3 +38,7 @@ Kleron already tracks running subagents through `subagents_spawned` and renders 
 - A response containing a full scaffolding block plus real prose → prose survives, tags gone.
 - A response that is *only* scaffolding → no `text` event emitted.
 - An unterminated `<WAITING_FOR_MESSAGES>` block → still stripped.
+
+## Resolution (2026-11-27)
+
+Landed in `85b20b7d` (PR #104, 0.23.2). The scaffolding regex in `AntigravityCascadeProtocol.ts` handles a scaffolding-only reply, a block plus prose, and an unterminated block (all tested). Closed in the 2026-11-27 ticket hygiene pass.

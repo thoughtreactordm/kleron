@@ -52,3 +52,6 @@ resources/whisper/
 
 # electron-vite temp bundle of electron.vite.config.ts, left behind if a dev start is interrupted
 electron.vite.config.*.mjs
+
+# Built design mocks (npm run mock)
+scripts/mocks/dist/

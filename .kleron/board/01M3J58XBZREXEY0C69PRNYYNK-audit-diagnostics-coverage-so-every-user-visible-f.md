@@ -1,17 +1,16 @@
 ---
 taskId: 01M3J58XBZREXEY0C69PRNYYNK
 title: Audit diagnostics coverage so every user-visible flow leaves a log line
-status: backlog
+status: todo
 priority: medium
 labels:
   - diagnostics
   - qa
 workstream: WS26
 workstreamId: WS26-9
-effort: large
-order: 126
+order: 34
 created: '2026-09-27T19:25:35.605Z'
-updated: '2026-09-27T19:25:35.605Z'
+updated: '2026-11-10T22:10:37.941Z'
 ---
 **Goal: a QA pass can be checked from `diagnostics.jsonl` alone. Every flow a tester can see work or fail leaves at least one line, following the WS26-7 conventions.**
 

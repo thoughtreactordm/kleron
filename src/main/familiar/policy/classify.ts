@@ -9,10 +9,8 @@
 // worktree that points out of it counts as outside.
 
 import path from 'node:path'
-import {
-  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  decideDelegateCommand
-} from '../../services/delegate/commandPolicy'
+import { decideDelegateCommand } from '../../services/delegate/commandPolicy'
+import { VERIFY_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import { isMcpReadVerb, mcpTrustOf } from '../../../shared/familiar/tiers'
 import { classifyConnector, connectorOf } from './connectors'
@@ -48,7 +46,7 @@ export interface Classification {
 }
 
 /** Shell tools across brands: Claude/Codex `Bash`, Cursor, HTTP `bash`, Kiro `shell`. */
-const SHELL_TOOLS = new Set([
+export const SHELL_TOOLS = new Set([
   'bash',
   'powershell',
   'shell',
@@ -60,7 +58,7 @@ const SHELL_TOOLS = new Set([
 ])
 
 /** File-writing tools; the path decides the class. */
-const WRITE_TOOLS = new Set([
+export const WRITE_TOOLS = new Set([
   'write',
   'edit',
   'multiedit',
@@ -77,7 +75,7 @@ const WRITE_TOOLS = new Set([
 ])
 
 /** Path fields the write tools use. */
-const PATH_FIELDS = ['file_path', 'path', 'notebook_path', 'target_file', 'filePath', 'file']
+export const PATH_FIELDS = ['file_path', 'path', 'notebook_path', 'target_file', 'filePath', 'file']
 
 /**
  * Tools that read or only touch the agent's own session. `ToolSearch` names
@@ -197,7 +195,7 @@ const KANBAN_STATUS_TOOLS = new Set([
 ])
 
 /** Programs that only read (with the flag checks in `classifySegment`). */
-const READ_PROGRAMS = new Set([
+export const READ_PROGRAMS = new Set([
   'ls',
   'cat',
   'head',
@@ -243,7 +241,7 @@ const READ_PROGRAMS = new Set([
 ])
 
 /** Programs whose non-option arguments are paths they write, move or delete. */
-const FILE_WRITERS = new Set([
+export const FILE_WRITERS = new Set([
   'mkdir',
   'touch',
   'rm',
@@ -276,19 +274,19 @@ const PASS_THROUGH = new Set([
   'until'
 ])
 
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
+export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
 
 /** `find` actions that run or delete. */
 const FIND_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fls'])
 
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const MCP_NAME = /^mcp__(.+?)__(.+)$/
 const MAX_NESTING = 8
 const DETAIL_MAX = 200
 
 /** Classify one tool call into the parts the gate decides. */
 export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classification {
-  const allowlist = opts.allowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  const allowlist = opts.allowlist ?? VERIFY_COMMAND_ALLOWLIST
   const payload = stableJson(call.input)
   const one = (cls: ActionClass, detail = call.tool): Classification => ({
     parts: [{ class: cls, detail }],
@@ -383,7 +381,7 @@ function classifyKleron(tool: string, call: PolicyCall, opts: ClassifyOptions): 
 }
 
 /** A shell tool's command: a string, or an argv (`["bash", "-lc", "…"]`). */
-function shellCommand(input: unknown): string | undefined {
+export function shellCommand(input: unknown): string | undefined {
   const raw = field(input, 'command') ?? field(input, 'cmd')
   if (typeof raw === 'string') return raw
   if (!Array.isArray(raw) || !raw.every((w) => typeof w === 'string') || !raw.length) {
@@ -401,7 +399,7 @@ function shellQuote(word: string): string {
 }
 
 /** Paths a Codex `apply_patch` body adds, updates, deletes or moves to. */
-function patchFiles(input: unknown): string[] {
+export function patchFiles(input: unknown): string[] {
   const raw = field(input, 'command') ?? field(input, 'patch') ?? field(input, 'input') ?? input
   const text = Array.isArray(raw)
     ? raw.filter((w): w is string => typeof w === 'string').join('\n')
@@ -584,7 +582,7 @@ function gitPart(
 }
 
 /** Drop env assignments and wrappers that run the rest of the command unchanged. */
-function stripPrefixes(words: readonly string[]): string[] {
+export function stripPrefixes(words: readonly string[]): string[] {
   const out = [...words]
   for (;;) {
     const w = out[0]
@@ -657,7 +655,7 @@ function isDevice(target: string): boolean {
   return /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(target)
 }
 
-function programName(word: string): string {
+export function programName(word: string): string {
   return word.replace(/^.*[/\\]/, '').replace(/\.(?:exe|cmd|bat|com)$/i, '')
 }
 

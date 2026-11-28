@@ -2,12 +2,16 @@
  * Prettier formatting — string in, string out.
  *
  * Implementation notes:
- * - Uses Prettier's standalone (browser) build — no Node APIs required.
+ * - A file on disk formats in main with its own project's Prettier
+ *   (`formatterPrettierFormat`), so the result matches the project's CLI and
+ *   editors exactly: version, config, overrides, plugins and ignore files.
+ * - A project with no Prettier installed, or a buffer with no path, formats
+ *   here with Prettier's standalone (browser) build, on Prettier's own defaults
+ *   plus the nearest plain config file main found.
  * - Each parser plugin is imported lazily so the heavy WASM / parse tables are
  *   only loaded once per session rather than at startup.
- * - Project config arrives via `applyProjectConfig`; the renderer cannot read
- *   the filesystem itself, so the main process resolves `.prettierrc` for us.
- * - Errors are swallowed silently so a formatter failure never prevents saving.
+ * - Errors are logged and the source comes back unchanged, so a formatter
+ *   failure never prevents saving.
  */
 
 import type { Options as PrettierOptions } from 'prettier'
@@ -38,7 +42,7 @@ const LANGUAGE_TO_PARSER: Record<SupportedLanguage, string> = {
   scss: 'scss',
   less: 'less',
   html: 'html',
-  vue: 'html',
+  vue: 'vue',
   markdown: 'markdown',
   yaml: 'yaml'
 }
@@ -109,7 +113,9 @@ async function loadPluginsForParser(parser: string): Promise<PrettierPlugin[]> {
       keys.push('postcss')
       break
     case 'html':
-      keys.push('html')
+    case 'vue':
+      // The vue parser embeds TS and CSS blocks too.
+      keys.push('html', 'estree', 'typescript', 'babel', 'postcss')
       break
     case 'markdown':
       keys.push('markdown')
@@ -122,23 +128,6 @@ async function loadPluginsForParser(parser: string): Promise<PrettierPlugin[]> {
   return Promise.all(keys.map(loadPlugin))
 }
 
-// ── Sensible default options ─────────────────────────────────────────────────
-
-const DEFAULT_OPTIONS: PrettierOptions = {
-  semi: true,
-  singleQuote: true,
-  tabWidth: 2,
-  useTabs: false,
-  trailingComma: 'es5',
-  printWidth: 100
-}
-
-let projectOptions: PrettierOptions = {}
-
-export function applyProjectConfig(config: Record<string, unknown>): void {
-  projectOptions = config as PrettierOptions
-}
-
 // ── Core format helper ────────────────────────────────────────────────────────
 
 /**
@@ -146,19 +135,19 @@ export function applyProjectConfig(config: Record<string, unknown>): void {
  * formatted string, or undefined if formatting fails or the language is
  * unsupported.
  */
-async function formatWithPrettier(source: string, languageId: string): Promise<string | undefined> {
+async function formatWithPrettier(
+  source: string,
+  languageId: string,
+  config: PrettierOptions
+): Promise<string | undefined> {
   if (!SUPPORTED_LANGUAGES.includes(languageId as SupportedLanguage)) return undefined
 
   const parser = LANGUAGE_TO_PARSER[languageId as SupportedLanguage]
 
   try {
     const plugins = await loadPluginsForParser(parser)
-    const formatted = await prettierStandalone.format(source, {
-      ...DEFAULT_OPTIONS,
-      ...projectOptions,
-      parser,
-      plugins
-    })
+    // No defaults of our own: what the project doesn't set is Prettier's default, as on its CLI.
+    const formatted = await prettierStandalone.format(source, { ...config, parser, plugins })
     return formatted
   } catch (err) {
     console.warn(`[prettierFormatter] Formatting failed for parser "${parser}":`, err)
@@ -166,7 +155,24 @@ async function formatWithPrettier(source: string, languageId: string): Promise<s
   }
 }
 
-export async function formatCode(source: string, languageId: string): Promise<string> {
-  const result = await formatWithPrettier(source, languageId)
+export async function formatCode(
+  source: string,
+  languageId: string,
+  filePath?: string
+): Promise<string> {
+  if (!SUPPORTED_LANGUAGES.includes(languageId as SupportedLanguage)) return source
+  let config: PrettierOptions = {}
+  if (filePath) {
+    const result = await window.api.formatterPrettierFormat(source, filePath)
+    if ('fallback' in result) {
+      config = (result.config ?? {}) as PrettierOptions
+    } else if (result.ok) {
+      return result.code
+    } else {
+      console.warn(`[prettierFormatter] ${filePath}: ${result.error}`)
+      return source
+    }
+  }
+  const result = await formatWithPrettier(source, languageId, config)
   return result ?? source
 }

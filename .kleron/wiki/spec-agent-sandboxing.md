@@ -7,6 +7,7 @@ updated: '2026-10-31T04:22:19.274Z'
 
 Workstream: proposed, not created. Card ids below are placeholders (`SBX-n`). The probe (SBX-1) is on the board as a triage suggestion.
 Status: **draft 2026-10-31**, from a Q&A in chat. Not yet reviewed. Only SBX-1 is cut.
+**2026-11-16:** [[spec-hub]] H40 supersedes Layer B's `ExecutionTarget` (§5.1, S4). Execution targets become a `SpaceHost` per space, whose spawn wraps docker, `sbx` or a devcontainer. SSH is covered by Detached Spaces (spec-hub H38), which answers open question 3. Layer A is unaffected.
 
 ## 1. Why
 
@@ -55,7 +56,7 @@ Surveyed 2026-10-31 on `0-27-0/integration`.
 | # | Decision | Rationale |
 |---|---|---|
 | S1 | **Two layers, shipped in order.** Layer A first, then Layer B. | A gets most solo developers most of the benefit with no infrastructure. |
-| S2 | **Same-path mounts only.** A target mounts the repo at the same absolute path it has on the host. | No path translation in cwd, worktrees, diffs, chat file refs or `.cursor/mcp.json`. Docker Sandboxes already mounts this way. |
+| S2 | **Same-path mounts only.** A target mounts the repo at the same absolute path it has on the host. | No path translation in cwd, worktrees, diffs or chat file refs. Docker Sandboxes already mounts this way. |
 | S3 | **Kleron attaches, it doesn't orchestrate.** v1 targets are an existing container (`docker`/`podman exec`), a devcontainer (`devcontainer exec --workspace-folder`), `sbx`, or an SSH host. No image building, compose files or lifecycle UI. | Container management is a product of its own. Leave it at the edge. |
 | S4 | **One seam.** Every agent spawn goes through `resolveSpawnTarget`, which gains an optional execution target. Claude's spawn moves onto it first. | DRY. Today Claude is the one exception. |
 | S5 | **Capability, not best effort.** Each brand declares which targets it supports. A brand that can't be kept inside a target refuses it with a clear error rather than half-running on the host. | Kiro and HTTP-agentic shell tools would otherwise escape silently. |
@@ -117,13 +118,15 @@ The MCP URL becomes a function of the target, `mcpUrlFor(target)`:
 
 The per-session token keeps auth unchanged. The extra listener binds only while a target session is live.
 
+Since WS38-4 the bridge answers 403 to any request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>` (`KleronMcpService.ts`). A container reaching it as `host.docker.internal` or `host.containers.internal` sends that name as its `Host`, so the extra listener needs its own Host allowlist, or the check has to accept the target's gateway name. The `ssh -R` route is unaffected, because the remote side sees loopback.
+
 ### 5.3 Brand support
 
 | Brand | Target support | What it needs |
 |---|---|---|
 | Claude | Yes | S4 spawn move, MCP URL |
 | Codex | Yes | MCP URL. Gate hooks are needed for Familiar only. |
-| Cursor | Yes | MCP URL in `.cursor/mcp.json`. `--plugin-dir` hooks are needed for Familiar only. |
+| Cursor | Yes | MCP URL via `KLERON_MCP_URL`, read by Kleron's `--plugin-dir` MCP plugin (mount Kleron's data dir). `--plugin-dir` hooks are needed for Familiar only. |
 | Kiro | Phase 2 | Client-tool shell must run through the target (`docker exec … sh -c`). Fs writes are fine under same-path mounts once roots are confined. |
 | HTTP-agentic | Phase 2 | Same as Kiro for `coreTools` shell. |
 | Antigravity | No | Host language server |

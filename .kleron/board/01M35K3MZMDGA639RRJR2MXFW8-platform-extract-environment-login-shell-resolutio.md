@@ -1,7 +1,7 @@
 ---
 taskId: 01M35K3MZMDGA639RRJR2MXFW8
 title: 'platform: extract environment & login shell resolution (environment.ts)'
-status: backlog
+status: todo
 priority: high
 labels:
   - platform
@@ -10,10 +10,21 @@ labels:
 workstream: WS22
 workstreamId: WS22-2
 effort: medium
-order: 84
+order: 3
 created: '2026-09-22T22:17:15.500Z'
-updated: '2026-09-23T15:10:19.128Z'
+updated: '2026-11-10T22:10:37.499Z'
 ---
+## Status (2026-11-27 hygiene pass)
+
+**Already landed (PR #91):** `src/main/platform/environment.ts` exists with `resolveLoginShellPATH` / `getLoginShellPath`. `TerminalManager.ts`, `AntigravityServerManager.ts` and `familiar/upkeep/exec.ts` import it from `../platform`.
+
+**What's left:**
+- Move the callers still going through the `services/shells.ts` shim onto `platform/`: `services/CapabilityService.ts`, `services/McpLibraryService.ts`, `services/OllamaDetectService.ts`, `services/delegate/runners.ts` and `executors/registryHost.ts`.
+- Replace the lazy `require('../shells')` in `executors/ClaudeCloudExecutor.ts` and `executors/CodexCloudExecutor.ts` first.
+- Delete the re-export shim in `services/shells.ts`.
+
+The body below names `ClaudeStreamSession.ts` and the codex/cursor `session.ts` files as callers. They no longer import `resolveLoginShellPATH`, so ignore those bullets.
+
 Extract `resolveLoginShellPATH()` and login shell environment discovery (macOS `dscl`, `-ilc` login shell execution, Windows environment) from `src/main/services/shells.ts` into `src/main/platform/environment.ts`. Decouple environment discovery from terminal UI and wire all background CLI adapters (`ClaudeStreamSession`, `codex`, `cursor`, `antigravity`) to use the unified platform environment service.
 
 ## Progress

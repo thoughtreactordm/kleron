@@ -24,10 +24,12 @@ const IDENTITY_RETRY_MS = 30_000
 
 /**
  * The invite's permissions, and nothing more: View Channel (1 << 10), Send
- * Messages (1 << 11), Read Message History (1 << 16), Create Public Threads
- * (1 << 35) and Send Messages in Threads (1 << 38).
+ * Messages (1 << 11), Embed Links (1 << 14), Read Message History (1 << 16),
+ * Manage Webhooks (1 << 29), Create Public Threads (1 << 35) and Send Messages
+ * in Threads (1 << 38). Embed Links and Manage Webhooks let each Familiar post
+ * as itself (spec-familiar-squad U30); without them it falls back to the bot.
  */
-export const DISCORD_INVITE_PERMISSIONS = '309237713920'
+export const DISCORD_INVITE_PERMISSIONS = '309774601216'
 
 /** A server install (`integration_type=0`): a user install leaves the bot in no server. */
 export function discordInviteUrl(appId: string): string {

@@ -9,6 +9,7 @@
  */
 
 import { resolveRamp, RAMP_STEPS, type RampSpec, type RampSteps } from './ramp'
+import { normalizeLength } from './spacing'
 import {
   COLOR_ROLES,
   findToken,
@@ -40,7 +41,8 @@ export interface ResolvedTheme {
   readonly cssVars: ReadonlyMap<string, string>
   /**
    * Overrides that named a real token but could not be resolved — an
-   * unparseable colour, a palette name that is not Tailwind's. Reported so the
+   * unparseable colour, a palette name that is not Tailwind's, a length that is
+   * not px, rem or a bare zero (see `lengthPx`). Reported so the
    * editor can mark the row rather than showing a value nobody chose.
    */
   readonly unresolved: readonly string[]
@@ -136,8 +138,21 @@ export function resolveTheme(options: ResolveOptions): ResolvedTheme {
   // 5. The user, last — except for the motion clamp below.
   for (const [id, value] of Object.entries(overrides)) {
     if (isRampSpec(value)) continue // handled in step 1
-    if (!findToken(id)) {
+    const token = findToken(id)
+    if (!token) {
       unknown.push(id)
+      continue
+    }
+    if (token.kind === 'length') {
+      // Length tokens feed `calc()` ladders (radius, type scale), where one
+      // invalid value invalidates every step derived from it. A value that is
+      // not a length keeps the theme's own and is reported, like a bad colour.
+      const length = normalizeLength(value)
+      if (length === null) {
+        unresolved.push(id)
+        continue
+      }
+      tokens.set(id, length)
       continue
     }
     tokens.set(id, value)

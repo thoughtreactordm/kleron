@@ -1,6 +1,24 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
+import type {
+  DispatchStatusSnapshot,
+  FamiliarsSkip,
+  HubDispatchReply,
+  HubDispatchRequest,
+  HubJobDispatchRequest,
+  LiveSpace,
+  SpaceRestoreFailure,
+  SpaceEntry,
+  SpaceId,
+  SpaceLifecycleResult,
+  SpaceOpenInput,
+  SpaceOpenResult,
+  SpaceStatusReport,
+  SpaceTag,
+  SpaceUpsert
+} from '../shared/spaces'
+import type { SpacesMenuModel } from '../shared/spacesMenu'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
@@ -12,8 +30,7 @@ import type {
   Workspace,
   ActiveRepo,
   AddFolderResult,
-  RemoveFolderResult,
-  OpenWorkspaceResult
+  RemoveFolderResult
 } from '../shared/workspace'
 import type {
   LspDiagnosticsPayload,
@@ -22,6 +39,7 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
+  LspReleasedPayload,
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
@@ -106,14 +124,18 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
-      onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      onFsChanged: (
+        callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+      ) => () => void
       // Workspace search (WS29-4)
       searchStart: (opts: SearchStartOptions) => Promise<string>
       searchCancel: (searchId: string) => Promise<void>
       onSearchResults: (callback: (event: SearchResultsEvent) => void) => () => void
       onSearchDone: (callback: (event: SearchDoneEvent) => void) => () => void
       onGitChanged: (
-        callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+        callback: (
+          payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+        ) => void
       ) => () => void
       gitStatus: () => Promise<GitStatusResult>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
@@ -225,13 +247,174 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<void>
       storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       getStartupProject: () => Promise<string | null>
-      projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
+      projectSpaceIcon: (dir: string) => Promise<string | null>
       getClaimedByOthers: () => Promise<string[]>
+      /** The space registry (WS35-1), most recently opened first. */
+      spacesList: () => Promise<SpaceEntry[]>
+      /** Every live space's peek status, for Hub chats' `kleron_spaces_list` (WS35-23). */
+      setSpacesStatus: (reports: SpaceStatusReport[]) => void
+      /** Record an open: bumps the matching entry's lastOpened or adds one. */
+      spacesUpsert: (input: SpaceUpsert) => Promise<SpaceEntry>
+      spacesSetPinned: (id: string, pinned: boolean) => Promise<SpaceEntry>
+      /** Stop or allow Familiars' automatic runs in a space. */
+      spacesSetFamiliarsOff: (id: string, off: boolean) => Promise<SpaceEntry>
+      /** Why Familiars' automatic runs skip the space, or null when they run there. */
+      spacesFamiliarsSkip: (id: string) => Promise<FamiliarsSkip | null>
+      /** Pins in this order; unlisted pins follow. */
+      spacesReorderPins: (ids: string[]) => Promise<SpaceEntry[]>
+      spacesRename: (id: string, name: string) => Promise<SpaceEntry>
+      spacesRemove: (id: string) => Promise<void>
+      /** Show the space's folder (or workspace file) in the OS file manager. */
+      spacesReveal: (id: string) => Promise<void>
+      /** Main asks this window to start a Hub dispatch's chat (WS35-24). Main window only. */
+      onHubDispatch: (callback: (request: HubDispatchRequest) => void) => () => void
+      /** Main asks this window to start a squad Hub job's chat in the Hub (WS37-26). Main window only. */
+      onHubJobDispatch: (callback: (request: HubJobDispatchRequest) => void) => () => void
+      /** Answer a dispatch once its chat exists (or why it couldn't be made). */
+      hubDispatchReply: (reply: HubDispatchReply) => void
+      /** A dispatched chat's status from its space's db, for the Hub's dispatch card (WS35-25). */
+      hubDispatchStatus: (chatId: string) => Promise<DispatchStatusSnapshot | null>
+      /** Start a squad job by hand (WS37-2). Dev builds only. `space` is an id or name. */
+      squadDevStartJob: (input: {
+        familiar: string
+        space: string
+        cardId?: string
+        message?: string
+      }) => Promise<import('../shared/familiar/squad').Job>
+      /** What each card the squad touched shows: route, Familiar, job (WS37-5, U4). */
+      squadBoard: (spaceId: string) => Promise<import('../shared/familiar/squad').SquadCardView[]>
+      /** Hand cards straight to a Familiar: a drop on its avatar (R9). */
+      squadAssign: (input: {
+        spaceId: string
+        cardIds: string[]
+        familiar: string
+      }) => Promise<void>
+      /** Your pick on a route ask (R10). */
+      squadAnswerRoute: (input: { askId: string; familiar: string }) => Promise<void>
+      /** Routes or squad jobs changed: refetch `squadBoard`. */
+      onSquadChanged: (callback: () => void) => () => void
+      /** The squad's Familiars, for their Hub threads (WS37-8). Empty while the squad is off. */
+      squadRoster: () => Promise<import('../shared/familiar/squadThread').SquadRosterEntry[]>
+      /** Each Familiar's strip tile and peek (WS37-9, R24, U1). Empty while the squad is off. */
+      squadStatus: () => Promise<import('../shared/familiar/squadThread').SquadFamiliarStatus[]>
+      /** The squad's open asks, as Needs you lists them (WS37-11, R23, U2). Empty while the squad is off. */
+      squadAsks: () => Promise<import('../shared/familiar/squadThread').SquadAskView[]>
+      /**
+       * A click on an ask: `do` runs it (Send, Delete, Allow once, file the card), `dismiss`
+       * drops it. `draft` is a post's edited text. Throws with why; the ask keeps the error.
+       */
+      squadActAsk: (input: {
+        id: string
+        action: 'do' | 'dismiss'
+        draft?: string
+      }) => Promise<unknown>
+      /** Give a hint and retry a stuck job (U17). */
+      squadRetryJob: (input: { jobId: string; hint: string }) => Promise<void>
+      /** Move a stuck job's card to To Do (U17). */
+      squadStuckToTodo: (input: { jobId: string }) => Promise<void>
+      /** One squad job, for its chat's header (WS37-13); null when it's gone. */
+      squadJob: (jobId: string) => Promise<import('../shared/familiar/squad').Job | null>
+      /** Stop a job: its turn stops and it ends stuck, with the ways out (WS37-13). */
+      squadStopJob: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
+      /** Take a job over (U14): the Familiar stops and the chat, card and worktree are yours. */
+      squadTakeOver: (input: { jobId: string }) => Promise<import('../shared/familiar/squad').Job>
+      /** The Hub's Squad box: pause, allowance, busiest window, next schedule (U3); null while off. */
+      squadSummary: () => Promise<import('../shared/familiar/squadThread').SquadSummary | null>
+      /**
+       * Pause or resume one Familiar, or the squad with no `familiar`: running
+       * jobs park, nothing new starts (U18).
+       */
+      squadPause: (input: { familiar?: string; paused: boolean }) => Promise<void>
+      /** The squad list and first-run card (U7, U10). Read from the folder even while the squad is off. */
+      squadList: () => Promise<import('../shared/familiar/squad').SquadList>
+      squadAvatarRenders: (renders: { familiar: string; png: string }[]) => Promise<void>
+      /** Switch a Familiar's domain on or off (R11). A switch-on past the domain cap is refused (R7). */
+      squadSetOn: (input: {
+        familiar: string
+        on: boolean
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Change a Familiar's look in its domain file. */
+      squadSetLook: (input: {
+        familiar: string
+        avatar: import('../shared/familiar/squad').SquadAvatar
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Put a built-in's shipped file back over your edits, keeping its switch (U9). */
+      squadResetBuiltIn: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Remove a domain by deleting its file. Refused while it has a job open. */
+      squadRemove: (input: {
+        familiar: string
+      }) => Promise<import('../shared/familiar/squad').SquadList>
+      /** Bring every removed built-in back (U9): on while there's room under the cap, else off. */
+      squadRestoreBuiltIns: () => Promise<import('../shared/familiar/squad').SquadList>
+      /** Draft a new Familiar's domain file from a sentence (R11, U19). Throws when no model can. */
+      squadDraftFamiliar: (
+        sentence: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Check an edited draft the way the roster will load it. */
+      squadCheckFamiliar: (
+        file: string
+      ) => Promise<import('../shared/familiar/squad').FamiliarDraftCheck>
+      /** Add a new Familiar from its file: on while there's room under the cap, else off. */
+      squadAddFamiliar: (file: string) => Promise<import('../shared/familiar/squad').SquadList>
+      /** A Familiar's domain file, for the editor (it lives outside every repo, R21). */
+      squadDomainFile: (familiar: string) => Promise<string>
+      /** Every squad memory entry with its file (U27): Settings → Squad lists them. */
+      squadMemory: () => Promise<import('../shared/familiar/squad').SquadMemoryItem[]>
+      /** Delete one memory entry's file; you confirm first (R14). */
+      squadForgetMemory: (input: {
+        id: string
+        scope: import('../shared/familiar/squad').SquadMemoryScope
+      }) => Promise<void>
+      /** A Familiar's jobs, newest first: its recent work, and the one a thread message steers. */
+      squadJobs: (familiar: string) => Promise<import('../shared/familiar/squad').Job[]>
+      /** Who an unaddressed message to the squad goes to (R12). */
+      squadRouteMessage: (
+        text: string
+      ) => Promise<import('../shared/familiar/squadThread').SquadMessageRoute>
+      /** A cheap-model summary of a thread's older messages; null when no model could. */
+      squadSummarizeThread: (input: { name: string; transcript: string }) => Promise<string | null>
+      /** Fold a thread's older messages into its summary (R25). */
+      squadCompactThread: (input: {
+        conversationId: string
+        foldIds: string[]
+        summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+      }) => Promise<void>
+      /** A job line for a Familiar's thread. */
+      onSquadThreadLine: (
+        callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+      ) => () => void
+      /** `kleron_squad_message`: deliver a message to the squad, then answer with `squadDeliverReply`. */
+      onSquadDeliver: (
+        callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+      ) => () => void
+      squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply) => void
+      /** A Familiar's reply to a chat-app message, to post back there as it (U33). */
+      squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply) => void
+      onSpacesChanged: (callback: () => void) => () => void
+      /** The spaces live in main (WS35-9). */
+      spaceList: () => Promise<LiveSpace[]>
+      /** Claim and load a space without showing it; an already-live space comes back as is. */
+      spaceOpen: (input: SpaceOpenInput) => Promise<SpaceOpenResult>
+      /** Make a live space the visible one. Tears nothing down (H2). */
+      spaceShow: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      /** The spaces the launch couldn't bring back (H26), once: a second call gets none. */
+      spaceTakeRestoreFailures: () => Promise<SpaceRestoreFailure[]>
+      /** Leave the visible space (or only `id`, when visible) for the Hub. Keeps its claim. */
+      spaceHide: (id?: SpaceId) => Promise<SpaceLifecycleResult>
+      /** End a live space: release its claims, close its chat DBs, stop its dev servers. */
+      spaceSuspend: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      spaceClose: (id: SpaceId) => Promise<SpaceLifecycleResult>
+      onSpaceLiveChanged: (callback: (spaces: LiveSpace[]) => void) => () => void
       /** Whether a workspace folder is inside a git working tree (WS24-12). */
       projectGitState: (dir: string) => Promise<{ isRepo: boolean | null }>
       /** `git init` a workspace folder with a .gitignore and an initial commit. */
       projectInitGit: (dir: string) => Promise<void>
-      isProjectClaimed: (projectPath: string) => Promise<boolean>
+      /** The other live instance holding this project, or null (H28). */
+      projectClaimHolder: (
+        projectPath: string
+      ) => Promise<import('../shared/spaces').ClaimHolder | null>
       onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
       workspaceGet: () => Promise<Workspace | null>
@@ -242,7 +425,6 @@ declare global {
       workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
       workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
       workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>
-      workspaceOpen: (filePath: string) => Promise<OpenWorkspaceResult>
       workspaceSaveAsDialog: () => Promise<string | null>
       workspaceOpenDialog: () => Promise<string | null>
       onWorkspaceChanged: (callback: () => void) => () => void
@@ -254,6 +436,8 @@ declare global {
       respondClose: (proceed: boolean) => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
+      /** macOS: rebuild the native Spaces menu from this model (picks return via onMenuAction). */
+      setSpacesMenu: (model: SpacesMenuModel) => void
       // Settings IPC (WS-A-2)
       settingsGet: (key: string) => Promise<unknown>
       settingsGetAll: () => Promise<Record<string, unknown>>
@@ -283,6 +467,8 @@ declare global {
         ladder: import('../shared/delegate/route').TierLadder
       ) => Promise<import('../shared/delegate/route').LadderStatus>
       delegatorSuggestLadder: () => Promise<import('../shared/delegate/route').TierLadder>
+      /** Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one. */
+      delegatorGeminiModels: () => Promise<Array<{ id: string; label?: string }>>
       // Jev decisions (WS23-3)
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId
@@ -549,14 +735,9 @@ declare global {
       httpAgenticRunPricing: (
         reqs: import('../shared/agents/runCost').RunPricingRequest[]
       ) => Promise<Record<string, import('../shared/agents/runCost').RunPricing | null>>
-      antigravityListModels: () => Promise<{
-        models: {
-          key: string
-          displayName: string
-          vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
-        }[]
-        health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
-      }>
+      antigravityListModels: (
+        force?: boolean
+      ) => Promise<import('../shared/antigravityCatalog').AntigravityModelList>
       antigravityIsInstalled: () => Promise<boolean>
       kiroListModels: (
         force?: boolean
@@ -613,9 +794,17 @@ declare global {
       ) => () => void
       // Formatter config IPC
       formatterResolveConfig: () => Promise<{
-        prettier: Record<string, unknown> | null
         biome: Record<string, unknown> | null
       }>
+      /** Format as the file's own project Prettier would; `fallback` when it has none. */
+      formatterPrettierFormat: (
+        source: string,
+        filePath: string
+      ) => Promise<
+        | { ok: true; code: string }
+        | { ok: false; error: string }
+        | { fallback: true; config: Record<string, unknown> | null }
+      >
       formatterBiomeFormat: (
         source: string,
         languageId: string,
@@ -638,6 +827,7 @@ declare global {
       onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
+      onLspReleased: (callback: (payload: LspReleasedPayload) => void) => () => void
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,
@@ -706,16 +896,22 @@ declare global {
       }) => Promise<{ ok: true; data?: unknown } | { ok: false; error: string }>
       // Chat persistence IPC (M3 — P1)
       chatCreateConversation: (
-        input: import('../shared/chatDb').CreateConversationInput
+        input: import('../shared/chatDb').CreateConversationInput,
+        /** Omitted: the open project's db (scratch when none is open). A space id: that live space's. */
+        scope?: import('../shared/chatDb').ChatCreateTarget
       ) => Promise<import('../shared/chatDb').Conversation>
       chatGetConversation: (id: string) => Promise<import('../shared/chatDb').Conversation | null>
-      chatListConversations: () => Promise<import('../shared/chatDb').Conversation[]>
-      chatListConversationSummaries: () => Promise<import('../shared/chatDb').ConversationSummary[]>
+      chatListConversations: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').Conversation[]>
+      chatListConversationSummaries: (
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ConversationSummary[]>
       chatUpdateConversation: (
         id: string,
         input: import('../shared/chatDb').UpdateConversationInput
-      ) => Promise<void>
-      chatDeleteConversation: (id: string) => Promise<void>
+      ) => Promise<void | null>
+      chatDeleteConversation: (id: string) => Promise<void | null>
       chatAddMessage: (
         conversationId: string,
         input: import('../shared/chatDb').CreateMessageInput
@@ -727,17 +923,23 @@ declare global {
           options: import('../shared/chatDb').ChatMessagesPageOptions
         ): Promise<import('../shared/chatDb').ChatMessagesPage>
       }
-      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void>
-      chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
-      chatPruneConversations: (maxCount: number) => Promise<number>
-      /** Move live welcome-chat conversations into the open project; returns the ids moved. */
-      chatAdoptScratchConversations: (ids: string[]) => Promise<string[]>
-      chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
+      chatDeleteMessage: (conversationId: string, messageId: string) => Promise<void | null>
+      chatSearchMessages: (
+        query: string,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<import('../shared/chatDb').ChatSearchResult[]>
+      chatPruneConversations: (
+        maxCount: number,
+        scope?: import('../shared/chatDb').ChatScope
+      ) => Promise<number>
+      chatUpsertAgentRun: (
+        input: import('../shared/chatDb').UpsertAgentRunInput
+      ) => Promise<void | null>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
-      chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>
+      chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void | null>
       chatUpsertSubagentRun: (
         input: import('../shared/chatDb').UpsertSubagentRunInput
-      ) => Promise<void>
+      ) => Promise<void | null>
       chatListSubagentRuns: (
         conversationId: string
       ) => Promise<import('../shared/chatDb').PersistedSubagentRun[]>
@@ -786,6 +988,10 @@ declare global {
       ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      /** The brand and model a conversation's live session runs; null when it has none. */
+      claudeStreamGetAgent: (
+        conversationId: string
+      ) => Promise<{ brand: import('../shared/adapters/types').AgentBrand; model?: string } | null>
       /** True when the session was started to resume one its agent no longer has. */
       claudeStreamLostResume: (conversationId: string) => Promise<boolean>
       claudeStreamGetActiveTurn: (
@@ -807,6 +1013,7 @@ declare global {
         port: number
         sessionToken: string
         bearerToken: string
+        headerAuthUrl: string
         configFilePath?: string
       }>
       kleronMcpBindTerminal: (sessionToken: string, terminalId: string) => Promise<void>
@@ -846,7 +1053,7 @@ declare global {
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
-      onKanbanChanged: (callback: () => void) => () => void
+      onKanbanChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)
       workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
       workstreamList: () => Promise<import('../shared/kanban').Workstream[]>
@@ -863,7 +1070,7 @@ declare global {
       workstreamSetProjectConfig: (
         config: import('../shared/kanban').WorkstreamConfig | null
       ) => Promise<void>
-      onWorkstreamsChanged: (callback: () => void) => () => void
+      onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)
       taskBindWorktree: (
         input: import('../shared/kanban').TaskWorktreeBindInput
@@ -888,7 +1095,7 @@ declare global {
       wikiResolveLink: (target: string) => Promise<import('../shared/wiki').WikiResolveResult>
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
-      onWikiChanged: (callback: () => void) => () => void
+      onWikiChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
       proseGetConfig: () => Promise<import('../shared/prose').ProseState>
       prosePin: (
@@ -954,7 +1161,7 @@ declare global {
       proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
       proseAiCancel: (jobId: string) => Promise<boolean>
       onProseConfigChanged: (
-        callback: (state: import('../shared/prose').ProseState) => void
+        callback: (state: import('../shared/prose').ProseState, tag?: SpaceTag) => void
       ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>

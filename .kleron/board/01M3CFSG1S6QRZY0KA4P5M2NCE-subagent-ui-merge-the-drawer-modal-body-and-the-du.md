@@ -3,7 +3,7 @@ taskId: 01M3CFSG1S6QRZY0KA4P5M2NCE
 title: >-
   subagent UI: merge the drawer/modal body and the duplicated capping and status
   helpers
-status: backlog
+status: todo
 priority: low
 labels:
   - chat-ui
@@ -12,10 +12,20 @@ labels:
 workstream: WS25
 workstreamId: WS25-12
 effort: medium
-order: 109
+order: 21
 created: '2026-09-25T14:33:58.060Z'
-updated: '2026-09-25T14:33:58.060Z'
+updated: '2026-11-10T22:10:37.757Z'
 ---
+## Status (2026-11-27 hygiene pass)
+
+**Already landed (PR #117):** shared status icons via `composables/useSubagentStatus.ts`, used by `ChatSubagentDrawer.vue` and `agents/SubagentRow.vue`.
+
+**What's left:**
+- Item 1: one shared pane/body for `ChatSubagentDrawer.vue` and `SubagentModal.vue`. Both still wire `SubagentHeaderMeta` and `useSubagentStatus` separately.
+- Item 2: `SubagentDetail.vue` still hardcodes `MAX_VISIBLE_ACTIVITY = 5` and ignores `chat.tools.maxVisibleCalls`. Reuse `capRoundGroups` (`useMessageSegments.ts`) or the same capping as `RoundCardList.vue`.
+- Item 6: the inline copy-feedback timer in `SubagentDetail.vue`.
+- Items 4 and 5 were not re-checked.
+
 Duplication in the subagent views. There is no performance cost; this is maintenance and drift.
 
 ## Status (2026-09-25)

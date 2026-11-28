@@ -14,7 +14,15 @@
 /**
  * Brands a delegate can run on. The HTTP-agentic ones (`ollama`, `openrouter`,
  * `vercel-gateway`) share the KRA runner; `claude`, `codex` and `cursor` are
- * one-shot CLI runners. Kimi joins once its provider is wired.
+ * one-shot CLI runners; `antigravity` is the `agy acp` runner. Kimi joins once
+ * its provider is wired.
+ *
+ * Antigravity runs only on a Gemini API key or Vertex sign-in (WS40-3): a
+ * delegate is an agent loop, and Antigravity's terms (Section 6) bar that on a
+ * Google subscription whatever the transport. See
+ * `docs/provider-terms-audit.md` §2.5. Without one, its ids are `excluded`
+ * (`setAntigravityDelegateGate`), and the runner refuses a session that comes
+ * back on a subscription anyway.
  */
 export const DELEGATE_BRANDS = [
   'ollama',
@@ -38,16 +46,48 @@ export interface DelegateTarget {
  * error. `unavailable` is the one non-structural kind: a well-formed id whose
  * model the brand cannot run right now (not installed, not in the live
  * catalog); its message lists what the brand can run so the caller retries
- * with a real id.
+ * with a real id. `excluded` is a brand Kleron refuses to run as a delegate
+ * on purpose; `note` is its short form for a ladder row or route trail.
  */
 export class DelegateIdError extends Error {
   constructor(
-    public readonly kind: 'malformed' | 'unknown-brand' | 'empty-model' | 'unavailable',
-    message: string
+    public readonly kind:
+      | 'malformed'
+      | 'unknown-brand'
+      | 'empty-model'
+      | 'unavailable'
+      | 'excluded',
+    message: string,
+    public readonly note?: string
   ) {
     super(message)
     this.name = 'DelegateIdError'
   }
+}
+
+/** Short form of the Antigravity refusal, for a ladder row badge or a route trail. */
+export const ANTIGRAVITY_DELEGATE_NOTE = 'delegates need a Gemini API key or Vertex'
+
+function antigravityExcluded(id: string): DelegateIdError {
+  return new DelegateIdError(
+    'excluded',
+    `"${id}" can't run as a delegate yet. Antigravity's terms don't allow an agent to drive a ` +
+      'Google subscription, so Gemini delegates need a Gemini API key or Vertex: set one up ' +
+      'in Settings → Agent runtimes → Antigravity, pick a model from another brand, or remove ' +
+      'this one from the routing profile in Settings → Routing.',
+    ANTIGRAVITY_DELEGATE_NOTE
+  )
+}
+
+/**
+ * Whether a Gemini API key or Vertex sign-in is configured. Closed until main
+ * wires the real check (`delegate/index.ts`), so nothing runs Gemini
+ * delegates by default.
+ */
+let antigravityDelegateGate: () => boolean = () => false
+
+export function setAntigravityDelegateGate(gate: () => boolean): void {
+  antigravityDelegateGate = gate
 }
 
 function isDelegateBrand(value: string): value is DelegateBrand {
@@ -56,7 +96,8 @@ function isDelegateBrand(value: string): value is DelegateBrand {
 
 /**
  * Parse `<brand>:<model>` → {brand, model}. Throws `DelegateIdError` on a
- * missing colon, an unknown brand, or an empty model — never returns a partial.
+ * missing colon, an unknown or excluded brand, or an empty model — never
+ * returns a partial.
  */
 export function parseDelegateId(id: string): DelegateTarget {
   const trimmed = id.trim()
@@ -69,6 +110,7 @@ export function parseDelegateId(id: string): DelegateTarget {
   }
   const brand = trimmed.slice(0, colon).trim()
   const model = trimmed.slice(colon + 1).trim()
+  if (brand === 'antigravity' && !antigravityDelegateGate()) throw antigravityExcluded(trimmed)
   if (!isDelegateBrand(brand)) {
     throw new DelegateIdError(
       'unknown-brand',

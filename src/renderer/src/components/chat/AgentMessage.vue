@@ -5,6 +5,7 @@
     :parts="[]"
     side="left"
     variant="ghost"
+    :ui="{ body: 'flex-1' }"
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
@@ -127,9 +128,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
-import type { ContextCard } from '@shared/contextCards'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
-import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -211,7 +210,6 @@ async function copyMessage(): Promise<void> {
 // It takes the right-click from the global edit menu, so it copies too: the
 // selection when there is one inside this message, else the whole message.
 
-const hand = useHandToFamiliar()
 const bodyRef = ref<HTMLElement | null>(null)
 const menuItems = ref<ContextMenuItem[][]>([])
 
@@ -224,28 +222,10 @@ function selectedText(): string {
   return selection.toString().trim()
 }
 
-function messageCard(text: string, excerpt: boolean): ContextCard {
-  const who = props.msg.agentLabel || 'Agent'
-  return {
-    id: crypto.randomUUID(),
-    type: 'pasted-text',
-    title: excerpt ? `Excerpt of ${who}'s message` : `${who}'s message`,
-    summary: text.length > 80 ? `${text.slice(0, 80)}…` : text,
-    content: text,
-    source: {
-      panelId: 'chat',
-      metadata: { conversationId: conversationId.value, messageId: props.msg.id }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
-}
-
 /** Built when it opens, so it sees the selection the right-click left. */
 function onMenuOpen(open: boolean): void {
   if (!open) return
   const excerpt = selectedText()
-  const text = excerpt || props.msg.content
   menuItems.value = [
     [
       excerpt
@@ -254,8 +234,7 @@ function onMenuOpen(open: boolean): void {
             icon: 'i-lucide-copy',
             onSelect: () => void copyToClipboard(excerpt)
           }
-        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() },
-      ...(text ? hand.menuItem(() => messageCard(text, !!excerpt)) : [])
+        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() }
     ]
   ]
 }

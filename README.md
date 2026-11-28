@@ -20,14 +20,14 @@
 
 ## Stack
 
-- Electron 39 + `electron-vite` 5 (Vite 7)
+- Electron 45 + `electron-vite` 6 (Vite 8)
 - Vue 3 + Vue Router + Pinia
 - TypeScript across main, preload, renderer, and shared code
 - `@nuxt/ui` v4 as the renderer component library, Tailwind CSS v4
 - Dockview (panel system)
 - CodeMirror 6 (editor), Shiki (syntax highlighting)
 - xterm + `node-pty`
-- `better-sqlite3` (chat persistence), `electron-store` (settings)
+- `better-sqlite3` (chat persistence); settings are a `settings.json` file managed by `SettingsService`
 - `simple-git`
 - `@modelcontextprotocol/sdk` (Kleron MCP server)
 - Mermaid

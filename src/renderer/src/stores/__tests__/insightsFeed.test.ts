@@ -1,0 +1,50 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useInsightsFeedStore } from '../insightsFeed'
+import type { InsightBatchItem, InsightEvent } from '@shared/preview/insights'
+
+function request(id: string, timestamp: number): InsightEvent {
+  return {
+    id,
+    timestamp,
+    category: 'network',
+    severity: 'info',
+    sessionId: 's1',
+    summary: `GET /${id}`,
+    detail: { category: 'network', method: 'GET', url: `http://localhost/${id}` }
+  } as InsightEvent
+}
+
+const eventItem = (event: InsightEvent): InsightBatchItem => ({ kind: 'event', event })
+
+describe('insightsFeed — applyBatch', () => {
+  let store: ReturnType<typeof useInsightsFeedStore>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    store = useInsightsFeedStore()
+  })
+
+  it('trims a batch past the cap down to the newest events', () => {
+    store.setRetentionCap(3)
+    store.applyBatch([1, 2, 3, 4, 5].map((n) => eventItem(request(`r${n}`, n))))
+    expect(store.events.map((e) => e.id)).toEqual(['r3', 'r4', 'r5'])
+    expect(store.networkEventCount).toBe(3)
+  })
+
+  it('applies an update to an event earlier in the same batch', () => {
+    store.applyBatch([
+      eventItem(request('r1', 1)),
+      {
+        kind: 'update',
+        update: { id: 'r1', patch: { detail: { status: 404 } } }
+      } as InsightBatchItem
+    ])
+    expect(store.events[0].detail).toMatchObject({ status: 404 })
+  })
+
+  it('keeps timestamp order when an event arrives late', () => {
+    store.applyBatch([eventItem(request('r2', 2)), eventItem(request('r1', 1))])
+    expect(store.events.map((e) => e.id)).toEqual(['r1', 'r2'])
+  })
+})

@@ -263,7 +263,7 @@ const TYPE_FIELDS: {
     os: 'notifications.os.familiar',
     ntfy: 'notifications.ntfy.familiar',
     description:
-      "Familiar's other notices: the brief, and on the phone a finished request. The tray badge counts them either way."
+      "The squad's pings. Settings → Squad → Pings picks which: needs you, brief, done and stuck."
   },
   {
     type: 'wellbeing',

@@ -12,6 +12,7 @@ import {
   SECRET_PLAIN_PREFIX,
   SECRET_SETTING_KEYS,
   isSecretSettingKey,
+  plainSecretValue,
   type SecretSettingKey,
   type SecretsStatus
 } from '../../shared/settings/secrets'
@@ -148,7 +149,7 @@ export class SecretsService {
     }
     const stored = this.stored(key)
     if (!stored) return ''
-    if (!stored.startsWith(SECRET_ENC_PREFIX)) return this.decodePlain(stored)
+    if (!stored.startsWith(SECRET_ENC_PREFIX)) return plainSecretValue(stored)
     const cached = this.cache.get(key)
     if (cached?.stored === stored) return cached.plaintext
     // Changed underneath us (hand edit) and refresh() hasn't caught up yet.
@@ -167,7 +168,7 @@ export class SecretsService {
       this.clear(key)
       return
     }
-    const encoded = await this.encode(value)
+    const encoded = await this.encodeSecret(value)
     // Cache first: settings.set emits `changed`, whose refresh() should hit.
     this.cache.set(key, { stored: encoded, plaintext: value })
     this.settings.set(key, encoded)
@@ -186,7 +187,7 @@ export class SecretsService {
       const stored = this.stored(key)
       if (!stored || stored.startsWith(SECRET_ENC_PREFIX)) continue
       try {
-        await this.set(key, this.decodePlain(stored))
+        await this.set(key, plainSecretValue(stored))
         moved.push(key)
       } catch (err) {
         console.warn(`[SecretsService] failed to encrypt ${key}: ${errorMessage(err)}`)
@@ -211,8 +212,7 @@ export class SecretsService {
       }
       if (this.cache.get(key)?.stored === stored) continue
       try {
-        const b64 = stored.slice(SECRET_ENC_PREFIX.length)
-        const { plaintext, shouldReEncrypt } = await this.crypto.decrypt(Buffer.from(b64, 'base64'))
+        const { plaintext, shouldReEncrypt } = await this.decodeSecret(stored)
         // A set() that landed while we awaited wins; don't clobber it.
         if (this.stored(key) !== stored) continue
         this.cache.set(key, { stored, plaintext })
@@ -229,27 +229,37 @@ export class SecretsService {
     return typeof raw === 'string' ? raw : ''
   }
 
-  private async encode(plaintext: string): Promise<string> {
+  /** Whether a secret can be kept at all: OS encryption, or the plaintext fallback allowed. */
+  canStoreSecret(): boolean {
+    return this.isEncryptionAvailable() || this.settings.get('secrets.allowPlaintextFallback')
+  }
+
+  /**
+   * Encode a value for storage: `enc:v1:` ciphertext, or the `plain:v1:`
+   * fallback when allowed. Also used for secrets kept outside settings.json
+   * (squad.db's webhook tokens). Rejects when neither is possible.
+   */
+  async encodeSecret(plaintext: string): Promise<string> {
     if (this.isEncryptionAvailable()) {
       const buf = await this.crypto.encrypt(plaintext)
       return SECRET_ENC_PREFIX + buf.toString('base64')
     }
     if (!this.settings.get('secrets.allowPlaintextFallback')) {
       throw new Error(
-        'OS encryption is unavailable and plaintext fallback is disabled. Enable the fallback in Settings or set up a system keyring.'
+        'Not saved: no system keyring is reachable to encrypt it, and plaintext fallback is off. Install or unlock a Secret Service keyring (GNOME Keyring, KWallet, KeePassXC) and try again, or turn on Allow Plaintext Fallback in Settings → Providers.'
       )
     }
     return SECRET_PLAIN_PREFIX + plaintext
   }
 
-  /** Decode a non-ciphertext value: prefixed fallback or legacy hand-edited plaintext. */
-  private decodePlain(stored: string): string {
-    if (stored.startsWith(SECRET_PLAIN_PREFIX)) {
-      return stored.slice(SECRET_PLAIN_PREFIX.length)
+  /** Decode what `encodeSecret` wrote, or a legacy bare value. Rejects when ciphertext won't decrypt. */
+  async decodeSecret(stored: string): Promise<{ plaintext: string; shouldReEncrypt: boolean }> {
+    if (!stored.startsWith(SECRET_ENC_PREFIX)) {
+      return { plaintext: plainSecretValue(stored), shouldReEncrypt: false }
     }
-    return stored
+    const b64 = stored.slice(SECRET_ENC_PREFIX.length)
+    return this.crypto.decrypt(Buffer.from(b64, 'base64'))
   }
-
   private storageKind(stored: string): 'encrypted' | 'plaintext' {
     return stored.startsWith(SECRET_ENC_PREFIX) ? 'encrypted' : 'plaintext'
   }

@@ -7,22 +7,33 @@
       <UPopover
         v-model:open="open"
         :modal="false"
-        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom', sideOffset: 4 }"
-        :ui="{ content: 'w-[min(22rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
+        :content="{
+          align: 'start',
+          side: isEdgeGroup ? 'top' : 'bottom',
+          sideOffset: TAB_JOIN_GAP
+        }"
+        :ui="{ content: contentClass }"
       >
         <UTooltip text="Add panel">
           <UButton
+            ref="trigger"
             icon="i-lucide-plus"
             size="xs"
             variant="ghost"
             color="secondary"
             square
+            class="px-2"
+            :class="buttonClass"
           />
         </UTooltip>
 
         <template #content>
+          <TabJoinSeam :join="join" />
           <!-- Capture phase so a quick-pick digit is swallowed before the input sees it. -->
-          <div @keydown.capture="onQuickPick">
+          <div
+            class="overflow-hidden rounded-[inherit]"
+            @keydown.capture="onQuickPick"
+          >
             <UCommandPalette
               v-model:search-term="searchTerm"
               :groups="groups"
@@ -140,7 +151,9 @@ import {
   type PanelOpenState
 } from '@renderer/composables/usePanelCatalog'
 import { bindingToKbds } from '@renderer/composables/useShortcuts'
+import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import DockviewProviders from '../panels/DockviewProviders.vue'
+import TabJoinSeam from './TabJoinSeam.vue'
 
 interface ContainerApi extends CatalogContainerApi {
   groups?: Array<{
@@ -201,6 +214,23 @@ watch(
     }
     open.value = true
   }
+)
+
+// While open, the button becomes a tab and the popover hangs just clear of it
+// (TAB_JOIN_GAP), the tab reaching across, lifting the sheet over the strip line.
+const trigger = ref<{ $el: HTMLElement } | null>(null)
+const {
+  join,
+  sheetCornerClass,
+  triggerClass: buttonClass
+} = useTabJoin(
+  () => open.value,
+  () => trigger.value?.$el,
+  () => (isEdgeGroup.value ? 'top' : 'bottom')
+)
+
+const contentClass = computed(
+  () => `relative w-[min(22rem,calc(100vw-2rem))] p-0 ${sheetCornerClass.value}`
 )
 
 watch(open, (isOpen) => {

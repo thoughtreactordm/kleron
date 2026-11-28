@@ -206,8 +206,8 @@
       @select="(_e: Event, row: TableRow<ConversationRunGroup>) => focusConversation(row.original)"
     >
       <!-- A leading chevron opens the row's subagents. The agent icon centres
-           across both lines and carries the status as
-           a chip, like an avatar's presence dot. Line 1: title, plus a pill
+           across both lines and carries the status as a top-right chip (the
+           bottom-right corner holds a Familiar's agent badge). Line 1: title, plus a pill
            only when it needs attention (D5). Line 2: whatever this row has
            that isn't a column. -->
       <template #conversation-cell="{ row }">
@@ -220,14 +220,15 @@
           />
           <UTooltip :text="RUN_STATUS_LABELS[row.original.status]">
             <UChip
-              position="bottom-right"
+              position="top-right"
               size="sm"
               :ui="{ base: statusDotClass(row.original.status) }"
               class="shrink-0"
             >
-              <UIcon
-                :name="row.original.agentIcon || 'i-lucide-bot'"
-                class="size-4 text-muted"
+              <AgentRunIcon
+                :conversation-id="row.original.conversationId"
+                :agent-icon="row.original.agentIcon"
+                :size="26"
               />
             </UChip>
           </UTooltip>
@@ -509,6 +510,7 @@ import {
   churnSummary,
   runCost,
   runCostDetail,
+  runGroupMatches,
   runTime,
   runTotals,
   type RunCost,
@@ -518,6 +520,7 @@ import {
   totalTokens
 } from './runFormat'
 import { RUN_STATUS_LABELS, runAttention, statusDotClass } from './runStatusStyle'
+import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
 import AgentRunWorkToggle from './AgentRunWorkToggle.vue'
@@ -525,6 +528,8 @@ import AgentRunWorkToggle from './AgentRunWorkToggle.vue'
 const props = defineProps<{
   /** The panel's slow clock (epoch ms) for relative times and day buckets. */
   relativeNow: number
+  /** The panel's search; rows must fuzzy-match it (see `runGroupMatches`). */
+  query?: string
 }>()
 
 const emit = defineEmits<{
@@ -610,16 +615,21 @@ const stats = computed<
 })
 
 // ── Filter ──────────────────────────────────────────────────────────────────
-const activeGroups = computed(() => [
-  ...needsInputGroups.value,
-  ...runningGroups.value,
-  ...idleGroups.value
-])
+// The panel's search narrows every tab; the summary tiles above stay on all runs.
+function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
+  return props.query?.trim() ? groups.filter((g) => runGroupMatches(props.query ?? '', g)) : groups
+}
+
+const activeGroups = computed(() =>
+  matching([...needsInputGroups.value, ...runningGroups.value, ...idleGroups.value])
+)
+const matchedHistory = computed(() => matching(historyGroups.value))
+const matchedAll = computed(() => matching(conversationGroups.value))
 
 const filteredGroups = computed(() => {
   if (filter.value === 'active') return activeGroups.value
-  if (filter.value === 'history') return historyGroups.value
-  return conversationGroups.value
+  if (filter.value === 'history') return matchedHistory.value
+  return matchedAll.value
 })
 
 // Counts are quiet subtle badges, so the active tab's underline carries the selection.
@@ -628,9 +638,9 @@ function countBadge(count: number): TabsItem['badge'] {
 }
 
 const filterItems = computed<TabsItem[]>(() => [
-  { label: 'All', value: 'all', badge: countBadge(conversationGroups.value.length) },
+  { label: 'All', value: 'all', badge: countBadge(matchedAll.value.length) },
   { label: 'Active', value: 'active', badge: countBadge(activeGroups.value.length) },
-  { label: 'History', value: 'history', badge: countBadge(historyGroups.value.length) }
+  { label: 'History', value: 'history', badge: countBadge(matchedHistory.value.length) }
 ])
 
 const FILTER_EMPTY: Record<RunFilter, string> = {

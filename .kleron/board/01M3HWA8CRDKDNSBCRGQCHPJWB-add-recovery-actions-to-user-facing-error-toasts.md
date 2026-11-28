@@ -1,15 +1,15 @@
 ---
 taskId: 01M3HWA8CRDKDNSBCRGQCHPJWB
 title: Add recovery actions to user-facing error toasts
-status: backlog
+status: todo
 priority: medium
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-5
-order: 122
+order: 31
 created: '2026-09-27T16:49:02.342Z'
-updated: '2026-09-27T16:49:02.342Z'
+updated: '2026-11-10T22:10:37.902Z'
 ---
 Error toasts often report a failure without a direct next step. Modelled on the git unreadable-repo report in `src/renderer/src/stores/git.ts` (~line 75), error toasts should carry action buttons (`Retry`, `Copy command`, `Open settings`) whenever a remedy exists. `notifyError` already accepts `actions`.
 

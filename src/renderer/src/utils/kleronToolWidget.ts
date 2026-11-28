@@ -5,6 +5,7 @@
  * the spec only says which object, plus the payload as a fallback snapshot.
  */
 
+import type { SquadRouteOutcome } from '@shared/familiar/squadThread'
 import { kleronOp } from './toolPartUi'
 
 /** The slim card summary single-card tools echo back (see `kanbanCardSummary`). */
@@ -178,11 +179,36 @@ export type WidgetSpec =
       note?: string
     }
   | {
-      kind: 'familiar-request'
-      /** The request's feed card id (`request:<runId>`). */
-      requestId: string
-      /** What the chat handed over, for while the feed loads (or once the card is gone). */
-      ask?: string
+      kind: 'dispatch'
+      /** The chat `kleron_space_dispatch` started in the space. */
+      chatId: string
+      /** Its space; results from before WS35-25 carry only the name. */
+      spaceId?: string
+      space?: string
+      /** The prompt it was sent. */
+      prompt?: string
+    }
+  | {
+      kind: 'handoff'
+      /** The card `kleron_squad_file_card` filed into Agent To Do (R32). */
+      taskId: string
+      /** Its workstream id, e.g. `WS9-8`. */
+      ref?: string
+      title: string
+    }
+  | {
+      kind: 'handback'
+      /** The ask `kleron_squad_ask` filed into Needs you (§6.2, R14). */
+      askId: string
+      askKind: 'post' | 'delete' | 'spend' | 'stuck'
+      /** Where it posts, what it deletes, or why it spends: the line's subject. */
+      subject?: string
+    }
+  | {
+      kind: 'squad-route'
+      /** A message `kleron_squad_message` passed to the squad, and where it went (R12). */
+      text: string
+      outcome: SquadRouteOutcome
     }
 
 /** Ops whose result is (or names) one kanban card. */
@@ -541,15 +567,79 @@ function resolveProgress(toolInput: Record<string, unknown> | undefined): Widget
   return message && message.length > PROGRESS_SUMMARY_CHARS ? { kind: 'progress', message } : null
 }
 
-/** `familiar_handoff` / `familiar_result`: the request, which the widget reads live from the feed. */
-function resolveFamiliarRequest(
+/** `space_dispatch`: the chat it started, whose state the widget reads live. */
+function resolveDispatch(
   payload: unknown,
   toolInput: Record<string, unknown> | undefined
 ): WidgetSpec | null {
-  const requestId = (isObject(payload) && str(payload.requestId)) || str(toolInput?.requestId)
-  if (!requestId) return null
-  const ask = str(toolInput?.text)
-  return { kind: 'familiar-request', requestId, ...(ask ? { ask } : {}) }
+  const chatId = isObject(payload) ? str(payload.chatId) : undefined
+  if (!isObject(payload) || !chatId) return null
+  const spaceId = str(payload.spaceId)
+  const space = str(payload.space) ?? str(toolInput?.space)
+  const prompt = str(toolInput?.prompt)
+  return {
+    kind: 'dispatch',
+    chatId,
+    ...(spaceId ? { spaceId } : {}),
+    ...(space ? { space } : {}),
+    ...(prompt ? { prompt } : {})
+  }
+}
+
+/** `squad_file_card`: the card it filed, whose route the widget reads live. Not when it became an ask. */
+function resolveHandoff(payload: unknown): WidgetSpec | null {
+  if (!isObject(payload)) return null
+  const taskId = str(payload.taskId)
+  const title = str(payload.title)
+  if (!taskId || !title) return null
+  const ref = str(payload.ref)
+  return { kind: 'handoff', taskId, title, ...(ref ? { ref } : {}) }
+}
+
+const ASK_FILED = /^Filed for the owner \(ask ([^)\s]+)\)/
+const HANDBACK_KINDS = new Set(['post', 'delete', 'spend', 'stuck'])
+
+/** `squad_ask`: the hand-back it filed, which the line follows into Needs you (WS37-13). */
+function resolveHandback(
+  text: string,
+  toolInput: Record<string, unknown> | undefined
+): WidgetSpec | null {
+  const askId = ASK_FILED.exec(text.trim())?.[1]
+  const askKind = str(toolInput?.kind)
+  if (!askId || !askKind || !HANDBACK_KINDS.has(askKind)) return null
+  const subject =
+    askKind === 'post'
+      ? str(toolInput?.target)
+      : askKind === 'delete'
+        ? (str(toolInput?.what) ?? str(toolInput?.target))
+        : askKind === 'spend'
+          ? str(toolInput?.why)
+          : str(toolInput?.note)
+  return {
+    kind: 'handback',
+    askId,
+    askKind: askKind as 'post' | 'delete' | 'spend' | 'stuck',
+    ...(subject ? { subject } : {})
+  }
+}
+
+function resolveSquadRoute(payload: unknown): WidgetSpec | null {
+  if (!isObject(payload) || !isObject(payload.outcome)) return null
+  const text = str(payload.text)
+  const o = payload.outcome
+  if (!text) return null
+  if (Array.isArray(o.options) && o.options.length === 2) {
+    return {
+      kind: 'squad-route',
+      text,
+      outcome: { options: [String(o.options[0]), String(o.options[1])] }
+    }
+  }
+  const familiar = str(o.familiar)
+  const threadId = str(o.threadId)
+  const messageId = str(o.messageId)
+  if (!familiar || !threadId || !messageId) return null
+  return { kind: 'squad-route', text, outcome: o as unknown as SquadRouteOutcome }
 }
 
 function resolveSettings(payload: unknown): WidgetSpec | null {
@@ -614,9 +704,10 @@ export function resolveKleronWidget(
   if (op === 'workspace_info') return resolveWorkspace(parsed)
   if (op === 'report_progress') return resolveProgress(toolInput)
   if (op === 'change_settings') return resolveSettings(parsed)
-  if (op === 'familiar_handoff' || op === 'familiar_result') {
-    return resolveFamiliarRequest(parsed, toolInput)
-  }
+  if (op === 'space_dispatch') return resolveDispatch(parsed, toolInput)
+  if (op === 'squad_file_card') return resolveHandoff(parsed)
+  if (op === 'squad_message') return resolveSquadRoute(parsed)
+  if (op === 'squad_ask') return resolveHandback(text, toolInput)
   if (!SINGLE_CARD_OPS.has(op)) return null
 
   const payload = isObject(parsed) ? parsed : null

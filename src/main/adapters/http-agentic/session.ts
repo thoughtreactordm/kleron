@@ -37,13 +37,15 @@ import { resolveModelCapabilities, toolLessCapabilities } from './capabilities'
 import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
-import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
+import { sessionSteer } from '../../kleron-tools/modeSteer'
+import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { runLoop, type TurnEmitter } from './loop'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTools'
 import {
+  chatToolScope,
   clearKleronToolConversation,
   dispatchKleronTool,
   exposesKleronTool,
@@ -66,6 +68,10 @@ interface HttpSessionEntry {
   cwd: string
   /** The PM root the session's Kleron tools are bound to; unset → the open project. */
   projectRoot: string | undefined
+  /** The chat's own space, pinned at start (WS35-9; see `KleronToolContext.spaceRoot`). */
+  spaceRoot: string | undefined
+  /** A Hub-scope chat (spec-hub H30; see `KleronToolContext.hub`). */
+  hub: boolean
   brand: AgentBrand
   model: string
   agentLabel: string
@@ -177,7 +183,18 @@ export class HttpAgenticSession {
     const { capabilities, contextLength } = await resolveModelCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile)
+    const scope = chatToolScope({
+      conversationId,
+      projectRoot: opts.projectRoot,
+      familiar: !!opts.toolProfile
+    })
+    const kleronGate = this.kleronGateFor(
+      capabilities,
+      opts.toolProfile,
+      scope.hub,
+      cwd,
+      conversationId
+    )
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -190,6 +207,8 @@ export class HttpAgenticSession {
       terminalId,
       cwd,
       projectRoot: opts.projectRoot,
+      spaceRoot: scope.spaceRoot,
+      hub: scope.hub,
       brand,
       model,
       agentLabel: opts.agentLabel ?? brand,
@@ -257,7 +276,10 @@ export class HttpAgenticSession {
 
   private kleronGateFor(
     capabilities: AdapterCapabilities,
-    profile: KleronToolProfile | undefined
+    profile: KleronToolProfile | undefined,
+    hub: boolean,
+    cwd: string,
+    conversationId: string
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -265,6 +287,9 @@ export class HttpAgenticSession {
           transport: 'stream-session',
           planFlow: capabilities.planFlow,
           taskSource: capabilities.taskSource,
+          hub,
+          cwd,
+          conversationId,
           ...toolProfileGate(profile)
         })
       : null
@@ -302,6 +327,15 @@ export class HttpAgenticSession {
     }
   }
 
+  /** Ollama `keep_alive` from the `ollama.keepAlive` setting; undefined leaves it to Ollama. */
+  private keepAlive(): string | number | undefined {
+    try {
+      return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
+    } catch {
+      return undefined
+    }
+  }
+
   /**
    * The session's system prompt. Unlike the CLI brands (whose harness owns this),
    * the http loop sends none by default. The guardrails here matter most for the
@@ -315,7 +349,8 @@ export class HttpAgenticSession {
   private buildSystemPrompt(
     kleronGate: KleronToolGateInput | null,
     capabilities: AdapterCapabilities,
-    cwd: string
+    cwd: string,
+    conversationId: string
   ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
@@ -335,7 +370,7 @@ export class HttpAgenticSession {
       )
     }
     if (kleronGate) {
-      const modeSteer = currentExperienceModeSteer(cwd)
+      const modeSteer = sessionSteer(cwd, conversationId)
       if (modeSteer) lines.push(modeSteer)
     }
     if (capabilities.usesMarkerFallback) {
@@ -449,6 +484,9 @@ export class HttpAgenticSession {
       text: (delta) => {
         this.emit(entry, { type: 'agent:reasoning', message: '', content: delta })
       },
+      thinking: (delta) => {
+        this.emit(entry, { type: 'agent:thinking', message: '', content: delta })
+      },
       usage: (u) => {
         const usageFields = accumulateUsage(entry.usageTotals, u, entry.turnTotals)
         // The chat HUD's context-window bar is driven by contextUsedTokens /
@@ -504,6 +542,7 @@ export class HttpAgenticSession {
       visionInput: entry.capabilities.visionInput,
       temperature: this.samplingTemperature(),
       numCtx: entry.numCtx ?? this.contextWindow(),
+      keepAlive: entry.brand === 'ollama' ? this.keepAlive() : undefined,
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal),
@@ -569,8 +608,19 @@ export class HttpAgenticSession {
 
   /** Recompute the gate from current settings and swap in the matching system prompt. */
   private refreshKleronGate(entry: HttpSessionEntry): void {
-    entry.kleronGate = this.kleronGateFor(entry.capabilities, entry.toolProfile)
-    const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
+    entry.kleronGate = this.kleronGateFor(
+      entry.capabilities,
+      entry.toolProfile,
+      entry.hub,
+      entry.cwd,
+      entry.conversationId
+    )
+    const prompt = this.buildSystemPrompt(
+      entry.kleronGate,
+      entry.capabilities,
+      entry.cwd,
+      entry.conversationId
+    )
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }
       else entry.history.shift()
@@ -734,6 +784,8 @@ export class HttpAgenticSession {
       conversationId: entry.conversationId,
       brand: entry.brand,
       projectRoot: entry.projectRoot,
+      spaceRoot: entry.spaceRoot,
+      hub: entry.hub,
       cwd: entry.cwd,
       emit: (partial) => this.emit(entry, partial),
       // A gated run's tool gate already decided the call (`runTool`).

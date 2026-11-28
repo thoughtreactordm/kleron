@@ -30,11 +30,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Startup ──────────────────────────────────────────────────────────────
   {
     key: 'startup.reopenLastProject',
-    label: 'Reopen Last Workspace on Launch',
+    label: 'Reopen Spaces on Launch',
     valueType: 'boolean',
     default: true,
     description:
-      'Reopen the last active project on app launch, along with any extra workspace folders it had',
+      'Bring back every space that was open when Kleron quit, and show the one you were in. Off, Kleron starts at the Hub',
     group: 'general'
   },
 
@@ -826,6 +826,52 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'shortcuts'
   },
 
+  // ── Hub ──────────────────────────────────────────────────────────────────────
+  // Also toggled in place (the logo, the column's own button, the Spaces menu and
+  // its shortcuts); Settings → Layout lists them so search finds them.
+  {
+    key: 'hub.columnExpanded',
+    label: 'Spaces Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'In the Hub, show the Spaces column at full width. Off folds it to the strip. The logo and the Toggle Spaces Strip shortcut fold and unfold it too.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.rightColumnExpanded',
+    label: 'Right Column Expanded',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'In the Hub, show the right column (Needs you and Familiar). Off collapses it to Familiar’s glyph.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.stripOpen',
+    label: 'Spaces Strip Open',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Keep the Spaces strip open beside a space’s panels. The logo and the Toggle Spaces Strip shortcut open and close it too.',
+    group: 'layout',
+    tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
+  },
+  {
+    key: 'hub.warmSpaces',
+    label: 'Spaces Kept Ready',
+    valueType: 'number',
+    default: 3,
+    description:
+      'How many spaces keep their panels ready to show at once: the one on screen and the ones you were in last. Going back to one of them is instant. An older space’s panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory.',
+    group: 'layout',
+    min: 1,
+    max: 8,
+    tier: { values: { lite: 2 } } // each warm grid costs ~63 MB of renderer memory (spec-hub P2 findings)
+  },
+
   // ── Layout ───────────────────────────────────────────────────────────────────
   {
     key: 'layout.activePreset',
@@ -957,9 +1003,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
+      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude and Codex, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
     group: 'chat',
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
+  },
+  {
+    key: 'usage.readLogin.claude',
+    label: 'Check Claude Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'To show Claude plan limits, Kleron runs `claude auth status` and `claude -p /usage`, which Claude Code answers locally with no agent turn and no saved session. Claude Code uses its own login; Kleron never reads it or calls Anthropic itself. Off, Kleron never runs them, and Claude usage shows "usage reading off".',
+    group: 'accounts',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
+    key: 'usage.readLogin.codex',
+    label: 'Check Codex Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'To show Codex plan limits, Kleron runs `codex login status` and reads the rate limits Codex writes to its session logs (~/.codex/sessions) after each turn. Kleron never reads the Codex login or calls OpenAI itself. Off, Kleron neither runs Codex nor reads its logs, and Codex usage shows "usage reading off".',
+    group: 'accounts',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
     key: 'chat.maxConversations',
@@ -1416,7 +1482,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+      "Let delegates run shell commands via the `bash` tool (or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
     group: 'delegation'
   },
   {
@@ -1450,6 +1516,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 30,
     description:
       'Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs; the CLI delegates (Claude, Codex, Cursor, Antigravity) cannot, so raise this if they run long shell commands. 0 turns the idle check off, leaving only the job time limit.',
+    group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.maxIterations',
+    label: 'Tool Round Limit',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 50,
+    step: 1,
+    description:
+      'How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Raise it for jobs that read many files; a small local model rarely benefits from more than 15.',
     group: 'delegation'
   },
   {
@@ -1567,6 +1645,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
     group: 'agents'
+  },
+  {
+    key: 'chat.codexSandbox',
+    label: 'Sandbox Codex Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Codex chat turns in Codex's workspace-write sandbox: edits and commands stay inside the project folder, with no network for commands. Off, Codex runs with --dangerously-bypass-approvals-and-sandbox and can touch anything your user can, though Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
+  },
+  {
+    key: 'chat.cursorSandbox',
+    label: 'Sandbox Cursor Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Cursor chat turns with --sandbox enabled, which confines the writes of the commands it runs. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
   },
 
   // ── Project Management — Kanban ───────────────────────────────────────────
@@ -1963,12 +2061,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'ollama.numCtx',
     label: 'Ollama Context Window (num_ctx)',
     valueType: 'number',
-    default: 8192,
+    default: 16384,
     min: 2048,
     max: 131072,
     step: 1024,
     description:
       'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
+    group: 'agents'
+  },
+  {
+    key: 'ollama.keepAlive',
+    label: 'Ollama Keep Alive (keep_alive)',
+    valueType: 'string',
+    default: 'default',
+    description:
+      'How long Ollama keeps a model loaded in memory after a request. Longer avoids the reload wait before the next chat turn or delegate job; shorter frees GPU memory sooner. "default" leaves it to Ollama (5 minutes, or the OLLAMA_KEEP_ALIVE environment variable); a model that is already loaded keeps its last value until it next loads. Applies to Ollama chat sessions and delegate jobs.',
     group: 'agents'
   },
   {
@@ -2099,13 +2206,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true
   },
   {
-    key: 'antigravity.overrideIdeVersion',
-    label: 'Override IDE Version',
-    valueType: 'string',
-    default: '',
+    key: 'antigravity.enabled',
+    label: 'Use Antigravity (Google)',
+    valueType: 'boolean',
+    default: false,
     description:
-      'Explicit Antigravity IDE version to identify as when talking to the local language server. Leave empty to auto-detect the installed app version.',
-    group: 'agents'
+      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy`.",
+    group: 'agents',
+    tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
   },
   {
     key: 'antigravity.turnTimeoutMs',
@@ -2115,41 +2223,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
-    description:
-      'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
+    description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
     group: 'agents'
   },
   {
-    key: 'antigravity.backgroundWaitMaxSeconds',
-    label: 'Background Wait Max (seconds)',
-    valueType: 'number',
-    default: 900,
-    min: 0,
-    max: 7200,
-    step: 60,
-    description:
-      'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
-    group: 'agents'
-  },
-  {
-    key: 'antigravity.endCommandsOnClose',
-    label: 'End commands when a chat closes',
-    valueType: 'boolean',
-    default: false,
-    description:
-      "When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them.",
-    group: 'agents',
-    tier: { min: 'nimble' }
-  },
-  {
-    key: 'antigravity.transport',
-    label: 'Turn Updates',
+    key: 'antigravity.apiAuth',
+    label: 'Sign-in',
     valueType: 'string',
-    default: 'auto',
+    default: 'google',
     description:
-      'How Kleron follows a Gemini turn. Auto subscribes to the language server’s push updates (live text, faster tool cards) and falls back to polling when the stream is unavailable. Poll never subscribes.',
+      'How Kleron signs Google’s `agy acp` in. Google uses the sign-in the Antigravity CLI already has, so Kleron never sees a token; that is your subscription, which runs chat only, because its terms don’t allow delegates. A Gemini API key or Vertex (Application Default Credentials) runs chat and Gemini delegates.',
     group: 'agents',
-    enum: ['auto', 'poll']
+    enum: ['google', 'api-key', 'vertex'],
+    tier: 'ungated' // sub-setting of antigravity.enabled
+  },
+  {
+    key: 'antigravity.geminiApiKey',
+    label: 'Gemini API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Gemini Developer API key from AI Studio, passed to `agy acp` as GEMINI_API_KEY. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'agents',
+    secret: true,
+    tier: 'ungated' // sub-setting of antigravity.apiAuth
   },
   {
     key: 'kiro.turnTimeoutMs',
@@ -2178,7 +2275,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',
-    default: true,
+    default: false,
     description:
       'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
     group: 'providers'
@@ -2376,8 +2473,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Desktop: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description:
-      "Familiar's other notices, such as the brief being ready. The tray badge counts them either way.",
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
@@ -2444,7 +2540,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Phone: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: 'A Familiar request finished, or the brief is ready.',
+    description: "The squad's pings. Settings → Squad → Pings picks which events.",
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
@@ -2516,135 +2612,150 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Familiar (WS31) ────────────────────────────────────────────────────────
   {
     key: 'familiar.enabled',
-    label: 'Enable Familiar',
+    label: 'Enable Familiars',
     valueType: 'boolean',
     default: false,
     description:
-      'Run Familiar, the always-on agent that works your directives in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps its store.',
+      'Run the squad: Familiars that each own a domain, work its Agent To Do cards and schedules in their own worktrees, and ask before anything outward. Turning it off stops their jobs and keeps your picks.',
     group: 'familiar',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
   },
+  // Squad caps (WS37, spec-familiar-squad §5): defaults with no ceilings (R7).
   {
-    key: 'familiar.name',
-    label: 'Familiar Name',
-    valueType: 'string',
-    default: '',
-    description: 'The name you gave your Familiar. It shows on its runs, chips and notices.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.role',
-    label: 'Familiar Role',
-    valueType: 'string',
-    default: '',
-    description:
-      "One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.maxConcurrentRuns',
-    label: 'Concurrent Runs',
-    valueType: 'number',
-    default: 2,
-    min: 1,
-    max: 8,
-    step: 1,
-    description:
-      'The most runs Familiar works at once across all project accesses. A project still gets one writer at a time.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.defaultDailyCapUsd',
-    label: 'Default Daily Cap (USD)',
-    valueType: 'number',
-    default: 1,
-    min: 0,
-    max: 100,
-    step: 0.5,
-    description:
-      'Paid HTTP spend each project access may draw per day unless its allowance says otherwise. Going over asks you first.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.runTimeoutMinutes',
-    label: 'Run Time Limit (minutes)',
+    key: 'familiar.squad.maxDomains',
+    label: 'Domains Switched On',
     valueType: 'number',
     default: 10,
     min: 1,
-    max: 120,
     step: 1,
     description:
-      'Wall-clock limit for one run unless its project access says otherwise. A run that hits it gets one safe retry.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
+      'The most Familiars switched on at once. Switching on one more is refused until you switch one off. 10 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
-    key: 'familiar.approvalExpiryHours',
-    label: 'Approval Expiry (hours)',
+    key: 'familiar.squad.maxConcurrent',
+    label: 'Jobs at Once',
     valueType: 'number',
-    default: 48,
+    default: 2,
     min: 1,
-    max: 336,
     step: 1,
     description:
-      'How long an approval waits for you. After that it expires, and the run it belongs to stays waiting until you resume or discard it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
+      'The most jobs the squad works at once. Others wait in the queue, and each Familiar works one job at a time. 2 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
-    key: 'familiar.maxApprovalResumes',
-    label: 'Approval Resumes in a Row',
+    key: 'familiar.squad.allowanceUsdPerWeek',
+    label: 'Weekly Allowance (USD)',
+    valueType: 'number',
+    default: 5,
+    min: 0,
+    step: 1,
+    description:
+      'What the whole squad may spend each week on API-billed brands, resetting on Monday. Subscription brands are held by the quota reserve instead. A default, not a ceiling: raise it at your own risk.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.quotaReserve',
+    label: 'Quota Reserve',
+    valueType: 'number',
+    default: 0.8,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    description:
+      'No new job starts once any subscription window is this full, so the rest stays yours. 0.8 means 80%. A default: raise it at your own risk to let the squad use more of each window.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.maxTries',
+    label: 'Tries per Job',
     valueType: 'number',
     default: 3,
     min: 1,
-    max: 20,
     step: 1,
     description:
-      'How many times in a row approving a run may resume it on its own. A run that asks for approval again on every resume parks after this, keeping what you approved, until you resume it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
+      'How many attempts a job gets, each told why the last one failed. After that it is stuck and waits for you.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
-    key: 'familiar.chain.checkTimeoutMinutes',
-    label: 'Check Time Limit (minutes)',
+    key: 'familiar.squad.jobTimeoutMinutes',
+    label: 'Job Time Limit (minutes)',
     valueType: 'number',
-    default: 15,
+    default: 30,
     min: 1,
-    max: 120,
     step: 1,
     description:
-      "How long each of a project access's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
-    group: 'familiar',
+      'Wall-clock limit for one attempt at a job. An attempt that hits it counts as a try.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.routingConfidence',
+    label: 'Routing Confidence',
+    valueType: 'number',
+    default: 0.67,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    description:
+      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits, and learns from your answer for similar cards.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.threadTokenBudget',
+    label: 'Thread Size (tokens)',
+    valueType: 'number',
+    default: 30000,
+    min: 2000,
+    step: 1000,
+    description:
+      "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. A default, not a ceiling: raise it at your own risk, as a bigger thread costs more each time it is read back.",
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.notify.needsYou',
+    label: 'Ping: Needs You',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "When a Familiar asks you something, ping your phone (ntfy) and post the ask to the chat app. A stuck job's ask goes out under this or Stuck.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.chain.retries',
-    label: 'Step Retries',
-    valueType: 'number',
-    default: 1,
-    min: 0,
-    max: 3,
-    step: 1,
+    key: 'familiar.notify.brief',
+    label: 'Ping: Brief',
+    valueType: 'boolean',
+    default: false,
     description:
-      'How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox.',
-    group: 'familiar',
+      "When Cid's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.chain.maxCoordinatorTurns',
-    label: 'Coordinator Turns per Landing',
-    valueType: 'number',
-    default: 3,
-    min: 0,
-    max: 10,
-    step: 1,
+    key: 'familiar.notify.done',
+    label: 'Ping: Done',
+    valueType: 'boolean',
+    default: false,
+    description: 'When a job finishes, ping your phone (ntfy) and say so in the chat app.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.notify.stuck',
+    label: 'Ping: Stuck',
+    valueType: 'boolean',
+    default: false,
     description:
-      'How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
-    group: 'familiar',
+      'When a job runs out of tries, ping your phone (ntfy) and post its ask to the chat app, even with Needs You off.',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2674,35 +2785,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Stop the machine idling to sleep while it is plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works; missed schedules catch up when it wakes.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.enabled',
-    label: 'Daily Brief',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Write one page each morning on what Familiar did, what waits on you, and what it found. It stays in Familiar and is never written to a repo unless you export it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.time',
-    label: 'Brief Time',
-    valueType: 'string',
-    default: '08:00',
-    description:
-      'When the brief is written, as HH:MM in 24-hour time in the system timezone. A missed brief is written once when the machine wakes or Kleron starts.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.brief.weekdays',
-    label: 'Brief Days',
-    valueType: 'string[]',
-    default: ['mon', 'tue', 'wed', 'thu', 'fri'],
-    description: 'Days the brief is written: mon, tue, wed, thu, fri, sat, sun.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2713,6 +2797,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, directives or cards use is retired or its price moves 20% or more. It never changes your settings.",
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2723,52 +2809,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Fetch the title and thumbnail of the links on Familiar's cards, once per link. Off, a link stays a plain row and nothing is fetched.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.timeline.liveDefault',
-    label: 'Live Run Timeline',
-    valueType: 'boolean',
-    default: true,
-    description:
-      "A running run's timeline adds new events as they happen. Turn this off to start each timeline paused, with new events counted until you show them.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.summary.hostFallback',
-    label: 'Fallback Summaries',
-    valueType: 'boolean',
-    default: true,
-    description:
-      "When a run's agent doesn't explain itself, a cheap model writes its card or an approval's why from the run's recent activity. Spend counts against the daily cap.",
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.summary.quietMinutes',
-    label: 'Quiet Run Summary',
-    valueType: 'number',
-    default: 15,
-    min: 5,
-    max: 240,
-    step: 5,
-    description:
-      'Minutes a working run may go without a report before a fallback summary is written for it.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.filing.timeoutMs',
-    label: 'Filing Wait',
-    valueType: 'number',
-    default: 8000,
-    min: 1000,
-    max: 30000,
-    step: 500,
-    description:
-      'Milliseconds Familiar waits for Jev to file a request under one of your directives before the default directive takes it.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2782,6 +2824,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     description:
       'Requests one event source (such as CI failures) may open per project access per day. Past it, the rest fold into one "N more" request.',
+    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
+    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
@@ -2802,8 +2846,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
-    group: 'familiar',
+      "Post the squad's asks to a private Discord channel, each Familiar under its own name and avatar, and answer them there.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2813,64 +2857,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'discord',
     description: 'Which chat app the connector talks to.',
     enum: ['discord', 'telegram'],
-    group: 'familiar',
+    // The chat app comes back on squad events in P2 (spec-familiar-squad §12).
+    hidden: true,
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.connector.detail',
-    label: 'Chat App Detail',
-    valueType: 'string',
-    default: 'summaries',
-    description:
-      'How much of a notice reaches the chat app: short summaries, or titles and counts only like push.',
-    enum: ['summaries', 'counts'],
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.allowApprove',
-    label: 'Chat App: Allow Approve',
+    key: 'familiar.connector.answerAsks',
+    label: 'Chat App: Answer Asks',
     valueType: 'boolean',
     default: true,
     description:
-      'Let Approve and Deny buttons in the chat app decide approvals. Off, they only link back to Kleron.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.approval',
-    label: 'Chat App: Approval Needed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when Familiar needs your approval, and mention you.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.parked',
-    label: 'Chat App: Run Parked or Failed',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when a run or a chain parks, or a run fails, and mention you.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.finished',
-    label: 'Chat App: Request Finished',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when every run under a request has finished.',
-    group: 'familiar',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.brief',
-    label: 'Chat App: Brief Ready',
-    valueType: 'boolean',
-    default: true,
-    description: 'Post when the scheduled brief is written.',
-    group: 'familiar',
+      "Let the chat app's buttons answer what the squad asks you, posts and deletes included, with no second confirm. Off, the asks only point back to Needs you.",
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2879,7 +2878,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
-    group: 'familiar',
+    group: 'squad',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   },

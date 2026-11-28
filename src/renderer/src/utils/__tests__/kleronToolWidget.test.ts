@@ -522,23 +522,70 @@ describe('resolveKleronWidget: workspace, progress, settings', () => {
   })
 })
 
-describe('resolveKleronWidget: Familiar hand-offs', () => {
-  it('shows the request a hand-off opened, and the one a result read', () => {
-    const handoff = JSON.stringify({ requestId: 'request:r1', note: 'Familiar has it.' })
+describe('resolveKleronWidget: Hub dispatch (WS35-25)', () => {
+  it('shows the chat a dispatch started, with its space and prompt', () => {
+    const out = JSON.stringify({ chatId: 'c1', space: 'Alpha', spaceId: 's1', agent: 'Claude' })
     expect(
       resolveKleronWidget(
-        'mcp__kleron__kleron_familiar_handoff',
-        { text: 'Research CRDTs' },
-        handoff
+        'mcp__kleron__kleron_space_dispatch',
+        { space: 'alpha', prompt: 'Fix the test' },
+        out
       )
-    ).toEqual({ kind: 'familiar-request', requestId: 'request:r1', ask: 'Research CRDTs' })
-    const result = JSON.stringify({ requestId: 'request:r1', state: 'done', headline: 'Found it' })
-    expect(resolveKleronWidget('kleron_familiar_result', { requestId: 'r1' }, result)).toEqual({
-      kind: 'familiar-request',
-      requestId: 'request:r1'
+    ).toEqual({
+      kind: 'dispatch',
+      chatId: 'c1',
+      spaceId: 's1',
+      space: 'Alpha',
+      prompt: 'Fix the test'
+    })
+    // A result from before the space id was returned still resolves, by name.
+    expect(
+      resolveKleronWidget(
+        'kleron_space_dispatch',
+        { space: 'Alpha' },
+        JSON.stringify({ chatId: 'c1' })
+      )
+    ).toEqual({ kind: 'dispatch', chatId: 'c1', space: 'Alpha' })
+    expect(resolveKleronWidget('kleron_space_dispatch', {}, 'not json')).toBeNull()
+  })
+})
+
+describe('resolveKleronWidget: squad hand-off (WS37-7)', () => {
+  it('shows the card a job filed, and nothing when it became an ask', () => {
+    const out = JSON.stringify({
+      taskId: 't1',
+      ref: 'WS9-8',
+      title: 'Acceptance criteria',
+      spaceId: 's1',
+      status: 'agent-todo'
+    })
+    expect(resolveKleronWidget('mcp__kleron__kleron_squad_file_card', {}, out)).toEqual({
+      kind: 'handoff',
+      taskId: 't1',
+      ref: 'WS9-8',
+      title: 'Acceptance criteria'
     })
     expect(
-      resolveKleronWidget('kleron_familiar_handoff', { text: 'x' }, 'Familiar is not running')
+      resolveKleronWidget('kleron_squad_file_card', {}, 'Not filed yet: hand-offs go one deep.')
+    ).toBeNull()
+  })
+
+  it('shows a hand-back the job filed into Needs you, and nothing when it failed (WS37-13)', () => {
+    const filed =
+      'Filed for the owner (ask 01ABC): it is in Needs you, and they act on it. ' +
+      "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
+    expect(
+      resolveKleronWidget(
+        'mcp__kleron__kleron_squad_ask',
+        { kind: 'post', target: 'pr 409', draft: 'LGTM' },
+        filed
+      )
+    ).toEqual({ kind: 'handback', askId: '01ABC', askKind: 'post', subject: 'pr 409' })
+    expect(
+      resolveKleronWidget('kleron_squad_ask', { kind: 'spend', why: 'A long eval' }, filed)
+    ).toEqual({ kind: 'handback', askId: '01ABC', askKind: 'spend', subject: 'A long eval' })
+    expect(
+      resolveKleronWidget('kleron_squad_ask', { kind: 'post' }, 'The ask was not filed: …')
     ).toBeNull()
   })
 })

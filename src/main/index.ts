@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
+import { registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
@@ -13,7 +14,8 @@ import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
 import { registerFamiliarHandlers } from './ipc/familiarHandlers'
-import { disposeFamiliarHost, installFamiliarHost } from './familiar/familiarHostMain'
+import { disposeFamiliarHost, dropRetiredFamiliarData } from './familiar/familiarHostMain'
+import { disposeSquad, installSquad } from './familiar/squad/squadMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -39,10 +41,9 @@ import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
-import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
+import { registerKanbanHandlers } from './ipc/kanbanHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
-import { pruneStaleBindings } from './services/TaskWorktreeService'
-import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
+import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
@@ -50,19 +51,17 @@ import {
   registerArtifactProtocolHandler
 } from './services/artifacts/artifactProtocol'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
-import { kanbanWatcher } from './services/KanbanWatcher'
-import { workstreamWatcher } from './services/WorkstreamWatcher'
+import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
-import { wikiWatcher } from './services/WikiWatcher'
-import { proseConfigService } from './services/ProseConfigService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
-import { registerProjectHandlers } from './ipc/projectHandlers'
+import { registerProjectHandlers, restoreLiveSpacesInMain } from './ipc/projectHandlers'
+import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
+import { registerLspHandlers } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
@@ -74,18 +73,8 @@ import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeL
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
-import {
-  getCurrentProjectPath,
-  getWorkspaceRoots,
-  restoreWorkspace,
-  setCurrentProjectPath
-} from './services/projectState'
-import { persistCurrentWorkspace, restorableWorkspace } from './services/workspacePersistence'
-import {
-  initProjectClaimRegistry,
-  claimProject,
-  releaseAllForThisProcess
-} from './services/ProjectClaimRegistry'
+import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
+import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerService'
 import {
   createWindow,
@@ -109,6 +98,11 @@ import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/m
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+
+// The packaged build's userData, taken before the dev suffix below. The project
+// claim registry lives here for both builds: a claim only guards anything if
+// the dev build and the packaged one read the same file (H28).
+const claimRegistryDir = app.getPath('userData')
 
 // Isolate dev builds into a separate userData directory so running electron-vite
 // dev alongside a packaged instance doesn't cause Chromium profile lock contention.
@@ -195,6 +189,9 @@ app.whenReady().then(async () => {
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
 
+  // Token-bearing MCP config files a crash left behind (WS38-4)
+  void kleronMcpService.sweepStaleConfigFiles()
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -207,6 +204,7 @@ app.whenReady().then(async () => {
   registerDiagnosticsHandlers()
 
   registerStoreHandlers()
+  registerSpaceHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()
   registerCloseGuard(getMainWindow)
@@ -234,8 +232,10 @@ app.whenReady().then(async () => {
   registerUsageHandlers()
   registerNotificationHandlers()
   registerFamiliarHandlers()
-  // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
-  installFamiliarHost()
+  // The old Familiar (WS31) no longer starts; its data goes (WS37-15, U11).
+  dropRetiredFamiliarData()
+  // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
+  installSquad()
   // Close to tray, start hidden, tray items, login item and the quit prompt.
   installFamiliarUptime()
   registerHttpAgenticHandlers()
@@ -254,7 +254,7 @@ app.whenReady().then(async () => {
   registerWidgetHandlers()
   registerWidgetProtocolHandler()
   registerWidgetCapabilityHandlers()
-  registerChatDbHandlers(() => getCurrentProjectPath())
+  registerChatDbHandlers()
   registerPreviewConfigHandlers(
     () => getCurrentProjectPath(),
     () => getMainWindow()
@@ -279,6 +279,8 @@ app.whenReady().then(async () => {
   }))
 
   registerProjectHandlers(fileWatcherService)
+  // Hub chats dispatch into spaces through the main window (WS35-24).
+  registerHubDispatchHandlers()
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService, fileOps)
   registerSearchHandlers()
@@ -289,72 +291,28 @@ app.whenReady().then(async () => {
   registerPopoutHandlers()
 
   // Cross-instance project claims — records which live instance owns which
-  // project so a second launch never restores a project already open elsewhere.
-  // The change callback nudges this instance's own renderer (e.g. the welcome
-  // recents list) to re-query.
-  initProjectClaimRegistry(app.getPath('userData'), () => {
-    const win = getMainWindow()
-    if (win && !win.isDestroyed()) {
-      try {
-        win.webContents.send('project:claims-changed')
-      } catch {
-        // Window is tearing down (e.g. during quit) — nothing to notify.
-      }
-    }
-  })
-
-  // Startup: auto-reopen last project if enabled and path exists
-  const activeProject = store.get('activeProject') as string | null
-  // Read from settings.json — the old electron-store key was migrated there on
-  // first launch and is no longer written, so reading it ignored the toggle.
-  const reopenLastProject = settingsService.get('startup.reopenLastProject') ?? true
-  if (reopenLastProject && activeProject) {
-    try {
-      if (!fs.existsSync(activeProject)) {
-        store.set('activeProject', null)
-      } else if (claimProject(activeProject)) {
-        // Restore the persisted multi-folder workspace for this PM root if one
-        // was saved (WS19-16), so added folders survive a reboot; otherwise open
-        // the implicit single-folder workspace. restoreWorkspace claims the extra
-        // folders (activeProject itself is already claimed just above).
-        const persisted = restorableWorkspace(activeProject)
-        if (persisted) {
-          restoreWorkspace(activeProject, persisted, claimProject)
-          persistCurrentWorkspace()
-        } else {
-          setCurrentProjectPath(activeProject)
+  // project, and which build it is, so a second launch never restores a
+  // project already open elsewhere and a refusal can name the holder. The
+  // change callback nudges this instance's own renderer to re-query.
+  initProjectClaimRegistry(
+    claimRegistryDir,
+    () => {
+      const win = getMainWindow()
+      if (win && !win.isDestroyed()) {
+        try {
+          win.webContents.send('project:claims-changed')
+        } catch {
+          // Window is tearing down (e.g. during quit) — nothing to notify.
         }
-        // The LSP handlers registered above seeded a null project root (the
-        // project wasn't set yet). Re-seed now so this project's lsp.json servers
-        // load on launch, not only after an unrelated config edit.
-        syncUserServerProjectRoot(activeProject)
-        // getGit() resolves lazily through the active repo now (WS19-13) — the
-        // workspace built above by setCurrentProjectPath is all it needs.
-        // Single-folder startup is a one-root workspace; start() still takes the
-        // full root list so multi-root reopen works unchanged (WS19-10).
-        fileWatcherService.start(getWorkspaceRoots())
-        kanbanWatcher.start(activeProject)
-        workstreamWatcher.start(activeProject)
-        wikiWatcher.start(activeProject)
-        proseConfigService.start(activeProject)
-        maybeAutoInitKanban()
-        maybeAutoInitWiki()
-        // Drop bindings whose worktree was deleted while the app was closed.
-        void pruneStaleBindings(activeProject)
-      } else {
-        // Another live instance already owns this project — open to a fresh
-        // (welcome) state instead of double-opening. Leave the persisted pointer
-        // untouched: it's the global "last project", still valid for that other
-        // instance and for the next cold start once it's free.
-        console.log(
-          '[claim] last project is open in another instance; starting fresh:',
-          activeProject
-        )
       }
-    } catch {
-      store.set('activeProject', null)
-    }
-  }
+    },
+    is.dev ? 'dev' : 'packaged'
+  )
+
+  // Startup: bring back the spaces that were live at the last quit (WS35-18,
+  // H26) when the setting allows it. Read from settings.json — the old
+  // electron-store key was migrated there on first launch and is no longer written.
+  restoreLiveSpacesInMain(settingsService.get('startup.reopenLastProject') ?? true)
 
   setupApplicationMenu()
   // A login start boots with no window on screen; the host and tray start as usual.
@@ -390,6 +348,7 @@ app.on('before-quit', () => {
   // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
   disposeFamiliarHost()
+  disposeSquad()
   disposeProviderUsageService()
 
   closeAllPopoutWindows()
@@ -404,10 +363,7 @@ app.on('before-quit', () => {
   closeRouteLogDatabase()
   fileWatcherService.stop()
   searchService.disposeAll()
-  kanbanWatcher.stop()
-  workstreamWatcher.stop()
-  wikiWatcher.stop()
-  proseConfigService.stop()
+  stopPmWatchers()
   // Best-effort: trashItem is async and quit won't wait. Whatever is left is
   // swept into the OS trash at next launch.
   void fileOps.flushAll('own')

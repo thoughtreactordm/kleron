@@ -22,6 +22,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       'Switch between Lite, Nimble and Advanced, and see the settings you have customized away from your mode'
   },
   {
+    id: 'appearance.panelSpacing',
+    section: 'appearance',
+    label: 'Panel Spacing',
+    description:
+      'Experimental: gaps between panels as rounded cards — Flush, Snug or Comfortable (theme override shape.panelGap)'
+  },
+  {
     id: 'mcp.library',
     section: 'bridge',
     label: 'External MCP Servers',
@@ -33,6 +40,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     label: 'Agent Accounts',
     description:
       'Sign-in state for Claude, Codex, Kiro, Antigravity, OpenRouter and Vercel AI Gateway, with sign-in and re-check shortcuts'
+  },
+  {
+    id: 'antigravity.status',
+    section: 'agents',
+    label: 'Antigravity CLI Status',
+    description:
+      'Whether agy is installed and signed in, the Google plan or API key it runs on, and the sign-in remedies'
   },
   {
     id: 'kiro.status',

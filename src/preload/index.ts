@@ -2,7 +2,9 @@ import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shar
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
+import type { SpaceTag } from '../shared/spaces'
 import type { TerminalShellInfo } from '@shared/terminalShell'
+import type { SpacesMenuModel } from '@shared/spacesMenu'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
@@ -25,6 +27,7 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
+  LspReleasedPayload,
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
@@ -43,6 +46,10 @@ const windowsBuild: number = ipcRenderer.sendSync('platform:windowsBuild')
 // renderer diagnostics installer (src/renderer/src/diagnostics/install.ts)
 // needs it before it decides whether to run its dock health probes.
 const diagnosticsEnabled: boolean = ipcRenderer.sendSync('diagnostics:enabled')
+
+// Main sends change events (fs, git, kanban, workstreams, wiki, prose) for
+// every live space, each tagged with its spaces (WS35-10). The bridges below
+// hand the tag to the renderer, whose per-space stores route it (WS35-11).
 
 // Custom APIs for renderer
 //
@@ -179,8 +186,13 @@ const api = {
 
   // File watcher (fs:changed push). `root` is the owning workspace root the
   // changed dir belongs to (WS19-10 multi-root).
-  onFsChanged: (callback: (payload: { dir: string; root?: string }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { dir: string; root?: string }): void => callback(payload)
+  onFsChanged: (
+    callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: { dir: string; root?: string } & Partial<SpaceTag>
+    ): void => callback(payload)
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
@@ -211,11 +223,13 @@ const api = {
   // graph / ref pointers) and/or `status` (working tree / index). `root` is the
   // owning workspace root the change belongs to (WS19-10 multi-root).
   onGitChanged: (
-    callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+    callback: (
+      payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+    ) => void
   ): (() => void) => {
     const handler = (
       _: unknown,
-      payload?: { refs: boolean; status: boolean; root?: string }
+      payload?: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
     ): void => callback(payload ?? { refs: true, status: true })
     ipcRenderer.on('git:changed', handler)
     return () => {
@@ -346,19 +360,274 @@ const api = {
     ipcRenderer.sendSync('store:setSync', { key, value }) as { ok: boolean; error?: string },
   getStartupProject: () =>
     ipcRenderer.invoke('project:getStartupProject') as Promise<string | null>,
-  projectSetPath: (pathOrNull: string | null) =>
-    ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<{
-      ok: boolean
-      reason?: 'claimed'
-    }>,
+  /** A space folder's own app icon as a data URL, or null (WS35). */
+  projectSpaceIcon: (dir: string) =>
+    ipcRenderer.invoke('project:spaceIcon', dir) as Promise<string | null>,
+  // Space registry (WS35-1): typed, never raw storeGet/storeSet.
+  spacesList: () =>
+    ipcRenderer.invoke('spaces:list') as Promise<import('../shared/spaces').SpaceEntry[]>,
+  setSpacesStatus: (reports: import('../shared/spaces').SpaceStatusReport[]): void =>
+    ipcRenderer.send('spaces:set-status', reports),
+  spacesUpsert: (input: import('../shared/spaces').SpaceUpsert) =>
+    ipcRenderer.invoke('spaces:upsert', input) as Promise<import('../shared/spaces').SpaceEntry>,
+  spacesSetPinned: (id: string, pinned: boolean) =>
+    ipcRenderer.invoke('spaces:setPinned', id, pinned) as Promise<
+      import('../shared/spaces').SpaceEntry
+    >,
+  spacesSetFamiliarsOff: (id: string, off: boolean) =>
+    ipcRenderer.invoke('spaces:setFamiliarsOff', id, off) as Promise<
+      import('../shared/spaces').SpaceEntry
+    >,
+  spacesFamiliarsSkip: (id: string) =>
+    ipcRenderer.invoke('spaces:familiarsSkip', id) as Promise<
+      import('../shared/spaces').FamiliarsSkip | null
+    >,
+  spacesReorderPins: (ids: string[]) =>
+    ipcRenderer.invoke('spaces:reorderPins', ids) as Promise<
+      import('../shared/spaces').SpaceEntry[]
+    >,
+  spacesRename: (id: string, name: string) =>
+    ipcRenderer.invoke('spaces:rename', id, name) as Promise<import('../shared/spaces').SpaceEntry>,
+  spacesRemove: (id: string) => ipcRenderer.invoke('spaces:remove', id) as Promise<void>,
+  spacesReveal: (id: string) => ipcRenderer.invoke('spaces:reveal', id) as Promise<void>,
+  // Hub dispatch (WS35-24): main asks the window to start a chat in a space.
+  onHubDispatch: (
+    callback: (request: import('../shared/spaces').HubDispatchRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: import('../shared/spaces').HubDispatchRequest
+    ): void => callback(request)
+    ipcRenderer.on('hub:dispatch', handler)
+    return () => {
+      ipcRenderer.removeListener('hub:dispatch', handler)
+    }
+  },
+  // A squad Hub job (WS37-26): its chat is made in the Hub, answered on hub:dispatch-reply.
+  onHubJobDispatch: (
+    callback: (request: import('../shared/spaces').HubJobDispatchRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: import('../shared/spaces').HubJobDispatchRequest
+    ): void => callback(request)
+    ipcRenderer.on('hub:dispatch-hub', handler)
+    return () => {
+      ipcRenderer.removeListener('hub:dispatch-hub', handler)
+    }
+  },
+  hubDispatchReply: (reply: import('../shared/spaces').HubDispatchReply): void =>
+    ipcRenderer.send('hub:dispatch-reply', reply),
+  hubDispatchStatus: (chatId: string) =>
+    ipcRenderer.invoke('hub:dispatch-status', chatId) as Promise<
+      import('../shared/spaces').DispatchStatusSnapshot | null
+    >,
+  // Squad (WS37-2): start a job by hand. Dev builds only; packaged builds reject it.
+  squadDevStartJob: (input: {
+    familiar: string
+    space: string
+    cardId?: string
+    message?: string
+  }) =>
+    ipcRenderer.invoke('squad:dev-start-job', input) as Promise<
+      import('../shared/familiar/squad').Job
+    >,
+  // Squad routing (WS37-5): the board's chips, a drop on an avatar, a route ask's answer.
+  squadBoard: (spaceId: string) =>
+    ipcRenderer.invoke('squad:board', spaceId) as Promise<
+      import('../shared/familiar/squad').SquadCardView[]
+    >,
+  squadAssign: (input: { spaceId: string; cardIds: string[]; familiar: string }) =>
+    ipcRenderer.invoke('squad:assign', input) as Promise<void>,
+  squadAnswerRoute: (input: { askId: string; familiar: string }) =>
+    ipcRenderer.invoke('squad:answer-route', input) as Promise<void>,
+  onSquadChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('squad:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:changed', handler)
+    }
+  },
+  // Familiar threads in the Hub (WS37-8).
+  squadRoster: () =>
+    ipcRenderer.invoke('squad:roster') as Promise<
+      import('../shared/familiar/squadThread').SquadRosterEntry[]
+    >,
+  squadStatus: () =>
+    ipcRenderer.invoke('squad:status') as Promise<
+      import('../shared/familiar/squadThread').SquadFamiliarStatus[]
+    >,
+  // Needs you (WS37-11): the squad's open asks, a click on one, a stuck job's ways out.
+  squadAsks: () =>
+    ipcRenderer.invoke('squad:asks') as Promise<
+      import('../shared/familiar/squadThread').SquadAskView[]
+    >,
+  squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
+    ipcRenderer.invoke('squad:act-ask', input) as Promise<unknown>,
+  squadRetryJob: (input: { jobId: string; hint: string }) =>
+    ipcRenderer.invoke('squad:retry-job', input) as Promise<void>,
+  squadStuckToTodo: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stuck-to-todo', input) as Promise<void>,
+  // The job chat (WS37-13): its header's job, Stop, and Take over (U14).
+  squadJob: (jobId: string) =>
+    ipcRenderer.invoke('squad:job', jobId) as Promise<
+      import('../shared/familiar/squad').Job | null
+    >,
+  squadStopJob: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:stop-job', input) as Promise<import('../shared/familiar/squad').Job>,
+  squadTakeOver: (input: { jobId: string }) =>
+    ipcRenderer.invoke('squad:take-over', input) as Promise<import('../shared/familiar/squad').Job>,
+  squadSummary: () =>
+    ipcRenderer.invoke('squad:summary') as Promise<
+      import('../shared/familiar/squadThread').SquadSummary | null
+    >,
+  squadPause: (input: { familiar?: string; paused: boolean }) =>
+    ipcRenderer.invoke('squad:pause', input) as Promise<void>,
+  // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
+  squadList: () =>
+    ipcRenderer.invoke('squad:list') as Promise<import('../shared/familiar/squad').SquadList>,
+  // Each Familiar's avatar as a PNG, for its chat app webhook (spec-familiar-squad U30).
+  squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
+    ipcRenderer.invoke('squad:avatar-renders', renders) as Promise<void>,
+  squadSetOn: (input: { familiar: string; on: boolean }) =>
+    ipcRenderer.invoke('squad:set-on', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadSetLook: (input: {
+    familiar: string
+    avatar: import('../shared/familiar/squad').SquadAvatar
+  }) =>
+    ipcRenderer.invoke('squad:set-look', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadResetBuiltIn: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:reset-built-in', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRemove: (input: { familiar: string }) =>
+    ipcRenderer.invoke('squad:remove', input) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadRestoreBuiltIns: () =>
+    ipcRenderer.invoke('squad:restore-built-ins') as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadDraftFamiliar: (sentence: string) =>
+    ipcRenderer.invoke('squad:draft-familiar', sentence) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadCheckFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:check-familiar', file) as Promise<
+      import('../shared/familiar/squad').FamiliarDraftCheck
+    >,
+  squadAddFamiliar: (file: string) =>
+    ipcRenderer.invoke('squad:add-familiar', file) as Promise<
+      import('../shared/familiar/squad').SquadList
+    >,
+  squadDomainFile: (familiar: string) =>
+    ipcRenderer.invoke('squad:domain-file', familiar) as Promise<string>,
+  // Settings → Squad's Memory section (U27).
+  squadMemory: () =>
+    ipcRenderer.invoke('squad:memory') as Promise<
+      import('../shared/familiar/squad').SquadMemoryItem[]
+    >,
+  squadForgetMemory: (input: {
+    id: string
+    scope: import('../shared/familiar/squad').SquadMemoryScope
+  }) => ipcRenderer.invoke('squad:forget-memory', input) as Promise<void>,
+  squadJobs: (familiar: string) =>
+    ipcRenderer.invoke('squad:jobs', familiar) as Promise<import('../shared/familiar/squad').Job[]>,
+  squadRouteMessage: (text: string) =>
+    ipcRenderer.invoke('squad:route-message', text) as Promise<
+      import('../shared/familiar/squadThread').SquadMessageRoute
+    >,
+  squadSummarizeThread: (input: { name: string; transcript: string }) =>
+    ipcRenderer.invoke('squad:summarize-thread', input) as Promise<string | null>,
+  squadCompactThread: (input: {
+    conversationId: string
+    foldIds: string[]
+    summary: Omit<import('../shared/chatDb').CreateMessageInput, 'sortOrder'>
+  }) => ipcRenderer.invoke('squad:compact-thread', input) as Promise<void>,
+  onSquadThreadLine: (
+    callback: (line: import('../shared/familiar/squadThread').SquadJobLine) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      line: import('../shared/familiar/squadThread').SquadJobLine
+    ): void => callback(line)
+    ipcRenderer.on('squad:thread-line', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:thread-line', handler)
+    }
+  },
+  onSquadDeliver: (
+    callback: (request: import('../shared/familiar/squadThread').SquadDeliverRequest) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      request: import('../shared/familiar/squadThread').SquadDeliverRequest
+    ): void => callback(request)
+    ipcRenderer.on('squad:deliver', handler)
+    return () => {
+      ipcRenderer.removeListener('squad:deliver', handler)
+    }
+  },
+  squadDeliverReply: (reply: import('../shared/familiar/squadThread').SquadDeliverReply): void =>
+    ipcRenderer.send('squad:deliver-reply', reply),
+  squadMirrorReply: (reply: import('../shared/familiar/squadThread').SquadMirrorReply): void =>
+    ipcRenderer.send('squad:mirror-reply', reply),
+  onSpacesChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('spaces:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('spaces:changed', handler)
+    }
+  },
+  // Live spaces in main (WS35-9): open, show, hide, suspend, close.
+  spaceList: () =>
+    ipcRenderer.invoke('space:list') as Promise<import('../shared/spaces').LiveSpace[]>,
+  spaceOpen: (input: import('../shared/spaces').SpaceOpenInput) =>
+    ipcRenderer.invoke('space:open', input) as Promise<import('../shared/spaces').SpaceOpenResult>,
+  spaceShow: (id: string) =>
+    ipcRenderer.invoke('space:show', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceTakeRestoreFailures: () =>
+    ipcRenderer.invoke('space:takeRestoreFailures') as Promise<
+      import('../shared/spaces').SpaceRestoreFailure[]
+    >,
+  spaceHide: (id?: string) =>
+    ipcRenderer.invoke('space:hide', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceSuspend: (id: string) =>
+    ipcRenderer.invoke('space:suspend', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  spaceClose: (id: string) =>
+    ipcRenderer.invoke('space:close', id) as Promise<
+      import('../shared/spaces').SpaceLifecycleResult
+    >,
+  onSpaceLiveChanged: (
+    callback: (spaces: import('../shared/spaces').LiveSpace[]) => void
+  ): (() => void) => {
+    const handler = (_e: unknown, spaces: import('../shared/spaces').LiveSpace[]): void =>
+      callback(spaces)
+    ipcRenderer.on('space:live-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('space:live-changed', handler)
+    }
+  },
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
   projectGitState: (dir: string) =>
     ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean | null }>,
   projectInitGit: (dir: string) => ipcRenderer.invoke('project:initGit', dir) as Promise<void>,
-  /** Is this project open in another live instance right now? */
-  isProjectClaimed: (projectPath: string) =>
-    ipcRenderer.invoke('project:isClaimed', projectPath) as Promise<boolean>,
+  /** The other live instance holding this project right now, or null. */
+  projectClaimHolder: (projectPath: string) =>
+    ipcRenderer.invoke('project:claimHolder', projectPath) as Promise<
+      import('../shared/spaces').ClaimHolder | null
+    >,
   /** Fires when this instance's view of cross-instance claims may have changed. */
   onProjectClaimsChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
@@ -396,10 +665,6 @@ const api = {
     ipcRenderer.invoke('workspace:setPmRoot', folderId) as Promise<{ ok: boolean }>,
   workspaceSaveAs: (filePath: string) =>
     ipcRenderer.invoke('workspace:saveAs', filePath) as Promise<{ ok: boolean }>,
-  workspaceOpen: (filePath: string) =>
-    ipcRenderer.invoke('workspace:open', filePath) as Promise<
-      import('../shared/workspace').OpenWorkspaceResult
-    >,
   // Native save/open dialogs for the workspace file; return the chosen path (or
   // null when cancelled). The renderer then drives workspace:saveAs / :open.
   workspaceSaveAsDialog: () => ipcRenderer.invoke('dialog:saveWorkspace') as Promise<string | null>,
@@ -441,6 +706,7 @@ const api = {
       ipcRenderer.removeListener('menu:execute', handler)
     }
   },
+  setSpacesMenu: (model: SpacesMenuModel): void => ipcRenderer.send('menu:set-spaces', model),
 
   // Settings IPC (WS-A-2)
   settingsGet: (key: string) => ipcRenderer.invoke('settings:get', key) as Promise<unknown>,
@@ -505,6 +771,9 @@ const api = {
     ipcRenderer.invoke('delegator:suggestLadder') as Promise<
       import('../shared/delegate/route').TierLadder
     >,
+  // Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one.
+  delegatorGeminiModels: () =>
+    ipcRenderer.invoke('delegator:geminiModels') as Promise<Array<{ id: string; label?: string }>>,
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
   decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
     ipcRenderer.invoke('decision:test', transport) as Promise<
@@ -990,17 +1259,11 @@ const api = {
       Record<string, import('@shared/agents/runCost').RunPricing | null>
     >,
 
-  // Antigravity Cascade model catalog — discovered live off the local
-  // language server; falls back to a seed list (see ProviderCatalogHealth).
-  antigravityListModels: () =>
-    ipcRenderer.invoke('antigravity:listModels') as Promise<{
-      models: {
-        key: string
-        displayName: string
-        vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
-      }[]
-      health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
-    }>,
+  // Antigravity model catalog: a short `agy acp` session on the configured sign-in.
+  antigravityListModels: (force?: boolean) =>
+    ipcRenderer.invoke('antigravity:listModels', force === true) as Promise<
+      import('../shared/antigravityCatalog').AntigravityModelList
+    >,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
 
   // Kiro model/mode catalog — discovered through a throwaway ACP session in
@@ -1069,9 +1332,14 @@ const api = {
   // Formatter config IPC
   formatterResolveConfig: () =>
     ipcRenderer.invoke('formatter:resolveConfig') as Promise<{
-      prettier: Record<string, unknown> | null
       biome: Record<string, unknown> | null
     }>,
+  formatterPrettierFormat: (source: string, filePath: string) =>
+    ipcRenderer.invoke('formatter:prettier-format', { source, filePath }) as Promise<
+      | { ok: true; code: string }
+      | { ok: false; error: string }
+      | { fallback: true; config: Record<string, unknown> | null }
+    >,
   formatterBiomeFormat: (source: string, languageId: string, filePath?: string) =>
     ipcRenderer.invoke('formatter:biome-format', { source, languageId, filePath }) as Promise<
       { ok: true; code: string } | { ok: false; error: string }
@@ -1112,6 +1380,13 @@ const api = {
     ipcRenderer.on('lsp:serverStatus', handler)
     return () => {
       ipcRenderer.removeListener('lsp:serverStatus', handler)
+    }
+  },
+  onLspReleased: (callback: (payload: LspReleasedPayload) => void): (() => void) => {
+    const handler = (_: unknown, payload: LspReleasedPayload): void => callback(payload)
+    ipcRenderer.on('lsp:released', handler)
+    return () => {
+      ipcRenderer.removeListener('lsp:released', handler)
     }
   },
 
@@ -1251,26 +1526,29 @@ const api = {
     >,
 
   // Chat persistence IPC (M3 — P1)
-  chatCreateConversation: (input: import('../shared/chatDb').CreateConversationInput) =>
-    ipcRenderer.invoke('chat:createConversation', input) as Promise<
+  chatCreateConversation: (
+    input: import('../shared/chatDb').CreateConversationInput,
+    scope?: import('../shared/chatDb').ChatCreateTarget
+  ) =>
+    ipcRenderer.invoke('chat:createConversation', input, scope) as Promise<
       import('../shared/chatDb').Conversation
     >,
   chatGetConversation: (id: string) =>
     ipcRenderer.invoke('chat:getConversation', id) as Promise<
       import('../shared/chatDb').Conversation | null
     >,
-  chatListConversations: () =>
-    ipcRenderer.invoke('chat:listConversations') as Promise<
+  chatListConversations: (scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:listConversations', scope) as Promise<
       import('../shared/chatDb').Conversation[]
     >,
-  chatListConversationSummaries: () =>
-    ipcRenderer.invoke('chat:listConversationSummaries') as Promise<
+  chatListConversationSummaries: (scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:listConversationSummaries', scope) as Promise<
       import('../shared/chatDb').ConversationSummary[]
     >,
   chatUpdateConversation: (id: string, input: import('../shared/chatDb').UpdateConversationInput) =>
-    ipcRenderer.invoke('chat:updateConversation', { id, input }) as Promise<void>,
+    ipcRenderer.invoke('chat:updateConversation', { id, input }) as Promise<void | null>,
   chatDeleteConversation: (id: string) =>
-    ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void>,
+    ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void | null>,
   chatAddMessage: (conversationId: string, input: import('../shared/chatDb').CreateMessageInput) =>
     ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
       import('../shared/chatDb').PersistedChatMessage | null
@@ -1288,25 +1566,23 @@ const api = {
     ): Promise<import('../shared/chatDb').ChatMessagesPage>
   },
   chatDeleteMessage: (conversationId: string, messageId: string) =>
-    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void>,
-  chatSearchMessages: (query: string) =>
-    ipcRenderer.invoke('chat:searchMessages', query) as Promise<
+    ipcRenderer.invoke('chat:deleteMessage', { conversationId, messageId }) as Promise<void | null>,
+  chatSearchMessages: (query: string, scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:searchMessages', query, scope) as Promise<
       import('../shared/chatDb').ChatSearchResult[]
     >,
-  chatPruneConversations: (maxCount: number) =>
-    ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
-  chatAdoptScratchConversations: (ids: string[]) =>
-    ipcRenderer.invoke('chat:adoptScratchConversations', ids) as Promise<string[]>,
+  chatPruneConversations: (maxCount: number, scope?: import('../shared/chatDb').ChatScope) =>
+    ipcRenderer.invoke('chat:pruneConversations', maxCount, scope) as Promise<number>,
   chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
-    ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
+    ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void | null>,
   chatListAgentRuns: () =>
     ipcRenderer.invoke('chat:listAgentRuns') as Promise<
       import('../shared/chatDb').PersistedAgentRun[]
     >,
   chatDeleteAgentRun: (conversationId: string, model: string) =>
-    ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void>,
+    ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void | null>,
   chatUpsertSubagentRun: (input: import('../shared/chatDb').UpsertSubagentRunInput) =>
-    ipcRenderer.invoke('chat:upsertSubagentRun', input) as Promise<void>,
+    ipcRenderer.invoke('chat:upsertSubagentRun', input) as Promise<void | null>,
   chatListSubagentRuns: (conversationId: string) =>
     ipcRenderer.invoke('chat:listSubagentRuns', conversationId) as Promise<
       import('../shared/chatDb').PersistedSubagentRun[]
@@ -1346,6 +1622,11 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamGetAgent: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:getAgent', conversationId) as Promise<{
+      brand: import('../shared/adapters/types').AgentBrand
+      model?: string
+    } | null>,
   claudeStreamLostResume: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:lostResume', conversationId) as Promise<boolean>,
   claudeStreamGetActiveTurn: (
@@ -1367,6 +1648,7 @@ const api = {
       port: number
       sessionToken: string
       bearerToken: string
+      headerAuthUrl: string
       configFilePath?: string
     }>,
   kleronMcpBindTerminal: (sessionToken: string, terminalId: string) =>
@@ -1435,8 +1717,8 @@ const api = {
     ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
   kanbanGetCardPath: (taskId: string) =>
     ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
-  onKanbanChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+  onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('kanban:changed', handler)
     return () => {
       ipcRenderer.removeListener('kanban:changed', handler)
@@ -1470,8 +1752,8 @@ const api = {
     ipcRenderer.invoke('workstream:delete', tag) as Promise<boolean>,
   workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
     ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
-  onWorkstreamsChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+  onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('workstreams:changed', handler)
     return () => {
       ipcRenderer.removeListener('workstreams:changed', handler)
@@ -1525,8 +1807,8 @@ const api = {
     >,
   wikiGetIndex: () =>
     ipcRenderer.invoke('wiki:getIndex') as Promise<import('../shared/wiki').WikiIndexEntry[]>,
-  onWikiChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+  onWikiChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
+    const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('wiki:changed', handler)
     return () => {
       ipcRenderer.removeListener('wiki:changed', handler)
@@ -1602,12 +1884,13 @@ const api = {
   proseAiCancel: (jobId: string) =>
     ipcRenderer.invoke('prose:ai-cancel', jobId) as Promise<boolean>,
   onProseConfigChanged: (
-    callback: (state: import('../shared/prose').ProseState) => void
+    callback: (state: import('../shared/prose').ProseState, tag?: SpaceTag) => void
   ): (() => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      state: import('../shared/prose').ProseState
-    ): void => callback(state)
+      state: import('../shared/prose').ProseState,
+      tag?: SpaceTag
+    ): void => callback(state, tag)
     ipcRenderer.on('prose:config-changed', handler)
     return () => {
       ipcRenderer.removeListener('prose:config-changed', handler)

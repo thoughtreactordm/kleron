@@ -1,5 +1,5 @@
 import { watch, onScopeDispose, ref, shallowRef } from 'vue'
-import { useColorMode, useMediaQuery } from '@vueuse/core'
+import { useColorMode, useMediaQuery, useThrottleFn } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
@@ -231,6 +231,25 @@ export function useThemeSync(): void {
 
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
+  /*
+   * Everything outside the CSS variables follows on a throttle: the titlebar
+   * IPC, CodeMirror plus Shiki and markdown re-registration, and xterm with a
+   * refit. The leading call keeps a theme switch instant. During a colour
+   * drag, the window repaints every frame through the variables, and these
+   * catch up a few times a second plus once when the drag stops. Rebuilding
+   * them on every pointer move was most of the picker's lag.
+   */
+  const syncDependents = useThrottleFn(
+    () => {
+      applyTitleBarOverlay()
+      void syncEditorTheme()
+      syncXtermTheme()
+    },
+    150,
+    true,
+    true
+  )
+
   function repaint(): void {
     if (noctaliaPending.value && settings.get('theme.colorSource') === 'noctalia') return
     currentTheme.value = selectTheme({
@@ -248,9 +267,7 @@ export function useThemeSync(): void {
       reducedMotion: reducedMotion.value
     })
     applyTheme(currentTheme.value)
-    applyTitleBarOverlay()
-    void syncEditorTheme()
-    syncXtermTheme()
+    void syncDependents()
   }
 
   // ── Color mode (system / light / dark) ──────────────────────────────────

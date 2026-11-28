@@ -16,6 +16,7 @@ const STATUS_META: Record<string, KanbanStatusMeta> = {
   backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
   blocked: { icon: 'i-lucide-octagon-alert', color: 'text-error' },
   todo: { icon: 'i-lucide-circle', color: 'text-muted' },
+  'agent-todo': { icon: 'i-lucide-paw-print', color: 'text-primary' },
   'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-info' },
   'in-review': { icon: 'i-lucide-eye', color: 'text-violet-500' },
   done: { icon: 'i-lucide-circle-check', color: 'text-success' },

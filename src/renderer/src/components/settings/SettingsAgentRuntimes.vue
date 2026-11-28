@@ -78,16 +78,35 @@
     </div>
 
     <div
-      v-show="vis('chat.codexMultiTurn')"
+      v-show="anyVis('chat.codexMultiTurn', 'chat.codexSandbox', 'chat.cursorSandbox')"
       class="mt-8"
     >
-      <p class="type-section-label text-muted mb-4">Codex &amp; Cursor</p>
+      <p class="type-section-label text-muted mb-2">Codex &amp; Cursor</p>
+      <p class="type-supporting text-muted mb-4">
+        Your data: Cursor's terms say it won't use your content to train AI models, or let anyone
+        else, unless you've explicitly agreed.
+      </p>
       <div class="space-y-6">
         <UFormField
+          v-show="vis('chat.codexMultiTurn')"
           :label="label('chat.codexMultiTurn')"
           description="Keep chat context across turns by resuming the agent's session (`codex exec resume` for Codex). Off → each message is an independent one-shot run."
         >
           <USwitch v-model="chatCodexMultiTurn" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.codexSandbox')"
+          :label="label('chat.codexSandbox')"
+          description="Run Codex chats in Codex's workspace-write sandbox: edits and commands stay inside the project folder, and commands get no network. Off → Codex runs with --dangerously-bypass-approvals-and-sandbox and can reach anything your user can. Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+        >
+          <USwitch v-model="chatCodexSandbox" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.cursorSandbox')"
+          :label="label('chat.cursorSandbox')"
+          description="Add --sandbox enabled to Cursor chats, which confines where the commands Cursor runs can write. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+        >
+          <USwitch v-model="chatCursorSandbox" />
         </UFormField>
       </div>
     </div>
@@ -95,37 +114,66 @@
     <div
       v-show="
         anyVis(
-          'antigravity.overrideIdeVersion',
+          'antigravity.enabled',
+          'antigravity.status',
           'antigravity.turnTimeoutMs',
-          'antigravity.backgroundWaitMaxSeconds',
-          'antigravity.endCommandsOnClose',
-          'antigravity.transport'
+          'antigravity.apiAuth',
+          'antigravity.geminiApiKey'
         )
       "
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-1">Antigravity</p>
       <p class="text-xs text-muted mb-4">
-        Google Cascade agent via the local Antigravity language server. No API key — auth rides your
-        existing Antigravity IDE sign-in.
+        Gemini chat through Google's own Antigravity CLI (<code>agy acp</code>), one process per
+        chat. <code>agy</code> owns your Google sign-in; Kleron never sees a token.
       </p>
       <div class="space-y-6">
         <UFormField
-          v-show="vis('antigravity.overrideIdeVersion')"
-          :label="label('antigravity.overrideIdeVersion')"
-          description="Usually left blank. Only set this if the model picker shows a version-gated warning — Antigravity rejected this build as out of date."
+          v-show="vis('antigravity.enabled')"
+          :label="label('antigravity.enabled')"
+          description="Off by default. Off hides Antigravity from every model picker, and Kleron never starts agy."
         >
-          <UInput
-            :model-value="settingsStore.get('antigravity.overrideIdeVersion') as string"
-            placeholder="Auto-detect installed version"
-            class="w-64"
-            @update:model-value="settingsStore.set('antigravity.overrideIdeVersion', $event)"
+          <UAlert
+            color="info"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Subscription chat isn't in Google's published docs yet"
+            description="Google documents ACP clients like Kleron, and a Gemini API key is the documented way to use one. Chat on your Google subscription works through agy, but Google's docs don't yet say it's allowed for third-party clients. Google may also have humans review your Interactions and use them to train its models."
+            class="mb-3"
           />
+          <USwitch v-model="antigravityEnabled" />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.turnTimeoutMs')"
+          v-show="antigravityEnabled && vis('antigravity.status')"
+          label="Status"
+        >
+          <UAlert
+            :color="agyStatus.color"
+            variant="subtle"
+            :icon="agyStatus.icon"
+            :title="agyStatus.title"
+            :description="agyStatus.description"
+            :actions="[
+              {
+                label: 'Re-check',
+                icon: 'i-lucide-refresh-cw',
+                color: 'neutral',
+                variant: 'outline',
+                loading: antigravityModels.loading.value,
+                onClick: recheckAgy
+              }
+            ]"
+          />
+          <p class="text-xs text-muted mt-2">
+            Not signed in: run <code>agy</code> in a terminal and sign in with Google, or run
+            <code>agy acp --login</code>. Kleron never passes a token or disguises itself to Google.
+          </p>
+        </UFormField>
+        <UFormField
+          v-show="antigravityEnabled && vis('antigravity.turnTimeoutMs')"
           :label="label('antigravity.turnTimeoutMs')"
-          description="Wall-clock timeout for a single Cascade RPC call before it's treated as dead and retried. Default: 120000"
+          description="How long a Gemini turn may go without progress before Kleron cancels it. Default: 120000"
         >
           <UInput
             :model-value="antigravityTurnTimeoutMs"
@@ -138,38 +186,23 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('antigravity.backgroundWaitMaxSeconds')"
-          :label="label('antigravity.backgroundWaitMaxSeconds')"
-          description="How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately. Default: 900"
-        >
-          <UInput
-            :model-value="antigravityBackgroundWaitMaxSeconds"
-            type="number"
-            :min="0"
-            :max="7200"
-            :step="60"
-            class="w-40"
-            @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
-          />
-        </UFormField>
-        <UFormField
-          v-show="vis('antigravity.endCommandsOnClose')"
-          :label="label('antigravity.endCommandsOnClose')"
-          description="When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them."
-        >
-          <USwitch v-model="antigravityEndCommandsOnClose" />
-        </UFormField>
-        <UFormField
-          v-show="vis('antigravity.transport')"
-          :label="label('antigravity.transport')"
-          description="Auto follows a Gemini turn through the language server's push updates, so text appears as it's written and tool cards update at once, and falls back to polling if the stream is unavailable. Poll never subscribes. Applies from the next turn."
+          v-show="vis('antigravity.apiAuth')"
+          :label="label('antigravity.apiAuth')"
+          description="How Kleron signs Google's agy CLI in. Google uses the sign-in agy already has: your subscription, which runs chat only, since its terms don't allow delegates. A Gemini API key or Vertex runs chat and Gemini delegates. Kleron never runs a delegate on your subscription: if agy falls back to it, the job is stopped. Needs the Antigravity CLI (agy) installed."
         >
           <USelect
-            v-model="antigravityTransport"
-            :items="ANTIGRAVITY_TRANSPORT_ITEMS"
+            v-model="antigravityApiAuth"
+            :items="ANTIGRAVITY_API_AUTH_ITEMS"
             value-key="value"
-            class="w-48"
+            class="w-56"
           />
+        </UFormField>
+        <UFormField
+          v-show="antigravityApiAuth === 'api-key' && vis('antigravity.geminiApiKey')"
+          :label="label('antigravity.geminiApiKey')"
+          description="A Gemini Developer API key from AI Studio. Chats and delegates bill the key's project."
+        >
+          <SecretInput secret-key="antigravity.geminiApiKey" />
         </UFormField>
       </div>
     </div>
@@ -244,7 +277,7 @@
     </div>
 
     <div
-      v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx')"
+      v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-1">Local Agent Loop</p>
@@ -268,7 +301,7 @@
         <UFormField
           v-show="vis('ollama.numCtx')"
           :label="label('ollama.numCtx')"
-          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 8192"
+          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 16384"
         >
           <UInput
             :model-value="numCtx"
@@ -280,6 +313,18 @@
             @update:model-value="setNumCtx($event)"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('ollama.keepAlive')"
+          :label="label('ollama.keepAlive')"
+          description="How long Ollama keeps the model in memory after a request. Longer avoids the reload wait before the next turn or delegate job; shorter frees GPU memory sooner. Switching back to the Ollama default applies the next time the model loads. Default: Ollama's own setting (5 minutes)"
+        >
+          <USelect
+            v-model="keepAlive"
+            :items="KEEP_ALIVE_ITEMS"
+            value-key="value"
+            class="w-64"
+          />
+        </UFormField>
       </div>
     </div>
   </SettingsSection>
@@ -289,10 +334,13 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { KIRO_MIN_VERSION } from '@shared/capabilities'
+import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import SecretInput from './SecretInput.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -342,7 +390,23 @@ const chatCodexMultiTurn = computed({
   set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
 })
 
+const chatCodexSandbox = computed({
+  get: () => settingsStore.get('chat.codexSandbox') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.codexSandbox', v)
+})
+
+const chatCursorSandbox = computed({
+  get: () => settingsStore.get('chat.cursorSandbox') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.cursorSandbox', v)
+})
+
 // ── Antigravity ───────────────────────────────────────────────────────────────
+
+// The informed opt-in (WS40-2); the runtime settings below only show while it's on.
+const antigravityEnabled = computed({
+  get: () => settingsStore.get('antigravity.enabled') === true,
+  set: (v: boolean) => settingsStore.set('antigravity.enabled', v)
+})
 
 const antigravityTurnTimeoutMs = computed(
   () => settingsStore.get('antigravity.turnTimeoutMs') as number
@@ -354,29 +418,66 @@ function setAntigravityTurnTimeoutMs(value: string | number): void {
   settingsStore.set('antigravity.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
 }
 
-const antigravityBackgroundWaitMaxSeconds = computed(
-  () => settingsStore.get('antigravity.backgroundWaitMaxSeconds') as number
-)
-
-function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
-}
-
-const antigravityEndCommandsOnClose = computed({
-  get: () => settingsStore.get('antigravity.endCommandsOnClose') as boolean,
-  set: (v: boolean) => settingsStore.set('antigravity.endCommandsOnClose', v)
-})
-
-const ANTIGRAVITY_TRANSPORT_ITEMS: { label: string; value: 'auto' | 'poll'; icon: string }[] = [
-  { label: 'Auto (push, poll fallback)', value: 'auto', icon: 'i-lucide-radio' },
-  { label: 'Poll only', value: 'poll', icon: 'i-lucide-timer-reset' }
+type AntigravityApiAuth = 'google' | 'api-key' | 'vertex'
+const ANTIGRAVITY_API_AUTH_ITEMS: { label: string; value: AntigravityApiAuth; icon: string }[] = [
+  { label: 'Google (chat only)', value: 'google', icon: 'simple-icons:google' },
+  { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
+  { label: 'Vertex (ADC)', value: 'vertex', icon: 'i-lucide-cloud' }
 ]
 
-const antigravityTransport = computed({
-  get: () => settingsStore.get('antigravity.transport') as 'auto' | 'poll',
-  set: (v: 'auto' | 'poll') => settingsStore.set('antigravity.transport', v)
+const antigravityModels = useAntigravityModels()
+
+/** What agy ACP reported: installed, signed in, and on which plan. */
+const agyStatus = computed(() => {
+  const { health, account, models, loading } = antigravityModels
+  if (loading.value && !models.value.length) {
+    return {
+      color: 'neutral' as const,
+      icon: 'i-lucide-loader',
+      title: 'Checking agy…',
+      description: undefined
+    }
+  }
+  if (health.value.state === 'degraded') {
+    const notInstalled = health.value.reason === 'not-installed'
+    return {
+      color: (notInstalled ? 'neutral' : 'warning') as 'neutral' | 'warning',
+      icon: notInstalled ? 'i-lucide-circle-x' : 'i-lucide-circle-alert',
+      title:
+        health.value.reason === 'not-installed'
+          ? 'agy not found'
+          : health.value.reason === 'not-signed-in'
+            ? 'agy is not signed in'
+            : "Couldn't reach agy",
+      description: health.value.detail
+    }
+  }
+  if (!account.value) {
+    return {
+      color: 'neutral' as const,
+      icon: 'i-lucide-circle-help',
+      title: 'Not checked yet',
+      description: 'Re-check to start agy once and read its sign-in and models.'
+    }
+  }
+  const { signIn, plan } = account.value
+  const how =
+    signIn === 'google' ? 'Google sign-in' : signIn === 'api-key' ? 'Gemini API key' : 'Vertex'
+  return {
+    color: 'success' as const,
+    icon: 'i-lucide-circle-check',
+    title: plan ? `${how} · ${plan}` : how,
+    description: `${models.value.length} models available.`
+  }
+})
+
+async function recheckAgy(): Promise<void> {
+  await antigravityModels.listModels(true)
+}
+
+const antigravityApiAuth = computed({
+  get: () => settingsStore.get('antigravity.apiAuth') as AntigravityApiAuth,
+  set: (v: AntigravityApiAuth) => settingsStore.set('antigravity.apiAuth', v)
 })
 
 // ── Kiro ──────────────────────────────────────────────────────────────────────
@@ -450,4 +551,11 @@ function setNumCtx(value: string | number): void {
   if (!Number.isFinite(n)) return
   settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
 }
+
+const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
+
+const keepAlive = computed<string>({
+  get: () => settingsStore.get('ollama.keepAlive') as string,
+  set: (v: string) => settingsStore.set('ollama.keepAlive', v)
+})
 </script>

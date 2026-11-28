@@ -32,7 +32,6 @@
     <!-- Main chat area -->
     <div
       class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden relative"
-      :class="{ 'justify-center': centerComposer }"
       @dragenter="onFileDragEnter"
       @dragover="onFileDragOver"
       @dragleave="onFileDragLeave"
@@ -55,18 +54,33 @@
         </div>
       </div>
 
+      <!-- A Familiar's thread names who you're talking to (WS37-8). -->
+      <SquadThreadHeader
+        v-if="threadFamiliar && !popover"
+        :familiar="threadFamiliar"
+      />
+      <!-- A squad job's chat says whose job it is (WS37-13). -->
+      <SquadJobHeader
+        v-else-if="jobChat"
+        :key="jobChat.jobId"
+        :job-chat="jobChat"
+      />
+
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
            cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
-           <1 ms. Not when centered — there the thread sizes to its content. -->
+           <1 ms. -->
       <div
         ref="scrollContainerRef"
-        class="overflow-y-auto"
-        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0 [contain:size_layout]'"
+        class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
+        :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
-        <div ref="scrollContentRef">
+        <div
+          ref="scrollContentRef"
+          :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
+        >
           <!-- WS20-9: only the tail window is mounted; older pages load on
                demand, anchored so the viewport doesn't jump. -->
           <div
@@ -139,31 +153,27 @@
                 </div>
               </div>
               <div
-                v-else-if="embedded"
-                class="flex flex-col items-center justify-center gap-5 py-8 text-center"
+                v-else-if="threadFamiliar"
+                class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
               >
-                <div>
-                  <p class="text-lg font-medium text-highlighted">
-                    What would you like to do today?
-                  </p>
-                  <p class="mx-auto mt-1.5 max-w-md text-sm text-muted">
-                    Think through a problem, draft a plan, or sketch an idea — then open a project
-                    whenever you're ready to build.
-                  </p>
-                </div>
-                <div class="flex flex-wrap items-center justify-center gap-2">
-                  <UButton
-                    v-for="s in welcomeSuggestions"
-                    :key="s.label"
-                    :label="s.label"
-                    :icon="s.icon"
-                    color="neutral"
-                    variant="soft"
-                    size="sm"
-                    @click="applySuggestion(s.prompt)"
-                  />
-                </div>
+                <FamiliarAvatar
+                  :look="squadLook(threadFamiliar)"
+                  expression="idle"
+                  :size="56"
+                  :badge="false"
+                />
+                <p class="type-item-title text-highlighted">
+                  Your thread with {{ threadFamiliar.name }}
+                </p>
+                <p class="type-supporting max-w-sm text-muted">
+                  Ask it anything. Work that changes code becomes a job, and the job's progress
+                  shows up here.
+                </p>
               </div>
+              <HubChatWelcome
+                v-else-if="embedded"
+                @pick="applySuggestion"
+              />
               <div
                 v-else
                 class="flex flex-1 flex-col items-center justify-center py-16 text-center"
@@ -183,6 +193,7 @@
             >
               <ChatMessageList
                 :messages="convMessages"
+                :timestamps="!!threadFamiliar"
                 @select-choice="submitChoice"
                 @select-binary-choice="submitBinaryChoice"
                 @approve-plan="approvePlan"
@@ -192,6 +203,12 @@
               />
             </template>
           </UChatMessages>
+          <!-- A stuck job ends with its ways out (WS37-13, U17). -->
+          <SquadJobStuck
+            v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
+            :job="jobChat.job.value"
+            :familiar="jobChat.familiar.value"
+          />
           <!-- D2: Replay status indicator -->
           <div
             v-if="chatStore.isReplayingHistory"
@@ -308,45 +325,67 @@
           leave-to-class="opacity-0 translate-y-1"
         >
           <div
-            v-if="fileMenu.isOpen.value"
+            v-if="mentionMenu.isOpen.value"
             class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
           >
             <div class="py-1">
               <button
-                v-for="(filePath, idx) in fileMenu.filtered.value"
-                :key="filePath"
+                v-for="(item, idx) in mentionMenu.filtered.value"
+                :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
                 :ref="
                   (el) => {
-                    if (idx === fileMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
+                    if (idx === mentionMenu.selectedIndex.value)
+                      scrollItemIntoView(el as HTMLElement)
                   }
                 "
                 class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
                 :class="
-                  idx === fileMenu.selectedIndex.value
+                  idx === mentionMenu.selectedIndex.value
                     ? 'bg-elevated text-highlighted'
                     : 'text-default hover:bg-elevated/50'
                 "
-                @mousedown.prevent="fileMenu.select(idx)"
-                @mouseenter="fileMenu.selectedIndex.value = idx"
+                @mousedown.prevent="mentionMenu.select(idx)"
+                @mouseenter="mentionMenu.selectedIndex.value = idx"
               >
-                <UIcon
-                  name="i-lucide-file"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-baseline gap-2">
-                    <span class="font-medium">{{ fileDisplayName(filePath) }}</span>
-                    <span class="text-xs text-muted/60 truncate">{{
-                      fileDisplayDir(filePath)
-                    }}</span>
+                <template v-if="item.kind === 'familiar'">
+                  <FamiliarAvatar
+                    :look="squadLook(item.familiar)"
+                    expression="idle"
+                    :size="16"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-baseline gap-2">
+                      <span class="font-medium">{{ item.familiar.name }}</span>
+                      <span class="text-xs text-muted/60 truncate">{{
+                        item.familiar.outcome
+                      }}</span>
+                    </div>
                   </div>
-                </div>
+                </template>
+                <template v-else>
+                  <UIcon
+                    name="i-lucide-file"
+                    class="size-4 shrink-0 text-muted"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-baseline gap-2">
+                      <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
+                      <span class="text-xs text-muted/60 truncate">{{
+                        fileDisplayDir(item.path)
+                      }}</span>
+                    </div>
+                  </div>
+                </template>
               </button>
               <div
-                v-if="fileMenu.filtered.value.length === 0"
+                v-if="mentionMenu.filtered.value.length === 0"
                 class="px-3 py-4 text-center text-sm text-muted"
               >
-                No matching files
+                {{
+                  input.trimStart().startsWith('!')
+                    ? 'No Familiar by that name'
+                    : 'No matching files'
+                }}
               </div>
             </div>
           </div>
@@ -389,6 +428,16 @@
         />
 
         <UAlert
+          v-if="convReadOnly"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-lock"
+          title="This chat is read-only"
+          description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
+          class="mb-2"
+        />
+
+        <UAlert
           v-if="projectGit.isolationBlocked"
           color="warning"
           variant="subtle"
@@ -416,7 +465,7 @@
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
-          :disabled="chatStore.isReplayingHistory"
+          :disabled="chatStore.isReplayingHistory || convReadOnly"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
@@ -428,7 +477,7 @@
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  :disabled="chatStore.isReplayingHistory"
+                  :disabled="chatStore.isReplayingHistory || convReadOnly"
                   aria-label="Attach files"
                   @click="openFilePicker"
                 />
@@ -463,6 +512,7 @@
                       dictation.state.status === 'installing'
                   }"
                   :disabled="
+                    convReadOnly ||
                     convIsStreaming ||
                     dictation.state.status === 'transcribing' ||
                     dictation.state.status === 'installing'
@@ -532,11 +582,24 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { scrollEdgeFadeMask } from '@renderer/composables/useScrollFade'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
-import { useChatSend, waitForParserEvent } from '@renderer/composables/useChatSend'
+import {
+  endStreamSession,
+  useChatSend,
+  waitForParserEvent
+} from '@renderer/composables/useChatSend'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
+import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
+import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
+import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { atHub } from '@renderer/composables/hubState'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -563,6 +626,7 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
+import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
 import type { AgentConfig, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
@@ -585,8 +649,8 @@ const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
-// When embedded (project-less welcome chat), render a streamlined chrome.
-const { embedded } = useChatEmbed()
+// When embedded (the Hub's chat), render a streamlined chrome.
+const { embedded, popover = false } = useChatEmbed()
 
 /** Global chat density — drives message spacing and (via children) collapse/quiet. */
 const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
@@ -605,23 +669,33 @@ const densitySpacingOffset = computed(() => {
   }
 })
 const densityMessagesRootClass = computed(() => {
+  // A popover's narrow column keeps the density's gaps but not its side air.
+  const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
   switch (densityMode.value) {
     case 'spacious':
       // Wider gap between messages; intra-message air lives in MessageParts CSS.
-      return 'px-8 pt-12 gap-6 chat-density-spacious'
+      return `${pad('px-8 pt-12')} gap-6 chat-density-spacious`
     case 'compact':
     case 'quiet':
-      return 'px-6 pt-4 gap-1 chat-density-compact'
+      return `${pad('px-6 pt-4')} gap-1 chat-density-compact`
     default:
-      return 'px-8 pt-8 gap-2 chat-density-default'
+      return `${pad('px-8 pt-8')} gap-2 chat-density-default`
   }
 })
 
 const showSidebar = computed(() => !!props.showSidebar)
 
-// A panel-hosted Chat binds to its own conversation. The welcome embed
-// (conversationId null) still uses the draft / currentConversationId path.
-const effectiveConvId = computed(() => props.conversationId ?? chatStore.currentConversationId)
+// A panel-hosted Chat binds to its own conversation. The Hub's embedded chat
+// (conversationId null) uses the draft / focus path, reading the Hub's focus
+// directly so it keeps its thread while it fades out on the way into a space.
+const effectiveConvId = computed(
+  () =>
+    props.conversationId ??
+    (embedded ? chatStore.hubConversationId : chatStore.currentConversationId)
+)
+
+/** The squad job this chat is, if it is one (WS37-13): its header, brief and stuck ending. */
+const jobChat = provideSquadJobChat(effectiveConvId)
 
 /**
  * The key this panel's composer reads/writes. A real conversation once one
@@ -648,9 +722,7 @@ const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvI
 // Perceived speed: the summaries list is loaded at init, so the title + last
 // message preview can render instantly while the full thread hydrates.
 const hydratingSummary = computed(() =>
-  effectiveConvId.value
-    ? (chatStore.conversations.find((c) => c.id === effectiveConvId.value) ?? null)
-    : null
+  effectiveConvId.value ? (chatStore.summaryOf(effectiveConvId.value) ?? null) : null
 )
 /** Shimmer bubbles with alternating user (end) / agent (start) alignment. */
 const hydrationSkeletonRows = [
@@ -707,40 +779,12 @@ if (import.meta.env.DEV) {
 // one's. Provided once here; injected where it's needed.
 provideChatConversation(effectiveConvId)
 
-// At the start of an embedded chat (no messages yet), crunch the composer to
-// the vertical center; once the conversation begins it expands to fill. A
-// thread picked from the welcome sidebar has no messages until it hydrates, so
-// hold the bottom layout while the skeleton shows instead of jumping to center.
-const centerComposer = computed(
+// The Hub chat's empty state fills the thread so it can sit against the composer.
+const showHubWelcome = computed(
   () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
 )
 
-// Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
-const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
-  {
-    label: 'Plan a project',
-    icon: 'i-lucide-map',
-    prompt:
-      'Help me plan a new project. Ask me about the idea, then propose a structure and a first set of milestones.'
-  },
-  {
-    label: 'Brainstorm ideas',
-    icon: 'i-lucide-lightbulb',
-    prompt:
-      'Brainstorm some app or project ideas with me. Start by asking what I’m interested in building.'
-  },
-  {
-    label: 'Draft a spec',
-    icon: 'i-lucide-file-text',
-    prompt: 'Help me write a spec for a feature. Walk me through the key decisions one at a time.'
-  },
-  {
-    label: 'Explain something',
-    icon: 'i-lucide-graduation-cap',
-    prompt: 'Explain a concept to me clearly, with examples. Ask me what topic first.'
-  }
-]
-
+// A Hub starter (WS35-26) fills the composer; the user can edit before sending.
 function applySuggestion(prompt: string): void {
   input.value = prompt
 }
@@ -749,6 +793,7 @@ const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { sendMessage, drainQueue } = useChatSend()
+const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -779,19 +824,32 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 
 /** Empty composer is enough when pins carry the prompt (WS10-5). */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
+const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
 const canSubmit = computed(
   () =>
     !chatStore.isReplayingHistory &&
+    !convReadOnly.value &&
     !projectGit.isolationBlocked &&
     (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
+  if (convReadOnly.value) return 'This chat is read-only (project closed)...'
   if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
+  if (threadFamiliar.value && !convIsStreaming.value) {
+    const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
+    return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
+  }
+  // Typing into a running job steers it (U15): it lands at the turn's end.
+  if (jobChat.value?.running.value) {
+    return `Steer ${jobChat.value.name.value}… it reads this at its next step`
+  }
   if (convIsStreaming.value) return 'Type to queue a message for the next turn...'
   if (convCardCount.value > 0 && !input.value.trim()) {
     return 'Pinned — press Send, or type to add to the prompt...'
   }
-  return 'Type a message, / for commands, @ for files...'
+  return mentionFamiliars.value.length
+    ? 'Type a message, / for commands, @ for files, ! for a Familiar...'
+    : 'Type a message, / for commands, @ for files...'
 })
 const submitTooltip = computed(() => {
   if (convIsStreaming.value) return 'Queue for the next turn'
@@ -850,15 +908,28 @@ const {
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
+/** The Familiar whose thread this is, or null for any other chat (WS37-8). */
+const threadFamiliar = computed(() => {
+  const id = squadThreads.familiarOfThread(effectiveConvId.value)
+  return id ? (squadThreads.entry(id) ?? null) : null
+})
+
+/** Familiars `!name` can address: the switched-on ones, in a Hub chat (WS37-8). */
+const mentionFamiliars = computed(() => {
+  const id = effectiveConvId.value
+  const hub = id ? chatStore.inHub(id) : atHub.value
+  return hub ? squadThreads.roster.value.filter((f) => f.on) : []
+})
+
 const {
   slashMenu,
-  fileMenu,
+  mentionMenu,
   resolveDisplayContent,
   commandIcon,
   fileDisplayName,
   fileDisplayDir,
   onTypeaheadKeydown
-} = useChatTypeaheads({ input, projectFiles })
+} = useChatTypeaheads({ input, projectFiles, familiars: mentionFamiliars })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })
@@ -971,6 +1042,9 @@ const GLIDE_TAU_MS = 90
 const GLIDE_MAX_VIEWPORTS = 1.5
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const showJumpToLatest = ref(false)
+/** Thread has content past its top / bottom edge, so that edge fades instead of cutting hard. */
+const scrolledFromTop = ref(false)
+const scrolledFromBottom = ref(false)
 
 function noteUserInput(): void {
   userInputAt = performance.now()
@@ -1000,6 +1074,8 @@ function onScroll(): void {
   // down, so one that starts right after a wheel to the bottom can't unstick.
   const movedUp = el.scrollTop < lastScrollTop
   lastScrollTop = el.scrollTop
+  scrolledFromTop.value = el.scrollTop > 0
+  scrolledFromBottom.value = distance > 4
   if (distance <= STICKY_THRESHOLD) stickToBottom = true
   else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
     stickToBottom = false
@@ -1377,15 +1453,18 @@ async function retryLastMessage(): Promise<void> {
 // ── D2: Stream-session retry with kill → respawn → replay ─────────────
 
 async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
+  if (chatStore.isReadOnlyFor(convId)) {
+    notifyError({
+      title: 'Chat is read-only',
+      description:
+        'This conversation belongs to a closed project. Reopen that project or start a new chat here.'
+    })
+    return
+  }
   const terminalId = `stream:${convId}`
 
   // 1. Kill existing process and drain its terminal events.
-  const isAlive = await window.api.claudeStreamIsAlive(convId)
-  if (isAlive) {
-    const killDone = waitForParserEvent(terminalId, ['agent:complete', 'agent:error'], 5_000)
-    await window.api.claudeStreamEnd(convId)
-    await killDone.catch(() => {})
-  }
+  if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId)
 
   // 2. Remove last turn from in-memory + SQLite
   const { userMsg } = chatStore.removeLastTurn(convId)
@@ -1496,9 +1575,14 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     timestamp: new Date().toISOString()
   }
   chatStore.addMessageTo(convId, newUserMsg)
-  chatStore
-    .persistMessage(convId, newUserMsg)
-    .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
+  const persisted = await chatStore.persistMessage(convId, newUserMsg).catch((err: unknown) => {
+    chatStore.reportPersistFailure('saving retry message')(err)
+    return false
+  })
+  if (persisted === false) {
+    restorePromptToInput()
+    return
+  }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
   const sent = await window.api.claudeStreamSendUser(convId, retryContent)
@@ -1561,6 +1645,13 @@ async function onNewChat(): Promise<void> {
 }
 
 function onStopTurn(): void {
+  // A running job's stop is the job's (WS37-13): it ends stuck, not "done" with
+  // half the work, so the card isn't sent to review.
+  const job = jobChat.value
+  if (job?.running.value) {
+    job.stop().catch((err) => notifyError({ title: "Couldn't stop the job", error: err }))
+    return
+  }
   // The store hands the prompt back to an empty composer (never over text the
   // user is already typing) and marks the cancelled or stopped turn.
   chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
@@ -1832,13 +1923,22 @@ async function onSubmit(): Promise<void> {
   }
   followThread({ smooth: true })
 
+  // A Familiar's thread with a running job steers that job, and `!name …` in a
+  // Hub chat goes to that Familiar (WS37-8): neither runs this chat's turn.
+  const convKey = effectiveConvId.value
+  try {
+    if (await squadThreads.intercept(convKey, queued)) return
+  } catch (err) {
+    notifyError({ title: "Couldn't send it to the squad", error: err })
+    return
+  }
+
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
   // queue instead of being rejected, and drains when the turn ends. So does one
   // that lands while a queued message is mid-dispatch: holding the claim for an
   // immediate send keeps it from racing the drain or jumping the queue.
   // The welcome draft has no queue to race, and its state (claim included)
   // moves into the conversation `ensureConversation` creates, so it never claims.
-  const convKey = effectiveConvId.value
   if (!convKey) {
     await dispatchNow(queued)
     return

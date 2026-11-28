@@ -1,7 +1,11 @@
 import { watch, onBeforeUnmount, computed, ref, shallowReactive, type Ref } from 'vue'
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
+import { currentTheme } from './useThemeSync'
+import { spaceVeiled, stripReserved } from './useSpacesStrip'
+import { useSpaceGrid } from './spaceGrids'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
+import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
 
 /**
@@ -57,6 +61,54 @@ export const nativeViewRects = shallowReactive(new Map<string, Rect>())
 const SETTLE_FRAMES = 30
 const HEARTBEAT_MS = 250
 
+/** The spaced card's edge: a `border` inside the content container's box. */
+const CARD_EDGE_PX = 1
+
+/**
+ * How far a native view stops short of a spaced card's bottom edge, or null in
+ * flush mode (spec-spaced-panels §5.7, S14).
+ *
+ * Views paint above the DOM, so CSS cannot clip them to the card's rounded
+ * corners, and Electron's view border radius rounds all four corners where only
+ * the bottom two are round (toolbars stay square). So the view stays square and ends
+ * above the corners instead. The tracked area already sits inside the card's
+ * border, so the sides need nothing; the bottom clears the inner radius, which
+ * is the card radius less the border. At radius 0 the inset is 0.
+ *
+ * Read from the resolved theme, not the DOM, so a live mode or radius change
+ * re-syncs without waiting for a layout signal.
+ */
+const spacedBottomInset = computed<number | null>(() => {
+  const tokens = currentTheme.value.resolved.tokens
+  if (!isSpaced(tokens)) return null
+  return Math.ceil(Math.max(0, panelRadiusPx(tokens) - CARD_EDGE_PX))
+})
+
+/**
+ * The area's rectangle in CSS px. Flush rounds each value, as it always has.
+ * Spaced rounds inward (ceil the top-left, floor the bottom-right) so a
+ * fractional offset can never push the view half a pixel over the card edge,
+ * then lifts the bottom clear of the rounded corners.
+ */
+function viewRect(domRect: DOMRect, bottomInset: number | null): Rect {
+  if (bottomInset === null) {
+    return {
+      x: Math.round(domRect.left),
+      y: Math.round(domRect.top),
+      width: Math.round(domRect.width),
+      height: Math.round(domRect.height)
+    }
+  }
+  const x = Math.ceil(domRect.left)
+  const y = Math.ceil(domRect.top)
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.floor(domRect.right) - x),
+    height: Math.max(0, Math.floor(domRect.bottom) - bottomInset - y)
+  }
+}
+
 export function useNativeViewOverlay(options: {
   session: Ref<PreviewSession | null>
   /** Element whose rectangle the overlay tracks. */
@@ -77,6 +129,10 @@ export function useNativeViewOverlay(options: {
 
   const inPopout = new URLSearchParams(window.location.search).has('popout')
 
+  // The grid's own veil (spec-hub H21): a warm grid that isn't the shown
+  // space's keeps its views alive but hidden. Outside a grid, the Hub's.
+  const veiled = useSpaceGrid()?.veiled ?? spaceVeiled
+
   /**
    * An open toast intersects this view's area. Only this view freezes: the
    * toaster has already picked the freest corner, so the rest stay live.
@@ -86,7 +142,8 @@ export function useNativeViewOverlay(options: {
 
   const { isSwapped, wantsSwap, screenshotUri } = useWebviewScreenSwap(sessionId, {
     manageVisibility: false,
-    extraSwap: toastOverlap
+    extraSwap: toastOverlap,
+    veiled
   })
 
   /**
@@ -155,13 +212,7 @@ export function useNativeViewOverlay(options: {
       pushVisible(id, false)
       return
     }
-    const domRect = el.getBoundingClientRect()
-    const rect: Rect = {
-      x: Math.round(domRect.left),
-      y: Math.round(domRect.top),
-      width: Math.round(domRect.width),
-      height: Math.round(domRect.height)
-    }
+    const rect = viewRect(el.getBoundingClientRect(), spacedBottomInset.value)
     // A zero-sized rect means the panel is collapsed or detached from layout;
     // showing the overlay then strands it at its last good bounds.
     const measured = rect.width > 0 && rect.height > 0
@@ -169,7 +220,10 @@ export function useNativeViewOverlay(options: {
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
-    const wanted = laidOut && !isSwapped.value
+    // Veiled, the view hides even without a still frame: the swap's
+    // frame-first rule would otherwise leave it painting over the Hub, or
+    // over another space's grid.
+    const wanted = laidOut && !isSwapped.value && !veiled.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
     // paint straight over it. A view already showing keeps the swap's own rule.
@@ -224,9 +278,26 @@ export function useNativeViewOverlay(options: {
   window.addEventListener('resize', scheduleSync)
   // Toasts are re-measured on every pass, so the settle window follows them as
   // they slide in and restack; the heartbeat catches anything after that.
-  watch([panelVisible, isSwapped, wantsSwap, toastRects, () => session.value?.status], () =>
-    scheduleSync()
+  // The inset follows the theme, so a live spacing or radius change re-syncs.
+  // The Spaces strip narrows the grid over 150ms (App.vue), and a panel can
+  // move in it without resizing, which the observer misses: the settle window
+  // follows it across.
+  watch(
+    [
+      panelVisible,
+      isSwapped,
+      wantsSwap,
+      toastRects,
+      () => session.value?.status,
+      spacedBottomInset,
+      veiled,
+      stripReserved
+    ],
+    () => scheduleSync()
   )
+  // A grid going hidden is frozen right after its veil rises, which would
+  // hold the watcher above: take the view down now.
+  watch(veiled, (v) => v && sync(), { flush: 'sync' })
 
   // A session change (removal, repo switch, config switch) must take the old
   // view down: nothing else will, and it would keep painting over the panel.

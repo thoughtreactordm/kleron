@@ -43,8 +43,7 @@
       <UTooltip text="Pin selection to chat">
         <button
           type="button"
-          class="flex size-5 cursor-pointer items-center justify-center bg-primary text-inverted opacity-85 transition-opacity hover:opacity-100"
-          :class="hand.available.value ? '' : 'rounded-r'"
+          class="flex size-5 cursor-pointer items-center justify-center rounded-r bg-primary text-inverted opacity-85 transition-opacity hover:opacity-100"
           @mousedown.prevent
           @click="pinSelectionToChat"
         >
@@ -53,23 +52,6 @@
             class="pointer-events-none size-3"
           />
         </button>
-      </UTooltip>
-
-      <UTooltip
-        v-if="hand.available.value"
-        :text="`Hand selection to ${familiar.name}…`"
-      >
-        <UButton
-          icon="i-lucide-cat"
-          color="primary"
-          size="xs"
-          square
-          :aria-label="`Hand selection to ${familiar.name}`"
-          class="size-5 justify-center rounded-none rounded-r p-0 opacity-85 hover:opacity-100"
-          :ui="{ leadingIcon: 'size-3' }"
-          @mousedown.prevent
-          @click="handSelection"
-        />
       </UTooltip>
     </div>
   </div>
@@ -83,8 +65,6 @@ import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import {
   createEditor,
@@ -99,6 +79,7 @@ import {
   type LanguageId
 } from '@renderer/codemirror'
 import { formatCode } from '@renderer/formatting'
+import { notifyError } from '@renderer/utils/notifyError'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
 import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
@@ -122,8 +103,6 @@ const languageId = computed(() => lspLanguageIdFromPath(props.tab.filepath))
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
-const familiar = useFamiliarStore()
-const hand = useHandToFamiliar()
 
 const toast = useToast()
 
@@ -238,7 +217,12 @@ async function writeToDisk(content: string): Promise<boolean> {
     if (editorHandle) notifyDocumentSaved(editorHandle.view)
     return true
   } catch (err) {
-    console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+    // settings.json refuses invalid JSON and secret edits, with a reason to show.
+    if (props.tab.filepath === settingsFilePath) {
+      notifyError({ title: "Couldn't save settings.json", error: err })
+    } else {
+      console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+    }
     return false
   }
 }
@@ -424,11 +408,6 @@ function pinSelectionToChat(): void {
   const sel = currentSelection()
   if (!sel) return
   contextCardsStore.add(buildSelectionCard(sel, true))
-}
-
-function handSelection(): void {
-  const sel = currentSelection()
-  if (sel) void hand.handToFamiliar(buildSelectionCard(sel, true))
 }
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────

@@ -1,5 +1,8 @@
 <!doctype html>
-<html class="dark">
+<html
+  class="dark"
+  data-panel-spacing="flush"
+>
   <head>
     <meta charset="UTF-8" />
     <title>Kleron</title>
@@ -22,6 +25,11 @@
           // and the first frame are already on the user's theme.
           var vars = JSON.parse(localStorage.getItem('kleron-theme-vars') || '{}')
           for (var name in vars) document.documentElement.style.setProperty(name, vars[name])
+          // Panel spacing mode, derived from the cached gap like applyTheme does.
+          document.documentElement.setAttribute(
+            'data-panel-spacing',
+            parseFloat(vars['--kleron-panel-gap-px']) > 0 ? 'spaced' : 'flush'
+          )
         } catch (e) {
           /* storage blocked or unreadable — keep the class="dark" default */
         }

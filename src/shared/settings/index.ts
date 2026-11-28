@@ -4,6 +4,7 @@ export {
   SECRET_SETTING_KEYS,
   isSecretSettingKey,
   redactSecrets,
+  restoreRedactedSecrets,
   EXPERIENCE_MODE_COPY,
   MODE_ORDER,
   MODE_SETTING_KEYS,
@@ -51,4 +52,4 @@ export { ANSI_PALETTES, resolveAnsiPalette, type AnsiPalette } from './ansiPalet
 
 export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'
 
-export { migrateStoredSettings } from './migrate'
+export { legacyBriefSchedule, migrateStoredSettings } from './migrate'

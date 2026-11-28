@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <div
-      class="flex flex-col h-full overflow-hidden bg-default"
+      class="flex flex-col h-full overflow-hidden"
       tabindex="-1"
       data-tour-id="wiki"
       @keydown="onKeydown"
@@ -105,6 +105,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useWikiStore, PRIMARY_WIKI_INSTANCE_ID } from '@renderer/stores/wiki'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
@@ -174,9 +175,12 @@ onMounted(() => {
     }) ?? null
 })
 
+const grid = useSpaceGrid()
+
 onUnmounted(() => {
   disposeActiveWatch?.dispose()
-  if (instanceId.value !== PRIMARY_WIKI_INSTANCE_ID) {
+  // An evicted or closing grid unmounts the panel of a space whose tabs stay.
+  if (instanceId.value !== PRIMARY_WIKI_INSTANCE_ID && !grid?.tearingDown) {
     wikiStore.removeInstance(instanceId.value)
   }
 })

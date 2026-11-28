@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { ADAPTERS, getAdapter, hasNoCliTransport, isHttpAgenticBrand } from '../index'
 import type { AgentBrand, KleronMcpEndpoint } from '../types'
 import { BRAND_CAPABILITY } from '../../capabilities'
+import { CURSOR_MCP_PLUGIN_FILES, CURSOR_MCP_URL_ENV } from '../cursor'
 
 const ENDPOINT: KleronMcpEndpoint = {
   url: 'http://127.0.0.1:43210/mcp/tok-abc',
   port: 43210,
   sessionToken: 'tok-abc',
-  bearerToken: 'tok-abc'
+  bearerToken: 'tok-abc',
+  headerAuthUrl: 'http://127.0.0.1:43210/mcp'
 }
 
 describe('adapter registry', () => {
@@ -72,12 +74,17 @@ describe('codex injection recipe', () => {
     const args = ADAPTERS.openai.mcpInjection.buildArgs(ENDPOINT)
     expect(args).toEqual([
       '-c',
-      `mcp_servers.kleron.url="${ENDPOINT.url}"`,
+      `mcp_servers.kleron.url="${ENDPOINT.headerAuthUrl}"`,
       '-c',
       'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
       '-c',
       'mcp_servers.kleron.tool_timeout_sec=14400'
     ])
+  })
+
+  it('keeps the session token off argv (it rides in env only)', () => {
+    const argv = ADAPTERS.openai.mcpInjection.buildArgs(ENDPOINT).join(' ')
+    expect(argv).not.toContain(ENDPOINT.sessionToken)
   })
 
   it('exports the bearer token via env', () => {
@@ -88,12 +95,18 @@ describe('codex injection recipe', () => {
 })
 
 describe('cursor injection recipe', () => {
-  it('attaches MCP via workspace .cursor/mcp.json and approves it on the CLI', () => {
-    expect(ADAPTERS.cursor.mcpInjection.kind).toBe('cursor-mcp-json')
-    // The server is written to `.cursor/mcp.json` at session start, so the only
-    // argv contribution is auto-approving it (no inline endpoint on the CLI).
+  it('attaches MCP via a Kleron plugin whose URL comes from the spawn env (WS38-3)', () => {
+    expect(ADAPTERS.cursor.mcpInjection.kind).toBe('cursor-mcp-plugin')
+    // The session adds `--plugin-dir`; the endpoint itself never reaches argv or a file.
     expect(ADAPTERS.cursor.mcpInjection.buildArgs(ENDPOINT)).toEqual(['--approve-mcps'])
-    expect(ADAPTERS.cursor.mcpInjection.buildEnv?.(ENDPOINT)).toEqual({})
+    expect(ADAPTERS.cursor.mcpInjection.buildEnv?.(ENDPOINT)).toEqual({
+      [CURSOR_MCP_URL_ENV]: ENDPOINT.url
+    })
+    const files = Object.values(CURSOR_MCP_PLUGIN_FILES).join('\n')
+    expect(files).not.toContain(ENDPOINT.sessionToken)
+    expect(JSON.parse(CURSOR_MCP_PLUGIN_FILES['mcp.json'])).toEqual({
+      mcpServers: { kleron: { url: '${env:KLERON_MCP_URL}' } }
+    })
   })
 })
 

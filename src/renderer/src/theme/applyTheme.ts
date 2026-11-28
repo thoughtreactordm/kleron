@@ -13,7 +13,7 @@
  * The `.dark` class is not written here: VueUse owns it (see `useThemeSync`).
  */
 
-import type { SelectedTheme } from '@shared/theme'
+import { lengthPx, panelGapPx, type SelectedTheme } from '@shared/theme'
 
 /**
  * localStorage key holding the last applied custom properties, replayed by the
@@ -34,17 +34,26 @@ let applied: readonly string[] = []
  * length by a length.
  */
 function iconScale(baseSize: string | undefined): string {
-  const match = /^\s*([\d.]+)(rem|px)\s*$/.exec(baseSize ?? '')
-  if (!match) return '1'
-  const value = Number(match[1])
-  const rem = match[2] === 'px' ? value / 16 : value
-  return rem > 0 ? String(rem) : '1'
+  const px = lengthPx(baseSize)
+  return px ? String(px / 16) : '1'
 }
+
+/**
+ * `--kleron-panel-gap-px` is the gap after `panelGapPx` has parsed and clamped
+ * it, so CSS and Dockview agree on one number even when the raw token is junk.
+ * The `data-panel-spacing` attribute drives the `spaced:` variant. The replay
+ * script in `index.html` rebuilds the attribute from the cached variable, so
+ * both are right on first paint without a second storage key.
+ */
+const PANEL_GAP_VAR = '--kleron-panel-gap-px'
 
 export function applyTheme(theme: SelectedTheme): void {
   const root = document.documentElement
   const next = new Map(theme.resolved.cssVars)
   next.set('--icon-scale', iconScale(theme.resolved.tokens.get('type.baseSize')))
+  const gap = panelGapPx(theme.resolved.tokens)
+  next.set(PANEL_GAP_VAR, `${gap}px`)
+  root.dataset.panelSpacing = gap > 0 ? 'spaced' : 'flush'
 
   for (const name of applied) {
     if (!next.has(name)) root.style.removeProperty(name)

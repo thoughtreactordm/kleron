@@ -20,7 +20,7 @@ import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
-import { resolveCapabilities } from '../../adapters/http-agentic/capabilities'
+import { resolveModelCapabilities } from '../../adapters/http-agentic/capabilities'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -35,12 +35,14 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
+import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 // Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
 // KleronMcpService, but each side only touches the other's exports inside
 // functions, never at module load.
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
+import { agyApiSignIn } from '../../adapters/antigravity/agyApiAuth'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
@@ -72,7 +74,9 @@ import {
   runCodexDelegate,
   runCursorDelegate,
   runKraDelegate,
-  runAntigravityDelegate,
+  runnerLogger,
+  resolveOllamaDelegateThink,
+  runAgyDelegate,
   requireAnswer,
   type DelegateRunResult,
   type PreloadDoc
@@ -82,13 +86,15 @@ export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
-export { ladderStatus, suggestRouterLadder, knownDelegateIds } from './roster'
+export { ladderStatus, suggestRouterLadder, knownDelegateIds, geminiDelegateModels } from './roster'
 export { describeDelegateIds, type KnownDelegateIds, type DelegateModelId } from './modelIds'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
 export interface RunDelegateOptions {
   /** Brand-qualified delegate id, e.g. `ollama:qwen3:8b`, `openrouter:x/y` or `claude:haiku`. */
   id: string
+  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
+  jobId?: string
   prompt: string
   /** Project-relative files preloaded into the delegate's context. */
   files?: string[]
@@ -102,18 +108,16 @@ export interface RunDelegateOptions {
   /** Optional external abort (e.g. the job being cancelled). */
   signal?: AbortSignal
   /**
-   * Forwards the delegate's own activity live, as `SubagentStep`s. Only the KRA
-   * runner can supply these: `runClaudeDelegate` is a one-shot `claude -p`
-   * invocation and `runAntigravityDelegate` consumes a cascade it does not
-   * narrate per-step, so both stay silent here and their cards show prompt and
-   * result only.
+   * Forwards the delegate's own activity live, as `SubagentStep`s. The KRA runner
+   * sends prose, tool calls and results; the CLI runners send tool calls and
+   * results read from their output stream; Antigravity sends them from its ACP updates.
    */
   onStep?: (step: SubagentStep) => void
   /**
    * A plain completion with no tools: no shell, no file tools, no marker
    * grammar (Familiar's brief summary, whose input is agent-written text).
    * Claude and Codex lose their tools by flag; Cursor and Antigravity only
-   * lose the shell, so pass a scratch `cwd` alongside it.
+   * lose the shell and writes, so pass a scratch `cwd` alongside it.
    */
   toolless?: boolean
   /**
@@ -121,6 +125,8 @@ export interface RunDelegateOptions {
    * Without it every runner is read-only.
    */
   writable?: boolean
+  /** Optional task class hint (e.g. 'search', 'read-digest', 'codegen', 'review', 'reasoning'). */
+  taskClass?: string
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -194,7 +200,7 @@ export function makeRunTool(
     if (name === BASH_TOOL) {
       const command = String(input.command ?? '')
       // This is the HTTP runner's `in-process` shell gate: the same decision
-      // (and `[delegate-policy]` line) Antigravity and the CLI hooks reach.
+      // (and `[delegate-policy]` line) the CLI hooks reach.
       const decision = gateShellCommand({ command }, { brand, root: cwd, allowlist })
       if (!decision.allow) return { content: decision.reason, isError: true }
     }
@@ -262,30 +268,53 @@ async function buildPreload(
   for (const rawPath of files ?? []) {
     const abs = confine(cwd, rawPath)
     if (!abs) {
-      docs.push({ label: rawPath, content: '(skipped: path escapes the project directory)' })
+      docs.push({
+        label: rawPath,
+        content: '(skipped: path escapes the project directory)',
+        error: 'is outside the project directory'
+      })
       continue
     }
     try {
       docs.push({ label: rawPath, content: await fs.readFile(abs, 'utf8') })
     } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
       docs.push({
         label: rawPath,
-        content: `(could not read: ${err instanceof Error ? err.message : String(err)})`
+        content: `(could not read: ${reason})`,
+        error: `could not be read (${reason})`
       })
     }
   }
   for (const name of wikiDocs ?? []) {
     try {
       const doc = wiki.read(name)
-      docs.push({ label: `wiki:${name}`, content: doc ? doc.body : '(wiki doc not found)' })
-    } catch (err) {
       docs.push({
         label: `wiki:${name}`,
-        content: `(could not read: ${err instanceof Error ? err.message : String(err)})`
+        content: doc ? doc.body : '(wiki doc not found)',
+        ...(!doc && { error: 'was not found' })
+      })
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      docs.push({
+        label: `wiki:${name}`,
+        content: `(could not read: ${reason})`,
+        error: `could not be read (${reason})`
       })
     }
   }
   return docs
+}
+
+/** The tool-round limit in force (`agents.delegator.maxIterations`), or the runner default. */
+function delegateMaxIterations(): number {
+  try {
+    const n = settingsService.get('agents.delegator.maxIterations')
+    if (typeof n === 'number' && Number.isFinite(n)) return Math.min(50, Math.max(1, Math.round(n)))
+  } catch {
+    // The default stands.
+  }
+  return DELEGATE_DEFAULTS.maxIterations
 }
 
 // ── Dispatch ─────────────────────────────────────────────────────────────────
@@ -326,6 +355,14 @@ function delegateNumCtx(): number | undefined {
   }
 }
 
+function delegateKeepAlive(): string | number | undefined {
+  try {
+    return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
@@ -334,13 +371,26 @@ function delegateNumCtx(): number | undefined {
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
   const startedAt = Date.now()
-  const fail = (error: string): DelegateRunResult => ({
-    success: false,
-    text: '',
-    model: opts.id,
-    durationMs: Date.now() - startedAt,
-    error
-  })
+  // A job refused here never reaches a runner, so its only diagnostics line is this one.
+  const fail = (error: string): DelegateRunResult => {
+    runnerLogger(
+      opts.id.split(':')[0],
+      opts.id,
+      opts.jobId,
+      startedAt
+    )('end', {
+      ok: false,
+      stop: 'setup',
+      error
+    })
+    return {
+      success: false,
+      text: '',
+      model: opts.id,
+      durationMs: Date.now() - startedAt,
+      error
+    }
+  }
 
   let target: ReturnType<typeof parseDelegateId>
   try {
@@ -353,6 +403,15 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
   const wiki = delegateWiki(opts.projectRoot)
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
+  // A doc the caller asked for and did not get fails the job here: a delegate
+  // that starts without it answers from nothing and looks like it succeeded.
+  const unloaded = preload.filter((d) => d.error !== undefined)
+  if (unloaded.length > 0) {
+    return fail(
+      `Preload failed: ${unloaded.map((d) => `${d.label} ${d.error}`).join('; ')}. ` +
+        'Fix or drop those entries and start the job again. Paths are relative to the project directory.'
+    )
+  }
   const toolless = opts.toolless === true
   const allowBash = !toolless && delegateAllowBash()
   const writable = !toolless && opts.writable === true
@@ -360,14 +419,17 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
   const oneShot = {
     model: target.model,
+    jobId: opts.jobId,
     prompt: opts.prompt,
     preload,
     allowBash,
+    commandAllowlist,
     writable,
     cwd,
     timeoutMs,
     idleTimeoutMs,
     signal: opts.signal,
+    onStep: opts.onStep,
     toolless
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
@@ -399,21 +461,17 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     } finally {
       await hook?.close()
     }
-  } else if (target.brand === 'antigravity') {
-    return requireAnswer(
-      await runAntigravityDelegate({
-        model: target.model,
-        prompt: opts.prompt,
-        preload,
-        allowBash,
-        writable,
-        commandAllowlist,
-        cwd,
-        timeoutMs,
-        idleTimeoutMs,
-        signal: opts.signal
-      })
-    )
+  }
+
+  if (target.brand === 'antigravity') {
+    // The gate in `parseDelegateId` passed, but the sign-in may have changed since.
+    const signIn = agyApiSignIn()
+    if (!signIn) {
+      return fail(
+        'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Agent runtimes → Antigravity.'
+      )
+    }
+    return requireAnswer(await runAgyDelegate({ ...oneShot, signIn }))
   }
 
   // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.
@@ -425,7 +483,11 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
   // Same probe chat runs at session start: a tool-less model is driven through
   // the marker grammar instead of native `tools[]` (probe failure → the floor).
-  const capabilities = await resolveCapabilities(provider, target.brand, target.model)
+  const { capabilities, thinking, thinkLevels } = await resolveModelCapabilities(
+    provider,
+    target.brand,
+    target.model
+  )
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
   opts.signal?.addEventListener('abort', onAbort, { once: true })
@@ -433,11 +495,13 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     return await runKraDelegate({
       provider,
       model: target.model,
+      jobId: opts.jobId,
       prompt: opts.prompt,
       preload,
       tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),
       toolless,
       useMarkers: capabilities.usesMarkerFallback,
+      maxIterations: delegateMaxIterations(),
       runTool: toolless
         ? async (call) => ({
             content: `Tool '${call.function.name}' is not available: this job has no tools.`,
@@ -456,6 +520,14 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       writable,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
+      keepAlive: target.brand === 'ollama' ? delegateKeepAlive() : undefined,
+      think:
+        target.brand === 'ollama'
+          ? resolveOllamaDelegateThink(
+              { thinking, thinkLevels },
+              opts.taskClass ?? (writable ? 'codegen' : 'read-digest')
+            )
+          : undefined,
       timeoutMs,
       idleTimeoutMs,
       signal: opts.signal,
@@ -767,6 +839,22 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
 }
 
 /**
+ * The exclusive-resource key for a delegate id: set for a model served by an
+ * Ollama on this machine, so those jobs run one at a time (WS2-27). A remote
+ * Ollama and every other brand return undefined and keep running in parallel.
+ */
+function localOllamaKey(id: string): string | undefined {
+  try {
+    if (parseDelegateId(id).brand !== 'ollama') return undefined
+    const url = new URL(settingsService.get('ollama.baseUrl') || 'http://localhost:11434')
+    const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(url.hostname)
+    return local ? `ollama-local:${url.port || '11434'}` : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The app-wide delegate job registry, wired to the real (electron-bound) runner
  * and the route log. The class itself is electron-free + unit-tested with a fake runner.
  */
@@ -775,5 +863,57 @@ export const delegateJobService = new DelegateJobService(
   (record) =>
     void recordDelegateJob(record).catch((err) =>
       console.warn('[delegate] route log write failed:', err)
-    )
+    ),
+  localOllamaKey
 )
+
+export interface HostCompletionOptions {
+  /** The detached owner the job runs under (`DETACHED_TASK_OWNER_PREFIX…`): no chat owns it. */
+  owner: string
+  prompt: string
+  /** An empty scratch folder, so a CLI brand that keeps file tools has nothing to read or write. */
+  cwd: string
+  hints: RouteHints
+  timeoutSeconds: number
+}
+
+/** A host completion's text, and what ran it. */
+export interface HostCompletion {
+  text: string
+  model: string
+  costUsd: number | null
+}
+
+/**
+ * One tool-less model call the host makes for itself (a summary, a recap),
+ * routed by its hints. Null when no model is set up or the job fails: callers
+ * fall back to something plain.
+ */
+export async function hostCompletion(opts: HostCompletionOptions): Promise<HostCompletion | null> {
+  const resolved = await resolveDelegateModel({ prompt: opts.prompt, hints: opts.hints }).catch(
+    (err) => {
+      console.warn('[delegate] no model for a host completion:', err)
+      return null
+    }
+  )
+  if (!resolved) return null
+  const jobId = delegateJobService.start({
+    conversationId: opts.owner,
+    emit: () => {},
+    model: resolved.id,
+    prompt: opts.prompt,
+    timeoutSeconds: opts.timeoutSeconds,
+    cwd: opts.cwd,
+    toolless: true,
+    source: resolved.source,
+    ...(resolved.route && { route: resolved.route }),
+    ...(resolved.escalation && { escalation: resolved.escalation })
+  })
+  // Past the job's own wall clock, so an escalation has time to finish.
+  const result = await delegateJobService.await(opts.owner, jobId, opts.timeoutSeconds * 2 + 30)
+  if (!result?.success || !result.text.trim()) {
+    if (result?.error) console.warn('[delegate] a host completion failed:', result.error)
+    return null
+  }
+  return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
+}

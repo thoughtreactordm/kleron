@@ -34,8 +34,23 @@
     >
       {{ provider.error }}
     </p>
+    <template v-if="provider?.readingOff">
+      <p class="text-muted">
+        Kleron is set not to read your {{ brandLabel }} login, so it can't fetch plan limits. Your
+        account isn't affected.
+      </p>
+      <UButton
+        label="Usage reading settings"
+        icon="i-lucide-settings"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        block
+        @click="openSettingsAt({ section: 'accounts' })"
+      />
+    </template>
     <UButton
-      v-if="provider?.signedOut && brand"
+      v-else-if="provider?.signedOut && brand"
       :label="signInLabel"
       icon="i-lucide-log-in"
       size="xs"
@@ -128,6 +143,7 @@ import {
 } from '@shared/providerUsage'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { usageTextClass } from '@renderer/utils/usageText'
@@ -164,7 +180,6 @@ const signInLabel = computed(() => {
 const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
   'oauth-api': 'account API',
   'session-log': 'CLI session log',
-  'language-server': 'language server',
   'api-key': 'API key',
   'ide-state': 'IDE login',
   'cli-command': 'CLI command',

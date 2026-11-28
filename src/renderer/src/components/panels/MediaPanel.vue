@@ -7,10 +7,18 @@
       to="body"
       :disabled="!isFullscreen"
     >
-      <!-- Explorer (or Git changes) file drags drop in here, filling the panel. -->
+      <!-- Explorer (or Git changes) file drags drop in here, filling the panel.
+           "Fullscreen" is a fixed overlay — the native Fullscreen API is a no-op
+           in this frameless window — on a black ground that keeps the transport
+           bar legible. -->
+      <!-- raw-colour-ok: fullscreen video ground -->
       <div
-        class="panel-body"
-        :class="{ 'is-fullscreen': isFullscreen, 'ring-2 ring-inset ring-primary/50': isDragOver }"
+        class="flex size-full flex-col overflow-hidden"
+        data-panel-body
+        :class="{
+          'fixed inset-0 z-1000 bg-black': isFullscreen,
+          'ring-2 ring-inset ring-primary/50': isDragOver
+        }"
         @dragenter="onDragEnter"
         @dragover="onDragOver"
         @dragleave="onDragLeave"
@@ -42,38 +50,38 @@
 
         <!-- Loaded — render the appropriate element with rich controls -->
         <template v-else-if="entry?.url">
-          <!-- Image: zoom toolbar -->
-          <div
-            v-if="entry.kind === 'image'"
-            class="media-toolbar"
-          >
-            <UButton
-              icon="i-lucide-zoom-out"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="imageZoom <= MIN_ZOOM"
-              @click="zoomBy(1 / ZOOM_STEP)"
-            />
-            <span class="media-zoom-label">{{ Math.round(imageZoom * 100) }}%</span>
-            <UButton
-              icon="i-lucide-zoom-in"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="imageZoom >= MAX_ZOOM"
-              @click="zoomBy(ZOOM_STEP)"
-            />
-            <UButton
-              icon="i-lucide-maximize"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              label="Fit"
-              :disabled="imageZoom === 1 && panX === 0 && panY === 0"
-              @click="resetView"
-            />
-          </div>
+          <!-- Image: zoom toolbar. PanelHeader has no background of its own,
+               so it reads as part of the tab above it. -->
+          <PanelHeader v-if="entry.kind === 'image'">
+            <div class="flex items-center gap-1">
+              <UButton
+                icon="i-lucide-zoom-out"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="imageZoom <= MIN_ZOOM"
+                @click="zoomBy(1 / ZOOM_STEP)"
+              />
+              <span class="media-zoom-label">{{ Math.round(imageZoom * 100) }}%</span>
+              <UButton
+                icon="i-lucide-zoom-in"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="imageZoom >= MAX_ZOOM"
+                @click="zoomBy(ZOOM_STEP)"
+              />
+              <UButton
+                icon="i-lucide-maximize"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                label="Fit"
+                :disabled="imageZoom === 1 && panX === 0 && panY === 0"
+                @click="resetView"
+              />
+            </div>
+          </PanelHeader>
 
           <!-- Stage -->
           <div
@@ -221,6 +229,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
 import MediaEmptyState from './media/MediaEmptyState.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
@@ -642,24 +651,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ui-bg);
-}
-
-.media-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-}
-
 .media-zoom-label {
   min-width: 44px;
   text-align: center;
@@ -695,16 +686,6 @@ onBeforeUnmount(() => {
   max-width: 100%;
   max-height: 100%;
   background: #000; /* raw-colour-ok: video letterbox */
-}
-
-/* "Fullscreen" via a fixed overlay — the native Fullscreen API is a no-op in
-   this frameless Electron window. Fills the renderer viewport, sits above the
-   panel/dockview chrome, and keeps the transport bar legible on black. */
-.panel-body.is-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: #000; /* raw-colour-ok: fullscreen video ground */
 }
 
 .media-audio-wrap {

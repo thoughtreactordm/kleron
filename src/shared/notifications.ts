@@ -2,6 +2,8 @@
 // §3.1). Every background event that needs you goes through main's `notify()`,
 // which decides per channel whether to show it.
 
+import type { FamiliarId } from './familiar/squad'
+
 /** The fixed event list (N5); each has its own switch per channel. */
 export const NOTIFICATION_TYPES = [
   'attention',
@@ -16,7 +18,11 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 /** What a click opens. */
 export type NotificationTarget =
   | { kind: 'conversation'; conversationId: string }
-  | { kind: 'familiar' }
+  /**
+   * The Hub's matching squad item: Needs you for an ask, or the Familiar's
+   * thread, where its finished jobs land (spec-familiar-squad §7, R25).
+   */
+  | { kind: 'familiar'; familiar?: FamiliarId; open?: 'needs-you' | 'thread' }
 
 export interface NotifyRequest {
   type: NotificationType

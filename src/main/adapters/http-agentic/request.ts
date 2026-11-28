@@ -17,6 +17,8 @@ export interface ToolCall {
 export interface ChatMessage {
   role: ChatRole
   content: string
+  thinking?: string
+  tool_name?: string
   /** Present on assistant turns that requested tools (tool loop — card 3). */
   tool_calls?: ToolCall[]
   /** Present on `tool` role replies — correlates to a ToolCall.id (card 3). */
@@ -35,6 +37,8 @@ export interface ToolDefinition {
   function: { name: string; description?: string; parameters?: Record<string, unknown> }
 }
 
+export type OllamaThinkSetting = boolean | 'low' | 'medium' | 'high'
+
 /** Provider-agnostic chat request the core assembles each turn. */
 export interface NormalizedRequest {
   model: string
@@ -49,6 +53,8 @@ export interface NormalizedRequest {
    * small default window silently truncated multi-turn history + the tool catalog.
    */
   numCtx?: number
+  think?: OllamaThinkSetting
+  keepAlive?: string | number
 }
 
 /**
@@ -85,6 +91,9 @@ export function flattenToolHistory(messages: ChatMessage[]): void {
  * can be open, since the loop replies to every call before it asks again.
  */
 export function closeOpenToolCalls(messages: ChatMessage[]): void {
+  for (const m of messages) {
+    if (m.thinking !== undefined) delete m.thinking
+  }
   const at = messages.findLastIndex((m) => m.role === 'assistant')
   const calls = at >= 0 ? (messages[at].tool_calls ?? []) : []
   const answered = new Set(messages.slice(at + 1).map((m) => m.tool_call_id))
@@ -93,6 +102,7 @@ export function closeOpenToolCalls(messages: ChatMessage[]): void {
     messages.push({
       role: 'tool',
       tool_call_id: call.id,
+      tool_name: call.function.name,
       content: 'Interrupted before it finished.'
     })
   }
@@ -121,7 +131,10 @@ export function buildChatBody(req: NormalizedRequest): Record<string, unknown> {
 
 /** A loop message in OpenAI wire shape: `images` become `image_url` content parts. */
 function toOpenAiMessage(m: ChatMessage): Record<string, unknown> {
+  // `thinking` and `tool_name` are Ollama-native fields; the OpenAI shape rejects them.
   const { images, ...rest } = m
+  delete rest.thinking
+  delete rest.tool_name
   if (!images?.length) return rest
   return {
     ...rest,

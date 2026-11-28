@@ -16,6 +16,7 @@
 // Electron-free: everything with a side effect outside the store is a dep, so
 // vitest drives the whole lifecycle with a fake executor and fake git.
 
+import { API_BILLED_BRANDS } from '../../shared/familiar/squad'
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
@@ -208,7 +209,7 @@ import {
   type RoutedAgent
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
-import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../shared/delegate/commandAllowlist'
+import { VERIFY_COMMAND_ALLOWLIST } from '../../shared/delegate/commandAllowlist'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
 import { briefDocument } from './brief'
@@ -551,11 +552,7 @@ const FILING_BY_WORDS: Readonly<Record<RequestFiling['by'], string>> = {
 export const QUOTA_RESERVE_PERCENT = 80
 
 /** Brands billed per call, which the access's daily $ cap covers (§13 Q1). */
-const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
-  'openrouter',
-  'vercel-gateway',
-  'kimi'
-])
+const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = API_BILLED_BRANDS
 
 /** A Familiar run's session ids: `exec-local-agent:<runId>:<n>`. */
 const SESSION_PREFIX = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`
@@ -6093,7 +6090,7 @@ export class RunEngine implements FamiliarToolBridge {
       runTiers: runTiersFor(a.run),
       readOnlyDelegates: delegatesReadOnly(a.work, a.run),
       // The directive's own checks are checks: the run must pass them without asking.
-      allowlist: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST, ...a.work.access.checks]
+      allowlist: [...VERIFY_COMMAND_ALLOWLIST, ...a.work.access.checks]
     })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy

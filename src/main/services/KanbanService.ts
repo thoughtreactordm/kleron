@@ -6,9 +6,10 @@
 //   <project>/.kleron/board/<id>-<slug>.md one frontmatter-markdown card each
 //
 // Design notes:
-//  - Paths resolve against the OPEN PROJECT ROOT, never an agent cwd. Worktree
+//  - Paths resolve per call against a PM root, never an agent cwd. Worktree
 //    agents must not write boards into their worktrees, so the resolver is
-//    injected (defaults to projectState.getCurrentProjectPath).
+//    injected. The `kanbanService` singleton resolves the visible space's
+//    (getPmRoot); work bound to another space uses `kanbanServiceFor(root)`.
 //  - Writes are atomic (write tmp in the same dir, then rename) so a crash mid-
 //    write never leaves a half-written card or board.
 //  - Unknown frontmatter keys are preserved verbatim (`card.extra`) — Obsidian
@@ -22,10 +23,11 @@ import fs from 'fs'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from './projectState'
+import { getPmRoot } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import { archiveFile } from './archiveFile'
 import {
+  AGENT_TODO_STATUS,
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
   KANBAN_BOARD_VERSION,
@@ -94,7 +96,7 @@ function normalizeEffort(effort?: string): ReasoningEffort | undefined {
 
 export class KanbanService {
   constructor(
-    private readonly resolveRoot: () => string | null = getCurrentProjectPath,
+    private readonly resolveRoot: () => string | null = getPmRoot,
     /** Allocates workstream static ids on assign/reassign. */
     private readonly workstreams: WorkstreamAllocator = workstreamService
   ) {}
@@ -179,7 +181,7 @@ export class KanbanService {
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
     if (board.version < KANBAN_BOARD_VERSION) {
-      const migrated = this.migrateBoardToV2(board)
+      const migrated = this.migrateBoard(board)
       this.writeBoard(migrated)
       return migrated
     }
@@ -478,10 +480,18 @@ export class KanbanService {
     }
   }
 
-  private migrateBoardToV2(board: KanbanBoard): KanbanBoard {
+  /** Bring an older board up to date. Each insert is a no-op when the column is there. */
+  private migrateBoard(board: KanbanBoard): KanbanBoard {
     const columns = board.columns.map((column) => ({ ...column }))
+    // v2
     insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
     insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
+    // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
+    insertColumnIfMissing(
+      columns,
+      { id: AGENT_TODO_STATUS, title: 'Agent To Do', order: 0 },
+      'in-progress'
+    )
 
     return {
       version: KANBAN_BOARD_VERSION,
@@ -593,7 +603,7 @@ function insertColumnIfMissing(
   columns.push(column)
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const kanbanService = new KanbanService()
 
 /**

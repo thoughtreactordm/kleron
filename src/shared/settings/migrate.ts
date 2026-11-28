@@ -14,7 +14,7 @@
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
 import { renameLegacyPanels } from '../panelId'
 import { SETTINGS_METADATA } from './metadata'
-import { isStoredSecretValue } from './secrets'
+import { SECRET_PLAIN_PREFIX, isStoredSecretValue } from './secrets'
 import type { RampSpec, ThemeOverrides } from '../theme'
 
 /** The pre-profile smart-routing keys, folded into the Default profile. */
@@ -151,6 +151,85 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
 }
 
 /**
+ * The old Familiar's limits the squad has one of (spec-familiar-squad §10.1),
+ * each with how its value converts. Its other keys leave with it: the
+ * unrecognised-key sweep drops them, as U11 drops its data.
+ */
+const RETIRED_FAMILIAR_LIMITS: ReadonlyArray<
+  [from: string, to: string, convert: (n: number) => number]
+> = [
+  ['familiar.maxConcurrentRuns', 'familiar.squad.maxConcurrent', (n) => n],
+  // Per access per day became the whole squad's per week.
+  ['familiar.defaultDailyCapUsd', 'familiar.squad.allowanceUsdPerWeek', (n) => n * 7],
+  ['familiar.runTimeoutMinutes', 'familiar.squad.jobTimeoutMinutes', (n) => n],
+  // Retries counted the attempts after the first; tries count them all.
+  ['familiar.chain.retries', 'familiar.squad.maxTries', (n) => n + 1]
+]
+
+/** The old Familiar's shortcut actions, gone with its panel. */
+const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
+  'familiar.openInbox',
+  'familiar.tell',
+  'familiar.handSelection'
+])
+
+/**
+ * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
+ * chat app's Answer Asks into the squad's keys, in place. Only where the
+ * squad's key is unset, so a value picked since is kept. The brief's schedule
+ * moves into Cid's file instead, from main (`legacyBriefSchedule`).
+ *
+ * The old event switches (`familiar.connector.approval/brief/finished/parked`,
+ * and WS37-15's `familiar.connector.events`) aren't carried: WS37-25's
+ * `familiar.notify.*` drive ntfy too, and U32 starts them at "needs you" only.
+ * The sweep drops them.
+ */
+function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
+  let changed = false
+  for (const [from, to, convert] of RETIRED_FAMILIAR_LIMITS) {
+    const value = raw[from]
+    if (typeof value === 'number' && Number.isFinite(value) && raw[to] === undefined) {
+      raw[to] = convert(value)
+      changed = true
+    }
+  }
+
+  const allowApprove = raw['familiar.connector.allowApprove']
+  if (typeof allowApprove === 'boolean' && raw['familiar.connector.answerAsks'] === undefined) {
+    raw['familiar.connector.answerAsks'] = allowApprove
+    changed = true
+  }
+  return changed
+}
+
+const BRIEF_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+
+/**
+ * The old brief's schedule as a squad schedule trigger (`weekdays 08:00`,
+ * `mon,wed 07:30`), when settings.json holds one that isn't the old default.
+ * The default is what Cid's morning pass ships with, so it needs no rewrite.
+ * Read before `migrateStoredSettings`, which drops the brief's keys.
+ */
+export function legacyBriefSchedule(raw: Record<string, unknown>): string | null {
+  const time = raw['familiar.brief.time']
+  const days = raw['familiar.brief.weekdays']
+  if (time === undefined && days === undefined) return null
+  const at = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '08:00'
+  const picked = Array.isArray(days)
+    ? BRIEF_DAYS.filter((d) => days.includes(d))
+    : BRIEF_DAYS.slice(0, 5)
+  if (picked.length === 0) return null
+  const spelled =
+    picked.length === 7
+      ? 'daily'
+      : picked.join(',') === 'mon,tue,wed,thu,fri'
+        ? 'weekdays'
+        : picked.join(',')
+  const schedule = `${spelled} ${at}`
+  return schedule === 'weekdays 08:00' ? null : schedule
+}
+
+/**
  * Fold a pre-WS15-9 settings.json into the current schema, in place: drop keys
  * the CodeMirror editor cannot honour, merge `autoClosingBrackets`/`Quotes`
  * into `autoClosingPairs`, and coerce the enums that became booleans.
@@ -216,6 +295,18 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS40-13: the one CLI-login switch for plan usage became one per brand. A
+  // user who turned it off keeps every brand off, so nothing starts reading.
+  if (raw['usage.readCliLogins'] !== undefined) {
+    if (raw['usage.readCliLogins'] === false) {
+      for (const key of ['usage.readLogin.claude', 'usage.readLogin.codex']) {
+        if (raw[key] === undefined) raw[key] = false
+      }
+    }
+    delete raw['usage.readCliLogins']
+    changed = true
+  }
+
   // WS34: notification settings moved into their own section. Familiar's switch
   // becomes the `familiar` type's (`attention` keeps its default), and the toast
   // position, which always applied to every toast, leaves Wellbeing.
@@ -259,6 +350,19 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     if (raw[from] === undefined) continue
     if (to && raw[to] === undefined) raw[to] = raw[from]
     delete raw[from]
+    changed = true
+  }
+
+  if (migrateRetiredFamiliar(raw)) changed = true
+
+  // WS40-5: `antigravity.apiAuth` gained the Google sign-in, which replaced
+  // 'off' (no delegates) as the default. WS40-6 removed the Cascade transport:
+  // `antigravity.chatTransport` and Cascade's own keys (`overrideIdeVersion`,
+  // `backgroundWaitMaxSeconds`, `endCommandsOnClose`, `transport`) fall to the
+  // unrecognised-key sweep below, so a saved 'cascade' chat transport reads as
+  // `agy acp`, the only one left.
+  if (raw['antigravity.apiAuth'] === 'off') {
+    delete raw['antigravity.apiAuth']
     changed = true
   }
 
@@ -332,12 +436,11 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
     changed = true
   }
-  // The Ouro checkpoint shortcuts left with Ouro.
+  // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it (WS37-15).
   const current = raw['shortcuts'] as Record<string, unknown> | undefined
-  if (current && Object.keys(current).some((id) => id.startsWith('ouro.'))) {
-    raw['shortcuts'] = Object.fromEntries(
-      Object.entries(current).filter(([id]) => !id.startsWith('ouro.'))
-    )
+  const retired = (id: string): boolean => id.startsWith('ouro.') || RETIRED_SHORTCUTS.has(id)
+  if (current && Object.keys(current).some(retired)) {
+    raw['shortcuts'] = Object.fromEntries(Object.entries(current).filter(([id]) => !retired(id)))
     changed = true
   }
 
@@ -354,6 +457,17 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
       raw[key] = migrated
       changed = true
     }
+  }
+
+  // WS38-2: the plaintext fallback now defaults off. An install that already
+  // saved keys under it keeps it on, so re-saving them still works and the
+  // Providers tab keeps warning that they sit in plaintext.
+  if (
+    raw['secrets.allowPlaintextFallback'] === undefined &&
+    Object.values(raw).some((v) => typeof v === 'string' && v.startsWith(SECRET_PLAIN_PREFIX))
+  ) {
+    raw['secrets.allowPlaintextFallback'] = true
+    changed = true
   }
 
   // Anything still unrecognised (a hand-typed typo, a key from a newer build)

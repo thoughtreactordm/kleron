@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { DelegateIdError, parseDelegateId, pickDelegateId } from '../delegateId'
+import {
+  ANTIGRAVITY_DELEGATE_NOTE,
+  DELEGATE_BRANDS,
+  DelegateIdError,
+  parseDelegateId,
+  pickDelegateId,
+  setAntigravityDelegateGate
+} from '../delegateId'
 
 describe('parseDelegateId', () => {
   it('splits on the first colon, preserving colons in the model id', () => {
@@ -31,6 +38,34 @@ describe('parseDelegateId', () => {
       brand: 'cursor',
       model: 'composer-2.5'
     })
+  })
+
+  it('refuses Antigravity without a Gemini API key or Vertex sign-in (WS40-1/3)', () => {
+    setAntigravityDelegateGate(() => false)
+    try {
+      parseDelegateId('antigravity:gemini-4-argon-medium')
+      expect.unreachable('antigravity ids must not parse without a key or Vertex')
+    } catch (err) {
+      expect(err).toBeInstanceOf(DelegateIdError)
+      expect((err as DelegateIdError).kind).toBe('excluded')
+      expect((err as DelegateIdError).note).toBe(ANTIGRAVITY_DELEGATE_NOTE)
+      expect((err as Error).message).toMatch(/Gemini API key or Vertex/)
+      expect((err as Error).message).toMatch(/Settings → Agent runtimes → Antigravity/)
+    }
+    expect(() => pickDelegateId(undefined, 'antigravity:gemini-3')).toThrow(/Gemini API key/)
+  })
+
+  it('parses Antigravity once a key or Vertex sign-in opens the gate (WS40-3)', () => {
+    setAntigravityDelegateGate(() => true)
+    try {
+      expect(DELEGATE_BRANDS).toContain('antigravity')
+      expect(parseDelegateId('antigravity:gemini-3.1-pro-low')).toEqual({
+        brand: 'antigravity',
+        model: 'gemini-3.1-pro-low'
+      })
+    } finally {
+      setAntigravityDelegateGate(() => false)
+    }
   })
 
   it('still rejects HTTP brands without a wired delegate provider', () => {

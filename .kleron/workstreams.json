@@ -23,7 +23,7 @@
       "description": "Extend the embedded widget system (manifest.json + entry) into a first-class Panel Widgets API: rebrand to Kleron Widgets, and let user/third-party widgets register and dock in Dockview natively like built-in panels. Covers manifest panel registration, widget lifecycle, capability/sandbox model, and local-install loader. Clean break — apiVersion 1 required, no AllUrBase back-compat. Design: [[panel-widgets-api-design]].",
       "color": "amber",
       "order": 2,
-      "cardCounter": 11
+      "cardCounter": 22
     },
     {
       "tag": "WS9",
@@ -31,7 +31,7 @@
       "description": "Panel system, layout presets, and panel chrome. Dockview edge-group preset persistence bug, reworked default layout presets (5 new replacing the old 4), Preview-webview-off-screen-on-Mac bug, new Media panel (audio/image/video), AgentsPanel responsive pass, in-panel tab normalization (→ UTabs, Wiki-styled, close icon visible), and relocating the add-tab '+' to cap the tab row.",
       "color": "green",
       "order": 8,
-      "cardCounter": 28
+      "cardCounter": 38
     },
     {
       "tag": "WS10",
@@ -39,7 +39,7 @@
       "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
       "color": "rose",
       "order": 9,
-      "cardCounter": 17
+      "cardCounter": 18
     },
     {
       "tag": "WS11",
@@ -133,8 +133,8 @@
     },
     {
       "tag": "WS21",
-      "name": "Antigravity Cascade",
-      "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
+      "name": "Antigravity Cascade (retired)",
+      "description": "RETIRED 2026-11-27: WS40-6 deleted the Cascade adapter, because driving the Antigravity IDE's language server breaches Google's terms (docs/provider-terms-audit.md). Antigravity now runs only on `agy acp` (WS40). Five open cards are still tagged WS21: Cascade-era chat and waiting-bar bugs that may still apply to other brands. Re-home or close them. Original scope: hardening the Cascade protocol and session lifecycle (the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts and the background-task + tool-discovery epic).",
       "color": "sky",
       "order": 20,
       "cardCounter": 40
@@ -257,6 +257,72 @@
       "cardCounter": 6,
       "dependsOn": [
         "WS31"
+      ]
+    },
+    {
+      "tag": "WS35",
+      "name": "The Hub",
+      "description": "The Hub replaces the Welcome page as Kleron's home. From it you launch and watch Spaces (projects, workspaces, and later Detached Spaces on SSH hosts and devcontainers), talk to a Hub chat that can act across them, and work with Familiar. A persistent space registry replaces the capped recents lists. The Kleron logo becomes the Hub button: clicking it opens a thin Spaces strip on the left edge (live and pinned spaces; hovering a tile previews it, clicking switches), and the strip's Hub button routes home. Leaving a space keeps it running.\n\nTarget: 0.28.0. Branching: 0-28-0/integration is cut from experiment/ui-2-0 after the 0.27.5 integration lands on main and main is merged back into experiment/ui-2-0. Don't start cards before that branch exists. Card branches are ws35/<slug>, cut from and merged locally into 0-28-0/integration.\n\nPhases: P1 surface, registry and strip (label p1, cut). P2 live spaces (several spaces loaded at once; cards wait on the WS35 spike for open question 1). P3 cross-space tools, Needs-you inbox, logo attention dot and strip sort. P4 Detached Spaces (SSH, then devcontainer). P2 to P4 are cut after P1 lands. Spec: [[spec-hub]].",
+      "color": "sky",
+      "order": 34,
+      "cardCounter": 27,
+      "dependsOn": [
+        "WS9",
+        "WS34"
+      ]
+    },
+    {
+      "tag": "WS36",
+      "name": "Wiki absorbs Prose",
+      "description": "Fold the Prose panel's useful UX into the Wiki panel, then delete Prose. The vault (.kleron/wiki) stays the linked world. A non-linked Pinned section covers folders outside it, with no wikilinks or backlinks. Renaming changes only the title, so navigation works by title: a new wiki-title resolve tier, and title labels in the tree, tabs and completion. P1 navigation (WS36-1..8): wiki.json store, navigator rail, inline search, title navigation, file actions, Pinned, typed properties, chrome and small fixes. P2 editing (9..13): autosave and disk alerts, image paste, AI selection actions, edit outline, and the TipTap WYSIWYG editor with wikilink support (its own card). P3 (14..15): re-route .md opens, Move to Wiki, remove Prose. Spec: [[spec-wiki-absorbs-prose]].",
+      "color": "blue",
+      "order": 35,
+      "cardCounter": 15,
+      "dependsOn": [
+        "WS27",
+        "WS29"
+      ]
+    },
+    {
+      "tag": "WS37",
+      "name": "Familiar Squad",
+      "description": "Rebuild Familiar as a small squad of autonomous Familiars (Vivi, Cid) on Hub dispatch, replacing accesses, directives, tiers and grants. Spec: spec-familiar-squad; exploration: explore-familiar-rethink.",
+      "order": 36,
+      "cardCounter": 27,
+      "dependsOn": [
+        "WS35"
+      ],
+      "integrationBranch": "ws37/p2-integration"
+    },
+    {
+      "tag": "WS38",
+      "name": "Credential Hygiene",
+      "description": "Fixes from the 2026-11-24 account and credential audit, prompted by the T3Code telemetry/credential controversy. The audit found no telemetry and no Kleron server, and every credential goes only to its own provider. What's left is local storage and optics: Discord webhook tokens in plaintext squad.db, the plaintext secrets fallback on by default plus settings:openFile sending raw settings.json to the renderer, Cursor sessions writing a token URL into the user's repo (.cursor/mcp.json), MCP bridge token hygiene (argv, 0644 temp file, no Host check), and a real off switch plus disclosure for the usage HUD reading CLI OAuth tokens. The public privacy page (kleron-site app/pages/privacy.vue) makes claims that depend on these. Update it as each card lands.",
+      "color": "red",
+      "order": 37,
+      "cardCounter": 5
+    },
+    {
+      "tag": "WS39",
+      "name": "Site Homepage",
+      "description": "Rebuild the kleron-site homepage to [[homepage-direction]] (\"A workshop, not a factory\"): the hands-on dial from By hand to Step away, alternating section surfaces with dark reserved for the app, the manifesto, the four stops, Keep your craft, the How it's different bento, light mode across the site, and light + dark captures of Kleron 0.28. All code lives in the kleron-site repo; the plan lives here.",
+      "color": "sky",
+      "order": 38,
+      "cardCounter": 12,
+      "dependsOn": [
+        "WS35",
+        "WS37"
+      ]
+    },
+    {
+      "tag": "WS40",
+      "name": "Provider Terms Compliance",
+      "description": "Fixes from the 2026-11-26 provider terms audit (docs/provider-terms-audit.md, code claims verified 2026-11-27). The Antigravity adapter drives Google's private language server on the user's consumer login while posing as the IDE, which Antigravity's terms (Section 6) prohibit by name, and Google suspends accounts for it automatically. Plan (ACP only, decided 2026-11-27 after the WS40-4 probe, [[spike-agy-acp-probe]]): take Antigravity out of delegate routing, put the Cascade adapter behind an informed opt-in as a stopgap, move Antigravity chat to Google's official `agy acp` server for both sign-in and Gemini API key users (shared ACP client lifted from the Kiro adapter), add an ACP delegate runner that only runs on API key or Vertex sessions (refused whenever `_meta.antigravity.tier` shows a subscription), then delete the Cascade adapter. No separate Gemini HTTP provider: Google gets one transport. Design rule: launch the vendor's own unmodified binary and let it own sign-in; never call a vendor's backend on the user's credentials yourself, and never claim to be a client you are not.",
+      "color": "orange",
+      "order": 39,
+      "cardCounter": 13,
+      "dependsOn": [
+        "WS28"
       ]
     }
   ],

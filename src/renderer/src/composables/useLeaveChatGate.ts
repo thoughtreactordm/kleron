@@ -44,7 +44,7 @@ export function answerLeaveGate(choice: LeaveChoice): void {
 }
 
 function ask(conversationId: string, files: WorktreeFileChange[]): Promise<LeaveChoice> {
-  const title = useChatStore().conversations.find((c) => c.id === conversationId)?.title ?? ''
+  const title = useChatStore().summaryOf(conversationId)?.title ?? ''
   return new Promise((resolve) => {
     Object.assign(gateState, { open: true, conversationId, title, files, busy: false, resolve })
   })

@@ -322,6 +322,16 @@ export interface SettingsSchema {
   /** Most commits the graph loads (newest first) */
   'git.history.maxCommits': number
 
+  // Hub (spec-hub H6, H15)
+  /** The Hub's Spaces column is full width (off → folded to the strip; managed from the logo, not edited here) */
+  'hub.columnExpanded': boolean
+  /** The Hub's right column (Needs you, Familiar) is open (off → Familiar's glyph; managed from the column, not edited here) */
+  'hub.rightColumnExpanded': boolean
+  /** The Spaces strip is open in a space, across switches and restarts (managed from the logo, not edited here) */
+  'hub.stripOpen': boolean
+  /** Spaces whose panel grid stays mounted: the shown one and the most recently shown (spec-hub H21) */
+  'hub.warmSpaces': number
+
   // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string
@@ -367,6 +377,16 @@ export interface SettingsSchema {
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
+  /**
+   * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
+   * Off: neither runs.
+   */
+  'usage.readLogin.claude': boolean
+  /**
+   * Run `codex login status` and read Codex's session logs for its plan usage.
+   * Off: neither happens.
+   */
+  'usage.readLogin.codex': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
@@ -490,6 +510,8 @@ export interface SettingsSchema {
   'agents.delegator.timeoutMinutes': number
   /** Stop a delegate that shows no activity (tokens, tool calls, CLI events) for this many seconds; 0 = off. HTTP-agentic delegates pause it while a tool runs */
   'agents.delegator.idleTimeoutSeconds': number
+  /** Tool rounds an Ollama, OpenRouter or Vercel Gateway delegate may take before it must answer from what it has */
+  'agents.delegator.maxIterations': number
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
   /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */
@@ -512,6 +534,13 @@ export interface SettingsSchema {
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
   'chat.codexMultiTurn': boolean
+  /**
+   * Run Codex chat turns in Codex's workspace-write sandbox instead of
+   * `--dangerously-bypass-approvals-and-sandbox` (provider terms audit §7 item 8).
+   */
+  'chat.codexSandbox': boolean
+  /** Add `--sandbox enabled` to Cursor chat turns, which run with `--force`. */
+  'chat.cursorSandbox': boolean
 
   // Project Management — Kanban (.kleron/ store)
   /** Expose the git-tracked kanban store and its `kleron_kanban_*` agent tools */
@@ -614,6 +643,8 @@ export interface SettingsSchema {
   'ollama.models': Record<string, string>
   /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
   'ollama.numCtx': number
+  /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
+  'ollama.keepAlive': string
 
   // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
   // via SecretsService — the renderer only ever sees a redacted empty string.
@@ -637,31 +668,21 @@ export interface SettingsSchema {
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
   'kimi.baseUrl': string
-  /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
-  'antigravity.overrideIdeVersion': string
-  /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */
+  /**
+   * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
+   * never spawns `agy`.
+   */
+  'antigravity.enabled': boolean
+  /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
   /**
-   * How long (seconds) a Cascade turn that ended with background work still
-   * running (timers, background commands, native subagents) stays parked waiting
-   * for the cascade to wake itself. 0 = never wait; the turn ends as soon as the
-   * model stops talking.
+   * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
+   * already has (a subscription: chat only), a Gemini API key, or Vertex
+   * (Application Default Credentials). Only the last two run delegates.
    */
-  'antigravity.backgroundWaitMaxSeconds': number
-  /**
-   * When a Gemini chat's session ends (you close its tab, delete it, switch its
-   * model, or it idles out), also end the background commands it started. Off
-   * leaves them running, which is what a dev server or a long build expects.
-   * The Stop button always ends them. App quit is not claimed: the process
-   * listing takes a second or two and the app may exit first.
-   */
-  'antigravity.endCommandsOnClose': boolean
-  /**
-   * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
-   * the language server's push stream and falls back to polling when it is
-   * unavailable; 'poll' never subscribes.
-   */
-  'antigravity.transport': 'auto' | 'poll'
+  'antigravity.apiAuth': 'google' | 'api-key' | 'vertex'
+  /** Gemini API key for `agy acp` (encrypted at rest). */
+  'antigravity.geminiApiKey': string
   /**
    * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
    * process stays alive. The turn is cancelled and surfaced as an error.
@@ -760,51 +781,43 @@ export interface SettingsSchema {
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
 
-  // Familiar (WS31) — the always-on autonomous agent
-  /** Run the Familiar host (scheduler, runs, inbox) */
+  // Familiar (WS37) — the squad: each Familiar owns a domain
+  /** Run the Familiar squad (WS37): its roster, jobs and schedules */
   'familiar.enabled': boolean
-  /** The name you gave your Familiar */
-  'familiar.name': string
-  /** Its one-line role */
-  'familiar.role': string
-  /** Most runs at once across all project accesses */
-  'familiar.maxConcurrentRuns': number
-  /** Default per-access daily cap on paid HTTP spend, in USD */
-  'familiar.defaultDailyCapUsd': number
-  /** Default wall-clock limit per run, in minutes */
-  'familiar.runTimeoutMinutes': number
-  /** Hours a pending approval waits before it expires */
-  'familiar.approvalExpiryHours': number
-  /** Resumes in a row approvals may start on their own before the run parks for you */
-  'familiar.maxApprovalResumes': number
-  /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
-  'familiar.chain.checkTimeoutMinutes': number
-  /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
-  'familiar.chain.retries': number
-  /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
-  'familiar.chain.maxCoordinatorTurns': number
+  // Familiar squad (WS37, spec-familiar-squad §5): defaults with no ceilings (R7)
+  /** Most domains switched on at once */
+  'familiar.squad.maxDomains': number
+  /** Most jobs running at once across the squad */
+  'familiar.squad.maxConcurrent': number
+  /** Shared weekly spend for API-billed brands, in USD */
+  'familiar.squad.allowanceUsdPerWeek': number
+  /** Nothing new starts once a subscription window is this full (0–1) */
+  'familiar.squad.quotaReserve': number
+  /** Attempts a job gets before it is stuck */
+  'familiar.squad.maxTries': number
+  /** Wall-clock limit per job, in minutes */
+  'familiar.squad.jobTimeoutMinutes': number
+  /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
+  'familiar.squad.routingConfidence': number
+  /** A Familiar's Hub thread is compacted past this many tokens (R25) */
+  'familiar.squad.threadTokenBudget': number
+  // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
+  /** A Familiar asks you something */
+  'familiar.notify.needsYou': boolean
+  /** Cid's morning pass is ready */
+  'familiar.notify.brief': boolean
+  /** A job finished */
+  'familiar.notify.done': boolean
+  /** A job ran out of tries */
+  'familiar.notify.stuck': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
   'familiar.startAtLogin': boolean
   /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
   'familiar.keepAwake': boolean
-  /** Write the daily brief on its schedule */
-  'familiar.brief.enabled': boolean
-  /** Local wall time the brief is written, `HH:MM` 24h, in the system timezone */
-  'familiar.brief.time': string
-  /** Days the brief is written: `mon` … `sun` */
-  'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
   'familiar.linkPreviews.enabled': boolean
-  /** A running run's timeline follows new events (Live) when opened */
-  'familiar.timeline.liveDefault': boolean
-  /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */
-  'familiar.summary.hostFallback': boolean
-  /** Minutes a running run may go without a report before the host fallback summarizes it */
-  'familiar.summary.quietMinutes': number
-  /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
-  'familiar.filing.timeoutMs': number
   /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
   'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
@@ -813,18 +826,8 @@ export interface SettingsSchema {
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */
   'familiar.connector.provider': 'discord' | 'telegram'
-  /** How much of a notice the chat app gets: short summaries, or titles and counts only */
-  'familiar.connector.detail': 'summaries' | 'counts'
-  /** Let the chat app's Approve and Deny buttons decide approvals */
-  'familiar.connector.allowApprove': boolean
-  /** Post to the chat app when Familiar needs an approval */
-  'familiar.connector.approval': boolean
-  /** Post to the chat app when a run or chain parks, or a run fails */
-  'familiar.connector.parked': boolean
-  /** Post to the chat app when a request's runs have all finished */
-  'familiar.connector.finished': boolean
-  /** Post to the chat app when the scheduled brief is ready */
-  'familiar.connector.brief': boolean
+  /** Let the chat app's buttons answer the squad's asks */
+  'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */
   'familiar.connector.discord.token': string
   /** The Telegram bot's token (secret) */

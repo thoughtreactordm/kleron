@@ -1,220 +1,224 @@
 <template>
-  <div class="h-full flex flex-col overflow-hidden">
-    <!-- Level filter chips -->
-    <div class="shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-muted flex-wrap">
-      <button
-        v-for="lvl in LEVELS"
-        :key="lvl.id"
-        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full type-micro border transition-colors cursor-pointer select-none"
-        :class="levelChipClass(lvl.id)"
-        @click="toggleLevel(lvl.id)"
-      >
-        <UIcon
-          :name="lvl.icon"
-          class="size-3 shrink-0"
-        />
-        {{ lvl.label }}
-      </button>
-      <div class="ml-auto flex items-center gap-1">
-        <UButton
-          icon="i-lucide-trash-2"
-          size="2xs"
-          variant="ghost"
-          color="neutral"
-          @click="feedStore.clearAll()"
+  <!-- `@container/console`: rows put the source under the message when the
+       panel is narrow, and beside it from 48rem up. -->
+  <div class="@container/console h-full flex flex-col overflow-hidden">
+    <!-- Level toggles, search and clear: one header, sized like Settings'. -->
+    <PanelHeader>
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <div class="flex shrink-0 items-center gap-0.5">
+          <UTooltip
+            v-for="lvl in LEVELS"
+            :key="lvl.id"
+            :text="hiddenLevels.has(lvl.id) ? `Show ${lvl.id}` : `Hide ${lvl.id}`"
+          >
+            <UButton
+              :icon="lvl.icon"
+              size="xs"
+              :variant="hiddenLevels.has(lvl.id) ? 'ghost' : 'soft'"
+              :color="hiddenLevels.has(lvl.id) ? 'neutral' : lvl.color"
+              :aria-label="`${lvl.id} messages`"
+              :aria-pressed="!hiddenLevels.has(lvl.id)"
+              @click="toggleLevel(lvl.id)"
+            />
+          </UTooltip>
+        </div>
+        <InsightsSearch
+          v-model="search"
+          placeholder="Filter output…"
         />
       </div>
-    </div>
+      <template #actions>
+        <UTooltip text="Clear all">
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Clear all"
+            :disabled="feedStore.events.length === 0"
+            @click="feedStore.clearAll()"
+          />
+        </UTooltip>
+      </template>
+    </PanelHeader>
+
+    <!-- A sibling of the feed, not inside it: PanelEmpty centres itself as a
+         flex-1 child of this column. -->
+    <PanelEmpty
+      v-if="coalescedEvents.length === 0"
+      icon="i-lucide-terminal"
+      :title="feedStore.consoleEventCount ? 'No matching output' : 'No console output'"
+      :description="
+        feedStore.consoleEventCount
+          ? 'Try another search, or show more levels.'
+          : 'Logs and errors from the preview appear here.'
+      "
+    />
 
     <!-- Feed -->
     <div
+      v-else
       ref="feedEl"
       class="flex-1 overflow-y-auto min-h-0"
     >
-      <div
-        v-if="coalescedEvents.length === 0"
-        class="flex items-center justify-center h-16"
+      <button
+        v-for="entry in coalescedEvents"
+        :key="entry.event.id"
+        type="button"
+        class="group flex w-full items-start gap-2 px-4 py-1.5 text-left transition-colors"
+        :class="rowClass(entry.event)"
+        @click="feedStore.select(entry.event.id)"
       >
-        <span class="text-xs text-dimmed">No console output</span>
-      </div>
-      <template v-else>
-        <button
-          v-for="entry in coalescedEvents"
-          :key="entry.event.id"
-          class="w-full flex items-start gap-2 px-3 py-1.5 text-left transition-colors cursor-pointer group"
-          :class="rowClass(entry.event)"
-          @click="feedStore.select(entry.event.id)"
-        >
-          <!-- Level icon -->
-          <div class="mt-px shrink-0">
-            <UIcon
-              :name="levelIcon(entry.event)"
-              class="size-3.5"
-              :class="levelTextClass(entry.event)"
-            />
-          </div>
+        <UIcon
+          :name="LEVEL_BY_ID[effectiveLevel(entry.event)].icon"
+          class="mt-px size-3.5 shrink-0"
+          :class="levelTextClass(entry.event)"
+        />
 
-          <!-- Count badge -->
+        <!-- Repeats of the same message collapse into one row -->
+        <UBadge
+          v-if="entry.count > 1"
+          :label="String(entry.count)"
+          size="xs"
+          color="neutral"
+          variant="subtle"
+          class="shrink-0 tabular-nums"
+        />
+
+        <!-- Message, then source and age: stacked when narrow, side by side
+               from @3xl. Words wrap whole; only unbroken runs (URLs) split. -->
+        <span class="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/console:flex-row @3xl/console:gap-3">
           <span
-            v-if="entry.count > 1"
-            class="shrink-0 inline-flex items-center justify-center min-w-[20px] h-4 px-1 rounded-full type-micro tabular-nums bg-accented text-default mt-px"
+            class="min-w-0 flex-1 wrap-break-word font-mono text-xs leading-snug"
+            :class="levelTextClass(entry.event)"
+            >{{ rowMessage(entry.event) }}</span
           >
-            {{ entry.count }}
-          </span>
-
-          <!-- Message -->
-          <div class="flex-1 min-w-0">
-            <span
-              class="text-xs font-mono leading-snug break-all"
-              :class="levelTextClass(entry.event)"
-              >{{ rowMessage(entry.event) }}</span
-            >
-          </div>
-
-          <!-- Source + pin -->
-          <div class="shrink-0 flex items-center gap-1.5 ml-1 self-start mt-px">
-            <UButton
-              icon="i-lucide-pin"
-              size="2xs"
-              variant="ghost"
-              color="neutral"
-              class="opacity-0 group-hover:opacity-100 transition-opacity"
-              @click.stop="pinEvent(entry.event)"
-            />
+          <span
+            class="flex min-w-0 items-center gap-1.5 @3xl/console:max-w-[40%] @3xl/console:shrink-0 @3xl/console:self-start"
+          >
             <span
               v-if="sourceLabel(entry.event)"
-              class="type-micro text-dimmed font-mono tabular-nums whitespace-nowrap"
+              class="type-micro min-w-0 truncate font-mono tabular-nums text-dimmed"
               >{{ sourceLabel(entry.event) }}</span
             >
-            <span class="type-micro text-dimmed tabular-nums whitespace-nowrap">
+            <span class="type-micro shrink-0 whitespace-nowrap tabular-nums text-dimmed">
               {{ relativeTime(entry.event.timestamp) }}
             </span>
-          </div>
-        </button>
-      </template>
-    </div>
-
-    <!-- Detail panel -->
-    <template
-      v-if="
-        feedStore.selectedEvent &&
-        (feedStore.selectedEvent.category === 'console' ||
-          feedStore.selectedEvent.category === 'error')
-      "
-    >
-      <div class="shrink-0 max-h-60 flex flex-col overflow-hidden border-t border-muted">
-        <!-- Detail header -->
-        <div class="flex items-center gap-2 px-3 py-1.5 border-b border-muted shrink-0">
-          <UIcon
-            :name="
-              feedStore.selectedEvent.category === 'error'
-                ? 'i-lucide-circle-x'
-                : 'i-lucide-terminal'
-            "
-            class="size-3.5 shrink-0"
-            :class="feedStore.selectedEvent.category === 'error' ? 'text-error' : 'text-warning'"
-          />
-          <span class="text-xs font-medium text-toned flex-1 min-w-0 truncate">
-            {{ detailTitle(feedStore.selectedEvent) }}
           </span>
+        </span>
+
+        <UTooltip text="Pin to chat">
           <UButton
             icon="i-lucide-pin"
             size="2xs"
             variant="ghost"
             color="neutral"
-            @click="pinEvent(feedStore.selectedEvent!)"
+            aria-label="Pin to chat"
+            class="-my-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            @click.stop="pinEvent(entry.event)"
           />
+        </UTooltip>
+      </button>
+    </div>
+
+    <!-- Detail -->
+    <InsightsDetailPane
+      v-if="selected"
+      @close="feedStore.select(null)"
+    >
+      <template #title>
+        <UIcon
+          :name="LEVEL_BY_ID[effectiveLevel(selected)].icon"
+          class="size-3.5 shrink-0"
+          :class="levelTextClass(selected)"
+        />
+        <span class="type-item-title min-w-0 flex-1 truncate text-toned">
+          {{ detailTitle(selected) }}
+        </span>
+      </template>
+      <template #actions>
+        <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-x"
-            size="2xs"
+            icon="i-lucide-pin"
+            size="xs"
             variant="ghost"
             color="neutral"
-            @click="feedStore.select(null)"
+            aria-label="Pin to chat"
+            @click="pinEvent(selected)"
           />
+        </UTooltip>
+      </template>
+
+      <!-- Console detail -->
+      <template v-if="selected.detail.category === 'console'">
+        <div class="flex items-center gap-2">
+          <UBadge
+            :label="selected.detail.level"
+            size="xs"
+            :color="LEVEL_BY_ID[selected.detail.level].color"
+            variant="soft"
+          />
+          <span
+            v-if="sourceLabel(selected)"
+            class="type-micro truncate font-mono text-muted"
+          >
+            {{ sourceLabel(selected) }}
+          </span>
         </div>
+        <pre
+          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
+          >{{ selected.detail.args.join(' ') }}</pre
+        >
+        <StackTrace
+          v-if="selected.detail.stackTrace"
+          :trace="selected.detail.stackTrace"
+        />
+      </template>
 
-        <!-- Detail body -->
-        <div class="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
-          <!-- Console detail -->
-          <template v-if="feedStore.selectedEvent.detail.category === 'console'">
-            <div class="flex items-center gap-2">
-              <UBadge
-                :label="feedStore.selectedEvent.detail.level"
-                size="xs"
-                :color="consoleLevelColor(feedStore.selectedEvent.detail.level)"
-                variant="soft"
-              />
-              <span
-                v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-muted font-mono type-micro truncate"
-              >
-                {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
-                <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
-                  :{{ feedStore.selectedEvent.detail.lineNumber }}
-                </span>
-              </span>
-            </div>
-            <div
-              class="bg-muted rounded p-2 font-mono text-default whitespace-pre-wrap break-all type-micro leading-relaxed"
+      <!-- Error detail -->
+      <template v-else-if="selected.detail.category === 'error'">
+        <div class="flex flex-wrap items-center gap-2">
+          <UBadge
+            v-if="selected.detail.errorType"
+            :label="selected.detail.errorType"
+            size="xs"
+            color="error"
+            variant="soft"
+          />
+          <span
+            v-if="sourceLabel(selected)"
+            class="type-micro truncate font-mono text-muted"
+          >
+            {{ sourceLabel(selected)
+            }}<template v-if="selected.detail.columnNumber !== undefined"
+              >:{{ selected.detail.columnNumber }}</template
             >
-              {{ feedStore.selectedEvent.detail.args.join(' ') }}
-            </div>
-            <StackTrace
-              v-if="feedStore.selectedEvent.detail.stackTrace"
-              :trace="feedStore.selectedEvent.detail.stackTrace"
-            />
-          </template>
-
-          <!-- Error detail -->
-          <template v-else-if="feedStore.selectedEvent.detail.category === 'error'">
-            <div class="flex items-center gap-2 flex-wrap">
-              <UBadge
-                v-if="feedStore.selectedEvent.detail.errorType"
-                :label="feedStore.selectedEvent.detail.errorType"
-                size="xs"
-                color="error"
-                variant="soft"
-              />
-              <span
-                v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-muted font-mono type-micro truncate"
-              >
-                {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
-                <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
-                  :{{ feedStore.selectedEvent.detail.lineNumber }}
-                </span>
-                <span v-if="feedStore.selectedEvent.detail.columnNumber !== undefined">
-                  :{{ feedStore.selectedEvent.detail.columnNumber }}
-                </span>
-              </span>
-            </div>
-            <div
-              class="bg-muted rounded p-2 font-mono text-error whitespace-pre-wrap break-all type-micro leading-relaxed"
-            >
-              {{ feedStore.selectedEvent.detail.message }}
-            </div>
-            <StackTrace
-              v-if="feedStore.selectedEvent.detail.stackTrace"
-              :trace="feedStore.selectedEvent.detail.stackTrace"
-            />
-          </template>
+          </span>
         </div>
-      </div>
-    </template>
+        <pre
+          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
+          >{{ selected.detail.message }}</pre
+        >
+        <StackTrace
+          v-if="selected.detail.stackTrace"
+          :trace="selected.detail.stackTrace"
+        />
+      </template>
+    </InsightsDetailPane>
 
-    <!-- Console input -->
-    <div class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-muted bg-muted/50">
-      <UIcon
-        name="i-lucide-chevron-right"
-        class="size-3.5 text-muted shrink-0"
-      />
-      <input
+    <!-- Evaluate -->
+    <div class="shrink-0 border-t border-default px-2 py-1">
+      <UInput
         v-model="inputValue"
         :disabled="!props.activeSessionId"
-        class="flex-1 bg-transparent text-xs font-mono text-default placeholder:text-dimmed outline-none disabled:opacity-40 disabled:cursor-not-allowed"
+        variant="none"
+        size="sm"
+        icon="i-lucide-chevron-right"
         placeholder="Evaluate JavaScript…"
         spellcheck="false"
         autocomplete="off"
+        class="w-full"
+        :ui="{ base: 'font-mono' }"
         @keydown="handleInputKeydown"
       />
     </div>
@@ -226,8 +230,12 @@ import { ref, computed, nextTick, watch } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/preview/insights'
-import type { ContextCard } from '@shared/contextCards'
+import PanelHeader from '../_shared/PanelHeader.vue'
+import PanelEmpty from '../_shared/PanelEmpty.vue'
+import InsightsSearch from './InsightsSearch.vue'
+import InsightsDetailPane from './InsightsDetailPane.vue'
 import StackTrace from './StackTrace.vue'
+import { insightToContextCard, relativeTime, shortPath } from './insightFormat'
 
 const props = defineProps<{
   activeSessionId: string | null
@@ -244,17 +252,23 @@ type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
 
 interface LevelDef {
   id: ConsoleLevel
-  label: string
   icon: string
+  /** Toggle and badge colour; the row text uses the matching `text-*`. */
+  color: 'neutral' | 'info' | 'warning' | 'error'
 }
 
 const LEVELS: LevelDef[] = [
-  { id: 'log', label: 'log', icon: 'i-lucide-circle-dot' },
-  { id: 'info', label: 'info', icon: 'i-lucide-info' },
-  { id: 'warn', label: 'warn', icon: 'i-lucide-triangle-alert' },
-  { id: 'error', label: 'error', icon: 'i-lucide-circle-x' },
-  { id: 'debug', label: 'debug', icon: 'i-lucide-bug' }
+  { id: 'log', icon: 'i-lucide-circle-dot', color: 'neutral' },
+  { id: 'info', icon: 'i-lucide-info', color: 'info' },
+  { id: 'warn', icon: 'i-lucide-triangle-alert', color: 'warning' },
+  { id: 'error', icon: 'i-lucide-circle-x', color: 'error' },
+  { id: 'debug', icon: 'i-lucide-bug', color: 'neutral' }
 ]
+
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
+  ConsoleLevel,
+  LevelDef
+>
 
 const hiddenLevels = ref<Set<ConsoleLevel>>(new Set())
 
@@ -268,39 +282,19 @@ function toggleLevel(level: ConsoleLevel): void {
   hiddenLevels.value = new Set(hiddenLevels.value)
 }
 
-function levelChipClass(level: ConsoleLevel): string {
-  const hidden = hiddenLevels.value.has(level)
-  const colorMap: Record<ConsoleLevel, { active: string; inactive: string }> = {
-    log: {
-      active: 'bg-accented text-toned border-default',
-      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
-    },
-    info: {
-      active: 'bg-info/15 text-info border-info/40',
-      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
-    },
-    warn: {
-      active: 'bg-warning/15 text-warning border-warning/40',
-      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
-    },
-    error: {
-      active: 'bg-error/15 text-error border-error/40',
-      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
-    },
-    debug: {
-      active: 'bg-accented text-muted border-default',
-      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
-    }
-  }
-  return hidden ? colorMap[level].inactive : colorMap[level].active
-}
-
 // ---------------------------------------------------------------------------
 // Visible events — consoleEvents from store, filtered by local level toggles
 // ---------------------------------------------------------------------------
 
+// The header search, shared with Network through the store.
+const search = computed({
+  get: () => feedStore.searchQuery,
+  set: (v: string) => feedStore.setSearchQuery(v)
+})
+
+// Searched console events (the store filters the active tab), minus hidden levels.
 const visibleEvents = computed(() => {
-  return feedStore.consoleEvents.filter((e) => {
+  return feedStore.filteredEvents.filter((e) => {
     if (e.category === 'error') {
       return !hiddenLevels.value.has('error')
     }
@@ -359,17 +353,6 @@ function effectiveLevel(event: InsightEvent): ConsoleLevel {
   return 'log'
 }
 
-function levelIcon(event: InsightEvent): string {
-  const iconMap: Record<ConsoleLevel, string> = {
-    log: 'i-lucide-circle-dot',
-    info: 'i-lucide-info',
-    warn: 'i-lucide-triangle-alert',
-    error: 'i-lucide-circle-x',
-    debug: 'i-lucide-bug'
-  }
-  return iconMap[effectiveLevel(event)]
-}
-
 function levelTextClass(event: InsightEvent): string {
   const classMap: Record<ConsoleLevel, string> = {
     log: 'text-toned',
@@ -381,14 +364,10 @@ function levelTextClass(event: InsightEvent): string {
   return classMap[effectiveLevel(event)]
 }
 
+// Selection is a fill, not a coloured stripe. Errors keep a faint tint.
 function rowClass(event: InsightEvent): string {
-  const isSelected = feedStore.selectedEventId === event.id
-  const isError = event.category === 'error'
-  const base = isError ? 'bg-error/10 ' : ''
-  if (isSelected) {
-    return base + 'border-l-2 border-l-primary-500 bg-accented'
-  }
-  return base + 'border-l-2 border-l-transparent hover:bg-elevated'
+  if (feedStore.selectedEventId === event.id) return 'bg-elevated'
+  return event.category === 'error' ? 'bg-error/10 hover:bg-error/15' : 'hover:bg-elevated/50'
 }
 
 function rowMessage(event: InsightEvent): string {
@@ -399,37 +378,21 @@ function rowMessage(event: InsightEvent): string {
 
 function sourceLabel(event: InsightEvent): string {
   const d = event.detail
-  if (d.category === 'console' && d.sourceUrl) {
-    const path = shortUrl(d.sourceUrl)
-    return d.lineNumber !== undefined ? `${path}:${d.lineNumber}` : path
-  }
-  if (d.category === 'error' && d.sourceUrl) {
-    const path = shortUrl(d.sourceUrl)
+  if ((d.category === 'console' || d.category === 'error') && d.sourceUrl) {
+    const path = shortPath(d.sourceUrl)
     return d.lineNumber !== undefined ? `${path}:${d.lineNumber}` : path
   }
   return ''
 }
 
-function relativeTime(ts: number): string {
-  const diffSec = Math.floor((Date.now() - ts) / 1000)
-  if (diffSec < 5) return 'now'
-  if (diffSec < 60) return `${diffSec}s`
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}m`
-  return `${Math.floor(diffMin / 60)}h`
-}
-
-function shortUrl(url: string): string {
-  try {
-    return new URL(url).pathname.split('/').slice(-2).join('/')
-  } catch {
-    return url.split('/').slice(-2).join('/')
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Detail panel helpers
 // ---------------------------------------------------------------------------
+
+const selected = computed(() => {
+  const event = feedStore.selectedEvent
+  return event && (event.category === 'console' || event.category === 'error') ? event : null
+})
 
 function detailTitle(event: InsightEvent): string {
   if (event.detail.category === 'console') {
@@ -441,67 +404,12 @@ function detailTitle(event: InsightEvent): string {
   return event.category
 }
 
-function consoleLevelColor(
-  level: ConsoleLevel
-): 'warning' | 'error' | 'info' | 'neutral' | 'secondary' {
-  switch (level) {
-    case 'error':
-      return 'error'
-    case 'warn':
-      return 'warning'
-    case 'info':
-      return 'info'
-    case 'debug':
-      return 'secondary'
-    default:
-      return 'neutral'
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Context card pinning
 // ---------------------------------------------------------------------------
 
-function truncate(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(0, max - 1) + '…'
-}
-
 function pinEvent(event: InsightEvent): void {
-  const d = event.detail
-  let title = ''
-  let preview = ''
-
-  if (d.category === 'console') {
-    title = `console.${d.level}: ${truncate(d.args.join(' '), 60)}`
-    preview = `[${d.level}] ${d.args.join(' ')}`
-    if (d.stackTrace?.callFrames.length) {
-      preview +=
-        '\n' +
-        d.stackTrace.callFrames
-          .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url}:${f.lineNumber})`)
-          .join('\n')
-    }
-  } else if (d.category === 'error') {
-    title = `${d.errorType ?? 'Error'}: ${truncate(d.message, 60)}`
-    preview = `${d.errorType ?? 'Error'}: ${d.message}`
-    if (d.sourceUrl) preview += `\n  at ${d.sourceUrl}:${d.lineNumber ?? '?'}`
-  } else {
-    title = event.summary
-    preview = event.summary
-  }
-
-  const card: ContextCard = {
-    id: `insight-${event.id}`,
-    type: 'insight',
-    title,
-    summary: event.summary,
-    content: d,
-    preview,
-    source: { panelId: 'insights', metadata: { eventId: event.id, category: event.category } },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  contextCardsStore.add(card)
+  contextCardsStore.add(insightToContextCard(event))
 }
 
 // ---------------------------------------------------------------------------

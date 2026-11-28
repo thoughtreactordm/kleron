@@ -1,7 +1,7 @@
 ---
 taskId: 01M3J58XBYGAGMWPFKHZWDVET6
 title: 'Audit main-process error handling: swallowed catches and IPC handler failures'
-status: backlog
+status: todo
 priority: medium
 labels:
   - error-handling
@@ -9,10 +9,9 @@ labels:
   - main
 workstream: WS26
 workstreamId: WS26-8
-effort: large
-order: 125
+order: 33
 created: '2026-09-27T19:25:35.605Z'
-updated: '2026-09-27T19:25:35.605Z'
+updated: '2026-11-10T22:10:37.928Z'
 ---
 **A once-over of every place the main process catches or discards an error, applying the WS26-7 conventions.** Renderer user actions are covered by WS26-2 and WS26-3, and filesystem IPC contracts by WS26-4. This card covers everything else in `src/main`.
 

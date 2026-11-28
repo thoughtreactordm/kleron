@@ -31,7 +31,13 @@
                 />
               </span>
             </UTooltip>
-            <span class="truncate text-inherit">{{ title }}</span>
+            <!-- Capped so a long chat title can't stretch the tab across the strip. -->
+            <UTooltip
+              :text="title"
+              :disabled="title.length <= TAB_TITLE_FITS"
+            >
+              <span class="truncate max-w-48 text-inherit">{{ title }}</span>
+            </UTooltip>
           </div>
           <UButton
             v-if="closeable"
@@ -122,6 +128,8 @@ const title = computed(() =>
     ? (liveTitle.value ?? meta.value?.title ?? 'Panel')
     : (meta.value?.title ?? liveTitle.value ?? 'Panel')
 )
+/** About how many characters fit in the `max-w-48` title before it truncates. */
+const TAB_TITLE_FITS = 28
 const closeable = computed(() => caps.value.closable)
 
 const contextKey = ref(0)

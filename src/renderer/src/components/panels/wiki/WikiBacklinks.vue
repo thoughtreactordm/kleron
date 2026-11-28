@@ -1,9 +1,11 @@
 <template>
+  <!-- Capped so a long list can't push the article off the panel; the list
+       scrolls under the fixed count, and the scroll doesn't chain to the page. -->
   <section
-    class="wiki-backlinks shrink-0 border-t border-default px-6 py-4"
+    class="wiki-backlinks flex max-h-[250px] shrink-0 flex-col border-t border-default px-6 py-4"
     aria-label="Backlinks"
   >
-    <div class="flex items-center gap-2 mb-2">
+    <div class="flex shrink-0 items-center gap-2 mb-2">
       <UIcon
         name="i-lucide-link"
         class="size-4 text-dimmed"
@@ -22,7 +24,7 @@
 
     <ul
       v-else
-      class="flex flex-col gap-1.5"
+      class="flex min-h-0 flex-col gap-1.5 overflow-y-auto overscroll-contain"
     >
       <li
         v-for="bl in backlinks"
@@ -57,6 +59,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { WikiBacklink } from '@shared/wiki'
+import { onlyShown } from '@renderer/composables/spaceScope'
 
 const props = defineProps<{
   /** Resolution target for the current doc (filename base / title / ULID). */
@@ -97,8 +100,8 @@ watch(
 )
 
 // Backlinks shift as docs/cards are edited or created.
-const offWiki = window.api.onWikiChanged(() => void load())
-const offKanban = window.api.onKanbanChanged(() => void load())
+const offWiki = window.api.onWikiChanged(onlyShown(() => void load()))
+const offKanban = window.api.onKanbanChanged(onlyShown(() => void load()))
 
 onBeforeUnmount(() => {
   offWiki()

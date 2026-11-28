@@ -29,7 +29,7 @@ vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: kiro }))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: {} }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: {} }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: {} }))
-vi.mock('../../adapters/antigravity/session', () => ({ antigravitySession: {} }))
+vi.mock('../../adapters/antigravity/agySession', () => ({ agyAcpChat: {} }))
 
 const { AgentSessionService } = await import('../AgentSessionService')
 

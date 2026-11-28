@@ -239,13 +239,17 @@ export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
   { id: 'blocked', title: 'Blocked', order: 1 },
   { id: 'todo', title: 'To Do', order: 2 },
-  { id: 'in-progress', title: 'In Progress', order: 3 },
-  { id: 'in-review', title: 'In Review', order: 4 },
-  { id: 'done', title: 'Done', order: 5 }
+  { id: 'agent-todo', title: 'Agent To Do', order: 3 },
+  { id: 'in-progress', title: 'In Progress', order: 4 },
+  { id: 'in-review', title: 'In Review', order: 5 },
+  { id: 'done', title: 'Done', order: 6 }
 ]
 
-/** Current board schema version. */
-export const KANBAN_BOARD_VERSION = 2
+/** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
+export const AGENT_TODO_STATUS = 'agent-todo'
+
+/** Current board schema version. v3 added Agent To Do. */
+export const KANBAN_BOARD_VERSION = 3
 
 /** Special card status used for off-board triage items. */
 export const TRIAGE_STATUS = 'triage'
@@ -304,6 +308,11 @@ export interface Workstream {
   cardCounter: number
   /** Workstream tags this workstream depends on (many). */
   dependsOn?: string[]
+  /**
+   * The local branch this workstream's card work lands on (e.g. `ws37/integration`).
+   * Squad jobs on its cards branch from it and fast-forward it when they finish.
+   */
+  integrationBranch?: string
 }
 
 /**
@@ -343,6 +352,7 @@ export interface WorkstreamCreate {
   description?: string
   color?: string
   dependsOn?: string[]
+  integrationBranch?: string
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -352,6 +362,8 @@ export interface WorkstreamUpdate {
   color?: string
   order?: number
   dependsOn?: string[]
+  /** An empty string clears it. */
+  integrationBranch?: string
 }
 
 /**

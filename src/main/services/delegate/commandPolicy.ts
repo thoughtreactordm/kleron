@@ -27,8 +27,8 @@
 // pure so it can be unit-tested without electron (see [[vitest-no-electron-stub]]),
 // and the hard tier holds no matter what the allowlist says. Every brand reaches
 // it through `./shellGate`: in-process for the HTTP runner (`makeRunTool`) and
-// Antigravity (`policyShellInteractionHandler`), via a pre-shell hook for the
-// Claude, Codex and Cursor CLIs (`adapter.shellGate`).
+// Antigravity (`agyPermissionVerdict`), via a pre-shell hook for the Claude,
+// Codex and Cursor CLIs (`adapter.shellGate`).
 
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import type { DelegateBrand } from './delegateId'
@@ -226,8 +226,9 @@ export function governedShellSummary(
   return (
     'You may run ONLY these allowlisted verification commands, one per call, in the ' +
     `project directory: ${list}. ` +
-    'Everything else is refused, including git, gh, rm, curl, package installs, and any ' +
-    'command that chains, pipes, redirects or substitutes (&&, ||, ;, |, $(...), backticks, >). ' +
+    'Everything else is refused, including cd, ls, cat, grep, find, git, gh, rm, curl, package ' +
+    'installs, and any command that chains, pipes, redirects or substitutes (&&, ||, ;, |, ' +
+    '$(...), backticks, >). To list, read or search files, use your file tools, not the shell. ' +
     'Use relative forward-slash paths only: no `..`, no absolute paths. If a command is ' +
     'refused, read the refusal and choose an allowed command instead of retrying.'
   )

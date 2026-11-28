@@ -25,6 +25,12 @@ export interface UsageFetchContext {
 export interface ProviderUsageFetcher {
   brand: AgentBrand
   /**
+   * The fetcher runs a vendor CLI on its own login (Claude Code, Codex, agy) or
+   * reads what it wrote. The brand's `usage.readLogin.*` switch off means the
+   * service never calls it (see `USAGE_LOGIN_SETTING`).
+   */
+  readsCliLogin?: boolean
+  /**
    * Minimum gap between activity-triggered refreshes, for fetchers whose fetch
    * is costly or leaves state behind (Kiro spawns a CLI). Defaults to a minute.
    */
@@ -123,19 +129,6 @@ export async function fetchJson<T = unknown>(
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError))
-}
-
-/** Read a JSON file, returning null when it is missing or unparseable. */
-export async function readJsonFile<T = unknown>(
-  path: string,
-  readFile: (p: string) => Promise<string>
-): Promise<T | null> {
-  try {
-    // A UTF-8 BOM (Notepad, Windows PowerShell 5.1) makes JSON.parse throw.
-    return JSON.parse((await readFile(path)).replace(/^\uFEFF/, '')) as T
-  } catch {
-    return null
-  }
 }
 
 /** Unix seconds or ISO string → unix ms, or null when absent/invalid. */

@@ -13,7 +13,7 @@
       <UFormField
         v-show="vis('agents.mcp.enabled')"
         :label="label('agents.mcp.enabled')"
-        description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs are never edited; the one exception is Cursor, which only reads MCP servers from a file, so a temporary `kleron` entry is added to the project's .cursor/mcp.json while a Cursor chat runs."
+        description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs and project files are never edited."
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.mcp.enabled" />

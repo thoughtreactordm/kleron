@@ -1,8 +1,8 @@
 <template>
   <div class="space-y-6">
     <p class="text-sm text-muted">
-      Kleron drives coding agents through their CLIs, the Antigravity IDE, a local Ollama, or hosted
-      models behind an API gateway. Connect at least one to continue.
+      Kleron drives coding agents through their CLIs, a local Ollama, or hosted models behind an API
+      gateway. Connect at least one to continue.
     </p>
 
     <!-- Agents detected on this machine -->
@@ -202,7 +202,7 @@ function antigravityRow(): BrandRow {
     return {
       ...base,
       status: 'missing',
-      hint: 'Requires the Antigravity IDE. Kleron reuses its sign-in, so no API key is needed.'
+      hint: "Requires Google's Antigravity CLI (`agy`), signed in with Google or set up with a Gemini API key."
     }
   }
   const health = antigravity.health.value
@@ -212,7 +212,7 @@ function antigravityRow(): BrandRow {
       status: 'limited',
       hint:
         health.detail ??
-        'Model discovery is degraded. Open the Antigravity IDE and sign in, then re-check.'
+        'Model discovery is degraded. Run `agy` in a terminal and sign in, then re-check.'
     }
   }
   return { ...base, status: 'detected' }
@@ -237,7 +237,8 @@ const brands = computed<BrandRow[]>(() => {
       hint: available ? undefined : capStore.hintFor(cap)
     }
   })
-  rows.push(antigravityRow())
+  // Off by default (WS40-2): the opt-in lives in Settings, not onboarding.
+  if (antigravity.enabled.value) rows.push(antigravityRow())
   const hasOllama = ollama.installed.value.length > 0
   rows.push({
     key: 'ollama',
@@ -349,8 +350,8 @@ onMounted(async () => {
   // before that settles (or after the user installs something) — refresh here so
   // detection reflects reality. Capabilities are hydrated at app start.
   if (ollama.installed.value.length === 0) void ollama.listInstalled()
-  // Antigravity discovery is lazy (it can spawn the language server), so only
-  // run it once the cheap install probe says the IDE is there.
+  // Antigravity discovery is lazy (it spawns `agy`), so only run it once the
+  // cheap install probe says `agy` is on PATH.
   try {
     await antigravity.checkInstalled()
     if (antigravity.installed.value) antigravity.ensureModelsLoaded()

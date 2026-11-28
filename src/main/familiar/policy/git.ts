@@ -107,13 +107,17 @@ const PUSH_VALUE = new Set(['-o', '--push-option'])
 const PUSH_FORBIDDEN_SHORT = new Set(['f', 'd'])
 
 /**
- * Classify `git <args>`. `args` excludes `git` itself. Returns the verdict and
- * the directory `-C` moved it to, relative to the caller's cwd.
+ * `git <args>` split at its subcommand, past the global options. `chdir` is
+ * where `-C` moved it, `relocated` that `--git-dir`/`--work-tree` pointed it
+ * elsewhere, and `configOverride` that a `-c` set a config value.
  */
-export function classifyGit(
-  args: readonly string[],
-  ctx: GitContext
-): GitVerdict & { chdir?: string; relocated?: boolean } {
+export function gitSubcommand(args: readonly string[]): {
+  sub: string | undefined
+  rest: string[]
+  chdir?: string
+  relocated: boolean
+  configOverride: boolean
+} {
   let i = 0
   let chdir: string | undefined
   let relocated = false
@@ -131,8 +135,18 @@ export function classifyGit(
     } else if (GIT_GLOBAL_VALUE.has(a)) i++
     else if (!a.startsWith('-')) break
   }
-  const sub = args[i]
-  const rest = args.slice(i + 1)
+  return { sub: args[i], rest: args.slice(i + 1), chdir, relocated, configOverride }
+}
+
+/**
+ * Classify `git <args>`. `args` excludes `git` itself. Returns the verdict and
+ * the directory `-C` moved it to, relative to the caller's cwd.
+ */
+export function classifyGit(
+  args: readonly string[],
+  ctx: GitContext
+): GitVerdict & { chdir?: string; relocated?: boolean } {
+  const { sub, rest, chdir, relocated, configOverride } = gitSubcommand(args)
   const where = { chdir, relocated }
   if (!sub) return { class: 'read', ...where }
 

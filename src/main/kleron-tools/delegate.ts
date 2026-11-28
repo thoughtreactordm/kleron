@@ -1,5 +1,6 @@
 // delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
 
+import { homedir } from 'os'
 import { z } from 'zod'
 import {
   delegateJobService,
@@ -11,22 +12,29 @@ import {
   describeDelegateIds,
   type DelegateResolution
 } from '../services/delegate'
+import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { pinDelegateProfile, type DelegatePin } from './delegatePin'
-import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
+import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
 
 /**
- * Where a bound session's delegate reads and writes: confined to the session's
- * worktree, with wiki reads and the route log against its project. Empty for an
- * unbound session, so the delegate keeps defaulting to the open project.
+ * Where a session's delegate reads and writes: confined to the session's
+ * working directory (its worktree, when it has one), with wiki reads and the
+ * route log against its project. Frozen when the job is made: a queued job or
+ * a retry may run after the user switched spaces, and must still read the
+ * space it was asked from (WS35-11). Empty only with no project at all.
+ *
+ * The home directory is what a session falls back to when its folder is
+ * missing (`resolveAgentCwd`), so it never counts as the session's folder.
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
-  if (!ctx.projectRoot) return {}
-  return { cwd: ctx.cwd ?? ctx.projectRoot, projectRoot: ctx.projectRoot }
+  const root = toolRoot(ctx)
+  if (!root) return {}
+  return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
 }
 
 /** The pin for this session's call (`delegatePin.ts`). */
@@ -159,6 +167,11 @@ export const delegate = defineTool({
     }
     const model = resolved.id
     const writable = args.needs?.includes('write') === true
+    // The caller's class wins. A write job with none takes the class the router
+    // gave it, so its think level follows the task. A read-only job keeps the
+    // read-digest default: the router classes many plain questions as reasoning,
+    // and a small local model at high thinking stalls on them.
+    const taskClass = args.taskClass ?? (writable ? resolved.route?.profile?.taskClass : undefined)
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
@@ -170,6 +183,7 @@ export const delegate = defineTool({
       source: resolved.source,
       ...delegateRoots(ctx),
       ...(writable && { writable: true }),
+      ...(taskClass && { taskClass }),
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation }),
       ...(readOnly && { toolless: true })
@@ -183,7 +197,10 @@ export const delegateAwait = defineTool({
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
     'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
-    '{ success:false, error }. Call once per jobId after starting the job(s), then fold the ' +
+    '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. ' +
+    "If the wait ends before the job does, the reply is { jobId, status: 'running' | 'queued', " +
+    'elapsedMs, note } with no `success` field, and the caller should await the same jobId again. ' +
+    'Call once per jobId after starting the job(s), then fold the ' +
     'result into your work — you never had to read the source yourself.',
   inputSchema: {
     jobId: z.string().describe('The jobId returned by kleron_delegate'),
@@ -191,7 +208,8 @@ export const delegateAwait = defineTool({
       .number()
       .optional()
       .describe(
-        'Max seconds to block waiting (default 120); a timeout here does not cancel the job'
+        'Max seconds to block waiting (default 120). If it ends first the reply says the job ' +
+          'is still running; the job is not cancelled'
       )
   },
   gate: gateDelegator,
@@ -204,14 +222,31 @@ export const delegateAwait = defineTool({
     if (!result) {
       return textResult(
         JSON.stringify({
+          jobId: args.jobId,
           success: false,
           error: `No delegate job "${args.jobId}" for this conversation.`
         })
       )
     }
+    // The wait ended, the job did not: say so without a `success` field, so
+    // neither the caller nor the chat card reads a healthy job as failed.
+    if (isAwaitTimeout(result)) {
+      return textResult(
+        JSON.stringify({
+          jobId: args.jobId,
+          status: result.status,
+          model: result.model,
+          elapsedMs: result.durationMs,
+          note:
+            `Still ${result.status}; nothing has failed. Call kleron_delegate_await again ` +
+            'with this jobId to keep waiting, or kleron_delegate_status to peek.'
+        })
+      )
+    }
     // Rename `text` → `result` for the tool surface (design Q3); drop internals.
     const { text, ...rest } = result
-    return textResult(JSON.stringify({ ...rest, result: text }))
+    // The jobId rides every reply, so a caller awaiting several jobs can tell them apart.
+    return textResult(JSON.stringify({ jobId: args.jobId, ...rest, result: text }))
   }
 })
 

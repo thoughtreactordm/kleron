@@ -14,9 +14,9 @@ dependsOn:
   - 01KVAZC3D7T1NSJX8G4D1YYH98
   - 01KV8HQT7WEE8H1HT2S1SE5226
 effort: high
-order: 29
+order: 0
 created: '2026-06-16T15:45:34.819Z'
-updated: '2026-06-17T14:22:59.640Z'
+updated: '2026-11-27T16:57:13.574Z'
 ---
 **Agent:** _tbd_ (effort: high) · Kimi (Moonshot) as a full-agentic provider on the KRA core — direct adapter primary, plus available via OpenRouter.
 

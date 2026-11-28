@@ -1,6 +1,9 @@
 import { vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
+import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { useAppStore } from '@renderer/stores/app'
 
 // ---------------------------------------------------------------------------
 // Test harness for chat-store + stdoutParser characterization
@@ -64,6 +67,14 @@ export function createApiMock(): ApiMock {
     onStreamIdleEnd: register(streamIdle),
     onTerminalData: register(terminalData),
     onKleronMcpInteractionCancelled: register(mcpCancelled),
+    onSquadChanged: vi.fn(() => () => {}),
+    onUsageUpdate: vi.fn(() => () => {}),
+
+    // ── squad (Needs you reads its asks beside the tiles' statuses) ──
+    squadStatus: vi.fn(async () => [] as unknown[]),
+    squadAsks: vi.fn(async () => [] as unknown[]),
+    squadSummary: vi.fn(async () => null),
+    squadList: vi.fn(async () => ({ familiars: [], broken: [], removedBuiltIns: [] })),
 
     // ── chat DB ──
     chatCreateConversation: vi.fn(async () => {}),
@@ -80,7 +91,6 @@ export function createApiMock(): ApiMock {
     chatGetConversation: vi.fn(async () => null as unknown),
     chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
     chatPruneConversations: vi.fn(async () => 0),
-    chatAdoptScratchConversations: vi.fn(async () => [] as string[]),
     chatDeleteConversation: vi.fn(async () => {}),
     chatDeleteMessage: vi.fn(async () => {}),
     chatUpsertAgentRun: vi.fn(async () => {}),
@@ -100,6 +110,7 @@ export function createApiMock(): ApiMock {
 
     // ── claude stream session ──
     claudeStreamIsAlive: vi.fn(async () => false),
+    claudeStreamGetAgent: vi.fn(async () => null),
     claudeStreamLostResume: vi.fn(async () => false),
     claudeStreamGetActiveTurn: vi.fn(async () => null),
     claudeStreamEnd: vi.fn(),
@@ -126,8 +137,23 @@ export function createApiMock(): ApiMock {
       createdAt: '2026-06-01T00:00:00Z'
     })),
 
+    // ── spaces (WS35-11): every open succeeds, ids follow the path ──
+    projectClaimHolder: vi.fn(async () => null),
+    spaceOpen: vi.fn(async (input: { path: string }) => ({
+      ok: true,
+      spaceId: `space:${input.path}`,
+      unavailable: [] as string[]
+    })),
+    spaceShow: vi.fn(async () => ({ ok: true })),
+    spaceClose: vi.fn(async () => ({ ok: true })),
+    spaceSuspend: vi.fn(async () => ({ ok: true })),
+    workspaceGet: vi.fn(async () => null as unknown),
+    spacesUpsert: vi.fn(async () => {}),
+
     // ── terminals ──
     terminalKill: vi.fn(),
+    terminalSpawn: vi.fn(async () => {}),
+    onTerminalExit: vi.fn(() => () => {}),
     terminalInterrupt: vi.fn(),
     terminalListShells: vi.fn(async () => [] as unknown[]),
 
@@ -174,12 +200,34 @@ export function installApi(mock: ApiMock): void {
   ;(globalThis as unknown as { window: { api: unknown } }).window.api = mock.api
 }
 
-/** Fresh pinia + installed api mock for each test. Returns the harness. */
+let pinia: Pinia | null = null
+
+/**
+ * Fresh pinia + installed api mock for each test. Returns the harness. The
+ * last test's pinia is disposed, so its stores' space lifecycle callbacks go
+ * with it.
+ */
 export function setupHarness(): ApiMock {
-  setActivePinia(createPinia())
+  if (pinia) disposePinia(pinia)
+  pinia = createPinia()
+  setActivePinia(pinia)
+  atHub.value = true // as on launch with no project
+  shownSpaceId.value = null
   const mock = createApiMock()
   installApi(mock)
   return mock
+}
+
+/**
+ * Show a project's space (its stores' state only, no lifecycle) and leave the
+ * Hub, as when a space's chat panel has focus. The Hub chat keeps its own
+ * focus and list, so space-side tests need this. The space id follows the
+ * path, as the `spaceOpen` mock's does.
+ */
+export function openSpace(path = '/projects/a'): void {
+  shownSpaceId.value = `space:${path}`
+  useAppStore().currentProject = { path, name: path.split('/').pop() ?? path }
+  atHub.value = false
 }
 
 let _seq = 0

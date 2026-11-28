@@ -2,7 +2,9 @@
 // KanbanWatcher — watches `<project>/.kleron/` and broadcasts `kanban:changed`.
 // =============================================================================
 // Kept separate from KanbanService so the service stays Electron-free and unit-
-// testable. Re-pointed on project switch (see projectHandlers.ts). Fires on
+// testable. One instance per watched PM root: every live space's board is
+// watched (pmWatchers.ts, WS35-10), and each event is tagged with the spaces
+// whose PM root it is. Fires on
 // external edits too (Obsidian, a teammate's `git pull`), which is the whole
 // point of the git-tracked store — the future board panel re-reads on the event.
 // =============================================================================
@@ -10,10 +12,12 @@
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
+import { spacesWithPmRoot } from './projectState'
 import { KANBAN_CHANGED_CHANNEL, KLERON_DIR } from '../../shared/kanban'
 
 export class KanbanWatcher {
   private watcher: FSWatcher | null = null
+  private root: string | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private readonly listeners = new Set<() => void>()
 
@@ -29,6 +33,7 @@ export class KanbanWatcher {
   /** Watch the `.kleron/` directory of `projectPath`. Replaces any prior watch. */
   start(projectPath: string): void {
     this.stop()
+    this.root = projectPath
     const target = path.join(projectPath, KLERON_DIR)
     this.watcher = chokidar.watch(target, {
       ignoreInitial: true,
@@ -44,6 +49,7 @@ export class KanbanWatcher {
   stop(): void {
     this.watcher?.close()
     this.watcher = null
+    this.root = null
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer)
       this.debounceTimer = null
@@ -54,7 +60,9 @@ export class KanbanWatcher {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
-      if (this.opts.broadcast !== false) broadcast(KANBAN_CHANGED_CHANNEL)
+      if (this.opts.broadcast !== false && this.root) {
+        broadcast(KANBAN_CHANGED_CHANNEL, spacesWithPmRoot(this.root))
+      }
       for (const listener of this.listeners) {
         try {
           listener()
@@ -65,6 +73,3 @@ export class KanbanWatcher {
     }, 150)
   }
 }
-
-/** Shared singleton, re-pointed on project switch. */
-export const kanbanWatcher = new KanbanWatcher()

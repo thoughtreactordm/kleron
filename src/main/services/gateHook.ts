@@ -5,11 +5,16 @@
 // the Kleron MCP server and prints the reply. Every CLI fails OPEN when a hook
 // can't start, crashes or times out, so this module proves the chain before the
 // spawn (`preflightGateHook`) and the script itself refuses on every failure.
+//
+// agy reads hooks only from its workspace, so its recipe's `buildWorkspaceFiles`
+// land in the run's cwd, hidden from git via `.git/info/exclude` and removed
+// again on close (`util/workspaceFiles`).
 
 import { app } from 'electron'
 import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
 import { dirname, join } from 'path'
+import { placeWorkspaceFiles } from '../util/workspaceFiles'
 import { ulid } from 'ulid'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, GateHookScope, GateHookWire } from '../../shared/adapters/types'
@@ -35,6 +40,24 @@ export interface OpenGateHookOptions {
   answer(wire: GateHookWire, payload: unknown): string
   /** Folder under userData the per-run hook directories go in. */
   dirName: string
+  /** The run's working directory. Required by a recipe with `buildWorkspaceFiles` (agy). */
+  cwd?: string
+  /**
+   * One hook script in `dirName` for every run, kept after close. Each run's
+   * gate URL travels in its process env, so runs in one folder write the same
+   * workspace files and share them (agy chats, WS40-11). The script is
+   * replaced atomically, and only when this build's differs.
+   */
+  sharedScript?: boolean
+}
+
+/** Write `content` to `file` through a rename, unless it already holds exactly that. */
+async function writeIfChanged(file: string, content: string): Promise<void> {
+  const now = await fs.readFile(file, 'utf-8').catch(() => undefined)
+  if (now === content) return
+  const tmp = `${file}.${ulid()}.tmp`
+  await fs.writeFile(tmp, content, 'utf-8')
+  await fs.rename(tmp, file)
 }
 
 function isGateHookWire(value: string | undefined): value is GateHookWire {
@@ -75,6 +98,9 @@ function preflightGateHook(
   })
 }
 
+/** File name of the per-run hook script. */
+const GATE_SCRIPT_NAME = 'shell-gate.cjs'
+
 /**
  * Open a gate route answered by `opts.answer`, write the hook script plus the
  * recipe's files into a per-run directory, prove the hook runs, and return
@@ -84,31 +110,41 @@ function preflightGateHook(
  */
 export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateHook | null> {
   const recipe = getAdapter(opts.brand).shellGate
-  if (recipe.wire === 'in-process') return null
-  const primary = recipe.wire
+  const primary = (opts.scope === 'tools' && recipe.toolWire) || recipe.wire
+  if (primary === 'in-process') return null
 
   // One route serves every hook of the spawn; the script names its wire.
   const gate = await kleronMcpService.openGate((payload, wire) =>
     opts.answer(isGateHookWire(wire) ? wire : primary, payload)
   )
-  const hookDir = join(app.getPath('userData'), opts.dirName, ulid())
+  const hookDir = join(
+    app.getPath('userData'),
+    opts.dirName,
+    ...(opts.sharedScript ? [] : [ulid()])
+  )
+  let removeWorkspaceFiles: (() => Promise<void>) | undefined
   const close = async (): Promise<void> => {
+    // Workspace hooks first: one left pointing at a deleted script would fail
+    // closed on the user's own CLI sessions in that folder.
+    await removeWorkspaceFiles?.()
     gate.close()
-    await fs.rm(hookDir, { recursive: true, force: true })
+    if (!opts.sharedScript) await fs.rm(hookDir, { recursive: true, force: true })
   }
   try {
     // Per run, not shared: a concurrent run rewriting a shared script could
     // let a hook read it half-written, and a crashed hook fails open.
-    const scriptPath = join(hookDir, 'shell-gate.cjs')
+    const scriptPath = join(hookDir, GATE_SCRIPT_NAME)
     await fs.mkdir(hookDir, { recursive: true })
-    await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
+    if (opts.sharedScript) await writeIfChanged(scriptPath, shellHookScriptSource())
+    else await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
     const command = (wire: GateHookWire): string =>
       shellHookCommand(process.execPath, scriptPath, wire)
     const hook = { command, hookDir, scope: opts.scope }
     for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
       const file = join(hookDir, rel)
       await fs.mkdir(dirname(file), { recursive: true })
-      await fs.writeFile(file, content, 'utf-8')
+      if (opts.sharedScript) await writeIfChanged(file, content)
+      else await fs.writeFile(file, content, 'utf-8')
     }
     // `shellHookCommand` sets ELECTRON_RUN_AS_NODE on the exec itself. Cursor
     // strips that variable from the shell that runs hooks, so an inherited
@@ -120,6 +156,14 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
     // are hard-denied).
     const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
     await preflightGateHook(command(primary), primary, runtimeEnv)
+    // Written last, once the chain is proven: nothing lands in the user's tree
+    // for a run that is refused.
+    const workspaceFiles = recipe.buildWorkspaceFiles?.(hook)
+    if (workspaceFiles) {
+      if (!opts.cwd) throw new Error(`${opts.brand}'s gate hook needs the run's working directory`)
+      // Every hook command names the script, so it marks the file as Kleron's.
+      removeWorkspaceFiles = await placeWorkspaceFiles(opts.cwd, workspaceFiles, GATE_SCRIPT_NAME)
+    }
     return {
       args: recipe.buildArgs?.(hook) ?? [],
       env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },

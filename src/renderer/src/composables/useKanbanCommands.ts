@@ -8,10 +8,6 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
-import { notifyError } from '@renderer/utils/notifyError'
-import { isFamiliarConversationId } from '@shared/familiar/types'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -27,8 +23,6 @@ export function useKanbanCommands(): void {
   const { kickoffCard } = useKickoff()
   const sidePanel = useKanbanSidePanel()
   const palette = useCommandPaletteStore()
-  const familiarStore = useFamiliarStore()
-  const taskBindings = useTaskBindingsStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -52,59 +46,6 @@ export function useKanbanCommands(): void {
 
   registerAction('palette:kanban', () => {
     palette.open('kanban')
-  })
-
-  /** Pick a card and hand it to Familiar, which binds it and queues a goal run (§13 Q5). */
-  function pickCardForFamiliar(opts: {
-    placeholder: string
-    filter: (taskId: string) => boolean
-    done: string
-  }): void {
-    if (noProject()) return
-    const blocked = familiarStore.assignBlock
-    if (blocked) {
-      notifyError({ title: `Can't assign cards to ${familiarStore.name}`, description: blocked })
-      return
-    }
-    palette.pickCard({
-      placeholder: opts.placeholder,
-      filter: (card) => opts.filter(card.taskId),
-      onPick: async (card) => {
-        try {
-          await familiarStore.assign(card.taskId)
-          toast.add({
-            title: opts.done,
-            description: card.title,
-            color: 'success',
-            icon: 'i-lucide-cat'
-          })
-        } catch (err) {
-          notifyError({ title: `Couldn't assign the card to ${familiarStore.name}`, error: err })
-        }
-      }
-    })
-  }
-
-  // Hand a card to Familiar (WS31-12): pick one no chat or Familiar holds yet.
-  registerAction('familiar:assign-card', () => {
-    pickCardForFamiliar({
-      placeholder: `Assign a card to ${familiarStore.name}…`,
-      filter: (taskId) => !taskBindings.bindingForTask(taskId),
-      done: `Assigned to ${familiarStore.name}`
-    })
-  })
-
-  // Run a card now (WS31-13): any card no chat holds, so one Familiar already
-  // holds can run again.
-  registerAction('familiar:run-now', () => {
-    pickCardForFamiliar({
-      placeholder: `Run a card with ${familiarStore.name} now…`,
-      filter: (taskId) => {
-        const held = taskBindings.bindingForTask(taskId)
-        return !held || isFamiliarConversationId(held.conversationId)
-      },
-      done: `${familiarStore.name} queued a run`
-    })
   })
 
   registerAction('kanban:init-board', async () => {

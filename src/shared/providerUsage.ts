@@ -16,6 +16,7 @@
 
 import type { AgentBrand } from './adapters/types'
 import type { SecretSettingKey } from './settings/secrets'
+import type { SettingsSchema } from './settings/types'
 
 /** One rolling quota window (or per-model quota) on a provider account. */
 export interface ProviderUsageWindow {
@@ -71,7 +72,6 @@ export interface ProviderUsageCredits {
 export type ProviderUsageSource =
   | 'oauth-api'
   | 'session-log'
-  | 'language-server'
   | 'api-key'
   | 'ide-state'
   | 'cli-command'
@@ -86,10 +86,15 @@ export interface ProviderUsageSnapshot {
   limitsAvailable: boolean
   /** No credentials found for this brand on this machine. */
   signedOut?: boolean
-  /** The brand's local server is not running and polling must not start it (Antigravity). */
+  /** Nothing readable until the brand runs once (Claude's login awaiting refresh). */
   notStarted?: boolean
   /** The brand has no metering at all (Ollama). The HUD renders nothing. */
   unmetered?: boolean
+  /**
+   * The user turned off reading this brand's CLI login (`USAGE_LOGIN_SETTING`),
+   * so nothing was read or sent. Not a sign-in state: the account may be fine.
+   */
+  readingOff?: boolean
   /** Plan or tier name when the provider reports one (`Pro`, `Max`, `plus`, `TEAMS_TIER_PRO`). */
   planName: string | null
   windows: ProviderUsageWindow[]
@@ -463,12 +468,11 @@ export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
 /**
  * How a user signs back in to a brand. Kleron never handles the credentials
  * itself: CLI brands run their own login command in a terminal, key brands
- * point at the key field in Settings, and Antigravity rides its IDE's login.
+ * point at the key field in Settings.
  */
 export type ProviderSignIn =
   | { kind: 'cli'; command: string }
   | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
-  | { kind: 'app'; hint: string }
 
 /**
  * Sign-in remedy per brand with a usage fetcher, in Accounts-list order.
@@ -479,7 +483,6 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
   claude: { kind: 'cli', command: 'claude auth login' },
   openai: { kind: 'cli', command: 'codex login' },
   kiro: { kind: 'cli', command: 'kiro-cli login' },
-  antigravity: { kind: 'app', hint: 'Sign in from the Antigravity IDE, then re-check.' },
   openrouter: {
     kind: 'api-key',
     secret: 'openrouter.apiKey',
@@ -490,6 +493,22 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
     secret: 'vercelGateway.apiKey',
     keysUrl: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys'
   }
+}
+
+/**
+ * The switch for each brand whose plan usage runs its CLI on the CLI's own
+ * login (`claude -p /usage`, `codex login status`) or reads
+ * what that CLI wrote. Off, the brand's fetcher never runs and its
+ * snapshot is `readingOff`. Shown on the brand's row in Settings → Accounts.
+ */
+export const USAGE_LOGIN_SETTING = {
+  claude: 'usage.readLogin.claude',
+  openai: 'usage.readLogin.codex'
+} as const satisfies Partial<Record<AgentBrand, keyof SettingsSchema>>
+
+/** The brand's login-reading switch, or undefined when its usage reads no CLI login. */
+export function usageLoginSetting(brand: AgentBrand): keyof SettingsSchema | undefined {
+  return (USAGE_LOGIN_SETTING as Partial<Record<AgentBrand, keyof SettingsSchema>>)[brand]
 }
 
 /** Build a snapshot with sensible empties so fetchers only fill what they know. */
@@ -505,6 +524,7 @@ export function makeUsageSnapshot(
     ...(partial.signedOut != null && { signedOut: partial.signedOut }),
     ...(partial.notStarted != null && { notStarted: partial.notStarted }),
     ...(partial.unmetered != null && { unmetered: partial.unmetered }),
+    ...(partial.readingOff != null && { readingOff: partial.readingOff }),
     planName: partial.planName ?? null,
     windows,
     credits: partial.credits ?? [],

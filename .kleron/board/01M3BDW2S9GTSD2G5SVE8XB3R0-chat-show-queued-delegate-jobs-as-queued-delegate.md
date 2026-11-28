@@ -3,15 +3,15 @@ taskId: 01M3BDW2S9GTSD2G5SVE8XB3R0
 title: >-
   chat: show queued delegate jobs as queued Delegate rows, not untracked
   subagents
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
 workstream: WS21
 workstreamId: WS21-20
-order: 103
+order: 20
 created: '2026-09-25T04:41:11.195Z'
-updated: '2026-09-25T04:41:11.195Z'
+updated: '2026-11-10T22:10:37.744Z'
 ---
 **A `kleron_delegate` job waiting for a concurrency slot renders as "Subagent · Not tracked", which looks exactly like a native Gemini `invoke_subagent` call.**
 

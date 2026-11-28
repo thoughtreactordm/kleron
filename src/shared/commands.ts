@@ -11,6 +11,7 @@ import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './me
 import { PANEL_METADATA } from './panels'
 import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
 import type { ShortcutAction } from './shortcuts'
+import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,7 @@ import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes
 
 export type CommandCategory =
   | 'General'
+  | 'Spaces'
   | 'Layout'
   | 'Panels'
   | 'Context'
@@ -36,6 +38,7 @@ export type CommandCategory =
 /** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
+  'Spaces',
   'Layout',
   'Panels',
   'Context',
@@ -217,27 +220,8 @@ export const COMMAND_SETTING_GATES: Readonly<
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
-    | 'familiar.enabled'
   >
 > = {
-  'familiar:assign-card': 'familiar.enabled',
-  'familiar:open-inbox': 'familiar.enabled',
-  'familiar:tell': 'familiar.enabled',
-  'familiar:hand-selection': 'familiar.enabled',
-  'familiar:generate-brief': 'familiar.enabled',
-  'familiar:refresh-catalog': 'familiar.enabled',
-  'familiar:run-now': 'familiar.enabled',
-  'familiar:pause-all': 'familiar.enabled',
-  'familiar:resume-all': 'familiar.enabled',
-  'familiar:new-directive': 'familiar.enabled',
-  'familiar:edit-project-access': 'familiar.enabled',
-  'familiar:assign-workstream': 'familiar.enabled',
-  'familiar:show-chains': 'familiar.enabled',
-  'familiar:show-schedules': 'familiar.enabled',
-  'familiar:change-avatar': 'familiar.enabled',
-  'familiar:connector-pair': 'familiar.enabled',
-  'familiar:connector-test': 'familiar.enabled',
-  'familiar:connector-unpair': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -843,132 +827,6 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'Go to Kanban Card…',
     category: 'Kanban',
     icon: 'i-lucide-square-kanban'
-  },
-  {
-    id: 'familiar:assign-card',
-    label: 'Familiar: Assign card…',
-    category: 'Kanban',
-    icon: 'i-lucide-cat'
-  }
-]
-
-// ---------------------------------------------------------------------------
-// Familiar command seeds (WS31-13) — palette-only, offered while it's on
-// ---------------------------------------------------------------------------
-
-const FAMILIAR_SEEDS: CommandSeed[] = [
-  {
-    id: 'familiar:open-inbox',
-    label: 'Familiar: Open inbox',
-    category: 'Agent',
-    icon: 'i-lucide-inbox'
-  },
-  {
-    // spec-familiar-summary S8: focus the prompt bar on top of the feed.
-    id: 'familiar:tell',
-    label: 'Familiar: Tell Familiar…',
-    category: 'Agent',
-    icon: 'i-lucide-message-square-share'
-  },
-  {
-    // spec-familiar-sidekick §4.2: the focused editor's or terminal's selection, into the composer.
-    id: 'familiar:hand-selection',
-    label: 'Familiar: Hand selection to Familiar…',
-    category: 'Agent',
-    icon: 'i-lucide-cat'
-  },
-  {
-    // WS31-19: write today's brief now, replacing an earlier one for the day.
-    id: 'familiar:generate-brief',
-    label: 'Familiar: Generate brief now',
-    category: 'Agent',
-    icon: 'i-lucide-newspaper'
-  },
-  {
-    // WS31-22: re-read the model catalogs now; changes land in the next brief.
-    id: 'familiar:refresh-catalog',
-    label: 'Familiar: Refresh model catalog now',
-    category: 'Agent',
-    icon: 'i-lucide-refresh-cw'
-  },
-  {
-    // A `goal` trigger (§3): queue a run on a card now, re-running one it holds.
-    id: 'familiar:run-now',
-    label: 'Familiar: Run now…',
-    category: 'Agent',
-    icon: 'i-lucide-play'
-  },
-  {
-    id: 'familiar:pause-all',
-    label: 'Familiar: Pause all',
-    category: 'Agent',
-    icon: 'i-lucide-pause'
-  },
-  {
-    id: 'familiar:resume-all',
-    label: 'Familiar: Resume all',
-    category: 'Agent',
-    icon: 'i-lucide-circle-play'
-  },
-  {
-    // spec-familiar-sidekick SK5: a directive under the open project's access, else the personal one.
-    id: 'familiar:new-directive',
-    label: 'Familiar: New directive',
-    category: 'Agent',
-    icon: 'i-lucide-file-plus'
-  },
-  {
-    // SK5: the open project's ceiling, or a new access for it.
-    id: 'familiar:edit-project-access',
-    label: 'Familiar: Project access…',
-    category: 'Agent',
-    icon: 'i-lucide-shield-half'
-  },
-  {
-    // spec-familiar-chains CH1: pick a workstream in the form, then a directive, filter and window.
-    id: 'familiar:assign-workstream',
-    label: 'Familiar: Assign workstream…',
-    category: 'Agent',
-    icon: 'i-lucide-layers'
-  },
-  {
-    id: 'familiar:show-chains',
-    label: 'Familiar: Show chains',
-    category: 'Agent',
-    icon: 'i-lucide-link'
-  },
-  {
-    // spec-familiar-p3 §4.3: the brief, catalog refresh, upkeep jobs and scheduled requests.
-    id: 'familiar:show-schedules',
-    label: 'Familiar: Schedules',
-    category: 'Agent',
-    icon: 'i-lucide-calendar-clock'
-  },
-  {
-    // spec-familiar-avatar §9: Settings → Familiar, scrolled to the Avatar group.
-    id: 'familiar:change-avatar',
-    label: 'Familiar: Change avatar…',
-    category: 'Agent',
-    icon: 'i-lucide-paw-print'
-  },
-  {
-    // spec-familiar-connectors §5: mint a /pair code and show it in Settings → Familiar → Chat app.
-    id: 'familiar:connector-pair',
-    label: 'Familiar: Pair chat app',
-    category: 'Agent',
-    icon: 'i-lucide-link'
-  },
-  {
-    id: 'familiar:connector-test',
-    label: 'Familiar: Send chat app test',
-    category: 'Agent',
-    icon: 'i-lucide-send'
-  },
-  {
-    id: 'familiar:connector-unpair',
-    label: 'Familiar: Unpair chat app',
-    category: 'Agent',
-    icon: 'i-lucide-unlink'
   }
 ]
 
@@ -1283,6 +1141,14 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
       category: 'General',
       icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
     })
+  ),
+  ...PANEL_SPACINGS.map(
+    (spacing): CommandSeed => ({
+      id: panelSpacingCommandId(spacing.id),
+      label: `Panel Spacing: ${spacing.label}`,
+      category: 'General',
+      icon: 'i-lucide-space'
+    })
   )
 ]
 
@@ -1294,6 +1160,11 @@ export function themeCommandId(themeId: string): string {
 /** Palette command selecting a dark-surface depth. */
 export function darkSurfaceCommandId(surface: DarkSurface): string {
   return `theme:surface-${surface}`
+}
+
+/** Palette command applying a Panel spacing preset (spec-spaced-panels §5.9). */
+export function panelSpacingCommandId(spacing: PanelSpacing): string {
+  return `theme:spacing-${spacing}`
 }
 
 // ---------------------------------------------------------------------------
@@ -1361,7 +1232,6 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
-  ...FAMILIAR_SEEDS,
   ...WIKI_SEEDS,
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
@@ -1380,6 +1250,12 @@ export const COMMAND_SEED: CommandSeed[] = [
 // ---------------------------------------------------------------------------
 
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
+  // Spaces (registered at runtime from the Spaces menu, useSpacesCommands)
+  'spaces:hub': 'spaces.goToHub',
+  'spaces:back': 'spaces.backToLast',
+  'spaces:toggle-strip': 'spaces.toggleStrip',
+  'spaces:suspend': 'spaces.suspendSpace',
+  'spaces:close': 'spaces.closeSpace',
   // Terminal
   'terminal:new-panel': 'terminal.newPanel',
   // File / Go menus
@@ -1419,10 +1295,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
-  // Familiar
-  'familiar:open-inbox': 'familiar.openInbox',
-  'familiar:tell': 'familiar.tell',
-  'familiar:hand-selection': 'familiar.handSelection',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

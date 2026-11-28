@@ -22,6 +22,10 @@ export interface ModelCapabilities {
   vision?: boolean
   /** The model's context window from the provider catalog, when known. */
   contextLength?: number
+  /** Indicates the model supports a thinking flag. */
+  thinking?: boolean
+  /** Indicates the model supports multiple think levels. */
+  thinkLevels?: boolean
 }
 
 /**
@@ -58,6 +62,10 @@ export function toolLessCapabilities(brand: AgentBrand): AdapterCapabilities {
 export interface ResolvedCapabilities {
   capabilities: AdapterCapabilities
   contextLength?: number
+  /** Indicates the model supports a thinking flag. */
+  thinking?: boolean
+  /** Indicates the model supports multiple think levels. */
+  thinkLevels?: boolean
 }
 
 /**
@@ -79,7 +87,9 @@ export async function resolveModelCapabilities(
   }
   return {
     capabilities: applyProbe(base, probe),
-    contextLength: probe.contextLength
+    contextLength: probe.contextLength,
+    ...(probe.thinking !== undefined && { thinking: probe.thinking }),
+    ...(probe.thinkLevels !== undefined && { thinkLevels: probe.thinkLevels })
   }
 }
 

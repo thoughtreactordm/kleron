@@ -15,9 +15,9 @@ dependsOn:
   - 01M4XSYC0157149BTPXD2N75TZ
   - 01M4XSZ4VWXRKRKCA4B6CVHVZX
 effort: high
-order: 169
+order: 28
 created: '2026-10-14T18:14:45.632Z'
-updated: '2026-10-14T18:14:45.632Z'
+updated: '2026-11-27T16:56:11.049Z'
 ---
 **Goal:** Bind a ticket to a new workstream in a couple of clicks. Spec: [[spec-kanban-upgrades]] decisions D6, D12, §8 flow 2.
 

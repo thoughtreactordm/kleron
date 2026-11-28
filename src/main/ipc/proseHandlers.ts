@@ -11,6 +11,7 @@ import type { StreamEvent } from '../../shared/streamEvents'
 import { proseConfigService } from '../services/ProseConfigService'
 import { delegateJobService, resolveDelegateModel } from '../services/delegate'
 import { broadcast } from '../services/windowBroadcast'
+import { getPmRoot } from '../services/projectState'
 
 /** A Prose AI job's wall clock: a long section can take a slow local model a while. */
 const PROSE_AI_TIMEOUT_SECONDS = 180
@@ -23,9 +24,12 @@ const PROSE_AI_TIMEOUT_SECONDS = 180
  * it for the Agents panel.
  */
 async function startProseAi(prompt: string): Promise<ProseAiStart> {
+  // The space the editor is in, frozen now: the job may run after a switch.
+  const root = getPmRoot() ?? undefined
+  const roots = root ? { cwd: root, projectRoot: root } : {}
   let resolved: Awaited<ReturnType<typeof resolveDelegateModel>>
   try {
-    resolved = await resolveDelegateModel({ prompt, hints: { taskClass: 'writing' } })
+    resolved = await resolveDelegateModel({ prompt, hints: { taskClass: 'writing' }, ...roots })
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
@@ -46,6 +50,7 @@ async function startProseAi(prompt: string): Promise<ProseAiStart> {
     prompt,
     timeoutSeconds: PROSE_AI_TIMEOUT_SECONDS,
     source: resolved.source,
+    ...roots,
     ...(resolved.route && { route: resolved.route }),
     ...(resolved.escalation && { escalation: resolved.escalation })
   })

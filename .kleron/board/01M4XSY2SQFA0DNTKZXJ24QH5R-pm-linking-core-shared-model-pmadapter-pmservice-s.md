@@ -12,9 +12,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-8
 effort: high
-order: 163
+order: 22
 created: '2026-10-14T18:14:01.269Z'
-updated: '2026-10-14T18:14:01.269Z'
+updated: '2026-11-27T16:56:10.767Z'
 ---
 **Goal:** The vendor-neutral foundation for reading external tickets. Spec: [[spec-kanban-upgrades]] §4.3, §5 (decisions D8, D9, D13).
 

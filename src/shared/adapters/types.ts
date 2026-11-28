@@ -118,14 +118,20 @@ export interface KleronMcpEndpoint {
   /** Same token, honored as `Authorization: Bearer` (Codex `bearer_token_env_var` path). */
   bearerToken: string
   /**
-   * Path to a temp `--mcp-config` JSON file (Claude one-shot/PTY spawns where
-   * inline JSON would fight shell quoting). Absent for argv-array spawns.
+   * Token-free URL, e.g. `http://127.0.0.1:<port>/mcp`. The bridge resolves the
+   * session from `Authorization: Bearer <bearerToken>` alone, so a brand that
+   * can send the header (Codex, via env) keeps the token off its argv (WS38-4).
+   */
+  headerAuthUrl: string
+  /**
+   * Path to a `--mcp-config` JSON file (mode 0600) under `<userData>/mcp`.
+   * Always set for Claude, so the token never rides on its argv (WS38-4).
    */
   configFilePath?: string
 }
 
 export interface McpInjectionRecipe {
-  kind: 'claude-mcp-config' | 'codex-config-overrides' | 'cursor-mcp-json' | 'none'
+  kind: 'claude-mcp-config' | 'codex-config-overrides' | 'cursor-mcp-plugin' | 'none'
   /** Extra argv appended at spawn. Pure — caller provides a live endpoint. */
   buildArgs(endpoint: KleronMcpEndpoint): string[]
   /** Env vars merged into the spawn env (e.g. KLERON_MCP_TOKEN for Codex). */
@@ -150,11 +156,14 @@ export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hoo
  * adds two to Cursor's shell hook (spec-familiar §14.1):
  * - 'cursor-pre-tool-hook' — Cursor's `preToolUse`, which sees every tool.
  * - 'before-mcp-hook'      — Cursor's `beforeMCPExecution`, which names the MCP server.
+ * - 'agy-pretooluse-hook'  — agy's `PreToolUse` (`.agents/hooks.json`), which
+ *                            sees every tool under `agy acp` (WS40-8).
  */
 export type GateHookWire =
   | Exclude<ShellGateWire, 'in-process'>
   | 'cursor-pre-tool-hook'
   | 'before-mcp-hook'
+  | 'agy-pretooluse-hook'
 
 /**
  * What a hook covers: `shell` for a delegate (its command policy), `tools`
@@ -176,10 +185,22 @@ export interface ShellHookInvocation {
 
 export interface ShellGateRecipe {
   wire: ShellGateWire
+  /**
+   * The hook a `tools`-scope run uses when it differs from `wire`: agy gates a
+   * delegate's shell in-process, but a gated run needs its `PreToolUse` hook.
+   */
+  toolWire?: GateHookWire
   /** Extra argv that registers the hook for one spawn. Pure. */
   buildArgs?(hook: ShellHookInvocation): string[]
   /** Files to write under `hook.hookDir` before the spawn, keyed by relative path. Pure. */
   buildFiles?(hook: ShellHookInvocation): Record<string, string>
+  /**
+   * Files to write under the run's working directory, keyed by relative path,
+   * for a CLI that only reads hooks from its workspace (agy). Each file's top
+   * folder is added to `.git/info/exclude`, and the files are removed when the
+   * hook closes. Pure.
+   */
+  buildWorkspaceFiles?(hook: ShellHookInvocation): Record<string, string>
 }
 
 /** Shared recipe for brands whose shell Kleron runs in-process. */

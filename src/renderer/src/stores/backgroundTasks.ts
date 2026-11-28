@@ -5,6 +5,7 @@ import { isDetachedTaskOwner } from '@shared/streamEvents'
 import type { SubagentRunCounts } from '@shared/chatDb'
 import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import type { SpaceId } from '@shared/spaces'
 
 /** Oldest steps are dropped once a subagent's history passes this length. */
 const MAX_SUBAGENT_STEPS = 500
@@ -380,11 +381,11 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   }
 
   /**
-   * Reload the counts for the project that just opened. A panel mounted before
-   * the project opened may have loaded the scratch database's (empty) counts.
+   * Load the counts of the space that just opened into the map, which keeps
+   * every other live space's (WS35-11). A panel mounted before the space
+   * opened may have loaded the scratch database's (empty) counts.
    */
   function reloadPersistedCounts(): Promise<void> {
-    persistedCounts.clear()
     persistedCountsLoad = null
     return loadPersistedCounts()
   }
@@ -411,13 +412,15 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       const plain = JSON.parse(
         JSON.stringify({ task, steps: steps.slice(-MAX_PERSISTED_SUBAGENT_STEPS) })
       ) as { task: BackgroundTask; steps: SubagentStep[] }
-      window.api
-        .chatUpsertSubagentRun({
-          conversationId: convId,
-          taskId,
-          task: plain.task,
-          steps: plain.steps
-        })
+      useChatStore()
+        .runConvWrite(convId, 'subagent run', () =>
+          window.api.chatUpsertSubagentRun({
+            conversationId: convId,
+            taskId,
+            task: plain.task,
+            steps: plain.steps
+          })
+        )
         .catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
     } catch (err) {
       console.error('[backgroundTasks] persist subagent run failed:', err)
@@ -493,6 +496,19 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     unsub?.()
     unsub = null
   }
+  /** Forget a closed space's conversations; every other live space's stay. */
+  function clearSpace(spaceId: SpaceId): void {
+    const convIds = new Set([
+      ...byConversation.keys(),
+      ...subagentsByConversation.keys(),
+      ...persistedCounts.keys()
+    ])
+    for (const convId of convIds) {
+      if (chatStore.spaceOfConversation(convId) !== spaceId) continue
+      dropConversation(convId)
+      persistedCounts.delete(convId)
+    }
+  }
   function clear(): void {
     byConversation.clear()
     subagentsByConversation.clear()
@@ -530,15 +546,17 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     persistedCountsFor,
     init,
     destroy,
-    clear
+    clear,
+    clearSpace
   }
 })
 
-// Live-only registry — drop everything when the project closes.
+// Live-only registry, keyed by conversation: a switch keeps every space's
+// tasks running and landing; a space's close drops its own.
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  useBackgroundTasksStore().clear()
+lifecycle.onSpaceClose((spaceId) => {
+  useBackgroundTasksStore().clearSpace(spaceId)
 })
-lifecycle.onProjectOpen(async () => {
+lifecycle.onSpaceOpen(async () => {
   await useBackgroundTasksStore().reloadPersistedCounts()
 })

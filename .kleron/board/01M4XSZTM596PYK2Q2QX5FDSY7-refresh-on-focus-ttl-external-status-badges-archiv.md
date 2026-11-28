@@ -12,9 +12,9 @@ workstreamId: WS30-16
 dependsOn:
   - 01M4XSYC0157149BTPXD2N75TZ
 effort: medium
-order: 171
+order: 30
 created: '2026-10-14T18:14:58.435Z'
-updated: '2026-10-14T18:14:58.435Z'
+updated: '2026-11-27T16:56:11.161Z'
 ---
 **Goal:** Keep bound tickets reasonably fresh without background polling, and prompt cleanup when they close. Spec: [[spec-kanban-upgrades]] decisions D7, D13, §8 flows 4–5.
 

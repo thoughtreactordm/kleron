@@ -98,6 +98,8 @@ export interface LadderIssue {
   tier: Tier
   id: string
   message: string
+  /** Short form of `message` for the route trail, when the id names an excluded brand. */
+  note?: string
 }
 
 /** The ladder editor's view: per-id status plus structural issues. */
@@ -297,8 +299,11 @@ export const DELEGATE_BRAND_OF_AGENT: Partial<Record<AgentBrand, string>> = {
   'vercel-gateway': 'vercel-gateway',
   claude: 'claude',
   openai: 'codex',
-  cursor: 'cursor',
-  antigravity: 'antigravity'
+  cursor: 'cursor'
+  // No `antigravity`: a Gemini delegate runs on an API key session
+  // (`runAgyDelegate`), never as the Antigravity chat agent, whose sign-in may
+  // be a Google subscription. Mapping it would let Familiar run a Gemini route
+  // as that agent, and fill the ladder picker with the chat's model list.
 }
 
 /** What an agent's routing steer says about one profile. */

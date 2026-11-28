@@ -12,6 +12,7 @@ import {
   TOKENS,
   findContrastFailures,
   findTheme,
+  lengthPx,
   parseColor,
   parseOverrides,
   rampTokenId,
@@ -79,6 +80,62 @@ describe('resolveTheme', () => {
     expect(cssVars.get('--kleron-surface-base')).toBeDefined()
     expect(cssVars.get('--kleron-color-primary-500')).toBeDefined()
     expect(cssVars.get('--kleron-type-mono-family')).toContain('Space Mono')
+  })
+
+  // Length tokens feed `calc()` ladders (`--radius-xl: calc(var(--kleron-shape-radius)
+  // * 3)`). A bare `0` there is a number, not a length, and a radius of "0" took the
+  // whole ladder invalid and collapsed the spaced sash bar to 0px.
+  describe('length overrides', () => {
+    const LENGTH_TOKENS = TOKENS.filter((token) => token.kind === 'length')
+
+    it('covers every length token', () => {
+      expect(LENGTH_TOKENS.map((token) => token.id)).toEqual(
+        expect.arrayContaining(['shape.radius', 'shape.panelGap', 'type.baseSize'])
+      )
+    })
+
+    it('writes a bare zero as 0px', () => {
+      for (const token of LENGTH_TOKENS) {
+        for (const zero of ['0', '0.0', ' 0 ', '.0']) {
+          const { cssVars, unresolved } = resolve(DEFAULT_THEME_ID, 'dark', { [token.id]: zero })
+          expect(cssVars.get(token.cssVar), `${token.id} = ${JSON.stringify(zero)}`).toBe('0px')
+          expect(unresolved).not.toContain(token.id)
+        }
+      }
+    })
+
+    it('passes px and rem through, trimmed', () => {
+      const { cssVars } = resolve(DEFAULT_THEME_ID, 'dark', {
+        'shape.radius': ' 6px ',
+        'type.baseSize': '1.125rem'
+      })
+      expect(cssVars.get('--kleron-shape-radius')).toBe('6px')
+      expect(cssVars.get('--kleron-type-base-size')).toBe('1.125rem')
+    })
+
+    it("keeps the theme's value and reports anything that is not a length", () => {
+      const base = resolve(DEFAULT_THEME_ID, 'dark')
+      for (const token of LENGTH_TOKENS) {
+        for (const junk of ['4', '-2px', '2em', '50%', 'banana', 'calc(2px * 2)', '']) {
+          const { cssVars, unresolved } = resolve(DEFAULT_THEME_ID, 'dark', { [token.id]: junk })
+          expect(cssVars.get(token.cssVar), `${token.id} = ${JSON.stringify(junk)}`).toBe(
+            base.cssVars.get(token.cssVar)
+          )
+          expect(unresolved).toContain(token.id)
+        }
+      }
+    })
+
+    it('ships only valid lengths in every built-in theme', () => {
+      for (const theme of BUILT_IN_THEMES) {
+        for (const mode of MODES) {
+          const { tokens } = resolve(theme.id, mode)
+          for (const token of LENGTH_TOKENS) {
+            expect(lengthPx(tokens.get(token.id)), `${theme.id}/${mode} ${token.id}`).not.toBeNull()
+          }
+        }
+      }
+    })
   })
 
   it('gives light and dark genuinely different surfaces', () => {
@@ -220,6 +277,18 @@ describe('dark surfaces', () => {
     expect(oled.get('surface.base')).toBe('oklch(0% 0 0)')
     // A popover still reads as in front of the window rather than a hole in it.
     expect(oled.get('surface.elevated')).toBe(dark.get('surface.elevated'))
+  })
+
+  it('puts the canvas one stop below the window, except under oled', () => {
+    const light = withSurface(DEFAULT_THEME_ID, 'light', 'default')
+    const dark = withSurface(DEFAULT_THEME_ID, 'dark', 'default')
+    const dim = withSurface(DEFAULT_THEME_ID, 'dark', 'dim')
+    const oled = withSurface(DEFAULT_THEME_ID, 'dark', 'oled')
+    expect(light.get('surface.canvas')).toBe(light.get('color.neutral-100'))
+    expect(dark.get('surface.canvas')).toBe(dark.get('color.neutral-950'))
+    expect(dim.get('surface.canvas')).toBe('oklch(0% 0 0)')
+    // A lifted canvas would turn the flush strip into a grey band over black.
+    expect(oled.get('surface.canvas')).toBe(oled.get('surface.base'))
   })
 
   it('does nothing in light mode', () => {

@@ -14,6 +14,7 @@ import type {
   FamiliarNotice
 } from '../../../shared/familiar/types'
 import type { FamiliarStore } from '../store'
+import type { ConnectorWebhookTable } from './connectorTables'
 import {
   ConnectorPairing,
   isTestAction,
@@ -38,6 +39,7 @@ import {
   type ConnectorConfig,
   type ConnectorProvider,
   type ConnectorRef,
+  type ConnectorSpeaker,
   type ConnectorStatus,
   type InboundEvent,
   type MessageRef,
@@ -64,7 +66,9 @@ export interface ConnectorHubDeps {
     | 'getRun'
     | 'getCard'
     | 'getBrief'
-  >
+  > &
+    // Each Familiar's webhook (U30): only squad.db keeps them.
+    Partial<ConnectorWebhookTable>
   settings: () => ConnectorConfig
   /** A provider's adapter, or null when Kleron has none for it yet. */
   createAdapter: (provider: ConnectorProvider, ctx: ConnectorAdapterContext) => ChatConnector | null
@@ -72,6 +76,17 @@ export interface ConnectorHubDeps {
   platform?: (provider: ConnectorProvider) => PairingPlatform | null
   /** Familiar's name, for the test message. */
   name?: () => string
+  /**
+   * The Familiars that post as themselves (spec-familiar-squad U30): their
+   * webhooks are made on pairing and on each fresh session, and the test
+   * message has each say hello.
+   */
+  speakers?: () => ConnectorSpeaker[]
+  /**
+   * Connected and paired: after a fresh session caught up, or a new pairing.
+   * The squad posts what waited on you meanwhile (U31).
+   */
+  onLive?: () => void
   /** This machine's name, for the pairing reply. Defaults to the OS hostname. */
   host?: () => string
   /** The pairing changed: Settings reads it again. */
@@ -457,6 +472,51 @@ export class ConnectorHub {
       throw new Error('Pair a channel first: press Pair, then run /pair in that channel.')
     }
     await adapter.send(testMessage(this.name()))
+    // Each Familiar says hello as itself, so you can see its name and avatar land (U30).
+    for (const speaker of this.deps.speakers?.() ?? []) {
+      await adapter.send({
+        title: '',
+        lines: [`${escapeText(speaker.name)} here. This is how I post in this channel.`],
+        speaker
+      })
+    }
+  }
+
+  /** Make or refresh each Familiar's webhook, while paired and connected. Never rejects. */
+  async prepareSpeakers(): Promise<void> {
+    const adapter = this.connected()
+    const speakers = this.deps.speakers?.() ?? []
+    if (!adapter?.prepareSpeakers || !speakers.length) return
+    await adapter.prepareSpeakers(speakers)
+  }
+
+  /** The pairing, while the adapter is connected and paired; null otherwise. */
+  live(): ConnectorBinding | null {
+    const adapter = this.connected()
+    return adapter ? this.deps.store.getConnectorBinding(adapter.provider) : null
+  }
+
+  /**
+   * Edit a message in the thread map, queued behind any send in flight. False
+   * when it couldn't be: not connected, or Discord refused (a deleted message).
+   */
+  editSent(ref: ConnectorRef, msg: OutboundMessage): Promise<boolean> {
+    let ok = false
+    return this.inOrder(async () => {
+      const adapter = this.connected()
+      if (!adapter || adapter.provider !== ref.provider) return null
+      const { provider, channelId, messageId, threadId } = ref
+      try {
+        await adapter.edit({ provider, channelId, messageId, ...(threadId && { threadId }) }, msg)
+        ok = true
+      } catch (err) {
+        console.warn(`[familiar] connector edit of ${ref.messageId} failed:`, errorText(err))
+      }
+      return null
+    }).then(
+      () => ok,
+      () => false
+    )
   }
 
   /** The token was saved or cleared: unpair (a new token is a new bot) and reconnect with it. */
@@ -483,7 +543,12 @@ export class ConnectorHub {
     const binding = this.deps.store.getConnectorBinding(provider)
     if (!acceptsInbound(binding, event)) return
     if (event.kind === 'command' && event.name === 'pair') {
-      return this.handle(event.kind, () => this.pairing.claim(provider, event))
+      return this.handle(event.kind, async () => {
+        // The webhooks are made on pairing (U30), so the first post already has them.
+        if (!(await this.pairing.claim(provider, event))) return
+        await this.prepareSpeakers()
+        this.deps.onLive?.()
+      })
     }
     if (event.kind === 'action' && isTestAction(event.actionId)) {
       return this.handle(event.kind, () => event.ack(testAnswer(this.name(), event.actionId)))
@@ -545,8 +610,32 @@ export class ConnectorHub {
         if (!this.disposed) store.setConnectorCursor(provider, channelId, messageId)
       },
       caughtUp: () => {
-        if (!this.disposed) this.handle('re-post', () => this.repost(provider))
-      }
+        if (this.disposed) return
+        this.handle('re-post', () => this.repost(provider))
+        this.handle('webhooks', async () => {
+          await this.prepareSpeakers()
+          this.deps.onLive?.()
+        })
+      },
+      ...(store.getConnectorWebhook && {
+        webhook: (channelId, familiar) =>
+          this.disposed
+            ? null
+            : (store.getConnectorWebhook?.(provider, channelId, familiar) ?? null)
+      }),
+      ...(store.saveConnectorWebhook && {
+        saveWebhook: async (hook) => {
+          if (!this.disposed) await store.saveConnectorWebhook?.(hook)
+        }
+      }),
+      ...(store.canSaveConnectorWebhook && {
+        canSaveWebhook: () => store.canSaveConnectorWebhook?.() ?? true
+      }),
+      ...(store.deleteConnectorWebhook && {
+        dropWebhook: (channelId, familiar) => {
+          if (!this.disposed) store.deleteConnectorWebhook?.(provider, channelId, familiar)
+        }
+      })
     }
   }
 

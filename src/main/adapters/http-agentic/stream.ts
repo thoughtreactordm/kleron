@@ -17,6 +17,7 @@ import type { ToolCall } from './request'
 export interface TurnUsage {
   inputTokens?: number
   outputTokens?: number
+  cachedInputTokens?: number
   costUsd?: number
 }
 
@@ -69,6 +70,7 @@ interface OpenAiSseChunk {
 
 interface OllamaNativeToolCall {
   function?: { name?: string; arguments?: unknown }
+  id?: string
 }
 
 interface OllamaNdjsonChunk {
@@ -76,6 +78,7 @@ interface OllamaNdjsonChunk {
   done?: boolean
   prompt_eval_count?: number
   eval_count?: number
+  prompt_eval_cached_count?: number
 }
 
 function append(merged: NormalizedDelta, part: NormalizedDelta): void {
@@ -196,23 +199,32 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
     const nativeCalls = obj.message?.tool_calls
     if (nativeCalls && nativeCalls.length > 0) {
       append(merged, {
-        toolCalls: nativeCalls.map((tc, i) => ({
-          id: `call_${i}`,
-          type: 'function' as const,
-          function: {
-            name: tc.function?.name ?? '',
-            arguments:
-              typeof tc.function?.arguments === 'string'
-                ? tc.function.arguments
-                : JSON.stringify(tc.function?.arguments ?? {})
+        toolCalls: nativeCalls.map((tc, i) => {
+          const rawId = typeof tc.id === 'string' ? tc.id.trim() : ''
+          return {
+            id: rawId.length > 0 ? rawId : `call_${i}`,
+            type: 'function' as const,
+            function: {
+              name: tc.function?.name ?? '',
+              arguments:
+                typeof tc.function?.arguments === 'string'
+                  ? tc.function.arguments
+                  : JSON.stringify(tc.function?.arguments ?? {})
+            }
           }
-        }))
+        })
       })
     }
     if (obj.done) {
       append(merged, {
         done: true,
-        usage: { inputTokens: obj.prompt_eval_count, outputTokens: obj.eval_count }
+        usage: {
+          inputTokens: obj.prompt_eval_count,
+          outputTokens: obj.eval_count,
+          ...(typeof obj.prompt_eval_cached_count === 'number' && {
+            cachedInputTokens: obj.prompt_eval_cached_count
+          })
+        }
       })
     }
   }

@@ -11,6 +11,7 @@ import {
   type RunTokens
 } from '@shared/agents/run'
 import { describeRates, estimateRunCost, type RunPricing } from '@shared/agents/runCost'
+import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 
 /** Format an accumulated session cost as an exact USD string, e.g. `$0.0123`. */
 export function formatCost(costUsd: number): string {
@@ -323,6 +324,19 @@ const HISTORY_DAY_LABELS: Record<HistoryDayKey, string> = {
   yesterday: 'Yesterday',
   week: 'This week',
   older: 'Older'
+}
+
+/**
+ * Whether a conversation matches the Agents panel search: a fuzzy hit on its
+ * title, agent, a model or its branch. Fields are scored apart, so a query
+ * can't match by stringing letters across two of them.
+ */
+export function runGroupMatches(query: string, group: ConversationRunGroup): boolean {
+  const q = query.trim()
+  if (!q) return true
+  return [group.title, group.agentLabel, group.branch ?? '', ...group.models].some(
+    (field) => fuzzyScore(q, field) > 0
+  )
 }
 
 /** How many history conversations show at first, and how many each "Show more" adds. */

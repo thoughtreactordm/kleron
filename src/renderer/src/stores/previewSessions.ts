@@ -327,9 +327,13 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 })
 
-// Register project lifecycle cleanup
+// `sessions` mirrors every session main runs, and a hidden space's preview
+// keeps running (H2), so a switch keeps them. Only the shown space's detection
+// result and failure are reset. Main stops a closed space's dev servers, and
+// their `stopped` events drop them here.
 const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
+lifecycle.onSpaceLeave(() => {
   const store = usePreviewSessionsStore()
-  store.clear()
+  store.currentProjectSupport = null
+  store.lastFailure = null
 })

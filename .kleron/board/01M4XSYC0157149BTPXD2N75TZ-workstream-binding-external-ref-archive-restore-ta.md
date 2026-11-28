@@ -12,9 +12,9 @@ workstreamId: WS30-9
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: high
-order: 164
+order: 23
 created: '2026-10-14T18:14:10.687Z'
-updated: '2026-10-14T18:14:10.687Z'
+updated: '2026-11-27T16:56:10.804Z'
 ---
 **Goal:** A workstream can bind to one external ticket and be archived. Spec: [[spec-kanban-upgrades]] decisions D5, D6, D7, §8 MCP surface.
 

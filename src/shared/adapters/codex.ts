@@ -27,9 +27,12 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
   },
   mcpInjection: {
     kind: 'codex-config-overrides',
+    // The URL carries no token: Codex sends `Authorization: Bearer` from the
+    // env var (verified on 0.168.0), and `/proc/<pid>/environ` is owner-only
+    // where argv is world-readable (WS38-4).
     buildArgs: (endpoint: KleronMcpEndpoint): string[] => [
       '-c',
-      `mcp_servers.kleron.url="${endpoint.url}"`,
+      `mcp_servers.kleron.url="${endpoint.headerAuthUrl}"`,
       '-c',
       'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
       // Blocking parity tools hold their MCP call open while the user responds

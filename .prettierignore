@@ -3,3 +3,6 @@ dist
 pnpm-lock.yaml
 LICENSE.md
 tsconfig.json
+
+# Captured CLI/API output: tests read these byte-for-byte.
+**/__tests__/fixtures/

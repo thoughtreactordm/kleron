@@ -18,10 +18,8 @@ function refusalFor(command: string): string {
 
 describe('decideDelegateCommand — allowed commands', () => {
   it.each([
-    'npm run lint',
-    'npm run typecheck',
-    'npm run typecheck:node',
-    'npm run typecheck:web',
+    'npm run format',
+    'npm run format:check',
     'npm run test:run',
     'npx vitest run',
     'npx vitest run src/main/adapters/antigravity',
@@ -33,12 +31,25 @@ describe('decideDelegateCommand — allowed commands', () => {
     expect(decideDelegateCommand(command)).toEqual({ allow: true })
   })
 
+  // Whole-project checks run for minutes in the project root: off unless the user adds them.
+  it.each(['npm run lint', 'npm run typecheck', 'npm run typecheck:node', 'npm run typecheck:web'])(
+    'refuses %s by default and allows it once the user lists it',
+    (command) => {
+      const reason = refusalFor(command)
+      expect(reason).toMatch(/not an allowed delegate command/)
+      expect(reason).not.toMatch(/Allowed commands:.*npm run (lint|typecheck)/)
+      expect(
+        decideDelegateCommand(command, [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST, command])
+      ).toEqual({ allow: true })
+    }
+  )
+
   it('normalizes surrounding and repeated whitespace', () => {
-    expect(decideDelegateCommand('  npm  run   lint  ')).toEqual({ allow: true })
+    expect(decideDelegateCommand('  npm  run   format  ')).toEqual({ allow: true })
   })
 
   it('matches the allowlist case-insensitively', () => {
-    expect(decideDelegateCommand('NPM RUN LINT')).toEqual({ allow: true })
+    expect(decideDelegateCommand('NPM RUN FORMAT')).toEqual({ allow: true })
   })
 })
 
@@ -46,28 +57,28 @@ describe('decideDelegateCommand — shell metacharacter bypasses', () => {
   // Each of these begins with an allowlisted phrase. A prefix match would let
   // every one of them through to a shell.
   it.each([
-    ['chaining with &&', 'npm run lint && rm -rf src'],
+    ['chaining with &&', 'npm run format && rm -rf src'],
     ['chaining with ;', 'npx vitest run x; git push --force'],
-    ['chaining with ||', 'npm run lint || git reset --hard'],
-    ['piping', 'npm run lint | sh'],
+    ['chaining with ||', 'npm run format || git reset --hard'],
+    ['piping', 'npm run format | sh'],
     ['command substitution', 'npx vitest run $(git rev-parse HEAD)'],
     ['variable substitution', 'npx vitest run ${HOME}'],
-    ['backticks', 'npm run lint `rm -rf .`'],
+    ['backticks', 'npm run format `rm -rf .`'],
     ['stdout redirection', 'npx vitest run x > /dev/null'],
-    ['stdin redirection', 'npm run lint < payload.txt'],
-    ['background &', 'npm run lint & git push'],
-    ['embedded newline', 'npm run lint\ngit push'],
-    ['embedded carriage return', 'npm run lint\r\ngit push'],
-    ['cmd.exe caret escape', 'npm run lint ^& git push'],
+    ['stdin redirection', 'npm run format < payload.txt'],
+    ['background &', 'npm run format & git push'],
+    ['embedded newline', 'npm run format\ngit push'],
+    ['embedded carriage return', 'npm run format\r\ngit push'],
+    ['cmd.exe caret escape', 'npm run format ^& git push'],
     ['cmd.exe variable expansion', 'npx vitest run %USERPROFILE%'],
-    ['quote evasion', 'npm run "lint" && git push'],
-    ['backslash escape', 'npm run lint \\; git push']
+    ['quote evasion', 'npm run "format" && git push'],
+    ['backslash escape', 'npm run format \\; git push']
   ])('refuses %s', (_label, command) => {
     expect(refusalFor(command)).toMatch(/characters that are not allowed/)
   })
 
   it('names the allowed commands in the refusal so the model can self-correct', () => {
-    const reason = refusalFor('npm run lint && rm -rf src')
+    const reason = refusalFor('npm run format && rm -rf src')
     for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
       expect(reason).toContain(entry)
     }
@@ -140,7 +151,7 @@ describe('decideDelegateCommand — hard denials', () => {
     ['git.exe push', ['git.exe push']],
     ['npm.cmd install left-pad', ['npm.cmd']],
     ['/usr/bin/git push', ['/usr/bin/git push']],
-    ['sudo npm run lint', ['sudo npm run lint']],
+    ['sudo npm run format', ['sudo npm run format']],
     ['osascript -l JavaScript x.js', ['osascript']],
     ['env git push', ['env']]
   ])('denies %p by its program name even when allowlisted', (command, allowlist) => {
@@ -159,9 +170,9 @@ describe('decideDelegateCommand — path confinement', () => {
     ['bare ..', 'npx vitest run ..'],
     ['windows drive', 'npx prettier --write C:/Users/steph/Documents'],
     ['posix absolute', 'npx vitest run /etc/passwd'],
-    ['npm --prefix escape', 'npm run lint --prefix ../..'],
+    ['npm --prefix escape', 'npm run format --prefix ../..'],
     // `--flag=value` carries the path after `=`, where a token-start check misses it.
-    ['--flag=.. escape', 'npm run lint --prefix=..'],
+    ['--flag=.. escape', 'npm run format --prefix=..'],
     ['--flag=/abs escape', 'npx vitest run --root=/etc'],
     ['--flag=drive escape', 'npx prettier --write --config=C:/Users/x/p.mjs'],
     ['comma-list escape', 'npx eslint --ext=ts,../x']
@@ -173,7 +184,7 @@ describe('decideDelegateCommand — path confinement', () => {
     'npx vitest run ./src/main',
     'npx vitest run src/main/services/delegate/commandPolicy.test.ts',
     'npx prettier --check src/main/foo.bar.ts',
-    'npm run typecheck:node',
+    'npm run format:check',
     'npx vitest run --reporter=verbose',
     'npx eslint --ext=ts,vue src'
   ])('still allows the relative path %s', (command) => {
@@ -187,8 +198,8 @@ describe('decideDelegateCommand — deny by default', () => {
     ['unlisted npm script', 'npm run seed:jumbo'],
     ['unlisted npx package', 'npx cowsay hello'],
     ['watch-mode test script that would never exit', 'npm run test'],
-    ['prefix that is not a token boundary', 'npm run linter'],
-    ['allowlisted phrase not at the start', 'echo npm run lint']
+    ['prefix that is not a token boundary', 'npm run formatter'],
+    ['allowlisted phrase not at the start', 'echo npm run format']
   ])('refuses %s', (_label, command) => {
     expect(refusalFor(command)).toBeTruthy()
   })
@@ -201,7 +212,7 @@ describe('decideDelegateCommand — deny by default', () => {
     expect(decideDelegateCommand('npm run seed:jumbo', ['npm run seed:jumbo'])).toEqual({
       allow: true
     })
-    expect(decideDelegateCommand('npm run lint', ['npm run seed:jumbo']).allow).toBe(false)
+    expect(decideDelegateCommand('npm run format', ['npm run seed:jumbo']).allow).toBe(false)
   })
 })
 
@@ -210,9 +221,9 @@ describe('enforceDelegateCommand', () => {
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const decision = enforceDelegateCommand('npm run lint', { brand: 'ollama' })
-      expect(decision).toEqual(decideDelegateCommand('npm run lint'))
-      expect(infoSpy).toHaveBeenCalledWith('[delegate-policy] allow brand=ollama "npm run lint"')
+      const decision = enforceDelegateCommand('npm run format', { brand: 'ollama' })
+      expect(decision).toEqual(decideDelegateCommand('npm run format'))
+      expect(infoSpy).toHaveBeenCalledWith('[delegate-policy] allow brand=ollama "npm run format"')
       expect(warnSpy).not.toHaveBeenCalled()
     } finally {
       infoSpy.mockRestore()
@@ -224,11 +235,11 @@ describe('enforceDelegateCommand', () => {
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const decision = enforceDelegateCommand('git status', { brand: 'antigravity' })
+      const decision = enforceDelegateCommand('git status', { brand: 'cursor' })
       expect(decision).toEqual(decideDelegateCommand('git status'))
       expect(warnSpy).toHaveBeenCalledTimes(1)
       const line = warnSpy.mock.calls[0][0] as string
-      expect(line.startsWith('[delegate-policy] refuse brand=antigravity "git status"')).toBe(true)
+      expect(line.startsWith('[delegate-policy] refuse brand=cursor "git status"')).toBe(true)
       expect(line).toContain(' — ')
       expect(infoSpy).not.toHaveBeenCalled()
     } finally {

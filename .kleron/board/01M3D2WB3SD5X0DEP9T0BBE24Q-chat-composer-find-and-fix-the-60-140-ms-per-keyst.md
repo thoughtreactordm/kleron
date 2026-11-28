@@ -3,7 +3,7 @@ taskId: 01M3D2WB3SD5X0DEP9T0BBE24Q
 title: >-
   chat composer: find and fix the ~60–140 ms per-keystroke cost with nothing
   streaming
-status: in-progress
+status: done
 priority: high
 labels:
   - renderer
@@ -12,9 +12,9 @@ labels:
   - typing-lag
 workstream: WS25
 workstreamId: WS25-18
-order: 44
+order: 46
 created: '2026-09-25T20:07:34.250Z'
-updated: '2026-09-28T15:00:00.000Z'
+updated: '2026-11-27T15:50:48.724Z'
 ---
 **Typing in the chat composer costs a long task on almost every keystroke even when nothing is streaming, so fast typing and held keys fall behind.**
 
@@ -69,3 +69,7 @@ The **cause is not yet attributed**. The `perf:vue` observer (see note) now logs
 
 - The `perf:vue` observer is uncommitted in the main checkout (`diagnostics/install.ts`, `diagnostics/report.ts`). It sets `app.config.performance = true` in dev when diagnostics are on, which adds some overhead to every render. Turn diagnostics off to compare felt latency.
 - Related: the Agents panel re-rendering on every streamed event is its own card and explains the lag *during* streaming. This card is the nothing-streaming case.
+
+## Resolution (2026-11-27)
+
+Fixed by `27621519` (perf(chat): size-contain the message thread): the long-chat lag was the flex-1 thread scroller re-measuring the whole thread on every keystroke, and `[contain:size_layout]` on it in `Chat.vue` removes that. PR #117 also skips composer autoresize for drafts over 4,000 characters. The card's other options (a composer split, a render-count test) were not needed. Closed in the 2026-11-27 ticket hygiene pass.

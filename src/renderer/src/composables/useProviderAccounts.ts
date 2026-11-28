@@ -15,6 +15,7 @@ import { useSecretsStatus } from './useSecretsStatus'
 /**
  * - `signed-out`: the only state that asks for attention (bottom bar, toast).
  * - `not-installed` / `no-key`: the brand isn't set up here, so it never nags.
+ * - `reading-off`: the brand's plan-usage switch (`USAGE_LOGIN_SETTING`) is off, so Kleron doesn't look.
  * - `unchecked`: nothing fetched yet; brands are checked lazily (first turn,
  *   the Accounts tab, or the cheap startup credential-file check).
  */
@@ -24,6 +25,7 @@ export type AccountState =
   | 'not-installed'
   | 'no-key'
   | 'not-running'
+  | 'reading-off'
   | 'unchecked'
   | 'error'
 
@@ -36,6 +38,10 @@ export interface ProviderAccount {
   detail: string | null
   signIn: ProviderSignIn
 }
+
+/** Why a brand reads as `reading-off`, and where to turn it back on. */
+export const READING_OFF_DETAIL =
+  "Plan usage is off for this account, so Kleron doesn't read its login (Settings → Accounts)."
 
 /** Brands with a sign-in remedy, in display order. */
 export const ACCOUNT_BRANDS = Object.keys(PROVIDER_SIGN_IN) as AgentBrand[]
@@ -76,12 +82,15 @@ export function useProviderAccounts(): {
     }
     const snap = usageStore.providerByBrand[brand]
     if (!snap) return { ...base, state: 'unchecked', detail: null }
+    if (snap.readingOff) {
+      return { ...base, state: 'reading-off', detail: READING_OFF_DETAIL }
+    }
     if (snap.signedOut) return { ...base, state: 'signed-out', detail: snap.error }
     if (snap.notStarted) {
       return {
         ...base,
         state: 'not-running',
-        detail: signIn.kind === 'app' ? 'Open Antigravity to check its sign-in.' : snap.error
+        detail: snap.error
       }
     }
     if (snap.available) return { ...base, state: 'signed-in', detail: snap.planName }

@@ -14,6 +14,7 @@ import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
 import { useKickoff } from './useKickoff'
+import { shownSpaceId } from './spaceScope'
 
 /** Resolve with the first parser event of one of `types` for `terminalId`. */
 export function waitForParserEvent(
@@ -35,6 +36,16 @@ export function waitForParserEvent(
       }
     })
   })
+}
+
+/**
+ * Stop a conversation's live session and wait for its closing event, so that
+ * event cannot land on (and reap) the session started next.
+ */
+export async function endStreamSession(convId: string): Promise<void> {
+  const killDone = waitForParserEvent(`stream:${convId}`, ['agent:complete', 'agent:error'], 5_000)
+  await window.api.claudeStreamEnd(convId)
+  await killDone.catch(() => {})
 }
 
 /**
@@ -104,16 +115,30 @@ export function useChatSend() {
     queued: QueuedChatMessage,
     opts: SendMessageOptions = {}
   ): Promise<void> {
+    if (target && chatStore.isReadOnlyFor(target)) {
+      notifyError({
+        title: 'Chat is read-only',
+        description:
+          'This conversation belongs to a closed project. Reopen that project or start a new chat here.'
+      })
+      return
+    }
     chatStore.setLastSubmittedPromptFor(target, queued.text)
     // A dispatch is the user taking the thread forward — any pause set by a
     // manual Stop is spent.
     chatStore.setQueuePaused(target, false)
 
     // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
-    const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
-      window.api.gitHeadSha().catch(() => undefined as string | undefined),
-      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
-    ])
+    // Git answers for the shown space, so a hidden space's chat (a Hub dispatch,
+    // a queued send) takes no baseline rather than another repo's.
+    const home = target ? chatStore.spaceOfConversation(target) : null
+    const [msgBaselineSha, msgUntrackedBaseline] =
+      home && home !== shownSpaceId.value
+        ? [undefined, [] as string[]]
+        : await Promise.all([
+            window.api.gitHeadSha().catch(() => undefined as string | undefined),
+            window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+          ])
 
     const userMsg: ChatMessage = {
       id: queued.id,
@@ -128,9 +153,14 @@ export function useChatSend() {
     chatStore.addMessageTo(target, userMsg)
 
     const convId = target ?? (await chatStore.ensureConversation(queued.text))
-    chatStore
-      .persistMessage(convId, userMsg)
-      .catch((err) => console.error('[chat-persist] user message:', err))
+    const persisted = await chatStore.persistMessage(convId, userMsg).catch((err) => {
+      chatStore.reportPersistFailure('saving your message')(err)
+      return false
+    })
+    if (persisted === false) return
+    // Name the chat from this message now, not after the first reply.
+    // It reports nothing on failure, so the send never waits on it.
+    void chatStore.maybeAutoTitle(convId)
 
     await opts.onConversation?.(convId)
 
@@ -177,6 +207,22 @@ export function useChatSend() {
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
+
+    // A live session keeps answering on the brand and model it was started
+    // with, whatever the composer says now. Main knows what it runs (the store's
+    // own record of a live session can be missing after a reload), so ask it
+    // and end a session on another agent: the start below then runs this one.
+    // Before the placeholder, so the old session's closing event has no bubble
+    // to close.
+    const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
+    if (
+      live &&
+      (live.brand !== (agent.brand ?? 'claude') ||
+        live.model !== (agent.model?.trim() || undefined))
+    ) {
+      await endStreamSession(convId)
+      chatStore.persistentStreamConvIds.delete(convId)
+    }
 
     // Show the agent's generating placeholder up front so the UI reflects activity
     // during the (potentially slow) worktree-create + process-spawn below, rather

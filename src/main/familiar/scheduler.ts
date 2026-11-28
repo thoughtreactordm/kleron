@@ -4,6 +4,9 @@
 // `unlock-screen` events. Due times are always compared with the stored
 // `schedule_state`, never with elapsed timer time: JS timers stop while the
 // machine sleeps. The same tick decides the keep-awake hold. Electron-free.
+//
+// The squad runs its own instance on `squad.db` (spec-familiar-squad §11), so
+// the state it needs is the small store below, not the old FamiliarStore.
 
 import { errorMessage } from '../../shared/errorStrategy'
 import type {
@@ -13,7 +16,42 @@ import type {
   FamiliarScheduleOwner,
   FamiliarTopic
 } from '../../shared/familiar/types'
-import type { FamiliarStore } from './store'
+
+/**
+ * One schedule source's row: `schedule_state` (familiar 002_schedule_state.sql)
+ * or `squad_schedules` (squad 006_squad_schedules.sql).
+ */
+export interface ScheduleState {
+  sourceId: string
+  label: string
+  lastSlotAt: number | null
+  lastFiredAt: number | null
+  lastResult: string | null
+  offerSlotAt: number | null
+  offeredAt: number | null
+  /** Paused from the Schedules list (027_schedule_pause.sql). */
+  paused: boolean
+}
+
+export const emptyScheduleState = (sourceId: string): ScheduleState => ({
+  sourceId,
+  label: '',
+  lastSlotAt: null,
+  lastFiredAt: null,
+  lastResult: null,
+  offerSlotAt: null,
+  offeredAt: null,
+  paused: false
+})
+
+/** Where the scheduler keeps each source's last slot. */
+export interface ScheduleStateStore {
+  getScheduleState(sourceId: string): ScheduleState | null
+  /** Insert or update a source's row; fields left out keep their value. */
+  saveScheduleState(sourceId: string, patch: Partial<Omit<ScheduleState, 'sourceId'>>): void
+  /** Mark every source so the slots it misses from now are skipped, not caught up. */
+  markSchedulesOff(): void
+}
 
 export interface ScheduleSource {
   /** `brief`, `access:<id>:job:<jobId>`, `catalog`. */
@@ -48,10 +86,7 @@ export interface SchedulerKeepAwake {
 }
 
 export interface SchedulerDeps {
-  store: Pick<
-    FamiliarStore,
-    'getScheduleState' | 'saveScheduleState' | 'markSchedulesOff' | 'listCatchUpOffers'
-  >
+  store: ScheduleStateStore
   now?: () => number
   keepAwake?: SchedulerKeepAwake
   /**

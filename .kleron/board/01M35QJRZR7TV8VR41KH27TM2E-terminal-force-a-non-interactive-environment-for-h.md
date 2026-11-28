@@ -3,7 +3,7 @@ taskId: 01M35QJRZR7TV8VR41KH27TM2E
 title: >-
   terminal: force a non-interactive environment for headless agent command
   spawns
-status: backlog
+status: done
 priority: medium
 labels:
   - terminal
@@ -12,9 +12,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-10
 effort: medium
-order: 91
+order: 40
 created: '2026-09-22T23:35:25.424Z'
-updated: '2026-09-23T15:10:15.425Z'
+updated: '2026-11-27T15:50:42.323Z'
 ---
 **The failure that made an agent look dead for hours.**
 
@@ -47,3 +47,7 @@ This is unrelated to Kleron's approval prompts. Those gate a command *before* it
 ## Test
 
 A spawned agent command that would normally prompt on stdin completes instead of hanging; a user terminal session is unaffected.
+
+## Resolution (2026-11-27)
+
+Landed in `85b20b7d` (PR #104, 0.23.2) as `headlessCommandEnv` in `AntigravityServerManager.ts` (tests in `__tests__/headlessCommandEnv.test.ts`). Deliberate deviation: it sets `npm_config_yes=false` and `DEBIAN_FRONTEND=noninteractive` and leaves `CI` unset, because `CI` changes project tooling. npx now fails fast instead of installing. Closed in the 2026-11-27 ticket hygiene pass.

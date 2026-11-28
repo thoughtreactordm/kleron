@@ -12,9 +12,9 @@ workstream: WS2
 workstreamId: WS2-12
 dependsOn:
   - 01KVAZC3D7T1NSJX8G4D1YYH98
-order: 54
+order: 0
 created: '2026-06-17T19:35:43.214Z'
-updated: '2026-06-17T19:39:44.574Z'
+updated: '2026-11-27T16:57:15.576Z'
 ---
 Remaining capability-auto-detection work, split from WS2-7 after the **Ollama slice landed** (commit `07bf0b6`). Design: [[kra-runtime-design]] (Q3).
 

@@ -355,8 +355,16 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
       out.push({ kind: 'image', part })
       continue
     }
-    // Pin previews are a user-only transcript part rendered by UserMessage.vue.
-    if (part.type === 'kanban-card' || part.type === 'context-card') continue
+    // Pin previews are a user-only transcript part rendered by UserMessage.vue,
+    // and squad rows (job lines, route cards) by ChatMessageItem.vue.
+    if (
+      part.type === 'kanban-card' ||
+      part.type === 'context-card' ||
+      part.type === 'squad-job-line' ||
+      part.type === 'squad-route'
+    ) {
+      continue
+    }
     // Promote file-edit tool-uses with enough input into inline diff slices
     // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
     if (part.type === 'tool-use') {
@@ -641,6 +649,13 @@ function parseDelegateAwaitResult(
   try {
     const parsed = JSON.parse(content) as Record<string, unknown>
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    // A wait that ended before the job did carries no outcome yet.
+    if (
+      typeof parsed.success !== 'boolean' &&
+      (parsed.status === 'running' || parsed.status === 'queued')
+    ) {
+      return undefined
+    }
     const out: DelegateAwaitResult = {
       success:
         typeof parsed.success === 'boolean'

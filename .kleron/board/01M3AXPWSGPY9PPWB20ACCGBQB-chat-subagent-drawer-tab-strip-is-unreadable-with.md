@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXPWSGPY9PPWB20ACCGBQB
 title: 'chat: subagent drawer tab strip is unreadable with many agents'
-status: backlog
+status: done
 priority: medium
 labels:
   - chat-ui
@@ -9,9 +9,9 @@ labels:
 workstream: WS21
 workstreamId: WS21-17
 effort: medium
-order: 100
+order: 43
 created: '2026-09-24T23:58:44.005Z'
-updated: '2026-09-24T23:58:44.005Z'
+updated: '2026-11-27T15:50:45.624Z'
 ---
 **With many subagents, the drawer's tab strip collapses into a row of identical bot icons labelled "D…".**
 
@@ -40,3 +40,7 @@ Nuxt UI first, no custom CSS. Check `UTabs`, `USelectMenu`, `UDropdownMenu` and 
 
 - **Unit:** the tab/history split. Running tasks always go in tabs, the cap is respected, the history count is correct, and the selected task is always reachable.
 - **Visual:** use the Kleron preview tools on a conversation with 25+ tasks. Take screenshots before and after, and confirm there are no console errors.
+
+## Resolution (2026-11-27)
+
+Landed in `16ee0c0f`: running and recent tasks get truncated tabs in `ChatSubagentDrawer.vue`, and the rest move to a `History (N)` dropdown. Closed in the 2026-11-27 ticket hygiene pass.

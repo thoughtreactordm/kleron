@@ -1,9 +1,12 @@
 <template>
   <UApp>
     <UTheme :ui="{}">
-      <div class="popout-shell flex flex-col h-screen bg-default">
+      <!-- Spaced mode (S20): no Dockview here, so the shell carries the same
+           rules itself — canvas behind the titlebar, and the panel as one
+           outlined card inset by the gap, with no tab strip. -->
+      <div class="popout-shell flex flex-col h-screen bg-default spaced:bg-canvas">
         <div
-          class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0"
+          class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0 spaced:bg-canvas"
           style="-webkit-app-region: drag"
         >
           <div class="flex items-center h-full px-3 gap-2">
@@ -40,7 +43,9 @@
           </div>
         </div>
 
-        <div class="flex-1 min-h-0 overflow-hidden">
+        <div
+          class="flex-1 min-h-0 overflow-hidden spaced:mx-(--kleron-panel-gap-px) spaced:mb-(--kleron-panel-gap-px) spaced:rounded-xl spaced:border spaced:border-default spaced:bg-default"
+        >
           <component
             :is="panelComponent"
             v-if="ready && panelComponent"
@@ -97,10 +102,10 @@ import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
-import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
+import { adoptVisibleSpace, isShown } from '@renderer/composables/spaceScope'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
@@ -114,7 +119,6 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   editor: EditorPanel,
   preview: PreviewPanel,
   insights: InsightsPanel,
-  familiar: FamiliarPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
   kanban: KanbanPanel
@@ -150,6 +154,9 @@ onMounted(async () => {
   // (CodeMirror, xterm) can swallow it — matches the main window's listener.
   document.addEventListener('keydown', handlePaletteKeydown, { capture: true })
 
+  // A popout opens no spaces itself: its stores show the space main shows.
+  await adoptVisibleSpace()
+
   // Hydrate app store with current project so panels can access the working directory
   const appStore = useAppStore()
   const projectPath = await window.api.getStartupProject()
@@ -182,7 +189,9 @@ onMounted(async () => {
 
   // Subscribe to git change broadcasts. Working-tree edits arrive here too: the
   // main-process watcher follows each one with a root-tagged git:changed.
-  unsubGitChanged = window.api.onGitChanged((change) => useGitStore().refresh(change))
+  unsubGitChanged = window.api.onGitChanged((change) => {
+    if (isShown(change)) void useGitStore().refresh(change)
+  })
 
   // Fetch panel params stored by the parent window during pop-out
   popoutParams.value = await window.api.popoutGetParams(props.panelId)

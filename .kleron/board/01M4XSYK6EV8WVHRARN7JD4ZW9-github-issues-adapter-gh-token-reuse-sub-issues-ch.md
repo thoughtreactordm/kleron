@@ -13,9 +13,9 @@ workstreamId: WS30-10
 dependsOn:
   - 01M4XSY2SQFA0DNTKZXJ24QH5R
 effort: medium
-order: 165
+order: 24
 created: '2026-10-14T18:14:18.060Z'
-updated: '2026-10-14T18:14:18.060Z'
+updated: '2026-11-27T16:56:10.844Z'
 ---
 **Goal:** A read-only GitHub Issues provider. Spec: [[spec-kanban-upgrades]] §4.1, §4.3, §5.
 

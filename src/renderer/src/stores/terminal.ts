@@ -9,6 +9,8 @@ import { useWorkspaceStore } from './workspace'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { spaceSlots, type SlotKey } from '../composables/spaceScope'
+import type { SpaceId } from '@shared/spaces'
 
 const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
 const isWin = platform === 'win32'
@@ -80,9 +82,18 @@ function getShellLabel(shell: Exclude<TerminalShellId, 'auto'>): string {
 }
 
 export const useTerminalStore = defineStore('terminal', () => {
-  const groups = ref<TerminalGroup[]>([])
+  // Each live space keeps its own terminal groups (WS35-11): a group's id
+  // mirrors a Dockview panel id, and every space's layout has its own
+  // `terminal` panel. `groups` / `activeGroupId` are the shown space's. Their
+  // PTYs keep running while the space is hidden, and output keeps landing in
+  // their tabs; only the space's close kills them.
+  const slots = spaceSlots(() => ({
+    groups: [] as TerminalGroup[],
+    activeGroupId: null as string | null
+  }))
+  const groups = slots.field('groups')
+  const activeGroupId = slots.field('activeGroupId')
   const shells = ref<TerminalShellInfo[]>([])
-  const activeGroupId = ref<string | null>(null)
   const pendingFocusTabId = ref<string | null>(null)
   const _pendingRemoteControlUrl = ref<string | null>(null)
 
@@ -105,8 +116,31 @@ export const useTerminalStore = defineStore('terminal', () => {
     return group
   }
 
+  /** The group holding a tab, in whichever space it is. */
   function findGroupOfTab(tabId: string): TerminalGroup | undefined {
-    return groups.value.find((g) => g.panes.some((p) => p.tabs.some((t) => t.id === tabId)))
+    for (const [, slot] of slots.each()) {
+      const group = slot.groups.find((g) => g.panes.some((p) => p.tabs.some((t) => t.id === tabId)))
+      if (group) return group
+    }
+    return undefined
+  }
+
+  /** Every space's tabs, shown or not: what output and exits are routed by. */
+  function everyTab(): TerminalTab[] {
+    const tabs: TerminalTab[] = []
+    for (const [, slot] of slots.each()) {
+      for (const g of slot.groups) for (const p of g.panes) tabs.push(...p.tabs)
+    }
+    return tabs
+  }
+
+  function findTab(tabId: string): TerminalTab | undefined {
+    return everyTab().find((t) => t.id === tabId)
+  }
+
+  /** A space's tabs, shown or not (`allTabs` is the shown space's). */
+  function tabsFor(spaceId: SlotKey): TerminalTab[] {
+    return (slots.peek(spaceId)?.groups ?? []).flatMap((g) => g.panes.flatMap((p) => p.tabs))
   }
 
   /**
@@ -179,7 +213,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }): string {
     if (!exitListenerUnsub) {
       exitListenerUnsub = window.api.onTerminalExit((payload) => {
-        const t = allTabs.value.find((x) => x.id === payload.id)
+        const t = findTab(payload.id)
         if (t) {
           t.status = 'exited'
           t.exitCode = payload.exitCode
@@ -258,7 +292,7 @@ export const useTerminalStore = defineStore('terminal', () => {
 
     if (shells.value.length === 0) {
       void loadShells().then(() => {
-        const currentTab = allTabs.value.find((t) => t.id === id)
+        const currentTab = findTab(id)
         if (!currentTab || currentTab.manualTitle) return
         const updatedShellInfo = resolveShellInfo(shellSetting)
         currentTab.shell = updatedShellInfo.id
@@ -286,7 +320,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       })
       .catch((err) => {
         console.error('[terminal] spawn failed:', err)
-        const t = allTabs.value.find((x) => x.id === id)
+        const t = findTab(id)
         if (t) {
           t.status = 'exited'
           t.exitCode = -1
@@ -311,7 +345,7 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   /** Retarget a pending tab's cwd before its shell starts. No-op once running. */
   function setTabCwd(tabId: string, cwd: string): void {
-    const tab = allTabs.value.find((t) => t.id === tabId)
+    const tab = findTab(tabId)
     if (!tab || tab.status !== 'pending') return
     tab.cwd = cwd
   }
@@ -321,7 +355,7 @@ export const useTerminalStore = defineStore('terminal', () => {
    * that already started (or exited) is left alone.
    */
   function startTab(tabId: string): void {
-    const tab = allTabs.value.find((t) => t.id === tabId)
+    const tab = findTab(tabId)
     if (!tab || tab.status !== 'pending') return
     tab.status = 'running'
     pendingFocusTabId.value = tab.id
@@ -492,18 +526,16 @@ export const useTerminalStore = defineStore('terminal', () => {
     pruneEmpty(fromGroup)
   }
 
-  function killAll(): void {
-    for (const group of groups.value) {
-      for (const pane of group.panes) {
-        for (const tab of pane.tabs) {
-          if (tab.status === 'running') {
-            window.api.terminalKill({ id: tab.id })
-          }
-        }
-      }
+  /** Kill a space's PTYs and drop its groups. Its close does this, never a switch. */
+  function killSpace(spaceId: SpaceId): void {
+    for (const tab of tabsFor(spaceId)) {
+      if (tab.status === 'running') window.api.terminalKill({ id: tab.id })
+      pendingOutput.delete(tab.id)
+      const timer = ollamaTimers.get(tab.id)
+      if (timer) clearTimeout(timer)
+      ollamaTimers.delete(tab.id)
     }
-    groups.value = []
-    activeGroupId.value = null
+    slots.drop(spaceId)
   }
 
   /**
@@ -524,8 +556,9 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   /** Commit all pending output chunks to their respective tabs. */
   function _flushOutput(): void {
+    const tabs = new Map(everyTab().map((t) => [t.id, t]))
     for (const [id, data] of pendingOutput) {
-      const tab = allTabs.value.find((t) => t.id === id)
+      const tab = tabs.get(id)
       if (!tab) continue
 
       let buf = (tab.outputBuffer ?? '') + data
@@ -556,7 +589,7 @@ export const useTerminalStore = defineStore('terminal', () => {
               id,
               setTimeout(async () => {
                 ollamaTimers.delete(id)
-                const currentTab = allTabs.value.find((t) => t.id === id)
+                const currentTab = findTab(id)
                 if (!currentTab || currentTab.manualTitle) return
                 if (currentTab.title !== currentTab.shellLabel) return
                 try {
@@ -570,7 +603,7 @@ export const useTerminalStore = defineStore('terminal', () => {
                   const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
                   const res = await window.api.ollamaGenerate(prompt, model)
                   if (!res.ok) return
-                  const finalTab = allTabs.value.find((t) => t.id === id)
+                  const finalTab = findTab(id)
                   if (finalTab && !finalTab.manualTitle) {
                     finalTab.title = res.result.trim().slice(0, 40)
                   }
@@ -587,7 +620,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function setManualTitle(tabId: string, title: string): void {
-    const tab = allTabs.value.find((t) => t.id === tabId)
+    const tab = findTab(tabId)
     if (tab) {
       tab.manualTitle = title
       tab.title = title
@@ -600,7 +633,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function setRemoteControlUrl(tabId: string, url: string): void {
-    const tab = allTabs.value.find((t) => t.id === tabId)
+    const tab = findTab(tabId)
     if (tab) tab.remoteControlUrl = url
   }
 
@@ -628,6 +661,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     activeTab,
     activeTabId,
     allTabs,
+    tabsFor,
+    findTab,
     runningAgentCount,
     openTab,
     startTab,
@@ -643,7 +678,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     closePane,
     removeGroup,
     moveTab,
-    killAll,
+    killSpace,
     appendOutput,
     _flushOutput,
     setManualTitle,
@@ -653,9 +688,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 })
 
-// Register project lifecycle cleanup
-const lifecycle = useProjectLifecycle()
-lifecycle.onProjectClose(() => {
-  const store = useTerminalStore()
-  store.killAll()
+// A switch keeps every terminal running (H2); a space's close ends its own.
+useProjectLifecycle().onSpaceClose((spaceId) => {
+  useTerminalStore().killSpace(spaceId)
 })

@@ -39,9 +39,22 @@
     v-else-if="spec.kind === 'settings'"
     :spec="spec"
   />
-  <KleronFamiliarRequestWidget
-    v-else-if="spec.kind === 'familiar-request'"
+  <KleronDispatchWidget
+    v-else-if="spec.kind === 'dispatch'"
     :spec="spec"
+  />
+  <KleronHandoffWidget
+    v-else-if="spec.kind === 'handoff'"
+    :spec="spec"
+  />
+  <KleronHandbackWidget
+    v-else-if="spec.kind === 'handback'"
+    :spec="spec"
+  />
+  <SquadRouteCard
+    v-else-if="spec.kind === 'squad-route'"
+    :text="spec.text"
+    :outcome="spec.outcome"
   />
   <!-- A progress note only needs its full text; the header has its opening. -->
   <p
@@ -68,7 +81,10 @@ import KleronNetworkWidget from './KleronNetworkWidget.vue'
 import KleronChatHitsWidget from './KleronChatHitsWidget.vue'
 import KleronWorkspaceWidget from './KleronWorkspaceWidget.vue'
 import KleronSettingsWidget from './KleronSettingsWidget.vue'
-import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
+import KleronDispatchWidget from './KleronDispatchWidget.vue'
+import KleronHandoffWidget from './KleronHandoffWidget.vue'
+import KleronHandbackWidget from './KleronHandbackWidget.vue'
+import SquadRouteCard from '../squad/SquadRouteCard.vue'
 
 defineProps<{
   spec: WidgetSpec

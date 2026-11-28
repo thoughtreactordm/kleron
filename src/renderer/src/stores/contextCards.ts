@@ -3,8 +3,8 @@ import { computed, reactive, ref } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
-import { panelKind } from '@shared/panelId'
-import { dockviewApi, useLayoutStore } from './layout'
+
+import { dockviewApi } from './layout'
 import { useChatStore } from './chat'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -88,20 +88,9 @@ function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null
 const CHAT_DRAFT_TRAY = '__draft__'
 
 /**
- * Tell Familiar…'s tray (spec-familiar-sidekick SK10). A reply on a request
- * would use `familiar:<requestId>`.
- */
-export function familiarTrayKey(requestId?: string): string {
-  return `familiar:${requestId ?? 'new'}`
-}
-
-/** Hand to Familiar…'s composer tray (spec-familiar-sidekick §4.2): what was handed over. */
-export const FAMILIAR_HAND_TRAY = 'familiar:hand'
-
-/**
  * Which tray a call works on. Every function takes a tray key: chat passes its
- * conversation id (null for the draft), Familiar a `familiar:` key, and
- * omitting it means the focused chat.
+ * conversation id (null for the draft), and omitting it means the focused
+ * chat.
  */
 export type TrayKey = string | null | undefined
 
@@ -275,18 +264,6 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     selectionProviders.delete(panelId)
   }
 
-  /**
-   * Where pin-selection pins: Tell Familiar… when the Familiar panel was used
-   * more recently than any chat, else the focused chat.
-   */
-  function selectionTray(): TrayKey {
-    const recent = useLayoutStore().panelMru.find((id) => {
-      const kind = panelKind(id)
-      return kind === 'chat' || kind === 'familiar'
-    })
-    return recent && panelKind(recent) === 'familiar' ? familiarTrayKey() : undefined
-  }
-
   /** The active panel's selection as a card, through its provider; null when it has none. */
   function currentSelectionCard(): ContextCard | null {
     const active = dockviewApi.value?.activePanel
@@ -297,7 +274,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   function pinCurrentSelection(): boolean {
     const card = currentSelectionCard()
     if (!card) return false
-    add(card, selectionTray())
+    add(card)
     return true
   }
 
@@ -310,11 +287,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks.join('\n\n')}`
   }
 
-  // A closing project takes every tray with it, so the next one never shows
-  // the outgoing project's pins.
+  // Trays are keyed by conversation, so a switch keeps every space's pins
+  // (WS35-11). A closing space takes its own conversations' trays with it.
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(() => {
-    trays.clear()
+  lifecycle.onSpaceClose((spaceId) => {
+    const chat = useChatStore()
+    for (const key of [...trays.keys()]) {
+      if (chat.spaceOfConversation(key) === spaceId) trays.delete(key)
+    }
   })
 
   return {

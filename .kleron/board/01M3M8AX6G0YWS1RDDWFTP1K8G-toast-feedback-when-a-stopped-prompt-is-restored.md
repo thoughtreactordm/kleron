@@ -1,16 +1,16 @@
 ---
 taskId: 01M3M8AX6G0YWS1RDDWFTP1K8G
 title: Toast feedback when a stopped prompt is restored
-status: backlog
+status: todo
 priority: low
 labels:
   - chat
   - ux
 workstream: WS10
 workstreamId: WS10-15
-order: 131
+order: 38
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-10-12T13:10:54.801Z'
+updated: '2026-11-10T22:10:38.000Z'
 ---
 **Kleron silently reinstates a cancelled prompt into the composer after Stop — the text just reappears with no explanation.**
 

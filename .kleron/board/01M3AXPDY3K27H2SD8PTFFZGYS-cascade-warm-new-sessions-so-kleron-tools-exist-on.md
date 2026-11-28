@@ -1,7 +1,7 @@
 ---
 taskId: 01M3AXPDY3K27H2SD8PTFFZGYS
 title: 'cascade: warm new sessions so Kleron tools exist on turn 1'
-status: backlog
+status: done
 priority: high
 labels:
   - antigravity
@@ -13,9 +13,9 @@ workstreamId: WS21-15
 dependsOn:
   - 01M3AXP0W0YRYSBTRRK5P4WRM1
 effort: medium
-order: 98
+order: 42
 created: '2026-09-24T23:58:28.791Z'
-updated: '2026-09-24T23:58:28.791Z'
+updated: '2026-11-27T15:50:44.573Z'
 ---
 **Kleron's MCP tools are missing on the first turn of every new cascade, on every model.**
 
@@ -63,3 +63,7 @@ Blocked on the live battery card for three measurements: A2/A3 (does the handsha
 
 - **Registering Kleron in Antigravity's global `mcp_config.json`.** It collides with the one-connection-per-server-name cache (`PROTOCOL.md`), and it writes into the user's IDE config.
 - **Starting the session when a chat opens.** That's a lifecycle change and spends a model call per unused chat. Revisit only if warm-up latency is noticeable.
+
+## Resolution (2026-11-27)
+
+Landed in PR #104 (per-session MCP warm-up, `warmMcp` in `src/main/adapters/antigravity/session.ts`, tests in `__tests__/sessionWarmup.test.ts`) and PR #113 (settle wait before the first user send). Note: PR #188 also cites "WS21-15" from before the ids were renumbered; it is the unknown-model fix, not this card. Closed in the 2026-11-27 ticket hygiene pass.

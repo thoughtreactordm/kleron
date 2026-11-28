@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
+  legacyBriefSchedule,
   migrateStoredSettings,
   redactSecrets
 } from '@shared/settings'
@@ -49,6 +50,25 @@ describe('migrateStoredSettings', () => {
     const raw: Record<string, unknown> = { 'editor.fontSize': 15, 'editor.wordWrap': 'on' }
     expect(migrateStoredSettings(raw)).toBe(false)
     expect(raw).toEqual({ 'editor.fontSize': 15, 'editor.wordWrap': 'on' })
+  })
+
+  it('turns every plan-usage login switch off for a user who had the old one off', () => {
+    const raw: Record<string, unknown> = {
+      'usage.readCliLogins': false,
+      'usage.readLogin.codex': true
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    // An explicit per-brand choice already saved wins over the migrated off.
+    expect(raw).toEqual({
+      'usage.readLogin.claude': false,
+      'usage.readLogin.codex': true
+    })
+  })
+
+  it('drops the old plan-usage login switch when it was on, leaving the defaults', () => {
+    const raw: Record<string, unknown> = { 'usage.readCliLogins': true }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({})
   })
 
   it('reports no change for an empty (fresh) profile', () => {
@@ -236,7 +256,12 @@ describe('unrecognised-key sweep vs stored secrets', () => {
       'future.flag': true
     }
     expect(migrateStoredSettings(raw)).toBe(true)
-    expect(raw).toEqual({ 'future.apiKey': 'enc:v1:QUJD', 'other.apiKey': 'plain:v1:sk-test' })
+    expect(raw).toEqual({
+      'future.apiKey': 'enc:v1:QUJD',
+      'other.apiKey': 'plain:v1:sk-test',
+      // The plaintext value also keeps the fallback on (WS38-2).
+      'secrets.allowPlaintextFallback': true
+    })
   })
 
   it('redacts stored secret values under unknown keys', () => {
@@ -246,6 +271,36 @@ describe('unrecognised-key sweep vs stored secrets', () => {
       'chat.fontSize': 14
     })
     expect(out).toEqual({ 'openrouter.apiKey': '', 'future.apiKey': '', 'chat.fontSize': 14 })
+  })
+})
+
+// WS38-2: the plaintext fallback defaults off, but an install with keys already
+// saved under it keeps it on.
+describe('plaintext fallback default', () => {
+  it('defaults off', () => {
+    expect(SETTINGS_DEFAULTS['secrets.allowPlaintextFallback']).toBe(false)
+  })
+
+  it('turns the fallback on for an install holding plain:v1: keys', () => {
+    const raw: Record<string, unknown> = { 'openrouter.apiKey': 'plain:v1:sk-or' }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['secrets.allowPlaintextFallback']).toBe(true)
+    expect(raw['openrouter.apiKey']).toBe('plain:v1:sk-or')
+  })
+
+  it('leaves encrypted-only installs on the new default', () => {
+    const raw: Record<string, unknown> = { 'openrouter.apiKey': 'enc:v1:QUJD' }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect('secrets.allowPlaintextFallback' in raw).toBe(false)
+  })
+
+  it('keeps an explicit choice', () => {
+    const raw: Record<string, unknown> = {
+      'openrouter.apiKey': 'plain:v1:sk-or',
+      'secrets.allowPlaintextFallback': false
+    }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['secrets.allowPlaintextFallback']).toBe(false)
   })
 })
 
@@ -500,7 +555,9 @@ describe('Markdown → Prose panel rename', () => {
       'notifications.ntfy.familiar': false,
       'notifications.ntfy.server': 'enc:v1:c2VydmVy',
       'notifications.ntfy.topic': 'enc:v1:dG9waWM=',
-      'notifications.ntfy.token': 'plain:v1:tk'
+      'notifications.ntfy.token': 'plain:v1:tk',
+      // A plain:v1: value keeps the fallback on (WS38-2).
+      'secrets.allowPlaintextFallback': true
     })
   })
 
@@ -548,5 +605,93 @@ describe('Markdown → Prose panel rename', () => {
     }
     expect(migrateStoredSettings(raw)).toBe(true)
     expect(raw['ollama.models']).toEqual({ tabNaming: 'qwen3' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// WS37-15: the squad replaced the old Familiar (spec-familiar-squad §10.1).
+// ---------------------------------------------------------------------------
+
+describe('migrateStoredSettings — the old Familiar', () => {
+  it('converts its limits into the squad keys and drops the rest', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.enabled': true,
+      'familiar.closeToTray': false,
+      'familiar.name': 'Kleron',
+      'familiar.role': 'Keeps things moving',
+      'familiar.maxConcurrentRuns': 3,
+      'familiar.defaultDailyCapUsd': 2,
+      'familiar.runTimeoutMinutes': 20,
+      'familiar.chain.retries': 2,
+      'familiar.chain.checkTimeoutMinutes': 30,
+      'familiar.approvalExpiryHours': 12,
+      'familiar.brief.enabled': false,
+      'familiar.timeline.liveDefault': false,
+      'familiar.connector.detail': 'counts'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({
+      'familiar.enabled': true,
+      'familiar.closeToTray': false,
+      'familiar.squad.maxConcurrent': 3,
+      // A per-day cap per access becomes the squad's per week.
+      'familiar.squad.allowanceUsdPerWeek': 14,
+      'familiar.squad.jobTimeoutMinutes': 20,
+      // Retries after the first become tries in all.
+      'familiar.squad.maxTries': 3
+    })
+  })
+
+  it("drops its shortcut overrides and keeps everyone else's", () => {
+    const raw: Record<string, unknown> = {
+      shortcuts: { 'familiar.openInbox': 'ctrl_alt_o', 'agents.toggle': 'ctrl_alt_a' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw.shortcuts).toEqual({ 'agents.toggle': 'ctrl_alt_a' })
+  })
+
+  it('keeps a squad value picked since', () => {
+    const raw: Record<string, unknown> = {
+      'familiar.maxConcurrentRuns': 4,
+      'familiar.squad.maxConcurrent': 1
+    }
+    migrateStoredSettings(raw)
+    expect(raw).toEqual({ 'familiar.squad.maxConcurrent': 1 })
+  })
+
+  it("drops the chat app's old event switches and keeps Answer Asks", () => {
+    const raw: Record<string, unknown> = {
+      'familiar.connector.approval': true,
+      'familiar.connector.parked': false,
+      'familiar.connector.events': ['needs-you', 'brief', 'done'],
+      'familiar.connector.allowApprove': false
+    }
+    migrateStoredSettings(raw)
+    // U32: the squad's event set starts at its defaults, "needs you" only.
+    expect(raw).toEqual({ 'familiar.connector.answerAsks': false })
+  })
+})
+
+describe('legacyBriefSchedule', () => {
+  it('spells the old brief as a squad schedule', () => {
+    expect(legacyBriefSchedule({ 'familiar.brief.time': '07:30' })).toBe('weekdays 07:30')
+    expect(
+      legacyBriefSchedule({
+        'familiar.brief.weekdays': ['wed', 'mon'],
+        'familiar.brief.time': '09:15'
+      })
+    ).toBe('mon,wed 09:15')
+    expect(
+      legacyBriefSchedule({
+        'familiar.brief.weekdays': ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+      })
+    ).toBe('daily 08:00')
+  })
+
+  it("is null when there's nothing to move", () => {
+    expect(legacyBriefSchedule({})).toBeNull()
+    // The old default is what Cid ships with.
+    expect(legacyBriefSchedule({ 'familiar.brief.time': '08:00' })).toBeNull()
+    expect(legacyBriefSchedule({ 'familiar.brief.weekdays': [] })).toBeNull()
   })
 })

@@ -58,6 +58,15 @@ export {
 } from './resolve'
 
 export {
+  PANEL_GAP_MAX_PX,
+  isSpaced,
+  lengthPx,
+  normalizeLength,
+  panelGapPx,
+  panelRadiusPx
+} from './spacing'
+
+export {
   selectTheme,
   windowChrome,
   type SelectedTheme,

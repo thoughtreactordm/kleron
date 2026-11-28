@@ -4,6 +4,7 @@
  * never copy it here. Shapes are from the WS28-1 probe (see the
  * `kiro-cli-acp-integration` spec, "Probe findings").
  */
+import type { AcpPermissionMeta } from '../acp/permissions'
 
 /** `initialize` → `agentCapabilities._meta.kiro`. Absent on the V2 engine. */
 export interface KiroAgentCapabilitiesMeta {
@@ -47,23 +48,14 @@ export interface KiroToolMeta {
 }
 
 /**
- * `_meta.kiro` on a `session/request_permission` (WS28-1 "Permissions").
- * Untrusted display hints: only `command` is read for anything but display,
- * and it can only narrow what runs (an approval binds to that exact string).
- * The one exception is `mcpTool`, which identifies a call to Kleron's own MCP
+ * `_meta.kiro` on a `session/request_permission` (WS28-1 "Permissions"), read
+ * as the shared bridge's {@link AcpPermissionMeta}: untrusted display hints,
+ * where only `command` (the exact string `terminal/create` will carry) is read
+ * for anything but display, and `mcpTool` identifies a call to Kleron's own
  * server (see `isKleronMcpCall` in `permissions.ts`).
  */
-export interface KiroPermissionMeta {
+export interface KiroPermissionMeta extends AcpPermissionMeta {
   toolId?: string
-  /** Set on shell requests: the exact string `terminal/create` will carry. */
-  command?: string
-  consent?: { capability?: string }
-  /** Set on MCP calls: the server and tool as Kiro resolved them. */
-  mcpTool?: { identity?: { serverName?: string; toolName?: string } }
-  /** `turn_approval` on the "Review changes" step `autopilot: off` adds. */
-  type?: string
-  /** On a turn approval: the files the turn changed. */
-  files?: Array<{ path?: string }>
 }
 
 /** `_kiro/mcp/status` params (WS28-1 "MCP"): one entry per server the session declared. */

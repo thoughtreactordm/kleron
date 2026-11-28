@@ -19,7 +19,34 @@ export interface Conversation {
   composerSelection: PersistedComposerSelection | null
   /** Absolute working directory pinned at creation. Null on pre-WS19-14 rows. */
   cwd: string | null
+  /** Where the conversation was started from, when not its own space (spec-hub H35). */
+  origin: ConversationOrigin | null
 }
+
+/**
+ * A conversation started from outside its space:
+ * - `hub`: a Hub chat's dispatch (`kleron_space_dispatch`, spec-hub H35). Names
+ *   the Hub chat, so the result finds its way back.
+ * - `squad-job`: a Familiar's job (spec-familiar-squad §4). Names the Familiar
+ *   and the job, so the job chat can show whose work it is.
+ * - `squad`: a Familiar's one ongoing Hub thread (spec-familiar-squad R25). It
+ *   lives in the Hub's db, and its turns run as that Familiar.
+ */
+export type ConversationOrigin =
+  | {
+      kind: 'hub'
+      /** The Hub chat that dispatched it. */
+      conversationId: string
+    }
+  | { kind: 'squad-job'; familiar: string; jobId: string }
+  | { kind: 'squad'; familiar: string }
+
+/**
+ * Which chat db a list or create call means. `space` is the open project's (the
+ * scratch db when none is open); `hub` is always the Hub's own (spec-hub), so
+ * the Hub chat keeps its threads apart from the space open behind it.
+ */
+export type ChatScope = 'space' | 'hub'
 
 export interface CreateConversationInput {
   id: string
@@ -30,7 +57,16 @@ export interface CreateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Absolute working directory to pin at creation (the active repo / PM root). */
   cwd?: string | null
+  origin?: ConversationOrigin | null
+  /** Keep the title as given: auto-titling leaves it alone (a squad job's `Vivi: …`). */
+  titleManuallySet?: boolean
 }
+
+/**
+ * Which db a create call lands in: a scope, or a live space by id. Only a Hub
+ * dispatch names a space, since it creates a chat in a space that isn't shown.
+ */
+export type ChatCreateTarget = ChatScope | { spaceId: string }
 
 export interface UpdateConversationInput {
   title?: string
@@ -66,6 +102,8 @@ export interface ConversationSummary {
   messageCount: number
   lastMessagePreview: string | null
   titleManuallySet: boolean
+  /** Set on a chat a Hub chat dispatched (spec-hub H35). */
+  origin?: ConversationOrigin | null
 }
 
 export interface ChatSearchResult {

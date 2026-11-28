@@ -1,0 +1,853 @@
+/**
+ * Shared state for the Spaces strip, the Hub's Spaces column and the logo
+ * toggle (spec-hub, Navigation).
+ *
+ * The tiles come from the space registry (WS35-1): `useSpaceRegistry` mirrors
+ * it, and `toStripSpace` builds a tile from an entry. Every space the app store
+ * has open is live. The current one's attention is the Hub's Needs you list;
+ * a hidden one's is its chats' pending prompts (P2-h, WS35-16), so its tile
+ * dot, the logo and the strip order follow them. Suspend and Close (WS35-15,
+ * H24) end a space through the app store; a suspended space keeps a dimmed
+ * tile. Every live space's peek (H7, WS35-17) shows its running chats and their
+ * step, its dev servers and, once peeked, its board counts.
+ */
+import {
+  computed,
+  reactive,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref,
+  type WritableComputedRef
+} from 'vue'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
+import {
+  countBoard,
+  liveSpaceId,
+  localPath,
+  type BoardCounts,
+  type FamiliarsSkip,
+  type SpaceAttentionKind,
+  type SpaceEntry,
+  type SpaceId,
+  type SpaceStatus,
+  type SpaceStatusReport
+} from '@shared/spaces'
+import { swallowTransient } from '@shared/errorStrategy'
+import {
+  enterSpaceAction,
+  spaceIdOf,
+  type SpacesMenuAction,
+  type SpacesMenuItem,
+  type SpacesMenuModel,
+  type SpacesMenuSection
+} from '@shared/spacesMenu'
+import { useAppStore } from '@renderer/stores/app'
+import { useGitStore } from '@renderer/stores/git'
+import { useChatStore } from '@renderer/stores/chat'
+import { devServersIn } from '@renderer/composables/useUnsavedEditorsGate'
+import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
+import { recentlyShown } from '@renderer/composables/spaceGrids'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useNeedsYouBySpace } from '@renderer/composables/useNeedsYou'
+import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+
+export { countBoard, type BoardCounts, type SpaceStatus } from '@shared/spaces'
+
+export interface SpaceAttention {
+  kind: SpaceAttentionKind
+  label: string
+  /** epoch ms the item was raised; the oldest unresolved one drives the sort */
+  createdAt: number
+}
+
+/** Each attention kind's icon, wherever an item is listed. */
+export function attentionIcon(kind: SpaceAttention['kind']): string {
+  return {
+    permission: 'i-lucide-shield-question',
+    ask_user: 'i-lucide-message-circle-question',
+    approval: 'i-lucide-stamp',
+    squad: 'i-lucide-paw-print',
+    unreachable: 'i-lucide-unplug'
+  }[kind]
+}
+
+export interface StripSpace {
+  id: string
+  name: string
+  /** display location: `Local`, `SSH homelab.local`, `Devcontainer` */
+  location: string
+  branch: string | null
+  pinned: boolean
+  pinOrder?: number
+  live: boolean
+  /** Parked by Suspend (H24): not live, its tile kept in the strip, dimmed, for a one-click resume. */
+  suspended: boolean
+  /** Why Familiars' automatic runs skip it (switched off, no git); null when they run there. */
+  familiarsSkip: FamiliarsSkip | null
+  /** epoch ms the space became live; tie-break for spaces with nothing pending */
+  openedAt: number
+  /** epoch ms the space was last opened, for the inactive peek */
+  lastOpened: number
+  attention: SpaceAttention[]
+  /** its chats with a turn running: the chat's title and what it is doing now */
+  agents: { name: string; step: string; conversationId?: string }[]
+  devServers: string[]
+  /** null until its peek first opens (`peekBoard`), or when it has no board */
+  board: BoardCounts | null
+  /** the space's folder, when it is on this machine; its icon is looked up there */
+  path?: string
+  /** the project's own app icon as a data URL, when one was found */
+  icon?: string
+}
+
+/**
+ * The tile's fallback mark: two uppercase letters, the initials of the first
+ * two words (`kleron-site` → KS, `mediaTools` → MT) or the first two letters of
+ * a one-word name (`oscine` → OS).
+ */
+export function monogram(name: string): string {
+  const words = name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  const mark = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)
+  return mark.toUpperCase()
+}
+
+/** Icon lookups by folder: undefined = not asked yet, null = none found. */
+const icons = reactive(new Map<string, string | null>())
+
+function iconFor(path: string | undefined): string | undefined {
+  return path ? (icons.get(path) ?? undefined) : undefined
+}
+
+const masks = new Map<string, string | null>()
+
+/**
+ * An SVG icon as a CSS mask, so the tile can fill it with a theme colour
+ * (currentColor) instead of the project's own palette. A full-size background
+ * plate (the first shape painted, a rect or circle covering the viewBox, common
+ * in app icons and favicons) is dropped first, or the mask would be a solid tile.
+ * Null for raster icons, which keep their own colours. Memoised per icon.
+ */
+export function svgMask(icon: string | undefined): string | null {
+  if (!icon?.startsWith('data:image/svg+xml')) return null
+  const cached = masks.get(icon)
+  if (cached !== undefined) return cached
+  let mask: string | null = null
+  try {
+    const source = atob(icon.slice(icon.indexOf(',') + 1))
+    const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
+    const svg = doc.documentElement
+    if (svg.nodeName === 'svg') {
+      const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
+      const plate = firstShape(svg)
+      const shapes = svg.querySelectorAll(SHAPES).length
+      if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}")`
+    }
+  } catch {
+    mask = null // unreadable svg: show it as an image instead
+  }
+  masks.set(icon, mask)
+  return mask
+}
+
+const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,use,text,image'
+/** Elements that draw nothing; skipped when looking for the first shape. */
+const NON_DRAWING = new Set(['defs', 'metadata', 'title', 'desc', 'style', 'sodipodi:namedview'])
+
+/**
+ * The first shape painted, in document order: a plate sits behind everything
+ * else, often inside an editor's layer group (Inkscape) after its metadata.
+ */
+function firstShape(parent: Element): Element | null {
+  for (const child of Array.from(parent.children)) {
+    if (NON_DRAWING.has(child.nodeName)) continue
+    if (child.nodeName === 'g') {
+      const inner = firstShape(child)
+      if (inner) return inner
+      continue
+    }
+    return child
+  }
+  return null
+}
+
+function isPlate(el: Element, vbW: number, vbH: number): boolean {
+  const num = (name: string): number => Number(el.getAttribute(name) ?? 0)
+  const covers = (value: string | null, full: number): boolean =>
+    value === '100%' || (Number.isFinite(full) && Number(value) >= full * 0.95)
+  if (el.nodeName === 'rect') {
+    return (
+      num('x') <= 0 &&
+      num('y') <= 0 &&
+      covers(el.getAttribute('width'), vbW) &&
+      covers(el.getAttribute('height'), vbH)
+    )
+  }
+  if (el.nodeName === 'circle') {
+    return Number.isFinite(vbW) && num('r') >= (Math.min(vbW, vbH) / 2) * 0.95
+  }
+  return false
+}
+
+/** Ask main once per folder; called from a watcher, never from a computed. */
+function ensureIcon(path: string): void {
+  if (icons.has(path)) return
+  icons.set(path, null)
+  window.api
+    .projectSpaceIcon(path)
+    .then((url) => icons.set(path, url))
+    .catch(() => icons.set(path, null)) // no icon is fine: the monogram stands in
+}
+
+/**
+ * The grid leaves room for the strip: taken as the strip opens (both animate
+ * together), given back only after its fade-out ends (App.vue). Native views
+ * re-measure when it flips, since the grid moves without necessarily resizing.
+ */
+export const stripReserved = ref(false)
+
+/** A Hub ↔ space change is animating. */
+const switching = ref(false)
+
+/** How long a Hub ↔ space change runs, delay included (App.vue's stage classes). */
+export const SWITCH_MS = 380
+
+/**
+ * Native views (Preview, artifacts) paint above the DOM, so they can't fade
+ * with the grid. While the space is behind the Hub, on its way in or out, or
+ * under the cold-return veil, they show their still frame (which does move
+ * with the grid) or nothing.
+ */
+export const spaceVeiled = computed(() => atHub.value || switching.value || veilUp.value)
+
+let switchTimer: number | undefined
+function beginSwitch(): void {
+  switching.value = true
+  window.clearTimeout(switchTimer)
+  switchTimer = window.setTimeout(() => (switching.value = false), SWITCH_MS)
+}
+
+/** Sets the Hub flag, animating only when it actually changes. */
+function setAtHub(value: boolean): void {
+  if (atHub.value === value) return
+  beginSwitch()
+  atHub.value = value
+}
+
+export function spaceStatus(space: StripSpace): SpaceStatus {
+  if (space.attention.length > 0) return 'needs-you'
+  return space.agents.length > 0 || space.devServers.length > 0 ? 'running' : 'idle'
+}
+
+/**
+ * H19: pins in fixed `pinOrder` slots; the other live spaces with the
+ * longest-waiting unresolved attention item first, then the ones with nothing
+ * pending in the order they were opened, then the suspended ones (H24), most
+ * recently opened first.
+ */
+export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others: StripSpace[] } {
+  const pinned = spaces
+    .filter((s) => s.pinned)
+    .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0))
+  const oldest = (s: StripSpace): number =>
+    s.attention.length ? Math.min(...s.attention.map((a) => a.createdAt)) : Infinity
+  const live = spaces
+    .filter((s) => !s.pinned && s.live)
+    .sort((a, b) => oldest(a) - oldest(b) || a.openedAt - b.openedAt)
+  const parked = spaces
+    .filter((s) => !s.pinned && s.suspended)
+    .sort((a, b) => b.lastOpened - a.lastOpened)
+  return { pinned, others: [...live, ...parked] }
+}
+
+// --- the space registry (WS35-1) --------------------------------------------
+//
+// Main owns the registry (`spaces:*` IPC); this is the window's mirror,
+// refreshed on every `spaces:changed`. Opens are recorded where they happen
+// (app store, workspace store), not here.
+
+/** Every known space, most recently opened first. */
+const registry = ref<SpaceEntry[]>([])
+let registryWired = false
+
+async function loadRegistry(): Promise<void> {
+  try {
+    registry.value = await window.api.spacesList()
+  } catch (err) {
+    notifyError({ title: "Couldn't load your spaces", error: err })
+  }
+}
+
+function wireRegistry(): void {
+  if (registryWired) return
+  registryWired = true
+  window.api.onSpacesChanged(() => void loadRegistry())
+  void loadRegistry()
+}
+
+// --- Familiars' automatic runs ------------------------------------------------
+//
+// Whether a live space's folder has git comes from main (the folder a job
+// would work in). Re-read whenever the registry or the live set changes, so a
+// `git init` shows up on the next open or switch.
+
+const gitless = reactive(new Map<SpaceId, boolean>())
+const gitChecking = new Set<SpaceId>()
+
+function checkGit(id: SpaceId): void {
+  if (gitChecking.has(id)) return
+  gitChecking.add(id)
+  window.api
+    .spacesFamiliarsSkip(id)
+    .then((skip) => gitless.set(id, skip === 'no-git'))
+    // A glance: a failed check keeps what was shown.
+    .catch(swallowTransient(undefined, 'space git check'))
+    .finally(() => gitChecking.delete(id))
+}
+
+/** Why Familiars' automatic runs skip the space; no git wins, as the switch can't help it. */
+function familiarsSkipOf(entry: SpaceEntry): FamiliarsSkip | null {
+  if (gitless.get(entry.id)) return 'no-git'
+  return entry.familiarsOff ? 'off' : null
+}
+
+// --- board counts (H7) -------------------------------------------------------
+//
+// The kanban store holds only the shown space's board, so the peek reads a
+// space's counts from main by its PM root, when its peek opens. A board change
+// in a space already peeked refreshes its counts.
+
+const boards = reactive(new Map<SpaceId, BoardCounts | null>())
+let boardsWired = false
+
+async function loadBoard(id: SpaceId): Promise<void> {
+  const root = useAppStore().projectFor(id)?.path
+  if (!root) return
+  // A peek is a glance: a failed read keeps the last counts, quietly.
+  const snapshot = await window.api
+    .kanbanGetBoard(root)
+    .catch(swallowTransient(undefined, 'space peek board'))
+  if (snapshot !== undefined) boards.set(id, countBoard(snapshot))
+}
+
+/** A peek opened: read the space's board counts, and keep them current from then on. */
+export function peekBoard(id: SpaceId): void {
+  if (!boardsWired) {
+    boardsWired = true
+    window.api.onKanbanChanged((tag) => {
+      const ids = tag?.spaceIds ?? (shownSpaceId.value ? [shownSpaceId.value] : [])
+      for (const changed of ids) if (boards.has(changed)) void loadBoard(changed)
+    })
+  }
+  void loadBoard(id)
+}
+
+/** A strip tile's location label: `Local`, `SSH homelab.local`, `Devcontainer`. */
+function locationLabel(entry: SpaceEntry): string {
+  const loc = entry.location
+  if (loc.type === 'ssh') return `SSH ${loc.host}`
+  return loc.type === 'devcontainer' ? 'Devcontainer' : 'Local'
+}
+
+/**
+ * A registry entry as a strip tile. Runtime fields the registry doesn't know
+ * (branch, agents, attention, board) start empty for the caller to fill.
+ */
+export function toStripSpace(entry: SpaceEntry, live: boolean): StripSpace {
+  const lastOpened = new Date(entry.lastOpened).getTime()
+  const path = entry.location.type === 'ssh' ? undefined : entry.location.path
+  return {
+    id: entry.id,
+    name: entry.name,
+    location: locationLabel(entry),
+    branch: null,
+    pinned: entry.pinned,
+    pinOrder: entry.pinOrder,
+    live,
+    suspended: !live && entry.suspended === true,
+    familiarsSkip: familiarsSkipOf(entry),
+    openedAt: live ? lastOpened : 0,
+    lastOpened,
+    attention: [],
+    agents: [],
+    devServers: [],
+    board: null,
+    path,
+    icon: iconFor(path)
+  }
+}
+
+export interface SpaceRegistryApi {
+  /** Every known space, most recently opened first. */
+  entries: Readonly<Ref<readonly SpaceEntry[]>>
+  /** Derived, never stored. In P1 the live space is the one this window has open. */
+  liveId: ComputedRef<string | null>
+  setPinned: (id: string, pinned: boolean) => Promise<void>
+  /** Stop or allow Familiars' automatic runs in a space. */
+  setFamiliarsOff: (id: string, off: boolean) => Promise<void>
+  /** Pins in this order; pins left out follow. */
+  reorderPins: (ids: string[]) => Promise<void>
+  rename: (id: string, name: string) => Promise<void>
+  /** Forget a space; its folder is untouched. */
+  remove: (id: string) => Promise<void>
+  /** Show its folder (or workspace file) in the OS file manager. */
+  reveal: (id: string) => Promise<void>
+  /**
+   * Open a space this window doesn't have open: in P1, a normal project (or
+   * workspace) switch. Resolves true once it is the live space.
+   */
+  open: (entry: SpaceEntry) => Promise<boolean>
+}
+
+/** Run a registry change; the broadcast refreshes the mirror. Failures are reported. */
+async function change(title: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run()
+  } catch (err) {
+    notifyError({ title, error: err })
+  }
+}
+
+export function useSpaceRegistry(): SpaceRegistryApi {
+  wireRegistry()
+  const appStore = useAppStore()
+  const workspaceStore = useWorkspaceStore()
+  const liveId = computed(() =>
+    liveSpaceId(
+      registry.value,
+      appStore.currentProject?.path ?? null,
+      workspaceStore.workspace?.filePath ?? null
+    )
+  )
+  return {
+    entries: registry,
+    liveId,
+    setPinned: (id, pinned) =>
+      change(pinned ? "Couldn't pin the space" : "Couldn't unpin the space", () =>
+        window.api.spacesSetPinned(id, pinned)
+      ),
+    setFamiliarsOff: (id, off) =>
+      change(
+        off ? "Couldn't switch Familiars off here" : "Couldn't switch Familiars back on here",
+        () => window.api.spacesSetFamiliarsOff(id, off)
+      ),
+    reorderPins: (ids) =>
+      change("Couldn't reorder pinned spaces", () => window.api.spacesReorderPins(ids)),
+    rename: (id, name) =>
+      change("Couldn't rename the space", () => window.api.spacesRename(id, name)),
+    remove: (id) => change("Couldn't remove the space", () => window.api.spacesRemove(id)),
+    reveal: (id) => change("Couldn't reveal the space's folder", () => window.api.spacesReveal(id)),
+    open: async (entry) => {
+      if (entry.id === liveId.value) return true
+      const path = localPath(entry)
+      if (!path) return false
+      try {
+        if (entry.kind === 'workspace') {
+          // openWorkspaceAt reports its own failures.
+          if (!(await openWorkspaceAt(path))) return false
+        } else {
+          const opened = await appStore.openProject({ path, name: entry.name })
+          if (!opened.ok) {
+            notifyClaimRefused(entry.name, opened.holder)
+            return false
+          }
+        }
+      } catch (err) {
+        notifyError({ title: `Couldn't open ${entry.name}`, error: err })
+        return false
+      }
+      // Still not live: onboarding stopped the open to ask for a mode first.
+      return liveId.value === entry.id
+    }
+  }
+}
+
+type HubLayoutKey = 'hub.columnExpanded' | 'hub.rightColumnExpanded' | 'hub.stripOpen'
+
+/**
+ * A Hub column's (or the strip's) open state, kept across switches and
+ * restarts. A failed save is reported and rolled back.
+ */
+export function useHubLayoutSetting(key: HubLayoutKey): WritableComputedRef<boolean> {
+  const settings = useSettingsStore()
+  return computed({
+    get: () => settings.get(key),
+    set: (value) => {
+      if (settings.get(key) === value) return
+      settings
+        .set(key, value)
+        .catch((err) => notifyError({ title: "Couldn't save the Hub's layout", error: err }))
+    }
+  })
+}
+
+export interface SpacesStripApi {
+  /** The persistent registry the strip's tiles are built from (`toStripSpace`). */
+  registry: SpaceRegistryApi
+  /** The strip is open in a space; kept across switches and restarts (`hub.stripOpen`). */
+  open: WritableComputedRef<boolean>
+  atHub: Ref<boolean>
+  /** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
+  hubColumnExpanded: WritableComputedRef<boolean>
+  /** Every space this window can open, most recently opened first; `orderStrip` picks the strip's. */
+  spaces: ComputedRef<StripSpace[]>
+  /** The live space; null when none is open. */
+  currentId: ComputedRef<string | null>
+  attentionElsewhere: ComputedRef<boolean>
+  /** unresolved items in other live spaces; a rise restarts the logo's cycle */
+  attentionCount: ComputedRef<number>
+  /** H15: in a space it opens and closes the strip; in the Hub it folds the Spaces column */
+  toggle: () => void
+  goHub: () => void
+  /** The Go to Hub key: to the Hub from a space, back to the live space from the Hub. */
+  toggleHub: () => void
+  /**
+   * Where Back to last space goes: from the Hub, the space behind it; in a
+   * space, the live space shown before it. Null when there is none.
+   */
+  backTargetId: ComputedRef<string | null>
+  /** Back to last space: to `backTargetId`, or to the Hub when there is none. */
+  backToLast: () => void
+  /**
+   * Leave the Hub for a space, opening it first when it isn't live. The strip
+   * stays open in it (H15: the strip stays put, only the area to its right
+   * changes). Resolves false when the space didn't open; failures are reported.
+   */
+  enterSpace: (id: string) => Promise<boolean>
+  /** Hub ↔ space follows the real project; see `atHub`. */
+  syncToProject: (hasProject: boolean) => void
+  togglePin: (id: string) => void
+  /**
+   * Suspend a space (H24): it stops, and its tile stays in the strip, dimmed.
+   * A busy one asks first (H25). Failures are reported.
+   */
+  suspend: (id: string) => Promise<void>
+  /** Close a space: it stops and drops to the Hub's Inactive list. A suspended one just drops. */
+  close: (id: string) => Promise<void>
+  /** Every live space's peek status, for main's `kleron_spaces_list` (App.vue pushes it). */
+  statusReports: ComputedRef<SpaceStatusReport[]>
+  /** The Spaces menu, for the menu bar and the macOS native menu. */
+  menu: ComputedRef<SpacesMenuModel>
+  /** Run a Spaces menu pick, from either menu. */
+  runMenuAction: (action: SpacesMenuAction) => void
+}
+
+export function useSpacesStrip(): SpacesStripApi {
+  const appStore = useAppStore()
+  const gitStore = useGitStore()
+  const registry = useSpaceRegistry()
+  const needsYou = useNeedsYouBySpace()
+  const hubColumnExpanded = useHubLayoutSetting('hub.columnExpanded')
+  const open = useHubLayoutSetting('hub.stripOpen')
+  const { resolve } = useShortcuts()
+
+  const chat = useChatStore()
+
+  const toAttention = ({ kind, label, createdAt }: SpaceAttention): SpaceAttention => ({
+    kind,
+    label,
+    createdAt
+  })
+
+  const spaces = computed<StripSpace[]>(() => {
+    const liveIds = new Set(appStore.liveSpaceIds)
+    return (
+      registry.entries.value
+        // P1 opens local spaces only, and workspaces only where they are enabled (WS19).
+        .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
+        .map((entry) => {
+          const current = entry.id === registry.liveId.value
+          const space = toStripSpace(entry, current || liveIds.has(entry.id))
+          if (current) space.branch = gitStore.branch
+          if (space.live) {
+            space.attention = (needsYou.value.get(entry.id) ?? []).map(toAttention)
+            space.agents = chat
+              .runningTurnsIn(entry.id)
+              .map(({ id, title, step }) => ({ name: title, step, conversationId: id }))
+            space.devServers = devServersIn(entry.id)
+            space.board = boards.get(entry.id) ?? null
+          }
+          return space
+        })
+    )
+  })
+
+  watch(
+    () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
+    (paths) => paths.forEach(ensureIcon),
+    { immediate: true }
+  )
+  watch(
+    [
+      () => [...new Set([registry.liveId.value, ...appStore.liveSpaceIds])].join('\n'),
+      registry.entries
+    ],
+    ([ids]) => ids.split('\n').filter(Boolean).forEach(checkGit),
+    { immediate: true }
+  )
+
+  const currentId = computed(() => registry.liveId.value)
+
+  // The peek's own data, with each item's chat, for the Hub's agents.
+  const statusReports = computed<SpaceStatusReport[]>(() =>
+    spaces.value
+      .filter((s) => s.live)
+      .map((s) => ({
+        id: s.id,
+        status: spaceStatus(s),
+        attention: (needsYou.value.get(s.id) ?? []).map((item) => ({
+          kind: item.kind,
+          label: item.label,
+          createdAt: item.createdAt,
+          context: item.context,
+          ...(item.target.kind === 'conversation'
+            ? { conversationId: item.target.conversationId }
+            : {})
+        })),
+        agents: s.agents,
+        devServers: s.devServers
+      }))
+  )
+
+  /** The logo dot: another live space needs you (the visible one's prompts are on screen). */
+  const attentionElsewhere = computed(() =>
+    spaces.value.some((s) => s.live && s.id !== currentId.value && s.attention.length > 0)
+  )
+
+  const attentionCount = computed(() =>
+    spaces.value
+      .filter((s) => s.live && s.id !== currentId.value)
+      .reduce((n, s) => n + s.attention.length, 0)
+  )
+
+  function toggle(): void {
+    if (atHub.value) hubColumnExpanded.value = !hubColumnExpanded.value
+    else open.value = !open.value
+  }
+
+  function goHub(): void {
+    setAtHub(true)
+  }
+
+  function toggleHub(): void {
+    if (!atHub.value) return goHub()
+    if (currentId.value) void enterSpace(currentId.value) // reports its own failures
+  }
+
+  const backTargetId = computed<string | null>(() => {
+    // The warm grids' order (shown spaces, most recent first), live ones only.
+    const live = new Set(appStore.liveSpaceIds)
+    const recent = recentlyShown.value.filter((id) => live.has(id))
+    if (atHub.value) return currentId.value ?? recent[0] ?? null
+    return recent.find((id) => id !== currentId.value) ?? null
+  })
+
+  function backToLast(): void {
+    const id = backTargetId.value
+    // enterSpace reports its own failures.
+    if (id) void enterSpace(id)
+    else if (!atHub.value) goHub()
+  }
+
+  /** Make `id` the live space, opening it when needed. Failures are reported. */
+  async function showLive(id: string): Promise<boolean> {
+    if (id === registry.liveId.value) return true
+    const entry = registry.entries.value.find((e) => e.id === id)
+    if (!entry) {
+      notifyError({
+        title: "Couldn't open the space",
+        description: 'It is no longer in Spaces. Open its folder from the Hub.'
+      })
+      return false
+    }
+    // registry.open reports its own failures.
+    return registry.open(entry)
+  }
+
+  function arrive(): void {
+    open.value = true
+    setAtHub(false)
+  }
+
+  async function enterSpace(id: string): Promise<boolean> {
+    // H22: a space whose grid isn't mounted is rebuilt under the veil, and
+    // the camera moves only once the grid has settled. Warm ones just show.
+    const layout = useLayoutStore()
+    if (id === shownSpaceId.value || layout.hasGrid(id)) {
+      if (!(await showLive(id))) return false
+      arrive()
+      return true
+    }
+    return runVeiledSwitch({
+      from: atHub.value ? null : shownSpaceId.value,
+      enter: () => showLive(id),
+      restored: () => layout.whenGridRestored(id),
+      reveal: arrive
+    })
+  }
+
+  function syncToProject(hasProject: boolean): void {
+    if (!hasProject) setAtHub(true)
+    else if (atHub.value) setAtHub(false)
+  }
+
+  function togglePin(id: string): void {
+    const entry = registry.entries.value.find((e) => e.id === id)
+    if (entry) void registry.setPinned(id, !entry.pinned) // reports its own failures
+  }
+
+  /** A tile's id is its registry entry's, which is also its live space id (WS35-9). */
+  async function end(how: 'suspend' | 'close', id: string): Promise<void> {
+    try {
+      await (how === 'suspend' ? appStore.suspendSpace(id) : appStore.closeSpace(id))
+    } catch (err) {
+      notifyError({
+        title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
+        error: err
+      })
+    }
+  }
+
+  /**
+   * Go to Hub (in the Hub, Back to <space> instead), Back to <the space before>
+   * in a space when there is one, Show/Hide Spaces Strip (Fold/Unfold Spaces
+   * Column in the Hub); then Needs you (longest-waiting first), Open (the other
+   * live spaces, current one checked), Pinned (pins that aren't open) and
+   * Suspended (the other parked tiles); then, in a space, Suspend and Close.
+   */
+  const menu = computed<SpacesMenuModel>(() => {
+    const current = currentId.value
+    const { pinned, others } = orderStrip(spaces.value)
+    const live = [...pinned, ...others].filter((s) => s.live)
+    const needsYouHere = live.filter((s) => s.id !== current && s.attention.length > 0)
+    const quiet = live.filter((s) => !needsYouHere.includes(s))
+    const closedPins = pinned.filter((s) => !s.live)
+    const parked = others.filter((s) => s.suspended)
+
+    const item = (s: StripSpace): SpacesMenuItem => ({
+      label: s.name,
+      action: enterSpaceAction(s.id),
+      kind:
+        s.id === current
+          ? 'current'
+          : s.live
+            ? spaceStatus(s)
+            : s.suspended && !s.pinned
+              ? 'suspended'
+              : 'pinned',
+      suffix: s.location === 'Local' ? undefined : s.location
+    })
+
+    const backId = backTargetId.value
+    const backName = spaces.value.find((s) => s.id === backId)?.name
+    const hubKey = resolve('spaces.goToHub') || undefined
+    const backKey = resolve('spaces.backToLast') || undefined
+    const stripKey = resolve('spaces.toggleStrip') || undefined
+    const back: SpacesMenuItem | null = backId
+      ? {
+          label: `Back to ${backName ?? 'last space'}`,
+          action: 'spaces:back',
+          kind: 'back',
+          // From the Hub, Go to Hub's key goes back too.
+          shortcut: backKey ?? (atHub.value ? hubKey : undefined)
+        }
+      : null
+    const hub: SpacesMenuItem = {
+      label: 'Go to Hub',
+      action: 'spaces:hub',
+      kind: 'hub',
+      shortcut: hubKey
+    }
+    const sections: SpacesMenuSection[] = [
+      {
+        items: [
+          ...(atHub.value ? [back ?? hub] : back ? [hub, back] : [hub]),
+          {
+            label: atHub.value
+              ? hubColumnExpanded.value
+                ? 'Fold Spaces Column'
+                : 'Unfold Spaces Column'
+              : open.value
+                ? 'Hide Spaces Strip'
+                : 'Show Spaces Strip',
+            action: 'spaces:toggle-strip',
+            kind: 'strip',
+            shortcut: stripKey
+          }
+        ]
+      }
+    ]
+    if (needsYouHere.length) sections.push({ label: 'Needs you', items: needsYouHere.map(item) })
+    if (quiet.length) sections.push({ label: 'Open', items: quiet.map(item) })
+    if (closedPins.length) sections.push({ label: 'Pinned', items: closedPins.map(item) })
+    if (parked.length) sections.push({ label: 'Suspended', items: parked.map(item) })
+    if (current && !atHub.value) {
+      sections.push({
+        items: [
+          {
+            label: 'Suspend Space',
+            action: 'spaces:suspend',
+            kind: 'suspend',
+            shortcut: resolve('spaces.suspendSpace') || undefined
+          },
+          {
+            label: 'Close Space',
+            action: 'spaces:close',
+            kind: 'close',
+            shortcut: resolve('spaces.closeSpace') || undefined
+          }
+        ]
+      })
+    }
+    return { count: needsYouHere.length, sections }
+  })
+
+  function runMenuAction(action: SpacesMenuAction): void {
+    if (action === 'spaces:hub') return goHub()
+    if (action === 'spaces:back') return backToLast()
+    if (action === 'spaces:toggle-strip') return toggle()
+    if (action === 'spaces:suspend' || action === 'spaces:close') {
+      // Only offered in a space: the one on screen.
+      if (currentId.value && !atHub.value) {
+        void end(action === 'spaces:suspend' ? 'suspend' : 'close', currentId.value)
+      }
+      return
+    }
+    const id = spaceIdOf(action)
+    if (id) void enterSpace(id) // reports its own failures
+  }
+
+  return {
+    registry,
+    open,
+    atHub,
+    hubColumnExpanded,
+    spaces,
+    currentId,
+    attentionElsewhere,
+    attentionCount,
+    toggle,
+    goHub,
+    toggleHub,
+    backTargetId,
+    backToLast,
+    enterSpace,
+    syncToProject,
+    togglePin,
+    suspend: (id) => end('suspend', id),
+    close: (id) => end('close', id),
+    statusReports,
+    menu,
+    runMenuAction
+  }
+}

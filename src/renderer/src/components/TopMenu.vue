@@ -1,7 +1,10 @@
 <template>
   <UHeader
     title=""
-    :ui="{ root: 'titlebar-drag titlebar-inset', container: 'mx-0 !px-2 !max-w-none' }"
+    :ui="{
+      root: headerRootClass,
+      container: 'mx-0 !px-2 !max-w-none'
+    }"
     :toggle="false"
   >
     <template #left>
@@ -10,30 +13,38 @@
         class="flex items-center gap-2"
         @pointerdown.capture="captureMenuTarget"
       >
+        <!-- First in the row, ahead of the collapsed menu, so its centre (px-2 +
+             half of 36px = 26px) never moves; the Spaces strip is sized to that
+             centre rather than the header reserving a cell for the strip -->
+        <HubLogoButton />
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
         <UDropdownMenu
           :items="mobileMenuItems"
           size="sm"
           :modal="false"
-          :content="{ align: 'start', onCloseAutoFocus }"
+          :open="openMenu === COLLAPSED_MENU"
+          :content="menuContent"
           :ui="{ content: 'w-56' }"
           :class="minimalTopMenu ? '' : 'lg:hidden'"
+          @update:open="setMenuOpen(COLLAPSED_MENU, $event)"
         >
           <UButton
+            :ref="(el) => setMenuTrigger(COLLAPSED_MENU, el)"
             icon="i-lucide-menu"
             variant="ghost"
             color="neutral"
             size="sm"
             aria-label="Menu"
+            :class="openMenu === COLLAPSED_MENU ? menuTriggerClass : ''"
           />
+          <template #content-top="{ sub }">
+            <TabJoinSeam
+              v-if="!sub"
+              :join="openMenu === COLLAPSED_MENU ? menuJoin : null"
+            />
+          </template>
         </UDropdownMenu>
-        <span class="font-mono text-lg font-medium text-primary">
-          <Logo
-            width="24"
-            height="24"
-          />
-        </span>
         <div
           class="items-center"
           :class="minimalTopMenu ? 'hidden' : 'hidden lg:flex'"
@@ -47,16 +58,40 @@
               :items="menu.items"
               size="sm"
               :modal="false"
-              :content="{ align: 'start', onCloseAutoFocus }"
+              :open="openMenu === menu.label"
+              :content="menuContent"
               :ui="{ content: 'w-56' }"
+              @update:open="setMenuOpen(menu.label, $event)"
             >
               <UButton
+                :ref="(el) => setMenuTrigger(menu.label, el)"
                 :label="menu.label"
                 variant="ghost"
                 color="neutral"
                 size="sm"
+                :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
-              />
+              >
+                <!-- Inverted neutral reads under any theme or token set -->
+                <template
+                  v-if="menu.count"
+                  #trailing
+                >
+                  <UBadge
+                    :label="String(menu.count)"
+                    color="neutral"
+                    variant="solid"
+                    size="sm"
+                    class="min-w-4 justify-center rounded-full px-1 py-0 text-[10px] leading-4"
+                  />
+                </template>
+              </UButton>
+              <template #content-top="{ sub }">
+                <TabJoinSeam
+                  v-if="!sub"
+                  :join="openMenu === menu.label ? menuJoin : null"
+                />
+              </template>
             </UDropdownMenu>
             <UButton
               v-else
@@ -69,21 +104,25 @@
           </template>
         </div>
       </div>
-      <!-- macOS uses the native menu bar, so only the logo sits here, beside
-           the traffic lights (titlebar-inset pads past them) -->
+      <!-- macOS uses the native menu bar, so only the logo sits here, first at
+           26px like Windows and Linux, with the traffic lights to its right
+           (trafficLightPosition, WindowManager.ts). The pad clears the lights:
+           a fixed 4.75rem past the logo's 2.75rem, or the overlay's own inset
+           if Chromium reports one further right. -->
       <span
         v-else
-        class="flex items-center text-primary"
+        class="flex items-center"
       >
-        <Logo
-          width="24"
-          height="24"
+        <HubLogoButton />
+        <span
+          aria-hidden="true"
+          class="w-[max(4.75rem,calc(env(titlebar-area-x,0px)_-_2.75rem))] shrink-0"
         />
       </span>
     </template>
 
     <template
-      v-if="hasProject"
+      v-if="inSpace"
       #default
     >
       <ProjectPicker />
@@ -92,7 +131,7 @@
     <template #right>
       <section class="flex items-center gap-2 justify-end w-full">
         <UTooltip
-          v-if="hasProject && layoutStore.editorModeAllowed"
+          v-if="inSpace && layoutStore.editorModeAllowed"
           :text="workspaceMode === 'editor' ? 'Switch to Chat Mode' : 'Switch to Editor Mode'"
         >
           <UButton
@@ -108,7 +147,7 @@
           />
         </UTooltip>
         <UDropdownMenu
-          v-if="hasProject"
+          v-if="inSpace"
           :items="presetItems"
           size="sm"
           :modal="false"
@@ -284,11 +323,17 @@
 
 <script setup lang="ts">
 import Logo from './layout/Logo.vue'
+import HubLogoButton from './hub/HubLogoButton.vue'
+import HubGlyph from './hub/HubGlyph.vue'
+import { useSpaceRegistry, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { localSpaces } from '@shared/spaces'
+import { isSpacesMenuAction, type SpacesMenuItemKind } from '@shared/spacesMenu'
 import ProjectPicker from './ProjectPicker.vue'
+import TabJoinSeam from './layout/TabJoinSeam.vue'
+import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, markRaw, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
@@ -303,7 +348,6 @@ import { stepUiScale } from '@shared/settings/defaults'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { basename } from 'path-browserify'
-import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import {
   menuSchema,
   isPaletteCommandAction,
@@ -318,8 +362,9 @@ import {
   isEditableTarget,
   type EditTarget
 } from '@renderer/utils/editTarget'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import {
   saveWorkspaceAs,
@@ -362,15 +407,26 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
     }))
   ]
 })
-const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
-const recentProjects = ref<RecentProject[]>([])
-const recentWorkspaces = ref<RecentWorkspace[]>([])
+// File > Open Recent: the space registry's newest ten of each kind (WS35-1).
+const spaceRegistry = useSpaceRegistry()
+const recentProjects = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'project').slice(0, 10)
+)
+const recentWorkspaces = computed(() =>
+  localSpaces(spaceRegistry.entries.value, 'workspace').slice(0, 10)
+)
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 const isMac = computed(() => window.api.platform === 'darwin')
+// macOS keeps the corner for the logo (H20): the lights sit after it, so the
+// header isn't inset past them; its left slot pads after them instead.
+const headerRootClass = computed(
+  () =>
+    `titlebar-drag ${isMac.value ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
+)
 
 const openSourcePackages = [
   {
@@ -406,31 +462,6 @@ const openSourcePackages = [
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
 ]
 
-async function refreshRecentProjects(): Promise<void> {
-  const raw = await window.api.storeGet('recentProjects')
-  const list = Array.isArray(raw) ? raw : []
-  recentProjects.value = list
-    .filter(
-      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
-    )
-    .slice(0, 10)
-}
-
-async function refreshRecentWorkspaces(): Promise<void> {
-  const raw = await window.api.storeGet('recentWorkspaces')
-  const list = Array.isArray(raw) ? raw : []
-  recentWorkspaces.value = list
-    .filter(
-      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
-    )
-    .slice(0, 10)
-}
-
-function refreshRecents(): void {
-  void refreshRecentProjects()
-  void refreshRecentWorkspaces()
-}
-
 let unsubscribeMenuAction: (() => void) | null = null
 
 /** App-UI zoom = the `appearance.uiScale` setting, stepped along UI_SCALE_STEPS. */
@@ -440,9 +471,9 @@ async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
 }
 
 onMounted(() => {
-  refreshRecents()
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
-    runMenuAction(action as MenuActionId)
+    if (isSpacesMenuAction(action)) spacesStrip.runMenuAction(action)
+    else runMenuAction(action as MenuActionId)
   })
 })
 
@@ -450,38 +481,21 @@ onUnmounted(() => {
   unsubscribeMenuAction?.()
 })
 
-watch(() => appStore.currentProject, refreshRecents)
-
-function notifyAlreadyOpen(): void {
-  useToast().add({
-    title: 'Already open',
-    description: 'That project is open in another Kleron window.',
-    color: 'warning',
-    icon: 'i-lucide-lock'
-  })
-}
-
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  if (!(await appStore.openProject(project))) {
-    notifyAlreadyOpen()
-    return
-  }
-  router.push('/welcome')
+  const opened = await appStore.openProject(project)
+  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
-  if (!(await appStore.openProject({ path, name }))) {
-    notifyAlreadyOpen()
-    return
-  }
-  router.push('/welcome')
+  const opened = await appStore.openProject({ path, name })
+  if (!opened.ok) notifyClaimRefused(name, opened.holder)
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
-  if (await openWorkspaceAt(path)) router.push('/welcome')
+  await openWorkspaceAt(path)
 }
 
 function toggleDockviewPanel(panelId: string): void {
@@ -492,11 +506,11 @@ function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
 }
 
-// Settings opens differently per app state: with a project, it's a Dockview panel
-// in the workspace; on the welcome screen (no project) the panel can't mount, so
-// fall back to the right-side slideover.
+// Settings opens differently per app state: in a space, it's a Dockview panel in
+// the grid; in the Hub the grid is hidden (or there is none), so it's the
+// right-side slideover.
 function toggleSettings(): void {
-  if (hasProject.value) {
+  if (inSpace.value) {
     if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
     toggleDockviewPanel('settings')
   } else {
@@ -505,7 +519,7 @@ function toggleSettings(): void {
 }
 
 function isSettingsOpen(): boolean {
-  return hasProject.value ? isPanelOpen('settings') : settingsNavigation.isOpen
+  return inSpace.value ? isPanelOpen('settings') : settingsNavigation.isOpen
 }
 
 /** Focus + selection from just before a top menu opened; Edit actions run against it. */
@@ -525,6 +539,43 @@ function onCloseAutoFocus(event: Event): void {
   const lost = !document.activeElement || document.activeElement === document.body
   if (target && lost) restoreEditTarget(target)
 }
+
+// ── Open menu joins its sheet ──────────────────────────────────────────────
+// As with the panel "+" (PanelTabAdd), the open menu button becomes a tab and
+// its sheet hangs flush off it. One menu is open at a time, so the bar and the
+// collapsed menu share a single join keyed by the open menu.
+const COLLAPSED_MENU = '\0collapsed'
+const openMenu = ref<string | null>(null)
+const menuTriggers = new Map<string, HTMLElement>()
+
+function setMenuTrigger(key: string, el: unknown): void {
+  const node = (el as { $el?: unknown } | null)?.$el
+  if (node instanceof HTMLElement) menuTriggers.set(key, node)
+  else menuTriggers.delete(key)
+}
+
+function setMenuOpen(key: string, value: boolean): void {
+  if (value) openMenu.value = key
+  else if (openMenu.value === key) openMenu.value = null
+}
+
+const {
+  join: menuJoin,
+  sheetCornerClass: menuCornerClass,
+  triggerClass: menuTriggerClass
+} = useTabJoin(
+  () => openMenu.value,
+  () => (openMenu.value ? menuTriggers.get(openMenu.value) : null)
+)
+
+const menuContent = computed(() => ({
+  align: 'start' as const,
+  sideOffset: TAB_JOIN_GAP,
+  onCloseAutoFocus,
+  // The root sheet only; sub-menus take `ui.content`. `relative` places the
+  // seam, and the flare sits outside the sheet, so it must not clip.
+  class: `relative overflow-visible ${menuCornerClass.value}`
+}))
 
 function isEditDisabled(command: EditCommand): boolean {
   const target = menuTarget.value
@@ -556,10 +607,7 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   },
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
   'file:openWorkspace': () => void openWorkspaceFromDialog(),
-  'file:close': async () => {
-    await appStore.closeProject()
-    router.push('/welcome')
-  },
+  'file:close': () => appStore.closeProject(),
   'edit:undo': () => runEditCommand('undo'),
   'edit:redo': () => runEditCommand('redo'),
   'edit:cut': () => runEditCommand('cut'),
@@ -617,6 +665,22 @@ function runMenuAction(action: MenuActionId): void {
   actionHandlers[action]?.()
 }
 
+/** View toggles backed by a Dockview panel, for their checked icon. */
+const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
+  'view:explorer': 'explorer',
+  'view:agents': 'agents',
+  'view:terminal': 'terminal',
+  'view:chat': 'chat',
+  'view:prose': 'prose',
+  'view:git': 'git',
+  'view:history': 'history',
+  'view:editor': 'editor',
+  'view:preview': 'preview',
+  'view:insights': 'insights',
+  'view:wellbeing': 'wellbeing',
+  'view:settings': 'settings'
+}
+
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // Dynamic item: expand into a submenu of recent workspaces + projects. When
   // any workspace exists both groups get a label header; the projects-only case
@@ -649,22 +713,8 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
-  const panelToggleActions: Record<string, string> = {
-    'view:explorer': 'explorer',
-    'view:agents': 'agents',
-    'view:terminal': 'terminal',
-    'view:chat': 'chat',
-    'view:prose': 'prose',
-    'view:git': 'git',
-    'view:history': 'history',
-    'view:editor': 'editor',
-    'view:preview': 'preview',
-    'view:insights': 'insights',
-    'view:wellbeing': 'wellbeing',
-    'view:settings': 'settings'
-  }
   let icon: string | undefined
-  const panelId = panelToggleActions[item.action]
+  const panelId = PANEL_TOGGLE_ACTIONS[item.action]
   if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
   return {
@@ -679,35 +729,110 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 }
 
-/** Hide View toggles for panels that are turned off (WS24-2). */
+/** Hide View toggles for panels that are turned off (WS24-2), and in the Hub what acts on a space. */
 function isLeafOffered(leaf: MenuSchemaLeaf): boolean {
-  return layoutStore.isCommandOffered(leaf.action)
+  return layoutStore.isCommandOffered(leaf.action) && (inSpace.value || isHubLeaf(leaf))
+}
+
+/**
+ * In the Hub, the menus offer only what works there: nothing that needs the
+ * project (`noProject` items), panel toggles and tab/group cycling (the grid
+ * is hidden behind it) or editor commands. Settings opens as the slideover.
+ */
+function isHubLeaf(leaf: MenuSchemaLeaf): boolean {
+  const action: string = leaf.action
+  if (leaf.disabledWhen === 'noProject') return false
+  if (action in EDITOR_NAV_COMMANDS || action in EDITOR_EDIT_COMMANDS) return false
+  if (action.startsWith('panel:')) return false
+  return action === 'view:settings' || !(action in PANEL_TOGGLE_ACTIONS)
 }
 
 interface MenuBarItem {
   label: string
   items?: DropdownMenuItem[][]
+  /** Number badge on the trigger (Spaces: other spaces that need you). */
+  count?: number
 }
 
-const menuBar = computed<MenuBarItem[]>(() =>
-  menuSchema.map((group) => ({
-    label: group.label,
-    items: group.sections
-      .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
-      .filter((section) => section.length > 0)
-  }))
-)
+// The Spaces menu (spec-hub, Spaces menu). Not in menuSchema: its items are
+// the registry's spaces, so the strip builds one model for both this menu and
+// the macOS native one (sent to main below).
+const spacesStrip = useSpacesStrip()
+
+const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = {
+  hub: markRaw(HubGlyph),
+  back: 'i-lucide-undo-2',
+  strip: 'i-lucide-panel-left',
+  current: 'i-lucide-check',
+  'needs-you': 'i-lucide-circle-alert',
+  running: 'i-lucide-circle-play',
+  idle: 'i-lucide-circle',
+  pinned: 'i-lucide-pin',
+  suspended: 'i-lucide-circle-pause',
+  suspend: 'i-lucide-pause',
+  close: 'i-lucide-power'
+}
+
+const spacesMenu = computed<MenuBarItem>(() => {
+  const { count, sections } = spacesStrip.menu.value
+  return {
+    label: 'Spaces',
+    count: count || undefined,
+    items: sections.map((section) => [
+      ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
+      ...section.items.map(
+        (item): DropdownMenuItem => ({
+          label: item.label,
+          icon: SPACES_ITEM_ICONS[item.kind],
+          color: item.kind === 'needs-you' ? 'warning' : undefined,
+          suffix: item.suffix,
+          kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
+          onSelect: () => spacesStrip.runMenuAction(item.action)
+        })
+      )
+    ])
+  }
+})
+
+// macOS: main builds the native Spaces menu (after Go) from the same model,
+// rebuilt whenever it changes; picks come back over `menu:execute`.
+if (isMac.value) {
+  // Compared as JSON: the model is rebuilt on any strip change (a branch, an
+  // icon), most of which leave the menu as it was.
+  watch(
+    () => JSON.stringify(spacesStrip.menu.value),
+    (model) => window.api.setSpacesMenu(JSON.parse(model)),
+    { immediate: true }
+  )
+}
+
+const menuBar = computed<MenuBarItem[]>(() => {
+  const groups: MenuBarItem[] = menuSchema
+    .map((group) => ({
+      label: group.label,
+      items: group.sections
+        .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
+        .filter((section) => section.length > 0)
+    }))
+    // A menu left empty (Go, in the Hub) drops out of the bar
+    .filter((group) => group.items.length > 0)
+  // Spaces leads, beside the logo, in the slot macOS gives the app menu: it's
+  // app-level (across projects), where File and the rest act on the open one
+  groups.unshift(spacesMenu.value)
+  return groups
+})
 
 // Narrow widths collapse the menu bar into one dropdown: each top-level group
 // (File, Edit, View…) becomes a parent item whose children are that group's items.
 const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   menuBar.value.map((menu) => ({
-    label: menu.label,
+    label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
     children: menu.items
   }))
 ])
 
-const hasProject = computed(() => !!appStore.currentProject)
+/** A space's grid is on screen: a project is open and the Hub isn't over it. */
+const inSpace = computed(() => !!appStore.currentProject && !spacesStrip.atHub.value)
 
 const presetIcons: Record<LayoutPresetName, string> = {
   Orchestration: 'i-lucide-network',

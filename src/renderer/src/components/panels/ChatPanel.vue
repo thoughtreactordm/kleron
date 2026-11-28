@@ -1,7 +1,8 @@
 <template>
   <DockviewProviders>
     <div
-      class="panel-body"
+      class="flex size-full flex-col overflow-hidden"
+      data-panel-body
       :class="showActiveFocus ? 'ring-2 ring-inset ring-primary/50' : ''"
       data-tour-id="chat"
       data-layout-role="chat"
@@ -92,13 +93,3 @@ watch(
   { immediate: true }
 )
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-</style>

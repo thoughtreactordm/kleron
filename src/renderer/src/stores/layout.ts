@@ -28,6 +28,11 @@ import { widgetHasPanelSurface } from '@shared/widgets'
 import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
+import { atHub } from '@renderer/composables/hubState'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
+import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
+import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import {
   hasV3Snapshot,
@@ -45,7 +50,9 @@ import {
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
-// PanelHost sets this on dockview ready; consumers read it for direct API calls.
+// The shown space's grid's API (each warm space has its own grid, WS35-12):
+// the store points it there on show, and every programmatic open and the
+// `resolvePosition` ladder go through it. Null while no grid is shown.
 export const dockviewApi = shallowRef<DockviewApi | null>(null)
 let restoreGeneration = 0
 
@@ -77,13 +84,59 @@ export const layoutFlipInProgress = ref(false)
 // every later clear. Plain counter: it is only ever read synchronously.
 let dockRebuildDepth = 0
 
+// The chat zone is pinned to one group so the role cannot follow Dockview's
+// group order when groups are created and dropped. Keyed to the api instance:
+// a remounted dock (or a test's fake) never inherits another dock's pin.
+let chatZonePin: { api: DockviewApi; groupId: string } | null = null
+
 /** True while the layout store is clearing and rebuilding the dock. */
 export function isDockRebuilding(): boolean {
   return dockRebuildDepth > 0
 }
 
-/** Run a dock teardown/rebuild with panel-removal side effects suppressed. */
+// ── Grids (WS35-12, spec-hub H21) ─────────────────────────────────────────
+// Every warm space has its own mounted grid (`PanelHost`) and Dockview API.
+// `dockviewApi` is the shown space's; the rest are frozen and invisible.
+interface GridSlot {
+  grid: SpaceGrid
+  api: DockviewApi
+  /** The host element, for the header parts `api.panels` doesn't reach. */
+  host: HTMLElement | null
+  /** Its layout has been restored (a grid shown mid-restore and left re-restores). */
+  restored: boolean
+  /** Its restore is still running. */
+  restoring: boolean
+  /** Resumes its panels' effects; set while it is frozen. */
+  thaw: (() => void) | null
+}
+const gridSlots = new Map<SpaceId, GridSlot>()
+
+/** Every Vue root Dockview mounted for the grid: panel contents, tabs, header actions. */
+function gridRoots(slot: GridSlot): Set<Element> {
+  const roots = new Set<Element>()
+  for (const panel of slot.api.panels) {
+    roots.add(panel.view.content.element)
+    roots.add(panel.view.tab.element)
+  }
+  slot.host?.querySelectorAll('.dv-vue-part').forEach((el) => roots.add(el))
+  return roots
+}
+
+/** Hide a grid that stops being shown: native views first, then its panels freeze. */
+function freezeGrid(slot: GridSlot): void {
+  // The overlays watch the veil synchronously, so their views are down before
+  // the freeze stops them reacting.
+  slot.grid.shown.value = false
+  if (!slot.thaw) slot.thaw = freezeVueRoots(gridRoots(slot))
+}
+
+/**
+ * Run a dock teardown/rebuild with panel-removal side effects suppressed. The
+ * zone pin is dropped, and the caller re-establishes it from the restored
+ * snapshot or the next `chatZoneGroup` call.
+ */
 export function runDockRebuild<T>(fn: () => T): T {
+  chatZonePin = null
   dockRebuildDepth++
   try {
     return fn()
@@ -136,25 +189,64 @@ function currentProjectPath(): string | null {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
+/** A layout snapshot plus the id of the group pinned as the chat zone. */
+export type LayoutSnapshot = SerializedDockview & { chatZoneGroupId?: string }
+
+function isChatPanelIn(group: DockviewGroupPanel): boolean {
+  return group.panels.some((p) => panelKind(p.id) === 'chat')
+}
+
+/** The pinned zone group, while it is still a main-grid group of this dock. */
+function pinnedChatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
+  if (!chatZonePin || chatZonePin.api !== api) return undefined
+  const { groupId } = chatZonePin
+  const group = api.groups.find((g) => g.api.id === groupId)
+  return group && group.api.location.type === 'grid' ? group : undefined
+}
+
+/**
+ * Pin the chat zone to `groupId`. Accepted only for a main-grid group that
+ * holds a chat; anything else clears the pin, so the next `chatZoneGroup` call
+ * searches again. Used after a snapshot restore and by PanelHost's safety net.
+ */
+export function pinChatZone(api: DockviewApi, groupId: string | null | undefined): void {
+  const group = groupId ? api.groups.find((g) => g.api.id === groupId) : undefined
+  chatZonePin =
+    group && group.api.location.type === 'grid' && isChatPanelIn(group)
+      ? { api, groupId: group.api.id }
+      : null
+}
+
 /**
  * The group holding the protected `chat-zone` role, or undefined.
  *
- * Chat privilege belongs to the role, not to the id `'chat'`: in Chat Mode the
- * zone is the main-grid group of the first chat-kind panel. A chat sitting in
- * an edge rail or a pop-out never carries the zone there. The zone may share
- * its group with other tabs: tab drops into the zone are refused (PanelHost's
- * `onWillShowOverlay` guard), but when the zone chat closes, the role passes to
- * the next chat in panel order, which can sit in a group with other tabs. It is
- * still the zone, it just keeps its tab strip (see `lockChatZone`). Editor Mode
- * has no chat zone, so this is always undefined there.
+ * Chat privilege belongs to the role, not to the id `'chat'`. In Chat Mode the
+ * zone is pinned to one main-grid group and stays there for as long as that
+ * group exists, whatever order Dockview lists its groups in. With no valid pin
+ * the zone is searched for and the result pinned: a main-grid group holding
+ * only chat wins, else the first main-grid group holding a chat. A chat in an
+ * edge rail or a pop-out never carries the zone. Tab drops into the zone are
+ * refused (PanelHost's `onWillShowOverlay` guard). Nothing is pinned during a
+ * dock rebuild, because the restore re-applies the saved pin afterwards.
+ * Editor Mode has no chat zone, so this is always undefined there.
  */
 export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
   if (workspaceMode.value !== 'chat') return undefined
+  const pinned = pinnedChatZoneGroup(api)
+  if (pinned) return pinned
+  let found: DockviewGroupPanel | undefined
   for (const panel of api.panels) {
     if (panelKind(panel.id) !== 'chat') continue
-    if (panel.group.api.location.type === 'grid') return panel.group
+    const group = panel.group
+    if (group.api.location.type !== 'grid') continue
+    found ??= group
+    if (group.panels.every((p) => panelKind(p.id) === 'chat')) {
+      found = group
+      break
+    }
   }
-  return undefined
+  if (found && !isDockRebuilding()) chatZonePin = { api, groupId: found.api.id }
+  return found
 }
 
 /**
@@ -205,9 +297,9 @@ export function touchMru(list: string[], id: string, cap = PANEL_MRU_CAP): strin
 
 /**
  * Hide the chat zone's tab strip so its occupant reads as a fixed pane, but only
- * while the zone holds nothing else: once another tab shares the group (the
- * role passed to a chat tabbed among other panels; see `chatZoneGroup`) the
- * strip is the only way to reach it.
+ * while the zone holds nothing else: once another tab shares the group (a
+ * layout saved before the zone was pinned; see `chatZoneGroup`) the strip is
+ * the only way to reach it.
  * Every other main-grid group gets its strip back, which is what a group that
  * stopped being the zone needs; this is the only place that hides a header, so
  * restoring the rest is safe.
@@ -340,7 +432,9 @@ export function restoreAutoHideEdges(api: DockviewApi): void {
  * Serialize the dock with each edge group's `collapsed` flag set from
  * `autoHideEdges` rather than its live state. An auto-hide edge that happens
  * to be hover-expanded at save time would otherwise restore as pinned open
- * (see {@link restoreAutoHideEdges}), losing the user's auto-hide choice.
+ * (see {@link restoreAutoHideEdges}), losing the user's auto-hide choice. The
+ * snapshot also carries the pinned chat-zone group id, which `fromJSON` keeps
+ * valid because Dockview restores group ids.
  */
 export function serializeLayout(api: DockviewApi): SerializedDockview {
   const state = api.toJSON()
@@ -351,6 +445,9 @@ export function serializeLayout(api: DockviewApi): SerializedDockview {
       if (entry) entry.collapsed = autoHideEdges.value.has(pos) || undefined
     }
   }
+  // Only the pin for this dock; never search here (callers pass partial fakes).
+  const pinned = chatZonePin?.api === api ? chatZonePin.groupId : undefined
+  if (pinned) (state as LayoutSnapshot).chatZoneGroupId = pinned
   return state
 }
 
@@ -544,10 +641,13 @@ export function presetsForMode(mode: WorkspaceMode): LayoutPresetName[] {
   )
 }
 
-/** Last-focused or most-recent conversation id, or null when none exist yet. */
+/**
+ * The space's last-focused or most-recent conversation id, or null when none
+ * exist yet. Never the Hub chat's, even when this runs while the Hub is up.
+ */
 function peekChatZoneConvId(): string | null {
   const chat = useChatStore()
-  return chat.currentConversationId ?? chat.sortedConversations[0]?.id ?? null
+  return chat.spaceConversationId ?? chat.sortedConversations[0]?.id ?? null
 }
 
 /** Resolve a topology seed to a concrete panel id (chat seed → chat:<convId>). */
@@ -749,7 +849,7 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
       const convId = paramConv && known.has(paramConv) ? paramConv : seedConvId
       const canonical = chatPanelId(convId)
       if (api.getPanel(canonical) && panel.id !== canonical) {
-        api.removePanel(panel)
+        runDockRebuild(() => api.removePanel(panel))
       } else {
         replaceLegacyPanel(api, panel.id, canonical, { conversationId: convId })
       }
@@ -758,7 +858,7 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
 
     if (!known.has(parsed.conversationId)) {
       console.warn('[layout] pruning chat panel for deleted conversation', panel.id)
-      api.removePanel(panel)
+      runDockRebuild(() => api.removePanel(panel))
       continue
     }
 
@@ -775,19 +875,22 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
     }
   }
 
-  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed. Through
-  // the ladder: a bare add goes to the active group, and a chat landing in a
-  // rail never counts as the zone, so Chat Mode would stay without one.
-  if (workspaceMode.value === 'chat' && !chatZoneGroup(api)) {
+  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed: inside
+  // the zone group when it still exists, else through the ladder (a bare add
+  // goes to the active group, and a chat landing in a rail is never the zone).
+  if (workspaceMode.value === 'chat') {
+    const zone = chatZoneGroup(api)
     const id = chatPanelId(seedConvId)
-    if (!api.getPanel(id)) {
+    if (!(zone && chatZoneOccupant(zone)) && !api.getPanel(id)) {
       api.addPanel({
         id,
         component: 'chatPanel',
         title: 'Chat',
         tabComponent: 'panelTab',
         params: { conversationId: seedConvId },
-        position: resolvePosition(api, 'center')
+        position: zone
+          ? { referenceGroup: zone, direction: 'within' }
+          : resolvePosition(api, 'center')
       })
     }
   }
@@ -921,9 +1024,9 @@ export const useLayoutStore = defineStore('layout', () => {
           {
             label: 'Open Settings',
             onClick: () => {
-              // No project → the Settings panel can't mount; use the slideover.
+              // No grid showing (no project, or the Hub) → use the slideover.
               const nav = useSettingsNavigationStore()
-              if (useAppStore().currentProject) {
+              if (useAppStore().currentProject && !atHub.value) {
                 nav.requestSection('layout')
                 ensurePanel('settings')
               } else {
@@ -1000,6 +1103,28 @@ export const useLayoutStore = defineStore('layout', () => {
     return keep ? (parsePanelId(keep).conversationId ?? null) : null
   }
 
+  /**
+   * The conversation to put into the chat zone when its occupant goes away:
+   * the current conversation, else the most recent one, skipping any that is
+   * already open in a panel or a pop-out, so an open chat is never taken over.
+   * Null when every conversation is open; the caller then creates a new one.
+   */
+  function unmountedConversationId(): string | null {
+    const api = dockviewApi.value
+    const chat = useChatStore()
+    const known =
+      chat.conversations.length > 0 ? new Set(chat.conversations.map((c) => c.id)) : null
+    const candidates = [chat.currentConversationId, ...chat.sortedConversations.map((c) => c.id)]
+    for (const convId of candidates) {
+      if (!convId || chat.isReadOnlyFor(convId)) continue
+      if (known && !known.has(convId)) continue
+      const id = chatPanelId(convId)
+      if (api?.getPanel(id) || poppedOutPanels.value.has(id)) continue
+      return convId
+    }
+    return null
+  }
+
   /** Chats left open by {@link closeExtraChatPanels} because a turn was live. */
   const lingeringChats = ref<string[]>([])
 
@@ -1066,6 +1191,7 @@ export const useLayoutStore = defineStore('layout', () => {
     writeStoredMode(workspaceMode.value)
 
     loadSavedStateForProject(projectPath)
+    layoutSpaceId = shownSpaceId.value
     hydrated = true
   }
 
@@ -1132,6 +1258,9 @@ export const useLayoutStore = defineStore('layout', () => {
         try {
           const snapshot = savedState.value
           runDockRebuild(() => api.fromJSON(snapshot))
+          if (workspaceMode.value === 'chat') {
+            pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
+          }
           dropUnavailablePanels(api)
           // A snapshot that restores to an empty grid is a broken workspace, not a
           // valid layout — fall through to the default preset rather than present a
@@ -1150,7 +1279,7 @@ export const useLayoutStore = defineStore('layout', () => {
           }
         }
       }
-      if (!restoredFromSnapshot) seedIncomingLayout(api)
+      if (!restoredFromSnapshot) await seedIncomingLayout(api)
       await finishRestore(
         api,
         { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
@@ -1178,13 +1307,13 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
-  function seedIncomingLayout(api: DockviewApi): void {
+  async function seedIncomingLayout(api: DockviewApi): Promise<void> {
     if (workspaceMode.value === 'editor') {
       rememberActivePreset(EDITOR_SEED_PRESET)
       buildPreset(api, EDITOR_SEED_PRESET)
       return
     }
-    buildDefaultLayout(api)
+    await buildDefaultLayout(api)
   }
 
   async function finishRestore(
@@ -1209,7 +1338,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
-  function buildDefaultLayout(api: DockviewApi): void {
+  function buildDefaultLayout(api: DockviewApi): Promise<void> | void {
     if (BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)) {
       buildPreset(api, activePreset.value as LayoutPresetName)
       return
@@ -1220,7 +1349,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const settings = useSettingsStore()
     const customs = settings.get(customLayoutsKey(workspaceMode.value)) as Record<string, unknown>
     if (customs?.[activePreset.value]) {
-      void applyCustomPreset(activePreset.value)
+      return applyCustomPreset(activePreset.value)
     } else {
       buildPreset(api, defaultPresetForMode())
     }
@@ -1261,6 +1390,9 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     rememberActivePreset(name)
     runDockRebuild(() => api.fromJSON(layout))
+    if (workspaceMode.value === 'chat') {
+      pinChatZone(api, (layout as LayoutSnapshot).chatZoneGroupId)
+    }
     dropUnavailablePanels(api)
     await repairChatPanels(api)
     if (workspaceMode.value === 'chat') lockChatZone(api)
@@ -1985,7 +2117,7 @@ export const useLayoutStore = defineStore('layout', () => {
   async function launchConversation(): Promise<void> {
     const chat = useChatStore()
     const convId =
-      chat.currentConversationId ??
+      chat.spaceConversationId ??
       chat.sortedConversations[0]?.id ??
       (await chat.createConversation())
     await openConversationPanel(convId)
@@ -2197,21 +2329,125 @@ export const useLayoutStore = defineStore('layout', () => {
     return panelCapabilitiesFor(api, panelId)
   }
 
-  // ── project lifecycle ───────────────────────────────────────────────────────
-  // On close: snapshot the *outgoing* project's layout under its key
-  // (`currentProject` is still the old project during emitClose) and close its
-  // popouts. On open: load the *incoming* project's layout and re-apply it to the
-  // live dockview — but only for genuine mid-session switches; the initial launch
-  // is driven by hydrate() + PanelHost's onReady, guarded by `hydrated`.
+  // ── grids + space lifecycle ─────────────────────────────────────────────────
+  // Each warm space has its own grid (WS35-12). The store's mode, saved state,
+  // auto-hide edges and MRU are the shown grid's; a grid's are stashed when its
+  // space is left and put back when it is shown.
+  //
+  // On leave: snapshot the *outgoing* space's layout under its key
+  // (`currentProject` is still the outgoing one during emitLeave), stash its
+  // state, close its popouts, then hide and freeze its grid. On show: load the
+  // *incoming* space's mode and saved state, then show its warm grid, or wait
+  // for its new `PanelHost` to attach and restore from the saved state. The
+  // initial launch is driven by hydrate() + the grid's attach, guarded by
+  // `hydrated`.
+  const modeBySpace = new Map<SpaceId, WorkspaceMode>()
+  const autoHideBySpace = new Map<SpaceId, Set<EdgeGroupPosition>>()
+  const mruBySpace = new Map<SpaceId, string[]>()
+  /** The space whose mode and saved state the store holds: the one its grid restores into. */
+  let layoutSpaceId: SpaceId | null = null
+
+  /** Callers of `whenGridRestored`, by space, until its grid is up. */
+  const restoredWaiters = new Map<SpaceId, Array<() => void>>()
+
+  function settleRestored(spaceId: SpaceId): void {
+    restoredWaiters.get(spaceId)?.forEach((resolve) => resolve())
+    restoredWaiters.delete(spaceId)
+  }
+
+  /** The space's grid is mounted (warm): showing it is a show, not a rebuild. */
+  function hasGrid(spaceId: SpaceId): boolean {
+    return gridSlots.has(spaceId)
+  }
+
+  /**
+   * Resolves once `spaceId`'s grid is the shown one and its layout is restored.
+   * A cold return mounts the grid first, so this waits for it to attach too.
+   * Never rejects; the cold-return veil caps its own wait.
+   */
+  function whenGridRestored(spaceId: SpaceId): Promise<void> {
+    const slot = gridSlots.get(spaceId)
+    if (slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      restoredWaiters.set(spaceId, [...(restoredWaiters.get(spaceId) ?? []), resolve])
+    })
+  }
+
+  /** Point the store at a grid's API and bring the grid up. */
+  function activateGrid(slot: GridSlot): void {
+    dockviewApi.value = slot.api
+    const thaw = slot.thaw
+    slot.thaw = null
+    thaw?.()
+    slot.grid.shown.value = true
+    lastStandardGroupId = null
+    noteActiveGroup(slot.api.activeGroup)
+    if (!slot.restored) {
+      slot.restored = true
+      slot.restoring = true
+      void restoreLiveLayout().then(() => {
+        slot.restoring = false
+        // Left before it settled: restore again when it is shown next.
+        if (dockviewApi.value !== slot.api) slot.restored = false
+        else settleRestored(slot.grid.spaceId)
+      })
+    } else {
+      syncChatZoneConvId(slot.api, 'show')
+      const autoHide = autoHideBySpace.get(slot.grid.spaceId)
+      if (autoHide) autoHideEdges.value = autoHide
+      else restoreAutoHideEdges(slot.api)
+      if (!slot.restoring) settleRestored(slot.grid.spaceId)
+    }
+    setActivePanel(slot.api.activePanel?.id ?? null)
+  }
+
+  /**
+   * PanelHost's Dockview is ready. The shown space's grid comes up now; one
+   * that mounted ahead of the store's show (the lifecycle runs its callbacks
+   * in turn) comes up from the show.
+   */
+  function attachGrid(grid: SpaceGrid, api: DockviewApi, host: HTMLElement | null): void {
+    const slot: GridSlot = { grid, api, host, restored: false, restoring: false, thaw: null }
+    gridSlots.set(grid.spaceId, slot)
+    if (hydrated && grid.spaceId === layoutSpaceId) activateGrid(slot)
+  }
+
+  /** PanelHost is unmounting: its space was evicted from the warm set, or closed. */
+  function detachGrid(spaceId: SpaceId, api: DockviewApi): void {
+    if (gridSlots.get(spaceId)?.api === api) gridSlots.delete(spaceId)
+    if (dockviewApi.value === api) dockviewApi.value = null
+  }
+
   const lifecycle = useProjectLifecycle()
-  lifecycle.onProjectClose(async () => {
+  lifecycle.onSpaceLeave(async (spaceId) => {
     persistLayout()
+    modeBySpace.set(spaceId, workspaceMode.value)
+    autoHideBySpace.set(spaceId, autoHideEdges.value)
+    mruBySpace.set(spaceId, panelMru.value)
     await closeAllPopouts()
+    const slot = gridSlots.get(spaceId)
+    if (slot) freezeGrid(slot)
   })
-  lifecycle.onProjectOpen((project) => {
+  lifecycle.onSpaceShow(async (next) => {
     if (!hydrated) return
-    loadSavedStateForProject(project.path)
-    void restoreLiveLayout()
+    dockviewApi.value = null
+    layoutSpaceId = next
+    if (!next) return
+    const mode = modeBySpace.get(next)
+    if (mode && (mode === 'chat' || editorModeAllowed.value)) workspaceMode.value = mode
+    loadSavedStateForProject(currentProjectPath())
+    panelMru.value = mruBySpace.get(next) ?? []
+    const slot = gridSlots.get(next)
+    if (slot) activateGrid(slot)
+  })
+  lifecycle.onSpaceClose((spaceId) => {
+    modeBySpace.delete(spaceId)
+    autoHideBySpace.delete(spaceId)
+    mruBySpace.delete(spaceId)
+    forgetShown(spaceId)
+    settleRestored(spaceId) // nothing left to wait for
   })
 
   return {
@@ -2228,6 +2464,10 @@ export const useLayoutStore = defineStore('layout', () => {
     customPresetNames,
     poppedOutPanels,
     hydrate,
+    attachGrid,
+    detachGrid,
+    hasGrid,
+    whenGridRestored,
     restoreLiveLayout,
     buildDefaultLayout,
     applyPreset,
@@ -2238,6 +2478,7 @@ export const useLayoutStore = defineStore('layout', () => {
     addInstancePanel,
     openConversationPanel,
     replaceChatZoneConversation,
+    unmountedConversationId,
     swapConversationPanel,
     closeInstancePanel,
     movePanelToGroup,

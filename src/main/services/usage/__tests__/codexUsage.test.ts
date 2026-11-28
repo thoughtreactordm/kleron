@@ -1,14 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
+import type { CliCommandOutcome } from '../cliCommand'
 import {
+  CODEX_LOGIN_STATUS_ARGV,
+  codexLoginKind,
   createCodexUsageFetcher,
   filterRateLimitsByExpiry,
   parseCodexTokenCountLine,
-  parseCodexUsageHttp,
+  parseCodexRateLimits,
   resolveCodexHome,
   type CodexRateLimits
 } from '../codexUsage'
-import { UsageHttpError, type UsageFetchContext } from '../types'
+import type { UsageFetchContext } from '../types'
+
+/** A `codex login status` runner that prints `output` (codex-cli 0.168 wording). */
+function loginStatus(
+  output: string,
+  ok = !/not logged in/i.test(output)
+): ReturnType<typeof vi.fn<(argv: readonly string[]) => Promise<CliCommandOutcome>>> {
+  return vi.fn(async () =>
+    ok
+      ? { ok: true as const, stdout: `${output}\n`, stderr: '' }
+      : { ok: false as const, exitCode: 1, stdout: '', stderr: `${output}\n` }
+  )
+}
+const chatgpt = (): ReturnType<typeof loginStatus> => loginStatus('Logged in using ChatGPT')
 
 interface MockFileSystem {
   files?: Record<string, string>
@@ -133,7 +149,7 @@ describe('codexUsage', () => {
     })
   })
 
-  describe('parseCodexUsageHttp', () => {
+  describe('parseCodexRateLimits', () => {
     it('parses the documented response shape with primary and secondary windows', () => {
       const now = 1_790_000_000_000
       const raw = {
@@ -159,7 +175,7 @@ describe('codexUsage', () => {
         }
       }
 
-      const parsed = parseCodexUsageHttp(raw, now)
+      const parsed = parseCodexRateLimits(raw, now)
       expect(parsed.planName).toBe('plus')
       expect(parsed.windows).toHaveLength(2)
 
@@ -213,7 +229,7 @@ describe('codexUsage', () => {
         }
       }
 
-      const parsed = parseCodexUsageHttp(rawAlt, now)
+      const parsed = parseCodexRateLimits(rawAlt, now)
       expect(parsed.planName).toBe('team')
       expect(parsed.windows).toHaveLength(2)
       expect(parsed.windows[0].id).toBe('primary')
@@ -234,22 +250,22 @@ describe('codexUsage', () => {
 
     it('defensively handles null, primitives, and unexpected shapes without throwing', () => {
       const now = 1_790_000_000_000
-      expect(parseCodexUsageHttp(null, now)).toEqual({
+      expect(parseCodexRateLimits(null, now)).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexUsageHttp('invalid json', now)).toEqual({
+      expect(parseCodexRateLimits('invalid json', now)).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexUsageHttp({}, now)).toEqual({
+      expect(parseCodexRateLimits({}, now)).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexUsageHttp({ rate_limit: { primary_window: null } }, now)).toEqual({
+      expect(parseCodexRateLimits({ rate_limit: { primary_window: null } }, now)).toEqual({
         planName: null,
         windows: [],
         credits: []
@@ -385,7 +401,7 @@ describe('codexUsage', () => {
         readFile: readers.readFile,
         listDir: readers.listDir,
         stat: readers.stat,
-        enableHttp: false
+        runCommand: chatgpt()
       })
 
       const snapshot: ProviderUsageSnapshot = await fetcher.fetch(ctx)
@@ -424,132 +440,92 @@ describe('codexUsage', () => {
         readFile: readers.readFile,
         listDir: readers.listDir,
         stat: readers.stat,
-        enableHttp: false
+        runCommand: chatgpt()
       }).fetch(ctx)
 
       expect(snapshot.windows[0]?.percentUsed).toBe(40)
     })
   })
 
-  describe('credentials and auth states', () => {
-    it('returns signed-out snapshot when auth.json is missing', async () => {
-      const ctx = createFakeContext()
-      const readers = createMockReaders({
-        files: {},
-        dirs: {},
-        stats: {}
-      })
-
-      const fetcher = createCodexUsageFetcher({
-        readFile: readers.readFile,
-        listDir: readers.listDir,
-        stat: readers.stat
-      })
-
-      const snapshot = await fetcher.fetch(ctx)
-      expect(snapshot.brand).toBe('openai')
-      expect(snapshot.signedOut).toBe(true)
-      expect(snapshot.available).toBe(false)
-      // `join` yields backslashes on Windows; only the shape matters.
-      expect(snapshot.error).toMatch(/^No Codex login found in .*\.codex\. Run `codex login`\.$/)
+  describe('sign-in from `codex login status`', () => {
+    it('reads the wording codex-cli 0.168 prints', () => {
+      expect(codexLoginKind('Logged in using ChatGPT')).toBe('chatgpt')
+      expect(codexLoginKind('Logged in using an API key - sk-proj-***abcd')).toBe('api-key')
+      expect(codexLoginKind('WARNING: proceeding…\nNot logged in')).toBe('signed-out')
+      expect(codexLoginKind('something else')).toBeNull()
     })
 
-    it('handles API-key-only login (OPENAI_API_KEY set, no tokens)', async () => {
+    it('returns a signed-out snapshot when codex says it is not logged in', async () => {
       const ctx = createFakeContext()
-      const readers = createMockReaders({
-        files: {
-          '/home/u/.codex/auth.json': JSON.stringify({ OPENAI_API_KEY: 'sk-test-key-123' })
-        }
-      })
-
-      const fetcher = createCodexUsageFetcher({
-        readFile: readers.readFile,
-        listDir: readers.listDir,
-        stat: readers.stat
-      })
-
-      const snapshot = await fetcher.fetch(ctx)
-      expect(snapshot.brand).toBe('openai')
-      expect(snapshot.source).toBe('api-key')
-      expect(snapshot.available).toBe(true)
-      expect(snapshot.limitsAvailable).toBe(false)
-      expect(snapshot.windows).toEqual([])
-      expect(snapshot.error).toBeNull()
+      const runCommand = loginStatus('Not logged in')
+      const snapshot = await createCodexUsageFetcher({ runCommand }).fetch(ctx)
+      expect(runCommand).toHaveBeenCalledWith(CODEX_LOGIN_STATUS_ARGV)
+      expect(snapshot).toMatchObject({ brand: 'openai', signedOut: true, available: false })
+      expect(snapshot.error).toBe('Codex is not signed in. Run `codex login`.')
     })
 
-    it('marks signedOut: true when HTTP endpoint returns 401', async () => {
+    it('handles an API-key login without reading the logs', async () => {
       const ctx = createFakeContext()
-      const readers = createMockReaders({
-        files: {
-          '/home/u/.codex/auth.json': JSON.stringify({
-            tokens: { access_token: 'expired_token' }
-          })
-        }
+      const listDir = vi.fn(async () => [])
+      const snapshot = await createCodexUsageFetcher({
+        runCommand: loginStatus('Logged in using an API key - sk-***'),
+        listDir
+      }).fetch(ctx)
+      expect(snapshot).toMatchObject({
+        source: 'api-key',
+        available: true,
+        limitsAvailable: false,
+        windows: [],
+        error: null
       })
-
-      const fetchMock = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        text: async () => 'Unauthorized'
-      })
-      ctx.fetch = fetchMock
-
-      const fetcher = createCodexUsageFetcher({
-        readFile: readers.readFile,
-        listDir: readers.listDir,
-        stat: readers.stat
-      })
-
-      const snapshot = await fetcher.fetch(ctx)
-      expect(snapshot.brand).toBe('openai')
-      expect(snapshot.signedOut).toBe(true)
-      expect(snapshot.source).toBe('oauth-api')
-      expect(snapshot.error).toBe('Codex login expired. Run `codex login`.')
+      expect(listDir).not.toHaveBeenCalled()
     })
 
-    it('falls back to session logs when HTTP request fails with non-401 error', async () => {
-      const ctx = createFakeContext({ now: 1_790_000_000_000 })
+    it('never reads auth.json or calls OpenAI (provider terms audit §7 item 6)', async () => {
+      const ctx = createFakeContext()
       const nowSeconds = ctx.now / 1000
-
-      const sessionFile = JSON.stringify({
-        type: 'token_count',
-        rate_limits: {
-          primary: { used_percent: 55, window_minutes: 300, resets_at: nowSeconds + 2000 }
-        }
-      })
-
       const readers = createMockReaders(
         sessionsFixture(
-          { '2026/09/26/rollout-1.jsonl': sessionFile },
           {
-            '/home/u/.codex/auth.json': JSON.stringify({
-              tokens: { access_token: 'valid_token' }
+            '2026/09/26/rollout-1.jsonl': JSON.stringify({
+              type: 'token_count',
+              rate_limits: {
+                plan_type: 'plus',
+                primary: { used_percent: 55, window_minutes: 300, resets_at: nowSeconds + 2000 }
+              }
             })
-          }
+          },
+          { '/home/u/.codex/auth.json': JSON.stringify({ tokens: { access_token: 'tok' } }) }
         )
       )
-
-      const fetchMock = vi.fn().mockRejectedValue(new UsageHttpError(500, 'Server Error'))
-      ctx.fetch = fetchMock
-
-      const fetcher = createCodexUsageFetcher({
-        readFile: readers.readFile,
+      const readFile = vi.fn(readers.readFile)
+      const snapshot = await createCodexUsageFetcher({
+        readFile,
         listDir: readers.listDir,
-        stat: readers.stat
-      })
-
-      const snapshot = await fetcher.fetch(ctx)
-      expect(snapshot.brand).toBe('openai')
-      expect(snapshot.source).toBe('session-log')
-      expect(snapshot.available).toBe(true)
-      expect(snapshot.limitsAvailable).toBe(true)
-      expect(snapshot.windows).toHaveLength(1)
+        stat: readers.stat,
+        runCommand: chatgpt()
+      }).fetch(ctx)
+      expect(snapshot).toMatchObject({ source: 'session-log', available: true, planName: 'Plus' })
       expect(snapshot.windows[0].percentUsed).toBe(55)
-      expect(ctx.log).toHaveBeenCalledWith(
-        expect.stringContaining('Codex HTTP usage failed, falling back to session logs')
-      )
+      expect(readFile.mock.calls.some(([p]) => String(p).endsWith('auth.json'))).toBe(false)
+      expect(ctx.fetch).not.toHaveBeenCalled()
     })
 
+    it('reports codex missing from PATH as an error, not a sign-out', async () => {
+      const snapshot = await createCodexUsageFetcher({
+        runCommand: vi.fn(async () => ({
+          ok: false as const,
+          notInstalled: true,
+          stdout: '',
+          stderr: ''
+        }))
+      }).fetch(createFakeContext())
+      expect(snapshot.signedOut).toBeUndefined()
+      expect(snapshot.error).toMatch(/not found on your PATH/)
+    })
+  })
+
+  describe('session-log states', () => {
     it('returns limitsAvailable: false when session logs contain token usage but no active rate limits', async () => {
       const ctx = createFakeContext({ now: 1_790_000_000_000 })
       const sessionFile = JSON.stringify({
@@ -585,7 +561,7 @@ describe('codexUsage', () => {
         readFile: readers.readFile,
         listDir: readers.listDir,
         stat: readers.stat,
-        enableHttp: false
+        runCommand: chatgpt()
       })
 
       const snapshot = await fetcher.fetch(ctx)
@@ -615,7 +591,7 @@ describe('codexUsage', () => {
         readFile: readers.readFile,
         listDir: readers.listDir,
         stat: readers.stat,
-        enableHttp: false
+        runCommand: chatgpt()
       })
 
       const snapshot = await fetcher.fetch(ctx)
@@ -624,7 +600,7 @@ describe('codexUsage', () => {
       expect(snapshot.available).toBe(false)
       expect(snapshot.limitsAvailable).toBe(false)
       expect(snapshot.error).toBe(
-        'No Codex usage data found. Use Codex CLI with a ChatGPT subscription to see usage.'
+        'No Codex usage yet. Codex records its limits after each turn, so they show after your next one.'
       )
     })
   })

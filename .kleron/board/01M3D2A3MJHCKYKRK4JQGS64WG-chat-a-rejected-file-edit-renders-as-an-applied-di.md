@@ -1,16 +1,16 @@
 ---
 taskId: 01M3D2A3MJHCKYKRK4JQGS64WG
 title: 'chat: a rejected file edit renders as an applied diff'
-status: backlog
+status: todo
 priority: medium
 labels:
   - chat-ui
   - tool-cards
 workstream: WS21
 workstreamId: WS21-22
-order: 114
+order: 23
 created: '2026-09-25T19:57:36.768Z'
-updated: '2026-09-25T19:57:36.768Z'
+updated: '2026-11-10T22:10:37.783Z'
 ---
 **A file edit the user rejected at the permission prompt is shown in the transcript as a normal diff card, as if it had been applied.**
 

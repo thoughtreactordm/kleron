@@ -9,6 +9,7 @@ import type { TurnUsage } from './stream'
 export interface UsageTotals {
   inputTokens: number
   outputTokens: number
+  cachedInputTokens?: number
   /** Undefined until a provider reports a real charge (Ollama/Kimi never do). */
   costUsd?: number
 }
@@ -39,6 +40,8 @@ export function accumulateUsage(
     t.inputTokens += u.inputTokens ?? 0
     t.outputTokens += u.outputTokens ?? 0
     if (u.costUsd !== undefined) t.costUsd = (t.costUsd ?? 0) + u.costUsd
+    if (u.cachedInputTokens !== undefined)
+      t.cachedInputTokens = (t.cachedInputTokens ?? 0) + u.cachedInputTokens
   }
   return {
     turnInputTokens: turn.inputTokens,

@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentBrand, GateHookWire } from '../../../shared/adapters/types'
+import { CURSOR_KLERON_MCP_SERVER } from '../../../shared/adapters/cursor'
 import type { ToolGate, ToolGateCall } from '../../../shared/permissions'
 import { answerToolHook, TOOL_HOOK_CODECS } from '../../services/delegate/shellGate'
 import { kiroGateCalls } from '../../adapters/kiro/permissions'
@@ -138,6 +139,31 @@ describe('Cursor (preToolUse, beforeMCPExecution, beforeShellExecution)', () => 
     )
     expect(allowed('before-mcp-hook', out)).toBe(false)
   })
+
+  it("reads Kleron's plugin server as Kleron (WS38-3)", () => {
+    const gate = gateFor('cursor')
+    const beforeMcp = (p: unknown): boolean =>
+      allowed('before-mcp-hook', answerToolHook('before-mcp-hook', p, gate))
+    // The id Cursor 2026.11.13 reports for the `kleron` server of plugin dir `kleron-mcp`.
+    expect(CURSOR_KLERON_MCP_SERVER).toBe('plugin-kleron-mcp-kleron')
+    expect(beforeMcp(mcp(CURSOR_KLERON_MCP_SERVER, 'kleron_wiki_read', { name: 'x' }, '9'))).toBe(
+      true
+    )
+    expect(
+      beforeMcp(
+        mcp(
+          CURSOR_KLERON_MCP_SERVER,
+          'kleron_kanban_move_card',
+          { taskId: 'X', status: 'done' },
+          '10'
+        )
+      )
+    ).toBe(false)
+    // Another plugin's `kleron` server is not Kleron's.
+    expect(beforeMcp(mcp('plugin-other-kleron', 'kleron_wiki_read', { name: 'x' }, '11'))).toBe(
+      false
+    )
+  })
 })
 
 describe('Kiro (session/request_permission)', () => {
@@ -246,6 +272,7 @@ describe('toPolicyCall', () => {
 // The codecs the scenario relies on stay registered for every wire.
 it('every hook wire has a codec', () => {
   expect(Object.keys(TOOL_HOOK_CODECS).sort()).toEqual([
+    'agy-pretooluse-hook',
     'before-mcp-hook',
     'before-shell-hook',
     'cursor-pre-tool-hook',

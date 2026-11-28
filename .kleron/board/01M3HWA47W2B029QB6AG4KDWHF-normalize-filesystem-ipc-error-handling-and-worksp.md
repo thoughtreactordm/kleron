@@ -1,15 +1,15 @@
 ---
 taskId: 01M3HWA47W2B029QB6AG4KDWHF
 title: Normalize filesystem IPC error handling and workspace boundary semantics
-status: backlog
+status: todo
 priority: high
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-4
-order: 121
+order: 30
 created: '2026-09-27T16:48:58.090Z'
-updated: '2026-09-27T16:48:58.090Z'
+updated: '2026-11-10T22:10:37.887Z'
 ---
 Filesystem IPC handlers have type/runtime mismatches and throw raw errors across the IPC boundary. `fs:readFile` returns `null` when a file is missing, `src/preload/index.ts` then throws `Error("File not found: ...")`, while `src/preload/index.d.ts` types the result as `Promise<string>`. `fs:exists` calls `assertWithinWorkspace` and throws `Error("Path is outside the workspace")` instead of returning `false`. `findExistingProjectFile` (`src/renderer/src/utils/resolveProjectFilePath.ts`) currently works around this with `.catch(() => false)`, which also hides the real reason ("outside the workspace") from the user.
 

@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { errorMessage } from '@shared/errorStrategy'
 import type { SecretSettingKey } from '@shared/settings/secrets'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 
@@ -73,7 +74,8 @@ async function save(): Promise<void> {
     await window.api.secretsSet(props.secretKey, value)
     draft.value = ''
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
+    // The no-keyring refusal says how to fix it; show that, not the IPC wrapper.
+    error.value = errorMessage(err)
   } finally {
     saving.value = false
   }

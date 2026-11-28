@@ -16,12 +16,14 @@ import {
   getAllAgentRuns,
   upsertSubagentRun,
   getSubagentRuns,
-  countSubagentRuns,
-  adoptConversations
+  countSubagentRuns
 } from '../services/ChatDatabase'
-import { getWorkspaceRoots } from '../services/projectState'
+import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
+import { getSpacePmRoot } from '../services/projectState'
 import type {
+  ChatCreateTarget,
   ChatMessagesPageOptions,
+  ChatScope,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
@@ -29,61 +31,43 @@ import type {
   UpsertSubagentRunInput
 } from '../../shared/chatDb'
 
-/**
- * Stable key used to scope chat storage when no project is open (e.g. the
- * project-less welcome-screen chat). Hashed by `dbPathForProject` into its own
- * isolated `chat.db`, so welcome conversations never collide with a real
- * project — including the user ever opening their home directory as a project.
- */
-const SCRATCH_PROJECT_KEY = '<welcome-scratch>'
-
-export function registerChatDbHandlers(getProjectPath: () => string | null): void {
+export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): void {
+  // Routing (which db each call lands in) lives in services/chatDbRouting, so
+  // session start can pin a chat's space from it too (WS35-9).
+  const pin = router.pin
+  const projectFor = router.projectFor
+  const scopeKey = router.scopeKey
   // Fall back to the scratch key (instead of throwing) so chat persistence works
-  // before any project is opened. The welcome chat relies on this.
-  function requireProject(): string {
-    return getProjectPath() ?? SCRATCH_PROJECT_KEY
-  }
-
-  /**
-   * The project key each conversation's row lives under, learned when it is
-   * created or read. A conversation keeps writing to its own chat.db: picking
-   * the db from the live PM root at call time sent writes for a conversation
-   * created elsewhere (the welcome chat, an earlier PM root) into a db without
-   * its row, where the FK check silently skipped them.
-   */
-  const homeOf = new Map<string, string>()
-  function pin(projectKey: string, ids: Iterable<string>): void {
-    for (const id of ids) homeOf.set(id, projectKey)
-  }
-
-  /**
-   * The db a per-conversation call should use, or null to drop it. Its own db
-   * while this window still owns that project (the open one, scratch, or another
-   * folder of the workspace, e.g. after a PM-root change); otherwise the project
-   * was closed mid-flight and the call must not land in whatever is open now.
-   */
-  function projectFor(conversationId: string): string | null {
-    const current = requireProject()
-    const home = homeOf.get(conversationId)
-    if (home === undefined || home === current || home === SCRATCH_PROJECT_KEY) {
-      return home ?? current
-    }
-    return getWorkspaceRoots().includes(home) ? home : null
-  }
+  // before any project is opened.
+  const requireProject = router.visibleKey
 
   function dropped(channel: string, conversationId: string): null {
     console.warn(
-      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a project that is no longer open`
+      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a space that is no longer live`
     )
     return null
   }
 
-  ipcMain.handle('chat:createConversation', (_event, input: CreateConversationInput) => {
-    const projectKey = requireProject()
-    const conversation = createConversation(projectKey, input)
-    pin(projectKey, [conversation.id])
-    return conversation
-  })
+  /**
+   * A create call's db: its scope's, or a named live space's. A Hub dispatch
+   * (spec-hub H35) creates its chat in a space that may not be shown.
+   */
+  function createKey(target: ChatCreateTarget | undefined): string {
+    if (typeof target !== 'object' || target === null) return scopeKey(target)
+    const pmRoot = getSpacePmRoot(target.spaceId)
+    if (!pmRoot) throw new Error("The space isn't open, so a chat can't be created in it.")
+    return pmRoot
+  }
+
+  ipcMain.handle(
+    'chat:createConversation',
+    (_event, input: CreateConversationInput, target?: ChatCreateTarget) => {
+      const projectKey = createKey(target)
+      const conversation = createConversation(projectKey, input)
+      pin(projectKey, [conversation.id])
+      return conversation
+    }
+  )
 
   ipcMain.handle('chat:getConversation', (_event, id: string) => {
     const projectKey = projectFor(id)
@@ -93,8 +77,8 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     return conversation
   })
 
-  ipcMain.handle('chat:listConversations', () => {
-    const projectKey = requireProject()
+  ipcMain.handle('chat:listConversations', (_event, scope?: ChatScope) => {
+    const projectKey = scopeKey(scope)
     const conversations = getAllConversations(projectKey)
     pin(
       projectKey,
@@ -103,8 +87,8 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     return conversations
   })
 
-  ipcMain.handle('chat:listConversationSummaries', () => {
-    const projectKey = requireProject()
+  ipcMain.handle('chat:listConversationSummaries', (_event, scope?: ChatScope) => {
+    const projectKey = scopeKey(scope)
     const summaries = getConversationSummaries(projectKey)
     pin(
       projectKey,
@@ -127,7 +111,7 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     const projectKey = projectFor(id)
     if (!projectKey) return dropped('deleteConversation', id)
     deleteConversation(projectKey, id)
-    homeOf.delete(id)
+    router.forget(id)
     return undefined
   })
 
@@ -164,26 +148,12 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     }
   )
 
-  ipcMain.handle('chat:searchMessages', (_event, query: string) => {
-    return searchMessages(requireProject(), query)
+  ipcMain.handle('chat:searchMessages', (_event, query: string, scope?: ChatScope) => {
+    return searchMessages(scopeKey(scope), query)
   })
 
-  ipcMain.handle('chat:pruneConversations', (_event, maxCount: number) => {
-    return pruneConversations(requireProject(), maxCount)
-  })
-
-  /**
-   * Move live welcome-chat conversations into the project just opened, so the
-   * thread continues there instead of writing into a db without its row. Ids
-   * not in the scratch db (or already in the project) are left alone. Returns
-   * the ids moved.
-   */
-  ipcMain.handle('chat:adoptScratchConversations', (_event, ids: string[]) => {
-    const projectKey = getProjectPath()
-    if (!projectKey) return []
-    const moved = adoptConversations(SCRATCH_PROJECT_KEY, projectKey, ids)
-    pin(projectKey, moved)
-    return moved
+  ipcMain.handle('chat:pruneConversations', (_event, maxCount: number, scope?: ChatScope) => {
+    return pruneConversations(scopeKey(scope), maxCount)
   })
 
   ipcMain.handle('chat:upsertAgentRun', (_event, input: UpsertAgentRunInput) => {

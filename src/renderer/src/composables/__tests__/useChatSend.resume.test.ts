@@ -75,7 +75,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
 
   // The wait was for an event Antigravity only emits once a message is sent,
   // so it ran out its 30 s every time and then replayed the whole thread.
-  it('sends straight away and leaves the history to the resumed cascade', async () => {
+  it('sends straight away and leaves the history to the resumed session', async () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(

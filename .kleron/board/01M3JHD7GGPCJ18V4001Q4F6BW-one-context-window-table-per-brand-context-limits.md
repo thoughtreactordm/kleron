@@ -1,17 +1,28 @@
 ---
 taskId: 01M3JHD7GGPCJ18V4001Q4F6BW
 title: 'One context-window table, per-brand context limits'
-status: in-progress
+status: todo
 priority: high
 labels:
   - ctx
   - usage-hud
   - quick-win
 triageKind: bug
-order: 7
+order: 124
 created: '2026-09-27T22:57:39.836Z'
-updated: '2026-09-28T01:42:08.486Z'
+updated: '2026-11-27T15:51:28.316Z'
 ---
+## Status (2026-11-27 hygiene pass)
+
+**Already landed (PR #112, `fix(ctx)`):** in `StreamParserService.ts`, Sonnet 5 / Haiku 5 are in the native 1M table, learned windows are stored under the reported, canonical and configured ids, and `parentContextWindow()` uses the session's own model rather than the max over `modelUsage`. http-agentic picks up the catalog `contextLength` (`http-agentic/capabilities.ts`, `providers/catalogFields.ts`).
+
+**What's left:**
+- The single `contextWindowFor(brand, model)` helper that every consumer uses. `NATIVE_1M_MODEL` is still its own table.
+- Kimi context limits once its adapter exists (`providers/resolve.ts` still throws "adapter is not wired yet"; see WS2-3).
+- `sessionStartedAt` and `turnCount` on the http-agentic `agent:usage` event.
+
+Moved back to To Do in the 2026-11-27 hygiene pass: nothing had been in flight since 2026-09-28.
+
 Card C2 of the ctx + plan usage review (2026-09-27). Sibling cards: C1 = 01M3JHD62G…, C3 = 01M3JHD90N…, C4 = 01M3JHDACT…, C5 = 01M3JHDBSX…, C6 = 01M3JHDCYV….
 
 ## Why

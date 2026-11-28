@@ -4,25 +4,128 @@
       <template v-if="appReady">
         <TopMenu />
 
-        <!-- Panel-based layout when a project is open -->
+        <!-- The Hub and the space (spec-hub). Back to front: the ground (canvas + watermarks),
+             the space's grid, the Hub, and the left slot that holds the Spaces
+             column or the strip. Hub ↔ space is one step of a camera: entering
+             a space moves in (the Hub grows past and fades, the grid rises from
+             0.97), coming home pulls back. The left slot never fades out on a
+             switch: the column folds into the strip or unfolds from it (H15:
+             the strip stays put, only the area to its right changes). -->
+        <HubBackdrop
+          :present="spacesStrip.atHub.value"
+          class="fixed inset-x-0 bottom-0"
+          :style="{ top: 'var(--ui-header-height)' }"
+        />
+
+        <!-- The space. Kept mounted behind the Hub (H2: leaving doesn't stop
+             it). The outer box follows the strip (150ms, Dockview resizes with
+             it); the inner one runs the switch, so neither waits on the other.
+             The grid's size never changes on a switch, so Dockview doesn't
+             relayout mid-animation. Each warm space keeps its own grid here
+             (H21); only the shown one is visible, the rest are frozen.
+             Hidden grids use content-visibility, not `invisible`: Dockview
+             puts a `visible` class on every view, which Tailwind's `visible`
+             utility turns back into visibility: visible under a hidden
+             ancestor. content-visibility can't be overridden from inside,
+             and it keeps the grid's layout cached for a fast show. -->
         <div
+          v-if="warmGrids.length > 0"
+          class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
+          :style="spaceStyle"
+        >
+          <div
+            class="relative h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
+            :class="
+              spacesStrip.atHub.value
+                ? 'invisible scale-[0.97] opacity-0 duration-200 ease-in'
+                : 'visible scale-100 opacity-100 delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+            "
+            :inert="spacesStrip.atHub.value"
+          >
+            <PanelHost
+              v-for="id in warmGrids"
+              :key="id"
+              :space-id="id"
+              class="absolute inset-0"
+              :class="
+                id !== shownSpaceId && id !== heldSpaceId && 'invisible [content-visibility:hidden]'
+              "
+              :inert="id !== shownSpaceId"
+            />
+          </div>
+        </div>
+
+        <!-- The Hub. Mounted only while home, so its chat never runs beside
+             the space's own. Its leave end state sits in the active class,
+             not leave-to: Vue adds leave-to a frame later, and a busy frame
+             after entering a space (a grid settling) left the Hub fully
+             opaque over the panels while the rest of the camera moved. The
+             leave starts from the Hub's resting state, so nothing needs the
+             extra frame. -->
+        <div
+          class="fixed right-0 bottom-0 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :class="!spacesStrip.atHub.value && 'pointer-events-none'"
+          :style="hubStyle"
+        >
+          <Transition
+            enter-active-class="transition-[opacity,scale] delay-100 duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity"
+            enter-from-class="scale-[1.03] opacity-0 motion-reduce:scale-100"
+            leave-active-class="scale-[1.03] opacity-0 transition-[opacity,scale] duration-200 ease-in motion-reduce:scale-100 motion-reduce:transition-opacity"
+          >
+            <Hub
+              v-if="spacesStrip.atHub.value"
+              class="origin-center"
+            />
+          </Transition>
+        </div>
+
+        <!-- The cold-return veil (H22) covers the area that changes, under the
+             left slot. The space left stays visible beneath it (`heldSpaceId`:
+             it comes later in the list, so it paints over the grid being
+             rebuilt) until the veil lifts and the camera moves. -->
+        <div
+          class="fixed right-0 bottom-0 z-[5] transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :class="!veilUp && 'pointer-events-none'"
+          :style="spacesStrip.atHub.value ? hubStyle : spaceStyle"
+        >
+          <SpaceVeil />
+        </div>
+
+        <!-- The left slot: in the Hub, the Spaces column or (folded) the strip;
+             in a space, the strip or nothing. Its width animates while the old
+             contents fade out under the clip and the new fade in. Closing the
+             strip in a space fades it first (100ms) and gives the width back
+             only after, so the fading strip never sits over the grid. -->
+        <div
+          class="fixed left-0 z-10 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :style="columnStyle"
+        >
+          <Transition
+            enter-active-class="transition delay-75 duration-150 ease-out motion-reduce:transition-none"
+            enter-from-class="-translate-x-1.5 opacity-0"
+            leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+            leave-to-class="-translate-x-1.5 opacity-0"
+            @after-leave="onColumnLeft"
+          >
+            <HubSpacesColumn
+              v-if="columnContent === 'list'"
+              key="list"
+              class="absolute inset-y-0 left-0"
+              @enter="spacesStrip.enterSpace"
+            />
+            <SpacesStripShell
+              v-else-if="columnContent === 'strip'"
+              key="strip"
+              class="absolute inset-y-0 left-0"
+            />
+          </Transition>
+        </div>
+
+        <BottomBar
           v-if="store.currentProject"
-          class="fixed inset-x-0 overflow-hidden"
-          :style="contentStyle"
-        >
-          <PanelHost />
-        </div>
-
-        <!-- Route-based views (welcome, settings) -->
-        <div
-          v-else
-          class="fixed inset-x-0 overflow-hidden"
-          :style="contentStyle"
-        >
-          <RouterView />
-        </div>
-
-        <BottomBar v-if="store.currentProject" />
+          class="transition-opacity duration-200 motion-reduce:transition-none"
+          :class="spacesStrip.atHub.value && 'pointer-events-none opacity-0'"
+        />
 
         <CommandPalette
           v-model="commandPalette.isOpen"
@@ -36,6 +139,7 @@
         <GitInitModal />
 
         <LeaveChatModal />
+        <UnsavedEditorsModal />
 
         <FeatureTour />
 
@@ -64,7 +168,6 @@ import {
   getCurrentInstance,
   getCurrentScope
 } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
@@ -77,7 +180,6 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
-import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
@@ -90,6 +192,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
+import { isShown, shownSpaceId } from '@renderer/composables/spaceScope'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -101,6 +204,8 @@ import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useQueueDrain } from '@renderer/composables/useChatSend'
+import { useHubDispatch } from '@renderer/composables/useHubDispatch'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -118,12 +223,6 @@ import {
   runExplorerCommand
 } from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
-import {
-  openFamiliarBrief,
-  openFamiliarInbox,
-  openTellFamiliar,
-  useFamiliarCommands
-} from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -148,9 +247,19 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
 import GitInitModal from './components/GitInitModal.vue'
 import LeaveChatModal from './components/chat/LeaveChatModal.vue'
 import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
+import UnsavedEditorsModal from './components/code/UnsavedEditorsModal.vue'
+import { confirmLeaveDirtyEditors } from '@renderer/composables/useUnsavedEditorsGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
+import SpacesStripShell from './components/hub/SpacesStripShell.vue'
+import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
+import HubBackdrop from './components/hub/HubBackdrop.vue'
+import Hub from './views/Hub.vue'
+import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
+import { recentlyShown, warmSpaceIds } from '@renderer/composables/spaceGrids'
+import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
+import SpaceVeil from './components/hub/SpaceVeil.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
@@ -159,7 +268,9 @@ import GlobalTooltip from './components/GlobalTooltip.vue'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
+import { useSpacesCommands } from '@renderer/composables/useSpacesCommands'
 import { notifyError } from '@renderer/utils/notifyError'
+import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
 import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
 import type { ToastProps } from '@nuxt/ui'
@@ -190,7 +301,6 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
-const familiarStore = useFamiliarStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
@@ -204,16 +314,84 @@ const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const codeStore = useCodeStore()
 const toast = useToast()
-const router = useRouter()
 const { openFolder } = useDialog()
 const { commands: registryCommands } = useCommandRegistry()
 const { openFile } = useFileOpen()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
 
-const contentStyle = computed(() => ({
+const spacesStrip = useSpacesStrip()
+const squadThreads = useSquadThreads()
+
+// The Hub follows the real project: none means home, one opened from outside
+// the Hub (startup, File > Open) means its space.
+watch(
+  () => !!store.currentProject,
+  (hasProject) => spacesStrip.syncToProject(hasProject),
+  { immediate: true }
+)
+
+// Hub chats' `kleron_spaces_list` reads each live space's status from main
+// (WS35-23). Compared as JSON: the strip rebuilds on changes the report doesn't carry.
+watch(
+  () => JSON.stringify(spacesStrip.statusReports.value),
+  (reports) => window.api.setSpacesStatus(JSON.parse(reports)),
+  { immediate: true }
+)
+
+// Whether the grid leaves room for the strip: taken as the strip opens (both
+// animate together; at startup too, since `hub.stripOpen` is remembered),
+// given back only after the strip's fade-out ends.
+watch(
+  () => spacesStrip.open.value,
+  (open) => {
+    if (open) stripReserved.value = true
+  },
+  { immediate: true }
+)
+function onColumnLeft(): void {
+  if (!spacesStrip.open.value) stripReserved.value = false
+}
+
+// 3.25rem = the strip's w-13, which centres its tiles under the header logo;
+// 18.75rem = the Hub's Spaces column (w-75).
+const STRIP_W = '3.25rem'
+const COLUMN_W = '18.75rem'
+
+const columnContent = computed<'list' | 'strip' | null>(() => {
+  if (spacesStrip.atHub.value) return spacesStrip.hubColumnExpanded.value ? 'list' : 'strip'
+  return spacesStrip.open.value ? 'strip' : null
+})
+
+const columnStyle = computed(() => ({
   top: 'var(--ui-header-height)',
-  bottom: store.currentProject ? '1.5rem' : '0px'
+  bottom: store.currentProject && !spacesStrip.atHub.value ? '1.5rem' : '0px',
+  width: spacesStrip.atHub.value
+    ? spacesStrip.hubColumnExpanded.value
+      ? COLUMN_W
+      : STRIP_W
+    : stripReserved.value
+      ? STRIP_W
+      : '0px'
+}))
+
+// The grids kept mounted: the shown space's and the most recently shown live
+// ones (`hub.warmSpaces`). One dropping out of the set unmounts, and is
+// rebuilt from its stores when its space is shown again.
+const warmGrids = computed(() =>
+  warmSpaceIds(recentlyShown.value, store.liveSpaceIds, settingsStore.get('hub.warmSpaces'))
+)
+
+const spaceStyle = computed(() => ({
+  top: 'var(--ui-header-height)',
+  bottom: '1.5rem',
+  left: stripReserved.value ? STRIP_W : '0px',
+  right: '0px'
+}))
+
+const hubStyle = computed(() => ({
+  top: 'var(--ui-header-height)',
+  left: spacesStrip.hubColumnExpanded.value ? COLUMN_W : STRIP_W
 }))
 
 // Native views paint over toasts, so the toaster takes the first corner none of
@@ -240,17 +418,8 @@ const toasterConfig = computed(() => ({
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  const ok = await store.openProject(project)
-  if (!ok) {
-    toast.add({
-      title: 'Already open',
-      description: 'That project is open in another Kleron window.',
-      color: 'warning',
-      icon: 'i-lucide-lock'
-    })
-    return
-  }
-  router.push('/welcome')
+  const opened = await store.openProject(project)
+  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
 }
 
 function getProjectFolderName(path: string): string {
@@ -311,13 +480,12 @@ let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeRequestClose: (() => void) | null = null
-let unsubscribeFamiliarNotice: (() => void) | null = null
 let unsubscribeNotificationActivate: (() => void) | null = null
 let unsubscribeNotificationToast: (() => void) | null = null
 
-// Quit / window close (WS24-13): chats with unapplied worktree changes get the
-// leave-chat prompt first. Any failure lets the close go ahead, so a bug here
-// can never trap the window. The ack goes out only when a prompt will wait on
+// Quit / window close (WS24-13): unsaved editor tabs, then chats with unapplied
+// worktree changes, get their prompts first. Any failure lets the close go
+// ahead, so a bug here can never trap the window. The ack goes out only when a prompt will wait on
 // the user: until then main's no-answer timeout stands, so a check that stalls
 // lets the close go ahead instead of swallowing it.
 async function handleRequestClose(): Promise<void> {
@@ -325,9 +493,11 @@ async function handleRequestClose(): Promise<void> {
   try {
     // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
     await flushProseAutosave()
-    proceed = await confirmLeaveAllChats({ onPrompt: () => window.api.ackClose() })
+    const onPrompt = (): void => window.api.ackClose()
+    proceed =
+      (await confirmLeaveDirtyEditors({ onPrompt })) && (await confirmLeaveAllChats({ onPrompt }))
   } catch (err) {
-    console.error('[App] leave-chat check before close failed:', err)
+    console.error('[App] unsaved-work check before close failed:', err)
   }
   window.api.respondClose(proceed)
 }
@@ -413,11 +583,16 @@ onMounted(async () => {
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     if (store.currentProject?.path === path) return
     const name = getProjectFolderName(path)
-    store.openProject({ path, name }).then(() => router.push('/welcome'))
+    void store.openProject({ path, name }).then((opened) => {
+      if (!opened.ok) notifyClaimRefused(name, opened.holder)
+    })
   })
   // No fs:changed subscription here: the main-process watcher already follows
   // every working-tree change with a root-tagged git:changed.
-  unsubscribeGitChanged = window.api.onGitChanged((change) => gitStore.refresh(change))
+  // A hidden space's git changes are dropped: showing it reloads (WS35-11).
+  unsubscribeGitChanged = window.api.onGitChanged((change) => {
+    if (isShown(change)) void gitStore.refresh(change)
+  })
   unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
     terminalStore.setRemoteControlUrl(id, url)
     rcModalUrl.value = url
@@ -438,33 +613,15 @@ onMounted(async () => {
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
-  // Familiar approvals, blocked runs and "brief ready" (D21). Main sends these
-  // only while the window is visible; hidden, it raises an OS notification or
-  // just counts them on the badge instead.
-  unsubscribeFamiliarNotice = window.api.onFamiliarNotice((notice) => {
-    if (notice.kind === 'report') {
-      toast.add({
-        title: notice.title,
-        description: notice.body,
-        color: 'info',
-        icon: 'i-lucide-newspaper',
-        actions: [{ label: 'Read brief', onClick: openFamiliarBrief }]
-      })
-      return
-    }
-    toast.add({
-      title: notice.title,
-      description: notice.body,
-      color: notice.kind === 'blocked' ? 'error' : 'warning',
-      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question',
-      actions: [{ label: 'Open inbox', onClick: openFamiliarInbox }]
-    })
-  })
   // The notifications layer (spec-notifications §3.1): main has already brought
   // the window up on a click; this opens what the notification points at.
   unsubscribeNotificationActivate = window.api.onNotificationActivate((target) => {
+    // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7), and
+    // a finished job lands in its Familiar's thread. openThread reports its own failures.
     if (target.kind === 'familiar') {
-      openFamiliarInbox()
+      if (target.open === 'thread' && target.familiar) {
+        void squadThreads.openThread(target.familiar)
+      } else spacesStrip.goHub()
       return
     }
     layoutStore
@@ -487,8 +644,6 @@ onMounted(async () => {
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
-  // Familiar status, project access, directives, runs and inbox, for the board and the FamiliarPanel.
-  familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens
   // while FAFO is disallowed.
@@ -498,14 +653,12 @@ onMounted(async () => {
   // mode gate (WS24-5), which reads `experience.mode`.
   await settingsStore.hydrate()
 
+  // The spaces main brought back from the last quit (WS35-18, H26). On a
+  // failure the app boots to the Hub with whatever did come back.
   try {
-    const startupPath = await window.api.getStartupProject()
-    if (startupPath) {
-      const name = getProjectFolderName(startupPath)
-      await store.openProject({ path: startupPath, name })
-    }
-  } catch {
-    // Startup project failed to load — fall through to welcome view
+    await store.restoreLiveSpaces()
+  } catch (err) {
+    notifyError({ title: "Couldn't reopen your spaces", error: err })
   }
 
   initStdoutParser()
@@ -520,6 +673,10 @@ onMounted(async () => {
     useThemeSync()
     chatStore.init()
     useQueueDrain()
+    // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
+    useHubDispatch()
+    // Familiar threads: job lines, routed messages, compaction (WS37-8).
+    squadThreads.install()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
@@ -533,8 +690,8 @@ onMounted(async () => {
     useAgentCommands()
     useGitCommands()
     useWorkspaceCommands()
+    useSpacesCommands()
     useKanbanCommands()
-    useFamiliarCommands()
     useOnboardingCommands()
     useWikiCommands()
     useProseCommands()
@@ -583,11 +740,9 @@ onUnmounted(() => {
   unsubscribePopoutDispatch?.()
   unsubscribeCloseTab?.()
   unsubscribeRequestClose?.()
-  unsubscribeFamiliarNotice?.()
   unsubscribeNotificationActivate?.()
   unsubscribeNotificationToast?.()
   taskBindingsStore.teardown()
-  familiarStore.teardown()
 })
 
 const { resolve } = useShortcuts()
@@ -682,7 +837,15 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   },
   'workspace.addFolder': () => {
     void addFolderToWorkspace()
-  }
+  },
+  // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
+  // Straight to the destination, in the Hub as in a space.
+  'spaces.goToHub': () => spacesStrip.toggleHub(),
+  'spaces.backToLast': () => spacesStrip.backToLast(),
+  'spaces.toggleStrip': () => spacesStrip.toggle(),
+  // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
+  'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),
+  'spaces.closeSpace': () => spacesStrip.runMenuAction('spaces:close')
 }
 
 const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
@@ -756,15 +919,6 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
-    return
-  }
-
-  // Hand to Familiar…: the same selection, into Familiar's composer.
-  const handKey = resolve('familiar.handSelection')
-  if (handKey && matchesNuxtShortcut(e, handKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    registryCommands.value.find((c) => c.id === 'familiar:hand-selection')?.action()
     return
   }
 
@@ -1057,22 +1211,6 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
         layoutStore.togglePanel(panelId)
         return
       }
-    }
-
-    // Opens rather than toggles: the inbox is where approvals wait.
-    const familiarInboxKey = resolve('familiar.openInbox')
-    if (familiarInboxKey && matchesNuxtShortcut(e, familiarInboxKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      openFamiliarInbox()
-      return
-    }
-    const familiarTellKey = resolve('familiar.tell')
-    if (familiarTellKey && matchesNuxtShortcut(e, familiarTellKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      openTellFamiliar()
-      return
     }
   }
 

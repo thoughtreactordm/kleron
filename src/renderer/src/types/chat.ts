@@ -1,6 +1,7 @@
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ArtifactType } from '@shared/artifacts'
 import type { ContextCardType } from '@shared/contextCards'
+import type { SquadJobLine, SquadRouteOutcome } from '@shared/familiar/squadThread'
 
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
@@ -124,6 +125,13 @@ export type ChatMessagePart =
       version: number
     }
   | { type: 'error'; text: string }
+  /** A job line in a Familiar's thread (spec-familiar-squad R25): a system row linking the job chat. */
+  | { type: 'squad-job-line'; line: SquadJobLine }
+  /**
+   * A message the Hub chat sent to the squad (R12): who took it, read live for
+   * the reply. `text` is the message, kept so a pick between two can send it.
+   */
+  | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
 
 export interface DiffCardFile {
   filePath: string

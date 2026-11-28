@@ -21,7 +21,7 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { getCurrentProjectPath } from './projectState'
+import { getPmRoot } from './projectState'
 import {
   DEFAULT_WORKSTREAM_CONFIG,
   KLERON_DIR,
@@ -55,7 +55,7 @@ export interface WorkstreamAllocator {
 
 export class WorkstreamService {
   constructor(
-    private readonly resolveRoot: () => string | null = getCurrentProjectPath,
+    private readonly resolveRoot: () => string | null = getPmRoot,
     private resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
       ...DEFAULT_WORKSTREAM_CONFIG
     })
@@ -124,6 +124,9 @@ export class WorkstreamService {
         cardCounter: typeof w.cardCounter === 'number' && w.cardCounter >= 0 ? w.cardCounter : 0,
         ...(Array.isArray(w.dependsOn)
           ? { dependsOn: w.dependsOn.filter((d) => typeof d === 'string') }
+          : {}),
+        ...(typeof w.integrationBranch === 'string' && w.integrationBranch.trim()
+          ? { integrationBranch: w.integrationBranch.trim() }
           : {})
       }))
       .sort((a, b) => a.order - b.order)
@@ -231,7 +234,10 @@ export class WorkstreamService {
       ...(input.color?.trim() ? { color: input.color.trim() } : {}),
       order,
       cardCounter: 0,
-      ...(dependsOn ? { dependsOn } : {})
+      ...(dependsOn ? { dependsOn } : {}),
+      ...(input.integrationBranch?.trim()
+        ? { integrationBranch: input.integrationBranch.trim() }
+        : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -264,6 +270,11 @@ export class WorkstreamService {
       const dependsOn = normalizeTags(patch.dependsOn)
       if (dependsOn) ws.dependsOn = dependsOn
       else delete ws.dependsOn
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'integrationBranch')) {
+      const branch = patch.integrationBranch?.trim()
+      if (branch) ws.integrationBranch = branch
+      else delete ws.integrationBranch
     }
 
     this.writeStore(store)
@@ -378,5 +389,5 @@ function atomicWrite(filePath: string, content: string): void {
   fs.renameSync(tmp, filePath)
 }
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const workstreamService = new WorkstreamService()

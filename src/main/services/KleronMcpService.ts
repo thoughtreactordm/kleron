@@ -11,9 +11,15 @@
 // zero changes. Blocking tools hold their HTTP response open via the
 // InteractionBroker until the user answers.
 
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse
+} from 'http'
 import { randomUUID } from 'crypto'
-import { mkdir, rm, writeFile } from 'fs/promises'
+import { mkdir, readdir, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { app } from 'electron'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -28,6 +34,7 @@ import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
+  chatToolScope,
   clearKleronToolConversation,
   kleronToolGateInput,
   exposesKleronTool,
@@ -41,6 +48,33 @@ import type { ToolResult } from '../kleron-tools/toolResult'
 import type { KleronToolProfile } from '../../shared/familiar/types'
 
 const MCP_PATH_PREFIX = '/mcp/'
+/**
+ * Token-free MCP route: the session comes from `Authorization: Bearer` alone,
+ * so a brand that sends the header (Codex) keeps the token off its argv.
+ */
+const MCP_HEADER_AUTH_PATH = '/mcp'
+/** Per-session `--mcp-config` files are `<userData>/mcp/kleron-<token>.json`. */
+const CONFIG_FILE_PREFIX = 'kleron-'
+const CONFIG_FILE_SUFFIX = '.json'
+
+function mcpConfigDir(): string {
+  return join(app.getPath('userData'), 'mcp')
+}
+
+/**
+ * Why a request is refused before any token is looked at, or null when it may
+ * go on. The bridge only serves local agent CLIs. They name the loopback
+ * address they were given and never send `Origin` (checked for Claude 2.x and
+ * Codex 0.168). A browser always sends `Origin` on a POST, and a DNS-rebound
+ * page carries its own host name, so either one is refused (WS38-4).
+ */
+export function refuseRequest(headers: IncomingHttpHeaders, port: number): string | null {
+  if (headers.origin !== undefined) return 'origin'
+  const host = headers.host?.toLowerCase()
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return 'host'
+  return null
+}
+
 /**
  * Plain-HTTP gate route (not MCP): a CLI hook script POSTs its hook payload and
  * prints the reply. Token-scoped like `/mcp/`, but owned by whoever opened it
@@ -85,10 +119,17 @@ export interface McpSessionBinding {
   terminalId?: string
   /** Synthetic events emitted before the terminal was bound. */
   buffer: { event: StreamEvent; at: number }[]
-  /** Temp --mcp-config file to delete on revoke (Claude shell-quoted spawns). */
+  /** Temp --mcp-config file to delete on revoke (every Claude session). */
   configFilePath?: string
   /** The PM root this session's tools act on; unset → the window's open project (WS31-5). */
   projectRoot?: string
+  /**
+   * A chat's own space, pinned at issue (WS35-9): its tools act on it while
+   * another space is visible. Unset for a Hub chat and a bound run.
+   */
+  spaceRoot?: string
+  /** A Hub-scope chat (spec-hub H30), decided at issue with `spaceRoot`. */
+  hub: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
@@ -120,7 +161,10 @@ export interface IssueSessionOpts {
   transport?: 'one-shot' | 'stream-session'
   /** Known upfront for stream sessions (`stream:<convId>`); bound later for one-shot tabs. */
   terminalId?: string
-  /** Pre-write a temp --mcp-config JSON file (Claude one-shot shell-quoted spawns). */
+  /**
+   * Pre-write a temp --mcp-config JSON file. Always done for Claude, whose
+   * injection reads it; this asks for one for any other brand too.
+   */
   wantsConfigFile?: boolean
   /** Bind the session's tools to this PM root instead of the window's project (WS31-5). */
   projectRoot?: string
@@ -155,12 +199,34 @@ export class KleronMcpService {
   private port = 0
   private starting: Promise<number> | null = null
   private bindings = new Map<string, McpSessionBinding>()
-  /** Session tokens whose bridge has served at least one request. */
-  private readonly seenTokens = new Set<string>()
-  /** Callers waiting for a session's first request (see waitForFirstRequest). */
-  private readonly firstRequestWaiters = new Map<string, Array<(seen: boolean) => void>>()
 
   private gates = new Map<string, GateHandler>()
+  /** The once-per-process sweep of crash-leftover config files. */
+  private sweep: Promise<void> | null = null
+
+  /**
+   * Delete every `kleron-*.json` left in `<userData>/mcp`. Sessions live only
+   * in memory, so any such file found at startup is left over from a crash or
+   * a quit that didn't wait for `revoke`'s delete. Runs once per process;
+   * `issueSession` awaits it before writing, so it never takes a live file.
+   */
+  sweepStaleConfigFiles(): Promise<void> {
+    this.sweep ??= (async (): Promise<void> => {
+      const dir = mcpConfigDir()
+      let names: string[]
+      try {
+        names = await readdir(dir)
+      } catch {
+        return // no dir yet: nothing to sweep
+      }
+      const stale = names.filter(
+        (n) => n.startsWith(CONFIG_FILE_PREFIX) && n.endsWith(CONFIG_FILE_SUFFIX)
+      )
+      await Promise.all(stale.map((n) => rm(join(dir, n), { force: true }).catch(() => {})))
+      if (stale.length) slog('config-files-swept', { count: stale.length })
+    })()
+    return this.sweep
+  }
 
   // ── Gates ─────────────────────────────────────────────────────────────────
 
@@ -192,6 +258,12 @@ export class KleronMcpService {
       transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
+      // Every brand's chat session comes through here, so this is the one pin.
+      ...chatToolScope({
+        conversationId: opts.conversationId,
+        projectRoot: opts.projectRoot,
+        familiar: !!opts.toolProfile
+      }),
       cwd: opts.cwd,
       toolProfile: opts.toolProfile,
       buffer: [],
@@ -200,17 +272,28 @@ export class KleronMcpService {
     this.bindings.set(sessionToken, binding)
 
     const url = `http://127.0.0.1:${port}${MCP_PATH_PREFIX}${sessionToken}`
-    const endpoint: KleronMcpEndpoint = { url, port, sessionToken, bearerToken: sessionToken }
+    const endpoint: KleronMcpEndpoint = {
+      url,
+      port,
+      sessionToken,
+      bearerToken: sessionToken,
+      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}`
+    }
 
-    if (opts.wantsConfigFile) {
-      const dir = join(app.getPath('userData'), 'mcp')
-      await mkdir(dir, { recursive: true })
-      const filePath = join(dir, `kleron-${sessionToken}.json`)
-      await writeFile(
-        filePath,
-        JSON.stringify({ mcpServers: { kleron: { type: 'http', url } } }),
-        'utf-8'
-      )
+    // Claude always reads its server from a file: inline `--mcp-config` JSON
+    // would put the token on the world-readable argv (WS38-4).
+    const claudeInjection = getAdapter(opts.brand).mcpInjection.kind === 'claude-mcp-config'
+    if (opts.wantsConfigFile || claudeInjection) {
+      await this.sweepStaleConfigFiles()
+      const dir = mcpConfigDir()
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      const filePath = join(dir, `${CONFIG_FILE_PREFIX}${sessionToken}${CONFIG_FILE_SUFFIX}`)
+      // Owner-only, and `wx` refuses to follow anything already at the path.
+      await writeFile(filePath, JSON.stringify({ mcpServers: { kleron: { type: 'http', url } } }), {
+        encoding: 'utf-8',
+        mode: 0o600,
+        flag: 'wx'
+      })
       binding.configFilePath = filePath
       endpoint.configFilePath = filePath
     }
@@ -244,48 +327,6 @@ export class KleronMcpService {
     kleronMcpInteractionBroker.cancelBySessionToken(sessionToken)
     if (binding.configFilePath) void rm(binding.configFilePath, { force: true })
     slog('session-revoked', { conversationId: binding.conversationId })
-    this.seenTokens.delete(sessionToken)
-    const waiters = this.firstRequestWaiters.get(sessionToken)
-    this.firstRequestWaiters.delete(sessionToken)
-    for (const w of waiters ?? []) w(false)
-  }
-
-  /**
-   * Resolve true once the bridge has served a request for `sessionToken` (at
-   * once if it already has), or false after `timeoutMs` or on revoke. The
-   * Antigravity warm-up uses this to learn that the language server has
-   * connected to this session's MCP server.
-   */
-  waitForFirstRequest(sessionToken: string, timeoutMs: number): Promise<boolean> {
-    if (this.seenTokens.has(sessionToken)) return Promise.resolve(true)
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = (seen: boolean): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        const list = this.firstRequestWaiters.get(sessionToken)
-        if (list) {
-          const rest = list.filter((w) => w !== finish)
-          if (rest.length) this.firstRequestWaiters.set(sessionToken, rest)
-          else this.firstRequestWaiters.delete(sessionToken)
-        }
-        resolve(seen)
-      }
-      const timer = setTimeout(() => finish(false), timeoutMs)
-      const list = this.firstRequestWaiters.get(sessionToken) ?? []
-      list.push(finish)
-      this.firstRequestWaiters.set(sessionToken, list)
-    })
-  }
-
-  private noteRequest(sessionToken: string): void {
-    if (this.seenTokens.has(sessionToken)) return
-    this.seenTokens.add(sessionToken)
-    const waiters = this.firstRequestWaiters.get(sessionToken)
-    if (!waiters) return
-    this.firstRequestWaiters.delete(sessionToken)
-    for (const w of [...waiters]) w(true)
   }
 
   revokeByConversation(conversationId: string): void {
@@ -371,6 +412,12 @@ export class KleronMcpService {
 
   private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
+      const refused = refuseRequest(req.headers, this.port)
+      if (refused) {
+        slog('request-refused', { reason: refused, host: req.headers.host })
+        res.writeHead(403).end()
+        return
+      }
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
       if (url.pathname.startsWith(GATE_PATH_PREFIX)) {
         const handler = this.gates.get(url.pathname.slice(GATE_PATH_PREFIX.length))
@@ -390,24 +437,28 @@ export class KleronMcpService {
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(reply)
         return
       }
-      if (!url.pathname.startsWith(MCP_PATH_PREFIX)) {
+      const auth = req.headers.authorization
+      let token: string
+      if (url.pathname === MCP_HEADER_AUTH_PATH) {
+        // Token-free route: the bearer header is the only credential.
+        token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
+      } else if (url.pathname.startsWith(MCP_PATH_PREFIX)) {
+        token = url.pathname.slice(MCP_PATH_PREFIX.length)
+      } else {
         res.writeHead(404).end()
         return
       }
-      const token = url.pathname.slice(MCP_PATH_PREFIX.length)
-      const binding = this.bindings.get(token)
+      const binding = token ? this.bindings.get(token) : undefined
       if (!binding) {
         res.writeHead(401, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'Unknown or revoked Kleron MCP session' }))
         return
       }
-      // If the client sends a bearer token (Codex path), it must match.
-      const auth = req.headers.authorization
+      // On the path-token route a bearer header is optional, but must match.
       if (auth && auth !== `Bearer ${token}`) {
         res.writeHead(401).end()
         return
       }
-      this.noteRequest(token)
       if (req.method !== 'POST') {
         // Stateless mode: no standalone SSE stream / session teardown.
         res.writeHead(405, { Allow: 'POST' }).end()
@@ -536,6 +587,9 @@ export class KleronMcpService {
       transport: binding.transport,
       planFlow: adapter.capabilities.planFlow,
       taskSource: adapter.capabilities.taskSource,
+      hub: binding.hub,
+      cwd: binding.cwd,
+      conversationId: binding.conversationId,
       ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)
@@ -564,6 +618,8 @@ export class KleronMcpService {
       conversationId: binding.conversationId,
       brand: binding.brand,
       projectRoot: binding.projectRoot,
+      spaceRoot: binding.spaceRoot,
+      hub: binding.hub,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
       // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).

@@ -13,9 +13,10 @@
       >
         <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
         <span class="w-full flex items-center gap-2 min-w-0">
-          <UIcon
-            :name="group.agentIcon || 'i-lucide-bot'"
-            class="size-4 shrink-0 text-muted"
+          <AgentRunIcon
+            :conversation-id="group.conversationId"
+            :agent-icon="group.agentIcon"
+            class="shrink-0"
           />
           <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
             {{ group.title }}
@@ -62,7 +63,7 @@
              The model truncates first, then the branch. -->
         <span
           v-if="isLive"
-          class="w-full flex items-center gap-2 pl-6 text-xs text-muted min-w-0"
+          class="w-full flex items-center gap-2 pl-7 text-xs text-muted min-w-0"
         >
           <UTooltip
             v-if="primaryModel"
@@ -137,6 +138,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
+import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
 import AgentRunWorkSummary from './AgentRunWorkSummary.vue'

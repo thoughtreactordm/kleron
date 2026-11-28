@@ -185,6 +185,7 @@ export const kanbanGetBoard = defineTool({
     'a "workstream" (or "status") filter, or kleron_kanban_get_card by taskId.',
   inputSchema: {},
   appendNudge: true,
+  hubScope: 'read',
   gate: gateKanban,
   async handler(_args, ctx) {
     try {
@@ -220,6 +221,7 @@ export const kanbanListCards = defineTool({
       )
   },
   appendNudge: true,
+  hubScope: 'read',
   gate: gateKanban,
   async handler({ status, workstream }, ctx) {
     try {
@@ -246,6 +248,7 @@ export const kanbanGetCard = defineTool({
     taskId: z.string().describe('The ULID taskId of the card')
   },
   appendNudge: true,
+  hubScope: 'read',
   gate: gateKanban,
   async handler({ taskId }, ctx) {
     try {
@@ -289,6 +292,7 @@ export const kanbanCreateCard = defineTool({
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
     body: z.string().optional().describe('Markdown description / body of the card')
   },
+  hubScope: 'write',
   gate: gateKanban,
   async handler(
     {
@@ -379,6 +383,7 @@ export const kanbanUpdateCard = defineTool({
       .optional()
       .describe('Required for status:"done" only when the user asked in-conversation')
   },
+  hubScope: 'write',
   gate: gateKanban,
   async handler(
     {
@@ -448,6 +453,7 @@ export const kanbanMoveCard = defineTool({
       .optional()
       .describe('Required for status:"done" only when the user asked in-conversation')
   },
+  hubScope: 'write',
   gate: gateKanban,
   async handler({ taskId, status, order, humanInstructed }, ctx) {
     const validationError = validateDoneStatusChange(status, humanInstructed)
@@ -480,6 +486,7 @@ export const kanbanDeleteCard = defineTool({
   inputSchema: {
     taskId: z.string().describe('The ULID taskId of the card to delete')
   },
+  hubScope: 'refuse',
   gate: gateKanban,
   async handler({ taskId }, ctx) {
     const gate = await gateOr(
@@ -507,6 +514,7 @@ export const openCard = defineTool({
   inputSchema: {
     taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
   },
+  hubScope: 'refuse',
   gate: gateOpenCard,
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
@@ -548,6 +556,7 @@ export const taskStatus = defineTool({
     'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
     'to a card.',
   inputSchema: {},
+  hubScope: 'refuse',
   gate: gateBoundCard,
   async handler(_args, ctx) {
     const card = boundCard(ctx)
@@ -571,6 +580,7 @@ export const taskInReview = defineTool({
     'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
     'Requires user approval.',
   inputSchema: {},
+  hubScope: 'refuse',
   gate: gateBoundCard,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
@@ -604,6 +614,7 @@ export const taskBlocked = defineTool({
   inputSchema: {
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
+  hubScope: 'refuse',
   gate: gateBoundCard,
   async handler({ reason }, ctx) {
     const taskId = resolveBoundTaskId(ctx)
@@ -646,6 +657,7 @@ export const kanbanAssignToMe = defineTool({
       .optional()
       .describe('Take over a card currently checked out by a different chat session')
   },
+  hubScope: 'refuse',
   gate: gateKanban,
   async handler({ taskId, reassign }, ctx) {
     const projectPath = toolRoot(ctx)
@@ -704,6 +716,7 @@ export const kanbanUnassign = defineTool({
     'a chat checkout, never a worktree binding. Prefer kleron_task_in_review when handing work ' +
     'back to the user — it releases the checkout for you.',
   inputSchema: {},
+  hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
     const projectPath = toolRoot(ctx)
@@ -728,6 +741,7 @@ export const workstreamList = defineTool({
     'List the workstreams (higher-order card groupings) plus the effective config ' +
     '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
   inputSchema: {},
+  hubScope: 'read',
   gate: gateWorkstreams,
   async handler(_args, ctx) {
     try {
@@ -756,6 +770,12 @@ export const workstreamCreate = defineTool({
       .array(z.string())
       .optional()
       .describe('Workstream tags this workstream depends on'),
+    integrationBranch: z
+      .string()
+      .optional()
+      .describe(
+        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+      ),
     humanInstructed: z
       .boolean()
       .optional()
@@ -763,8 +783,12 @@ export const workstreamCreate = defineTool({
         'True only when the user explicitly asked to create this workstream in-conversation'
       )
   },
+  hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ name, tag, description, color, dependsOn, humanInstructed }, ctx) {
+  async handler(
+    { name, tag, description, color, dependsOn, integrationBranch, humanInstructed },
+    ctx
+  ) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_create',
@@ -776,7 +800,14 @@ export const workstreamCreate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the workstream', gate.message)
     try {
-      const ws = workstreamsFor(ctx).createWorkstream({ name, tag, description, color, dependsOn })
+      const ws = workstreamsFor(ctx).createWorkstream({
+        name,
+        tag,
+        description,
+        color,
+        dependsOn,
+        integrationBranch
+      })
       return textResult(JSON.stringify(ws))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -796,10 +827,17 @@ export const workstreamUpdate = defineTool({
     dependsOn: z
       .array(z.string())
       .optional()
-      .describe('Replace the workstream tags this workstream depends on')
+      .describe('Replace the workstream tags this workstream depends on'),
+    integrationBranch: z
+      .string()
+      .optional()
+      .describe(
+        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+      )
   },
+  hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ tag, name, description, color, order, dependsOn }, ctx) {
+  async handler({ tag, name, description, color, order, dependsOn, integrationBranch }, ctx) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_update',
@@ -814,7 +852,8 @@ export const workstreamUpdate = defineTool({
         ...(description !== undefined ? { description } : {}),
         ...(color !== undefined ? { color } : {}),
         ...(order !== undefined ? { order } : {}),
-        ...(dependsOn !== undefined ? { dependsOn } : {})
+        ...(dependsOn !== undefined ? { dependsOn } : {}),
+        ...(integrationBranch !== undefined ? { integrationBranch } : {})
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
