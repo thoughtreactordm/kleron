@@ -91,16 +91,14 @@ const { accounts, signIn, recheck } = useProviderAccounts()
 /** Each brand's plan-usage switch (`USAGE_LOGIN_SETTING`), spelled out so settings search finds them here. */
 const LOGIN_SETTING_KEYS: ReadonlyArray<
   (typeof USAGE_LOGIN_SETTING)[keyof typeof USAGE_LOGIN_SETTING]
-> = ['usage.readLogin.claude', 'usage.readLogin.codex', 'usage.readLogin.antigravity']
+> = ['usage.readLogin.claude', 'usage.readLogin.codex']
 
 /** What the brand's "Plan usage" switch lets Kleron do, in one line. */
 const LOGIN_DISCLOSURE: Partial<Record<AgentBrand, string>> = {
   claude:
     'Plan usage runs `claude -p /usage`, which starts no agent turn. Kleron never reads the login.',
   openai:
-    'Plan usage runs `codex login status` and reads the limits in Codex session logs. Kleron never reads the login.',
-  antigravity:
-    'Plan usage runs `agy -p /usage` on its own Google sign-in, which starts no agent turn.'
+    'Plan usage runs `codex login status` and reads the limits in Codex session logs. Kleron never reads the login.'
 }
 
 /** Whether the brand's usage may read its login; on unless the user turned it off. */

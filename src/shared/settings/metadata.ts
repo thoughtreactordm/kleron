@@ -1003,7 +1003,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
+      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude and Codex, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
     group: 'chat',
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
@@ -1024,16 +1024,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'To show Codex plan limits, Kleron runs `codex login status` and reads the rate limits Codex writes to its session logs (~/.codex/sessions) after each turn. Kleron never reads the Codex login or calls OpenAI itself. Off, Kleron neither runs Codex nor reads its logs, and Codex usage shows "usage reading off".',
-    group: 'accounts',
-    tier: 'ungated' // privacy control: every mode must be able to turn it off
-  },
-  {
-    key: 'usage.readLogin.antigravity',
-    label: 'Check Antigravity Plan Usage',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'On a Google sign-in, Kleron runs `agy -p /usage` and `agy -p /credits` to show Antigravity plan limits: read-only commands that start no agent turn. agy uses its own login; Kleron never sees it. Off, agy is never run for usage, and Antigravity usage shows "usage reading off".',
     group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },

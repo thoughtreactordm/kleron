@@ -61,8 +61,7 @@ export function redactAcpStderr(line: string): string {
     .replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, '<email>')
 }
 
-/** The agent spawn env with `extra` applied; also used for agy's print-mode `/usage` run. */
-export function spawnEnv(extra: AcpSpawnOptions['env']): NodeJS.ProcessEnv {
+function spawnEnv(extra: AcpSpawnOptions['env']): NodeJS.ProcessEnv {
   const env = buildAgentSpawnEnv()
   for (const [key, value] of Object.entries(extra ?? {})) {
     if (value === undefined) delete env[key]

@@ -242,6 +242,8 @@ The current adapter should not ship enabled. Options, cheapest first:
 
 Regardless of path *(done: the spoofing left with the Cascade adapter in WS40-6, and the `agy acp` adapter never passes those flags)*: **remove `--override_ide_name` / `--override_user_agent_name` spoofing immediately** if any version of this adapter survives. Misrepresenting the client is the single hardest fact to defend and the easiest to fix.
 
+Kleron never runs `agy -p` *(2026-11-27: a plan-usage reader that ran `agy -p /usage` and `agy -p /credits` on the Google sign-in was removed before release)*. The FAQ quoted in §2.2 says wrapping headless mode inside a third-party application "is not supported under consumer plans", so Antigravity shows no plan usage in Kleron. Kleron reaches agy only through `agy acp`.
+
 ### P1 — Usage readers
 
 5. **Drop the Anthropic OAuth usage HTTP call.** *(Done in WS40-13: Kleron runs Claude Code's own `claude -p /usage`, a local command that starts no turn, and `claude auth status`. It never reads the login or calls Anthropic itself.)* No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".

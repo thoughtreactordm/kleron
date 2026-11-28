@@ -387,11 +387,6 @@ export interface SettingsSchema {
    * Off: neither happens.
    */
   'usage.readLogin.codex': boolean
-  /**
-   * Run `agy -p /usage` (agy's own Google login) for Antigravity's plan usage.
-   * Off: agy is never run for usage.
-   */
-  'usage.readLogin.antigravity': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**

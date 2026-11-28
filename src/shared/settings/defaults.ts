@@ -180,7 +180,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.hud.bottomBarUsage': true,
   'usage.readLogin.claude': true,
   'usage.readLogin.codex': true,
-  'usage.readLogin.antigravity': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
