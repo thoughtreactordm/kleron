@@ -33,7 +33,7 @@ Covers pull requests merged into `0-28-0/integration` since 0.27.5 shipped (#198
 
 - A reply that is streaming when you switch project or quit keeps the text written so far. (#212)
 - After you change the model in the composer, the next message is answered by the new model, within a brand or across brands. (#212)
-- The chat zone stays in its own group when panels move. (#212)
+- The main chat, the one with the history sidebar, stays in the centre group. Before, it could move to another group that also held a chat. (#212)
 - Switching space no longer stalls the app while it re-scans PATH for language servers. A language server you install while Kleron runs is picked up on an `lsp.json` edit, a PATH change or a restart. (#212)
 - A delegate never runs in your home folder when its session's folder is missing; it runs in the session's project. (#212)
 - An HTTP delegate that gives no real answer fails, and a wrong preload path fails with "Preload failed". One delegate runs at a time per local Ollama server. (#212)
