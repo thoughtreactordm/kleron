@@ -1,7 +1,7 @@
 ---
 taskId: 01M8HXPED0S9VZN1ZWN3DFVVYD
 title: Cap diff-card capture size so one turn can't bloat chat.db
-status: in-progress
+status: done
 priority: high
 labels:
   - chat
@@ -11,7 +11,7 @@ workstream: WS20
 workstreamId: WS20-12
 order: 0
 created: '2026-11-28T20:31:39.420Z'
-updated: '2026-11-28T20:34:12.007Z'
+updated: '2026-11-28T20:51:41.714Z'
 ---
 ## Problem
 
@@ -51,4 +51,3 @@ The capture path has no limits at all:
 - **Pre-dirty files are excluded in main** (`exclude` on `git:diffPatch`), before the caps run, so they don't use up the budget.
 - **When even file entries stop fitting**, the rest are counted in `omitted` ({files, additions, deletions}). The header totals and `buildFlatContent` include them.
 - **No migration for existing cards.** That step was optional, and the one oversized card on this machine was already trimmed by hand.
-

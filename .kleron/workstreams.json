@@ -129,7 +129,7 @@
       "description": "Make chat feel instant and stop long conversations from dragging down the whole app. Audit-driven (2026-09-05): the streaming hot path re-runs markdown-it+Shiki over every text part per token with unbatched reactivity flushes; long chats mount every message as deeply-reactive live DOM with no windowing or eviction; boot awaits an unbounded full-history SQLite read on the blocking main process; and conversation hydration has zero loading feedback. Four tiers: (0) perf harness + jumbo fixture, (1) streaming hot path — rAF-batched delta ingestion, persistent per-part markdown cache, stable segment/group identity, O(1) last-message lookup, (2) long-chat scaling — windowed rendering (not virtualization), frozen completed messages, LRU conversation eviction, (3) data layer — paginated message reads, deferred boot hydration, denormalized conversation summaries, (4) hydration skeletons + sidebar spinners. Spec: [[spec-chat-performance]].",
       "color": "red",
       "order": 19,
-      "cardCounter": 12
+      "cardCounter": 13
     },
     {
       "tag": "WS21",
