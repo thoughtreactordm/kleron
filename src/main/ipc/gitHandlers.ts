@@ -4,6 +4,8 @@ import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import type { GitStatusResult } from '../../shared/gitHealth'
 import { getActiveRepoPath } from '../services/projectState'
 import { noteGitFailure, noteRepoHealth } from '../git/repoHealth'
+import { captureDiffFiles } from '../git/diffCapture'
+import type { DiffPatchResult } from '../../shared/diffCard'
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
@@ -423,32 +425,36 @@ export function registerGitHandlers(): void {
     return getGit().diff(['--cached'])
   })
 
-  ipcMain.handle('git:diffPatch', async (_e, { ref, cwd }: { ref: string; cwd?: string }) => {
-    const g = cwd ? createGit(cwd) : getGit()
-    const safeRef = assertSafeRef(ref)
-    let summary: Awaited<ReturnType<typeof g.diffSummary>>
-    try {
-      summary = await g.diffSummary([safeRef])
-    } catch (err) {
-      // The baseline commit can vanish (deleted worktree, rewritten history,
-      // a different repo). That's an expected state, not a handler crash: tell
-      // the renderer so the diff card can explain it. Anything else still throws.
-      if (isMissingRevisionError(err)) return { files: [], baseMissing: true }
-      throw err
+  // `exclude` lists paths that were already dirty before the turn, so they are
+  // left out before the card's caps are applied rather than after.
+  ipcMain.handle(
+    'git:diffPatch',
+    async (
+      _e,
+      { ref, cwd, exclude }: { ref: string; cwd?: string; exclude?: string[] }
+    ): Promise<DiffPatchResult> => {
+      const g = cwd ? createGit(cwd) : getGit()
+      const safeRef = assertSafeRef(ref)
+      let summary: Awaited<ReturnType<typeof g.diffSummary>>
+      try {
+        summary = await g.diffSummary([safeRef])
+      } catch (err) {
+        // The baseline commit can vanish (deleted worktree, rewritten history,
+        // a different repo). That's an expected state, not a handler crash: tell
+        // the renderer so the diff card can explain it. Anything else still throws.
+        if (isMissingRevisionError(err)) return { files: [], baseMissing: true }
+        throw err
+      }
+      const skip = new Set(exclude ?? [])
+      const changed = summary.files.flatMap((f) =>
+        f.binary || skip.has(f.file)
+          ? []
+          : [{ filePath: f.file, additions: f.insertions, deletions: f.deletions }]
+      )
+      if (changed.length === 0) return { files: [] }
+      return captureDiffFiles(changed, (file) => g.diff([safeRef, '--', file]))
     }
-    if (summary.files.length === 0) return { files: [] }
-    const files = await Promise.all(
-      summary.files
-        .filter((f) => !f.binary)
-        .map(async (f) => ({
-          filePath: f.file,
-          patch: await g.diff([safeRef, '--', f.file]),
-          additions: f.insertions,
-          deletions: f.deletions
-        }))
-    )
-    return { files: files.filter((f) => f.patch) }
-  })
+  )
 
   ipcMain.handle('git:stash', async () => {
     const git = getGit()

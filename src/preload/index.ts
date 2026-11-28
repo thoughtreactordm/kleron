@@ -6,6 +6,7 @@ import type { SpaceTag } from '../shared/spaces'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
+import type { DiffPatchResult } from '@shared/diffCard'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
@@ -292,11 +293,8 @@ const api = {
       behind: number
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
-  gitDiffPatch: (ref: string, cwd?: string) =>
-    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<{
-      files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
-      baseMissing?: boolean
-    }>,
+  gitDiffPatch: (ref: string, cwd?: string, exclude?: string[]) =>
+    ipcRenderer.invoke('git:diffPatch', { ref, cwd, exclude }) as Promise<DiffPatchResult>,
   gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
   gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
   gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,

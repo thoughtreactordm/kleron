@@ -1,7 +1,7 @@
 ---
 taskId: 01M8HXPED0S9VZN1ZWN3DFVVYD
 title: Cap diff-card capture size so one turn can't bloat chat.db
-status: backlog
+status: in-progress
 priority: high
 labels:
   - chat
@@ -9,9 +9,9 @@ labels:
   - perf
 workstream: WS20
 workstreamId: WS20-12
-order: 43
+order: 0
 created: '2026-11-28T20:31:39.420Z'
-updated: '2026-11-28T20:31:39.420Z'
+updated: '2026-11-28T20:34:12.007Z'
 ---
 ## Problem
 
@@ -33,13 +33,22 @@ The capture path has no limits at all:
 
 ## Acceptance
 
-- [ ] No `diff-card` part goes over the total cap, whatever the turn's diff size.
-- [ ] Merge-sized turns (1,000+ files) don't start one `git diff` process per file.
-- [ ] Truncated files render clearly and can still be opened as a full diff from git.
-- [ ] Unit tests for the cap and skip rules in the main handler. Tests for the truncated rendering in the card.
-- [ ] `npm run lint && npm run typecheck` pass.
+- [x] No `diff-card` part goes over the total cap, whatever the turn's diff size.
+- [x] Merge-sized turns (1,000+ files) don't start one `git diff` process per file.
+- [x] Truncated files render clearly and can still be opened as a full diff from git.
+- [x] Unit tests for the cap and skip rules in the main handler. Tests for the truncated rendering in the card.
+- [x] `npm run lint && npm run typecheck` pass.
 
 ## Notes
 
 - Related question (decide in the card, don't block on it): should a turn that *merges or pulls* show the whole incoming merge as "agent changes" at all? Diffing from HEAD-at-turn-start versus working tree catches agent commits, but it also catches everything a merge brings in.
 - Other big storage on this machine is out of scope here: `~/.config/Kleron/cursor-delegate` holds 357 MB of leftover Cursor CLI `store.db` files with no cleanup. That likely needs its own card.
+
+## Decisions
+
+- **Merge turns stay in the card.** The card is the net change since the turn started, and a merge the agent ran is part of that. With the caps, a merge-sized turn costs at most about 1 MB, so it no longer needs special handling. Separating "incoming" from "agent-written" changes would mean diffing against merge parents, which can be its own card if it's wanted.
+- **Truncation carries a reason:** `truncated` is `'size' | 'generated' | 'count'` rather than a boolean, so the card can say why a patch is missing.
+- **Pre-dirty files are excluded in main** (`exclude` on `git:diffPatch`), before the caps run, so they don't use up the budget.
+- **When even file entries stop fitting**, the rest are counted in `omitted` ({files, additions, deletions}). The header totals and `buildFlatContent` include them.
+- **No migration for existing cards.** That step was optional, and the one oversized card on this machine was already trimmed by hand.
+

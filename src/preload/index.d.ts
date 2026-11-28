@@ -1,6 +1,7 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
+import type { DiffPatchResult } from '@shared/diffCard'
 import type {
   DispatchStatusSnapshot,
   FamiliarsSkip,
@@ -182,14 +183,8 @@ declare global {
         behind: number
       }>
       gitStagedDiff: () => Promise<string>
-      gitDiffPatch: (
-        ref: string,
-        cwd?: string
-      ) => Promise<{
-        files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
-        /** The ref isn't in the repo (deleted worktree, rewritten history). */
-        baseMissing?: boolean
-      }>
+      /** Capped per WS20-12; `exclude` drops paths dirty before the turn. */
+      gitDiffPatch: (ref: string, cwd?: string, exclude?: string[]) => Promise<DiffPatchResult>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>

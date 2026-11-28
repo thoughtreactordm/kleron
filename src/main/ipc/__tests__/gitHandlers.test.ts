@@ -8,7 +8,9 @@ const h = vi.hoisted(() => ({
     raw: vi.fn(),
     reset: vi.fn(),
     checkout: vi.fn(),
-    push: vi.fn()
+    push: vi.fn(),
+    diffSummary: vi.fn(),
+    diff: vi.fn()
   }
 }))
 
@@ -193,6 +195,41 @@ describe('registerGitHandlers review fixes', () => {
       await invoke('git:push')
 
       expect(h.git.push).toHaveBeenCalledWith(['--set-upstream', 'origin', 'feat/new'])
+    })
+  })
+
+  describe('git:diffPatch', () => {
+    it('leaves out pre-dirty and binary files before capping, and skips artifacts', async () => {
+      h.git.diffSummary.mockResolvedValue({
+        files: [
+          { file: 'src/a.ts', insertions: 2, deletions: 1, binary: false },
+          { file: 'dirty.ts', insertions: 5, deletions: 0, binary: false },
+          { file: 'logo.png', before: 0, after: 10, binary: true },
+          { file: '.kleron/artifacts/m/v2.html', insertions: 900, deletions: 0, binary: false }
+        ]
+      })
+      h.git.diff.mockResolvedValue('+a')
+
+      const res = await invoke('git:diffPatch', {
+        ref: 'abc1234',
+        cwd: '/repo',
+        exclude: ['dirty.ts']
+      })
+
+      expect(h.git.diff).toHaveBeenCalledTimes(1)
+      expect(h.git.diff).toHaveBeenCalledWith(['abc1234', '--', 'src/a.ts'])
+      expect(res).toEqual({
+        files: [
+          { filePath: 'src/a.ts', additions: 2, deletions: 1, patch: '+a' },
+          {
+            filePath: '.kleron/artifacts/m/v2.html',
+            additions: 900,
+            deletions: 0,
+            patch: '',
+            truncated: 'generated'
+          }
+        ]
+      })
     })
   })
 })

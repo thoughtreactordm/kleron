@@ -124,6 +124,7 @@
       :baseline-sha="seg.part.baselineSha"
       :cwd="seg.part.cwd"
       :files="seg.part.files"
+      :omitted="seg.part.omitted"
       :base-missing="seg.part.baseMissing"
     />
 
