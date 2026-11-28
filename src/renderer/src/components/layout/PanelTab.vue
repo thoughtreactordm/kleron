@@ -1,11 +1,17 @@
 <template>
   <DockviewProviders>
-    <div @contextmenu.capture="refreshContextKey">
+    <!-- Full size down to the row: dockview-vue's part fills the tab, so the
+         row's own items-center is what centres the label across the strip.
+         Both axes, so it holds on vertical rails (writing-mode vertical-rl). -->
+    <div
+      class="size-full"
+      @contextmenu.capture="refreshContextKey"
+    >
       <UContextMenu
         :items="contextItems"
         class="select-none group/tab"
       >
-        <div class="flex items-center justify-between w-full">
+        <div class="flex items-center size-full">
           <div class="flex items-center gap-2 min-w-0">
             <UIcon
               v-if="icon"
@@ -39,19 +45,27 @@
               <span class="truncate max-w-48 text-inherit">{{ title }}</span>
             </UTooltip>
           </div>
-          <UButton
+          <!-- Hover-only and out of flow: anchored to the `.dv-tab` (the nearest
+               positioned box) over its end padding, masking whatever it covers.
+               Placement and the fade live in PanelHost's tab chrome. -->
+          <div
             v-if="closeable"
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :ui="{
-              base: 'opacity-40 hover:opacity-100 hover:bg-transparent active:bg-transparent focus-visible:bg-transparent transition-opacity',
-              icon: 'size-3'
-            }"
-            @click.stop="close"
-            @mousedown.stop
-          />
+            class="panel-tab-close"
+          >
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Close tab"
+              :ui="{
+                base: 'p-0.5 text-muted hover:text-highlighted hover:bg-transparent active:bg-transparent focus-visible:bg-transparent',
+                leadingIcon: 'size-3'
+              }"
+              @click.stop="close"
+              @mousedown.stop
+            />
+          </div>
         </div>
       </UContextMenu>
     </div>

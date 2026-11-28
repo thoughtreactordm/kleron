@@ -183,7 +183,7 @@
   /*
    * Tab corners and their flares share one radius: a step up the ladder from
    * the base, so they sit between the controls and the card. Capped so a large
-   * base radius cannot round a 29px tab into a pill, or push a flare past the
+   * base radius cannot round a 32px tab into a pill, or push a flare past the
    * next tab's padding into its label. The flare side, r + min(r, 1px), covers
    * the tab's 1px side border, and min() makes the flare vanish at radius 0
    * (spaced-panels §9.4). On :root, not the dock, so tab joins elsewhere (the
