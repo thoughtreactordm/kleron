@@ -1,16 +1,32 @@
 <template>
-  <ChatMessageItem
+  <template
     v-for="row in rows"
     :key="row.msg.id"
-    :msg="row.msg"
-    :stop-mark="row.mark"
-    @select-choice="(part, key) => emit('selectChoice', part, key)"
-    @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-    @approve-plan="(part) => emit('approvePlan', part)"
-    @reject-plan="(part) => emit('rejectPlan', part)"
-    @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-    @retry="emit('retry')"
-  />
+  >
+    <USeparator
+      v-if="row.time.day"
+      :label="row.time.day"
+      class="py-2"
+      :ui="{ label: 'text-xs font-medium text-muted' }"
+    />
+    <p
+      v-if="row.time.time"
+      class="text-center text-xs tabular-nums text-dimmed"
+      :title="row.time.full"
+    >
+      {{ row.time.time }}
+    </p>
+    <ChatMessageItem
+      :msg="row.msg"
+      :stop-mark="row.mark"
+      @select-choice="(part, key) => emit('selectChoice', part, key)"
+      @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+      @approve-plan="(part) => emit('approvePlan', part)"
+      @reject-plan="(part) => emit('rejectPlan', part)"
+      @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+      @retry="emit('retry')"
+    />
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -26,14 +42,29 @@ import type {
   PlanPart
 } from '@renderer/composables/useMessageSegments'
 import { foldStopMarkers } from '@renderer/utils/conversationHistory'
+import { timeMarks, type TimeMark } from '@renderer/utils/chatTimeMarks'
+import { isJobLineMessage } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
 import ChatMessageItem from './ChatMessageItem.vue'
 
-const props = defineProps<{ messages: ChatMessage[] }>()
+const props = defineProps<{
+  messages: ChatMessage[]
+  /** Show day dividers and time labels (a Familiar's thread spans days). */
+  timestamps?: boolean
+}>()
 
 // Stop markers are persisted rows of their own but render as a badge on the
-// message they follow, so they get no row here.
-const rows = computed(() => foldStopMarkers(props.messages))
+// message they follow, so they get no row here. Job lines show their own time.
+const rows = computed(() => {
+  const folded = foldStopMarkers(props.messages)
+  const marks: TimeMark[] = props.timestamps
+    ? timeMarks(
+        folded.map((r) => r.msg),
+        isJobLineMessage
+      )
+    : []
+  return folded.map((r, i) => ({ ...r, time: marks[i] ?? {} }))
+})
 
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void

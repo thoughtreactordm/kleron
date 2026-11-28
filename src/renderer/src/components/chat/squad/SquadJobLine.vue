@@ -14,6 +14,11 @@
         :title="text"
         >{{ text }}</span
       >
+      <span
+        class="shrink-0 text-xs tabular-nums text-dimmed"
+        :title="fullDateTime(line.at)"
+        >{{ clockTime(line.at) }}</span
+      >
       <UBadge
         :label="look.badge"
         :color="look.color"
@@ -75,6 +80,7 @@ import { computed } from 'vue'
 import type { SquadJobLine, SquadJobLineEvent } from '@shared/familiar/squadThread'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
 import SquadSpaceChip from './SquadSpaceChip.vue'
 
 const props = defineProps<{ line: SquadJobLine }>()

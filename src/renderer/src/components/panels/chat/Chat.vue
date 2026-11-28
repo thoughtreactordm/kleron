@@ -192,6 +192,7 @@
             >
               <ChatMessageList
                 :messages="convMessages"
+                :timestamps="!!threadFamiliar"
                 @select-choice="submitChoice"
                 @select-binary-choice="submitBinaryChoice"
                 @approve-plan="approvePlan"
