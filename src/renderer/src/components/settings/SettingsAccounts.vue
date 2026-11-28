@@ -96,9 +96,9 @@ const LOGIN_SETTING_KEYS: ReadonlyArray<
 /** What the brand's "Plan usage" switch lets Kleron do, in one line. */
 const LOGIN_DISCLOSURE: Partial<Record<AgentBrand, string>> = {
   claude:
-    'Plan usage reads the Claude Code login and sends it only to api.anthropic.com/api/oauth/usage.',
+    'Plan usage runs `claude -p /usage`, which starts no agent turn. Kleron never reads the login.',
   openai:
-    'Plan usage reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage.',
+    'Plan usage runs `codex login status` and reads the limits in Codex session logs. Kleron never reads the login.',
   antigravity:
     'Plan usage runs `agy -p /usage` on its own Google sign-in, which starts no agent turn.'
 }

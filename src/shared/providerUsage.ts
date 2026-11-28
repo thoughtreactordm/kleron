@@ -498,8 +498,9 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
 }
 
 /**
- * The switch for each brand whose plan usage reads its CLI's login (or, for
- * Antigravity, runs agy on it). Off, the brand's fetcher never runs and its
+ * The switch for each brand whose plan usage runs its CLI on the CLI's own
+ * login (`claude -p /usage`, `codex login status`, `agy -p /usage`) or reads
+ * what that CLI wrote. Off, the brand's fetcher never runs and its
  * snapshot is `readingOff`. Shown on the brand's row in Settings → Accounts.
  */
 export const USAGE_LOGIN_SETTING = {

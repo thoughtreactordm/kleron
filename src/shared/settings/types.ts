@@ -378,13 +378,13 @@ export interface SettingsSchema {
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
   /**
-   * Read the Claude Code login to fetch Claude's plan usage from Anthropic.
-   * Off: no credential file or keychain read and no usage request for Claude.
+   * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
+   * Off: neither runs.
    */
   'usage.readLogin.claude': boolean
   /**
-   * Read the Codex login to fetch Codex's plan usage from OpenAI.
-   * Off: no `auth.json` read and no usage request for Codex.
+   * Run `codex login status` and read Codex's session logs for its plan usage.
+   * Off: neither happens.
    */
   'usage.readLogin.codex': boolean
   /**

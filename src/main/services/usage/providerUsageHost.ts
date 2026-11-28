@@ -5,7 +5,6 @@
 // store, or the windows lives here, mirroring
 // secretsHost.ts.
 
-import { app } from 'electron'
 import { USAGE_IPC, usageLoginSetting } from '@shared/providerUsage'
 import {
   agyInstalled,
@@ -35,12 +34,10 @@ import { createVercelGatewayUsageFetcher } from './vercelGatewayUsage'
  * selectable brand yet.
  */
 export function createDefaultUsageFetchers(): ProviderUsageFetcher[] {
-  // An honest UA, not the CLI's (WS38-5). Anthropic's usage endpoint accepts it;
-  // if chatgpt.com ever refuses it, Codex falls back to its session logs.
-  const userAgent = `Kleron/${app.getVersion()}`
+  // Claude and Codex ask their own CLIs (WS40-13): Kleron sends no request on their logins.
   return [
-    createClaudeUsageFetcher({ userAgent }),
-    createCodexUsageFetcher({ userAgent }),
+    createClaudeUsageFetcher(),
+    createCodexUsageFetcher(),
     createAntigravityUsageFetcher({
       // Cheapest check first: the PATH probe is a filesystem walk.
       gate: () =>

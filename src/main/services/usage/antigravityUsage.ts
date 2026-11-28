@@ -18,10 +18,6 @@
 // sign-in is a Gemini API key or Vertex: those users watch AI Studio or the
 // Cloud Console, and Kleron doesn't call Google APIs on their credentials.
 
-import { execFile } from 'node:child_process'
-import { mkdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import {
   clampPercent,
   describeWindowMinutes,
@@ -41,7 +37,12 @@ import {
   isAgySignInFailure,
   type AgySignIn
 } from '../../adapters/antigravity/agyAcp'
-import { resolveSpawnTarget } from '../../platform/executable'
+import {
+  cliRunner,
+  parseCliJson,
+  type CliCommandOutcome,
+  type CliCommandRunner
+} from './cliCommand'
 import { isRecord, toEpochMs, type ProviderUsageFetcher } from './types'
 
 const PRINT_TIMEOUT_S = 15
@@ -66,21 +67,12 @@ const AGY_COMMAND_TIMEOUT_MS = (PRINT_TIMEOUT_S + 5) * 1000
 /** What the fetcher may do, from `antigravity.enabled`, the PATH probe and `antigravity.apiAuth`. */
 export type AgyUsageGate = 'off' | 'not-installed' | AgySignIn['kind']
 
-export type AgyCommandOutcome =
-  | { ok: true; stdout: string; stderr: string }
-  | {
-      ok: false
-      notInstalled?: boolean
-      timedOut?: boolean
-      exitCode?: number | null
-      stdout: string
-      stderr: string
-    }
+export type AgyCommandOutcome = CliCommandOutcome
 
 export interface AntigravityUsageFetcherOptions {
   gate(): AgyUsageGate
   /** Runs `agy` with the given argv on the Google sign-in; injected by tests. */
-  runCommand?: (argv: readonly string[]) => Promise<AgyCommandOutcome>
+  runCommand?: CliCommandRunner
 }
 
 export const AGY_USAGE_SIGNED_OUT =
@@ -178,26 +170,8 @@ export function parseAgyCredits(raw: unknown): ProviderUsageCredits[] {
   return [{ label: 'AI credits', balance, unit: 'credits' }]
 }
 
-/**
- * The JSON object agy printed: the whole of stdout, or else its last line that
- * parses (a stray log line ahead of it must not hide the reply).
- */
-export function parseAgyPrintJson(stdout: string): unknown {
-  const text = stdout.trim()
-  if (!text) return null
-  try {
-    return JSON.parse(text)
-  } catch {
-    for (const line of text.split('\n').reverse()) {
-      try {
-        return JSON.parse(line)
-      } catch {
-        // keep looking
-      }
-    }
-    return null
-  }
-}
+/** The JSON object agy printed (a stray log line ahead of it must not hide the reply). */
+export const parseAgyPrintJson = parseCliJson
 
 /**
  * True when agy ran the "command" as an agent turn: a release that no longer
@@ -207,36 +181,12 @@ function ranAgentTurn(raw: unknown): boolean {
   return isRecord(raw) && typeof raw.num_turns === 'number' && raw.num_turns > 0
 }
 
-async function runAgyCommand(argv: readonly string[]): Promise<AgyCommandOutcome> {
-  // A dedicated cwd, so nothing agy might note about its workspace lands in a project.
-  const cwd = join(tmpdir(), 'kleron-agy-usage')
-  await mkdir(cwd, { recursive: true })
-  const target = resolveSpawnTarget(AGY_COMMAND, [...argv])
-  return new Promise((resolve) => {
-    execFile(
-      target.command,
-      target.args,
-      {
-        cwd,
-        env: spawnEnv(agySpawnEnv({ kind: 'google' }).env),
-        timeout: AGY_COMMAND_TIMEOUT_MS,
-        windowsHide: true
-      },
-      (err, stdout, stderr) => {
-        if (!err) return resolve({ ok: true, stdout, stderr })
-        const code = (err as NodeJS.ErrnoException).code
-        resolve({
-          ok: false,
-          notInstalled: code === 'ENOENT',
-          timedOut: err.killed,
-          exitCode: typeof code === 'number' ? code : null,
-          stdout,
-          stderr
-        })
-      }
-    )
-  })
-}
+/** agy on the Google sign-in, from a dedicated cwd so nothing it notes lands in a project. */
+const runAgyCommand = cliRunner(AGY_COMMAND, {
+  cwdName: 'kleron-agy-usage',
+  timeoutMs: AGY_COMMAND_TIMEOUT_MS,
+  env: () => spawnEnv(agySpawnEnv({ kind: 'google' }).env)
+})
 
 export function createAntigravityUsageFetcher(
   options: AntigravityUsageFetcherOptions

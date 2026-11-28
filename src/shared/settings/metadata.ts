@@ -1009,21 +1009,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'usage.readLogin.claude',
-    label: 'Read Claude Login for Plan Usage',
+    label: 'Check Claude Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
-      'To show Claude plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage. Read-only: Kleron never refreshes, copies or stores the token. Off, the login is not read, nothing is sent, and Claude usage shows "usage reading off".',
+      'To show Claude plan limits, Kleron runs `claude auth status` and `claude -p /usage`, which Claude Code answers locally with no agent turn and no saved session. Claude Code uses its own login; Kleron never reads it or calls Anthropic itself. Off, Kleron never runs them, and Claude usage shows "usage reading off".',
     group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
     key: 'usage.readLogin.codex',
-    label: 'Read Codex Login for Plan Usage',
+    label: 'Check Codex Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
-      'To show Codex plan limits, Kleron reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage, alongside the rate limits in Codex session logs. Read-only: Kleron never refreshes, copies or stores the token. Off, the login is not read, nothing is sent, and Codex usage shows "usage reading off".',
+      'To show Codex plan limits, Kleron runs `codex login status` and reads the rate limits Codex writes to its session logs (~/.codex/sessions) after each turn. Kleron never reads the Codex login or calls OpenAI itself. Off, Kleron neither runs Codex nor reads its logs, and Codex usage shows "usage reading off".',
     group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },

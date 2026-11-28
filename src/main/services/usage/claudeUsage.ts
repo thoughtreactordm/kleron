@@ -1,422 +1,295 @@
-// claudeUsage.ts — Claude subscription windows from the OAuth usage endpoint.
+// claudeUsage.ts — Claude subscription windows from Claude Code's own `/usage`.
 //
-// Source: the same endpoint the Claude Code CLI polls for `/usage`,
-// `GET https://api.anthropic.com/api/oauth/usage`, authenticated with the CLI's
-// own OAuth access token. Kleron never refreshes that token itself — the CLI
-// rotates it in the background — so a 401 means "run `claude auth login`".
+// Kleron asks the unmodified `claude` binary, which owns the login, instead of
+// reading its credentials and calling Anthropic itself (provider terms audit
+// §3.2 / §7 item 5). Two commands, neither of which reaches a model:
 //
-// Credentials live where the CLI put them:
-//   • macOS: keychain item `Claude Code-credentials` (or the `-<sha256(configDir):8>`
-//     scoped variant when CLAUDE_CONFIG_DIR is set); headless logins still write
-//     the file below, so the keychain miss always falls back to the file.
-//   • everywhere: `<CLAUDE_CONFIG_DIR | ~/.claude>/.credentials.json`.
+//   `claude auth status --json` → { loggedIn, subscriptionType, planTier, … }
+//   `claude -p /usage --output-format json --no-session-persistence --tools ""`
+//     → { local_command: "usage", num_turns: 0, total_cost_usd: 0, result: "…" }
 //
-// The CLI only refreshes its access token while it runs, so at boot (after a
-// sleep, say) the stored token is often expired while the login is fine. That
-// state is "not started", not "signed out": the next Claude turn rotates the
-// token and the activity refresh picks it up.
+// Checked live on Claude Code 2.1.330 (2026-11-27). `/usage` runs as a local
+// command: no turn, no tokens, no saved session with the flag. Its figures come
+// only as text:
 //
-// Windows are percent-used with ISO reset times. Known ids get conventional
-// labels; unknown ids (Anthropic adds model-specific windows over time) are
-// still surfaced with a humanized label so nothing silently disappears.
+//   Current session: 62% used · resets Nov 27, 7:50pm (America/New_York)
+//   Current week (all models): 19% used · resets Nov 30, 5am (America/New_York)
+//   Current week (Fable): 0% used · resets Nov 30, 5am (America/New_York)
+//
+// so the parser reads those lines and treats anything else as unrecognised
+// rather than inventing a 0%. A reply not marked `local_command: "usage"` that
+// ran a turn stops the fetcher for the session, so a future CLI that sent
+// `/usage` to the model would cost at most one turn.
 
-import { createHash } from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { promisify } from 'node:util'
 import {
-  clampPercent,
-  FIVE_HOURS_MIN,
   KNOWN_WINDOWS,
   makeUsageSnapshot,
-  SEVEN_DAYS_MIN,
-  titleCaseWords,
-  type ProviderUsageCredits,
+  clampPercent,
   type ProviderUsageSnapshot,
   type ProviderUsageWindow
 } from '@shared/providerUsage'
 import {
-  fetchJson,
-  isRecord,
-  readJsonFile,
-  toEpochMs,
-  UsageHttpError,
-  type ProviderUsageFetcher,
-  type UsageFetchContext
-} from './types'
+  cliRunner,
+  parseCliJson,
+  type CliCommandOutcome,
+  type CliCommandRunner
+} from './cliCommand'
+import { isRecord, type ProviderUsageFetcher, type UsageFetchContext } from './types'
 
-const execFileAsync = promisify(execFile)
+const CLAUDE_COMMAND = 'claude'
+export const CLAUDE_AUTH_STATUS_ARGV = ['auth', 'status', '--json']
+export const CLAUDE_USAGE_ARGV = [
+  '-p',
+  '/usage',
+  '--output-format',
+  'json',
+  '--no-session-persistence',
+  '--tools',
+  ''
+]
+const CLAUDE_COMMAND_TIMEOUT_MS = 20_000
 
-export const CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
-export const CLAUDE_OAUTH_BETA = 'oauth-2025-04-20'
-const KEYCHAIN_SERVICE = 'Claude Code-credentials'
+export const CLAUDE_SIGNED_OUT = 'Claude Code is not signed in. Run `claude auth login`.'
 
-export interface ClaudeCredentials {
-  accessToken: string
+/** `Max (5x)`-style plan name from what `claude auth status` reports. */
+export function describeClaudePlan(status: {
   subscriptionType?: string
-  rateLimitTier?: string
-  /** Unix ms when the access token expires, when the CLI recorded it. */
-  expiresAt?: number
-  /** The CLI stored a refresh token, so an expired access token is recoverable. */
-  refreshable?: boolean
-  /** Unix ms when the refresh token itself expires, when the CLI recorded it. */
-  refreshTokenExpiresAt?: number
-}
-
-interface CredentialsFile {
-  claudeAiOauth?: {
-    accessToken?: string
-    refreshToken?: string
-    subscriptionType?: string
-    rateLimitTier?: string
-    expiresAt?: number
-    refreshTokenExpiresAt?: number
-  }
-}
-
-/** `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`. */
-export function resolveClaudeConfigDir(env: NodeJS.ProcessEnv, homeDir: string): string {
-  const custom = env.CLAUDE_CONFIG_DIR?.trim()
-  return custom ? custom : join(homeDir, '.claude')
-}
-
-export function resolveClaudeCredentialsPath(env: NodeJS.ProcessEnv, homeDir: string): string {
-  return join(resolveClaudeConfigDir(env, homeDir), '.credentials.json')
-}
-
-/**
- * Keychain service names to try on macOS, most specific first. A custom config
- * dir scopes the keychain entry instead of moving the file.
- */
-export function claudeKeychainServiceNames(env: NodeJS.ProcessEnv): string[] {
-  const custom = env.CLAUDE_CONFIG_DIR?.trim()
-  if (!custom) return [KEYCHAIN_SERVICE]
-  const suffix = createHash('sha256').update(custom).digest('hex').slice(0, 8)
-  return [`${KEYCHAIN_SERVICE}-${suffix}`, KEYCHAIN_SERVICE]
-}
-
-function fromFileShape(parsed: CredentialsFile | null): ClaudeCredentials | null {
-  const oauth = parsed?.claudeAiOauth
-  if (!oauth?.accessToken) return null
-  return {
-    accessToken: oauth.accessToken,
-    ...(oauth.subscriptionType && { subscriptionType: oauth.subscriptionType }),
-    ...(oauth.rateLimitTier && { rateLimitTier: oauth.rateLimitTier }),
-    ...(typeof oauth.expiresAt === 'number' && { expiresAt: oauth.expiresAt }),
-    ...(oauth.refreshToken && { refreshable: true }),
-    ...(typeof oauth.refreshTokenExpiresAt === 'number' && {
-      refreshTokenExpiresAt: oauth.refreshTokenExpiresAt
-    })
-  }
-}
-
-/** Treat a token this close to expiry as expired, so clock skew can't turn it into a 401. */
-const TOKEN_EXPIRY_SKEW_MS = 60_000
-
-/**
- * The access token has expired but the CLI can still refresh it: the user is
- * signed in, the CLI just hasn't run since. False when either expiry is unknown.
- */
-export function claudeTokenAwaitingRefresh(creds: ClaudeCredentials, now: number): boolean {
-  if (creds.expiresAt == null || creds.expiresAt > now + TOKEN_EXPIRY_SKEW_MS) return false
-  if (!creds.refreshable) return false
-  return creds.refreshTokenExpiresAt == null || creds.refreshTokenExpiresAt > now
-}
-
-export interface ClaudeCredentialReaders {
-  readFile: (path: string) => Promise<string>
-  /** `security find-generic-password -s <service> -w`; rejects when missing. */
-  readKeychain: (service: string) => Promise<string>
-}
-
-const defaultReaders: ClaudeCredentialReaders = {
-  readFile: (p) => readFile(p, 'utf8'),
-  readKeychain: async (service) => {
-    const { stdout } = await execFileAsync(
-      'security',
-      ['find-generic-password', '-s', service, '-w'],
-      {
-        timeout: 5000
-      }
-    )
-    return stdout.trim()
-  }
-}
-
-/** Locate the CLI's OAuth credentials; null when the user is not logged in. */
-export async function readClaudeCredentials(
-  ctx: Pick<UsageFetchContext, 'env' | 'homeDir' | 'platform' | 'log'>,
-  readers: ClaudeCredentialReaders = defaultReaders
-): Promise<ClaudeCredentials | null> {
-  if (ctx.platform === 'darwin') {
-    for (const service of claudeKeychainServiceNames(ctx.env)) {
-      try {
-        const raw = await readers.readKeychain(service)
-        const creds = fromFileShape(raw ? (JSON.parse(raw) as CredentialsFile) : null)
-        if (creds) return creds
-      } catch {
-        // missing item or unparseable payload → try the next name, then the file
-      }
-    }
-  }
-  const parsed = await readJsonFile<CredentialsFile>(
-    resolveClaudeCredentialsPath(ctx.env, ctx.homeDir),
-    readers.readFile
-  )
-  return fromFileShape(parsed)
-}
-
-/** Windows that only matter when they have been touched; hidden at 0%. */
-const MODEL_SPECIFIC_WINDOW_PREFIX = /^seven_day_/
-
-/**
- * The `limits[]` array Anthropic added alongside the legacy top-level windows.
- * It is the accurate picture: it carries model-scoped weekly limits (e.g. a
- * per-model cap that binds before the account-wide weekly does) and flags which
- * one is active. Legacy keys are only used when `limits` is absent.
- */
-interface ClaudeLimitEntry {
-  kind?: string
-  group?: string
-  percent?: number
-  severity?: string
-  resets_at?: string | null
-  scope?: {
-    model?: { id?: string | null; display_name?: string | null } | null
-    surface?: string | null
-  } | null
-  is_active?: boolean
-}
-
-function windowFromLimit(entry: ClaudeLimitEntry, index: number): ProviderUsageWindow | null {
-  if (typeof entry.percent !== 'number') return null
-  const kind = entry.kind ?? `limit_${index}`
-  const group =
-    entry.group ??
-    (kind.startsWith('session') ? 'session' : kind.startsWith('weekly') ? 'weekly' : '')
-  const modelName = entry.scope?.model?.display_name?.trim() || null
-  const surface = entry.scope?.surface?.trim() || null
-  const scopeSuffix = modelName ?? surface
-  const base =
-    group === 'session'
-      ? KNOWN_WINDOWS.five_hour
-      : group === 'weekly'
-        ? KNOWN_WINDOWS.seven_day
-        : {
-            label: titleCaseWords(kind),
-            subtitle: `${kind.replace(/_/g, ' ')} window`,
-            minutes: null
-          }
-  return {
-    id: scopeSuffix ? `${kind}:${scopeSuffix.toLowerCase()}` : kind,
-    label: scopeSuffix ? `${base.label} (${scopeSuffix})` : base.label,
-    subtitle: scopeSuffix ? `${base.subtitle}, ${scopeSuffix} only` : base.subtitle,
-    percentUsed: clampPercent(entry.percent),
-    resetsAt: toEpochMs(entry.resets_at),
-    windowMinutes: base.minutes,
-    ...(modelName && { model: modelName.toLowerCase() }),
-    ...(entry.is_active === true && { active: true })
-  }
-}
-
-function legacyWindow(
-  id: string,
-  entry: { utilization?: unknown; resets_at?: unknown }
-): ProviderUsageWindow | null {
-  if (typeof entry.utilization !== 'number') return null
-  const percentUsed = clampPercent(entry.utilization)
-  const known = KNOWN_WINDOWS[id]
-  // Anthropic ships experiment codenames as top-level keys; without a known
-  // meaning they are noise, so only surface them once they carry real usage.
-  if (!known && (percentUsed <= 0 || entry.resets_at == null)) return null
-  if (MODEL_SPECIFIC_WINDOW_PREFIX.test(id) && percentUsed <= 0) return null
-  const words = id.replace(/_/g, ' ')
-  const meta = known ?? {
-    label: titleCaseWords(id),
-    subtitle: `${words} window`,
-    minutes: id.startsWith('five_hour')
-      ? FIVE_HOURS_MIN
-      : id.startsWith('seven_day')
-        ? SEVEN_DAYS_MIN
-        : null
-  }
-  return {
-    id,
-    label: meta.label,
-    subtitle: meta.subtitle,
-    percentUsed,
-    resetsAt: toEpochMs(entry.resets_at),
-    windowMinutes: meta.minutes
-  }
-}
-
-export interface ParsedClaudeUsage {
-  windows: ProviderUsageWindow[]
-  credits: ProviderUsageCredits[]
-}
-
-/**
- * Turn the raw `/api/oauth/usage` body into windows. Prefers the `limits[]`
- * array (session, account-wide weekly, model-scoped weekly, with `is_active`);
- * falls back to the legacy `five_hour` / `seven_day*` objects. `extra_usage`
- * (overage credits) becomes a credit line when enabled.
- */
-export function parseClaudeUsage(raw: unknown): ParsedClaudeUsage {
-  const windows: ProviderUsageWindow[] = []
-  const credits: ProviderUsageCredits[] = []
-  if (!isRecord(raw)) return { windows, credits }
-  const body = raw
-
-  const limits = Array.isArray(body.limits) ? (body.limits as ClaudeLimitEntry[]) : null
-  if (limits && limits.length > 0) {
-    limits.forEach((entry, i) => {
-      if (!isRecord(entry)) return
-      const win = windowFromLimit(entry, i)
-      if (win) windows.push(win)
-    })
-  } else {
-    for (const [id, value] of Object.entries(body)) {
-      if (id === 'extra_usage' || !isRecord(value)) continue
-      const win = legacyWindow(id, value as { utilization?: unknown; resets_at?: unknown })
-      if (win) windows.push(win)
-    }
-  }
-
-  if (isRecord(body.extra_usage) && body.extra_usage.is_enabled === true) {
-    credits.push(extraUsageCredit(body.extra_usage))
-  }
-  return { windows, credits }
-}
-
-/**
- * `extra_usage` amounts are minor units (cents for USD): a live response for a
- * $40 limit reads `monthly_limit: 4000, decimal_places: 2`. The response names
- * its own `decimal_places`; 2 is the fallback when it is missing or implausible.
- */
-const EXTRA_USAGE_DEFAULT_DECIMALS = 2
-const EXTRA_USAGE_MAX_DECIMALS = 4
-
-/**
- * The extra-usage credit line. The balance is subtracted in minor units before
- * converting, so it stays exact. A `null` monthly limit on an enabled account
- * means no cap, as the CLI reads it.
- */
-function extraUsageCredit(extra: Record<string, unknown>): ProviderUsageCredits {
-  const minor = (value: unknown): number | null =>
-    typeof value === 'number' && Number.isFinite(value) ? value : null
-  const limit = minor(extra.monthly_limit)
-  const used = minor(extra.used_credits)
-  const places = extra.decimal_places
-  const decimals =
-    typeof places === 'number' &&
-    Number.isInteger(places) &&
-    places >= 0 &&
-    places <= EXTRA_USAGE_MAX_DECIMALS
-      ? places
-      : EXTRA_USAGE_DEFAULT_DECIMALS
-  const minorPerMajor = 10 ** decimals
-  const toMajor = (value: number | null): number | null =>
-    value == null ? null : value / minorPerMajor
-  const currency = typeof extra.currency === 'string' ? extra.currency.trim().toUpperCase() : ''
-  return {
-    label: 'Extra usage',
-    balance: limit != null && used != null ? toMajor(Math.max(0, limit - used)) : null,
-    total: toMajor(limit),
-    spent: toMajor(used),
-    unit: 'usd',
-    ...(extra.monthly_limit === null && { unlimited: true }),
-    ...(currency && { currency })
-  }
-}
-
-/** `Max (20x)`-style plan name from what the CLI stored at login. */
-export function describeClaudePlan(
-  creds: Pick<ClaudeCredentials, 'subscriptionType' | 'rateLimitTier'>
-): string | null {
-  const type = creds.subscriptionType?.trim()
+  planTier?: string
+}): string | null {
+  const type = status.subscriptionType?.trim()
   if (!type) return null
   const name = type.charAt(0).toUpperCase() + type.slice(1)
-  const tier = creds.rateLimitTier?.trim()
-  const multiplier = tier?.match(/(\d+)x/i)?.[1]
+  const multiplier = status.planTier?.trim().match(/(\d+)x/i)?.[1]
   return multiplier ? `${name} (${multiplier}x)` : name
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** The time zone's offset from UTC at `utcMs`, in ms (positive east of Greenwich). */
+function zoneOffsetMs(utcMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric'
+  }).formatToParts(new Date(utcMs))
+  const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value)
+  const wall = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second')
+  )
+  return wall - Math.floor(utcMs / 1000) * 1000
+}
+
+/** A wall-clock time in `timeZone` as unix ms (two passes settle DST edges). */
+function zonedTimeToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string
+): number {
+  const wall = Date.UTC(year, month, day, hour, minute)
+  const first = wall - zoneOffsetMs(wall, timeZone)
+  return wall - zoneOffsetMs(first, timeZone)
+}
+
+/**
+ * `/usage`'s reset time (`Nov 27, 7:50pm`, `Nov 30, 5am`, `7:50pm`, `Dec 1`)
+ * in its named zone, as unix ms. It carries no year: the next such moment from
+ * `now` (a reset a few minutes past still counts as this year's). Null when the
+ * text or the zone isn't understood.
+ */
+export function parseClaudeResetTime(text: string, timeZone: string, now: number): number | null {
+  const match =
+    /^(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?)?(?:,?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?$/i.exec(
+      text.trim()
+    )
+  if (!match || (!match[1] && !match[4])) return null
+  const [, monthName, dayText, yearText, hourText, minuteText, meridiem] = match
+  try {
+    let hour = 0
+    if (hourText) {
+      hour = Number(hourText) % 12
+      if (meridiem.toLowerCase() === 'pm') hour += 12
+    }
+    const minute = minuteText ? Number(minuteText) : 0
+    const today = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric'
+    })
+      .formatToParts(new Date(now))
+      .reduce<Record<string, number>>((acc, p) => ({ ...acc, [p.type]: Number(p.value) }), {})
+    const month = monthName ? MONTHS.indexOf(monthName.toLowerCase()) : today.month - 1
+    if (month < 0) return null
+    const day = dayText ? Number(dayText) : today.day
+    if (yearText) return zonedTimeToUtc(Number(yearText), month, day, hour, minute, timeZone)
+    const thisYear = zonedTimeToUtc(today.year, month, day, hour, minute, timeZone)
+    // A day's grace: the CLI can show a reset that has only just passed.
+    return thisYear < now - 24 * 60 * 60 * 1000
+      ? zonedTimeToUtc(today.year + 1, month, day, hour, minute, timeZone)
+      : thisYear
+  } catch {
+    // An unknown zone name: Intl throws RangeError.
+    return null
+  }
+}
+
+const USAGE_LINE =
+  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
+
+/**
+ * The windows in `/usage`'s text: the session, the account-wide week, and any
+ * model-scoped week (`Current week (Fable)`). Empty when no line matches.
+ */
+export function parseClaudeUsageText(text: string, now: number): ProviderUsageWindow[] {
+  const windows: ProviderUsageWindow[] = []
+  for (const line of text.split('\n')) {
+    const match = USAGE_LINE.exec(line.trim())
+    if (!match) continue
+    const [, kind, scopeText, percent, resetText, zone] = match
+    const scope = scopeText?.replace(/\s+only$/i, '').trim() ?? ''
+    const resetsAt = resetText && zone ? parseClaudeResetTime(resetText, zone, now) : null
+    const percentUsed = clampPercent(Number(percent))
+    if (kind.toLowerCase() === 'session') {
+      const meta = KNOWN_WINDOWS.five_hour
+      windows.push({
+        id: 'five_hour',
+        label: meta.label,
+        subtitle: meta.subtitle,
+        percentUsed,
+        resetsAt,
+        windowMinutes: meta.minutes
+      })
+      continue
+    }
+    const meta = KNOWN_WINDOWS.seven_day
+    if (!scope || /^all models$/i.test(scope)) {
+      windows.push({
+        id: 'seven_day',
+        label: meta.label,
+        subtitle: meta.subtitle,
+        percentUsed,
+        resetsAt,
+        windowMinutes: meta.minutes
+      })
+      continue
+    }
+    windows.push({
+      id: `seven_day:${scope.toLowerCase()}`,
+      label: `${meta.label} (${scope})`,
+      subtitle: `${meta.subtitle}, ${scope} only`,
+      percentUsed,
+      resetsAt,
+      windowMinutes: meta.minutes,
+      model: scope.toLowerCase()
+    })
+  }
+  return windows
+}
+
 export interface ClaudeUsageFetcherOptions {
-  /** Kleron's own `Kleron/<version>`; the endpoint does not require the CLI's UA. */
-  userAgent: string
-  readers?: ClaudeCredentialReaders
+  /** Runs `claude` with the given argv; injected by tests. */
+  runCommand?: CliCommandRunner
 }
 
-function claudeSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
-  return makeUsageSnapshot('claude', {
-    updatedAt: ctx.now,
-    signedOut: true,
-    error: `No Claude Code login found in ${resolveClaudeConfigDir(ctx.env, ctx.homeDir)}. Run \`claude auth login\`.`
-  })
+function failure(outcome: Extract<CliCommandOutcome, { ok: false }>, what: string): string {
+  if (outcome.notInstalled) return 'Claude Code (`claude`) was not found on your PATH.'
+  if (outcome.timedOut) return `\`claude ${what}\` timed out.`
+  return `\`claude ${what}\` exited with code ${outcome.exitCode ?? 'unknown'}.`
 }
 
-export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): ProviderUsageFetcher {
+export function createClaudeUsageFetcher(
+  options: ClaudeUsageFetcherOptions = {}
+): ProviderUsageFetcher {
+  const run =
+    options.runCommand ??
+    cliRunner(CLAUDE_COMMAND, {
+      cwdName: 'kleron-claude-usage',
+      timeoutMs: CLAUDE_COMMAND_TIMEOUT_MS
+    })
+  /** Set when `/usage` ran as a turn: never run it again this session. */
+  let refused: string | null = null
   return {
     brand: 'claude',
+    // Claude Code uses its own login to answer; `usage.readLogin.claude` off stops it.
     readsCliLogin: true,
-    async checkSignedOut(ctx) {
-      return (await readClaudeCredentials(ctx, options.readers)) ? null : claudeSignedOut(ctx)
-    },
-    async fetch(ctx): Promise<ProviderUsageSnapshot> {
-      const creds = await readClaudeCredentials(ctx, options.readers)
-      if (!creds) return claudeSignedOut(ctx)
-      const planName = describeClaudePlan(creds)
-      // The usage endpoint would 401 on the stale token and read as a sign-out.
-      if (claudeTokenAwaitingRefresh(creds, ctx.now)) {
-        return makeUsageSnapshot('claude', {
-          updatedAt: ctx.now,
-          planName,
-          source: 'oauth-api',
-          notStarted: true,
-          error: 'Claude Code refreshes its login on the next turn; usage shows after that.'
-        })
+    async fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot> {
+      const base = { updatedAt: ctx.now, source: 'cli-command' as const }
+      if (refused) return makeUsageSnapshot('claude', { ...base, error: refused })
+
+      const statusRun = await run(CLAUDE_AUTH_STATUS_ARGV)
+      const status = parseCliJson(statusRun.stdout)
+      if (!isRecord(status)) {
+        const why = statusRun.ok
+          ? '`claude auth status` printed an unrecognised format.'
+          : failure(statusRun, 'auth status')
+        ctx.log(why)
+        return makeUsageSnapshot('claude', { ...base, error: why })
       }
-      try {
-        const raw = await fetchJson(ctx, CLAUDE_USAGE_URL, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${creds.accessToken}`,
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'anthropic-beta': CLAUDE_OAUTH_BETA,
-            'User-Agent': options.userAgent
-          }
-        })
-        const { windows, credits } = parseClaudeUsage(raw)
+      if (status.loggedIn !== true) {
+        return makeUsageSnapshot('claude', { ...base, signedOut: true, error: CLAUDE_SIGNED_OUT })
+      }
+      const planName = describeClaudePlan({
+        subscriptionType:
+          typeof status.subscriptionType === 'string' ? status.subscriptionType : undefined,
+        planTier: typeof status.planTier === 'string' ? status.planTier : undefined
+      })
+      if (!planName) {
+        // An API key or a cloud provider: billed per token, no plan windows.
         return makeUsageSnapshot('claude', {
-          updatedAt: ctx.now,
+          ...base,
           available: true,
-          planName,
-          windows,
-          credits,
-          source: 'oauth-api'
-        })
-      } catch (err) {
-        const message =
-          err instanceof UsageHttpError
-            ? err.status === 401
-              ? 'Claude login expired. Run `claude auth login` to refresh it.'
-              : err.status === 403
-                ? 'The usage API refused this account (403).'
-                : err.status === 429
-                  ? 'Usage API rate limited (429); will retry later.'
-                  : err.message
-            : (err as Error).message
-        ctx.log(`claude usage failed: ${message}`)
-        return makeUsageSnapshot('claude', {
-          updatedAt: ctx.now,
-          planName,
-          source: 'oauth-api',
-          error: message,
-          ...(err instanceof UsageHttpError && err.status === 401 && { signedOut: true })
+          unmetered: true,
+          planName: 'API billing'
         })
       }
+
+      const usageRun = await run(CLAUDE_USAGE_ARGV)
+      const reply = parseCliJson(usageRun.stdout)
+      if (isRecord(reply) && reply.local_command !== 'usage') {
+        if (typeof reply.num_turns === 'number' && reply.num_turns > 0) {
+          refused =
+            'This Claude Code version ran `/usage` as an agent turn instead of a command, so Kleron stopped checking Claude plan usage until restart. Update Claude Code.'
+          ctx.log('claude ran /usage as an agent turn; usage checks stopped')
+          return makeUsageSnapshot('claude', { ...base, planName, error: refused })
+        }
+      }
+      if (!usageRun.ok) {
+        const why = failure(usageRun, '-p /usage')
+        ctx.log(why)
+        return makeUsageSnapshot('claude', {
+          ...base,
+          planName,
+          error: `${why} Run \`claude -p /usage\` in a terminal to check.`
+        })
+      }
+      const text = isRecord(reply) && typeof reply.result === 'string' ? reply.result : ''
+      const windows =
+        isRecord(reply) && reply.local_command === 'usage'
+          ? parseClaudeUsageText(text, ctx.now)
+          : []
+      if (windows.length === 0) {
+        ctx.log('unrecognised /usage output')
+        return makeUsageSnapshot('claude', {
+          ...base,
+          planName,
+          error:
+            'Could not read Claude plan usage: `claude -p /usage` printed an unrecognised format.'
+        })
+      }
+      return makeUsageSnapshot('claude', { ...base, available: true, planName, windows })
     }
   }
 }

@@ -1,403 +1,216 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { CliCommandOutcome } from '../cliCommand'
 import {
-  claudeKeychainServiceNames,
+  CLAUDE_AUTH_STATUS_ARGV,
+  CLAUDE_SIGNED_OUT,
+  CLAUDE_USAGE_ARGV,
   createClaudeUsageFetcher,
   describeClaudePlan,
-  parseClaudeUsage,
-  readClaudeCredentials,
-  resolveClaudeCredentialsPath
+  parseClaudeResetTime,
+  parseClaudeUsageText
 } from '../claudeUsage'
 import type { UsageFetchContext } from '../types'
 
-const NOW = 1_790_000_000_000
+// 2026-11-28T00:11:48Z = Nov 27, 7:11pm in New York (EST, UTC-5).
+const NOW = Date.parse('2026-11-28T00:11:48Z')
 
-/** Trimmed from a live `GET /api/oauth/usage` on 2026-09-26 (Max 5x plan). */
-const LIVE_BODY = {
-  five_hour: { utilization: 9, resets_at: '2026-09-27T07:50:00.320451+00:00' },
-  seven_day: { utilization: 73, resets_at: '2026-09-27T03:00:00.320471+00:00' },
-  seven_day_opus: null,
-  nimbus_quill: { utilization: 0, resets_at: null },
-  extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null },
-  limits: [
-    {
-      kind: 'session',
-      group: 'session',
-      percent: 10,
-      severity: 'normal',
-      resets_at: '2026-09-27T07:49:59.748445+00:00',
-      scope: null,
-      is_active: false
-    },
-    {
-      kind: 'weekly_all',
-      group: 'weekly',
-      percent: 73,
-      severity: 'normal',
-      resets_at: '2026-09-27T02:59:59.748465+00:00',
-      scope: null,
-      is_active: false
-    },
-    {
-      kind: 'weekly_scoped',
-      group: 'weekly',
-      percent: 95,
-      severity: 'critical',
-      resets_at: '2026-09-27T02:59:59.748626+00:00',
-      scope: { model: { id: null, display_name: 'Fable' }, surface: null },
-      is_active: true
-    }
-  ]
+/** `claude -p /usage`'s text on Claude Code 2.1.330, Max (5x) (2026-11-27). */
+const USAGE_TEXT = [
+  'You are currently using your subscription to power your Claude Code usage',
+  '',
+  'Current session: 64% used · resets Nov 27, 7:49pm (America/New_York)',
+  'Current week (all models): 19% used · resets Nov 30, 4:59am (America/New_York)',
+  'Current week (Fable): 0% used · resets Nov 30, 5am (America/New_York)',
+  '',
+  "What's contributing to your usage?",
+  'Last 24h · 1264 requests · 32 sessions'
+].join('\n')
+
+const STATUS = {
+  loggedIn: true,
+  authMethod: 'claude.ai',
+  apiProvider: 'firstParty',
+  subscriptionType: 'max',
+  planTier: 'max_5x'
 }
 
-function ctx(overrides: Partial<UsageFetchContext> = {}): UsageFetchContext {
+const usageReply = (result = USAGE_TEXT, extra: object = {}): object => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  num_turns: 0,
+  total_cost_usd: 0,
+  local_command: 'usage',
+  result,
+  ...extra
+})
+
+const ok = (reply: unknown): CliCommandOutcome => ({
+  ok: true,
+  stdout: JSON.stringify(reply),
+  stderr: ''
+})
+
+function ctx(): UsageFetchContext {
   return {
     now: NOW,
     env: {},
     homeDir: '/home/u',
     platform: 'linux',
-    fetch: vi.fn(),
+    fetch: vi.fn() as unknown as typeof globalThis.fetch,
     getSecret: () => '',
-    log: () => {},
-    ...overrides
+    log: () => {}
   }
 }
 
-describe('parseClaudeUsage', () => {
-  it('prefers limits[] and keeps the model-scoped weekly window with its active flag', () => {
-    const { windows, credits } = parseClaudeUsage(LIVE_BODY)
-    expect(windows.map((w) => w.id)).toEqual(['session', 'weekly_all', 'weekly_scoped:fable'])
-    expect(windows[0]).toMatchObject({ label: 'Session', percentUsed: 10, windowMinutes: 300 })
-    expect(windows[1]).toMatchObject({ label: 'Weekly', percentUsed: 73, windowMinutes: 10080 })
-    expect(windows[2]).toMatchObject({
-      label: 'Weekly (Fable)',
-      percentUsed: 95,
-      model: 'fable',
-      active: true
-    })
-    expect(windows[2].resetsAt).toBe(Date.parse('2026-09-27T02:59:59.748626+00:00'))
-    expect(credits).toEqual([])
+function fetcherWith(
+  status: CliCommandOutcome,
+  usage?: CliCommandOutcome
+): {
+  fetcher: ReturnType<typeof createClaudeUsageFetcher>
+  runCommand: ReturnType<typeof vi.fn<(argv: readonly string[]) => Promise<CliCommandOutcome>>>
+} {
+  const runCommand = vi.fn(
+    async (argv: readonly string[]): Promise<CliCommandOutcome> =>
+      argv[0] === 'auth' ? status : (usage ?? { ok: false, exitCode: 1, stdout: '', stderr: '' })
+  )
+  return { fetcher: createClaudeUsageFetcher({ runCommand }), runCommand }
+}
+
+describe('parseClaudeResetTime', () => {
+  it('reads a month, day and time in the named zone', () => {
+    expect(parseClaudeResetTime('Nov 27, 7:49pm', 'America/New_York', NOW)).toBe(
+      Date.parse('2026-11-28T00:49:00Z')
+    )
+    expect(parseClaudeResetTime('Nov 30, 5am', 'America/New_York', NOW)).toBe(
+      Date.parse('2026-11-30T10:00:00Z')
+    )
+    expect(parseClaudeResetTime('Nov 30, 12pm', 'Europe/Berlin', NOW)).toBe(
+      Date.parse('2026-11-30T11:00:00Z')
+    )
   })
 
-  it('falls back to the legacy objects and drops untouched codename keys', () => {
-    const { limits: _limits, ...legacy } = LIVE_BODY
-    void _limits
-    const { windows } = parseClaudeUsage(legacy)
-    expect(windows.map((w) => w.id)).toEqual(['five_hour', 'seven_day'])
-    expect(windows[0]).toMatchObject({ label: 'Session', percentUsed: 9 })
-    expect(windows[1]).toMatchObject({ label: 'Weekly', percentUsed: 73 })
+  it('takes today for a bare time and the next year for a date already past', () => {
+    expect(parseClaudeResetTime('9:15pm', 'America/New_York', NOW)).toBe(
+      Date.parse('2026-11-28T02:15:00Z')
+    )
+    expect(parseClaudeResetTime('Jan 2, 5am', 'America/New_York', NOW)).toBe(
+      Date.parse('2027-01-02T10:00:00Z')
+    )
   })
 
-  it('surfaces a touched model-specific legacy window but hides it at 0%', () => {
-    const touched = parseClaudeUsage({
-      five_hour: { utilization: 1, resets_at: '2026-09-27T07:50:00Z' },
-      seven_day_opus: { utilization: 40, resets_at: '2026-09-27T03:00:00Z' }
-    })
-    expect(touched.windows.map((w) => w.label)).toEqual(['Session', 'Weekly (Opus)'])
-    const untouched = parseClaudeUsage({
-      five_hour: { utilization: 1, resets_at: '2026-09-27T07:50:00Z' },
-      seven_day_opus: { utilization: 0, resets_at: '2026-09-27T03:00:00Z' }
-    })
-    expect(untouched.windows.map((w) => w.label)).toEqual(['Session'])
+  it('crosses daylight saving correctly', () => {
+    // EDT (UTC-4) in July.
+    expect(parseClaudeResetTime('Jul 4, 2027, 9am', 'America/New_York', NOW)).toBe(
+      Date.parse('2027-07-04T13:00:00Z')
+    )
   })
 
-  it('clamps percentages', () => {
-    const { windows } = parseClaudeUsage({
-      limits: [{ kind: 'session', group: 'session', percent: 140, resets_at: null }]
-    })
-    expect(windows[0].percentUsed).toBe(100)
-    expect(windows[0].resetsAt).toBeNull()
-  })
-
-  describe('extra usage (amounts arrive in minor units)', () => {
-    const extraOf = (extra_usage: unknown): unknown => parseClaudeUsage({ extra_usage }).credits
-
-    /**
-     * Live `extra_usage` from 2026-09-28 (Max 5x, $40 limit): usage credits are
-     * switched on, but with no balance the API reports the feature disabled.
-     */
-    const LIVE_EXTRA_USAGE = {
-      is_enabled: false,
-      monthly_limit: 4000,
-      used_credits: 0.0,
-      utilization: 0.0,
-      currency: 'USD',
-      decimal_places: 2,
-      disabled_reason: 'out_of_credits',
-      user_disabled: false,
-      spend_limit_reached: false,
-      credits_ever_enabled: true,
-      daily: null,
-      weekly: null
-    }
-
-    it('shows nothing for the live out-of-credits response', () => {
-      expect(extraOf(LIVE_EXTRA_USAGE)).toEqual([])
-    })
-
-    it('converts the live shape once enabled: 4000 at 2 decimal places is $40', () => {
-      expect(extraOf({ ...LIVE_EXTRA_USAGE, is_enabled: true, disabled_reason: null })).toEqual([
-        { label: 'Extra usage', balance: 40, total: 40, spent: 0, unit: 'usd', currency: 'USD' }
-      ])
-    })
-
-    it('follows decimal_places, so a zero-decimal currency is not divided', () => {
-      expect(
-        extraOf({
-          is_enabled: true,
-          monthly_limit: 5000,
-          used_credits: 1200,
-          currency: 'JPY',
-          decimal_places: 0
-        })
-      ).toEqual([
-        {
-          label: 'Extra usage',
-          balance: 3800,
-          total: 5000,
-          spent: 1200,
-          unit: 'usd',
-          currency: 'JPY'
-        }
-      ])
-    })
-
-    it('falls back to 2 decimal places when decimal_places is missing or implausible', () => {
-      for (const decimal_places of [undefined, -1, 2.5, 9, '2']) {
-        expect(
-          extraOf({ is_enabled: true, monthly_limit: 4000, used_credits: 0, decimal_places })
-        ).toMatchObject([{ total: 40 }])
-      }
-    })
-
-    it('converts a $100 limit sent as 10000 cents', () => {
-      expect(
-        extraOf({ is_enabled: true, monthly_limit: 10000, used_credits: 0, currency: 'USD' })
-      ).toEqual([
-        {
-          label: 'Extra usage',
-          balance: 100,
-          total: 100,
-          spent: 0,
-          unit: 'usd',
-          currency: 'USD'
-        }
-      ])
-    })
-
-    it('subtracts in cents so the balance stays exact', () => {
-      // 4000 - 477 = 3523 cents = 35.23. Dividing first gives 40 - 4.77 = 35.230000000000004.
-      expect(extraOf({ is_enabled: true, monthly_limit: 4000, used_credits: 477 })).toEqual([
-        { label: 'Extra usage', balance: 35.23, total: 40, spent: 4.77, unit: 'usd' }
-      ])
-    })
-
-    it('floors the balance at zero once spend passes the limit', () => {
-      expect(extraOf({ is_enabled: true, monthly_limit: 4000, used_credits: 4500 })).toEqual([
-        { label: 'Extra usage', balance: 0, total: 40, spent: 45, unit: 'usd' }
-      ])
-    })
-
-    it('reads a null limit on an enabled account as unlimited', () => {
-      expect(extraOf({ is_enabled: true, monthly_limit: null, used_credits: 1250 })).toEqual([
-        {
-          label: 'Extra usage',
-          balance: null,
-          total: null,
-          spent: 12.5,
-          unit: 'usd',
-          unlimited: true
-        }
-      ])
-    })
-
-    it('upper-cases the currency code', () => {
-      expect(
-        extraOf({ is_enabled: true, monthly_limit: 5000, used_credits: 0, currency: 'eur' })
-      ).toMatchObject([{ currency: 'EUR', total: 50 }])
-    })
-
-    it('shows nothing when extra usage is absent', () => {
-      expect(extraOf(null)).toEqual([])
-      expect(extraOf(undefined)).toEqual([])
-    })
-  })
-
-  it('tolerates garbage', () => {
-    expect(parseClaudeUsage(null)).toEqual({ windows: [], credits: [] })
-    expect(parseClaudeUsage('nope')).toEqual({ windows: [], credits: [] })
-    expect(parseClaudeUsage({ limits: [null, 4, {}] })).toEqual({ windows: [], credits: [] })
+  it('returns null for text or a zone it does not understand', () => {
+    expect(parseClaudeResetTime('soon', 'America/New_York', NOW)).toBeNull()
+    expect(parseClaudeResetTime('Nov 30, 5am', 'Mars/Olympus_Mons', NOW)).toBeNull()
   })
 })
 
-describe('credentials', () => {
-  it('resolves the config dir from CLAUDE_CONFIG_DIR and scopes the keychain name', () => {
-    expect(resolveClaudeCredentialsPath({}, '/home/u')).toMatch(
-      /[/\\]home[/\\]u[/\\]\.claude[/\\]\.credentials\.json$/
-    )
-    expect(resolveClaudeCredentialsPath({ CLAUDE_CONFIG_DIR: '/cfg' }, '/home/u')).toMatch(
-      /^[/\\]cfg[/\\]\.credentials\.json$/
-    )
-    expect(claudeKeychainServiceNames({})).toEqual(['Claude Code-credentials'])
-    const scoped = claudeKeychainServiceNames({ CLAUDE_CONFIG_DIR: '/cfg' })
-    expect(scoped).toHaveLength(2)
-    expect(scoped[0]).toMatch(/^Claude Code-credentials-[0-9a-f]{8}$/)
-    expect(scoped[1]).toBe('Claude Code-credentials')
+describe('parseClaudeUsageText', () => {
+  it('maps the session, the week and a model-scoped week', () => {
+    const windows = parseClaudeUsageText(USAGE_TEXT, NOW)
+    expect(windows.map((w) => [w.id, w.label, w.percentUsed, w.windowMinutes])).toEqual([
+      ['five_hour', 'Session', 64, 300],
+      ['seven_day', 'Weekly', 19, 7 * 24 * 60],
+      ['seven_day:fable', 'Weekly (Fable)', 0, 7 * 24 * 60]
+    ])
+    expect(windows[0].resetsAt).toBe(Date.parse('2026-11-28T00:49:00Z'))
+    expect(windows[2]).toMatchObject({ model: 'fable', subtitle: '7-day window, Fable only' })
   })
 
-  it('reads the credentials file on non-mac platforms', async () => {
-    const creds = await readClaudeCredentials(ctx(), {
-      readFile: async () =>
-        JSON.stringify({
-          claudeAiOauth: {
-            accessToken: 'tok',
-            subscriptionType: 'max',
-            rateLimitTier: 'default_claude_max_5x'
-          }
-        }),
-      readKeychain: async () => {
-        throw new Error('should not be called')
-      }
-    })
-    expect(creds).toEqual({
-      accessToken: 'tok',
-      subscriptionType: 'max',
-      rateLimitTier: 'default_claude_max_5x'
-    })
-    expect(describeClaudePlan(creds!)).toBe('Max (5x)')
+  it('finds nothing in text without usage lines', () => {
+    expect(parseClaudeUsageText('Unknown command: /usage', NOW)).toEqual([])
   })
+})
 
-  it('falls back from a missing keychain item to the file on macOS', async () => {
-    const readKeychain = vi.fn(async () => {
-      throw new Error('could not be found')
-    })
-    const creds = await readClaudeCredentials(ctx({ platform: 'darwin' }), {
-      readFile: async () => JSON.stringify({ claudeAiOauth: { accessToken: 'file-tok' } }),
-      readKeychain
-    })
-    expect(readKeychain).toHaveBeenCalledTimes(1)
-    expect(creds?.accessToken).toBe('file-tok')
-  })
-
-  it('returns null when nothing is on disk', async () => {
-    const creds = await readClaudeCredentials(ctx(), {
-      readFile: async () => {
-        throw new Error('ENOENT')
-      },
-      readKeychain: async () => ''
-    })
-    expect(creds).toBeNull()
+describe('describeClaudePlan', () => {
+  it('names the plan and its multiplier from auth status', () => {
+    expect(describeClaudePlan({ subscriptionType: 'max', planTier: 'max_5x' })).toBe('Max (5x)')
+    expect(describeClaudePlan({ subscriptionType: 'pro' })).toBe('Pro')
+    expect(describeClaudePlan({})).toBeNull()
   })
 })
 
 describe('createClaudeUsageFetcher', () => {
-  const readers = {
-    readFile: async () =>
-      JSON.stringify({ claudeAiOauth: { accessToken: 'tok', subscriptionType: 'pro' } }),
-    readKeychain: async () => ''
-  }
-
-  it('reports signed out without touching the network when no credentials exist', async () => {
-    const fetch = vi.fn()
-    const fetcher = createClaudeUsageFetcher({
-      userAgent: 'Kleron/test',
-      readers: {
-        readFile: async () => {
-          throw new Error('ENOENT')
-        },
-        readKeychain: async () => ''
-      }
-    })
-    const snap = await fetcher.fetch(ctx({ fetch }))
-    expect(snap.signedOut).toBe(true)
-    expect(snap.available).toBe(false)
-    expect(fetch).not.toHaveBeenCalled()
-  })
-
-  it('sends the OAuth headers and normalizes the live body', async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify(LIVE_BODY), { status: 200 }))
-    const fetcher = createClaudeUsageFetcher({
-      userAgent: 'Kleron/0.28.0',
-      readers
-    })
-    const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://api.anthropic.com/api/oauth/usage')
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer tok',
-      'anthropic-beta': 'oauth-2025-04-20',
-      'User-Agent': 'Kleron/0.28.0'
-    })
+  it("reads the plan and windows from Claude Code's own commands", async () => {
+    const { fetcher, runCommand } = fetcherWith(ok(STATUS), ok(usageReply()))
+    const snap = await fetcher.fetch(ctx())
+    expect(runCommand.mock.calls.map(([argv]) => argv)).toEqual([
+      CLAUDE_AUTH_STATUS_ARGV,
+      CLAUDE_USAGE_ARGV
+    ])
+    expect(CLAUDE_USAGE_ARGV).toContain('--no-session-persistence')
     expect(snap).toMatchObject({
       brand: 'claude',
       available: true,
-      limitsAvailable: true,
-      planName: 'Pro',
-      source: 'oauth-api',
-      statusUrl: 'https://status.anthropic.com',
-      updatedAt: NOW
+      planName: 'Max (5x)',
+      source: 'cli-command',
+      error: null
     })
     expect(snap.windows).toHaveLength(3)
+    expect(fetcher.readsCliLogin).toBe(true)
   })
 
-  it('maps 401 to a signed-out error snapshot', async () => {
-    const fetch = vi.fn(async () => new Response('{}', { status: 401 }))
-    const fetcher = createClaudeUsageFetcher({ userAgent: 'ua', readers })
-    const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
-    expect(snap.available).toBe(false)
-    expect(snap.signedOut).toBe(true)
-    expect(snap.error).toMatch(/claude auth login/)
-    expect(snap.planName).toBe('Pro')
+  it('never reads a credential file or calls Anthropic itself', async () => {
+    const context = ctx()
+    const { fetcher } = fetcherWith(ok(STATUS), ok(usageReply()))
+    await fetcher.fetch(context)
+    expect(context.fetch).not.toHaveBeenCalled()
+    expect(fetcher.checkSignedOut).toBeUndefined()
   })
 
-  describe('expired access token', () => {
-    const readersWith = (oauth: Record<string, unknown>): typeof readers => ({
-      readFile: async () =>
-        JSON.stringify({
-          claudeAiOauth: { accessToken: 'tok', subscriptionType: 'pro', ...oauth }
-        }),
-      readKeychain: async () => ''
-    })
+  it('reports a signed-out Claude Code without running /usage', async () => {
+    const { fetcher, runCommand } = fetcherWith(ok({ loggedIn: false }))
+    const snap = await fetcher.fetch(ctx())
+    expect(snap).toMatchObject({ signedOut: true, error: CLAUDE_SIGNED_OUT })
+    expect(runCommand).toHaveBeenCalledTimes(1)
+  })
 
-    it('waits for the CLI to refresh instead of reporting a sign-out', async () => {
-      const fetch = vi.fn()
-      const fetcher = createClaudeUsageFetcher({
-        userAgent: 'ua',
-        readers: readersWith({
-          expiresAt: NOW - 1000,
-          refreshToken: 'r',
-          refreshTokenExpiresAt: NOW + 86_400_000
-        })
-      })
-      const snap = await fetcher.fetch(ctx({ fetch }))
-      expect(fetch).not.toHaveBeenCalled()
+  it('shows no plan windows on an API-key or cloud sign-in', async () => {
+    const { fetcher, runCommand } = fetcherWith(
+      ok({ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty' })
+    )
+    const snap = await fetcher.fetch(ctx())
+    expect(snap).toMatchObject({ available: true, unmetered: true, planName: 'API billing' })
+    expect(runCommand).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats a timeout or a failed exit as transient, not a sign-out', async () => {
+    for (const usage of [
+      { ok: false, timedOut: true, stdout: '', stderr: '' },
+      { ok: false, exitCode: 2, stdout: '', stderr: 'boom' }
+    ] satisfies CliCommandOutcome[]) {
+      const { fetcher } = fetcherWith(ok(STATUS), usage)
+      const snap = await fetcher.fetch(ctx())
       expect(snap.signedOut).toBeUndefined()
-      expect(snap.notStarted).toBe(true)
-      expect(snap.planName).toBe('Pro')
-    })
+      expect(snap.planName).toBe('Max (5x)')
+      expect(snap.error).toMatch(usage.timedOut ? /timed out/ : /exited with code 2/)
+    }
+  })
 
-    it('still fetches while the token is valid', async () => {
-      const fetch = vi.fn(async () => new Response(JSON.stringify(LIVE_BODY), { status: 200 }))
-      const fetcher = createClaudeUsageFetcher({
-        userAgent: 'ua',
-        readers: readersWith({ expiresAt: NOW + 3_600_000, refreshToken: 'r' })
-      })
-      const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
-      expect(fetch).toHaveBeenCalledOnce()
-      expect(snap.available).toBe(true)
-    })
+  it('reports claude missing from PATH', async () => {
+    const { fetcher } = fetcherWith({ ok: false, notInstalled: true, stdout: '', stderr: '' })
+    expect((await fetcher.fetch(ctx())).error).toMatch(/not found on your PATH/)
+  })
 
-    it('reports signed out once the refresh token has expired too', async () => {
-      const fetch = vi.fn(async () => new Response('{}', { status: 401 }))
-      const fetcher = createClaudeUsageFetcher({
-        userAgent: 'ua',
-        readers: readersWith({
-          expiresAt: NOW - 1000,
-          refreshToken: 'r',
-          refreshTokenExpiresAt: NOW - 1000
-        })
-      })
-      const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
-      expect(snap.signedOut).toBe(true)
-    })
+  it('stops for the session when /usage ran as an agent turn', async () => {
+    const turn = ok({ type: 'result', num_turns: 1, total_cost_usd: 0.01, result: 'Here…' })
+    const { fetcher, runCommand } = fetcherWith(ok(STATUS), turn)
+    expect((await fetcher.fetch(ctx())).error).toMatch(/agent turn/)
+    expect((await fetcher.fetch(ctx())).error).toMatch(/agent turn/)
+    expect(runCommand).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports reworded output without inventing a 0%', async () => {
+    const { fetcher } = fetcherWith(ok(STATUS), ok(usageReply('Usage: see claude.ai')))
+    const snap = await fetcher.fetch(ctx())
+    expect(snap.windows).toEqual([])
+    expect(snap.error).toMatch(/unrecognised/)
   })
 })
