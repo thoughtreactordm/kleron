@@ -56,7 +56,7 @@ Surveyed 2026-10-31 on `0-27-0/integration`.
 | # | Decision | Rationale |
 |---|---|---|
 | S1 | **Two layers, shipped in order.** Layer A first, then Layer B. | A gets most solo developers most of the benefit with no infrastructure. |
-| S2 | **Same-path mounts only.** A target mounts the repo at the same absolute path it has on the host. | No path translation in cwd, worktrees, diffs, chat file refs or `.cursor/mcp.json`. Docker Sandboxes already mounts this way. |
+| S2 | **Same-path mounts only.** A target mounts the repo at the same absolute path it has on the host. | No path translation in cwd, worktrees, diffs or chat file refs. Docker Sandboxes already mounts this way. |
 | S3 | **Kleron attaches, it doesn't orchestrate.** v1 targets are an existing container (`docker`/`podman exec`), a devcontainer (`devcontainer exec --workspace-folder`), `sbx`, or an SSH host. No image building, compose files or lifecycle UI. | Container management is a product of its own. Leave it at the edge. |
 | S4 | **One seam.** Every agent spawn goes through `resolveSpawnTarget`, which gains an optional execution target. Claude's spawn moves onto it first. | DRY. Today Claude is the one exception. |
 | S5 | **Capability, not best effort.** Each brand declares which targets it supports. A brand that can't be kept inside a target refuses it with a clear error rather than half-running on the host. | Kiro and HTTP-agentic shell tools would otherwise escape silently. |
@@ -117,6 +117,8 @@ The MCP URL becomes a function of the target, `mcpUrlFor(target)`:
 - **ssh:** `ssh -R <port>:127.0.0.1:<port>`, so the remote side sees loopback.
 
 The per-session token keeps auth unchanged. The extra listener binds only while a target session is live.
+
+Since WS38-4 the bridge answers 403 to any request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>` (`KleronMcpService.ts`). A container reaching it as `host.docker.internal` or `host.containers.internal` sends that name as its `Host`, so the extra listener needs its own Host allowlist, or the check has to accept the target's gateway name. The `ssh -R` route is unaffected, because the remote side sees loopback.
 
 ### 5.3 Brand support
 

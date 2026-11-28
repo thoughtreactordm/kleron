@@ -112,7 +112,13 @@ stay where they are in v1.
 - `KleronMcpService` — `@modelcontextprotocol/sdk` `StreamableHTTPServerTransport` over Node
   `http` on `127.0.0.1`, random port, lazy-start, stopped on `before-quit`.
 - Routing `POST/GET/DELETE /mcp/:sessionToken`; one McpServer+transport per session token;
-  401 for unknown tokens; matching `Authorization: Bearer` accepted (Codex path).
+  401 for unknown tokens. A missing `Authorization` header is accepted there; a mismatched
+  `Authorization: Bearer` is a 401.
+- Token-free route `/mcp` (WS38-4): the session comes from `Authorization: Bearer <token>`
+  alone, which is required. Codex uses it.
+- Before any token lookup, a request whose `Host` isn't `127.0.0.1:<port>` or
+  `localhost:<port>`, or that carries any `Origin` header, gets a 403. This covers the gate
+  route too. Refusals are logged as `request-refused`.
 - Session registry: `issueSession({conversationId, brand}) → KleronMcpEndpoint`;
   `bindTerminal(token, terminalId)` (one-shot tab ids arrive late — synthetic events buffer
   until bound, 10 s drop guard); `revokeByConversation()` on process exit/interrupt.
@@ -143,11 +149,20 @@ Response routing requires zero renderer change: the existing
 
 ### Ephemeral injection
 
-- **Claude stream session** (argv array): `--mcp-config '{"mcpServers":{"kleron":{"type":"http","url":…}}}'`;
-  `--strict-mcp-config` behind `agents.mcp.strictClaudeConfig` (default off). One-shot/PTY
-  path uses a temp file under `userData/mcp/` for shell-quoting safety.
-- **Codex**: `-c mcp_servers.kleron.url="…"` + `-c mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"`
-  + env var. Gated by CapabilityService version probe.
+- **Claude** (every session, stream and one-shot): `--mcp-config <userData>/mcp/kleron-<token>.json`.
+  The bridge writes the file with mode `0600` (directory `0700`), so the token stays off the
+  world-readable argv (WS38-4). Inline JSON is only the fallback for an endpoint issued
+  without a file. Leftover `kleron-*.json` files are swept once at startup.
+  `--strict-mcp-config` behind `agents.mcp.strictClaudeConfig` (default off).
+- **Codex**: `-c mcp_servers.kleron.url="<token-free /mcp URL>"` +
+  `-c mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"`, with `KLERON_MCP_TOKEN`
+  in the spawn env. No token on argv. Gated by CapabilityService version probe.
+- **Cursor** (`cursor-mcp-plugin`, WS38-3): `--plugin-dir <userData>/cursor-plugins/kleron-mcp/`.
+  The plugin's `mcp.json` names one `kleron` server whose URL is `${env:KLERON_MCP_URL}`,
+  and each turn carries its own `KLERON_MCP_URL` in the spawn env. Nothing is written to the
+  project's `.cursor/mcp.json`; a `kleron` entry an earlier Kleron left there is swept on
+  start. Cursor names the server `plugin-kleron-mcp-kleron`, which the Familiar gate maps
+  to `kleron`.
 - `useKickoff.ts`: when `adapterOf(agent).mcpInjection.kind !== 'none'` and
   `agents.mcp.enabled`, issue endpoint → append args → bind terminal after `openTab`.
 

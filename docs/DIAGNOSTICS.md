@@ -43,9 +43,10 @@ window.__kleronDiag.health()             // run the dock probe now
 
 | Tag | Source | When |
 | --- | --- | --- |
-| `console` | main / window | any `console.*` call (main tees log/info/warn/error; windows forward info and up) |
+| `console` | main / window | any `console.*` call (main tees log/info/warn/error; windows forward info and up). Delegate runs arrive here as `[delegate-runner] {…}` lines: one JSON object per event (`start`, `tool`, `end`, plus `markers-fallback` and `error-event` on some runners), with `brand`, `model`, `jobId` (the id on the job's card) and `ms`. They carry counts, names and paths, never prompt or reply text. |
 | `startup` | main | log opened; carries pid, version, packaged flag |
 | `process:uncaughtException`, `process:unhandledRejection` | main | Node-side failures |
+| `main:stall` | main | the main process was blocked: a 250 ms probe timer fired more than 100 ms late (at most 12 entries a minute). `data.ms` is the delay. When IPC ran in that interval, `data.ipc` holds `calls`, `top` (up to 5 busiest channels with their synchronous time) and `pending` (up to 5 async handlers still open, with their age). |
 | `window:created`, `window:navigation`, `window:did-finish-load` | window | page lifecycle. `window:navigation` is the reload marker. |
 | `window:render-process-gone`, `window:unresponsive`, `window:did-fail-load`, `window:preload-error` | window | Chromium-level failures that produce no console output on their own |
 | `page:load`, `page:unload` | renderer | document mounted / about to go away |
