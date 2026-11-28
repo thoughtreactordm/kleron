@@ -244,8 +244,8 @@ Regardless of path *(done: the spoofing left with the Cascade adapter in WS40-6,
 
 ### P1 — Usage readers
 
-5. **Drop the Anthropic OAuth usage HTTP call.** *(Open. WS38-5 added an honest UA and disclosure, and WS40-13 lets the user turn Claude's login reading off on its own, but the call remains.)* No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".
-6. **Drop the `chatgpt.com/backend-api/wham/usage` call and keep Source B.** *(Open; WS40-13 lets the user turn Codex's login reading off on its own.)* The local `rollout-*.jsonl` scan already provides rate-limit and token telemetry with no OpenAI endpoint and no token read. Deleting Source A costs little and removes the clearest "programmatically extract data" exposure in the codebase.
+5. **Drop the Anthropic OAuth usage HTTP call.** *(Done in WS40-13: Kleron runs Claude Code's own `claude -p /usage`, a local command that starts no turn, and `claude auth status`. It never reads the login or calls Anthropic itself.)* No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".
+6. **Drop the `chatgpt.com/backend-api/wham/usage` call and keep Source B.** *(Done in WS40-13: sign-in comes from `codex login status`, windows from the session logs.)* The local `rollout-*.jsonl` scan already provides rate-limit and token telemetry with no OpenAI endpoint and no token read. Deleting Source A costs little and removes the clearest "programmatically extract data" exposure in the codebase.
 
 ### P2 — Housekeeping
 
