@@ -5,6 +5,7 @@
     :parts="[]"
     side="left"
     variant="ghost"
+    :ui="{ body: 'flex-1' }"
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
