@@ -150,6 +150,30 @@ const STREAM_PREFIX = STREAM_TERMINAL_PREFIX
  */
 const DRAFT_KEY = '__draft__'
 
+/** The title a chat has before anything names it. */
+const DEFAULT_CHAT_TITLE = 'New conversation'
+/** The longest stored chat title, in characters. */
+const TITLE_MAX = 60
+
+/**
+ * A chat title cut to one line of at most `TITLE_MAX` characters. A longer
+ * one breaks at the last word that fits and ends in an ellipsis. Wrapping
+ * quotes (a model's habit) come off.
+ */
+export function clampTitle(raw: string): string {
+  const line =
+    raw
+      .trim()
+      .split(/\r?\n/)[0]
+      ?.replace(/\s+/g, ' ')
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .trim() ?? ''
+  if (line.length <= TITLE_MAX) return line
+  const cut = line.slice(0, TITLE_MAX - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
+}
+
 /** A draft bucket has no SQLite row — never persist composer selection to it. */
 function isDraftKey(key: string): boolean {
   return key === DRAFT_KEY
@@ -3065,7 +3089,7 @@ export const useChatStore = defineStore('chat', () => {
     if (_currentConvId.value) return _currentConvId.value
 
     const id = crypto.randomUUID()
-    const title = firstMessageText.slice(0, 80) || 'New conversation'
+    const title = clampTitle(firstMessageText) || DEFAULT_CHAT_TITLE
     const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
     const agentIcon = resolveAgent(draft.agentId)?.icon ?? ''
     // Taken now: the create below is async, and Hub ↔ space can flip meanwhile.
@@ -3147,7 +3171,7 @@ export const useChatStore = defineStore('chat', () => {
     const id = opts.id ?? crypto.randomUUID()
     const sticky = stickyComposerSelection()
     const agentId = opts.agentId ?? sticky.agentId
-    const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
+    const resolvedTitle = clampTitle(title ?? '') || DEFAULT_CHAT_TITLE
     const agentIcon = resolveAgent(agentId)?.icon ?? ''
     const pinnedCwd = opts.hub ? (opts.cwd ?? null) : (opts.cwd ?? resolveDefaultCwd())
     const elsewhere =
@@ -3278,47 +3302,56 @@ export const useChatStore = defineStore('chat', () => {
   // ── Auto-titling via Ollama ─────────────────────────────────────────────
   const titledConversations = new Set<string>()
 
+  /**
+   * Title the chat from its first message, as soon as that message is saved
+   * rather than after the first reply. A chat opened from a new tab still
+   * reads "New conversation" then, so it takes the message text at once, and
+   * the Ollama title replaces that when it comes back.
+   */
   async function maybeAutoTitle(conversationId: string): Promise<void> {
     if (titledConversations.has(conversationId) || closedSpaceConvIds.has(conversationId)) return
-    titledConversations.add(conversationId)
 
     const conv = summaryOf(conversationId)
     if (conv?.titleManuallySet) return
 
     const state = convStates.get(conversationId)
-    if (!state) return
+    // Only a chat whose loaded messages start at its very first one: a
+    // tail-only window (WS20-9) can hold a single user message of a long chat.
+    if (!state || state.windowBaseSortOrder !== 0) return
     const userMessages = state.messages.filter((m) => m.role === 'user')
-    const agentMessages = state.messages.filter((m) => m.role === 'agent')
-    if (userMessages.length !== 1 || agentMessages.length !== 1) return
+    if (userMessages.length !== 1) return
+    titledConversations.add(conversationId)
 
     const userText = userMessages[0].displayContent || userMessages[0].content
-    const agentText = agentMessages[0].content
-
     const overrides = settingsStore.get('ollama.models') as Record<string, string>
     const model =
       overrides?.['chatTitle'] || (settingsStore.get('ollama.model') as string) || 'llama3.2'
 
-    const prompt = `Generate a short, descriptive title (max 50 characters) for this conversation. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${userText.slice(0, 500)}\n\nAssistant: ${agentText.slice(0, 500)}`
+    const prompt = `Generate a short, descriptive title (max ${TITLE_MAX - 10} characters) for a conversation that starts with this message. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${userText.slice(0, 800)}`
 
     try {
+      if (conv?.title === DEFAULT_CHAT_TITLE) {
+        await setAutoTitle(conversationId, clampTitle(userText), 'Naming chat')
+      }
       const res = await window.api.ollamaGenerate(prompt, model)
       if (!res.ok) throw new Error(res.error.message)
-
-      const title = res.result
-        .trim()
-        .replace(/^["']|["']$/g, '')
-        .slice(0, 80)
-      if (!title || closedSpaceConvIds.has(conversationId)) return
-
-      const updated = await runConvWrite(conversationId, 'Updating chat title', () =>
-        window.api.chatUpdateConversation(conversationId, { title })
-      )
-      if (updated === null) return
-      const entry = summaryOf(conversationId)
-      if (entry) entry.title = title
+      await setAutoTitle(conversationId, clampTitle(res.result), 'Updating chat title')
     } catch (err) {
       console.debug('[auto-title] Ollama unavailable, keeping fallback title:', err)
     }
+  }
+
+  /** Write a generated title, unless the user renamed the chat meanwhile. */
+  async function setAutoTitle(conversationId: string, title: string, what: string): Promise<void> {
+    if (!title || closedSpaceConvIds.has(conversationId)) return
+    const entry = summaryOf(conversationId)
+    if (entry?.titleManuallySet || entry?.title === title) return
+    const updated = await runConvWrite(conversationId, what, () =>
+      window.api.chatUpdateConversation(conversationId, { title })
+    )
+    if (updated === null) return
+    const current = summaryOf(conversationId)
+    if (current && !current.titleManuallySet) current.title = title
   }
 
   /**
@@ -3332,7 +3365,7 @@ export const useChatStore = defineStore('chat', () => {
     const conv = summaryOf(conversationId)
     if (!conv || conv.titleManuallySet) return
     titledConversations.add(conversationId)
-    const title = rawTitle.trim().slice(0, 80)
+    const title = clampTitle(rawTitle)
     if (!title || title === conv.title) return
     try {
       const updated = await runConvWrite(conversationId, 'Updating agent chat title', () =>
@@ -4160,6 +4193,7 @@ export const useChatStore = defineStore('chat', () => {
     ingestAgentConfig,
     agentReportedConfigFor,
     applyAgentTitle,
+    maybeAutoTitle,
     respondToPermission,
     decidePermission,
     allowPermission,

@@ -158,6 +158,9 @@ export function useChatSend() {
       return false
     })
     if (persisted === false) return
+    // Name the chat from this message now, not after the first reply.
+    // It reports nothing on failure, so the send never waits on it.
+    void chatStore.maybeAutoTitle(convId)
 
     await opts.onConversation?.(convId)
 
