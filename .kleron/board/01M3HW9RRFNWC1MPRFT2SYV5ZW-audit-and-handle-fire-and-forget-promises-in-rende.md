@@ -17,9 +17,21 @@ Many click, keydown, and template event handlers call asynchronous operations wi
 
 ### Scope
 
-- Click and keydown handlers across `src/renderer/src/components/` and `src/renderer/src/composables/` that `void` async operations (e.g. panel toggling, git checkout, agent kickoff, clipboard write, file deletion).
+- Click and keydown handlers across `src/renderer/src/components/`, `composables/`, `stores/`, `codemirror/` and `utils/` that `void` async operations (e.g. panel toggling, git checkout, agent kickoff, clipboard write, file deletion). A rough baseline is about 470 `void someCall(` sites outside tests. Treat that as an upper bound to triage, not a count of bugs: many callees already report their own failures.
+- Newer surfaces to include:
+  - `components/hub/*`, `useSpacesStrip`, `useHubDispatch`
+  - `useSquadThreads`, `useSquadCard`, `useFamiliarControls`, `components/chat/squad/*`
+  - the squad settings tabs (`SettingsSquad.vue`, `SquadChatApp.vue`, `SquadMemoryList.vue`)
 - Template event bindings across Vue components invoking async methods without a local try/catch or `.catch()`.
-- Route caught rejections to `notifyError({ title, error })` with context describing what failed. Where a callee is shared by many handlers, prefer moving the reporting into the callee (as `openFile` does) over wrapping every caller.
+- Route caught rejections to `notifyError({ title, error })` with context describing what failed. Where a callee is shared by many handlers, prefer moving the reporting into the callee (as `openFile` does) over wrapping every caller. For a row of buttons that run one action at a time, reuse `src/renderer/src/composables/useBusyAction.ts` rather than adding a new wrapper.
+
+### Out of scope
+
+- Prose panel files (`ProsePanel`, `useProse*`). WS36 is folding them into Wiki.
+
+### Sequencing
+
+This card shares call sites with WS26-3 and WS26-5. Work the three in sequence, not in parallel.
 
 ### Acceptance
 
