@@ -5,13 +5,13 @@
     :columns="columns"
     :get-row-id="(chat: ChatDbUsage) => chat.hash"
     :ui="{
-      root: 'ml-8 rounded-md ring ring-default bg-default',
+      root: 'ml-6 rounded-md ring ring-default bg-default',
       thead: 'hidden',
-      td: 'py-1.5 px-3 align-middle'
+      td: 'py-1.5 px-2 align-top whitespace-normal'
     }"
   >
     <template #name-cell="{ row }">
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="flex min-w-0 items-start gap-1">
         <UButton
           icon="i-lucide-chevron-right"
           size="xs"
@@ -22,48 +22,45 @@
           :ui="{ leadingIcon: ['transition-transform', row.getIsExpanded() ? 'rotate-90' : ''] }"
           @click="toggle(row)"
         />
-        <span
-          class="min-w-0 truncate"
-          :class="row.original.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
-        >
-          {{ row.original.name }}
-        </span>
-        <UBadge
-          v-if="row.original.owner === 'orphan'"
-          label="Orphaned"
-          size="sm"
-          color="warning"
-          variant="subtle"
-        />
-        <UBadge
-          v-else-if="row.original.live"
-          label="Open"
-          size="sm"
-          color="success"
-          variant="subtle"
-        />
-      </div>
-    </template>
-
-    <template #size-cell="{ row }">
-      <span class="tabular-nums text-sm">{{ formatDiskSize(row.original.bytes) }}</span>
-    </template>
-
-    <template #action-cell="{ row }">
-      <div class="flex justify-end">
-        <UButton
-          label="Compact"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :loading="busy.has(`compact:${row.original.hash}`)"
-          @click="requestCompact(row.original)"
-        />
+        <div class="min-w-0 flex-1">
+          <p
+            class="break-all"
+            :class="row.original.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
+          >
+            {{ row.original.name }}
+          </p>
+          <p class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-muted">
+            {{ formatDiskSize(row.original.bytes) }}
+            <UBadge
+              v-if="row.original.owner === 'orphan'"
+              label="Orphaned"
+              size="sm"
+              color="warning"
+              variant="subtle"
+            />
+            <UBadge
+              v-else-if="row.original.live"
+              label="Open"
+              size="sm"
+              color="success"
+              variant="subtle"
+            />
+            <UButton
+              label="Compact"
+              size="xs"
+              color="neutral"
+              variant="link"
+              class="p-0"
+              :loading="busy.has(`compact:${row.original.hash}`)"
+              @click="requestCompact(row.original)"
+            />
+          </p>
+        </div>
       </div>
     </template>
 
     <template #expanded="{ row }">
-      <div class="pl-9 text-sm">
+      <div class="pl-7 text-sm">
         <p
           v-if="details.get(row.original.hash) === 'loading'"
           class="text-muted"
@@ -82,7 +79,7 @@
           >
             <span class="min-w-0 flex-1 truncate">{{ partLabel(part.type) }}</span>
             <span class="text-xs text-dimmed tabular-nums">{{ part.count }} parts</span>
-            <span class="w-20 text-right tabular-nums text-muted">
+            <span class="text-right tabular-nums text-muted">
               {{ formatDiskSize(part.bytes) }}
             </span>
           </div>
@@ -103,11 +100,7 @@ defineProps<{ chats: ChatDbUsage[] }>()
 
 const { busy, details, loadDetail, requestCompact } = useStorage()
 
-const columns: TableColumn<ChatDbUsage>[] = [
-  { id: 'name' },
-  { id: 'size', meta: { class: { td: 'text-right' } } },
-  { id: 'action' }
-]
+const columns: TableColumn<ChatDbUsage>[] = [{ id: 'name' }]
 
 const expanded = ref<Record<string, boolean>>({})
 

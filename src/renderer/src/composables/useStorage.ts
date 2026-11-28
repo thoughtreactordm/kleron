@@ -24,6 +24,8 @@ export const CATEGORY_INFO: Record<
     icon: string
     action: StorageAction | null
     actionLabel?: string
+    /** The confirm step's question, naming what goes. */
+    confirmTitle?: string
     /** What the confirm step says happens after. */
     consequence?: string
   }
@@ -33,6 +35,7 @@ export const CATEGORY_INFO: Record<
     description: "Chromium's HTTP, code and GPU caches, mostly from Preview browsing.",
     icon: 'i-lucide-globe',
     action: 'clear-cache',
+    confirmTitle: 'Clear the browser cache?',
     actionLabel: 'Clear cache',
     consequence: 'Pages and the app may load a little slower until the cache refills.'
   },
@@ -41,6 +44,7 @@ export const CATEGORY_INFO: Record<
     description: 'Whisper models for dictation, downloaded on first use.',
     icon: 'i-lucide-mic',
     action: 'remove-speech-models',
+    confirmTitle: 'Remove the speech models?',
     actionLabel: 'Remove',
     consequence: 'Dictation downloads its model again the next time you use it.'
   },
@@ -49,6 +53,7 @@ export const CATEGORY_INFO: Record<
     description: 'Chat stores the Cursor CLI leaves behind after each delegate run.',
     icon: 'i-lucide-split',
     action: 'clean-delegates',
+    confirmTitle: 'Clean up delegate leftovers?',
     actionLabel: 'Clean up',
     consequence: 'Past Cursor delegate runs are removed. Their results stay in your chats.'
   },
@@ -57,6 +62,7 @@ export const CATEGORY_INFO: Record<
     description: 'One database per space. Orphaned ones belong to spaces you removed.',
     icon: 'i-lucide-message-square',
     action: 'delete-orphans',
+    confirmTitle: 'Delete orphaned chat history?',
     actionLabel: 'Delete orphaned',
     consequence: "Chats from removed spaces are deleted for good. Live spaces' history is kept."
   },
@@ -65,6 +71,7 @@ export const CATEGORY_INFO: Record<
     description: 'Database backups left by past upgrades.',
     icon: 'i-lucide-archive',
     action: 'delete-backups',
+    confirmTitle: 'Delete old backups?',
     actionLabel: 'Delete',
     consequence: 'The backups are deleted for good.'
   },
@@ -73,6 +80,7 @@ export const CATEGORY_INFO: Record<
     description: "Diagnostics logs. The current session's log is kept.",
     icon: 'i-lucide-scroll-text',
     action: 'delete-old-logs',
+    confirmTitle: 'Delete old logs?',
     actionLabel: 'Delete old logs',
     consequence: 'Logs from earlier sessions are deleted.'
   },
@@ -149,9 +157,7 @@ async function runConfirmed(): Promise<void> {
   if (!step) return
   const key = step.kind === 'action' ? step.action : `compact:${step.chat.hash}`
   const title =
-    step.kind === 'action'
-      ? (CATEGORY_INFO[step.category].actionLabel ?? 'Storage action')
-      : `Compact ${step.chat.name}`
+    step.kind === 'action' ? CATEGORY_INFO[step.category].label : `Compact ${step.chat.name}`
   busy.add(key)
   try {
     const result =

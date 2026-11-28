@@ -4,7 +4,7 @@
       v-show="anyVis('storage.usage')"
       class="space-y-3"
     >
-      <div class="flex items-center gap-3">
+      <div class="flex items-start gap-2">
         <div class="min-w-0 flex-1">
           <p class="type-item-title">
             <template v-if="usage">Kleron uses {{ formatDiskSize(usage.total) }}</template>
@@ -12,20 +12,22 @@
           </p>
           <p
             v-if="usage"
-            class="text-xs text-muted truncate font-mono"
+            class="text-xs text-muted break-all font-mono"
           >
             {{ usage.root }}
           </p>
         </div>
-        <UButton
-          icon="i-lucide-refresh-cw"
-          label="Refresh"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :loading="loading"
-          @click="refresh"
-        />
+        <UTooltip text="Measure again">
+          <UButton
+            icon="i-lucide-refresh-cw"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Measure again"
+            :loading="loading"
+            @click="refresh"
+          />
+        </UTooltip>
       </div>
 
       <UTable
@@ -36,13 +38,13 @@
         :get-row-id="(row: CategoryRow) => row.id"
         :ui="{
           root: 'rounded-md ring ring-default',
-          th: 'py-1.5 px-3',
-          td: 'py-2 px-3 align-middle',
+          thead: 'hidden',
+          td: 'py-2 px-2 align-top whitespace-normal',
           tr: 'data-[expanded=true]:bg-elevated/50'
         }"
       >
         <template #category-cell="{ row }">
-          <div class="flex min-w-0 items-center gap-2">
+          <div class="flex min-w-0 items-start gap-1.5">
             <UButton
               v-if="canExpand(row.original.id)"
               icon="i-lucide-chevron-right"
@@ -59,33 +61,30 @@
             <UIcon
               v-else
               :name="row.original.info.icon"
-              class="size-4 shrink-0 text-muted mx-1.5"
+              class="size-4 shrink-0 text-muted m-1.5"
             />
-            <div class="min-w-0">
-              <p class="type-item-title truncate">{{ row.original.info.label }}</p>
-              <p class="text-xs text-muted line-clamp-2 whitespace-normal">
+            <div class="min-w-0 flex-1">
+              <p class="flex flex-wrap items-baseline gap-x-2">
+                <span class="type-item-title">{{ row.original.info.label }}</span>
+                <span class="text-xs tabular-nums text-muted">
+                  {{ formatDiskSize(row.original.bytes) }}
+                </span>
+              </p>
+              <p class="text-xs text-dimmed">
                 {{ row.original.info.description }}
               </p>
+              <UButton
+                v-if="row.original.info.action"
+                :label="row.original.info.actionLabel"
+                size="xs"
+                color="neutral"
+                variant="subtle"
+                class="mt-1.5"
+                :disabled="row.original.reclaimableBytes === 0"
+                :loading="busy.has(row.original.info.action)"
+                @click="requestAction(row.original.id)"
+              />
             </div>
-          </div>
-        </template>
-
-        <template #size-cell="{ row }">
-          <span class="tabular-nums">{{ formatDiskSize(row.original.bytes) }}</span>
-        </template>
-
-        <template #action-cell="{ row }">
-          <div class="flex justify-end">
-            <UButton
-              v-if="row.original.info.action"
-              :label="row.original.info.actionLabel"
-              size="xs"
-              color="neutral"
-              variant="subtle"
-              :disabled="row.original.reclaimableBytes === 0"
-              :loading="busy.has(row.original.info.action)"
-              @click="requestAction(row.original.id)"
-            />
           </div>
         </template>
 
@@ -96,7 +95,7 @@
           />
           <div
             v-else-if="row.original.id === 'speech'"
-            class="divide-y divide-default pl-10"
+            class="divide-y divide-default pl-8"
           >
             <div
               v-for="model in usage?.speechModels ?? []"
@@ -168,11 +167,8 @@ const rows = computed<CategoryRow[]>(() =>
   (usage.value?.categories ?? []).map((c) => ({ ...c, info: CATEGORY_INFO[c.id] }))
 )
 
-const columns: TableColumn<CategoryRow>[] = [
-  { id: 'category', header: 'What' },
-  { id: 'size', header: 'Size', meta: { class: { th: 'text-right', td: 'text-right' } } },
-  { id: 'action', header: '' }
-]
+// One column, no header: the Settings pane is narrow, so size and action stack under the label.
+const columns: TableColumn<CategoryRow>[] = [{ id: 'category' }]
 
 const expanded = ref<Record<string, boolean>>({})
 
@@ -196,8 +192,7 @@ const confirmTitle = computed(() => {
   const step = confirm.value
   if (!step) return ''
   if (step.kind === 'compact') return `Compact ${step.chat.name}'s chat history?`
-  const info = CATEGORY_INFO[step.category]
-  return `${info.actionLabel}?`
+  return CATEGORY_INFO[step.category].confirmTitle ?? ''
 })
 
 const confirmDescription = computed(() => {
