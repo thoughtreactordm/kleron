@@ -7,7 +7,7 @@
 // the window, chat dbs and provider meters come in through `SquadHostDeps`.
 
 import path from 'path'
-import { ulid } from 'ulid'
+import { monotonicFactory } from 'ulid'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
@@ -69,6 +69,9 @@ import type { MemoryWrite, SquadMemory } from './SquadMemory'
 import { parseDeleteTarget, parsePostTarget, type DeleteTarget, type PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 import { askViews, familiarStatuses, squadSummary, subscriptionBrands } from './squadStatus'
+
+// Monotonic: jobs claimed in the same millisecond keep their order (`ORDER BY created_at, id`).
+const ulid = monotonicFactory()
 
 /** The caps a start checks (§5). Defaults with no ceilings (R7). */
 export interface SquadCaps {

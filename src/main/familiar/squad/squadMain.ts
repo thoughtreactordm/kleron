@@ -288,7 +288,8 @@ function readBoard(spaceId: string): RoutingCard[] | null {
     body: c.body,
     labels: c.labels,
     ...(c.workstream ? { workstream: c.workstream } : {}),
-    ...(c.workstreamId ? { ref: c.workstreamId } : {})
+    ...(c.workstreamId ? { ref: c.workstreamId } : {}),
+    ...(c.dependsOn?.length ? { dependsOn: c.dependsOn } : {})
   }))
 }
 
