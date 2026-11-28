@@ -302,6 +302,13 @@ export class DelegateJobService {
       .map((j) => this.snapshot(j))
   }
 
+  /** Brand-qualified models of every queued or running job, across conversations (WS20-13). */
+  activeModels(): string[] {
+    return Array.from(this.jobs.values())
+      .filter((j) => j.status === 'queued' || j.status === 'running')
+      .map((j) => j.model)
+  }
+
   /**
    * Abort one job. Queued jobs settle immediately as cancelled; running jobs
    * abort their runner signal and settle when the runner returns. Already-

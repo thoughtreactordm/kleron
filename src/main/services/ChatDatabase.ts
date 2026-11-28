@@ -35,12 +35,38 @@ export function hashProjectPath(projectPath: string): string {
   return crypto.createHash('sha256').update(projectPath).digest('hex').slice(0, 16)
 }
 
+/** `chat/<hash>/`, the folder holding one project's chat.db and its WAL files. */
+export function chatDbDir(hash: string): string {
+  return path.join(app.getPath('userData'), 'chat', hash)
+}
+
 function dbPathForProject(projectPath: string): string {
-  const hash = hashProjectPath(projectPath)
-  return path.join(app.getPath('userData'), 'chat', hash, 'chat.db')
+  return path.join(chatDbDir(hashProjectPath(projectPath)), 'chat.db')
 }
 
 const openDatabases = new Map<string, Database.Database>()
+
+/** The connection this process holds on `chat/<hash>/chat.db`, if it is open (WS20-13). */
+export function openChatDbByHash(hash: string): Database.Database | undefined {
+  return openDatabases.get(path.join(chatDbDir(hash), 'chat.db'))
+}
+
+/** Hashes of every chat db this process holds open. */
+export function openChatDbHashes(): Set<string> {
+  return new Set([...openDatabases.keys()].map((p) => path.basename(path.dirname(p))))
+}
+
+/**
+ * Open a chat db nobody holds, for a one-off job (sizing or VACUUM), without
+ * running migrations: an orphaned db may be on any schema version.
+ */
+export function openDetachedChatDb(hash: string, readonly: boolean): Database.Database {
+  const BetterSqlite3 = nodeRequire('better-sqlite3') as typeof import('better-sqlite3')
+  return new BetterSqlite3(path.join(chatDbDir(hash), 'chat.db'), {
+    readonly,
+    fileMustExist: true
+  })
+}
 
 export function getChatDatabase(projectPath: string): Database.Database {
   const dbPath = dbPathForProject(projectPath)

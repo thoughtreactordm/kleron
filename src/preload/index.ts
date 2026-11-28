@@ -1291,6 +1291,22 @@ const api = {
       import('@shared/capabilities').CapabilityMap
     >,
 
+  // Storage (WS20-13): what Kleron keeps on disk, and reclaiming it
+  storageUsage: () =>
+    ipcRenderer.invoke('storage:usage') as Promise<import('@shared/storage').StorageUsage>,
+  storageChatDetail: (hash: string) =>
+    ipcRenderer.invoke('storage:chatDetail', hash) as Promise<
+      import('@shared/storage').ChatDbDetail
+    >,
+  storageRun: (action: import('@shared/storage').StorageAction) =>
+    ipcRenderer.invoke('storage:run', action) as Promise<
+      import('@shared/storage').StorageActionResult
+    >,
+  storageCompact: (hash: string) =>
+    ipcRenderer.invoke('storage:compact', hash) as Promise<
+      import('@shared/storage').StorageActionResult
+    >,
+
   // Speech IPC (SPEECH-P1) — main-process providers only (system runs renderer-side)
   speechSynthesize: (
     id: string,

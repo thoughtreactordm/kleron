@@ -1043,6 +1043,18 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-keyboard'
   },
   {
+    id: 'settings:open-storage',
+    label: 'Settings: Open Storage',
+    category: 'Panels',
+    icon: 'i-lucide-hard-drive'
+  },
+  {
+    id: 'storage:clear-cache',
+    label: 'Storage: Clear Caches',
+    category: 'Panels',
+    icon: 'i-lucide-eraser'
+  },
+  {
     id: 'settings:open-notifications',
     label: 'Settings: Open Notification Settings',
     category: 'Panels',

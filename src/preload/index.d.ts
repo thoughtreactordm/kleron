@@ -743,6 +743,13 @@ declare global {
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
+      // Storage (WS20-13)
+      storageUsage: () => Promise<import('@shared/storage').StorageUsage>
+      storageChatDetail: (hash: string) => Promise<import('@shared/storage').ChatDbDetail>
+      storageRun: (
+        action: import('@shared/storage').StorageAction
+      ) => Promise<import('@shared/storage').StorageActionResult>
+      storageCompact: (hash: string) => Promise<import('@shared/storage').StorageActionResult>
       // Speech IPC (SPEECH-P1)
       speechSynthesize: (
         id: string,

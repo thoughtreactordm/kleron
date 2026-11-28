@@ -35,6 +35,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description: 'MCP servers configured in Claude Code and Codex for this project and your account'
   },
   {
+    id: 'storage.usage',
+    section: 'storage',
+    label: 'Disk usage',
+    description:
+      'Sizes of caches, speech models, delegate leftovers, chat history per space, backups and logs, with actions to clear them'
+  },
+  {
     id: 'accounts.list',
     section: 'accounts',
     label: 'Agent Accounts',
