@@ -80,6 +80,15 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
   const route = view.route
   const f = view.familiar
 
+  if (route?.state === 'waiting') {
+    return {
+      label: 'Waiting on its dependencies',
+      color: 'neutral',
+      icon: 'i-lucide-hourglass',
+      tooltip: route.reason,
+      expression: 'idle'
+    }
+  }
   if (route?.state === 'routing') {
     return {
       label: 'Routing…',

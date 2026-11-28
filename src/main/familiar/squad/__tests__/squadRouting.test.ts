@@ -872,3 +872,132 @@ describe("a Familiar's jobs and asks, for its thread (R23, R25)", () => {
     expect(h.host.jobsOf('vivi').map((j) => j.title)).toEqual(['Second', 'First'])
   })
 })
+
+describe('dependency order (WS37-28)', () => {
+  /** A chain: c3 depends on c2, c2 on c1. */
+  function chain(): void {
+    h.cards.push(
+      card('c1', 'agent-todo', { ref: 'WS9-1' }),
+      card('c2', 'agent-todo', { ref: 'WS9-2', dependsOn: ['c1'] }),
+      card('c3', 'agent-todo', { ref: 'WS9-3', dependsOn: ['c2'] })
+    )
+  }
+  const done = (id: string): void => {
+    h.cards.find((c) => c.id === id)!.status = 'done'
+  }
+  const queuedCards = (): (string | undefined)[] =>
+    h.store.listJobs(['queued']).map((j) => j.cardId)
+
+  it('routes a chain one card at a time, each once the card before it is Done', async () => {
+    chain()
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
+    expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
+    expect(routeOf('c2')!.reason).toBe('Waiting on WS9-1: it routes once that card is Done.')
+    expect(routeOf('c3')!.reason).toContain('Waiting on WS9-2')
+    expect(viewOf('c2')?.route?.state).toBe('waiting')
+    // Jev is only asked about the card that's ready.
+    expect(h.asked).toHaveLength(1)
+    expect(queuedCards()).toEqual(['c1'])
+
+    done('c1')
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c2')).toMatchObject({ state: 'claimed' })
+    expect(routeOf('c3')).toMatchObject({ state: 'waiting' })
+
+    done('c2')
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c3')).toMatchObject({ state: 'claimed' })
+    expect(h.asked).toHaveLength(3)
+  })
+
+  it('counts a dependency that is gone from the board as Done', async () => {
+    h.cards.push(card('c1', 'agent-todo', { dependsOn: ['deleted'] }))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed' })
+  })
+
+  it('queues ready cards in board order, whichever Jev answers first', async () => {
+    // The first card's answer is the slowest.
+    const delay: Record<string, number> = { 'Card r1': 15, 'Card r2': 5, 'Card r3': 0 }
+    h.jev = (req) => {
+      const title = /Title: (.*)/.exec(String(req.state))![1]
+      return new Promise((r) => setTimeout(() => r(jevSays({ Vivi: 0.9, Cid: 0.1 })), delay[title]))
+    }
+    h.cards.push(card('r1'), card('r2'), card('r3'))
+    h.routing.sweep([SPACE])
+    await new Promise((r) => setTimeout(r, 40))
+    expect(queuedCards()).toEqual(['r1', 'r2', 'r3'])
+  })
+
+  it('holds cards that depend on each other in a cycle, naming the loop', async () => {
+    h.cards.push(
+      card('a', 'agent-todo', { ref: 'WS9-1', dependsOn: ['b'] }),
+      card('b', 'agent-todo', { ref: 'WS9-2', dependsOn: ['a'] })
+    )
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('a')).toMatchObject({ state: 'waiting' })
+    expect(routeOf('a')!.reason).toBe(
+      'WS9-1 → WS9-2 → WS9-1 depend on each other in a cycle. Remove one of those dependencies to let them route.'
+    )
+    expect(h.asked).toHaveLength(0)
+
+    // You remove one dependency: the loop is broken and the free card routes.
+    h.cards.find((c) => c.id === 'a')!.dependsOn = []
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('a')).toMatchObject({ state: 'claimed' })
+    expect(routeOf('b')!.reason).toContain('Waiting on WS9-1')
+  })
+
+  it('sends a claimed card back to waiting when a dependency is added before its job starts', async () => {
+    h.cards.push(card('c1', 'todo', { ref: 'WS9-1' }), card('c2'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const jobId = routeOf('c2')!.jobId!
+    expect(h.store.getJob(jobId)).toMatchObject({ state: 'queued' })
+
+    h.cards.find((c) => c.id === 'c2')!.dependsOn = ['c1']
+    h.routing.sweep([SPACE])
+    expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
+    expect(routeOf('c2')!.jobId).toBeUndefined()
+    expect(h.store.getJob(jobId)).toBeNull()
+  })
+
+  it('closes the route ask when a dependency is added while it waits on you', async () => {
+    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.cards.push(card('c1', 'todo'), card('c2'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const askId = routeOf('c2')!.askId!
+    expect(h.store.getAsk(askId)?.state).toBe('open')
+
+    h.cards.find((c) => c.id === 'c2')!.dependsOn = ['c1']
+    h.routing.sweep([SPACE])
+    expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
+    expect(h.store.getAsk(askId)?.state).toBe('dismissed')
+  })
+
+  it('a dropped card waits on its dependencies, then goes to the Familiar you dropped it on', async () => {
+    h.cards.push(card('c1', 'todo', { ref: 'WS9-1' }), card('c2', 'todo', { dependsOn: ['c1'] }))
+    h.routing.assign(SPACE, ['c1', 'c2'], 'cid')
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid' })
+    expect(routeOf('c2')).toMatchObject({ state: 'waiting', familiar: 'cid', by: 'you' })
+    expect(routeOf('c2')!.reason).toBe(
+      'Waiting on WS9-1: it routes once that card is Done. Then it goes to Cid, as you asked.'
+    )
+    expect(h.cards.map((c) => c.status)).toEqual(['agent-todo', 'agent-todo'])
+
+    h.routing.sweep([SPACE])
+    done('c1')
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
+    expect(h.asked).toHaveLength(0)
+  })
+})

@@ -9,8 +9,12 @@
 // Level-triggered: `sweep` compares a space's board with its open routes, so a
 // quit mid-route, a card dragged out, or a board edit from git all settle the
 // same way. Electron-free: the board, Jev and the host come in through deps.
+//
+// Dependency order (WS37-28): a card waits while a card it depends on isn't
+// Done, and a space's cards are routed one at a time in board order, so their
+// jobs queue, and start, in that order too.
 
-import { ulid } from 'ulid'
+import { monotonicFactory } from 'ulid'
 import type {
   DecisionAnswer,
   DecisionQuestion,
@@ -32,7 +36,12 @@ import {
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
 import type { SquadMessageRoute } from '../../../shared/familiar/squadThread'
-import { AGENT_TODO_STATUS, DONE_STATUS } from '../../../shared/kanban'
+import {
+  AGENT_TODO_STATUS,
+  DONE_STATUS,
+  findDependencyCycle,
+  openDependencies
+} from '../../../shared/kanban'
 import {
   DECISION_STATE_TOKEN_BUDGET,
   estimateTokens,
@@ -41,6 +50,9 @@ import {
 import { DecisionError, DecisionUnavailableError } from '../../services/decision/types'
 import type { SquadHost } from './SquadHost'
 import type { RoutePatch, SquadStore } from './SquadStore'
+
+// Monotonic: routes made in the same millisecond keep their order (newest last).
+const ulid = monotonicFactory()
 
 /** Where a claimed card goes when its job starts (§3 Pickup). */
 export const PICKED_UP_STATUS = 'in-progress'
@@ -62,6 +74,8 @@ export interface RoutingCard {
   workstream?: string
   /** Workstream id, e.g. `WS9-4`. */
   ref?: string
+  /** Ids of the cards this one depends on: it isn't routed until they're Done. */
+  dependsOn?: string[]
 }
 
 export interface SquadRoutingDeps {
@@ -220,11 +234,38 @@ export async function routeByJev(
 
 const percent = (p: number): string => `${Math.round(p * 100)}%`
 
+// ── Dependency order (WS37-28) ───────────────────────────────────────────────
+
+/** A card as a reason names it: its workstream id, else its title. */
+const cardName = (c: RoutingCard | undefined, id: string): string =>
+  c ? (c.ref ?? `"${c.title}"`) : id
+
+/**
+ * Why `card` can't be routed yet: a card it depends on isn't Done (one that's
+ * gone counts as Done, as on the board), or its dependencies loop back to it.
+ * Null when it's ready.
+ */
+export function dependencyWait(card: RoutingCard, byId: Map<string, RoutingCard>): string | null {
+  const blockersOf = (id: string): string[] =>
+    openDependencies(byId.get(id)?.dependsOn, (dep) => byId.get(dep)?.status)
+  const open = blockersOf(card.id)
+  if (open.length === 0) return null
+  const cycle = findDependencyCycle([card.id], blockersOf)
+  if (cycle?.includes(card.id)) {
+    const loop = cycle.map((id) => cardName(byId.get(id), id)).join(' → ')
+    return `${loop} depend on each other in a cycle. Remove one of those dependencies to let them route.`
+  }
+  const names = open.map((id) => cardName(byId.get(id), id)).join(', ')
+  return `Waiting on ${names}: it routes once ${open.length === 1 ? 'that card is' : 'they are'} Done.`
+}
+
 // ── Routing ──────────────────────────────────────────────────────────────────
 
 export class SquadRouting {
-  /** Routes Jev is deciding right now. */
+  /** Routes Jev is deciding right now, or that wait for their space's turn. */
   private readonly deciding = new Set<string>()
+  /** Each space's latest routing decision: the next one waits for it. */
+  private readonly turns = new Map<string, Promise<void>>()
   private disposed = false
 
   constructor(private readonly deps: SquadRoutingDeps) {}
@@ -301,8 +342,11 @@ export class SquadRouting {
     const cards = this.deps.board(spaceId)
     if (!cards) return
     const byId = new Map(cards.map((c) => [c.id, c]))
+    const place = new Map(cards.map((c, i) => [c.id, i]))
     const held = new Set<string>()
     const takesCards = this.deps.takesCards?.(spaceId) ?? true
+    // Routed after the loops, in board order (WS37-28).
+    const toDecide: { routeId: string; card: RoutingCard }[] = []
     let touched = false
 
     for (const route of this.deps.store.listRoutes(OPEN_ROUTE_STATES, spaceId)) {
@@ -327,7 +371,41 @@ export class SquadRouting {
       }
       held.add(card.id)
 
-      if (route.state === 'asked') {
+      // A dependency added while it waited for a Familiar, or before it was
+      // decided: back to waiting. A job that has started before (a hinted retry) runs on.
+      const unstarted =
+        route.state === 'routing' ||
+        route.state === 'asked' ||
+        route.state === 'unrouted' ||
+        (route.state === 'claimed' && job?.startedAt === undefined)
+      const wait = route.state === 'waiting' || unstarted ? dependencyWait(card, byId) : null
+      if (unstarted && wait) {
+        this.hold(route, job, wait)
+        touched = true
+        continue
+      }
+
+      if (route.state === 'waiting') {
+        if (wait) {
+          const reason = this.waitingReason(route, wait)
+          if (reason !== route.reason) {
+            this.update(route.id, { reason })
+            touched = true
+          }
+        } else if (takesCards || route.by === 'you') {
+          // Its last blocker is Done: route it now.
+          this.update(route.id, { state: 'routing', reason: null })
+          toDecide.push({ routeId: route.id, card })
+          touched = true
+        } else {
+          this.update(route.id, {
+            state: 'unrouted',
+            reason:
+              "What it waited on is Done. It routes once this space takes Familiars' cards again."
+          })
+          touched = true
+        }
+      } else if (route.state === 'asked') {
         const ask = route.askId ? this.deps.store.getAsk(route.askId) : null
         if (!ask || ask.state === 'dismissed') {
           this.update(route.id, {
@@ -338,7 +416,7 @@ export class SquadRouting {
         }
       } else if (route.state === 'routing' && !this.deciding.has(route.id)) {
         // Kleron stopped mid-route: decide again.
-        void this.decide(route.id, card)
+        toDecide.push({ routeId: route.id, card })
       } else if (
         route.state === 'unrouted' &&
         !route.askId &&
@@ -347,7 +425,7 @@ export class SquadRouting {
       ) {
         // Nobody could take it; now somebody can.
         this.update(route.id, { state: 'routing', reason: null })
-        void this.decide(route.id, card)
+        toDecide.push({ routeId: route.id, card })
         touched = true
       }
     }
@@ -355,14 +433,49 @@ export class SquadRouting {
     for (const card of cards) {
       if (!takesCards) break
       if (card.status !== AGENT_TODO_STATUS || held.has(card.id)) continue
-      const route = this.insertRoute(spaceId, card)
+      const wait = dependencyWait(card, byId)
+      const route = this.insertRoute(spaceId, card, wait)
       touched = true
-      void this.decide(route.id, card)
+      if (!wait) toDecide.push({ routeId: route.id, card })
     }
+
+    toDecide.sort((a, b) => place.get(a.card.id)! - place.get(b.card.id)!)
+    for (const { routeId, card } of toDecide) this.decide(spaceId, routeId, card)
     if (touched) this.changed()
   }
 
-  private insertRoute(spaceId: string, card: RoutingCard): CardRoute {
+  /**
+   * Send an unstarted route back to waiting on its dependencies: its queued
+   * job is withdrawn and its open ask closed. A card you handed to a Familiar
+   * keeps that Familiar, so it goes to them once it's ready.
+   */
+  private hold(route: CardRoute, job: Job | null, wait: string): void {
+    if (job) this.deps.host.withdrawJob(job.id)
+    if (route.askId) {
+      const ask = this.deps.store.getAsk(route.askId)
+      if (ask?.state === 'open') this.deps.store.setAskState(ask.id, 'dismissed', this.now())
+    }
+    const yours = route.by === 'you' && route.familiar ? route : null
+    this.update(route.id, {
+      state: 'waiting',
+      familiar: yours?.familiar ?? null,
+      by: yours ? 'you' : null,
+      confidence: null,
+      options: null,
+      askId: null,
+      jobId: null,
+      reason: this.waitingReason(route, wait)
+    })
+  }
+
+  /** A waiting route's chip line: what it waits on, and who takes it then if you picked. */
+  private waitingReason(route: CardRoute, wait: string): string {
+    const name = route.by === 'you' && route.familiar ? this.familiar(route.familiar)?.name : null
+    return name ? `${wait} Then it goes to ${name}, as you asked.` : wait
+  }
+
+  /** A new route: `routing`, or `waiting` with `wait` as its reason. */
+  private insertRoute(spaceId: string, card: RoutingCard, wait?: string | null): CardRoute {
     const at = this.now()
     const route: CardRoute = {
       id: ulid(),
@@ -371,7 +484,8 @@ export class SquadRouting {
       title: card.title,
       ...(card.labels.length ? { labels: card.labels } : {}),
       ...(card.ref || card.workstream ? { workstream: card.ref ?? card.workstream } : {}),
-      state: 'routing',
+      state: wait ? 'waiting' : 'routing',
+      ...(wait ? { reason: wait } : {}),
       createdAt: at,
       updatedAt: at
     }
@@ -528,11 +642,38 @@ export class SquadRouting {
     this.deps.moveCard(job.spaceId, job.cardId, TODO_STATUS)
   }
 
-  /** Jev's pick (R9), or the ask (R10). Re-checks the route after Jev answers. */
-  private async decide(routeId: string, card: RoutingCard): Promise<void> {
+  /**
+   * Route a card in its space's turn: one decision at a time per space, so
+   * cards swept together claim, and their jobs queue, in the order they were
+   * sent here (board order, WS37-28), not in the order Jev happens to answer.
+   */
+  private decide(spaceId: string, routeId: string, card: RoutingCard): void {
     if (this.deciding.has(routeId)) return
     this.deciding.add(routeId)
+    // Nothing in flight: start now. Otherwise wait for the decision before it.
+    const before = this.turns.get(spaceId)
+    const turn = before ? before.then(() => this.route(routeId, card)) : this.route(routeId, card)
+    this.turns.set(spaceId, turn)
+    void turn.then(() => {
+      if (this.turns.get(spaceId) === turn) this.turns.delete(spaceId)
+    })
+  }
+
+  /** Jev's pick (R9), or the ask (R10). Re-checks the route after Jev answers. Never throws. */
+  private async route(routeId: string, card: RoutingCard): Promise<void> {
     try {
+      // It went back to waiting, or left the column, while it queued for its turn.
+      const queued = this.deps.store.getRoute(routeId)
+      if (this.disposed || queued?.state !== 'routing') return
+      // A card you handed to a Familiar while it waited on its dependencies goes to them.
+      const pinned = queued.by === 'you' && queued.familiar ? this.familiar(queued.familiar) : null
+      if (pinned) {
+        if (pinned.on && this.candidates().includes(pinned)) {
+          this.claim(routeId, pinned.id, 'you', `You handed it to ${pinned.name}`)
+          return
+        }
+        this.update(routeId, { familiar: null, by: null })
+      }
       const candidates = this.candidates()
       if (candidates.length === 0) {
         this.update(routeId, {
@@ -693,6 +834,7 @@ export class SquadRouting {
     const f = this.requireCandidate(familiar)
     const cards = this.deps.board(spaceId)
     if (!cards) throw new Error("That space's board can't be read.")
+    const byId = new Map(cards.map((c) => [c.id, c]))
     const out: CardRoute[] = []
     try {
       for (const cardId of cardIds) {
@@ -711,7 +853,22 @@ export class SquadRouting {
           this.cancel(route, route.jobId ? this.deps.store.getJob(route.jobId) : null)
         }
         // Route first, then move: the sweep the move sets off finds it held.
-        const route = this.insertRoute(spaceId, card)
+        const wait = dependencyWait(card, byId)
+        const route = this.insertRoute(spaceId, card, wait)
+        if (wait) {
+          // Not ready: it waits on its dependencies, then goes to `f`.
+          out.push(
+            this.update(route.id, {
+              familiar: f.id,
+              by: 'you',
+              reason: this.waitingReason({ ...route, familiar: f.id, by: 'you' }, wait)
+            })!
+          )
+          if (card.status !== AGENT_TODO_STATUS) {
+            this.deps.moveCard(spaceId, cardId, AGENT_TODO_STATUS)
+          }
+          continue
+        }
         this.claim(route.id, f.id, 'you', `You handed it to ${f.name}`)
         const claimed = this.deps.store.getRoute(route.id)!
         if (claimed.state !== 'claimed')

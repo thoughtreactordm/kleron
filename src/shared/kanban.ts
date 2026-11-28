@@ -78,6 +78,53 @@ export const KANBAN_FILTER_UNSET = '__unset__'
 /** The column a finished card lands in (merge→done automation targets it too). */
 export const DONE_STATUS = 'done'
 
+/**
+ * The cards in `dependsOn` that are still open: on the board and not Done. A
+ * dependency that no longer exists (deleted, archived) counts as satisfied.
+ * One rule for the board's readiness filter and the squad's routing gate.
+ */
+export function openDependencies(
+  dependsOn: readonly string[] | undefined,
+  statusOf: (id: string) => string | undefined
+): string[] {
+  return [...new Set(dependsOn ?? [])].filter((id) => {
+    const status = statusOf(id)
+    return status !== undefined && status !== DONE_STATUS
+  })
+}
+
+/**
+ * A dependency cycle reachable from one of `from`, closed (`[a, b, a]`), or
+ * null. `blockersOf` names a card's open dependencies; an unknown id has none.
+ */
+export function findDependencyCycle(
+  from: readonly string[],
+  blockersOf: (id: string) => readonly string[]
+): string[] | null {
+  const done = new Set<string>()
+  const path: string[] = []
+  const onPath = new Set<string>()
+  const visit = (id: string): string[] | null => {
+    if (onPath.has(id)) return [...path.slice(path.indexOf(id)), id]
+    if (done.has(id)) return null
+    path.push(id)
+    onPath.add(id)
+    for (const next of blockersOf(id)) {
+      const found = visit(next)
+      if (found) return found
+    }
+    path.pop()
+    onPath.delete(id)
+    done.add(id)
+    return null
+  }
+  for (const id of from) {
+    const found = visit(id)
+    if (found) return found
+  }
+  return null
+}
+
 export const EMPTY_KANBAN_BOARD_FILTER: KanbanBoardFilter = Object.freeze({
   text: '',
   priorities: [],

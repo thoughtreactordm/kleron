@@ -401,13 +401,16 @@ export interface SquadAskRecord {
 // ── Routing (§3, R9, R10) ────────────────────────────────────────────────────
 
 /**
- * Where an Agent To Do card is in routing. `routing`: Jev is deciding.
+ * Where an Agent To Do card is in routing. `waiting`: a card it depends on
+ * isn't Done yet, or its dependencies form a cycle; it routes once they're
+ * Done. `routing`: Jev is deciding.
  * `asked`: a route ask waits for you. `unrouted`: nobody can take it yet, or
  * you dismissed the ask. `claimed`: a Familiar has it queued. `picked`: its job
  * started and the card moved on. `stuck`: its job ran out of tries and the card
  * came back, waiting on you (U17). `cancelled`: it left the column first.
  */
 export type CardRouteState =
+  | 'waiting'
   | 'routing'
   | 'asked'
   | 'unrouted'
@@ -418,6 +421,7 @@ export type CardRouteState =
 
 /** States that still hold the card: it isn't routed again while one is open. */
 export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [
+  'waiting',
   'routing',
   'asked',
   'unrouted',
