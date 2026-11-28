@@ -10,6 +10,28 @@ export const SCROLL_FADE_MASK =
   '[mask-image:linear-gradient(to_bottom,black_90%,transparent)] ' +
   '[-webkit-mask-image:linear-gradient(to_bottom,black_90%,transparent)]'
 
+// Fixed-height edge fades for Chat's thread. Each is one gradient (two mask
+// classes would override, not stack) and a literal string so Tailwind sees it.
+const EDGE_FADE_MASKS = {
+  top:
+    '[mask-image:linear-gradient(to_bottom,transparent,black_2rem)] ' +
+    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_2rem)]',
+  bottom:
+    '[mask-image:linear-gradient(to_top,transparent,black_2rem)] ' +
+    '[-webkit-mask-image:linear-gradient(to_top,transparent,black_2rem)]',
+  both:
+    '[mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)] ' +
+    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]'
+}
+
+/** Mask class fading whichever edges still have content beyond them. */
+export function scrollEdgeFadeMask(top: boolean, bottom: boolean): string {
+  if (top && bottom) return EDGE_FADE_MASKS.both
+  if (top) return EDGE_FADE_MASKS.top
+  if (bottom) return EDGE_FADE_MASKS.bottom
+  return ''
+}
+
 /**
  * Tracks whether `scrollEl` can scroll further down. Bind `update` to the
  * element's `@scroll`. Resizing `scrollEl` re-checks on its own; pass

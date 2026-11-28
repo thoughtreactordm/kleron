@@ -73,6 +73,7 @@
       <div
         ref="scrollContainerRef"
         class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
+        :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
@@ -581,6 +582,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { scrollEdgeFadeMask } from '@renderer/composables/useScrollFade'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -1040,6 +1042,9 @@ const GLIDE_TAU_MS = 90
 const GLIDE_MAX_VIEWPORTS = 1.5
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const showJumpToLatest = ref(false)
+/** Thread has content past its top / bottom edge, so that edge fades instead of cutting hard. */
+const scrolledFromTop = ref(false)
+const scrolledFromBottom = ref(false)
 
 function noteUserInput(): void {
   userInputAt = performance.now()
@@ -1069,6 +1074,8 @@ function onScroll(): void {
   // down, so one that starts right after a wheel to the bottom can't unstick.
   const movedUp = el.scrollTop < lastScrollTop
   lastScrollTop = el.scrollTop
+  scrolledFromTop.value = el.scrollTop > 0
+  scrolledFromBottom.value = distance > 4
   if (distance <= STICKY_THRESHOLD) stickToBottom = true
   else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
     stickToBottom = false
