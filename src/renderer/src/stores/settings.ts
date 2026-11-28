@@ -50,21 +50,74 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
+   * Debounced writes not yet sent to main, by key. Each one keeps the value
+   * from before the burst started, so a failed write can be reverted.
+   */
+  const pending = new Map<keyof SettingsSchema, PendingWrite>()
+
+  /**
    * Optimistically update local state, then persist via IPC.
    * Reverts to the previous value if IPC rejects.
+   *
+   * `debounceMs` is for continuous input like a colour drag or a keystroke
+   * preview. The local value still changes at once, so anything reactive
+   * updates live. Only the IPC write waits for the input to settle. Each write
+   * makes main save settings.json synchronously and broadcast the whole
+   * snapshot back, and doing that on every pointer move is what made the
+   * theme editor's picker lag.
    */
   async function set<K extends keyof SettingsSchema>(
     key: K,
-    value: SettingsSchema[K]
+    value: SettingsSchema[K],
+    options: { debounceMs?: number } = {}
   ): Promise<void> {
-    const previous = _data.value[key]
+    const debounceMs = options.debounceMs ?? 0
+    const queued = pending.get(key)
+    const previous = (queued ? queued.previous : _data.value[key]) as SettingsSchema[K]
     _data.value[key] = value
-    try {
-      await window.api.settingsSet(key, value)
-    } catch (err) {
-      _data.value[key] = previous
-      throw err
+
+    if (debounceMs <= 0 && !queued) {
+      try {
+        await window.api.settingsSet(key, value)
+      } catch (err) {
+        _data.value[key] = previous
+        throw err
+      }
+      return
     }
+
+    // A plain write that lands mid-burst takes the burst over and goes now.
+    if (queued) clearTimeout(queued.timer)
+    return new Promise<void>((resolve, reject) => {
+      pending.set(key, {
+        value,
+        previous,
+        waiters: [...(queued?.waiters ?? []), { resolve, reject }],
+        timer: setTimeout(() => void flushKey(key), debounceMs)
+      })
+    })
+  }
+
+  async function flushKey(key: keyof SettingsSchema): Promise<void> {
+    const entry = pending.get(key)
+    if (!entry) return
+    pending.delete(key)
+    clearTimeout(entry.timer)
+    try {
+      await window.api.settingsSet(key, entry.value as never)
+      for (const waiter of entry.waiters) waiter.resolve()
+    } catch (err) {
+      // Only revert if nothing newer has replaced the value since.
+      if (_data.value[key] === entry.value) {
+        _data.value[key] = entry.previous as never
+      }
+      for (const waiter of entry.waiters) waiter.reject(err)
+    }
+  }
+
+  /** Send every debounced write now, e.g. before the window unloads. */
+  function flushPending(): void {
+    for (const key of [...pending.keys()]) void flushKey(key)
   }
 
   /** Reset a key to the active mode's default. */
@@ -83,7 +136,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Apply a full settings snapshot from a settings:changed IPC event. */
   function _applyChanged(incoming: Record<string, unknown>, keys?: string[]): void {
-    _data.value = _merge(incoming as Partial<SettingsSchema>)
+    const merged = _merge(incoming as Partial<SettingsSchema>)
+    // A broadcast that arrives mid-burst predates the value still on its way.
+    // Without this overlay, a drag would snap back to an older value.
+    for (const [key, entry] of pending) {
+      merged[key] = entry.value as never
+    }
+    _data.value = merged
     if (keys) overrideKeys.value = new Set(keys as (keyof SettingsSchema)[])
   }
 
@@ -97,9 +156,17 @@ export const useSettingsStore = defineStore('settings', () => {
     set,
     reset,
     switchMode,
+    flushPending,
     _applyChanged
   }
 })
+
+interface PendingWrite {
+  value: unknown
+  previous: unknown
+  timer: ReturnType<typeof setTimeout>
+  waiters: { resolve: () => void; reject: (err: unknown) => void }[]
+}
 
 // ── Settings file path ─────────────────────────────────────────────────────
 // Resolved at startup (and again when the settings panel opens the file) so
@@ -132,5 +199,7 @@ export function initSettingsListener(): () => void {
     const store = useSettingsStore()
     store._applyChanged(settings, overrideKeys)
   })
+  // A debounced write still waiting when the window closes would be lost.
+  window.addEventListener('beforeunload', () => useSettingsStore().flushPending())
   return _unsubscribe
 }

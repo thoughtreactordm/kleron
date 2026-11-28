@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { clampToGamut, formatOklch, isOutOfGamut, parseColor, toHex } from '@shared/theme'
 
 /**
@@ -84,8 +84,9 @@ import { clampToGamut, formatOklch, isOutOfGamut, parseColor, toHex } from '@sha
  * to choose a colour by looking at it.
  *
  * **Committed live, on every keystroke that parses.** That is the whole preview
- * mechanism — `settings.set` is visible synchronously and debounces the write,
- * the theme store's `watchEffect` repaints, and there is nothing to press. Text
+ * mechanism. `settings.set` is visible synchronously, the Appearance tab
+ * debounces the write to disk, `useThemeSync` repaints, and there is nothing
+ * to press. Picker drags commit at most once per animation frame. Text
  * that does not parse simply does not commit, so a half-typed `#1e2` never
  * reaches the theme; the field says so rather than silently doing nothing.
  *
@@ -155,9 +156,33 @@ function onText(text: string): void {
   commit(text)
 }
 
-function onPick(picked: string | undefined): void {
+/*
+ * The picker emits on every pointer move, and a high-rate mouse sends far
+ * more of those than the screen can show. Committing at most once per frame
+ * keeps the preview live without resolving and repainting the whole theme
+ * for frames nobody sees.
+ */
+let pickFrame = 0
+let latestPick: string | null = null
+
+function flushPick(): void {
+  pickFrame = 0
+  const picked = latestPick
+  latestPick = null
   if (!picked) return
   draft.value = picked
   commit(picked)
 }
+
+function onPick(picked: string | undefined): void {
+  if (!picked) return
+  latestPick = picked
+  if (!pickFrame) pickFrame = requestAnimationFrame(flushPick)
+}
+
+onBeforeUnmount(() => {
+  if (!pickFrame) return
+  cancelAnimationFrame(pickFrame)
+  flushPick()
+})
 </script>

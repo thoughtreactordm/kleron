@@ -109,6 +109,7 @@ import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemePicker from './theme/ThemePicker.vue'
@@ -162,9 +163,19 @@ const darkSurface = computed({
   set: (v: DarkSurface) => settingsStore.set('theme.darkSurface', v)
 })
 
+// The token editor commits on every keystroke and picker drag frame. The
+// repaint follows the local value at once, and the write waits for a pause.
 const themeOverrides = computed({
   get: () => settingsStore.get('theme.overrides'),
-  set: (v: ThemeOverrides) => settingsStore.set('theme.overrides', v)
+  set: (v: ThemeOverrides) => {
+    settingsStore.set('theme.overrides', v, { debounceMs: 300 }).catch((error) =>
+      notifyError({
+        title: 'Could not save theme overrides',
+        description: 'Your last edit to the theme was reverted. Try the change again.',
+        error
+      })
+    )
+  }
 })
 
 // Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no
