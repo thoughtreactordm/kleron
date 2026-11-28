@@ -10,9 +10,10 @@
 // Concurrent refreshes for a brand share one in-flight promise. Every fresh
 // snapshot is handed to `publish` (main pushes it on `usage:update`).
 //
-// Fetchers that read a CLI's saved login (`readsCliLogin`) only run while
-// `readCliLogins()` says so. Off, the service answers with a `readingOff`
-// snapshot and never calls the fetcher: no credential reads, no requests.
+// Fetchers that run a vendor CLI on its login (`readsCliLogin`) only run while
+// `readCliLogin(brand)` says so (one switch per brand, in Settings → Accounts).
+// Off, the service answers with a `readingOff` snapshot and never calls the
+// fetcher: no credential reads, no requests.
 //
 // Pure by design: no Electron imports. providerUsageHost.ts wires the real
 // fetchers, secrets, and window broadcast.
@@ -49,8 +50,8 @@ export interface ProviderUsageServiceOptions {
   getSecret?: (key: SecretSettingKey) => string
   publish?: (snapshot: ProviderUsageSnapshot) => void
   log?: (message: string) => void
-  /** `usage.readCliLogins`: false stops every `readsCliLogin` fetcher. Default true. */
-  readCliLogins?: () => boolean
+  /** The brand's `usage.readLogin.*` switch: false stops its `readsCliLogin` fetcher. Default true. */
+  readCliLogin?: (brand: AgentBrand) => boolean
 }
 
 export class ProviderUsageService {
@@ -62,13 +63,13 @@ export class ProviderUsageService {
   private readonly ctxBase: Omit<UsageFetchContext, 'now' | 'log'>
   private readonly publish: (snapshot: ProviderUsageSnapshot) => void
   private readonly log: (message: string) => void
-  private readonly readCliLogins: () => boolean
+  private readonly readCliLogin: (brand: AgentBrand) => boolean
 
   constructor(options: ProviderUsageServiceOptions = {}) {
     this.now = options.now ?? Date.now
     this.publish = options.publish ?? (() => {})
     this.log = options.log ?? ((message) => console.log(`[usage] ${message}`))
-    this.readCliLogins = options.readCliLogins ?? (() => true)
+    this.readCliLogin = options.readCliLogin ?? (() => true)
     this.ctxBase = {
       env: options.env ?? process.env,
       homeDir: options.homeDir ?? homedir(),
@@ -245,9 +246,9 @@ export class ProviderUsageService {
   }
 
   /**
-   * `usage.readCliLogins` may have changed. Turned off: stop those brands'
-   * pollers and publish the off state. Turned back on: fetch once, and resume
-   * background polling where the bottom bar asked for it.
+   * A brand's `usage.readLogin.*` switch may have changed. Turned off: stop
+   * that brand's poller and publish the off state. Turned back on: fetch once,
+   * and resume background polling where the bottom bar asked for it.
    */
   readCliLoginsChanged(): void {
     for (const [brand, fetcher] of this.fetchers) {
@@ -278,7 +279,7 @@ export class ProviderUsageService {
   }
 
   private readingOff(brand: AgentBrand): boolean {
-    return this.fetchers.get(brand)?.readsCliLogin === true && !this.readCliLogins()
+    return this.fetchers.get(brand)?.readsCliLogin === true && !this.readCliLogin(brand)
   }
 
   private publishReadingOff(brand: AgentBrand, state: BrandState): ProviderUsageSnapshot {

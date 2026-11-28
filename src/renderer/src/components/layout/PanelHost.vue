@@ -99,7 +99,6 @@ import {
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
@@ -387,7 +386,6 @@ function onReady(event: DockviewReadyEvent): void {
       isChatPanel && workspaceMode.value === 'chat' ? chatZoneGroup(event.api) : undefined
     const zoneNeedsChat =
       isChatPanel && workspaceMode.value === 'chat' && !(zone && chatZoneOccupant(zone))
-    let reAddedConv: string | undefined
     if (zoneNeedsChat) {
       const chat = useChatStore()
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
@@ -397,7 +395,6 @@ function onReady(event: DockviewReadyEvent): void {
       // the ladder (a bare add goes to Dockview's active group, which can be an
       // edge rail), and the group it lands in becomes the pinned zone.
       if (convId) {
-        reAddedConv = convId
         const activeGroupBefore = event.api.activeGroup?.api.id ?? null
         const reAddedId = chatPanelId(convId)
         event.api.addPanel({
@@ -462,25 +459,6 @@ function onReady(event: DockviewReadyEvent): void {
         })
       }
     }
-    // `antigravity.endCommandsOnClose`: closing a Gemini chat's tab ends its
-    // session, and the main process then ends the background commands it
-    // started. Dock rebuilds and preset switches remove and re-add panels, and
-    // the safety net above re-adds the same chat, so neither counts as closing.
-    if (isChatPanel && removedConv && reAddedConv !== removedConv) {
-      const settings = useSettingsStore()
-      if (settings.get('antigravity.endCommandsOnClose') === true) {
-        const chat = useChatStore()
-        // The composer's selected agent first; a conversation whose composer
-        // state is not loaded falls back to the brand of its last message.
-        const brand = chat.agentConfigFor(removedConv)?.brand ?? chat.conversationBrand(removedConv)
-        // Straight to main rather than chat.endSession(): the store only knows a
-        // session is live while a turn streams or after a hydrate, and a turn
-        // parked on background work is neither. Main no-ops when nothing is
-        // alive, and the store's bookkeeping follows the session-end events.
-        if (brand === 'antigravity') void window.api.claudeStreamEnd(removedConv)
-      }
-    }
-
     // Clean up spawned (non-primary) multi-instance panels by base type
     const baseId = panelKind(removed.id)
     if (removed.id !== baseId) {

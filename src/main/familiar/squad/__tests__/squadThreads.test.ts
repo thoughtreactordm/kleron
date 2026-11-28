@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import type { AgentBrand } from '../../../../shared/adapters/types'
 import type { Familiar, Job } from '../../../../shared/familiar/squad'
 import {
   askNote,
@@ -72,7 +73,11 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     expect(squadThreadOf('thread-1')?.id).toBe('vivi')
     expect(squadThreadGateFor('chat-2', 'claude')).toBeUndefined()
     expect(squadThreadGateFor('thread-1', 'claude')).toBeDefined()
-    expect(() => squadThreadGateFor('thread-1', 'antigravity')).toThrow(/can't run Vivi's thread/)
+    // Every brand holds a gate now (Antigravity since WS40-10); the refusal stays as a guard.
+    expect(squadThreadGateFor('thread-1', 'antigravity')).toBeDefined()
+    expect(() => squadThreadGateFor('thread-1', 'nope' as AgentBrand)).toThrow(
+      /can't run Vivi's thread/
+    )
   })
 
   it("gates a Hub job (the brief, U34) as read-only, refusing writes with the job's own reason", () => {
@@ -84,7 +89,9 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     expect(squadHubJobOf('brief-1')?.id).toBe('cid')
     expect(squadThreadGateFor('chat-2', 'claude')).toBeUndefined()
     expect(squadThreadGateFor('brief-1', 'claude')).toBeDefined()
-    expect(() => squadThreadGateFor('brief-1', 'antigravity')).toThrow(/can't run Cid's Hub job/)
+    expect(() => squadThreadGateFor('brief-1', 'nope' as AgentBrand)).toThrow(
+      /can't run Cid's Hub job/
+    )
     expect(hubJobVerdict(call('Read', { file_path: '/repo/a.ts' }), 'Cid').allow).toBe(true)
     const v = hubJobVerdict(call('Edit', { file_path: '/repo/a.ts' }), 'Cid')
     expect(v).toMatchObject({ allow: false })

@@ -133,8 +133,8 @@
     },
     {
       "tag": "WS21",
-      "name": "Antigravity Cascade",
-      "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
+      "name": "Antigravity Cascade (retired)",
+      "description": "RETIRED 2026-11-27: WS40-6 deleted the Cascade adapter, because driving the Antigravity IDE's language server breaches Google's terms (docs/provider-terms-audit.md). Antigravity now runs only on `agy acp` (WS40). Five open cards are still tagged WS21: Cascade-era chat and waiting-bar bugs that may still apply to other brands. Re-home or close them. Original scope: hardening the Cascade protocol and session lifecycle (the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts and the background-task + tool-discovery epic).",
       "color": "sky",
       "order": 20,
       "cardCounter": 40
@@ -320,7 +320,7 @@
       "description": "Fixes from the 2026-11-26 provider terms audit (docs/provider-terms-audit.md, code claims verified 2026-11-27). The Antigravity adapter drives Google's private language server on the user's consumer login while posing as the IDE, which Antigravity's terms (Section 6) prohibit by name, and Google suspends accounts for it automatically. Plan (ACP only, decided 2026-11-27 after the WS40-4 probe, [[spike-agy-acp-probe]]): take Antigravity out of delegate routing, put the Cascade adapter behind an informed opt-in as a stopgap, move Antigravity chat to Google's official `agy acp` server for both sign-in and Gemini API key users (shared ACP client lifted from the Kiro adapter), add an ACP delegate runner that only runs on API key or Vertex sessions (refused whenever `_meta.antigravity.tier` shows a subscription), then delete the Cascade adapter. No separate Gemini HTTP provider: Google gets one transport. Design rule: launch the vendor's own unmodified binary and let it own sign-in; never call a vendor's backend on the user's credentials yourself, and never claim to be a client you are not.",
       "color": "orange",
       "order": 39,
-      "cardCounter": 6,
+      "cardCounter": 13,
       "dependsOn": [
         "WS28"
       ]

@@ -378,10 +378,15 @@ export interface SettingsSchema {
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
   /**
-   * Read the Claude Code and Codex CLI logins to fetch plan usage from each vendor.
-   * Off: no credential file or keychain reads and no usage requests for those brands.
+   * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
+   * Off: neither runs.
    */
-  'usage.readCliLogins': boolean
+  'usage.readLogin.claude': boolean
+  /**
+   * Run `codex login status` and read Codex's session logs for its plan usage.
+   * Off: neither happens.
+   */
+  'usage.readLogin.codex': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
@@ -529,6 +534,13 @@ export interface SettingsSchema {
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
   'chat.codexMultiTurn': boolean
+  /**
+   * Run Codex chat turns in Codex's workspace-write sandbox instead of
+   * `--dangerously-bypass-approvals-and-sandbox` (provider terms audit §7 item 8).
+   */
+  'chat.codexSandbox': boolean
+  /** Add `--sandbox enabled` to Cursor chat turns, which run with `--force`. */
+  'chat.cursorSandbox': boolean
 
   // Project Management — Kanban (.kleron/ store)
   /** Expose the git-tracked kanban store and its `kleron_kanban_*` agent tools */
@@ -656,31 +668,21 @@ export interface SettingsSchema {
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
   'kimi.baseUrl': string
-  /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
-  'antigravity.overrideIdeVersion': string
-  /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */
+  /**
+   * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
+   * never spawns `agy`.
+   */
+  'antigravity.enabled': boolean
+  /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
   /**
-   * How long (seconds) a Cascade turn that ended with background work still
-   * running (timers, background commands, native subagents) stays parked waiting
-   * for the cascade to wake itself. 0 = never wait; the turn ends as soon as the
-   * model stops talking.
+   * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
+   * already has (a subscription: chat only), a Gemini API key, or Vertex
+   * (Application Default Credentials). Only the last two run delegates.
    */
-  'antigravity.backgroundWaitMaxSeconds': number
-  /**
-   * When a Gemini chat's session ends (you close its tab, delete it, switch its
-   * model, or it idles out), also end the background commands it started. Off
-   * leaves them running, which is what a dev server or a long build expects.
-   * The Stop button always ends them. App quit is not claimed: the process
-   * listing takes a second or two and the app may exit first.
-   */
-  'antigravity.endCommandsOnClose': boolean
-  /**
-   * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
-   * the language server's push stream and falls back to polling when it is
-   * unavailable; 'poll' never subscribes.
-   */
-  'antigravity.transport': 'auto' | 'poll'
+  'antigravity.apiAuth': 'google' | 'api-key' | 'vertex'
+  /** Gemini API key for `agy acp` (encrypted at rest). */
+  'antigravity.geminiApiKey': string
   /**
    * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
    * process stays alive. The turn is cancelled and surfaced as an error.

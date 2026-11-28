@@ -178,7 +178,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.freshMode': false,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,
-  'usage.readCliLogins': true,
+  'usage.readLogin.claude': true,
+  'usage.readLogin.codex': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
@@ -249,6 +250,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Agents — Codex
   'chat.codexMultiTurn': true,
+  'chat.codexSandbox': false,
+  'chat.cursorSandbox': false,
 
   // Project Management — Kanban
   'kanban.enabled': true,
@@ -318,11 +321,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'typesafe.apiKey': '',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
-  'antigravity.overrideIdeVersion': '',
+  'antigravity.enabled': false,
   'antigravity.turnTimeoutMs': 120_000,
-  'antigravity.backgroundWaitMaxSeconds': 900,
-  'antigravity.endCommandsOnClose': false,
-  'antigravity.transport': 'auto',
+  'antigravity.apiAuth': 'google',
+  'antigravity.geminiApiKey': '',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': false,

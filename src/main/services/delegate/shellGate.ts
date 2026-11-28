@@ -8,7 +8,7 @@
 // `ShellGateRecipe` in `shared/adapters/types.ts`):
 //
 // - `in-process` brands call `gateShellCommand` directly — `makeRunTool` for
-//   the HTTP-agentic runner, `policyShellInteractionHandler` for Antigravity.
+//   the HTTP-agentic runner, `agyPermissionVerdict` for Antigravity.
 // - hook brands (Claude, Codex, Cursor) run `shellHookScriptSource()` as their
 //   pre-shell hook. The script forwards the hook's stdin to the gate route on
 //   the Kleron MCP server, where `SHELL_HOOK_CODECS[wire]` parses it, this
@@ -16,7 +16,8 @@
 //
 // A Familiar run reuses the same transport with wider matchers (spec-familiar
 // §14.1): its hooks cover every tool, `TOOL_HOOK_CODECS` map each payload
-// into a `ToolGateCall`, and the run's `ToolGate` decides.
+// into a `ToolGateCall`, and the run's `ToolGate` decides. agy (`agy acp`)
+// has only this tool-scope wire: its delegate shell stays in-process.
 //
 // Deciding in main (not in the hook process) keeps one allowlist read, one
 // `[delegate-policy]` log line per decision, and one set of tests.
@@ -27,6 +28,7 @@ import type { AgentBrand, GateHookWire, ShellGateWire } from '../../../shared/ad
 import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
 import { DELEGATE_BRAND_OF_AGENT } from '../../../shared/delegate/route'
 import { CURSOR_KLERON_MCP_SERVER } from '../../../shared/adapters/cursor'
+import { agyMcpTool } from '../../../shared/adapters/antigravity'
 import {
   enforceDelegateCommand,
   logPolicyDecision,
@@ -37,6 +39,9 @@ import type { DelegateBrand } from './delegateId'
 
 /** The adapter a delegate brand runs on (`codex` → `openai`), or undefined if none. */
 export function adapterBrandOf(brand: DelegateBrand): AgentBrand | undefined {
+  // Gemini delegates use the Antigravity adapter's in-process gate, but the
+  // brand stays out of DELEGATE_BRAND_OF_AGENT: they never run as that chat agent.
+  if (brand === 'antigravity') return 'antigravity'
   return (Object.keys(DELEGATE_BRAND_OF_AGENT) as AgentBrand[]).find(
     (agent) => DELEGATE_BRAND_OF_AGENT[agent] === brand
   )
@@ -215,6 +220,110 @@ const MCP_TOOL_NAME = /^mcp__.+?__(.+)$/
 
 const CURSOR_FORMAT = (v: ToolGateVerdict): string => BEFORE_SHELL_CODEC.format(verdictDecision(v))
 
+/** agy's `PreToolUse` answers. Every other output, `{}` included, denies the call. */
+export type AgyHookDecision = 'allow' | 'deny' | 'ask' | 'force_ask'
+
+/**
+ * agy hook stdout for one decision. `ask` is the only "no opinion": agy reads
+ * `{}` (no decision) as a deny, so a pass-through hook must say `ask`.
+ */
+export function agyHookAnswer(decision: AgyHookDecision, reason?: string): string {
+  return JSON.stringify(reason ? { decision, reason } : { decision })
+}
+
+/** "No opinion": defer to agy's own policy for the session's mode. */
+export const AGY_HOOK_PASS = agyHookAnswer('ask')
+
+/**
+ * agy's `PreToolUse` wire (WS40-8). Stdin is camelCase: `toolCall {id, name,
+ * args}`, `cwd`, and `conversationId`, which is the ACP `sessionId`. Args are
+ * capitalised (`write_file {Path, Content}`, `edit_file {Path, Target,
+ * Replacement}`, `run_command {CommandLine}`), and MCP tools are named
+ * `mcp_<server>_<tool>`. A gate allow answers `ask`, not `allow`, for the same
+ * reason Claude's is silence: an explicit allow would skip agy's own checks,
+ * including the user's deny rules. A deny's reason reaches the model, and the
+ * turn carries on.
+ *
+ * Calls reach the gate under the names agy's ACP permission requests get
+ * (`acpGateCalls`): `fs_write {path}`, `read {path}`, `shell {command}` and
+ * the MCP tool's own name (WS40-10). So the gate's policy reads them like any
+ * brand's, and a request agy raises after the hook said `ask` (same call id)
+ * gets the hook's verdict back from the ledger instead of a second decision.
+ */
+const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
+  parse(payload) {
+    const toolCall = field(payload, 'toolCall')
+    const tool = nonEmptyString(field(toolCall, 'name'))
+    if (!tool) return null
+    const args = field(toolCall, 'args') ?? {}
+    const cwd = nonEmptyString(field(payload, 'cwd'))
+    return {
+      kind: 'tool',
+      call: {
+        ...agyGateCall(tool, args, cwd),
+        toolUseId: nonEmptyString(field(toolCall, 'id')),
+        sessionId: nonEmptyString(field(payload, 'conversationId'))
+      }
+    }
+  },
+  format: (v) => (v.allow ? AGY_HOOK_PASS : agyHookAnswer('deny', v.reason)),
+  pass: AGY_HOOK_PASS
+}
+
+/** agy's file-writing tools: `write_file` creates a file, `edit_file` changes one. */
+const AGY_WRITE_TOOLS = new Set(['write_file', 'edit_file'])
+
+/** agy's file-reading tools. */
+const AGY_READ_TOOLS = new Set(['read_file', 'view_file'])
+
+/** agy's capitalised argument names → the ones every gate policy reads. */
+const AGY_ARG_KEYS: Record<string, string> = {
+  Path: 'path',
+  AbsolutePath: 'path',
+  TargetFile: 'path',
+  CommandLine: 'command',
+  Cwd: 'cwd'
+}
+
+/** One agy tool call as the gate sees it (see {@link AGY_PRETOOLUSE_CODEC}). */
+function agyGateCall(
+  tool: string,
+  args: unknown,
+  cwd: string | undefined
+): Pick<ToolGateCall, 'tool' | 'input' | 'mcp' | 'cwd'> {
+  const input: Record<string, unknown> = {}
+  if (args && typeof args === 'object') {
+    for (const [key, value] of Object.entries(args)) {
+      // agy's own one-line summary of the call: not part of what it does.
+      if (key !== 'toolSummary') input[AGY_ARG_KEYS[key] ?? key] = value
+    }
+  }
+  const mcp = agyMcpTool(tool)
+  if (mcp) return { tool: mcp.tool, input, mcp, cwd }
+  const path = typeof input.path === 'string' ? input.path : undefined
+  if (AGY_WRITE_TOOLS.has(tool)) return { tool: 'fs_write', input: path ? { path } : input, cwd }
+  if (AGY_READ_TOOLS.has(tool)) return { tool: 'read', input: path ? { path } : input, cwd }
+  if (tool === 'run_command') {
+    const runIn = typeof input.cwd === 'string' && input.cwd ? input.cwd : cwd
+    return { tool: 'shell', input: { command: input.command }, cwd: runIn }
+  }
+  return { tool, input, cwd }
+}
+
+/**
+ * The Antigravity chat's hook answer (WS40-11). agy's `default` mode asks
+ * before a write only in a trusted folder, so there the hook forces exactly
+ * one `session/request_permission` per write, with its diff, trusted or not.
+ * Everything else, and every call in another mode, defers to agy (`ask`):
+ * `accept-edits` ignores `force_ask` on writes anyway, and `plan` already
+ * asks. An unknown mode counts as `default`, the one a session opens in.
+ */
+export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
+  if (mode && mode !== 'default') return AGY_HOOK_PASS
+  const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
+  return tool && AGY_WRITE_TOOLS.has(tool) ? agyHookAnswer('force_ask') : AGY_HOOK_PASS
+}
+
 /**
  * Tool-scope codecs. Claude and Codex share the PreToolUse wire: every tool
  * arrives with `tool_name`, `tool_input` and `tool_use_id`, and Claude's MCP
@@ -307,7 +416,8 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
     },
     format: CURSOR_FORMAT,
     pass: BEFORE_SHELL_CODEC.pass
-  }
+  },
+  'agy-pretooluse-hook': AGY_PRETOOLUSE_CODEC
 }
 
 /**
@@ -361,19 +471,24 @@ const RELAY_DEADLINE_MS = 10_000
  * itself: any failure prints the wire's refusal, so the gate fails closed even
  * though every CLI treats a crashed or silent hook as an allow. That covers no
  * URL, a network error, a non-200, a reply past the 10 s deadline and any
- * uncaught error in the script itself. The wire comes in as argv[2].
+ * uncaught error in the script itself. The wire comes in as argv[2]. The one
+ * exception is a workspace wire (agy) run without the URL variable set at all,
+ * which answers "no opinion": that is the user's own CLI, not a Kleron spawn.
  */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
     'pretooluse-hook',
     'before-shell-hook',
     'cursor-pre-tool-hook',
-    'before-mcp-hook'
+    'before-mcp-hook',
+    'agy-pretooluse-hook'
   ]
   const refusals = Object.fromEntries(wires.map((wire) => [wire, shellHookRefusal(wire)]))
+  const unguarded = { 'agy-pretooluse-hook': AGY_HOOK_PASS }
   return `// Generated by Kleron (delegate/shellGate.ts). Relays a CLI pre-tool hook to Kleron's gate.
 'use strict'
 const REFUSALS = ${JSON.stringify(refusals)}
+const UNGUARDED = ${JSON.stringify(unguarded)}
 const wire = REFUSALS[process.argv[2]] ? process.argv[2] : 'pretooluse-hook'
 const refusal = REFUSALS[wire]
 let done = false
@@ -386,6 +501,10 @@ function finish(body) {
     process.exit(0)
   }
 }
+// A workspace hook (agy's .agents/hooks.json) also fires for the user's own
+// sessions if one outlives its run. Without the gate URL variable at all,
+// this is not a Kleron spawn: answer "no opinion". An empty one still refuses.
+if (UNGUARDED[wire] && process.env.${SHELL_GATE_URL_ENV} === undefined) finish(UNGUARDED[wire])
 process.on('uncaughtException', () => finish(refusal))
 process.on('unhandledRejection', () => finish(refusal))
 setTimeout(() => finish(refusal), ${RELAY_DEADLINE_MS})

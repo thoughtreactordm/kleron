@@ -588,7 +588,7 @@ describe('chat store — session id persistence (resume binding)', () => {
     })
   })
 
-  // Antigravity (Google's Cascade backend) resume: the main process now emits
+  // Antigravity resume: the main process now emits
   // `sessionId` on `turn:start` for every brand, same as Claude. These guard
   // that the renderer attributes the persisted slot to the brand that actually
   // produced it (`sessionIds[<brand>]`) instead of the fixed 'claude' key,

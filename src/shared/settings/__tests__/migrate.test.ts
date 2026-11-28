@@ -52,6 +52,25 @@ describe('migrateStoredSettings', () => {
     expect(raw).toEqual({ 'editor.fontSize': 15, 'editor.wordWrap': 'on' })
   })
 
+  it('turns every plan-usage login switch off for a user who had the old one off', () => {
+    const raw: Record<string, unknown> = {
+      'usage.readCliLogins': false,
+      'usage.readLogin.codex': true
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    // An explicit per-brand choice already saved wins over the migrated off.
+    expect(raw).toEqual({
+      'usage.readLogin.claude': false,
+      'usage.readLogin.codex': true
+    })
+  })
+
+  it('drops the old plan-usage login switch when it was on, leaving the defaults', () => {
+    const raw: Record<string, unknown> = { 'usage.readCliLogins': true }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({})
+  })
+
   it('reports no change for an empty (fresh) profile', () => {
     const raw: Record<string, unknown> = {}
     expect(migrateStoredSettings(raw)).toBe(false)

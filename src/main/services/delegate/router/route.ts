@@ -90,14 +90,15 @@ function describeFlags(req: Requirements): string {
 
 /** Runnable, structurally valid ladder entries, in ladder order. */
 function roster(input: RouteInput, deps: RouteDeps, reasons: string[]): Candidate[] {
-  const invalid = new Set(validateLadder(input.config.ladder).map((i) => `${i.tier}\0${i.id}`))
+  const invalid = new Map(validateLadder(input.config.ladder).map((i) => [`${i.tier}\0${i.id}`, i]))
   const seen = new Set<string>()
   const out: Candidate[] = []
   const skipped: string[] = []
   for (const tier of TIERS) {
     for (const id of input.config.ladder[tier] ?? []) {
-      if (invalid.has(`${tier}\0${id}`) || seen.has(id)) {
-        skipped.push(`${id} (invalid in ${tier})`)
+      const issue = invalid.get(`${tier}\0${id}`)
+      if (issue || seen.has(id)) {
+        skipped.push(`${id} (${issue?.note ?? `invalid in ${tier}`})`)
         continue
       }
       seen.add(id)

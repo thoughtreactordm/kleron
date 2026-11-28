@@ -14,6 +14,7 @@ import type { GateHookWire } from '../../../../shared/adapters/types'
 import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
+  agyChatHookAnswer,
   answerShellHook,
   gateShellCommand,
   SHELL_GATE_URL_ENV,
@@ -62,9 +63,9 @@ describe('every delegate brand declares a shell gate', () => {
     ['claude', 'pretooluse-hook'],
     ['codex', 'pretooluse-hook'],
     ['cursor', 'before-shell-hook'],
-    ['antigravity', 'in-process'],
     ['ollama', 'in-process'],
     ['openrouter', 'in-process'],
+    ['antigravity', 'in-process'],
     ['vercel-gateway', 'in-process']
   ] as const)('%s uses the %s wire', (brand, wire) => {
     expect(getAdapter(adapterBrandOf(brand)!).shellGate.wire).toBe(wire)
@@ -208,6 +209,25 @@ describe('adapter recipes', () => {
     })
   })
 
+  it('antigravity gates its delegate shell in-process and a gated run through .agents/hooks.json', () => {
+    const recipe = getAdapter('antigravity').shellGate
+    expect(recipe.wire).toBe('in-process')
+    expect(recipe.toolWire).toBe('agy-pretooluse-hook')
+    expect(recipe.buildArgs).toBeUndefined()
+    const files = recipe.buildWorkspaceFiles!(tools)
+    expect(Object.keys(files)).toEqual(['.agents/hooks.json'])
+    expect(JSON.parse(files['.agents/hooks.json'])).toEqual({
+      'kleron-gate': {
+        PreToolUse: [
+          {
+            matcher: '*',
+            hooks: [{ type: 'command', command: command('agy-pretooluse-hook'), timeout: 30 }]
+          }
+        ]
+      }
+    })
+  })
+
   it('cursor adds preToolUse and beforeMCPExecution for a Familiar run', () => {
     const files = getAdapter('cursor').shellGate.buildFiles!(tools)
     expect(JSON.parse(files['hooks/hooks.json']).hooks).toEqual({
@@ -300,5 +320,28 @@ describe('the generated hook script', () => {
   it('fails closed when the gate is unreachable', async () => {
     const out = await runHook('pretooluse-hook', claudeBash('npm run lint'), 'http://127.0.0.1:9/x')
     expect(out).toBe(shellHookRefusal('pretooluse-hook'))
+  })
+})
+
+describe('agyChatHookAnswer (WS40-11)', () => {
+  const call = (name: string): unknown => ({ toolCall: { id: 't1', name, args: {} } })
+  const FORCE = '{"decision":"force_ask"}'
+  const PASS = '{"decision":"ask"}'
+
+  it('forces an ask for every write in default mode, and an unknown mode counts as default', () => {
+    for (const mode of ['default', undefined]) {
+      expect(agyChatHookAnswer(call('write_file'), mode)).toBe(FORCE)
+      expect(agyChatHookAnswer(call('edit_file'), mode)).toBe(FORCE)
+    }
+  })
+
+  it("defers everything else, and every call in another mode, to agy's own policy", () => {
+    expect(agyChatHookAnswer(call('run_command'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer(call('read_file'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer(call('mcp_kleron_x'), 'default')).toBe(PASS)
+    expect(agyChatHookAnswer({}, 'default')).toBe(PASS)
+    for (const mode of ['accept-edits', 'auto', 'plan']) {
+      expect(agyChatHookAnswer(call('write_file'), mode)).toBe(PASS)
+    }
   })
 })

@@ -295,6 +295,18 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS40-13: the one CLI-login switch for plan usage became one per brand. A
+  // user who turned it off keeps every brand off, so nothing starts reading.
+  if (raw['usage.readCliLogins'] !== undefined) {
+    if (raw['usage.readCliLogins'] === false) {
+      for (const key of ['usage.readLogin.claude', 'usage.readLogin.codex']) {
+        if (raw[key] === undefined) raw[key] = false
+      }
+    }
+    delete raw['usage.readCliLogins']
+    changed = true
+  }
+
   // WS34: notification settings moved into their own section. Familiar's switch
   // becomes the `familiar` type's (`attention` keeps its default), and the toast
   // position, which always applied to every toast, leaves Wellbeing.
@@ -342,6 +354,17 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   }
 
   if (migrateRetiredFamiliar(raw)) changed = true
+
+  // WS40-5: `antigravity.apiAuth` gained the Google sign-in, which replaced
+  // 'off' (no delegates) as the default. WS40-6 removed the Cascade transport:
+  // `antigravity.chatTransport` and Cascade's own keys (`overrideIdeVersion`,
+  // `backgroundWaitMaxSeconds`, `endCommandsOnClose`, `transport`) fall to the
+  // unrecognised-key sweep below, so a saved 'cascade' chat transport reads as
+  // `agy acp`, the only one left.
+  if (raw['antigravity.apiAuth'] === 'off') {
+    delete raw['antigravity.apiAuth']
+    changed = true
+  }
 
   // WS29-1: the Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']

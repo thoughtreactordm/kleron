@@ -771,6 +771,9 @@ const api = {
     ipcRenderer.invoke('delegator:suggestLadder') as Promise<
       import('../shared/delegate/route').TierLadder
     >,
+  // Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one.
+  delegatorGeminiModels: () =>
+    ipcRenderer.invoke('delegator:geminiModels') as Promise<Array<{ id: string; label?: string }>>,
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
   decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
     ipcRenderer.invoke('decision:test', transport) as Promise<
@@ -1256,17 +1259,11 @@ const api = {
       Record<string, import('@shared/agents/runCost').RunPricing | null>
     >,
 
-  // Antigravity Cascade model catalog — discovered live off the local
-  // language server; falls back to a seed list (see ProviderCatalogHealth).
-  antigravityListModels: () =>
-    ipcRenderer.invoke('antigravity:listModels') as Promise<{
-      models: {
-        key: string
-        displayName: string
-        vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
-      }[]
-      health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
-    }>,
+  // Antigravity model catalog: a short `agy acp` session on the configured sign-in.
+  antigravityListModels: (force?: boolean) =>
+    ipcRenderer.invoke('antigravity:listModels', force === true) as Promise<
+      import('../shared/antigravityCatalog').AntigravityModelList
+    >,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
 
   // Kiro model/mode catalog — discovered through a throwaway ACP session in

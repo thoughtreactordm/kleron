@@ -16,81 +16,38 @@
  *   command runs only if the user approved that exact string in this session's
  *   permission prompt ({@link KiroApprovals}), in a cwd inside the roots.
  *
- * Pure apart from `realpath` lookups; electron-free so vitest reaches it.
+ * The confinement itself is shared with every ACP chat (`../acp/executionPolicy`);
+ * this file keeps Kiro's client-terminal pieces. Electron-free.
  */
-import path from 'node:path'
 import type {
   EnvVariable,
   RequestPermissionRequest,
   RequestPermissionResponse
 } from '@agentclientprotocol/sdk'
-import { isRealPathWithinRoot } from '../../util/pathConfinement'
+import {
+  acpAllowedRoots,
+  evaluateAcpExecution,
+  type AcpExecution,
+  type AcpExecutionDecision
+} from '../acp/executionPolicy'
 import { kiroMeta, type KiroPermissionMeta } from './types'
 
-export type KiroExecution =
-  | { kind: 'read' | 'write'; path: string }
-  | { kind: 'shell'; command: string; cwd?: string | null }
-
-export type KiroExecutionDecision =
-  | { allow: true; /** The normalized absolute path (fs) or cwd (shell). */ path: string }
-  | { allow: false; reason: string }
+export type KiroExecution = AcpExecution
+export type KiroExecutionDecision = AcpExecutionDecision
 
 /** The conversation cwd first, then the extra roots; absolute and de-duplicated. */
-export function kiroAllowedRoots(
-  cwd: string,
-  additionalDirectories: readonly string[] = []
-): string[] {
-  const roots: string[] = []
-  for (const dir of [cwd, ...additionalDirectories]) {
-    if (!dir || !path.isAbsolute(dir)) continue
-    const resolved = path.resolve(dir)
-    if (!roots.includes(resolved)) roots.push(resolved)
-  }
-  return roots
-}
-
-function describeRoots(roots: readonly string[]): string {
-  return roots.length === 1 ? roots[0] : roots.join(', ')
-}
-
-/** Resolve an absolute path and confirm it is inside a root, symlinks followed. */
-function confine(raw: string, roots: readonly string[], what: string): KiroExecutionDecision {
-  if (raw.includes('\0'))
-    return { allow: false, reason: `Refused: the ${what} contains a NUL byte.` }
-  if (!path.isAbsolute(raw)) {
-    return {
-      allow: false,
-      reason: `Refused: the ${what} ${JSON.stringify(raw)} is not an absolute path.`
-    }
-  }
-  const resolved = path.resolve(raw)
-  if (roots.some((root) => isRealPathWithinRoot(root, resolved)))
-    return { allow: true, path: resolved }
-  return {
-    allow: false,
-    reason:
-      `Refused: ${resolved} is outside this chat's workspace (${describeRoots(roots)}). ` +
-      'Kleron only lets Kiro read, write and run commands inside the workspace.'
-  }
-}
+export const kiroAllowedRoots = acpAllowedRoots
 
 /**
- * Decide one Kiro file or shell operation against the session's roots. A shell
- * decision covers the cwd only; approval of the command itself is
- * {@link KiroApprovals}' job, because WS28-7 calls this *before* the user has
- * answered.
+ * Decide one Kiro file or shell operation against the session's roots
+ * (`evaluateAcpExecution`). Approval of a shell command itself is
+ * {@link KiroApprovals}' job.
  */
 export function evaluateKiroExecution(
   op: KiroExecution,
   roots: readonly string[]
 ): KiroExecutionDecision {
-  if (!roots.length)
-    return { allow: false, reason: 'Refused: this Kiro session has no workspace root.' }
-  if (op.kind !== 'shell') return confine(op.path, roots, 'path')
-  if (!op.command.trim()) return { allow: false, reason: 'Refused: empty command.' }
-  if (op.command.includes('\0'))
-    return { allow: false, reason: 'Refused: the command contains a NUL byte.' }
-  return confine(op.cwd || roots[0], roots, 'working directory')
+  return evaluateAcpExecution(op, roots, 'Kiro')
 }
 
 /**

@@ -29,7 +29,11 @@
           )
         "
       >
-        <p class="type-section-label text-muted mb-4">OpenRouter</p>
+        <p class="type-section-label text-muted mb-2">OpenRouter</p>
+        <p class="type-supporting text-muted mb-4">
+          Your data: OpenRouter doesn't keep your prompts unless you turn on prompt logging in your
+          OpenRouter account. If you do, its terms give OpenRouter a broad licence to use them.
+        </p>
         <UCard>
           <div class="space-y-4">
             <div v-show="vis('openrouter.apiKey')">

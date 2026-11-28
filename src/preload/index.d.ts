@@ -467,6 +467,8 @@ declare global {
         ladder: import('../shared/delegate/route').TierLadder
       ) => Promise<import('../shared/delegate/route').LadderStatus>
       delegatorSuggestLadder: () => Promise<import('../shared/delegate/route').TierLadder>
+      /** Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one. */
+      delegatorGeminiModels: () => Promise<Array<{ id: string; label?: string }>>
       // Jev decisions (WS23-3)
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId
@@ -733,14 +735,9 @@ declare global {
       httpAgenticRunPricing: (
         reqs: import('../shared/agents/runCost').RunPricingRequest[]
       ) => Promise<Record<string, import('../shared/agents/runCost').RunPricing | null>>
-      antigravityListModels: () => Promise<{
-        models: {
-          key: string
-          displayName: string
-          vendor?: import('../shared/antigravityCatalog').AntigravityModelVendor
-        }[]
-        health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
-      }>
+      antigravityListModels: (
+        force?: boolean
+      ) => Promise<import('../shared/antigravityCatalog').AntigravityModelList>
       antigravityIsInstalled: () => Promise<boolean>
       kiroListModels: (
         force?: boolean

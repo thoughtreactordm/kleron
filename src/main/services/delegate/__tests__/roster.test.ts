@@ -1,15 +1,13 @@
-// Covers the roster's Antigravity branch (live-catalog eligibility, the gap
-// behind WS21-15: `antigravity:argon-4` used to pass as runnable and then run
-// on the default model), the explicit-id pre-flight `delegateAvailability`,
-// and the cache-only `knownDelegateIds` behind the tool description.
-// Electron-bound neighbours are mocked; AntigravityServerManager is real
-// (electron-free) with its statics spied, so `matchModelInCatalog` is the
-// production matcher.
+// Covers the roster's runnable status, the explicit-id pre-flight
+// `delegateAvailability`, the cache-only `knownDelegateIds` behind the tool
+// description, and Antigravity: without a Gemini API key or Vertex sign-in
+// no `antigravity:*` id is ever runnable or advertised (WS40-1); with one, ids
+// come from the key session's catalog (WS40-3).
+// Electron-bound neighbours are mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  AntigravityServerManager,
-  type AntigravityModelInfo
-} from '../../../adapters/antigravity/AntigravityServerManager'
+import { ANTIGRAVITY_DELEGATE_NOTE } from '../delegateId'
+import { AgyStartError, type AgyApiSignIn } from '../../../adapters/antigravity/agyAcp'
+import { resetAgyCatalogCache } from '../../../adapters/antigravity/agyCatalog'
 
 const {
   listModels,
@@ -17,8 +15,12 @@ const {
   cachedModelNames,
   resolveProvider,
   detectCapabilities,
-  cachedCapabilities
+  cachedCapabilities,
+  agyApiSignIn,
+  loadAgyCatalog
 } = vi.hoisted(() => ({
+  agyApiSignIn: vi.fn(),
+  loadAgyCatalog: vi.fn(),
   listModels: vi.fn(),
   probeModel: vi.fn(),
   cachedModelNames: vi.fn(),
@@ -33,43 +35,12 @@ vi.mock('../../OllamaService', () => ({
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
 vi.mock('../../CapabilityService', () => ({ detectCapabilities, cachedCapabilities }))
 vi.mock('../../decision', () => ({ getDecisionService: () => ({ decide: vi.fn() }) }))
-vi.mock('../../../adapters/antigravity/serverConfig', () => ({
-  applyAntigravityServerConfig: vi.fn()
+vi.mock('../../../adapters/antigravity/agyApiAuth', () => ({ agyApiSignIn }))
+vi.mock('../../../adapters/antigravity/agyCatalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../adapters/antigravity/agyCatalog')>()),
+  loadAgyCatalog
 }))
-
 import { delegateAvailability, knownDelegateIds, ladderRoster } from '../roster'
-
-function entry(
-  key: string,
-  displayName: string,
-  contextWindowTokens?: number
-): AntigravityModelInfo {
-  return {
-    key,
-    enum: `MODEL_${key.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`,
-    displayName,
-    contextWindowTokens
-  }
-}
-
-const ARGON = entry('gemini-4-argon-medium', 'Gemini 4 Argon (Medium)', 1_048_576)
-const FLASH = entry('gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)', 1_048_576)
-const CATALOG = new Map([ARGON, FLASH].map((m) => [m.key, m]))
-
-const EP = { httpsPort: 1, csrf: 'x', owned: false }
-
-/** A running server whose catalog RPC yields `catalog`, or rejects when null. */
-function fakeServer(catalog: Map<string, AntigravityModelInfo> | null): AntigravityServerManager {
-  const server = new AntigravityServerManager()
-  vi.spyOn(server, 'currentEndpoint').mockReturnValue(EP)
-  vi.spyOn(server, 'getAvailableModels').mockImplementation(() =>
-    catalog ? Promise.resolve(catalog) : Promise.reject(new Error('discovery failed'))
-  )
-  if (catalog) {
-    vi.spyOn(server, 'cachedCatalog').mockReturnValue([...catalog.values()])
-  }
-  return server
-}
 
 beforeEach(() => {
   detectCapabilities.mockResolvedValue({
@@ -84,8 +55,9 @@ beforeEach(() => {
   resolveProvider.mockImplementation(() => {
     throw new Error('no key')
   })
-  vi.spyOn(AntigravityServerManager, 'isInstalled').mockReturnValue(true)
-  vi.spyOn(AntigravityServerManager, 'shared').mockReturnValue(fakeServer(CATALOG))
+  agyApiSignIn.mockReturnValue(null)
+  loadAgyCatalog.mockRejectedValue(new Error('loadAgyCatalog not stubbed'))
+  resetAgyCatalogCache()
 })
 
 afterEach(() => {
@@ -93,93 +65,126 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('ladderRoster — antigravity', () => {
-  it('a catalog key is runnable, with the catalog context window', async () => {
+describe('Antigravity without a Gemini API key or Vertex is excluded from delegates (WS40-1)', () => {
+  it('a ladder row is never runnable and says delegates need a Gemini key or Vertex', async () => {
     const [row] = await ladderRoster(['antigravity:gemini-4-argon-medium'])
     expect(row).toEqual({
       id: 'antigravity:gemini-4-argon-medium',
+      runnable: false,
+      reason: ANTIGRAVITY_DELEGATE_NOTE
+    })
+  })
+
+  it('other ladder rows still resolve beside an Antigravity one', async () => {
+    const rows = await ladderRoster(['antigravity:gemini-4-argon-medium', 'ollama:qwen3:8b'])
+    expect(rows[0].runnable).toBe(false)
+    expect(rows[1]).toEqual({
+      id: 'ollama:qwen3:8b',
+      runnable: true,
+      tools: true,
+      contextLength: 32_000
+    })
+  })
+
+  it('an explicit id is refused with the full remedy', async () => {
+    await expect(delegateAvailability('antigravity:gemini-4-argon-medium')).rejects.toThrow(
+      /Gemini API key or Vertex/
+    )
+  })
+
+  it('is never advertised in the tool description', () => {
+    expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
+  })
+
+  it('never starts agy to read a catalog', async () => {
+    await ladderRoster(['antigravity:gemini-4-argon-medium'])
+    await delegateAvailability('antigravity:x').catch(() => undefined)
+    knownDelegateIds()
+    expect(loadAgyCatalog).not.toHaveBeenCalled()
+  })
+})
+
+describe('Antigravity on a Gemini API key (WS40-3)', () => {
+  const KEY: AgyApiSignIn = { kind: 'api-key', apiKey: 'AIza-test-key-0001' }
+  const KEY_SESSION = {
+    sessionId: 's1',
+    models: {
+      availableModels: [
+        { modelId: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' },
+        { modelId: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)' }
+      ]
+    }
+  }
+
+  beforeEach(async () => {
+    agyApiSignIn.mockReturnValue(KEY)
+    const { recordAgyCatalog } = await vi.importActual<
+      typeof import('../../../adapters/antigravity/agyCatalog')
+    >('../../../adapters/antigravity/agyCatalog')
+    loadAgyCatalog.mockImplementation(async (signIn: AgyApiSignIn) =>
+      recordAgyCatalog(signIn, KEY_SESSION, 1_048_576)
+    )
+  })
+
+  it('a listed model is runnable with tools and the session window, and no price', async () => {
+    const [row] = await ladderRoster(['antigravity:gemini-3.1-pro-low'])
+    expect(row).toEqual({
+      id: 'antigravity:gemini-3.1-pro-low',
       runnable: true,
       tools: true,
       contextLength: 1_048_576
     })
   })
 
-  it('a display name matches too, case-insensitively, like the chat composer', async () => {
-    const [row] = await ladderRoster(['antigravity:gemini 4 argon (medium)'])
-    expect(row.runnable).toBe(true)
+  it("a model the key's catalog doesn't list is not runnable, and the pre-flight names the real ids", async () => {
+    const [row] = await ladderRoster(['antigravity:claude-opus-5-5-high'])
+    expect(row.runnable).toBe(false)
+    await expect(delegateAvailability('antigravity:claude-opus-5-5-high')).resolves.toEqual({
+      ok: false,
+      reason: 'not in the Gemini catalog',
+      available: [
+        { id: 'antigravity:gemini-3.1-pro-low', label: 'Gemini 3.1 Pro (Low)' },
+        { id: 'antigravity:gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }
+      ]
+    })
   })
 
-  it('a key the live catalog does not list is NOT runnable (WS21-15)', async () => {
-    const [row] = await ladderRoster(['antigravity:argon-4'])
+  it('reads the catalog once, then serves it from the cache', async () => {
+    await ladderRoster(['antigravity:gemini-3.1-pro-low'])
+    await ladderRoster(['antigravity:gemini-3.8-flash-high'])
+    expect(loadAgyCatalog).toHaveBeenCalledTimes(1)
+  })
+
+  it('a sign-in that fell back to a subscription is not runnable, with the reason', async () => {
+    loadAgyCatalog.mockRejectedValue(
+      new AgyStartError('agy started this session on your Google subscription', 'subscription')
+    )
+    const [row] = await ladderRoster(['antigravity:gemini-3.1-pro-low'])
+    expect(row).toMatchObject({ runnable: false, reason: expect.stringMatching(/subscription/) })
+  })
+
+  it('without agy installed, rows say so', async () => {
+    loadAgyCatalog.mockRejectedValue(new AgyStartError("Couldn't launch `agy`", 'not-installed'))
+    const [row] = await ladderRoster(['antigravity:gemini-3.1-pro-low'])
     expect(row).toEqual({
-      id: 'antigravity:argon-4',
+      id: 'antigravity:gemini-3.1-pro-low',
       runnable: false,
-      reason: 'not in the catalog'
+      reason: 'agy CLI not installed'
     })
   })
 
-  it('without the IDE installed, the reason says so and the server is never touched', async () => {
-    vi.mocked(AntigravityServerManager.isInstalled).mockReturnValue(false)
-    const [row] = await ladderRoster(['antigravity:gemini-4-argon-medium'])
-    expect(row).toEqual({
-      id: 'antigravity:gemini-4-argon-medium',
-      runnable: false,
-      reason: 'Antigravity is not installed'
-    })
-    expect(AntigravityServerManager.shared).not.toHaveBeenCalled()
-  })
-
-  it('a failed discovery lets the id through, as a keyed HTTP catalog that will not load does', async () => {
-    vi.mocked(AntigravityServerManager.shared).mockReturnValue(fakeServer(null))
-    const [row] = await ladderRoster(['antigravity:gemini-4-argon-medium'])
-    expect(row).toEqual({ id: 'antigravity:gemini-4-argon-medium', runnable: true })
-  })
-
-  it('never spawns the server: with no endpoint and nothing cached the id passes and the strict runner decides', async () => {
-    const server = fakeServer(null)
-    vi.mocked(server.currentEndpoint).mockReturnValue(null)
-    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
-    const [row] = await ladderRoster(['antigravity:argon-4'])
-    expect(row).toEqual({ id: 'antigravity:argon-4', runnable: true })
-    expect(server.getAvailableModels).not.toHaveBeenCalled()
-  })
-
-  it('never spawns the server: with no endpoint but a catalog cached this session, the cache decides', async () => {
-    const server = fakeServer(CATALOG)
-    vi.mocked(server.currentEndpoint).mockReturnValue(null)
-    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
-    const rows = await ladderRoster(['antigravity:argon-4', 'antigravity:gemini-4-argon-medium'])
-    expect(rows[0]).toEqual({
-      id: 'antigravity:argon-4',
-      runnable: false,
-      reason: 'not in the catalog'
-    })
-    expect(rows[1].runnable).toBe(true)
-    expect(server.getAvailableModels).not.toHaveBeenCalled()
-  })
-
-  it('does not load the catalog when no id is an Antigravity one', async () => {
-    await ladderRoster(['claude:haiku', 'ollama:qwen3:8b'])
-    expect(AntigravityServerManager.shared).not.toHaveBeenCalled()
+  it('is advertised from the cached catalog only while the sign-in is set', async () => {
+    expect(knownDelegateIds()).toContainEqual({ brand: 'antigravity', source: 'catalog', ids: [] })
+    await ladderRoster(['antigravity:gemini-3.1-pro-low'])
+    expect(knownDelegateIds().find((k) => k.brand === 'antigravity')?.ids).toHaveLength(2)
+    agyApiSignIn.mockReturnValue(null)
+    expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
   })
 })
 
 describe('delegateAvailability', () => {
   it('ok for an id the brand can run', async () => {
-    await expect(delegateAvailability('antigravity:gemini-4-argon-medium')).resolves.toEqual({
-      ok: true
-    })
-  })
-
-  it('an Antigravity miss lists every catalog key with its display name', async () => {
-    await expect(delegateAvailability('antigravity:argon-4')).resolves.toEqual({
-      ok: false,
-      reason: 'not in the catalog',
-      available: [
-        { id: 'antigravity:gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' },
-        { id: 'antigravity:gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }
-      ]
-    })
+    await expect(delegateAvailability('ollama:qwen3:8b')).resolves.toEqual({ ok: true })
   })
 
   it('an Ollama miss lists the installed models', async () => {
@@ -214,7 +219,7 @@ describe('delegateAvailability', () => {
   })
 
   it('a non-CLI id never runs CLI detection', async () => {
-    await delegateAvailability('antigravity:gemini-4-argon-medium')
+    await delegateAvailability('ollama:qwen3:8b')
     expect(detectCapabilities).not.toHaveBeenCalled()
     await delegateAvailability('codex:gpt-5.5')
     expect(detectCapabilities).toHaveBeenCalledTimes(1)
@@ -222,17 +227,9 @@ describe('delegateAvailability', () => {
 })
 
 describe('knownDelegateIds', () => {
-  it('reads only caches: the Antigravity catalog as last fetched, Ollama as last listed', () => {
+  it('reads only caches: Ollama as last listed', () => {
     cachedModelNames.mockReturnValue(['qwen3:8b'])
     const known = knownDelegateIds()
-    expect(known).toContainEqual({
-      brand: 'antigravity',
-      source: 'catalog',
-      ids: [
-        { id: 'antigravity:gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' },
-        { id: 'antigravity:gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }
-      ]
-    })
     expect(known).toContainEqual({
       brand: 'ollama',
       source: 'catalog',
@@ -242,26 +239,13 @@ describe('knownDelegateIds', () => {
   })
 
   it('a catalog not loaded yet is an empty list, so the description says a list exists', () => {
-    const server = new AntigravityServerManager()
-    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
     const known = knownDelegateIds()
-    expect(known).toContainEqual({ brand: 'antigravity', source: 'catalog', ids: [] })
     expect(known).toContainEqual({ brand: 'ollama', source: 'catalog', ids: [] })
   })
 
   it('a loaded but empty catalog is omitted: nothing to run is not "not loaded yet"', () => {
-    const server = new AntigravityServerManager()
-    vi.spyOn(server, 'cachedCatalog').mockReturnValue([])
-    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
     cachedModelNames.mockReturnValue([])
-    const known = knownDelegateIds()
-    expect(known.find((k) => k.brand === 'antigravity')).toBeUndefined()
-    expect(known.find((k) => k.brand === 'ollama')).toBeUndefined()
-  })
-
-  it('omits Antigravity when the IDE is not installed', () => {
-    vi.mocked(AntigravityServerManager.isInstalled).mockReturnValue(false)
-    expect(knownDelegateIds().find((k) => k.brand === 'antigravity')).toBeUndefined()
+    expect(knownDelegateIds().find((k) => k.brand === 'ollama')).toBeUndefined()
   })
 
   it('keyed HTTP brands advertise their featured subset only once a key is set', () => {

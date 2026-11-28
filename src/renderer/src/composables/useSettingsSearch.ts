@@ -42,6 +42,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       'Sign-in state for Claude, Codex, Kiro, Antigravity, OpenRouter and Vercel AI Gateway, with sign-in and re-check shortcuts'
   },
   {
+    id: 'antigravity.status',
+    section: 'agents',
+    label: 'Antigravity CLI Status',
+    description:
+      'Whether agy is installed and signed in, the Google plan or API key it runs on, and the sign-in remedies'
+  },
+  {
     id: 'kiro.status',
     section: 'agents',
     label: 'Kiro CLI Status',

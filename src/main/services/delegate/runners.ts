@@ -13,6 +13,8 @@
 //     `.total_cost_usd`.
 //   • Codex / Cursor one-shot runners (WS23-6) — `codex exec --json` and
 //     `agent -p --output-format stream-json`, on the same one-shot spawn helper.
+//   • Antigravity runner (WS40-3) — one `agy acp` session on a Gemini API key
+//     or Vertex sign-in, never a Google subscription (`runAgyDelegate`).
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
@@ -22,15 +24,30 @@
 
 import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
-import { join } from 'path'
-import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
-import { AntigravityCascadeClient } from '../../adapters/antigravity/AntigravityCascadeClient'
+import { join, resolve } from 'path'
+import type {
+  PromptResponse,
+  RequestPermissionRequest,
+  RequestPermissionResponse,
+  SessionNotification
+} from '@agentclientprotocol/sdk'
 import {
-  AntigravityCascadeProtocol,
-  type CascadeInteractionHandler,
-  type CascadeInteractionRequest
-} from '../../adapters/antigravity/AntigravityCascadeProtocol'
-import { applyAntigravityServerConfig } from '../../adapters/antigravity/serverConfig'
+  agyCommandOf,
+  agyDelegateMode,
+  agyModelsOf,
+  agyOptionValues,
+  agyPermissionAnswer,
+  agySplitModelId,
+  agyToolPaths,
+  describeAgyExecutorError,
+  isAgyExecutorError,
+  openAgyApiSession,
+  type AgyApiSession,
+  type AgyApiSignIn,
+  type AgySessionOptions
+} from '../../adapters/antigravity/agyAcp'
+import { agyWindowOf, recordAgyCatalog } from '../../adapters/antigravity/agyCatalog'
+import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import {
   runLoop,
   type LoopOutcome,
@@ -47,13 +64,6 @@ import {
   DELEGATE_SHELL_ENV,
   governedShellSummary
 } from './commandPolicy'
-import { gateShellCommand } from './shellGate'
-import {
-  cascadeWriteTarget,
-  findOutsideRootWrite,
-  findReadOnlyWrite,
-  revertEscapedWrite
-} from './writeGuard'
 import {
   BASH_TOOL,
   DELEGATE_WRITE_TOOLS,
@@ -63,6 +73,7 @@ import {
   cursorDelegateConfig,
   delegateMarkerTool
 } from './toolCatalog'
+import { gateShellCommand } from './shellGate'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -145,14 +156,6 @@ export const DELEGATE_DEFAULTS = {
   idleTimeoutMs: 300_000,
   /** Delegate tool loop guard (design: low, bounded). */
   maxIterations: 10,
-  /**
-   * Cascade's `maxGeneratorInvocations` for Antigravity delegates. Not the
-   * KRA loop guard above: each invocation is one model call that may issue
-   * several tools, and when the budget runs out Cascade stops producing steps
-   * without saying why, which surfaced as the "stopped producing steps for 90s"
-   * stall after about 20 tool calls. Matches the interactive session default.
-   */
-  cascadeMaxInvocations: 40,
   /** Total bytes of preloaded context injected before the prompt (size-capped). */
   maxPreloadBytes: 200_000
 } as const
@@ -166,14 +169,6 @@ export const DELEGATE_DEFAULTS = {
 const PRELOAD_RESERVE_TOKENS = 4096
 /** Conservative bytes-per-token for code/markdown (real ratio ≈ 3.5–4), so we undershoot. */
 const PRELOAD_BYTES_PER_TOKEN = 3
-
-/**
- * Total byte cap for an Antigravity delegate's user message (preload + prompt).
- * The server truncates a single user message near 188,800 bytes (measured
- * 2026-11-08), so 150,000 leaves headroom for the protocol envelope and ensures
- * the task prompt at the end is never cut off.
- */
-export const ANTIGRAVITY_MAX_MESSAGE_BYTES = 150_000
 
 /**
  * Fixed headroom held back from a message's byte cap when sizing the preload,
@@ -553,7 +548,7 @@ const MAX_LOGGED_ERROR_CHARS = 500
  * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
  * main's console tee writes to diagnostics.jsonl. `jobId` is the id on the
  * job's card, so a line can be tied to what the user saw. `ids` adds what a
- * runner only learns once it is under way (a cascade id). Pass counts, names
+ * runner only learns once it is under way (a session id). Pass counts, names
  * and paths only: never prompt, file or reply text.
  */
 export function runnerLogger(
@@ -1744,320 +1739,426 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
   })
 }
 
-// -- Antigravity runner --
+// ── Antigravity (`agy acp`) runner ───────────────────────────────────────────
 
-export interface AntigravityDelegateParams {
-  model: string
-  /** The job's id (`DelegateJobService`), written on every diagnostics line. */
-  jobId?: string
-  prompt: string
-  preload?: PreloadDoc[]
-  /**
-   * Shell access granted (`agents.delegator.allowBash`). When on, native
-   * `run_command` calls are governed by the shared gate (`gateShellCommand`);
-   * when off, every command is denied outright.
-   */
-  allowBash?: boolean
-  /**
-   * File writes granted (`needs: ['write']`). Off → any Cascade file write is
-   * an escape: stop the cascade and revert, the same path as an out-of-root write.
-   */
-  writable?: boolean
-  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
-  commandAllowlist?: readonly string[]
-  cwd?: string
-  timeoutMs?: number
-  /** No-event budget; 0 turns it off. */
-  idleTimeoutMs?: number
-  signal?: AbortSignal
-  /** Forwards each tool call and its result to the job's card. */
-  onStep?: (step: SubagentStep) => void
+export interface AgyDelegateParams extends Omit<OneShotDelegateParams, 'shellHook'> {
+  /** The Gemini API key or Vertex sign-in. Never a subscription: the session is refused if it lands on one. */
+  signIn: AgyApiSignIn
+  /** Tests inject a fake agent. */
+  spawn?: AgySessionOptions['spawn']
 }
 
-/** Walk `path` through nested objects, returning the value only if every hop
- *  is a non-null object and the final value is a non-empty string. Used to
- *  narrow the `unknown`/loosely-typed interaction fields by hand instead of
- *  casting. */
-function readStringPath(root: unknown, path: readonly string[]): string | null {
-  let cur: unknown = root
-  for (const key of path) {
-    if (typeof cur !== 'object' || cur === null) return null
-    cur = (cur as Record<string, unknown>)[key]
+/** How long `session/cancel` may take to settle the prompt before the process is ended. */
+const AGY_CANCEL_GRACE_MS = 5000
+
+/** Tool kinds that change files. agy announces them, but a new file in the workspace doesn't ask. */
+const AGY_WRITE_KINDS = new Set(['edit', 'delete', 'move'])
+/** Tool kinds a delegate may run inside the project without writing. */
+const AGY_READ_KINDS = new Set(['read', 'search', 'think'])
+
+interface AgyFileState {
+  existed: boolean
+  content?: Buffer
+}
+
+interface AgyEscape {
+  path: string
+  kind: 'readonly' | 'outside'
+  /** The file as it was when the write was announced, usually before it landed. */
+  before: Promise<AgyFileState>
+  /** The write's own diff, once agy reports it. */
+  diff?: { oldText?: string | null; newText: string }
+}
+
+async function readFileState(path: string): Promise<AgyFileState> {
+  try {
+    return { existed: true, content: await fs.readFile(path) }
+  } catch {
+    return { existed: false }
   }
-  return typeof cur === 'string' && cur.length > 0 ? cur : null
+}
+
+function sameFileState(a: AgyFileState, b: AgyFileState): boolean {
+  if (a.existed !== b.existed) return false
+  return !a.existed || (a.content?.equals(b.content ?? Buffer.alloc(0)) ?? false)
 }
 
 /**
- * Read the shell command line off a `permission`-kind interaction request.
- * Prefers `requestedInteraction.permission.resource.target` (the
- * confirmed-live shape for `run_command`'s WAITING step — see
- * `CascadeInteractionRequest`'s header); falls back to
- * `step.generic.args.CommandLine` (the step's own stringified args) when
- * that path is missing or not a string. Returns null rather than throwing on
- * any unexpected shape, so the caller can fail closed.
+ * Undo a write the delegate wasn't allowed to make. The file goes back to how
+ * it was when the write was announced; if that read came too late (the write
+ * had already landed), the write's diff says what was there before, and it is
+ * applied only while the file still holds exactly what the delegate wrote.
  */
-function readCommandLine(req: CascadeInteractionRequest): string | null {
-  return (
-    readStringPath(req.requestedInteraction, ['permission', 'resource', 'target']) ??
-    readStringPath(req.step.generic?.args, ['CommandLine'])
-  )
+async function revertAgyWrite(escape: AgyEscape): Promise<string> {
+  try {
+    const before = await escape.before
+    const now = await readFileState(escape.path)
+    if (!sameFileState(now, before)) {
+      if (before.existed) await fs.writeFile(escape.path, before.content ?? Buffer.alloc(0))
+      else await fs.rm(escape.path, { force: true })
+      return 'The write was reverted.'
+    }
+    const diff = escape.diff
+    if (diff && now.existed && now.content?.toString('utf8') === diff.newText) {
+      if (typeof diff.oldText === 'string') await fs.writeFile(escape.path, diff.oldText)
+      else await fs.rm(escape.path, { force: true })
+      return 'The write was reverted.'
+    }
+    return 'The file is unchanged, so there was nothing to revert.'
+  } catch (err) {
+    return `Not reverted: ${err instanceof Error ? err.message : String(err)}.`
+  }
 }
 
 /**
- * Interaction handler for every Antigravity delegate turn. The turn always runs
- * in `'ask'` mode so each native `run_command` parks in WAITING and comes here.
- * `write_to_file` does not gate (PROTOCOL.md). A writable job still confines
- * those writes after the fact (`findOutsideRootWrite`). A read-only job treats
- * every write as an escape (`findReadOnlyWrite`) and reverts it.
- *
- * `allowBash: false` denies every command, as before. `allowBash: true` answers
- * each command with the shared gate (`gateShellCommand`) — this is
- * Antigravity's `in-process` shell gate, the same decision `makeRunTool` and
- * the CLI hooks reach. The refusal text goes back as `userDenyInstruction` so the model
- * reads why and can pick an allowed command. Fails closed: no recoverable
- * command string, or a `Cwd` outside the project root, is a deny. Any
- * non-permission interaction kind is declined (`null`), unchanged.
+ * Kleron's answer to one `session/request_permission`. Shell commands go
+ * through the shared gate (`gateShellCommand`, agy's `in-process` gate, the
+ * same decision `makeRunTool` and the CLI hooks reach). Writes need
+ * `writable` and a path inside the project; reads and searches need a path
+ * inside it. Anything else (MCP tools, web fetches) is refused: Kleron
+ * attaches no MCP server to a delegate, as with the other CLI runners.
  */
-function policyShellInteractionHandler(opts: {
-  allowBash: boolean
-  cwd: string
-  allowlist: readonly string[]
-}): CascadeInteractionHandler {
-  return async (req) => {
-    if (req.kind !== 'permission') return null
-
-    if (!opts.allowBash) {
+export function agyPermissionVerdict(
+  req: RequestPermissionRequest,
+  ctx: { cwd: string; allowBash: boolean; writable: boolean; allowlist: readonly string[] }
+): { allow: boolean; reason?: string } {
+  const call = req.toolCall as RequestPermissionRequest['toolCall'] & { name?: string }
+  const kind = call.kind ?? 'other'
+  const tool = call.name ?? call.title ?? kind
+  if (kind === 'execute' || call.name === 'run_command') {
+    if (!ctx.allowBash) {
       return {
-        permission: {
-          allow: false,
-          userDenyInstruction: 'Shell commands are disabled for this delegate (allowBash is off).'
-        }
+        allow: false,
+        reason: 'Shell commands are disabled for this delegate (allowBash is off).'
       }
     }
-
-    const command = readCommandLine(req)
+    const { command, cwd } = agyCommandOf(call)
     if (!command) {
       return {
-        permission: {
-          allow: false,
-          userDenyInstruction: 'Refused: the command could not be read from the permission request.'
-        }
+        allow: false,
+        reason: 'Refused: the command could not be read from the permission request.'
       }
     }
-
     const decision = gateShellCommand(
-      { command, cwd: readStringPath(req.step.generic?.args, ['Cwd']) ?? undefined },
-      { brand: 'antigravity', root: opts.cwd, allowlist: opts.allowlist }
+      { command, cwd },
+      { brand: 'antigravity', root: ctx.cwd, allowlist: ctx.allowlist }
     )
-    if (!decision.allow) {
-      return { permission: { allow: false, userDenyInstruction: decision.reason } }
-    }
-    return { permission: { allow: true } }
+    return decision.allow ? { allow: true } : { allow: false, reason: decision.reason }
+  }
+  const inside = agyToolPaths(call).every((p) => isRealPathWithinRoot(ctx.cwd, p))
+  if (AGY_WRITE_KINDS.has(kind)) {
+    if (!ctx.writable)
+      return { allow: false, reason: `Refused ${tool}: this delegate is read-only.` }
+    return inside
+      ? { allow: true }
+      : { allow: false, reason: `Refused ${tool}: the path is outside the project root.` }
+  }
+  if (AGY_READ_KINDS.has(kind)) {
+    return inside
+      ? { allow: true }
+      : { allow: false, reason: `Refused ${tool}: the path is outside the project root.` }
+  }
+  return { allow: false, reason: `Refused ${tool}: delegates can't use this tool.` }
+}
+
+function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResult> {
+  const usage = (response as { usage?: Record<string, unknown> | null } | undefined)?.usage
+  const n = (v: unknown): number | undefined => (typeof v === 'number' && v >= 0 ? v : undefined)
+  const inputTokens = n(usage?.inputTokens)
+  const outputTokens = n(usage?.outputTokens)
+  const cached = n(usage?.cachedReadTokens)
+  return {
+    ...(inputTokens !== undefined && { inputTokens }),
+    ...(outputTokens !== undefined && { outputTokens }),
+    ...(cached && { cachedInputTokens: cached })
   }
 }
 
 /**
- * Run one bounded Cascade turn and return its result. Never throws — an
- * abort, timeout, provider error, or `error` event all become
- * `{ success: false, error }`. Mirrors `runKraDelegate`'s budget: a
- * `startDeadline` composed with the caller's `signal`, fed to every cascade
- * call so a slow/wedged turn is actually bounded rather than just the per-poll
- * RPCs, with every protocol event counting as activity. `protocol.run`'s own
- * `timeoutMs` is a per-step pending budget, not a turn-total one (see its
- * header), so it keeps the protocol default. Any exit that did
- * not consume the protocol's `complete` event — abort, timeout, thrown error,
- * a bare `error` event — cancels the cascade server-side in `finally`
- * (fire-and-forget) so it is never left running orphaned.
+ * Run one bounded delegate turn on Google's `agy acp` with a Gemini API key or
+ * Vertex, and return its result. Never throws.
+ *
+ * - The session must not be on a subscription: `openAgyApiSession` refuses one
+ *   whose `session/new` carries `_meta.antigravity.tier`, and nothing retries.
+ * - The model is strict: an id the sign-in's catalog doesn't list fails the
+ *   start, naming what it does list, instead of running on agy's default.
+ * - Mode `plan` when read-only, `accept-edits` when writable. Every
+ *   permission request is answered by `agyPermissionVerdict`. agy writes files
+ *   itself and a new file in the workspace doesn't ask, so a write the job may
+ *   not make (read-only, or outside the project) cancels the turn and is
+ *   reverted.
+ * - agy's in-band `⚠ agent executor error:` reply fails the job with the
+ *   provider error and a remedy instead of passing as the answer.
+ * - The run costs money on the key's project, and agy reports tokens but no
+ *   USD figure, so the result is `costUnknown`.
  */
-export async function runAntigravityDelegate(
-  params: AntigravityDelegateParams
-): Promise<DelegateRunResult> {
-  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
+export async function runAgyDelegate(params: AgyDelegateParams): Promise<DelegateRunResult> {
   const startedAt = Date.now()
+  const fail = (error: string, extra?: Partial<DelegateRunResult>): DelegateRunResult =>
+    failedResult(params.model, startedAt, error, extra)
+  if (params.signal?.aborted) return fail(CANCELLED)
 
-  const fail = (error: string): DelegateRunResult => failedResult(params.model, startedAt, error)
-
-  if (params.signal?.aborted) {
-    return fail(CANCELLED)
-  }
-
-  const server = AntigravityServerManager.shared()
-  applyAntigravityServerConfig(server)
-  // Strict: the delegate was asked for THIS model. A key the live catalog does
-  // not list fails the start (naming the available keys) rather than running
-  // on the default behind the caller's back — the job's `model` is honest.
-  const client = new AntigravityCascadeClient(server, { strictModel: true })
-
+  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
   const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs)
   const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)
-
-  const allowBash = params.allowBash === true
-  const writable = params.writable === true
-  const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  const toolless = params.toolless === true
+  const allowBash = !toolless && params.allowBash === true
+  const writable = !toolless && params.writable === true
+  const allowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   const cwd = params.cwd ?? process.cwd()
-  let cascadeId: string | undefined
-  let completed = false
 
+  // Filled in once the session opens, so later diagnostics lines carry its id.
+  const ids: { sessionId?: string } = {}
   const dlog = runnerLogger('antigravity', params.model, params.jobId, startedAt, () => ({
-    cascadeId
+    ...ids
   }))
-  // A cascade that never started has no `start` line; its failure is still logged.
-  const failStart = (error: string): DelegateRunResult => {
-    dlog('end', { ok: false, error, toolCalls: 0, writtenFiles: [] })
-    return fail(error)
-  }
 
-  try {
-    let started: { cascadeId: string }
-    try {
-      started = await client.startCascade(cwd, params.model, 30000, deadline.signal)
-    } catch (err) {
-      if (deadline.timedOut()) return failStart(deadline.timeoutMessage())
-      if (deadline.signal.aborted) return failStart(CANCELLED)
-      return failStart(`Failed to start cascade: ${err}`)
+  let text = ''
+  let executorError = ''
+  let window: number | undefined
+  let toolCalls = 0
+  const writtenFiles: string[] = []
+  let escape: AgyEscape | null = null
+  let stopTurn: () => void = () => {}
+  const turnStopped = new Promise<'stopped'>((resolve) => (stopTurn = () => resolve('stopped')))
+  deadline.signal.addEventListener('abort', () => stopTurn(), { once: true })
+
+  const watchWrites = (update: Record<string, unknown>): void => {
+    if (!AGY_WRITE_KINDS.has(String(update.kind))) return
+    for (const raw of agyToolPaths(update)) {
+      const path = resolve(cwd, raw)
+      if (writable && isRealPathWithinRoot(cwd, path)) {
+        if (!writtenFiles.includes(path)) writtenFiles.push(path)
+        continue
+      }
+      if (escape) continue
+      escape = { path, kind: writable ? 'outside' : 'readonly', before: readFileState(path) }
+      dlog('escape', { path, kind: escape.kind })
+      stopTurn()
     }
-    cascadeId = started.cascadeId
-    dlog('start', { timeoutMs, idleTimeoutMs, allowBash })
-
-    const protocol = new AntigravityCascadeProtocol({
-      cascadeClient: client,
-      interactionHandler: policyShellInteractionHandler({
-        allowBash,
-        cwd,
-        allowlist: commandAllowlist
-      })
-    })
-
-    const userMessage = composeDelegateMessage(
-      params.preload,
-      params.prompt,
-      ANTIGRAVITY_MAX_MESSAGE_BYTES
-    )
-    const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist, writable)
-
-    let text = ''
-    let sawError: string | null = null
-    let caughtErr: unknown = null
-    let escapedWrite: { path: string; kind: 'outside' | 'readonly' } | null = null
-    let escapedWriteCallId: string | null = null
-    let toolCalls = 0
-    const writtenFiles: string[] = []
-
-    const finish = (ok: boolean, error?: string): DelegateRunResult => {
-      const stalled = !!error && /stopped producing steps/i.test(error)
-      dlog('end', { ok, error, stalled, toolCalls, writtenFiles })
-      if (ok)
-        return {
-          success: true,
-          text: text.trim(),
-          model: params.model,
-          durationMs: Date.now() - startedAt,
-          ...(writtenFiles.length > 0 && { writtenFiles })
-        }
-      return fail(`${error}${writtenFilesNote(writtenFiles)}`)
-    }
-
-    try {
-      for await (const ev of protocol.run({
-        cascadeId,
-        modelKeyOrEnum: params.model,
-        userMessage,
-        systemPrompt,
-        maxGeneratorInvocations: DELEGATE_DEFAULTS.cascadeMaxInvocations,
-        interactionMode: 'ask',
-        abortSignal: deadline.signal
-      })) {
-        if (deadline.signal.aborted) break
-        deadline.touch()
-        if (ev.type === 'text') {
-          text += ev.content
-        } else if (ev.type === 'tool_call') {
-          toolCalls++
-          const target = cascadeWriteTarget(ev.name, ev.args)
-          if (target && !writtenFiles.includes(target)) {
-            writtenFiles.push(target)
-          }
-          dlog('tool', { name: ev.name, target })
-          params.onStep?.({
-            kind: 'tool-use',
-            timestamp: Date.now(),
-            toolName: ev.name,
-            ...(typeof ev.id === 'string' && { callId: ev.id }),
-            ...(ev.args !== undefined && { toolInput: capToolInput(ev.args) })
-          })
-          // Cascade's native file tools are not confined to the workspace and
-          // do not park under 'ask' (see writeGuard.ts). The write has already
-          // landed by the time it is announced, so the guard stops the cascade
-          // here and reverts that write below. A read-only job treats every
-          // write as that escape, not only one outside the project root.
-          const readOnlyWrite = writable ? null : findReadOnlyWrite(ev.name, ev.args)
-          if (readOnlyWrite) {
-            escapedWrite = { path: readOnlyWrite, kind: 'readonly' }
-            escapedWriteCallId = ev.id
-            break
-          }
-          const outsideWrite = findOutsideRootWrite(cwd, ev.name, ev.args)
-          if (outsideWrite) {
-            escapedWrite = { path: outsideWrite, kind: 'outside' }
-            escapedWriteCallId = ev.id
-            break
-          }
-        } else if (ev.type === 'error') {
-          dlog('error-event', { error: ev.error })
-          sawError = ev.error
-        } else if (ev.type === 'complete') {
-          completed = true
+    if (!escape) return
+    for (const c of (update.content as Array<Record<string, unknown>> | undefined) ?? []) {
+      if (c.type === 'diff' && typeof c.path === 'string' && resolve(cwd, c.path) === escape.path) {
+        escape.diff = {
+          oldText: c.oldText as string | null | undefined,
+          newText: String(c.newText ?? '')
         }
       }
-    } catch (err) {
-      caughtErr = err
+    }
+  }
+
+  const onUpdate = ({ update }: SessionNotification): void => {
+    deadline.touch()
+    const u = update as Record<string, unknown> & { sessionUpdate: string }
+    window ??= agyWindowOf(u)
+    if (u.sessionUpdate === 'agent_message_chunk') {
+      const content = u.content as { type?: string; text?: string } | undefined
+      if (content?.type !== 'text' || !content.text) return
+      if (executorError || isAgyExecutorError(content.text)) executorError += content.text
+      else text += content.text
+    } else if (u.sessionUpdate === 'tool_call') {
+      toolCalls++
+      const name = typeof u.name === 'string' ? u.name : String(u.title ?? u.kind ?? 'tool')
+      dlog('tool', { name, kind: u.kind })
+      params.onStep?.({
+        kind: 'tool-use',
+        timestamp: Date.now(),
+        toolName: name,
+        ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
+        ...(u.rawInput !== undefined && { toolInput: capToolInput(u.rawInput) })
+      })
+      watchWrites(u)
+    } else if (u.sessionUpdate === 'tool_call_update') {
+      watchWrites(u)
+      if (u.status === 'completed' || u.status === 'failed') {
+        params.onStep?.({
+          kind: 'tool-result',
+          timestamp: Date.now(),
+          ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
+          ...(u.status === 'failed' && { isError: true })
+        })
+      }
+    }
+  }
+
+  const onPermission = async (
+    req: RequestPermissionRequest
+  ): Promise<RequestPermissionResponse> => {
+    deadline.touch()
+    const verdict = agyPermissionVerdict(req, { cwd, allowBash, writable, allowlist })
+    dlog('permission', {
+      tool: (req.toolCall as { name?: string }).name ?? req.toolCall.kind,
+      allow: verdict.allow,
+      ...(verdict.reason && { reason: verdict.reason })
+    })
+    return agyPermissionAnswer(req, verdict.allow)
+  }
+
+  let session: AgyApiSession
+  try {
+    session = await openAgyApiSession({
+      signIn: params.signIn,
+      cwd,
+      onUpdate,
+      onPermission,
+      signal: deadline.signal,
+      spawn: params.spawn
+    })
+  } catch (err) {
+    deadline.dispose()
+    const error = deadline.timedOut()
+      ? deadline.timeoutMessage()
+      : deadline.signal.aborted
+        ? CANCELLED
+        : err instanceof Error
+          ? err.message
+          : String(err)
+    dlog('end', { ok: false, stop: 'start', error })
+    return fail(error)
+  }
+  ids.sessionId = session.sessionId
+  const { conn } = session
+
+  // Stops a setup request when the run is cancelled or times out.
+  const bounded = <T>(work: Promise<T>): Promise<T> =>
+    Promise.race([
+      work,
+      turnStopped.then((): never => {
+        throw new Error(deadline.timedOut() ? deadline.timeoutMessage() : CANCELLED)
+      })
+    ])
+
+  try {
+    const models = agyModelsOf(session.session)
+    if (models.length > 0 && !models.some((m) => m.id === params.model)) {
+      const error =
+        `"${params.model}" isn't a model this Gemini sign-in offers. ` +
+        `Pick one of: ${models.map((m) => `antigravity:${m.id}`).join(', ')}.`
+      dlog('end', { ok: false, stop: 'model', error })
+      return fail(error)
     }
 
-    if (escapedWrite) {
-      // Stop further steps, and any subagents, before touching the file; then undo the write.
-      await client.stopCascade(cascadeId)
-      const outcome = escapedWriteCallId
-        ? await revertEscapedWrite(client, cascadeId, escapedWriteCallId)
-        : 'Not reverted: the write could not be identified.'
-      const why =
-        escapedWrite.kind === 'readonly'
-          ? 'file write by a read-only delegate'
-          : 'file write outside the project root'
-      console.warn(
-        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(escapedWrite.path)} — ` +
-          `${why}; the delegate was stopped. ${outcome}`
+    let options = session.session.configOptions ?? null
+    const setOption = async (configId: string, value: string): Promise<void> => {
+      const res = await bounded(
+        conn.agent.request('session/set_config_option', {
+          sessionId: session.sessionId,
+          configId,
+          value
+        })
       )
-      const detail =
-        escapedWrite.kind === 'readonly'
-          ? `this delegate is read-only, so the write to ${escapedWrite.path} was stopped. ` +
-            "The caller must pass needs: ['write'] to author files."
-          : `the delegate wrote outside the project root (${escapedWrite.path}), so it was stopped.`
-      return finish(false, `Refused: ${detail} ${outcome}`)
+      options = res.configOptions ?? options
+    }
+    const split = agySplitModelId(params.model, options)
+    if (!split) {
+      const error = `Couldn't select "${params.model}": agy's model option doesn't offer it.`
+      dlog('end', { ok: false, stop: 'model', error })
+      return fail(error)
+    }
+    let mode = 'default'
+    try {
+      await setOption('model', split.model)
+      if (split.thought) {
+        if (!agyOptionValues(options, 'thought_level').includes(split.thought)) {
+          throw new Error(`${split.model} has no "${split.thought}" thinking level`)
+        }
+        await setOption('thought_level', split.thought)
+      }
+      mode = agyDelegateMode(writable, options)
+      await setOption('mode', mode)
+    } catch (err) {
+      const error =
+        deadline.signal.aborted && !deadline.timedOut()
+          ? CANCELLED
+          : deadline.timedOut()
+            ? deadline.timeoutMessage()
+            : `Couldn't configure agy for "${params.model}": ${err instanceof Error ? err.message : String(err)}`
+      dlog('end', { ok: false, stop: 'config', error })
+      return fail(error)
+    }
+    dlog('start', { timeoutMs, idleTimeoutMs, allowBash, writable, mode })
+
+    const preamble = toolless
+      ? TOOLLESS_SYSTEM_PROMPT
+      : delegateSystemPrompt(allowBash, false, allowlist, writable)
+    const message = `${preamble}\n\n${composeDelegateMessage(params.preload, params.prompt)}`
+    const prompt = conn.agent.request('session/prompt', {
+      sessionId: session.sessionId,
+      prompt: [{ type: 'text', text: message }]
+    })
+
+    let response: PromptResponse | undefined
+    let caught: unknown = null
+    try {
+      const first = await Promise.race([prompt, turnStopped])
+      if (first === 'stopped') {
+        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {})
+        response = await Promise.race([
+          prompt,
+          new Promise<undefined>((r) => setTimeout(r, AGY_CANCEL_GRACE_MS))
+        ]).catch(() => undefined)
+      } else {
+        response = first
+      }
+    } catch (err) {
+      caught = err
     }
 
-    // Precedence matches the Claude/KRA runners: a timeout or an external
-    // cancel explains the outcome even if a generic error also surfaced.
-    if (deadline.timedOut()) {
-      return finish(false, deadline.timeoutMessage())
-    }
-    if (deadline.signal.aborted) {
-      return finish(false, CANCELLED)
-    }
-    if (caughtErr) {
-      return finish(false, `Cascade run failed: ${caughtErr}`)
-    }
-    if (sawError) {
-      return finish(false, sawError)
-    }
-    if (!completed) {
-      return finish(false, 'Cascade run ended without completing.')
+    const usage = { ...agyUsage(response), costUnknown: true }
+    const finish = (error?: string): DelegateRunResult => {
+      dlog('end', {
+        ok: !error,
+        ...(error && { error }),
+        stopReason: response?.stopReason,
+        toolCalls,
+        writtenFiles
+      })
+      if (error) return fail(`${error}${writtenFilesNote(writtenFiles)}`, usage)
+      return {
+        success: true,
+        text: text.trim(),
+        model: params.model,
+        durationMs: Date.now() - startedAt,
+        ...usage,
+        ...(writtenFiles.length > 0 && { writtenFiles })
+      }
     }
 
-    return finish(true)
+    const escaped = escape as AgyEscape | null
+    if (escaped) {
+      const outcome = await revertAgyWrite(escaped)
+      console.warn(
+        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(escaped.path)} — ` +
+          `${escaped.kind === 'readonly' ? 'file write by a read-only delegate' : 'file write outside the project root'}; ` +
+          `the delegate was stopped. ${outcome}`
+      )
+      return finish(
+        escaped.kind === 'readonly'
+          ? `Refused: this delegate is read-only, so the write to ${escaped.path} was stopped. ` +
+              `The caller must pass needs: ['write'] to author files. ${outcome}`
+          : `Refused: the delegate wrote outside the project root (${escaped.path}), so it was stopped. ${outcome}`
+      )
+    }
+    if (deadline.timedOut()) return finish(deadline.timeoutMessage())
+    if (deadline.signal.aborted) return finish(CANCELLED)
+    if (caught) {
+      const last = session.proc.stderrTail().at(-1)
+      return finish(
+        `agy acp failed mid-turn: ${caught instanceof Error ? caught.message : String(caught)}.` +
+          (last ? ` Last output: ${last}` : '')
+      )
+    }
+    if (executorError) return finish(describeAgyExecutorError(executorError))
+    if (response?.stopReason !== 'end_turn') {
+      return finish(
+        `agy ended the turn without an answer (stopReason: ${response?.stopReason ?? 'none'}).`
+      )
+    }
+    return finish()
   } finally {
     deadline.dispose()
-    if (cascadeId && !completed) {
-      void client.stopCascade(cascadeId)
-    }
+    // After the turn, so the window from the first `usage_update` is known.
+    recordAgyCatalog(params.signIn, session.session, window)
+    await session.close()
   }
 }

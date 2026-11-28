@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
-import { adapterOf, useAgentConfig, usesStreamSession } from '../useAgentConfig'
+import {
+  adapterOf,
+  antigravityAdapterFor,
+  useAgentConfig,
+  usesStreamSession
+} from '../useAgentConfig'
 import { useKiroModels } from '../useKiroModels'
 import { useAntigravityModels } from '../useAntigravityModels'
 import { EMPTY_KIRO_CATALOG, type KiroCatalog } from '@shared/kiroCatalog'
@@ -134,6 +139,45 @@ describe('usesStreamSession', () => {
     } finally {
       antigravity.models.value = before
     }
+  })
+})
+
+describe('Antigravity Plan', () => {
+  const antigravity = useAntigravityModels()
+  const MODELS = [{ key: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon (High)' }]
+
+  afterEach(() => {
+    antigravity.models.value = []
+    antigravity.modes.value = []
+  })
+
+  const modesOf = (adapter: ReturnType<typeof antigravityAdapterFor>): unknown =>
+    adapter.capabilities.permissionModes
+
+  it('offers Plan only when the session has a plan mode', () => {
+    const withPlan = { loaded: true, modes: ['default', 'accept-edits', 'auto', 'plan'] }
+    const noPlan = { loaded: true, modes: ['default', 'accept-edits', 'auto'] }
+    expect(modesOf(antigravityAdapterFor(withPlan))).toEqual(['default', 'auto', 'plan'])
+    expect(modesOf(antigravityAdapterFor(noPlan))).toEqual(['default', 'auto'])
+    // Until the catalog answers, Plan stays, so a restored Plan chat isn't reset.
+    expect(modesOf(antigravityAdapterFor({ loaded: false, modes: [] }))).toContain('plan')
+  })
+
+  it('gives discovered and provisional agents the adapter the catalog decides', () => {
+    setActivePinia(createPinia())
+    const config = useAgentConfig()
+    antigravity.models.value = MODELS
+    antigravity.modes.value = ['default', 'plan']
+    const agent = config.getAgentById('antigravity:gemini-4-neon-high')!
+    expect(adapterOf(agent)?.capabilities.permissionModes).toContain('plan')
+    antigravity.modes.value = ['default', 'auto']
+    expect(
+      adapterOf(config.getAgentById('antigravity:gemini-4-neon-high')!)?.capabilities
+        .permissionModes
+    ).toEqual(['default', 'auto'])
+    expect(
+      adapterOf(config.getAgentById('antigravity:retired')!)?.capabilities.permissionModes
+    ).toEqual(['default', 'auto'])
   })
 })
 

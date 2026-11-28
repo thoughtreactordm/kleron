@@ -3,16 +3,15 @@
 //
 // Kleron brand: 'openai'
 //
-// Sources:
-//   • Source A (HTTP): When OAuth tokens exist in auth.json, polls
-//     `GET https://chatgpt.com/backend-api/wham/usage` (unverified endpoint)
-//     for subscription rate limit windows and credit balances.
-//   • Source B (session-log): Fallback when HTTP fails or is unavailable.
-//     Scans the most recent `rollout-*.jsonl` files in
-//     `<CODEX_HOME | ~/.codex>/sessions/<year>/<month>/<day>/` from the end
-//     backwards for active rate_limits and token_usage telemetry.
-//   • API Key: When only `OPENAI_API_KEY` is present (no OAuth tokens),
-//     reports source 'api-key' with unmetered / limits unavailable.
+// Kleron never reads Codex's login or calls OpenAI itself (provider terms
+// audit §4.2 / §7 item 6; the `chatgpt.com/backend-api/wham/usage` call is gone):
+//   • Sign-in: `codex login status`, which prints `Logged in using ChatGPT`,
+//     `Logged in using an API key …` or `Not logged in` (exit 1; codex-cli 0.168).
+//   • Windows: the most recent `rollout-*.jsonl` files in
+//     `<CODEX_HOME | ~/.codex>/sessions/<year>/<month>/<day>/`, scanned from
+//     the end backwards for active rate_limits and token_usage telemetry that
+//     Codex itself wrote after each turn.
+//   • API key: reports source 'api-key' with limits unavailable.
 // ---------------------------------------------------------------------------
 
 import { readdir, readFile, stat } from 'node:fs/promises'
@@ -25,27 +24,11 @@ import {
   type ProviderUsageSnapshot,
   type ProviderUsageWindow
 } from '@shared/providerUsage'
-import {
-  fetchJson,
-  readJsonFile,
-  toEpochMs,
-  UsageHttpError,
-  type ProviderUsageFetcher,
-  type UsageFetchContext
-} from './types'
+import { cliRunner, type CliCommandRunner } from './cliCommand'
+import { toEpochMs, type ProviderUsageFetcher, type UsageFetchContext } from './types'
 
-export const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
-
-export interface CodexAuthFile {
-  OPENAI_API_KEY?: string | null
-  tokens?: {
-    id_token?: string
-    access_token?: string
-    refresh_token?: string
-    account_id?: string
-  }
-  last_refresh?: string
-}
+export const CODEX_LOGIN_STATUS_ARGV = ['login', 'status']
+const CODEX_COMMAND_TIMEOUT_MS = 20_000
 
 export interface CodexRateLimitWindow {
   used_percent: number
@@ -55,6 +38,8 @@ export interface CodexRateLimitWindow {
 
 export interface CodexRateLimits {
   limit_id?: string
+  /** The ChatGPT plan (`free`, `plus`, `pro`), as Codex recorded it with the limits. */
+  plan_type?: string | null
   primary?: CodexRateLimitWindow | null
   secondary?: CodexRateLimitWindow | null
   credits?: {
@@ -64,7 +49,7 @@ export interface CodexRateLimits {
   } | null
 }
 
-export interface ParsedCodexHttpUsage {
+export interface ParsedCodexRateLimits {
   planName: string | null
   windows: ProviderUsageWindow[]
   credits: ProviderUsageCredits[]
@@ -74,9 +59,8 @@ export interface CodexUsageFetcherOptions {
   readFile?: (path: string) => Promise<string>
   listDir?: (path: string) => Promise<string[]>
   stat?: (path: string) => Promise<{ mtimeMs: number; isDirectory: boolean }>
-  enableHttp?: boolean
-  /** Kleron's own `Kleron/<version>`, sent instead of posing as the Codex CLI. */
-  userAgent?: string
+  /** Runs `codex` with the given argv (`login status`); injected by tests. */
+  runCommand?: CliCommandRunner
 }
 
 interface SessionScanResult {
@@ -90,23 +74,16 @@ export function resolveCodexHome(env: NodeJS.ProcessEnv, homeDir: string): strin
   return custom ? custom : join(homeDir, '.codex')
 }
 
-export function resolveCodexAuthPath(env: NodeJS.ProcessEnv, homeDir: string): string {
-  return join(resolveCodexHome(env, homeDir), 'auth.json')
-}
-
 export function resolveCodexSessionsDir(env: NodeJS.ProcessEnv, homeDir: string): string {
   return join(resolveCodexHome(env, homeDir), 'sessions')
 }
 
 // ---------------------------------------------------------------------------
-// Source A: HTTP endpoint parser
-//
-// NOTE: This endpoint is UNVERIFIED upstream and may change shape or
-// availability. All parsing is defensive so that unexpected responses or
-// missing properties are handled gracefully without throwing.
+// Rate-limit parser: a session log's `rate_limits` block into windows. Parsing
+// is defensive, so an unexpected shape never throws.
 // ---------------------------------------------------------------------------
 
-export function parseCodexUsageHttp(raw: unknown, now: number): ParsedCodexHttpUsage {
+export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRateLimits {
   const windows: ProviderUsageWindow[] = []
   const credits: ProviderUsageCredits[] = []
 
@@ -211,7 +188,7 @@ export function parseCodexUsageHttp(raw: unknown, now: number): ParsedCodexHttpU
 }
 
 // ---------------------------------------------------------------------------
-// Source B: Session log helpers and parsers
+// Session log helpers and parsers
 // ---------------------------------------------------------------------------
 
 /**
@@ -425,14 +402,15 @@ async function readSessionLogSnapshot(
   )
 
   if (rateLimits) {
-    const { windows, credits } = parseCodexUsageHttp(
-      { rate_limits: rateLimits, credits: rateLimits.credits },
+    const { planName, windows, credits } = parseCodexRateLimits(
+      { rate_limits: rateLimits, credits: rateLimits.credits, plan_type: rateLimits.plan_type },
       ctx.now
     )
 
     return makeUsageSnapshot('openai', {
       updatedAt: ctx.now,
       available: true,
+      planName: planName ? planName.charAt(0).toUpperCase() + planName.slice(1) : null,
       limitsAvailable: windows.length > 0,
       windows,
       credits,
@@ -458,7 +436,8 @@ async function readSessionLogSnapshot(
     limitsAvailable: false,
     windows: [],
     source: 'session-log',
-    error: 'No Codex usage data found. Use Codex CLI with a ChatGPT subscription to see usage.'
+    error:
+      'No Codex usage yet. Codex records its limits after each turn, so they show after your next one.'
   })
 }
 
@@ -477,8 +456,16 @@ function codexSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
   return makeUsageSnapshot('openai', {
     updatedAt: ctx.now,
     signedOut: true,
-    error: `No Codex login found in ${resolveCodexHome(ctx.env, ctx.homeDir)}. Run \`codex login\`.`
+    error: 'Codex is not signed in. Run `codex login`.'
   })
+}
+
+/** How `codex login status` says the CLI is signed in, from its output. */
+export function codexLoginKind(output: string): 'chatgpt' | 'api-key' | 'signed-out' | null {
+  if (/not logged in/i.test(output)) return 'signed-out'
+  if (/logged in using an? api key/i.test(output)) return 'api-key'
+  if (/logged in/i.test(output)) return 'chatgpt'
+  return null
 }
 
 export function createCodexUsageFetcher(
@@ -487,36 +474,33 @@ export function createCodexUsageFetcher(
   const readFileFn = options.readFile ?? defaultReadFile
   const listDirFn = options.listDir ?? defaultListDir
   const statFn = options.stat ?? defaultStat
-
-  async function readAuth(
-    ctx: UsageFetchContext
-  ): Promise<{ auth: CodexAuthFile | null; apiKey?: string; accessToken?: string }> {
-    const auth = await readJsonFile<CodexAuthFile>(
-      resolveCodexAuthPath(ctx.env, ctx.homeDir),
-      readFileFn
-    )
-    return {
-      auth,
-      apiKey: auth?.OPENAI_API_KEY?.trim(),
-      accessToken: auth?.tokens?.access_token?.trim()
-    }
-  }
+  const run =
+    options.runCommand ??
+    cliRunner(process.platform === 'win32' ? 'codex.cmd' : 'codex', {
+      cwdName: 'kleron-codex-usage',
+      timeoutMs: CODEX_COMMAND_TIMEOUT_MS
+    })
 
   return {
     brand: 'openai',
+    // Gated by `usage.readLogin.codex`: off, Kleron neither runs codex nor reads its logs.
     readsCliLogin: true,
-    async checkSignedOut(ctx) {
-      const { auth, apiKey, accessToken } = await readAuth(ctx)
-      return !auth || (!accessToken && !apiKey) ? codexSignedOut(ctx) : null
-    },
     async fetch(ctx): Promise<ProviderUsageSnapshot> {
       try {
-        const { auth, apiKey, accessToken } = await readAuth(ctx)
-
-        if (!auth || (!accessToken && !apiKey)) return codexSignedOut(ctx)
-
-        // API-key-only login (OPENAI_API_KEY set, no tokens)
-        if (!accessToken && apiKey) {
+        const status = await run(CODEX_LOGIN_STATUS_ARGV)
+        const kind = codexLoginKind(`${status.stdout}\n${status.stderr}`)
+        if (kind === 'signed-out') return codexSignedOut(ctx)
+        if (!kind) {
+          const why =
+            !status.ok && status.notInstalled
+              ? 'Codex (`codex`) was not found on your PATH.'
+              : !status.ok && status.timedOut
+                ? '`codex login status` timed out.'
+                : '`codex login status` printed an unrecognised format.'
+          ctx.log(why)
+          return makeUsageSnapshot('openai', { updatedAt: ctx.now, error: why })
+        }
+        if (kind === 'api-key') {
           return makeUsageSnapshot('openai', {
             updatedAt: ctx.now,
             available: true,
@@ -526,48 +510,6 @@ export function createCodexUsageFetcher(
             error: null
           })
         }
-
-        // Source A: HTTP endpoint (when accessToken exists and options.enableHttp !== false)
-        if (accessToken && options.enableHttp !== false) {
-          try {
-            const headers: Record<string, string> = {
-              Authorization: `Bearer ${accessToken}`,
-              Accept: 'application/json',
-              'User-Agent': options.userAgent ?? 'Kleron'
-            }
-            if (auth.tokens?.account_id?.trim()) {
-              headers['chatgpt-account-id'] = auth.tokens.account_id.trim()
-            }
-
-            const raw = await fetchJson(ctx, CODEX_USAGE_URL, {
-              method: 'GET',
-              headers
-            })
-
-            const { planName, windows, credits } = parseCodexUsageHttp(raw, ctx.now)
-            return makeUsageSnapshot('openai', {
-              updatedAt: ctx.now,
-              available: true,
-              planName,
-              windows,
-              credits,
-              source: 'oauth-api'
-            })
-          } catch (err) {
-            if (err instanceof UsageHttpError && err.status === 401) {
-              return makeUsageSnapshot('openai', {
-                updatedAt: ctx.now,
-                signedOut: true,
-                source: 'oauth-api',
-                error: 'Codex login expired. Run `codex login`.'
-              })
-            }
-            const msg = err instanceof Error ? err.message : String(err)
-            ctx.log(`Codex HTTP usage failed, falling back to session logs: ${msg}`)
-          }
-        }
-
-        // Source B: Session logs fallback
         return await readSessionLogSnapshot(ctx, listDirFn, statFn, readFileFn)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)

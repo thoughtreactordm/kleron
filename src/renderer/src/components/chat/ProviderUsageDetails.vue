@@ -46,7 +46,7 @@
         color="neutral"
         variant="subtle"
         block
-        @click="openSettingsAt({ section: 'chat', query: 'usage.readCliLogins' })"
+        @click="openSettingsAt({ section: 'accounts' })"
       />
     </template>
     <UButton
@@ -180,7 +180,6 @@ const signInLabel = computed(() => {
 const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
   'oauth-api': 'account API',
   'session-log': 'CLI session log',
-  'language-server': 'language server',
   'api-key': 'API key',
   'ide-state': 'IDE login',
   'cli-command': 'CLI command',

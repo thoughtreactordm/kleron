@@ -1003,18 +1003,28 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
+      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude and Codex, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
     group: 'chat',
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
   {
-    key: 'usage.readCliLogins',
-    label: 'Read Claude Code and Codex Logins',
+    key: 'usage.readLogin.claude',
+    label: 'Check Claude Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
-      'To show plan limits, Kleron reads the login the Claude Code CLI saved (~/.claude/.credentials.json, or the macOS Keychain) and sends it only to api.anthropic.com/api/oauth/usage, and reads the Codex login (~/.codex/auth.json) and sends it only to chatgpt.com/backend-api/wham/usage. Read-only: Kleron never refreshes, copies or stores either token. Off, neither login is read, nothing is sent, and the usage bars for those two show "usage reading off".',
-    group: 'chat',
+      'To show Claude plan limits, Kleron runs `claude auth status` and `claude -p /usage`, which Claude Code answers locally with no agent turn and no saved session. Claude Code uses its own login; Kleron never reads it or calls Anthropic itself. Off, Kleron never runs them, and Claude usage shows "usage reading off".',
+    group: 'accounts',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
+    key: 'usage.readLogin.codex',
+    label: 'Check Codex Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'To show Codex plan limits, Kleron runs `codex login status` and reads the rate limits Codex writes to its session logs (~/.codex/sessions) after each turn. Kleron never reads the Codex login or calls OpenAI itself. Off, Kleron neither runs Codex nor reads its logs, and Codex usage shows "usage reading off".',
+    group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
@@ -1472,7 +1482,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+      "Let delegates run shell commands via the `bash` tool (or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
     group: 'delegation'
   },
   {
@@ -1635,6 +1645,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
     group: 'agents'
+  },
+  {
+    key: 'chat.codexSandbox',
+    label: 'Sandbox Codex Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Codex chat turns in Codex's workspace-write sandbox: edits and commands stay inside the project folder, with no network for commands. Off, Codex runs with --dangerously-bypass-approvals-and-sandbox and can touch anything your user can, though Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
+  },
+  {
+    key: 'chat.cursorSandbox',
+    label: 'Sandbox Cursor Chats',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Run Cursor chat turns with --sandbox enabled, which confines the writes of the commands it runs. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, still apply.",
+    group: 'agents',
+    tier: 'ungated' // safety control: every mode must be able to turn it on
   },
 
   // ── Project Management — Kanban ───────────────────────────────────────────
@@ -2176,13 +2206,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true
   },
   {
-    key: 'antigravity.overrideIdeVersion',
-    label: 'Override IDE Version',
-    valueType: 'string',
-    default: '',
+    key: 'antigravity.enabled',
+    label: 'Use Antigravity (Google)',
+    valueType: 'boolean',
+    default: false,
     description:
-      'Explicit Antigravity IDE version to identify as when talking to the local language server. Leave empty to auto-detect the installed app version.',
-    group: 'agents'
+      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy`.",
+    group: 'agents',
+    tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
   },
   {
     key: 'antigravity.turnTimeoutMs',
@@ -2192,41 +2223,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
-    description:
-      'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
+    description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
     group: 'agents'
   },
   {
-    key: 'antigravity.backgroundWaitMaxSeconds',
-    label: 'Background Wait Max (seconds)',
-    valueType: 'number',
-    default: 900,
-    min: 0,
-    max: 7200,
-    step: 60,
-    description:
-      'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
-    group: 'agents'
-  },
-  {
-    key: 'antigravity.endCommandsOnClose',
-    label: 'End commands when a chat closes',
-    valueType: 'boolean',
-    default: false,
-    description:
-      "When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them.",
-    group: 'agents',
-    tier: { min: 'nimble' }
-  },
-  {
-    key: 'antigravity.transport',
-    label: 'Turn Updates',
+    key: 'antigravity.apiAuth',
+    label: 'Sign-in',
     valueType: 'string',
-    default: 'auto',
+    default: 'google',
     description:
-      'How Kleron follows a Gemini turn. Auto subscribes to the language server’s push updates (live text, faster tool cards) and falls back to polling when the stream is unavailable. Poll never subscribes.',
+      'How Kleron signs Google’s `agy acp` in. Google uses the sign-in the Antigravity CLI already has, so Kleron never sees a token; that is your subscription, which runs chat only, because its terms don’t allow delegates. A Gemini API key or Vertex (Application Default Credentials) runs chat and Gemini delegates.',
     group: 'agents',
-    enum: ['auto', 'poll']
+    enum: ['google', 'api-key', 'vertex'],
+    tier: 'ungated' // sub-setting of antigravity.enabled
+  },
+  {
+    key: 'antigravity.geminiApiKey',
+    label: 'Gemini API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Gemini Developer API key from AI Studio, passed to `agy acp` as GEMINI_API_KEY. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'agents',
+    secret: true,
+    tier: 'ungated' // sub-setting of antigravity.apiAuth
   },
   {
     key: 'kiro.turnTimeoutMs',
