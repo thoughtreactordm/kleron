@@ -1,45 +1,42 @@
 <template>
-  <UTable
-    v-model:expanded="expanded"
-    :data="chats"
-    :columns="columns"
-    :get-row-id="(chat: ChatDbUsage) => chat.hash"
-    :ui="{
-      root: 'ml-6 rounded-md ring ring-default bg-default',
-      thead: 'hidden',
-      td: 'py-1.5 px-2 align-top whitespace-normal'
-    }"
-  >
-    <template #name-cell="{ row }">
-      <div class="flex min-w-0 items-start gap-1">
+  <!-- A flat list inside the Chat history row: no box of its own, just dividers. -->
+  <div class="divide-y divide-default pl-8">
+    <UCollapsible
+      v-for="chat in chats"
+      :key="chat.hash"
+      :open="openHashes.has(chat.hash)"
+      @update:open="(value: boolean) => setOpen(chat, value)"
+    >
+      <div class="flex min-w-0 cursor-pointer items-start gap-1 py-1.5">
         <UButton
           icon="i-lucide-chevron-right"
           size="xs"
           color="neutral"
           variant="ghost"
           square
-          :aria-label="`Show what ${row.original.name}'s history holds`"
-          :ui="{ leadingIcon: ['transition-transform', row.getIsExpanded() ? 'rotate-90' : ''] }"
-          @click="toggle(row)"
+          :aria-label="`Show what ${chat.name}'s history holds`"
+          :ui="{
+            leadingIcon: ['transition-transform', openHashes.has(chat.hash) ? 'rotate-90' : '']
+          }"
         />
         <div class="min-w-0 flex-1">
           <p
             class="break-all"
-            :class="row.original.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
+            :class="chat.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
           >
-            {{ row.original.name }}
+            {{ chat.name }}
           </p>
           <p class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-muted">
-            {{ formatDiskSize(row.original.bytes) }}
+            {{ formatDiskSize(chat.bytes) }}
             <UBadge
-              v-if="row.original.owner === 'orphan'"
+              v-if="chat.owner === 'orphan'"
               label="Orphaned"
               size="sm"
               color="warning"
               variant="subtle"
             />
             <UBadge
-              v-else-if="row.original.live"
+              v-else-if="chat.live"
               label="Open"
               size="sm"
               color="success"
@@ -51,47 +48,49 @@
               color="neutral"
               variant="link"
               class="p-0"
-              :loading="busy.has(`compact:${row.original.hash}`)"
-              @click="requestCompact(row.original)"
+              :loading="busy.has(`compact:${chat.hash}`)"
+              @click.stop="requestCompact(chat)"
             />
           </p>
         </div>
       </div>
-    </template>
 
-    <template #expanded="{ row }">
-      <div class="pl-7 text-sm">
-        <p
-          v-if="details.get(row.original.hash) === 'loading'"
-          class="text-muted"
-        >
-          Reading…
-        </p>
-        <template v-else-if="detailOf(row.original.hash)">
-          <p class="text-xs text-muted mb-1">
-            Compact gives back about
-            {{ formatDiskSize(detailOf(row.original.hash)!.reclaimableBytes) }}.
-          </p>
-          <div
-            v-for="part in detailOf(row.original.hash)!.parts"
-            :key="part.type"
-            class="flex items-center gap-2 py-0.5"
+      <template #content>
+        <div class="pb-2 pl-7 text-sm">
+          <p
+            v-if="details.get(chat.hash) === 'loading'"
+            class="text-xs text-muted"
           >
-            <span class="min-w-0 flex-1 truncate">{{ partLabel(part.type) }}</span>
-            <span class="text-xs text-dimmed tabular-nums">{{ part.count }} parts</span>
-            <span class="text-right tabular-nums text-muted">
-              {{ formatDiskSize(part.bytes) }}
-            </span>
-          </div>
-        </template>
-      </div>
-    </template>
-  </UTable>
+            Reading…
+          </p>
+          <template v-else-if="detailOf(chat.hash)">
+            <p class="text-xs text-muted mb-1">
+              {{
+                detailOf(chat.hash)!.reclaimableBytes > 0
+                  ? `Compact gives back about ${formatDiskSize(detailOf(chat.hash)!.reclaimableBytes)}.`
+                  : 'Already compact.'
+              }}
+            </p>
+            <div
+              v-for="part in detailOf(chat.hash)!.parts"
+              :key="part.type"
+              class="flex items-center gap-2 py-0.5"
+            >
+              <span class="min-w-0 flex-1 truncate text-muted">{{ partLabel(part.type) }}</span>
+              <span class="text-xs text-dimmed tabular-nums">{{ part.count }} parts</span>
+              <span class="text-right tabular-nums text-muted">
+                {{ formatDiskSize(part.bytes) }}
+              </span>
+            </div>
+          </template>
+        </div>
+      </template>
+    </UCollapsible>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import type { TableColumn, TableRow } from '@nuxt/ui'
+import { reactive } from 'vue'
 import type { ChatDbDetail, ChatDbUsage } from '@shared/storage'
 import { formatDiskSize } from '@shared/storage'
 import { useStorage } from '@renderer/composables/useStorage'
@@ -100,14 +99,15 @@ defineProps<{ chats: ChatDbUsage[] }>()
 
 const { busy, details, loadDetail, requestCompact } = useStorage()
 
-const columns: TableColumn<ChatDbUsage>[] = [{ id: 'name' }]
+/** Hashes of the dbs whose breakdown is open. */
+const openHashes = reactive(new Set<string>())
 
-const expanded = ref<Record<string, boolean>>({})
-
-/** Part sizes are read only when a row opens: it scans the whole table. */
-function toggle(row: TableRow<ChatDbUsage>): void {
-  if (!row.getIsExpanded()) void loadDetail(row.original.hash)
-  row.toggleExpanded()
+/** Part sizes are read only when a db opens: it scans the whole table. */
+function setOpen(chat: ChatDbUsage, value: boolean): void {
+  if (value) {
+    openHashes.add(chat.hash)
+    void loadDetail(chat.hash)
+  } else openHashes.delete(chat.hash)
 }
 
 function detailOf(hash: string): ChatDbDetail | null {

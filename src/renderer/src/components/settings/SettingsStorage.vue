@@ -39,8 +39,7 @@
         :ui="{
           root: 'rounded-md ring ring-default',
           thead: 'hidden',
-          td: 'py-2 px-2 align-top whitespace-normal',
-          tr: 'data-[expanded=true]:bg-elevated/50'
+          td: 'py-2 px-2 align-top whitespace-normal'
         }"
       >
         <template #category-cell="{ row }">
