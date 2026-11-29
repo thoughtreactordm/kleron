@@ -1640,7 +1640,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands.',
+      'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands. Git commits still work.',
     group: 'agents',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
