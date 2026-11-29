@@ -1,5 +1,6 @@
 <template>
   <UModal
+    v-if="orphanMounted"
     :open="orphanOpen"
     title="Re-run this card?"
     @update:open="actions.dismissOrphan"
@@ -30,6 +31,7 @@
   </UModal>
 
   <WorktreeDiscardDialog
+    v-if="discardMounted"
     :open="discardOpen"
     :branch-name="discardBranch"
     @confirm="actions.confirmDiscard"
@@ -39,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, unref } from 'vue'
+import { computed, ref, unref, watch, type Ref } from 'vue'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
@@ -50,4 +52,18 @@ const orphanTitle = computed(() => unref(props.actions.orphanTitle))
 const kicking = computed(() => unref(props.actions.kicking))
 const discardOpen = computed(() => unref(props.actions.discardDialogOpen))
 const discardBranch = computed(() => unref(props.actions.discardTarget)?.branch ?? '')
+
+// Every kanban card owns a set of these, and a chat transcript can show dozens
+// of cards (WS25-21). A closed UModal still mounts its dialog root, portal and
+// teleport, so each one mounts the first time it opens and then stays, which
+// keeps its close animation.
+function mountedOnceOpen(open: Ref<boolean>): Ref<boolean> {
+  const mounted = ref(open.value)
+  watch(open, (isOpen) => {
+    if (isOpen) mounted.value = true
+  })
+  return mounted
+}
+const orphanMounted = mountedOnceOpen(orphanOpen)
+const discardMounted = mountedOnceOpen(discardOpen)
 </script>
