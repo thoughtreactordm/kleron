@@ -1,15 +1,15 @@
 ---
 taskId: 01M3HWA47W2B029QB6AG4KDWHF
 title: Normalize filesystem IPC error handling and workspace boundary semantics
-status: todo
+status: done
 priority: high
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-4
-order: 30
+order: 4
 created: '2026-09-27T16:48:58.090Z'
-updated: '2026-11-10T22:10:37.887Z'
+updated: '2026-11-29T04:39:12.329Z'
 ---
 Filesystem IPC handlers still throw raw errors across the IPC boundary and signal a missing file with `null`. `fs:readFile` and `fs:readFileBytes` return `null` when the file is missing. The preload wrappers (`src/preload/index.ts`, `fsReadFile` / `fsReadFileBytes`) turn that into `Error("File not found: ...")`, so the `Promise<string>` / `Promise<Uint8Array>` types in `src/preload/index.d.ts` now match the runtime. That part is done. What remains is the raw IPC contract and the message wording. `fs:exists` calls `assertWithinWorkspace` and throws `Error("Path is outside the workspace")` instead of answering. Electron wraps that as `Error invoking remote method 'fs:exists': ...`.
 

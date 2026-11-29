@@ -3,15 +3,15 @@ taskId: 01M3HW9KMDJ0PRTYP4C38DY9CR
 title: >-
   Install rate-limited error toasts for unhandled rejections and Vue runtime
   errors
-status: todo
+status: done
 priority: high
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-1
-order: 27
+order: 2
 created: '2026-09-27T16:48:41.083Z'
-updated: '2026-11-10T22:10:37.837Z'
+updated: '2026-11-29T04:26:42.311Z'
 ---
 Unhandled promise rejections and Vue component errors currently log to diagnostics buffers and DevTools, but give the user no visible feedback when an interaction dies. This card wires unhandled rejections and Vue runtime errors in `install.ts` to `notifyError` (`src/renderer/src/utils/notifyError.ts`, added in `fix/chat-file-open-errors`), rate-limits and dedupes rapid failures, filters out known benign noise, links directly to the diagnostics log, and disables toasts during development HMR updates.
 

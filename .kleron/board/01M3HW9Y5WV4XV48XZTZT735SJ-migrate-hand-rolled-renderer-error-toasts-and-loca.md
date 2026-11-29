@@ -3,15 +3,15 @@ taskId: 01M3HW9Y5WV4XV48XZTZT735SJ
 title: >-
   Migrate hand-rolled renderer error toasts and local failure helpers to
   notifyError
-status: todo
+status: done
 priority: medium
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-3
-order: 29
+order: 3
 created: '2026-09-27T16:48:51.883Z'
-updated: '2026-11-10T22:10:37.867Z'
+updated: '2026-11-29T04:32:42.325Z'
 ---
 Renderer files still call `toast.add` / `useToast().add` with `color: 'error'` directly, with inconsistent icons, differing timeouts, and no shared deduplication. This card migrates those hand-rolled error toasts to `notifyError` (`src/renderer/src/utils/notifyError.ts`) and standardizes error titles, descriptions, and icons.
 

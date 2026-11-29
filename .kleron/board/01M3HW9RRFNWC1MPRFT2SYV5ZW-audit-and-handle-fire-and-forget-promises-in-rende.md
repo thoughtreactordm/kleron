@@ -1,15 +1,15 @@
 ---
 taskId: 01M3HW9RRFNWC1MPRFT2SYV5ZW
 title: Audit and handle fire-and-forget promises in renderer user actions
-status: todo
+status: done
 priority: high
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-2
-order: 28
+order: 5
 created: '2026-09-27T16:48:46.332Z'
-updated: '2026-11-10T22:10:37.850Z'
+updated: '2026-11-29T05:00:12.340Z'
 ---
 Many click, keydown, and template event handlers call asynchronous operations with `void somePromise()` or leave them un-awaited without handling rejections. When the action fails, the promise rejects silently and the interface looks dead. This card audits user-triggered async handlers across the renderer and routes failures to `notifyError` (`src/renderer/src/utils/notifyError.ts`).
 

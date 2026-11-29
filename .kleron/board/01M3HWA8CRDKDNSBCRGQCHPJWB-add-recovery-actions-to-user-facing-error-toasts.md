@@ -1,15 +1,15 @@
 ---
 taskId: 01M3HWA8CRDKDNSBCRGQCHPJWB
 title: Add recovery actions to user-facing error toasts
-status: todo
+status: done
 priority: medium
 labels:
   - error-handling
 workstream: WS26
 workstreamId: WS26-5
-order: 31
+order: 6
 created: '2026-09-27T16:49:02.342Z'
-updated: '2026-11-10T22:10:37.902Z'
+updated: '2026-11-29T05:07:42.338Z'
 ---
 Error toasts often report a failure without a direct next step. Error toasts should carry action buttons (`Retry`, `Copy command`, `Open settings`) whenever a remedy exists. `notifyError` (`src/renderer/src/utils/notifyError.ts`) already accepts `actions`, and several call sites use it. Follow those:
 

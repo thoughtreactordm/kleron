@@ -180,7 +180,8 @@
       "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
       "color": "red",
       "order": 25,
-      "cardCounter": 9
+      "cardCounter": 9,
+      "integrationBranch": "0-28-1/integration"
     },
     {
       "tag": "WS27",
