@@ -188,7 +188,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useSlots, watch } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
@@ -287,6 +287,7 @@ const kiro = useKiroModels()
 // AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
 // many callers that drive it purely via its trigger button.
 const open = defineModel<boolean>('open', { default: false })
+const slots = useSlots()
 
 const [DefineFooter, ReuseFooter] = createReusableTemplate()
 
@@ -743,6 +744,8 @@ function onPaletteSelect(value: unknown): void {
   // `brand-*` rows are placeholders (not installed / still loading).
   if (!id || id.startsWith('brand-') || props.listDisabled) return
   emit('select', id)
-  open.value = false
+  // With a tuning strip, picking a model reveals its effort/context/mode, so the
+  // sheet stays open; Escape or a click outside closes it (WS10-19).
+  if (!slots.strip) open.value = false
 }
 </script>
