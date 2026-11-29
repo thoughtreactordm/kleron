@@ -1,0 +1,181 @@
+import { computed, watch, type Ref } from 'vue'
+import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import { adapterOf, usesStreamSession } from '@renderer/composables/useAgentConfig'
+import { isHttpAgenticBrand } from '@shared/adapters'
+import { resolvePermissionMode } from '@shared/agents/chatBounds'
+import type { EffortLevel } from '@renderer/types'
+
+export type PermissionMode = 'default' | 'auto' | 'plan'
+
+export interface PermissionModeInfo {
+  value: PermissionMode
+  label: string
+  icon: string
+  color: 'neutral' | 'primary' | 'warning'
+  hint: string
+}
+
+/** Leanest to richest, so the effort pills read as a scale. */
+const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
+  { value: null, label: 'Default' },
+  { value: 'none', label: 'None' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'XHigh' },
+  { value: 'max', label: 'Max' },
+  { value: 'ultracode', label: 'Ultracode' }
+]
+
+export const PERMISSION_MODES: PermissionModeInfo[] = [
+  {
+    value: 'default',
+    label: 'Default',
+    icon: 'i-lucide-shield-check',
+    color: 'neutral',
+    hint: 'Ask before each file edit, command, or tool use.'
+  },
+  {
+    value: 'auto',
+    label: 'Auto',
+    icon: 'i-lucide-zap',
+    color: 'primary',
+    hint: 'Run tools without prompting. Questions still surface.'
+  },
+  {
+    value: 'plan',
+    label: 'Plan',
+    icon: 'i-lucide-clipboard-list',
+    color: 'warning',
+    hint: 'Research and present a plan for approval before executing.'
+  }
+]
+
+/** Ollama context-window stops (`ollama.numCtx`). */
+export const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
+
+export const ctxLabel = (v: number): string => (v >= 1024 ? `${v / 1024}k` : String(v))
+
+/**
+ * The composer's per-conversation tuning: effort, permission mode and the
+ * Ollama context window. Shared by the picker's tuning strip and the trigger
+ * badges (WS10-19), so both read the same gating.
+ */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+export function useComposerTuning(convId: Ref<string | null>) {
+  const chatStore = useChatStore()
+  const settingsStore = useSettingsStore()
+  const ollama = useOllamaModels()
+
+  const agent = computed(() => chatStore.agentConfigFor(convId.value))
+  const isOllama = computed(() => agent.value?.brand === 'ollama')
+
+  // ── Effort ─────────────────────────────────────────────────────────────
+  const showEffort = computed(
+    () =>
+      !isOllama.value &&
+      !!agent.value?.supportsEffort &&
+      settingsStore.get('chat.showEffortPicker') !== false
+  )
+  /** The effort the next send uses: the selection, bounded by chat.effortCeiling. */
+  const sentEffort = computed(() => chatStore.effectiveEffortFor(convId.value))
+  const effortOptions = computed(() => {
+    const offered = chatStore.effortOptionsFor(agent.value)
+    return EFFORT_ORDER.filter((o) => offered.includes(o.value))
+  })
+  const effortLabel = computed(
+    () => EFFORT_ORDER.find((o) => o.value === sentEffort.value)?.label ?? 'Default'
+  )
+  function setEffort(value: EffortLevel | null): void {
+    chatStore.setComposerEffort(convId.value, value)
+  }
+
+  // ── Permission mode (stream-pipeline agents) ───────────────────────────
+  const ollamaModel = computed(() => (isOllama.value ? (agent.value?.model ?? null) : null))
+  watch(
+    ollamaModel,
+    (model) => {
+      if (model) void ollama.ensureToolSupport(model)
+    },
+    { immediate: true }
+  )
+
+  const httpAgenticSupportsPlan = computed(() => {
+    const a = agent.value
+    if (!a || !isHttpAgenticBrand(a.brand)) return false
+    if (a.brand === 'ollama') return !!a.model && ollama.supportsTools(a.model)
+    return a.supportsToolUse === true
+  })
+
+  const allowAuto = computed(() => settingsStore.get('chat.allowAutoPermission') !== false)
+
+  /** Modes this agent can run, after the Auto policy (WS24-9). */
+  const availableModes = computed(() => {
+    const brandModes = agent.value
+      ? adapterOf(agent.value)?.capabilities.permissionModes
+      : undefined
+    const allowed = [...(brandModes ?? [])]
+    if (httpAgenticSupportsPlan.value && !allowed.includes('plan')) allowed.push('plan')
+    return PERMISSION_MODES.filter(
+      (m) =>
+        allowed.includes(m.value) &&
+        resolvePermissionMode(m.value, allowAuto.value, brandModes) === m.value
+    )
+  })
+
+  /** Every mode the row lists: Auto leaves it entirely when policy forbids it. */
+  const listedModes = computed(() =>
+    PERMISSION_MODES.filter((m) => m.value !== 'auto' || allowAuto.value)
+  )
+
+  const showMode = computed(
+    () => usesStreamSession(agent.value, settingsStore) && availableModes.value.length > 0
+  )
+
+  const activeMode = computed(() => {
+    const stored = chatStore.permissionModeFor(convId.value)
+    return (
+      availableModes.value.find((m) => m.value === stored) ??
+      availableModes.value[0] ??
+      PERMISSION_MODES[0]
+    )
+  })
+  function setMode(value: PermissionMode): void {
+    chatStore.setPermissionModeFor(convId.value, value)
+  }
+
+  // ── Ollama context window ──────────────────────────────────────────────
+  const showContext = isOllama
+  const ctxIndex = computed({
+    get: () => {
+      const idx = OLLAMA_CTX_STEPS.indexOf(settingsStore.get('ollama.numCtx') as number)
+      return idx >= 0 ? idx : 2
+    },
+    set: (idx: number) => {
+      settingsStore.set('ollama.numCtx', OLLAMA_CTX_STEPS[idx] ?? 8192)
+    }
+  })
+  const ctxValueLabel = computed(() => ctxLabel(OLLAMA_CTX_STEPS[ctxIndex.value] ?? 8192))
+
+  const hasTuning = computed(() => showEffort.value || showContext.value || showMode.value)
+
+  return {
+    agent,
+    showEffort,
+    sentEffort,
+    effortOptions,
+    effortLabel,
+    setEffort,
+    showMode,
+    listedModes,
+    availableModes,
+    activeMode,
+    setMode,
+    showContext,
+    ctxIndex,
+    ctxValueLabel,
+    hasTuning
+  }
+}

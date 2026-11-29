@@ -16,23 +16,64 @@
         aria-label="Toggle conversation sidebar"
         @click="chatStore.toggleSidebar()"
       />
+      <!-- One trigger for model + effort + context + mode (WS10-19). The list
+           and effort/context lock mid-turn; the trigger and mode stay live. -->
       <AgentSelector
         v-model:open="agentPickerOpen"
         :selected-id="composerAgent?.id"
-        :disabled="props.streaming"
+        :list-disabled="props.streaming"
+        tab-join
         @select="emit('agentChange', $event)"
-      />
+      >
+        <template #trigger-badges>
+          <UBadge
+            v-if="!compact && tuning.showEffort.value && tuning.sentEffort.value !== null"
+            icon="i-lucide-brain"
+            :label="tuning.effortLabel.value"
+            color="neutral"
+            variant="soft"
+            size="sm"
+          />
+          <UBadge
+            v-if="!compact && tuning.showContext.value"
+            icon="i-lucide-brain-cog"
+            :label="tuning.ctxValueLabel.value"
+            color="neutral"
+            variant="soft"
+            size="sm"
+          />
+          <UBadge
+            v-if="tuning.showMode.value && tuning.activeMode.value.value !== 'default'"
+            :icon="tuning.activeMode.value.icon"
+            :label="compact ? undefined : tuning.activeMode.value.label"
+            :color="tuning.activeMode.value.color"
+            variant="soft"
+            size="sm"
+          />
+        </template>
+        <template
+          v-if="tuning.hasTuning.value"
+          #strip
+        >
+          <ComposerTuneStrip
+            :conversation-id="convId"
+            :streaming="props.streaming"
+          />
+        </template>
+      </AgentSelector>
       <!-- Wide: controls inline. Narrow (~320px): collapse into an overflow
            popover so the composer stays usable without horizontal clipping.
            Same conversation target either way (WS17-5). -->
       <ComposerControlsCluster
         v-if="!compact"
         :conversation-id="convId"
+        :icon-only="narrow"
         :streaming="props.streaming"
         :embedded="embedded"
       />
+      <!-- Embedded chat hides cwd/FAFO/Fresh, so there's nothing to fold. -->
       <UPopover
-        v-else
+        v-else-if="!embedded"
         :content="{ align: 'start' }"
       >
         <UButton
@@ -61,7 +102,7 @@
         color="neutral"
         size="xs"
         icon="i-lucide-trash-2"
-        :label="compact ? undefined : 'Clear'"
+        :label="narrow ? undefined : 'Clear'"
         aria-label="Clear chat"
         :disabled="props.streaming"
         @click="emit('clearChat')"
@@ -76,6 +117,8 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import ComposerControlsCluster from '@renderer/components/chat/ComposerControlsCluster.vue'
+import ComposerTuneStrip from '@renderer/components/chat/ComposerTuneStrip.vue'
+import { useComposerTuning } from '@renderer/composables/useComposerTuning'
 
 const props = defineProps<{
   /** Whether THIS panel's conversation is currently streaming. */
@@ -107,18 +150,19 @@ const { embedded } = useChatEmbed()
 // panel's own thread.
 const convId = computed(() => props.conversationId ?? null)
 const composerAgent = computed(() => chatStore.agentConfigFor(convId.value))
+const tuning = useComposerTuning(convId)
 // Clear acts on this bar's thread, so its visibility must follow that thread —
 // not the focused conversation's message count.
 const convHasMessages = computed(() => chatStore.getMessagesFor(convId.value).length > 0)
 
 // Keyboard-driven agent picker. A shortcut can't reach this popover directly,
 // so the store bumps a nonce carrying the target composer key; open only when
-// it's this bar's thread and we're not mid-turn.
+// it's this bar's thread. Mid-turn it still opens: the list is locked but mode
+// stays live (WS10-19).
 const agentPickerOpen = ref(false)
 watch(
   () => chatStore.agentPickerRequest,
   (req) => {
-    if (props.streaming) return
     if (req.key === convId.value) agentPickerOpen.value = true
   }
 )
@@ -127,15 +171,22 @@ watch(
 // Below this width the inline selector controls no longer fit alongside the
 // agent picker at the 320px chat-panel minimum, so they fold into a popover.
 const COMPACT_WIDTH = 400
+// Between compact and this, cwd/FAFO/Fresh/Clear drop their labels so the row
+// fits beside the picker's badges without wrapping (WS10-19).
+const NARROW_WIDTH = 600
 const barRef = ref<HTMLElement | null>(null)
 const compact = ref(false)
+const narrow = ref(false)
 let ro: ResizeObserver | null = null
 onMounted(() => {
   const el = barRef.value
   if (!el) return
   ro = new ResizeObserver((entries) => {
     const w = entries[0]?.contentRect.width ?? 0
-    if (w > 0) compact.value = w < COMPACT_WIDTH
+    if (w > 0) {
+      compact.value = w < COMPACT_WIDTH
+      narrow.value = w < NARROW_WIDTH
+    }
   })
   ro.observe(el)
 })
