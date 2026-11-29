@@ -89,6 +89,7 @@ import {
   resolvePosition,
   cleanupEmptyEdgeGroups,
   autoHideEdges,
+  EDGE_COLLAPSED_SIZE,
   chatZoneGroup,
   chatZoneOccupant,
   pinChatZone,
@@ -142,6 +143,7 @@ const kleronTheme = computed<DockviewTheme>(() => ({
   name: 'kleron',
   className: 'dockview-theme-kleron',
   gap: panelGap.value,
+  edgeGroupCollapsedSize: EDGE_COLLAPSED_SIZE,
   dndPanelOverlay: 'content'
 }))
 

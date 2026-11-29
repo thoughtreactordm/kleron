@@ -680,6 +680,14 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   })
 }
 
+/**
+ * A collapsed rail's width: the 36px tab strip plus the 1px it shifts onto the
+ * line, with a pixel to spare. PanelHost also passes it as the theme's
+ * `edgeGroupCollapsedSize`, because dockview's `fromJSON` re-adds rails with
+ * only an id, and the 35px library default clips the tabs' outer edge.
+ */
+export const EDGE_COLLAPSED_SIZE = 38
+
 function addEdgePlacement(
   api: DockviewApi,
   edge: EdgePlacement,
@@ -689,7 +697,7 @@ function addEdgePlacement(
     id: `edge-${edge.position}`,
     initialSize: edge.position === 'bottom' ? 240 : 280,
     minimumSize: 120,
-    collapsedSize: 38
+    collapsedSize: EDGE_COLLAPSED_SIZE
   })
   const edgeGroup = api.groups.find((g) => g.api.id === edgeApi.id)
   if (!edgeGroup) return
@@ -2045,7 +2053,7 @@ export const useLayoutStore = defineStore('layout', () => {
         id: edgeId,
         initialSize: position === 'bottom' ? 240 : 280,
         minimumSize: 120,
-        collapsedSize: 38
+        collapsedSize: EDGE_COLLAPSED_SIZE
       })
     }
 
