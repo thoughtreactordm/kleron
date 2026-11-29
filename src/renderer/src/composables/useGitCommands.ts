@@ -1,6 +1,7 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
+import { notifyError } from '@renderer/utils/notifyError'
 
 /**
  * Git command palette wiring.
@@ -15,10 +16,6 @@ import { useAppStore } from '@renderer/stores/app'
  * queues diffs for review), these helpers are headless: feedback is via toast
  * because the palette closes before the op resolves.
  */
-
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 /** True (and warns) when no project is open — callers should bail. */
 function noProject(): boolean {
@@ -48,12 +45,7 @@ async function runGitOp(
     await gitStore.refreshPanel()
     toast.add({ title: ok.title, icon: ok.icon, color: 'success' })
   } catch (e) {
-    toast.add({
-      title: failTitle,
-      description: errorMessage(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: failTitle, error: e })
   }
 }
 

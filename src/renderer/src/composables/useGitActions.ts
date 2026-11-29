@@ -5,6 +5,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
+import { notifyError } from '@renderer/utils/notifyError'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
@@ -450,17 +451,11 @@ export function useGitActions(): UseGitActions {
       const result = await ollamaGenerate(prompt, 'commitDraft')
       commitMessage.value = result.trim().replace(/^["']|["']$/g, '')
     } catch (err) {
-      const toast = useToast()
       const description =
         err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
           ? `Model not found. Update the model in Settings > Local Models.`
           : 'Could not reach Ollama. Check Settings > Local Models.'
-      toast.add({
-        title: 'Draft failed',
-        description,
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Commit draft failed', error: err, description })
     } finally {
       draftLoading.value = false
     }

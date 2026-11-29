@@ -346,14 +346,7 @@ export function useAgentCommands(): void {
       .then(() =>
         toast.add({ title: 'Speech-to-text model ready', icon: 'i-lucide-check', color: 'success' })
       )
-      .catch((e) =>
-        toast.add({
-          title: 'Model download failed',
-          description: e instanceof Error ? e.message : String(e),
-          color: 'error',
-          icon: 'i-lucide-alert-triangle'
-        })
-      )
+      .catch((e) => notifyError({ title: 'Model download failed', error: e }))
   })
 
   // ── Kleron MCP bridge (runtime adapter) ──────────────────────────────────
@@ -377,14 +370,7 @@ export function useAgentCommands(): void {
           color: 'success'
         })
       })
-      .catch((e) =>
-        toast.add({
-          title: 'Bridge status unavailable',
-          description: e instanceof Error ? e.message : String(e),
-          color: 'error',
-          icon: 'i-lucide-alert-triangle'
-        })
-      )
+      .catch((e) => notifyError({ title: 'Bridge status unavailable', error: e }))
   })
 
   registerAction('agents:bridge-restart', () => {
@@ -397,13 +383,6 @@ export function useAgentCommands(): void {
           icon: 'i-lucide-rotate-ccw'
         })
       )
-      .catch((e) =>
-        toast.add({
-          title: 'Bridge restart failed',
-          description: e instanceof Error ? e.message : String(e),
-          color: 'error',
-          icon: 'i-lucide-alert-triangle'
-        })
-      )
+      .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
   })
 }

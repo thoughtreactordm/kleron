@@ -288,6 +288,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyError } from '@renderer/utils/notifyError'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import type { AlertProps, DropdownMenuItem } from '@nuxt/ui'
@@ -423,12 +424,7 @@ const { compareVersions, openVersionSource } = useArtifactVersionActions()
 async function runVersionAction(action: Promise<string | null>): Promise<void> {
   const error = await action
   if (error) {
-    toast.add({
-      title: 'Artifact',
-      description: error,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Artifact version action failed', description: error })
   }
 }
 
@@ -543,12 +539,7 @@ async function startRefine(payload: ArtifactRefineTarget & { instruction: string
     await refine.start({ ...payload, artifactId: current.artifactId, version: current.version })
     refineOpen.value = false
   } catch (err) {
-    toast.add({
-      title: 'Refine',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Refine', error: err })
   } finally {
     starting.value = false
   }
@@ -593,12 +584,7 @@ onBeforeUnmount(() => {
 
 function report(action: string, result: { saved: boolean; path?: string; error?: string }): void {
   if (result.error) {
-    toast.add({
-      title: `${action} failed`,
-      description: result.error,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: `${action} failed`, description: result.error })
     return
   }
   // `saved: false` with no error is a cancelled dialog — say nothing.

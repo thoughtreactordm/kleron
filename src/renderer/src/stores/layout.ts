@@ -987,6 +987,9 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  // Kept off notifyError on purpose (WS26-3): the app has already recovered
+  // each time (default layout seeded, mode switch cancelled with nothing
+  // lost), so these stay amber warnings rather than error toasts.
   function toastLayoutWarning(title: string, description: string): void {
     try {
       useToast().add({ title, description, color: 'warning', icon: 'i-lucide-layout-template' })

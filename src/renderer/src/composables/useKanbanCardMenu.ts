@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { computed, ref, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanColumn, KanbanPriority } from '@shared/kanban'
@@ -316,12 +317,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       openWiki(path)
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not open in Wiki',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not open in Wiki', error: err })
       return false
     }
   }
@@ -339,12 +335,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       })
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not assign card',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not assign card', error: err })
       return false
     }
   }
@@ -354,12 +345,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       await bindings.unassign(card.taskId)
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not unassign card',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not unassign card', error: err })
       return false
     }
   }
@@ -372,12 +358,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       await previewSessions.createFromActiveConfig(root, worktree.id)
       toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
     } catch (err) {
-      toast.add({
-        title: 'Could not start preview',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not start preview', error: err })
     }
   }
 

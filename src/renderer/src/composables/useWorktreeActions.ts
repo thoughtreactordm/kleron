@@ -7,6 +7,7 @@ import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
+import { notifyError } from '@renderer/utils/notifyError'
 
 /**
  * Worktree operations (Preview / Review / Merge / Discard) for a single
@@ -78,11 +79,10 @@ export function useWorktreeActions(): WorktreeActions {
         command
       })
     } catch (err) {
-      toast.add({
-        title: 'Could not start dev server',
-        description: err instanceof Error ? err.message : 'Failed to read package.json',
-        color: 'error',
-        icon: 'i-lucide-x-circle'
+      notifyError({
+        title: 'Dev server failed to start',
+        error: err,
+        description: err instanceof Error ? undefined : "Couldn't read package.json."
       })
     }
   }
@@ -129,11 +129,10 @@ export function useWorktreeActions(): WorktreeActions {
         reviewStore.setActive(reviewStore.tabs[0].id)
       }
     } catch (err) {
-      toast.add({
+      notifyError({
         title: 'Review failed',
-        description: err instanceof Error ? err.message : 'Could not load worktree diff.',
-        color: 'error',
-        icon: 'i-lucide-x-circle'
+        error: err,
+        description: err instanceof Error ? undefined : "Couldn't load the worktree diff."
       })
     }
   }
@@ -177,12 +176,7 @@ export function useWorktreeActions(): WorktreeActions {
         })
       }
     } catch (err) {
-      toast.add({
-        title: 'Merge failed',
-        description: err instanceof Error ? err.message : 'Unknown error',
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Merge failed', error: err })
     }
   }
 
@@ -217,14 +211,13 @@ export function useWorktreeActions(): WorktreeActions {
         toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
       } catch (err) {
         worktreesStore.updateStatus(wt.id, previousStatus)
-        toast.add({
+        notifyError({
           title: 'Discard failed',
+          error: err,
           description:
             err instanceof Error
-              ? err.message
-              : 'Could not remove worktree automatically — remove manually via terminal.',
-          color: 'error',
-          icon: 'i-lucide-x-circle'
+              ? undefined
+              : "Couldn't remove the worktree automatically. Remove it from a terminal."
         })
       }
     })()

@@ -4,6 +4,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from './openSettingsAt'
+import { notifyError } from '@renderer/utils/notifyError'
 
 /**
  * Workspace command palette + File-menu wiring (WS19-16).
@@ -80,11 +81,14 @@ export async function saveWorkspaceAs(): Promise<void> {
   const filePath = await window.api.workspaceSaveAsDialog()
   if (!filePath) return
   const result = await useWorkspaceStore().saveAs(filePath)
-  useToast().add(
-    result.ok
-      ? { title: 'Workspace saved', color: 'success', icon: 'i-lucide-save' }
-      : { title: 'Could not save workspace', color: 'error', icon: 'i-lucide-alert-circle' }
-  )
+  if (result.ok) {
+    useToast().add({ title: 'Workspace saved', color: 'success', icon: 'i-lucide-save' })
+  } else {
+    notifyError({
+      title: 'Could not save workspace',
+      description: `Couldn't write ${filePath}. Check the folder is writable and try again.`
+    })
+  }
 }
 
 export async function openWorkspaceFromDialog(): Promise<void> {

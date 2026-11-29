@@ -7,6 +7,7 @@ import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import type { GitRepoFailure } from '@shared/gitHealth'
 import { samePath } from '@renderer/utils/samePath'
+import { notifyError } from '@renderer/utils/notifyError'
 
 // Priority order: lower index = higher priority
 const STATUS_PRIORITY: GitFileStatusValue[] = [
@@ -73,19 +74,14 @@ export const useGitStore = defineStore('git', () => {
     // Not being a repo is a normal state; the Git panel says so quietly.
     if (failure.kind === 'not-a-repo' || notifiedFailure === failure.message) return
     notifiedFailure = failure.message
-    try {
-      useToast().add({
-        title: "Git can't read this project",
-        description:
-          failure.kind === 'unsafe-repository'
-            ? 'Git refuses it because another user owns the folder. Open the Git panel for the fix.'
-            : failure.message,
-        color: 'error',
-        icon: 'i-lucide-git-branch'
-      })
-    } catch {
-      console.warn('[git]', failure.message)
-    }
+    notifyError({
+      title: "Git can't read this project",
+      description:
+        failure.kind === 'unsafe-repository'
+          ? 'Git refuses it because another user owns the folder. Open the Git panel for the fix.'
+          : failure.message,
+      icon: 'i-lucide-git-branch'
+    })
   }
 
   async function refreshPanel(): Promise<void> {

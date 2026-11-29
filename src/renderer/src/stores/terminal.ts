@@ -11,6 +11,7 @@ import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { spaceSlots, type SlotKey } from '../composables/spaceScope'
 import type { SpaceId } from '@shared/spaces'
+import { notifyError } from '../utils/notifyError'
 
 const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
 const isWin = platform === 'win32'
@@ -217,16 +218,13 @@ export const useTerminalStore = defineStore('terminal', () => {
         if (t) {
           t.status = 'exited'
           t.exitCode = payload.exitCode
-          const toast = useToast()
           const isAgent = !!t.agentId
           const exitCode = payload.exitCode ?? -1
           if (isAgent) {
             if (exitCode !== 0) {
-              toast.add({
+              notifyError({
                 title: 'Agent failed',
-                description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`,
-                color: 'error',
-                icon: 'i-lucide-alert-circle'
+                description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`
               })
             }
             // Update worktree status on agent exit

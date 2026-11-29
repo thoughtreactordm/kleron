@@ -795,7 +795,6 @@ const { agents } = useAgentConfig()
 const { sendMessage, drainQueue } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
-const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
 
 const input = computed({
@@ -1552,12 +1551,11 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
       chatStore.isReplayingHistory = false
       chatStore.replayTerminalId = null
       restorePromptToInput()
-      toast.add({
+      notifyError({
         title: 'Replay failed',
+        error: err,
         description:
-          err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
+          err instanceof Error ? undefined : 'Could not reconstruct conversation history.'
       })
       return
     }
@@ -1589,11 +1587,9 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   if (!sent) {
     chatStore.completeAgentMessage(terminalId, true, 'error')
     restorePromptToInput()
-    toast.add({
+    notifyError({
       title: 'Retry failed',
-      description: 'Session died before the message could be sent.',
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
+      description: 'Session died before the message could be sent. Send the message again.'
     })
   }
 }

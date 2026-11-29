@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { downscaleImageDataUrl } from '@renderer/utils/imageScale'
@@ -186,24 +187,16 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
       try {
         content = await file.text()
         preview = content.slice(0, 300)
-      } catch {
-        toast.add({
-          title: `Failed to read: ${file.name}`,
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
-        })
+      } catch (err) {
+        notifyError({ title: `Couldn't read ${file.name}`, error: err })
         return
       }
     } else {
       try {
         content = await readAsDataURL(file)
         preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
-      } catch {
-        toast.add({
-          title: `Failed to read: ${file.name}`,
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
-        })
+      } catch (err) {
+        notifyError({ title: `Couldn't read ${file.name}`, error: err })
         return
       }
     }
