@@ -135,10 +135,9 @@ import { copyToClipboard } from '@renderer/utils/clipboard'
 import RoundGroupView from './RoundGroupView.vue'
 import KleronListFooter from './kleron/KleronListFooter.vue'
 import {
-  groupRoundParts,
-  type RoundGroup,
-  type RoundInnerPart
-} from '@renderer/composables/useMessageSegments'
+  createStepItemsBuilder,
+  type StepRenderItem
+} from '@renderer/composables/subagentStepItems'
 import type { SubagentStatus } from '@renderer/composables/useSubagentStatus'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
@@ -190,77 +189,10 @@ const promptExpanded = ref(false)
 const promptIsLong = computed(() => (prompt.value?.split('\n').length ?? 0) > PROMPT_LINE_THRESHOLD)
 
 // ── Steps → the same round-part shapes RoundGroupView already renders ────────
-type StepRenderItem =
-  | { key: string; kind: 'text'; html: string }
-  | { key: string; kind: 'group'; group: RoundGroup }
-
-const stepItems = computed<StepRenderItem[]>(() => {
-  const steps = props.steps ?? []
-  const items: StepRenderItem[] = []
-  let current: { part: RoundInnerPart; sourceIndex: number }[] = []
-
-  const flush = (): void => {
-    if (current.length === 0) return
-    const parts = current.map((c) => c.part)
-    for (const g of groupRoundParts(parts)) {
-      let key: string | undefined
-      if (g.kind === 'tool-card' && g.toolUse.callId) {
-        key = g.toolUse.callId
-      } else if (g.kind === 'tool-result' && g.part.callId) {
-        key = g.part.callId
-      }
-      if (!key) {
-        const targetPart = g.kind === 'tool-card' ? g.toolUse : g.part
-        const found = current.find((c) => c.part === targetPart)
-        const srcIdx = found !== undefined ? found.sourceIndex : items.length
-        key = `step-${srcIdx}`
-      }
-      items.push({ key, kind: 'group', group: g })
-    }
-    current = []
-  }
-
-  for (let i = 0; i < steps.length; i++) {
-    const s = steps[i]
-    if (s.kind === 'text') {
-      flush()
-      if (s.text) {
-        const key = s.callId || `step-${i}`
-        items.push({ key, kind: 'text', html: htmlFor(s) })
-      }
-      continue
-    }
-    if (s.kind === 'tool-use') {
-      const toolInput =
-        s.toolInput && typeof s.toolInput === 'object'
-          ? (s.toolInput as Record<string, unknown>)
-          : undefined
-      current.push({
-        part: {
-          type: 'tool-use',
-          toolName: s.toolName ?? 'unknown',
-          callId: s.callId,
-          summary: s.toolName ?? s.text ?? 'Tool call',
-          ...(toolInput && { toolInput })
-        },
-        sourceIndex: i
-      })
-      continue
-    }
-    // 'tool-result'
-    current.push({
-      part: {
-        type: 'tool-result',
-        callId: s.callId,
-        content: s.text ?? '',
-        isError: s.isError
-      },
-      sourceIndex: i
-    })
-  }
-  flush()
-  return items
-})
+// Built incrementally: each appended step costs the same however long the list is.
+const NO_STEPS: SubagentStep[] = []
+const buildStepItems = createStepItemsBuilder(htmlFor)
+const stepItems = computed<StepRenderItem[]>(() => buildStepItems(props.steps ?? NO_STEPS))
 
 const MAX_VISIBLE_ACTIVITY = 5
 const showAllActivity = ref(false)
