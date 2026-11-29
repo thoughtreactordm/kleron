@@ -8,7 +8,7 @@
           <UFormField
             v-show="vis('editor.fontFamily')"
             :label="label('editor.fontFamily')"
-            description="Font stack used in the code editor."
+            :description="desc('editor.fontFamily')"
           >
             <UInput
               v-model="fontFamily"
@@ -19,7 +19,7 @@
           <UFormField
             v-show="vis('editor.fontSize')"
             :label="label('editor.fontSize')"
-            description="Editor font size in pixels (8–32)."
+            :description="desc('editor.fontSize')"
           >
             <UInput
               v-model.number="fontSize"
@@ -34,7 +34,7 @@
           <UFormField
             v-show="vis('editor.fontLigatures')"
             :label="label('editor.fontLigatures')"
-            description="Enable ligatures for fonts that support them (e.g. Fira Code, JetBrains Mono)."
+            :description="desc('editor.fontLigatures')"
           >
             <USwitch v-model="fontLigatures" />
           </UFormField>
@@ -61,7 +61,7 @@
           <UFormField
             v-show="vis('editor.diffLayout')"
             :label="label('editor.diffLayout')"
-            description="How new diff tabs open. Each tab can still be toggled on its own."
+            :description="desc('editor.diffLayout')"
           >
             <USelect
               v-model="diffLayout"
@@ -74,7 +74,7 @@
           <UFormField
             v-show="vis('editor.reviewExternalChanges')"
             :label="label('editor.reviewExternalChanges')"
-            description="When an agent or another program changes a file you have open, show the changes as a diff you can keep or revert."
+            :description="desc('editor.reviewExternalChanges')"
           >
             <USwitch v-model="reviewExternalChanges" />
           </UFormField>
@@ -82,7 +82,7 @@
           <UFormField
             v-show="vis('editor.wordWrap')"
             :label="label('editor.wordWrap')"
-            description="How long lines wrap in the editor."
+            :description="desc('editor.wordWrap')"
           >
             <USelect
               v-model="wordWrap"
@@ -95,7 +95,7 @@
           <UFormField
             v-show="vis('editor.lineNumbers')"
             :label="label('editor.lineNumbers')"
-            description="Line number display mode."
+            :description="desc('editor.lineNumbers')"
           >
             <USelect
               v-model="lineNumbers"
@@ -108,7 +108,7 @@
           <UFormField
             v-show="vis('editor.renderWhitespace')"
             :label="label('editor.renderWhitespace')"
-            description="When to render whitespace characters."
+            :description="desc('editor.renderWhitespace')"
           >
             <USelect
               v-model="renderWhitespace"
@@ -121,7 +121,7 @@
           <UFormField
             v-show="vis('editor.renderLineHighlight')"
             :label="label('editor.renderLineHighlight')"
-            description="How the line containing the cursor is highlighted."
+            :description="desc('editor.renderLineHighlight')"
           >
             <USelect
               v-model="renderLineHighlight"
@@ -134,7 +134,7 @@
           <UFormField
             v-show="vis('editor.lineHeight')"
             :label="label('editor.lineHeight')"
-            description="Line height in pixels (0 = derive from font size)."
+            :description="desc('editor.lineHeight')"
           >
             <UInput
               v-model.number="lineHeight"
@@ -149,7 +149,7 @@
           <UFormField
             v-show="vis('editor.scrollBeyondLastLine')"
             :label="label('editor.scrollBeyondLastLine')"
-            description="Allow scrolling past the final line of the file."
+            :description="desc('editor.scrollBeyondLastLine')"
           >
             <USwitch v-model="scrollBeyondLastLine" />
           </UFormField>
@@ -157,7 +157,7 @@
           <UFormField
             v-show="vis('editor.padding.top')"
             :label="label('editor.padding.top')"
-            description="Padding above the first line, in pixels (0–100)."
+            :description="desc('editor.padding.top')"
           >
             <UInput
               v-model.number="paddingTop"
@@ -172,7 +172,7 @@
           <UFormField
             v-show="vis('editor.padding.bottom')"
             :label="label('editor.padding.bottom')"
-            description="Padding below the last line, in pixels (0–100)."
+            :description="desc('editor.padding.bottom')"
           >
             <UInput
               v-model.number="paddingBottom"
@@ -187,7 +187,7 @@
           <UFormField
             v-show="vis('editor.cursorBlinking')"
             :label="label('editor.cursorBlinking')"
-            description="Whether the cursor blinks or stays solid."
+            :description="desc('editor.cursorBlinking')"
           >
             <USelect
               v-model="cursorBlinking"
@@ -206,7 +206,7 @@
           <UFormField
             v-show="vis('editor.tabSize')"
             :label="label('editor.tabSize')"
-            description="Number of spaces per tab stop (1–8)."
+            :description="desc('editor.tabSize')"
           >
             <UInput
               v-model.number="tabSize"
@@ -221,7 +221,7 @@
           <UFormField
             v-show="vis('editor.insertSpaces')"
             :label="label('editor.insertSpaces')"
-            description="Insert spaces instead of a tab character when pressing Tab."
+            :description="desc('editor.insertSpaces')"
           >
             <USwitch v-model="insertSpaces" />
           </UFormField>
@@ -229,7 +229,7 @@
           <UFormField
             v-show="vis('editor.guides.indentation')"
             :label="label('editor.guides.indentation')"
-            description="Show indentation guide lines."
+            :description="desc('editor.guides.indentation')"
           >
             <USwitch v-model="guidesIndentation" />
           </UFormField>
@@ -237,7 +237,7 @@
           <UFormField
             v-show="vis('editor.guides.indentationColors')"
             :label="label('editor.guides.indentationColors')"
-            description="Give each nesting level its own guide colour."
+            :description="desc('editor.guides.indentationColors')"
           >
             <USwitch
               v-model="guidesIndentationColors"
@@ -248,7 +248,7 @@
           <UFormField
             v-show="vis('editor.folding')"
             :label="label('editor.folding')"
-            description="Enable code folding in the gutter."
+            :description="desc('editor.folding')"
           >
             <USwitch v-model="folding" />
           </UFormField>
@@ -256,7 +256,7 @@
           <UFormField
             v-show="vis('editor.autoClosingPairs')"
             :label="label('editor.autoClosingPairs')"
-            description="Automatically insert the closing bracket or quote as you type."
+            :description="desc('editor.autoClosingPairs')"
           >
             <USwitch v-model="autoClosingPairs" />
           </UFormField>
@@ -264,7 +264,7 @@
           <UFormField
             v-show="vis('editor.matchBrackets')"
             :label="label('editor.matchBrackets')"
-            description="Highlight the bracket matching the one at the cursor."
+            :description="desc('editor.matchBrackets')"
           >
             <USwitch v-model="matchBrackets" />
           </UFormField>
@@ -278,7 +278,7 @@
           <UFormField
             v-show="vis('editor.formatter')"
             :label="label('editor.formatter')"
-            description="Code formatter engine. Prettier is stable and widely used. Biome is faster with better Vue SFC support (experimental)."
+            :description="desc('editor.formatter')"
           >
             <USelect
               v-model="formatter"
@@ -291,7 +291,7 @@
           <UFormField
             v-show="vis('editor.formatOnSave')"
             :label="label('editor.formatOnSave')"
-            description="Auto-format the file on save (requires a language formatter)."
+            :description="desc('editor.formatOnSave')"
           >
             <USwitch v-model="formatOnSave" />
           </UFormField>
@@ -299,7 +299,7 @@
           <UFormField
             v-show="vis('editor.formatOnPaste')"
             :label="label('editor.formatOnPaste')"
-            description="Auto-format content when pasting into the editor."
+            :description="desc('editor.formatOnPaste')"
           >
             <USwitch v-model="formatOnPaste" />
           </UFormField>
@@ -313,7 +313,7 @@
           <UFormField
             v-show="vis('editor.autoSave')"
             :label="label('editor.autoSave')"
-            description="When to automatically save dirty files."
+            :description="desc('editor.autoSave')"
           >
             <USelect
               v-model="autoSave"
@@ -327,7 +327,7 @@
             v-if="autoSave === 'afterDelay'"
             v-show="vis('editor.autoSaveDelay')"
             :label="label('editor.autoSaveDelay')"
-            description="Delay in milliseconds before auto-save triggers (100–60000)."
+            :description="desc('editor.autoSaveDelay')"
           >
             <UInput
               v-model.number="autoSaveDelay"
@@ -348,7 +348,7 @@
           <UFormField
             v-show="vis('editor.externalCommand')"
             :label="label('editor.externalCommand')"
-            description="Command used to open files (e.g. code, cursor, subl, zed). Leave blank to use the system default."
+            :description="desc('editor.externalCommand')"
           >
             <UInput
               v-model="externalCommand"
@@ -360,7 +360,7 @@
           <UFormField
             v-show="vis('editor.externalArgs')"
             :label="label('editor.externalArgs')"
-            description="Argument template for opening at a specific line. Use {file} for the path and {line} for the line number."
+            :description="desc('editor.externalArgs')"
           >
             <UInput
               v-model="externalArgs"
@@ -386,7 +386,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const fontGroupVisible = computed(() =>
   ['editor.fontFamily', 'editor.fontSize', 'editor.fontLigatures', 'editor.syntaxPalette'].some(vis)

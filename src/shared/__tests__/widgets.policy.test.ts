@@ -66,7 +66,7 @@ describe('capability allowlists', () => {
     expect(isSafeWidgetSetting('chat.defaultModel')).toBe(false)
     expect(isSafeWidgetSetting('mcp.servers')).toBe(false)
     expect(isSafeWidgetSetting('openrouter.apiKey')).toBe(false)
-    expect(isSafeWidgetSetting('kimi.apiKey')).toBe(false)
+    expect(isSafeWidgetSetting('typesafe.apiKey')).toBe(false)
     expect(isSafeWidgetSetting(42)).toBe(false)
   })
 

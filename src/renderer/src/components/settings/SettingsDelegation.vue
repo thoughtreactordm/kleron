@@ -19,7 +19,7 @@
       <UFormField
         v-show="vis('agents.delegator.enabled')"
         :label="label('agents.delegator.enabled')"
-        description="Expose the delegate tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
+        :description="desc('agents.delegator.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.delegator.enabled" />
@@ -29,7 +29,7 @@
       <UFormField
         v-show="vis('agents.delegator.defaultDelegate')"
         :label="label('agents.delegator.defaultDelegate')"
-        description="Used when a kleron_delegate call omits an explicit model. Choose an installed Ollama model or a Claude tier; per-call overrides still win."
+        :description="desc('agents.delegator.defaultDelegate')"
       >
         <USelect
           v-model="delegatorDefaultDelegate"
@@ -42,7 +42,7 @@
       <UFormField
         v-show="vis('agents.delegator.assertiveness')"
         :label="label('agents.delegator.assertiveness')"
-        description="How hard to push a Claude orchestrator toward the delegate tools. Claude ignores tool descriptions, so this system-prompt steer is the real lever. Force also disables Claude's native subagent (Task) tool so delegation is the only offload path. Does not affect Ollama/Codex."
+        :description="desc('agents.delegator.assertiveness')"
       >
         <USelect
           v-model="delegatorAssertiveness"
@@ -55,7 +55,7 @@
       <UFormField
         v-show="vis('agents.delegator.allowBash')"
         :label="label('agents.delegator.allowBash')"
-        description="Let delegates run shell commands (the `bash` tool, or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → the shell is still governed: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files inside the project root."
+        :description="desc('agents.delegator.allowBash')"
       >
         <USwitch
           v-model="delegatorAllowBash"
@@ -65,7 +65,7 @@
       <UFormField
         v-show="vis('agents.delegator.commandAllowlist')"
         :label="label('agents.delegator.commandAllowlist')"
-        description="Commands a delegate may run, matched as a prefix at a token boundary (so `npx vitest run` covers `npx vitest run src/foo.test.ts`). Tune to your risk tolerance: add scripts delegates should verify with, or remove the ones that rewrite files (`npm run format`, `npx prettier --write`). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install) and the no-operator / in-project-path rules always apply on top. An empty list allows nothing."
+        :description="desc('agents.delegator.commandAllowlist')"
       >
         <div class="flex flex-col gap-2">
           <UInputTags
@@ -92,7 +92,7 @@
       <UFormField
         v-show="vis('agents.delegator.timeoutMinutes')"
         :label="label('agents.delegator.timeoutMinutes')"
-        description="The longest one delegate job may run, however busy it is. A call that asks for a shorter timeout still gets it. The idle timeout below is what stops a stuck delegate, so this can stay generous. Default: 30"
+        :description="desc('agents.delegator.timeoutMinutes')"
       >
         <UInput
           :model-value="delegatorTimeoutMinutes"
@@ -108,7 +108,7 @@
       <UFormField
         v-show="vis('agents.delegator.idleTimeoutSeconds')"
         :label="label('agents.delegator.idleTimeoutSeconds')"
-        description="Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs. Claude, Codex, Cursor and Antigravity delegates cannot, so raise this if they run long shell commands. 0 turns the check off. Default: 300"
+        :description="desc('agents.delegator.idleTimeoutSeconds')"
       >
         <UInput
           :model-value="delegatorIdleTimeoutSeconds"
@@ -124,7 +124,7 @@
       <UFormField
         v-show="vis('agents.delegator.maxIterations')"
         :label="label('agents.delegator.maxIterations')"
-        description="How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Default: 10"
+        :description="desc('agents.delegator.maxIterations')"
       >
         <UInput
           :model-value="delegatorMaxIterations"
@@ -140,7 +140,7 @@
       <UFormField
         v-show="vis('agents.delegator.onStop')"
         :label="label('agents.delegator.onStop')"
-        description="What pressing Stop does to the delegate jobs that chat started. Cancel all aborts running jobs and drops queued ones. Cancel queued lets running jobs finish but starts no more. Keep leaves every job running. Pushing a queued message never cancels delegates."
+        :description="desc('agents.delegator.onStop')"
       >
         <USelect
           v-model="delegatorOnStop"
@@ -320,7 +320,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const secretsStatus = useSecretsStatus()

@@ -114,7 +114,6 @@ const CAP_KEYS = [
   'familiar.squad.allowanceUsdPerWeek',
   'familiar.squad.quotaReserve',
   'familiar.squad.maxTries',
-  'familiar.squad.jobTimeoutMinutes',
   'familiar.squad.routingConfidence',
   'familiar.squad.threadTokenBudget'
 ] as const

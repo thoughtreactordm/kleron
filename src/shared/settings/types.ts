@@ -664,10 +664,6 @@ export interface SettingsSchema {
   'vercelGateway.baseUrl': string
   /** TypeSafe API key for the Jev decision model (encrypted at rest) */
   'typesafe.apiKey': string
-  /** Moonshot / Kimi API key (encrypted at rest) */
-  'kimi.apiKey': string
-  /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
-  'kimi.baseUrl': string
   /**
    * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
    * never spawns `agy`.
@@ -795,8 +791,6 @@ export interface SettingsSchema {
   'familiar.squad.quotaReserve': number
   /** Attempts a job gets before it is stuck */
   'familiar.squad.maxTries': number
-  /** Wall-clock limit per job, in minutes */
-  'familiar.squad.jobTimeoutMinutes': number
   /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
   'familiar.squad.routingConfidence': number
   /** A Familiar's Hub thread is compacted past this many tokens (R25) */
@@ -820,8 +814,6 @@ export interface SettingsSchema {
   'familiar.linkPreviews.enabled': boolean
   /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
   'familiar.events.dailyCap': number
-  /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
-  'familiar.githubToken': string
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */

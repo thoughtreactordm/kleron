@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('appearance.colorMode')"
         :label="label('appearance.colorMode')"
-        description="Light, dark, or follow the operating system. Every theme has both."
+        :description="desc('appearance.colorMode')"
       >
         <USelect
           v-model="colorMode"
@@ -18,7 +18,7 @@
         v-if="isLinux"
         v-show="vis('theme.colorSource')"
         :label="label('theme.colorSource')"
-        description="Sync colors with your desktop."
+        :description="desc('theme.colorSource')"
       >
         <NoctaliaControl />
       </UFormField>
@@ -28,7 +28,7 @@
         v-show="vis('theme.name')"
         :label="label('theme.name')"
         class="settings-row-stacked"
-        description="Colors the app, plus the background, cursor and selection of the editor and terminal. Code and terminal colors are set in the Editor and Terminal sections."
+        :description="desc('theme.name')"
       >
         <ThemePicker />
       </UFormField>
@@ -48,7 +48,7 @@
       <UFormField
         v-show="vis('appearance.panelSpacing')"
         label="Panel Spacing"
-        description="Gaps between panels, each one a rounded card on the window background. Flush keeps them touching. For another gap, set Panel spacing under Customize tokens."
+        description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
       >
         <template #label>
           Panel Spacing
@@ -86,7 +86,7 @@
       <UFormField
         v-show="vis('appearance.uiScale')"
         :label="label('appearance.uiScale')"
-        description="Zoom level for the interface."
+        :description="desc('appearance.uiScale')"
       >
         <USelect
           v-model="uiScale"
@@ -118,7 +118,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const isLinux = window.api.platform === 'linux'

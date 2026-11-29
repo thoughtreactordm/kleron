@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('layout.activePreset')"
         :label="label('layout.activePreset')"
-        description="The panel layout applied when opening the app or switching projects (Chat Mode seed)."
+        :description="desc('layout.activePreset')"
       >
         <USelect
           v-model="layoutActivePreset"
@@ -17,7 +17,7 @@
       <UFormField
         v-show="vis('layout.allowEditorMode')"
         :label="label('layout.allowEditorMode')"
-        description="Offer Editor Mode through the header toggle, the command and its shortcut. Off keeps the workspace in Chat Mode; switching it off while in Editor Mode returns you to Chat Mode."
+        :description="desc('layout.allowEditorMode')"
       >
         <template #hint>
           <SettingTierBadge setting-key="layout.allowEditorMode" />
@@ -46,7 +46,7 @@
       <UFormField
         v-show="vis('layout.edgeAutoHide')"
         :label="label('layout.edgeAutoHide')"
-        description="Panels pinned to a window edge start collapsed and expand on hover. Off keeps them open. Toggle an individual edge from its tab menu."
+        :description="desc('layout.edgeAutoHide')"
       >
         <USwitch v-model="layoutEdgeAutoHide" />
       </UFormField>
@@ -81,7 +81,7 @@
         <UFormField
           v-show="vis('hub.warmSpaces')"
           :label="label('hub.warmSpaces')"
-          description="How many spaces keep their panels ready: the one on screen and the ones you were in last. Going back to one of them is instant; an older space's panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory."
+          :description="desc('hub.warmSpaces')"
         >
           <template #hint>
             <SettingTierBadge setting-key="hub.warmSpaces" />
@@ -122,7 +122,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 // `panels.enabled.<id>` availability flags (WS24-2), one switch each.
 const PANEL_FLAG_KEYS = [

@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('familiar.enabled')"
         :label="label('familiar.enabled')"
-        description="Run the squad: Familiars that each own a domain, work its Agent To Do cards and schedules in their own worktrees, and ask before anything outward. Turning it off stops their jobs and keeps your picks."
+        :description="desc('familiar.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="familiar.enabled" />
@@ -37,7 +37,7 @@
       <UFormField
         v-show="vis('familiar.closeToTray')"
         :label="label('familiar.closeToTray')"
-        description="Closing the window hides it to the tray (the menu bar on macOS), so the squad keeps working. Quit from the tray menu. Off: closing the window quits, as it does with Familiars off."
+        :description="desc('familiar.closeToTray')"
       >
         <USwitch v-model="closeToTray" />
       </UFormField>
@@ -45,7 +45,7 @@
       <UFormField
         v-show="vis('familiar.startAtLogin')"
         :label="label('familiar.startAtLogin')"
-        description="Start Kleron hidden when you log in, so the squad runs without you opening it. Turning Familiars off removes the login item."
+        :description="desc('familiar.startAtLogin')"
       >
         <div class="space-y-3">
           <USwitch v-model="startAtLogin" />
@@ -74,14 +74,6 @@
           </UAlert>
         </div>
       </UFormField>
-
-      <UFormField
-        v-show="vis('familiar.githubToken')"
-        :label="label('familiar.githubToken')"
-        description="Used by the squad's own GitHub checks when `gh auth token` has none. It's never given to an agent: pushes and PRs use your own git and gh sign-in. Never shown back after save."
-      >
-        <SecretInput secret-key="familiar.githubToken" />
-      </UFormField>
     </div>
 
     <SquadActivateModal v-model:open="activateOpen" />
@@ -97,7 +89,6 @@ import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { FamiliarLoginItem } from '@shared/familiar/types'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
-import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -105,7 +96,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()

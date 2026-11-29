@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('chat.speech.enabled')"
         :label="label('chat.speech.enabled')"
-        description="Voice input and output for chat. Local providers keep audio on-device; nothing is sent to the cloud."
+        :description="desc('chat.speech.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="chat.speech.enabled" />
@@ -30,14 +30,14 @@
         <UFormField
           v-show="vis('chat.speech.tts.enabled')"
           :label="label('chat.speech.tts.enabled')"
-          description="Show a Speak control on assistant messages to play them with the selected voice."
+          :description="desc('chat.speech.tts.enabled')"
         >
           <USwitch v-model="chatSpeechTtsEnabled" />
         </UFormField>
         <UFormField
           v-show="vis('chat.speech.tts.provider')"
           :label="label('chat.speech.tts.provider')"
-          description="Piper is bundled, offline, and consistent across platforms. System uses your OS voices (quality varies, weakest on Linux)."
+          :description="desc('chat.speech.tts.provider')"
         >
           <USelect
             v-model="chatSpeechTtsProvider"
@@ -49,7 +49,7 @@
         <UFormField
           v-show="vis('chat.speech.tts.voice')"
           :label="label('chat.speech.tts.voice')"
-          description="Voice used for spoken messages. Leave on Default to use the engine's built-in voice."
+          :description="desc('chat.speech.tts.voice')"
         >
           <USelect
             v-model="chatSpeechTtsVoice"
@@ -93,14 +93,14 @@
         <UFormField
           v-show="vis('chat.speech.stt.enabled')"
           :label="label('chat.speech.stt.enabled')"
-          description="Show a mic button in the chat prompt to dictate messages. Transcripts are inserted for review — never sent automatically."
+          :description="desc('chat.speech.stt.enabled')"
         >
           <USwitch v-model="chatSpeechSttEnabled" />
         </UFormField>
         <UFormField
           v-show="vis('chat.speech.stt.provider')"
           :label="label('chat.speech.stt.provider')"
-          description="Whisper is bundled, offline, and consistent across platforms; it downloads a model on first use. System uses the browser's recognition (experimental, may use a network service)."
+          :description="desc('chat.speech.stt.provider')"
         >
           <USelect
             v-model="chatSpeechSttProvider"
@@ -113,7 +113,7 @@
           <UFormField
             v-show="vis('chat.speech.stt.model')"
             :label="label('chat.speech.stt.model')"
-            description="Larger models are more accurate but slower and bigger to download."
+            :description="desc('chat.speech.stt.model')"
           >
             <div class="flex items-center gap-3">
               <USelect
@@ -144,7 +144,7 @@
         <UFormField
           v-show="vis('chat.speech.stt.language')"
           :label="label('chat.speech.stt.language')"
-          description="Spoken language. Use 'auto' to detect, or a code like 'en', 'es', 'fr'."
+          :description="desc('chat.speech.stt.language')"
         >
           <UInput
             v-model="chatSpeechSttLanguage"
@@ -156,7 +156,7 @@
           <UFormField
             v-show="vis('chat.speech.stt.binaryPath')"
             :label="label('chat.speech.stt.binaryPath')"
-            description="Optional. Point at your own whisper-cli binary instead of the bundled one."
+            :description="desc('chat.speech.stt.binaryPath')"
           >
             <UInput
               v-model="chatSpeechSttBinaryPath"
@@ -167,7 +167,7 @@
           <UFormField
             v-show="vis('chat.speech.stt.modelPath')"
             :label="label('chat.speech.stt.modelPath')"
-            description="Optional. Point at your own GGML model file to skip the managed download."
+            :description="desc('chat.speech.stt.modelPath')"
           >
             <UInput
               v-model="chatSpeechSttModelPath"
@@ -195,7 +195,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()

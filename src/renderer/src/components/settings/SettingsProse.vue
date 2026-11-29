@@ -5,7 +5,7 @@
         <UFormField
           v-show="vis('prose.openIn')"
           :label="label('prose.openIn')"
-          description="Where markdown files open from the Explorer, chat and the palette. Files under a pinned folder always open in Prose, and wiki docs always open in the Wiki."
+          :description="desc('prose.openIn')"
         >
           <template #hint>
             <SettingTierBadge setting-key="prose.openIn" />
@@ -20,7 +20,7 @@
         <UFormField
           v-show="vis('prose.autosave')"
           :label="label('prose.autosave')"
-          description="Save docs automatically after a pause in typing, when focus leaves the panel and on tab switch. Agent edits to an open doc still load live either way; edits on both sides raise a conflict prompt."
+          :description="desc('prose.autosave')"
         >
           <template #hint>
             <SettingTierBadge setting-key="prose.autosave" />
@@ -31,7 +31,7 @@
           v-if="autosave"
           v-show="vis('prose.autosaveDelayMs')"
           :label="label('prose.autosaveDelayMs')"
-          description="Idle time in milliseconds before a doc saves (250–10000)."
+          :description="desc('prose.autosaveDelayMs')"
         >
           <UInput
             v-model.number="autosaveDelay"
@@ -45,7 +45,7 @@
         <UFormField
           v-show="vis('prose.rails.navigator')"
           :label="label('prose.rails.navigator')"
-          description="Show the navigator rail on the left of the Prose panel: pinned folders, recent docs and loose tabs. Collapse it live by dragging the divider."
+          :description="desc('prose.rails.navigator')"
         >
           <template #hint>
             <SettingTierBadge setting-key="prose.rails.navigator" />
@@ -56,14 +56,14 @@
           v-if="navigatorRail"
           v-show="vis('prose.navigator.showAssets')"
           :label="label('prose.navigator.showAssets')"
-          description="List the assets/ folders that hold images pasted or dropped into docs. Hidden by default so the tree shows only your writing."
+          :description="desc('prose.navigator.showAssets')"
         >
           <USwitch v-model="showAssets" />
         </UFormField>
         <UFormField
           v-show="vis('prose.rails.toc')"
           :label="label('prose.rails.toc')"
-          description="Show the table-of-contents rail on the right of the Prose panel, listing the open doc's headings."
+          :description="desc('prose.rails.toc')"
         >
           <template #hint>
             <SettingTierBadge setting-key="prose.rails.toc" />
@@ -73,7 +73,7 @@
         <UFormField
           v-show="vis('prose.ai.enabled')"
           :label="label('prose.ai.enabled')"
-          description="Offer Rewrite, Expand, Summarize and Continue writing from the selection bubble, the / menu and the right-click menu. Each runs as a delegate job routed as writing work, so it uses your default delegate or smart-routing ladder. The answer shows as a suggestion to accept or reject."
+          :description="desc('prose.ai.enabled')"
         >
           <template #hint>
             <SettingTierBadge setting-key="prose.ai.enabled" />
@@ -96,7 +96,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

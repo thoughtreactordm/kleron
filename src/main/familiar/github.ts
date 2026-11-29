@@ -1,12 +1,9 @@
 // familiar/github.ts — the host's own GitHub access (spec-familiar §13 Q3, §9).
 // Before a run that may push, `gh auth status` must pass, or the run is blocked
-// with a notice. The host's token is `gh auth token`, falling back to the
-// `familiar.githubToken` secret; it is for the host's checks and watchers and
-// is never put in an agent's environment. Granted pushes and PRs use your
-// ambient git and gh auth. Electron-free.
+// with a notice. Granted pushes and PRs use your ambient git and gh auth.
+// Electron-free.
 
 import { execFile } from 'child_process'
-import type { SecretsService } from '../services/SecretsService'
 import type { RunPullRequest } from '../../shared/familiar/types'
 
 const GH_TIMEOUT_MS = 15_000
@@ -99,20 +96,6 @@ export async function findPullRequest(
   } catch (err) {
     return { pr: null, error: ghError(err) }
   }
-}
-
-/** The host's GitHub token: `gh auth token`, then the stored secret, else null. */
-export async function resolveGitHubToken(
-  secrets: Pick<SecretsService, 'get'>,
-  cwd: string = process.cwd()
-): Promise<string | null> {
-  try {
-    const token = (await gh(['auth', 'token'], cwd)).stdout.trim()
-    if (token) return token
-  } catch {
-    // Fall through to the stored token.
-  }
-  return secrets.get('familiar.githubToken').trim() || null
 }
 
 // ── The `ci` event source (spec-familiar-p3 §4.4) ────────────────────────────

@@ -13,7 +13,7 @@
       <UFormField
         v-show="vis('agents.mcp.enabled')"
         :label="label('agents.mcp.enabled')"
-        description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs and project files are never edited."
+        :description="desc('agents.mcp.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.mcp.enabled" />
@@ -23,7 +23,7 @@
       <UFormField
         v-show="vis('agents.mcp.interactionTimeoutMinutes')"
         :label="label('agents.mcp.interactionTimeoutMinutes')"
-        description="How long a blocking agent question (kleron_ask_user, plan approval) waits for your response before failing."
+        :description="desc('agents.mcp.interactionTimeoutMinutes')"
       >
         <UInput
           v-model.number="agentsMcpInteractionTimeoutMinutes"
@@ -37,7 +37,7 @@
       <UFormField
         v-show="vis('agents.mcp.interactionAckSeconds')"
         :label="label('agents.mcp.interactionAckSeconds')"
-        description="How long a question holds the agent's tool call open before releasing it. Agent CLIs abandon an MCP tool call after 60s, so keep this below that — the card stays live either way, and a late answer is delivered as a follow-up message."
+        :description="desc('agents.mcp.interactionAckSeconds')"
       >
         <UInput
           v-model.number="agentsMcpInteractionAckSeconds"
@@ -58,7 +58,7 @@
       <div class="space-y-6">
         <UFormField
           :label="label('agents.mcp.alwaysAllow')"
-          description="Kleron tools you chose to “always allow” from a permission prompt — they run without asking. Remove one to be asked again."
+          :description="desc('agents.mcp.alwaysAllow')"
         >
           <div class="flex flex-col gap-2">
             <UInputTags
@@ -99,7 +99,7 @@
         <UFormField
           v-show="vis('agents.preview.control')"
           :label="label('agents.preview.control')"
-          description="Allow agents to observe and drive the live preview — navigate it (within your dev-server origin only), reload it, and read what it renders. The first preview action each session asks your approval, and while a grant is active the Preview panel shows it and lets you stop it. Off → the preview tools are not offered to agents at all."
+          :description="desc('agents.preview.control')"
         >
           <template #hint>
             <SettingTierBadge setting-key="agents.preview.control" />
@@ -112,7 +112,7 @@
         <UFormField
           v-show="vis('agents.preview.allowEvaluate')"
           :label="label('agents.preview.allowEvaluate')"
-          description="Let agents run arbitrary JavaScript in the preview page (kleron_preview_evaluate). Triple-gated: this and preview control must both be on, and each session still asks a separate approval before the first evaluate. The most powerful preview capability — leave off unless you need it."
+          :description="desc('agents.preview.allowEvaluate')"
         >
           <USwitch
             v-model="agentsPreviewAllowEvaluate"
@@ -122,7 +122,7 @@
         <UFormField
           v-show="vis('agents.preview.allowInput')"
           :label="label('agents.preview.allowInput')"
-          description="Let agents click, type, press keys, hover and scroll in the preview (kleron_preview_click / _type / _press / _hover / _scroll) — enough to open a modal, fill a form, tab through fields, or reach a state only interaction produces. Triple-gated: this and preview control must both be on, and each session asks its own separate approval before the first input. Input mutates your running app and can hit real APIs — leave off unless you need it."
+          :description="desc('agents.preview.allowInput')"
         >
           <USwitch
             v-model="agentsPreviewAllowInput"
@@ -154,7 +154,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

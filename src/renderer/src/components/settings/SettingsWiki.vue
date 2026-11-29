@@ -5,7 +5,7 @@
         <UFormField
           v-show="vis('wiki.enabled')"
           :label="label('wiki.enabled')"
-          description="Enable the .kleron/wiki/ vault and its kleron_wiki_* agent tools (read, search, create, and update docs). Turn off to hide the vault and remove the agent tools."
+          :description="desc('wiki.enabled')"
         >
           <template #hint>
             <SettingTierBadge setting-key="wiki.enabled" />
@@ -15,7 +15,7 @@
         <UFormField
           v-show="vis('wiki.autoCreateVault')"
           :label="label('wiki.autoCreateVault')"
-          description="Create .kleron/wiki/ automatically when you open a project that doesn't have one yet. Off → the vault is created on the first doc write."
+          :description="desc('wiki.autoCreateVault')"
         >
           <USwitch
             v-model="wikiAutoCreateVault"
@@ -25,7 +25,7 @@
         <UFormField
           v-show="vis('wiki.kickoffLinkExpansionLimit')"
           :label="label('wiki.kickoffLinkExpansionLimit')"
-          description="Maximum characters to inline from each wiki doc when a card is kicked off. Resolved [[wikilinks]] in card bodies are expanded up to this limit, with a 32k total cap across all links."
+          :description="desc('wiki.kickoffLinkExpansionLimit')"
         >
           <UInput
             v-model.number="wikiKickoffLinkExpansionLimit"
@@ -40,7 +40,7 @@
         <UFormField
           v-show="vis('wiki.defaultMode')"
           :label="label('wiki.defaultMode')"
-          description="Which view a wiki doc opens in by default — Read (polished reader) or Edit (in-panel editor). Switchable live from the wiki toolbar."
+          :description="desc('wiki.defaultMode')"
         >
           <USelect
             v-model="wikiDefaultMode"
@@ -53,7 +53,7 @@
         <UFormField
           v-show="vis('wiki.showToc')"
           :label="label('wiki.showToc')"
-          description="Show the table-of-contents rail alongside the wiki read view. Also toggleable live from the wiki toolbar."
+          :description="desc('wiki.showToc')"
         >
           <USwitch
             v-model="wikiShowToc"
@@ -63,7 +63,7 @@
         <UFormField
           v-show="vis('wiki.showMeta')"
           :label="label('wiki.showMeta')"
-          description="Show the frontmatter metadata rail (key/value properties) alongside the wiki read view. Also toggleable live from the wiki toolbar."
+          :description="desc('wiki.showMeta')"
         >
           <USwitch
             v-model="wikiShowMeta"
@@ -73,7 +73,7 @@
         <UFormField
           v-show="vis('wiki.showBacklinks')"
           :label="label('wiki.showBacklinks')"
-          description="Show the backlinks footer (docs and cards that link here) in the wiki read view."
+          :description="desc('wiki.showBacklinks')"
         >
           <USwitch
             v-model="wikiShowBacklinks"
@@ -83,7 +83,7 @@
         <UFormField
           v-show="vis('archive.wiki')"
           :label="label('archive.wiki')"
-          description="Soft-delete wiki docs into a .kleron/wiki/.arch/ folder instead of removing them permanently — a passive filesystem safety net with no restore UI. Off → deletes are permanent."
+          :description="desc('archive.wiki')"
         >
           <USwitch
             v-model="archiveWiki"
@@ -112,7 +112,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
