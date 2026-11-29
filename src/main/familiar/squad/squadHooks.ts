@@ -23,6 +23,7 @@ import { isWindows, toPosixPath } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { simpleGit } from 'simple-git'
+import { gitDirsOf } from '../../git/gitDirs'
 import { createGit } from '../../git/gitService'
 import { FAMILIAR_ID_PATTERN, type FamiliarId } from '../../../shared/familiar/squad'
 
@@ -240,40 +241,9 @@ export async function releaseSquadHooks(worktree: string): Promise<void> {
  * spawns nothing, because every session start asks.
  */
 export function squadWorktreeOf(cwd: string | undefined): SquadWorktree | null {
-  if (!cwd) return null
-  let dir = path.resolve(cwd)
-  for (;;) {
-    const dotGit = path.join(dir, '.git')
-    let stat: fs.Stats | undefined
-    try {
-      stat = fs.statSync(dotGit)
-    } catch {
-      // Not here: look one folder up.
-    }
-    if (stat?.isDirectory()) return null // a main checkout
-    if (stat?.isFile()) return markerAt(dir, dotGit)
-    const parent = path.dirname(dir)
-    if (parent === dir) return null
-    dir = parent
-  }
-}
-
-function markerAt(root: string, dotGit: string): SquadWorktree | null {
-  let gitDir: string
-  try {
-    const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))
-    if (!m) return null
-    gitDir = path.resolve(root, m[1].trim())
-  } catch {
-    return null
-  }
-  const marker = readMarker(path.join(gitDir, HOOKS_DIR))
-  if (!marker) return null
-  let commonDir = path.resolve(gitDir, '..', '..')
-  try {
-    commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim())
-  } catch {
-    // Older layouts have no `commondir`: `<common>/worktrees/<id>` it is.
-  }
-  return { ...marker, root, gitDir, commonDir }
+  const dirs = gitDirsOf(cwd)
+  // A main checkout (one git dir) is never a squad worktree.
+  if (!dirs || dirs.gitDir === dirs.commonDir) return null
+  const marker = readMarker(path.join(dirs.gitDir, HOOKS_DIR))
+  return marker ? { ...marker, ...dirs } : null
 }

@@ -78,7 +78,7 @@
     </div>
 
     <div
-      v-show="anyVis('chat.codexMultiTurn', 'chat.codexSandbox', 'chat.cursorSandbox')"
+      v-show="anyVis('chat.codexMultiTurn', 'chat.codexSandbox')"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-2">Codex &amp; Cursor</p>
@@ -100,13 +100,6 @@
           :description="desc('chat.codexSandbox')"
         >
           <USwitch v-model="chatCodexSandbox" />
-        </UFormField>
-        <UFormField
-          v-show="vis('chat.cursorSandbox')"
-          :label="label('chat.cursorSandbox')"
-          :description="desc('chat.cursorSandbox')"
-        >
-          <USwitch v-model="chatCursorSandbox" />
         </UFormField>
       </div>
     </div>
@@ -393,11 +386,6 @@ const chatCodexMultiTurn = computed({
 const chatCodexSandbox = computed({
   get: () => settingsStore.get('chat.codexSandbox') as boolean,
   set: (v: boolean) => settingsStore.set('chat.codexSandbox', v)
-})
-
-const chatCursorSandbox = computed({
-  get: () => settingsStore.get('chat.cursorSandbox') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.cursorSandbox', v)
 })
 
 // ── Antigravity ───────────────────────────────────────────────────────────────

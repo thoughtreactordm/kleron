@@ -98,6 +98,12 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** Runs just before each turn's spawn. */
   protected beforeSpawn?(entry: E): void
 
+  /**
+   * Runs when each turn's process closes, also after a stop or an interrupt,
+   * so cleanup tied to a spawn always happens. Before the next queued turn.
+   */
+  protected afterTurn?(entry: E): void
+
   /** Runs on stop, after the bridge is revoked. */
   protected onStop?(entry: E): void
 
@@ -274,6 +280,11 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // may exit without emitting its completion event (crash, API error,
     // missing trailing newline on the last JSONL line).
     proc.on('close', () => {
+      try {
+        this.afterTurn?.(entry)
+      } catch (err) {
+        this.slog('after-turn-failed', conversationId, { error: String(err) })
+      }
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.completeStaleTurn(entry.terminalId)
         entry.proc = null
