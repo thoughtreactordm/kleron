@@ -196,3 +196,45 @@ describe('OpenRouterProvider', () => {
     await expect(provider().listModels()).rejects.toThrow(/HTTP 401/)
   })
 })
+
+describe('parseOpenRouterModels — reasoning efforts', () => {
+  const row = (id: string, reasoning?: unknown): Record<string, unknown> => ({
+    id,
+    name: id,
+    architecture: { output_modalities: ['text'] },
+    supported_parameters: ['tools'],
+    ...(reasoning !== undefined && { reasoning })
+  })
+  const effortsOf = (reasoning?: unknown): unknown =>
+    parseOpenRouterModels({ data: [row('m', reasoning)] })[0].efforts
+
+  it('keeps the listed levels Kleron can send, leanest first', () => {
+    expect(
+      effortsOf({ supported_efforts: ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'] })
+    ).toEqual(['none', 'low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('reads null supported_efforts as every level', () => {
+    expect(effortsOf({ supported_efforts: null })).toEqual([
+      'none',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max'
+    ])
+  })
+
+  it('drops none for a mandatory reasoner', () => {
+    expect(effortsOf({ mandatory: true, supported_efforts: ['high', 'low', 'none'] })).toEqual([
+      'low',
+      'high'
+    ])
+  })
+
+  it('has no efforts for a toggle-only model, a non-reasoner, or only unknown levels', () => {
+    expect(effortsOf({ mandatory: false, default_enabled: true })).toBeUndefined()
+    expect(effortsOf()).toBeUndefined()
+    expect(effortsOf({ supported_efforts: ['minimal'] })).toBeUndefined()
+  })
+})

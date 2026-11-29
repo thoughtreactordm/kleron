@@ -353,7 +353,10 @@ function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): Agen
     shell: AGENT_SHELL,
     supportsRemoteControl: false,
     supportsResume: false,
-    supportsEffort: false,
+    // Only the levels the gateway's catalog lists for this model, so the
+    // picker never offers one the upstream would reject or ignore.
+    supportsEffort: !!m.efforts?.length,
+    ...(m.efforts?.length && { validEfforts: m.efforts }),
     supportsStreamInput: false,
     supportsVision: m.vision,
     supportsToolUse: m.tools,

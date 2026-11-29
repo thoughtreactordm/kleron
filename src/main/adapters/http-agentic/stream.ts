@@ -25,8 +25,8 @@ export interface NormalizedDelta {
   /** Assistant text appended this chunk. */
   textDelta?: string
   /**
-   * Reasoning appended this chunk (Ollama-native `message.thinking`). Thinking
-   * models stream it separately from the answer; it never enters history.
+   * Reasoning appended this chunk (Ollama-native `message.thinking`, a gateway's
+   * `delta.reasoning`). Thinking models stream it separately from the answer.
    */
   thinkingDelta?: string
   /** Fully-assembled tool calls — emitted on the chunk that ends the turn. */
@@ -43,10 +43,45 @@ export interface StreamState {
   buffer: string
   /** Partial tool_call accumulator keyed by index — assembled by card 3. */
   toolCallParts: Map<number, { id?: string; name?: string; args: string }>
+  /**
+   * The turn's `reasoning_details` (OpenRouter / Vercel AI Gateway), merged from
+   * their streamed fragments. The loop echoes them back on the assistant turn.
+   */
+  reasoningDetails: Record<string, unknown>[]
 }
 
 export function createStreamState(): StreamState {
-  return { buffer: '', toolCallParts: new Map() }
+  return { buffer: '', toolCallParts: new Map(), reasoningDetails: [] }
+}
+
+/** Fields a streamed reasoning detail spreads across chunks; the rest arrive whole. */
+const DETAIL_TEXT_FIELDS = ['text', 'summary', 'data'] as const
+
+/**
+ * Fold one streamed `reasoning_details` fragment into the turn's list. Fragments
+ * of one block share an `index`: their text fields concatenate, and later
+ * values (the closing `signature`) win for everything else. A fragment with no
+ * index is a whole block.
+ */
+function mergeReasoningDetail(state: StreamState, fragment: unknown): void {
+  if (!fragment || typeof fragment !== 'object') return
+  const part = fragment as Record<string, unknown>
+  const at =
+    typeof part.index === 'number'
+      ? state.reasoningDetails.findIndex((d) => d.index === part.index)
+      : -1
+  if (at < 0) {
+    state.reasoningDetails.push({ ...part })
+    return
+  }
+  const into = state.reasoningDetails[at]
+  for (const [key, value] of Object.entries(part)) {
+    const joins = (DETAIL_TEXT_FIELDS as readonly string[]).includes(key)
+    into[key] =
+      joins && typeof value === 'string' && typeof into[key] === 'string'
+        ? into[key] + value
+        : value
+  }
 }
 
 /** A streamed OpenAI tool_call fragment — `arguments` arrives across chunks. */
@@ -59,7 +94,13 @@ interface OpenAiToolCallDelta {
 
 interface OpenAiSseChunk {
   choices?: Array<{
-    delta?: { content?: string; tool_calls?: OpenAiToolCallDelta[] }
+    delta?: {
+      content?: string
+      tool_calls?: OpenAiToolCallDelta[]
+      /** Gateway reasoning text (OpenRouter, Vercel AI Gateway). */
+      reasoning?: string
+      reasoning_details?: unknown[]
+    }
     finish_reason?: string | null
   }>
   /** `cost` is OpenRouter's (with `usage: { include: true }`), in USD credits. */
@@ -143,6 +184,10 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
     const choice = obj.choices?.[0]
     const content = choice?.delta?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
+    const reasoning = choice?.delta?.reasoning
+    if (typeof reasoning === 'string' && reasoning) append(merged, { thinkingDelta: reasoning })
+    const details = choice?.delta?.reasoning_details
+    if (Array.isArray(details)) for (const d of details) mergeReasoningDetail(state, d)
     for (const tc of choice?.delta?.tool_calls ?? []) {
       const part = state.toolCallParts.get(tc.index) ?? { args: '' }
       if (tc.id) part.id = tc.id

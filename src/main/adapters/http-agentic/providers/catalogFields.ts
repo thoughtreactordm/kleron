@@ -4,10 +4,12 @@
 // must not read an unknown price as free or an unknown window as tiny.
 
 import type { CatalogModelPricing } from '../../../../shared/httpAgentic'
+import { EFFORT_ORDER } from '../../../../shared/agents/chatBounds'
+import type { ReasoningEffort } from '../../../../shared/modelCapabilities'
 import type { ModelCapabilities } from '../capabilities'
 import type { ModelInfo } from './types'
 
-/** One model's probe result from a provider catalog: tools, vision and context window. */
+/** One model's probe result from a provider catalog: tools, vision, context window and efforts. */
 export function probeFromCatalog(models: readonly ModelInfo[], model: string): ModelCapabilities {
   const hit = models.find((m) => m.id === model)
   const contextLength =
@@ -15,8 +17,22 @@ export function probeFromCatalog(models: readonly ModelInfo[], model: string): M
   return {
     tools: hit?.tools === true,
     vision: hit?.vision === true,
-    ...(contextLength && { contextLength })
+    ...(contextLength && { contextLength }),
+    ...(hit?.efforts?.length && { efforts: hit.efforts })
   }
+}
+
+/**
+ * Effort levels a gateway catalog lists that Kleron can send, leanest first.
+ * Both gateways take the same `reasoning.effort` wire values as Kleron's levels,
+ * so only the names Kleron has no level for (`minimal`, `instant`, …) drop out.
+ * `ultracode` is a Claude Code mode, never a wire value. Undefined when nothing
+ * usable is left, so the model shows no effort picker.
+ */
+export function parseCatalogEfforts(values: unknown): ReasoningEffort[] | undefined {
+  if (!Array.isArray(values)) return undefined
+  const efforts = EFFORT_ORDER.filter((e) => e !== 'ultracode' && values.includes(e))
+  return efforts.length > 0 ? efforts : undefined
 }
 
 /** A positive integer token count, else undefined (`0` means "not reported"). */

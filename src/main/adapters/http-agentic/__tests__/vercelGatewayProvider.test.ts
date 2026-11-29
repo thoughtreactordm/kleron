@@ -59,7 +59,8 @@ describe('parseVercelGatewayModels', () => {
       tools: true,
       vision: true,
       contextLength: 1000000,
-      pricing: { promptPerM: 2, completionPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 }
+      pricing: { promptPerM: 2, completionPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 },
+      efforts: ['none', 'low', 'medium', 'high', 'xhigh']
     })
     expect(models.find((m) => m.id === 'alibaba/qwen-3-14b')).toMatchObject({
       tools: true,
@@ -113,7 +114,8 @@ describe('VercelGatewayProvider', () => {
     expect(await p.probeModel('anthropic/claude-sonnet-5')).toEqual({
       tools: true,
       vision: true,
-      contextLength: 1_000_000
+      contextLength: 1_000_000,
+      efforts: ['none', 'low', 'medium', 'high', 'xhigh']
     })
     expect(await p.probeModel('inference-net/schematron-v2-small')).toEqual({
       tools: false,
@@ -238,5 +240,35 @@ describe('VercelGatewayProvider.recoverToolRejection', () => {
     )
     expect(await provider().recoverToolRejection(MODEL, err)).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('parseVercelGatewayModels — reasoning efforts', () => {
+  const effortsOf = (reasoning_options?: unknown): unknown =>
+    parseVercelGatewayModels({
+      data: [
+        {
+          id: 'm',
+          name: 'm',
+          type: 'language',
+          ...(reasoning_options !== undefined && { reasoning_options })
+        }
+      ]
+    })[0].efforts
+
+  it('reads the effort control values, leanest first', () => {
+    expect(
+      effortsOf([
+        { type: 'toggle' },
+        { type: 'effort', values: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
+        { type: 'budget_tokens', min: 1024 }
+      ])
+    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('has no efforts without an effort control', () => {
+    expect(effortsOf([{ type: 'toggle' }, { type: 'budget_tokens' }])).toBeUndefined()
+    expect(effortsOf()).toBeUndefined()
+    expect(effortsOf([{ type: 'effort', values: ['instant'] }])).toBeUndefined()
   })
 })

@@ -7,8 +7,15 @@
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
-import { parseContextLength, parsePricingPerM, probeFromCatalog } from './catalogFields'
+import {
+  parseCatalogEfforts,
+  parseContextLength,
+  parsePricingPerM,
+  probeFromCatalog
+} from './catalogFields'
 import { buildChatBody, type NormalizedRequest } from '../request'
+import { EFFORT_ORDER } from '../../../../shared/agents/chatBounds'
+import type { ReasoningEffort } from '../../../../shared/modelCapabilities'
 import type { ModelInfo } from './types'
 import type { ModelCapabilities } from '../capabilities'
 
@@ -127,5 +134,23 @@ function parseOpenRouterModelRow(row: unknown): ModelInfo | null {
       write: price.input_cache_write
     })
 
-  return { id, label, tools, vision, contextLength, pricing }
+  const efforts = parseOpenRouterEfforts(rec.reasoning)
+
+  return { id, label, tools, vision, contextLength, pricing, ...(efforts && { efforts }) }
+}
+
+/**
+ * Effort levels from a catalog row's `reasoning` object. `supported_efforts`
+ * missing means the model has no effort control (a toggle or budget only);
+ * `null` means it accepts every level. A `mandatory` reasoner rejects `none`.
+ */
+function parseOpenRouterEfforts(reasoning: unknown): ReasoningEffort[] | undefined {
+  if (!reasoning || typeof reasoning !== 'object') return undefined
+  const rec = reasoning as Record<string, unknown>
+  if (!('supported_efforts' in rec)) return undefined
+  const listed = rec.supported_efforts === null ? EFFORT_ORDER : rec.supported_efforts
+  const efforts = parseCatalogEfforts(listed)
+  if (rec.mandatory !== true) return efforts
+  const kept = efforts?.filter((e) => e !== 'none')
+  return kept?.length ? kept : undefined
 }

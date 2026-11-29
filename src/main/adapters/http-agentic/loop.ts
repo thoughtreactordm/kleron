@@ -28,6 +28,7 @@ import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapte
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition, OllamaThinkSetting } from './request'
 import type { ToolResult, ToolResultImage } from './tools/coreTools'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 
 /** Callbacks the session passes in to receive turn output as it streams. */
 export interface TurnEmitter {
@@ -92,6 +93,8 @@ export interface RunLoopArgs {
   think?: OllamaThinkSetting
   /** Ollama `keep_alive` (how long the model stays loaded); forwarded to the provider. */
   keepAlive?: string | number
+  /** Gateway reasoning effort; forwarded to the provider (see `NormalizedRequest`). */
+  reasoningEffort?: ReasoningEffort
 }
 
 const DEFAULT_MAX_ITERATIONS = 25
@@ -123,6 +126,8 @@ interface OnceResult {
   thinking: string
   toolCalls: ToolCall[]
   usage?: TurnUsage
+  /** The gateway's merged `reasoning_details`, when it sent any. */
+  reasoningDetails?: Record<string, unknown>[]
 }
 
 /**
@@ -197,7 +202,8 @@ async function streamOnce(
     if (tail) emit.text(tail)
   }
 
-  return { text, thinking, thinkingChars, toolCalls, usage }
+  const reasoningDetails = state.reasoningDetails.length ? state.reasoningDetails : undefined
+  return { text, thinking, thinkingChars, toolCalls, usage, reasoningDetails }
 }
 
 /**
@@ -213,7 +219,8 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     pushSteer(args)
-    const { text, thinking, thinkingChars, toolCalls, usage } = await streamWithReroute(args)
+    const { text, thinking, thinkingChars, toolCalls, usage, reasoningDetails } =
+      await streamWithReroute(args)
     if (usage) emit.usage(usage)
 
     if (toolCalls.length === 0) {
@@ -231,6 +238,7 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       role: 'assistant',
       content: text,
       ...(thinking && { thinking }),
+      ...(reasoningDetails && { reasoning_details: reasoningDetails }),
       tool_calls: toolCalls
     })
     const imageSources: string[] = []
@@ -342,7 +350,8 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
       temperature,
       numCtx,
       think: args.think,
-      keepAlive: args.keepAlive
+      keepAlive: args.keepAlive,
+      reasoningEffort: args.reasoningEffort
     })
     try {
       return await streamOnce(provider, body, signal, emit)
@@ -408,7 +417,8 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       temperature,
       numCtx,
       think: args.think,
-      keepAlive: args.keepAlive
+      keepAlive: args.keepAlive,
+      reasoningEffort: args.reasoningEffort
     })
     const directives: MarkerDirective[] = []
     const { text, thinkingChars, usage } = await streamOnce(
@@ -470,7 +480,8 @@ async function finishAtLimit(args: RunLoopArgs, maxIterations: number): Promise<
     temperature,
     numCtx,
     think: args.think,
-    keepAlive: args.keepAlive
+    keepAlive: args.keepAlive,
+    reasoningEffort: args.reasoningEffort
   })
   let text: string
   try {
