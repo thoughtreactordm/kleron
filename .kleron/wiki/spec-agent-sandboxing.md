@@ -70,19 +70,19 @@ Surveyed 2026-10-31 on `0-27-0/integration`.
 
 | Brand | Mechanism | Notes |
 |---|---|---|
-| Claude | `sandbox.enabled`, `sandbox.filesystem.allowWrite`, `sandbox.network.allowedDomains`, `failIfUnavailable`, `allowUnsandboxedCommands: false` | Passed per run via `--settings` (inline JSON). Never written to the user's `~/.claude/settings.json` or the repo's `.claude/settings*.json`. Exact keys to confirm against code.claude.com/docs/en/settings#sandbox-settings in SBX-1. |
-| Codex | `--sandbox workspace-write` instead of `--dangerously-bypass-approvals-and-sandbox`, plus `-c sandbox_workspace_write.writable_roots=[…]` and `-c sandbox_workspace_write.network_access=…` | Revisits WS24-9 (§4.2). |
-| Cursor | Unknown | SBX-1 checks whether the Cursor CLI has a sandbox flag. If not, Cursor is unsupported in Layer A. |
+| Claude | `sandbox.enabled`, `sandbox.filesystem.allowWrite`, `sandbox.network.allowedDomains`, `failIfUnavailable`, `allowUnsandboxedCommands: false` | Passed per run via `--settings` (inline JSON). Never written to the user's `~/.claude/settings.json` or the repo's `.claude/settings*.json`. Keys confirmed (§8 A1). Also `strictAllowlist` or a `SandboxNetworkAccess` handler (§7 Q7), `allowWrite` for package caches, `denyRead` for S8. |
+| Codex | `--sandbox workspace-write` instead of `--dangerously-bypass-approvals-and-sandbox`, plus `-c sandbox_workspace_write.writable_roots=[…]` and `-c sandbox_workspace_write.network_access=…` | Revisits WS24-9 (§4.2). Already shipped as `chat.codexSandbox` (`-c sandbox_mode`). Git roots landed in WS11-10 (`codexGitWritableRoots`), which leaves `.git/hooks` and `.git/config` writable (§7 Q6). Read-deny for S8: unknown. |
+| Cursor | **Unsupported** | `--sandbox enabled` exists, but `--force` voids it, and without `--force` print mode rejects every MCP call (§8 A4). `chat.cursorSandbox` was retired in WS11-10. Cursor is in maintenance mode. Grok users may move to Grok Build over ACP (WS11 probe card *Probe Grok Build (`grok`) as an ACP chat agent*). |
 | Kiro | Kleron executes its client tools | `executionPolicy.ts` already confines roots. Shell has no OS sandbox. A bubblewrap wrapper is possible later but not proposed. |
 | HTTP-agentic | Kleron executes its tools | Same as Kiro. |
 | Antigravity | — | Excluded. |
 
 ### 4.2 Fixing the WS24-9 objections
 
-- **Git writes outside the sandbox.** A worktree's `.git` is a file that points to `<repo>/.git/worktrees/<id>`. Add `<repo>/.git` to the writable roots (Codex `writable_roots`, Claude `allowWrite`). The repo's working tree stays read-only to a worktree-bound run.
-- **Shell network is blocked.** Make it a setting. Default **on** for installs and fetches, with Claude's domain allowlist where the brand supports one. Codex's `network_access` is all-or-nothing.
+- **Git writes outside the sandbox.** Resolved by the probe (§8). Claude opens the shared `.git` itself and keeps hooks and config read-only. Codex needs both `<repo>/.git` and `<repo>/.git/worktrees/<id>` as writable roots, which also opens hooks and config (§7 Q6).
+- **Shell network is blocked.** Make it a setting. Default **on** for installs and fetches, with Claude's domain allowlist where the brand supports one. Codex's `network_access` is all-or-nothing. Either way, `npm install` also needs the npm cache (`~/.npm`) writable on both brands.
 
-SBX-1 must show `git commit` in a worktree and `npm install` both working under each brand's sandbox before Layer A is cut.
+SBX-1 showed `git commit` in a worktree and `npm install` working under Claude and Codex, with the caveats above. Cursor can't be used (§4.1).
 
 ### 4.3 Settings and modes
 
@@ -127,7 +127,7 @@ Since WS38-4 the bridge answers 403 to any request whose `Host` isn't `127.0.0.1
 |---|---|---|
 | Claude | Yes | S4 spawn move, MCP URL |
 | Codex | Yes | MCP URL. Gate hooks are needed for Familiar only. |
-| Cursor | Yes | MCP URL via `KLERON_MCP_URL`, read by Kleron's `--plugin-dir` MCP plugin (mount Kleron's data dir). `--plugin-dir` hooks are needed for Familiar only. |
+| Cursor | Yes (maintenance mode) | MCP URL via `KLERON_MCP_URL`, read by Kleron's `--plugin-dir` MCP plugin (mount Kleron's data dir). `--plugin-dir` hooks are needed for Familiar only. |
 | Kiro | Phase 2 | Client-tool shell must run through the target (`docker exec … sh -c`). Fs writes are fine under same-path mounts once roots are confined. |
 | HTTP-agentic | Phase 2 | Same as Kiro for `coreTools` shell. |
 | Antigravity | No | Host language server |
@@ -147,8 +147,12 @@ The Terminal panel can open a `docker exec -it <ctr> $SHELL` (or `ssh -t`) tab t
 
 ## 6. Phases (placeholder cards)
 
-- **SBX-1, probe** (cut, triage). Proves the transport and the native-sandbox fixes before any runtime card. It must lock §4.1 keys, §4.2, §5.2 per engine, sbx stdio, and §5.5.
-- **Phase 1: Layer A.** SBX-2 Claude native sandbox via `--settings`. SBX-3 Codex `workspace-write` with `.git` writable roots. SBX-4 settings, modes and notifyError on unavailable.
+- **SBX-1, probe** (WS11-10): **done 2026-11-29**, findings in §8. Two interim fixes landed with it on `ws11/cli-sandbox-flags`: Codex git roots for `chat.codexSandbox`, and the retired `chat.cursorSandbox`.
+- **Phase 1: Layer A** (Claude and Codex only).
+  - SBX-2 Claude native sandbox via `--settings`: `enabled`, `failIfUnavailable: true`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed`, the npm cache in `allowWrite`, and the network choice from §7 Q7.
+  - SBX-3 Codex: fold `chat.codexSandbox` into `agents.sandbox.native`, add the npm cache, and apply the §7 Q6 answer (e.g. the `.git/config` and hooks guard).
+  - SBX-4 settings, modes, the per-brand support line, and the notifyError for a missing bubblewrap or socat (strings in §8 A5).
+  - SBX-4b S8 read-deny list: Claude `denyRead`, and a probe of Codex for any equivalent.
 - **Phase 2: Layer B core.** SBX-5 `ExecutionTarget` type and the `resolveSpawnTarget` wrapper, with the Claude spawn moved onto it. SBX-6 preflight. SBX-7 `mcpUrlFor` with the bridge listener and ssh `-R`. SBX-8 target picker per folder. SBX-9 terminal tabs. SBX-10 Kiro and HTTP-agentic shell routed through the target.
 - **Phase 3.** SBX-11 gate hooks in targets, which unlocks Familiar on targets. SBX-12 write-enabled delegates follow the target.
 
@@ -159,6 +163,8 @@ The Terminal panel can open a `docker exec -it <ctr> $SHELL` (or `ssh -t`) tab t
 3. Is `ssh` worth including in v1, or does it belong with [[spec-kleron-remote]]?
 4. Should we have a "sandboxed" badge on the chat header or Agents panel row, so you can see which runs are bounded?
 5. **WSL as a target kind?** On Windows, many repos and agent CLIs live inside a WSL distro, and Claude's own sandbox is WSL2-only. A `wsl` target (`wsl.exe -d <distro> --cd … --`) fits S3/S4, but breaks S2: `C:\repo` is `/mnt/c/repo` inside WSL, and a repo in the distro is `\\wsl.localhost\<distro>\…` from Windows. Allow a path-mapping exception (`wslpath` at the target boundary only), or keep WSL out of v1? Raised by [[spec-platform-integration]] §4.8.
+6. **Codex and writable `.git/hooks` / `.git/config`** (from §8 A2). A sandboxed agent that can write `core.fsmonitor` gets code run outside the sandbox the next time Kleron's Git panel polls `git status`, and hooks run the next time you commit. Options: accept it, add a before-and-after guard that reverts changes, give sandboxed Codex no git (Kleron commits for it), or keep Claude as the sandboxed default in Lite and Nimble. Lean: the guard, plus Claude as the Lite/Nimble default.
+7. **Claude's network for unlisted hosts.** Deny them (`strictAllowlist: true`, no UI), or prompt via the `SandboxNetworkAccess` request, which Auto mode must never approve on its own?
 
 ## 8. Probe findings (WS11-10 / SBX-1)
 
