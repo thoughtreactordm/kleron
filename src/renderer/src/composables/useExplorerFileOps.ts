@@ -206,7 +206,18 @@ export async function transfer(
   try {
     result = await run('fail')
   } catch (err) {
-    notifyError({ title: `Couldn't ${op} ${countLabel(pending)}`, error: err })
+    notifyError({
+      title: `Couldn't ${op} ${countLabel(pending)}`,
+      error: err,
+      // transfer reports its own failures; the tree follows from the fs watcher.
+      actions: [
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => void transfer(op, sources, targetDir, options)
+        }
+      ]
+    })
     return null
   }
 
@@ -316,7 +327,14 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
     notifyError({
       title: `Couldn't delete ${label}`,
       error: err,
-      description: 'Check the permissions, or whether a file is open in another program.'
+      description: 'Check the permissions, or whether a file is open in another program.',
+      actions: [
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => void stagedDelete(paths, undoSeconds)
+        }
+      ]
     })
     return false
   }

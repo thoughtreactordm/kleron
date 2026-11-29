@@ -284,7 +284,11 @@ async function loadRegistry(): Promise<void> {
   try {
     registry.value = await window.api.spacesList()
   } catch (err) {
-    notifyError({ title: "Couldn't load your spaces", error: err })
+    notifyError({
+      title: "Couldn't load your spaces",
+      error: err,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: loadRegistry }]
+    })
   }
 }
 
@@ -414,7 +418,12 @@ async function change(title: string, run: () => Promise<unknown>): Promise<void>
   try {
     await run()
   } catch (err) {
-    notifyError({ title, error: err })
+    // change() reports its own failures, so a failed retry toasts again.
+    notifyError({
+      title,
+      error: err,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => change(title, run) }]
+    })
   }
 }
 
@@ -713,7 +722,8 @@ export function useSpacesStrip(): SpacesStripApi {
     } catch (err) {
       notifyError({
         title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
-        error: err
+        error: err,
+        actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => end(how, id) }]
       })
     }
   }
