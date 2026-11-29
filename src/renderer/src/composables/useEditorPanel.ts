@@ -3,6 +3,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { notifyError } from '@renderer/utils/notifyError'
+import { revealFileAction } from '@renderer/utils/revealInFileManager'
 import {
   lookupProjectFile,
   resolveProjectFilePath,
@@ -113,10 +114,20 @@ export function useEditorPanel(): {
       try {
         content = await window.api.fsReadFile(resolved)
       } catch (err) {
+        const path = resolved
         notifyError({
           title: `Couldn't open ${filePath}`,
           error: err,
-          icon: 'i-lucide-file-x'
+          icon: 'i-lucide-file-x',
+          actions: [
+            {
+              label: 'Retry',
+              icon: 'i-lucide-rotate-ccw',
+              // openFile reports its own failures.
+              onClick: () => void openFile(filePath, options)
+            },
+            revealFileAction(path)
+          ]
         })
         return false
       }

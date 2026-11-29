@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { errorMessage } from '@shared/errorStrategy'
-import { notifyError } from '@renderer/utils/notifyError'
+import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
 import { settingLabel } from '@renderer/composables/useSettingsFields'
 import { computed, ref } from 'vue'
 import {
@@ -87,7 +87,7 @@ export const useSettingsStore = defineStore('settings', () => {
         return true
       } catch (err) {
         _data.value[key] = previous
-        reportSetFailure(key, err, options.errorTitle)
+        reportSetFailure(key, err, options.errorTitle, recoveryFor(key, value))
         return false
       }
     }
@@ -118,9 +118,30 @@ export const useSettingsStore = defineStore('settings', () => {
       if (_data.value[key] === entry.value) {
         _data.value[key] = entry.previous as never
       }
-      reportSetFailure(key, err, entry.errorTitle)
+      reportSetFailure(
+        key,
+        err,
+        entry.errorTitle,
+        recoveryFor(key, entry.value as SettingsSchema[typeof key])
+      )
       for (const waiter of entry.waiters) waiter(false)
     }
+  }
+
+  /** Retry the failed write, or give up on it and go back to the default. */
+  function recoveryFor<K extends keyof SettingsSchema>(
+    key: K,
+    value: SettingsSchema[K]
+  ): NotifyErrorAction[] {
+    return [
+      {
+        label: 'Retry',
+        icon: 'i-lucide-rotate-ccw',
+        // set() reports its own failure, so a failed retry toasts again.
+        onClick: () => void set(key, value)
+      },
+      { label: 'Reset to default', icon: 'i-lucide-undo-2', onClick: () => reset(key) }
+    ]
   }
 
   /** Send every debounced write now, e.g. before the window unloads. */
@@ -184,11 +205,17 @@ interface SetOptions {
   errorTitle?: string
 }
 
-function reportSetFailure(key: keyof SettingsSchema, error: unknown, title?: string): void {
+function reportSetFailure(
+  key: keyof SettingsSchema,
+  error: unknown,
+  title: string | undefined,
+  actions: NotifyErrorAction[]
+): void {
   notifyError({
     title: title ?? `Couldn't save ${settingLabel(key)}`,
     error,
-    description: `${errorMessage(error)}. The previous value is back. Try again, or check settings.json is writable.`
+    description: `${errorMessage(error)}. The previous value is back. Try again, or check settings.json is writable.`,
+    actions
   })
 }
 

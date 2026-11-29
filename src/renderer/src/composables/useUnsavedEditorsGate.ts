@@ -199,7 +199,7 @@ async function ask(options: {
     return false
   }
   close()
-  // A failed write leaves its tab dirty (CodeTab only logs it), so check.
+  // A failed write leaves its tab dirty (CodeTab reports it per file), so check.
   const unsaved = dirtyFilepaths(spaceId)
   if (unsaved.length > 0) {
     notifyError({

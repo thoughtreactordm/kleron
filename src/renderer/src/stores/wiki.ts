@@ -356,7 +356,11 @@ export const useWikiStore = defineStore('wiki', () => {
       notifyError({
         title: title ? `Couldn't save ${title}` : "Couldn't save the doc",
         error,
-        description: `${errorMessage(error)}. Your edits are still open: try saving again.`
+        description: `${errorMessage(error)}. Your edits are still open: try saving again.`,
+        // runSave reports its own failure, so a failed retry toasts again.
+        actions: [
+          { label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => void runSave(tabId) }
+        ]
       })
       return false
     }

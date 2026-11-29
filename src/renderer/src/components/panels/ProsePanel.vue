@@ -337,7 +337,8 @@ async function saveTab(id: string): Promise<void> {
   } catch (err) {
     notifyError({
       title: 'Save failed',
-      description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`
+      description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => saveTab(id) }]
     })
   }
 }

@@ -146,7 +146,11 @@ describe('useEditorPanel.openFile', () => {
     expect(notifyError).toHaveBeenCalledWith({
       title: "Couldn't open unreadable.ts",
       error: readError,
-      icon: 'i-lucide-file-x'
+      icon: 'i-lucide-file-x',
+      actions: [
+        expect.objectContaining({ label: 'Retry' }),
+        expect.objectContaining({ label: expect.stringMatching(/^Reveal in /) })
+      ]
     })
     expect(mockCodeStore.openFile).not.toHaveBeenCalled()
   })

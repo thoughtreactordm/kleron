@@ -402,7 +402,11 @@ async function applyToFile(): Promise<void> {
       })
     }
   } catch (err) {
-    notifyError({ title: `Couldn't apply changes to ${props.tab.title}`, error: err })
+    notifyError({
+      title: `Couldn't apply changes to ${props.tab.title}`,
+      error: err,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: applyToFile }]
+    })
   } finally {
     applying.value = false
   }

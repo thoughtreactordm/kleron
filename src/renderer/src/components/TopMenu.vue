@@ -621,7 +621,11 @@ async function saveFiles(all: boolean): Promise<void> {
       await saveProseDoc()
     }
   } catch (error) {
-    notifyError({ title: all ? "Couldn't save every file" : "Couldn't save the file", error })
+    notifyError({
+      title: all ? "Couldn't save every file" : "Couldn't save the file",
+      error,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => saveFiles(all) }]
+    })
   }
 }
 
