@@ -666,6 +666,14 @@ export class ClaudeStreamSessionService {
       })
       return false
     }
+    // Only denials are logged: allows are the bulk of permission traffic and
+    // drowned the diagnostics log (WS25-16).
+    if (decision.behavior !== 'allow') {
+      slog('respondToPermission', conversationId, {
+        requestId: decision.requestId,
+        behavior: decision.behavior
+      })
+    }
     this.writePermissionResponse(entry, decision)
     return true
   }
@@ -680,7 +688,6 @@ export class ClaudeStreamSessionService {
     if (!gate) return
     const { conversationId } = entry
     const { requestId } = request
-    slog('permission-gate', conversationId, { requestId, tool: request.toolName })
     new Promise<PermissionDecision>((resolve) =>
       resolve(gate.handler({ conversationId, request, signal: gate.abort.signal }))
     )
@@ -693,6 +700,10 @@ export class ClaudeStreamSessionService {
       )
       .then((decision) => {
         if (entry.dead) return
+        // A gate answers every tool call, so only its denials are logged.
+        if (decision.behavior !== 'allow') {
+          slog('permission-gate', conversationId, { requestId, tool: request.toolName })
+        }
         this.writePermissionResponse(entry, { ...decision, requestId })
       })
   }
@@ -715,10 +726,6 @@ export class ClaudeStreamSessionService {
         request_id: decision.requestId,
         response
       }
-    })
-    slog('respondToPermission', conversationId, {
-      requestId: decision.requestId,
-      behavior: decision.behavior
     })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)

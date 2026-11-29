@@ -46,13 +46,6 @@ export function registerClaudeStreamHandlers(): void {
   ipcMain.handle(
     'claudeStream:respondToPermission',
     (_event, conversationId: string, decision: PermissionDecision) => {
-      console.log(
-        '[ipc] respondToPermission reached',
-        conversationId,
-        decision?.requestId,
-        decision?.behavior,
-        decision?.optionId ?? ''
-      )
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
       // channel — route by requestId prefix instead of the Claude CLI stdin.
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
