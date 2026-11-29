@@ -109,21 +109,15 @@ function newSession(): InstanceType<typeof CursorExecSession> {
   return s
 }
 
-describe('Cursor chat sandbox (chat.cursorSandbox)', () => {
-  it('adds --sandbox enabled only when the setting is on', async () => {
+describe('Cursor chat sandbox (chat.cursorSandbox, retired in WS11-10)', () => {
+  it('never passes --sandbox, which --force would void, even with the old setting on', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
-    const off = newSession()
-    await off.start({ conversationId: 's1', cwd })
-    off.sendUser('s1', 'hi')
+    flags.sandbox = true
+    const session = newSession()
+    await session.start({ conversationId: 's1', cwd })
+    session.sendUser('s1', 'hi')
     expect(procs[0].args).toEqual(expect.arrayContaining(['--force', '--trust']))
     expect(procs[0].args).not.toContain('--sandbox')
-
-    flags.sandbox = true
-    const on = newSession()
-    await on.start({ conversationId: 's2', cwd })
-    on.sendUser('s2', 'hi')
-    const args = procs[1].args
-    expect(args[args.indexOf('--sandbox') + 1]).toBe('enabled')
   })
 })
 
