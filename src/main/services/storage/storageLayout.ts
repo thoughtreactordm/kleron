@@ -89,6 +89,7 @@ export async function pathSize(p: string): Promise<number> {
   try {
     stat = await fs.lstat(p)
   } catch {
+    // missing path counts as 0 bytes
     return 0
   }
   if (!stat.isDirectory()) return stat.isFile() ? stat.size : 0
@@ -96,6 +97,7 @@ export async function pathSize(p: string): Promise<number> {
   try {
     names = await fs.readdir(p)
   } catch {
+    // folder vanished or is unreadable mid-scan: count it as 0 bytes
     return 0
   }
   const sizes = await Promise.all(names.map((n) => pathSize(path.join(p, n))))
@@ -107,6 +109,7 @@ export async function listDir(p: string): Promise<string[]> {
   try {
     return await fs.readdir(p)
   } catch {
+    // documented above: a missing folder has no entries
     return []
   }
 }

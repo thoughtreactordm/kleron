@@ -57,6 +57,7 @@ export function resolveBoundTaskId(ctx: CardCtx): string | null {
     if (bound) boundTaskIdCache.set(ctx.conversationId, bound.taskId)
     return bound?.taskId ?? null
   } catch {
+    // the binding lookup feeds an optional lifecycle nudge on every tool result: unbound, no nudge (no log)
     return null
   }
 }
@@ -68,6 +69,7 @@ export function boundCard(ctx: CardCtx): KanbanCard | null {
   try {
     return kanbanFor(ctx).getCard(taskId)
   } catch {
+    // the card read feeds an optional lifecycle nudge on every tool result: no card, no nudge (no log)
     return null
   }
 }

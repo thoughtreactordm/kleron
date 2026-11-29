@@ -114,6 +114,7 @@ export class CodexParser {
       try {
         parsed = JSON.parse(trimmed)
       } catch {
+        // non-JSON stdout line (banner, warning): surfaced as an agent:raw event
         this.emit(
           this.makeEvent('agent:raw', trimmed.slice(0, 200), { line: trimmed.slice(0, 500) })
         )

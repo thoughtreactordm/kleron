@@ -41,6 +41,7 @@ export function resolveWhisperBinary(override?: string): string {
     try {
       fs.accessSync(candidate, fs.constants.X_OK)
     } catch {
+      // binary lacks the exec bit (fresh extract): set it; a chmod failure throws
       fs.chmodSync(candidate, 0o755)
     }
   }

@@ -32,6 +32,7 @@ function resolveNodePtyPackageRoot(): string | null {
       `${path.sep}app.asar.unpacked${path.sep}`
     )
   } catch {
+    // node-pty is not resolvable here: callers treat a null root as "no helper to check"
     return null
   }
 }
@@ -81,6 +82,7 @@ export function ensurePtySpawnHelper(): string | null {
         fs.mkdirSync(nativeDir, { recursive: true })
         fs.copyFileSync(prebuildHelper, helperPath)
       } catch (err) {
+        // surfaced: returned as the problem message for the caller to report
         return `Unable to copy node-pty spawn-helper from ${prebuildHelper} to ${helperPath}: ${errorText(err)}`
       }
     }
@@ -93,6 +95,7 @@ export function ensurePtySpawnHelper(): string | null {
   try {
     fs.chmodSync(helperPath, 0o755)
   } catch (err) {
+    // surfaced: returned as the problem message for the caller to report
     return `Unable to mark node-pty spawn-helper executable at ${helperPath}: ${errorText(err)}`
   }
 
@@ -117,6 +120,7 @@ export function ptySpawnHelperStatus(): string | null {
     const stat = fs.statSync(helperPath)
     return `node-pty helper: ${helperPath} mode=${(stat.mode & 0o777).toString(8)}`
   } catch (err) {
+    // surfaced: the error text is part of the returned diagnostic string
     return `node-pty helper: ${helperPath} unavailable (${errorText(err)})`
   }
 }

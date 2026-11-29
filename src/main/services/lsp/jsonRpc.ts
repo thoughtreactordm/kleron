@@ -134,6 +134,7 @@ export class MessageStream {
       try {
         messages.push(JSON.parse(body) as JsonRpcMessage)
       } catch (err) {
+        // surfaced: handed to the onError callback with the offending body
         this.onError?.(err instanceof Error ? err : new Error(String(err)), body)
       }
     }

@@ -88,6 +88,7 @@ export async function sweepLegacyKleronEntry(cwd: string): Promise<boolean> {
   try {
     file = JSON.parse(await readFile(path, 'utf-8')) as McpJsonFile
   } catch {
+    // no .cursor/mcp.json (or not valid JSON): no legacy entry to sweep
     return false
   }
   if (!file || typeof file !== 'object' || Array.isArray(file)) return false

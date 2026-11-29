@@ -529,7 +529,10 @@ function startSquad(): Running {
     notify: (req) => notify(req),
     say: (familiar, text) => {
       chatApp.say(familiar, text).catch((err) => {
-        console.warn('[squad] chat app line failed:', err instanceof Error ? err.message : err)
+        console.warn(
+          '[squad:chat-say] chat app line failed:',
+          err instanceof Error ? err.message : err
+        )
       })
     }
   })
@@ -649,6 +652,7 @@ function startSquad(): Running {
   const sweep = (spaceIds: string[]): void => {
     const ids = [...new Set(spaceIds)]
     void Promise.all(
+      // an unreadable setting is stored as null (not skipped), so the space keeps working
       ids.map(async (id) => skips.set(id, await familiarsSkip(id).catch(() => null)))
     ).then(() => {
       if (rosterReady && running?.routing === routing) routing.sweep(ids)

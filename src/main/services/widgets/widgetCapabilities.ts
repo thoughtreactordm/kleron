@@ -69,6 +69,7 @@ function fsRead(id: string, rel: unknown): WidgetCallResult {
     if (fs.statSync(abs).size > MAX_FILE_BYTES) return tooLarge
     return { ok: true, data: fs.readFileSync(abs, 'utf-8') }
   } catch {
+    // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
   }
 }
@@ -83,6 +84,7 @@ function fsWrite(id: string, rel: unknown, textValue: unknown): WidgetCallResult
     fs.writeFileSync(abs, textValue, 'utf-8')
     return { ok: true }
   } catch {
+    // surfaced: returned to the widget as ok:false 'write failed'
     return { ok: false, error: 'write failed' }
   }
 }
@@ -99,6 +101,7 @@ function fsList(id: string, rel: unknown): WidgetCallResult {
       data: entries.map((e) => ({ name: e.name, dir: e.isDirectory() }))
     }
   } catch {
+    // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
   }
 }
@@ -119,7 +122,12 @@ export function registerWidgetCapabilityHandlers(): void {
   ipcMain.handle('widgets:call', (_e, req: WidgetCallRequest): WidgetCallResult => {
     try {
       return handleWidgetCall(req)
-    } catch {
+    } catch (err) {
+      console.warn(
+        '[widgets:call] capability handler threw',
+        { widgetId: req?.widgetId, name: req?.name },
+        err
+      )
       return { ok: false, error: 'error' }
     }
   })

@@ -73,7 +73,9 @@ export class PiperTtsProvider implements MainTtsProvider {
       return { audio: new Uint8Array(audio), mime: 'audio/wav' }
     } finally {
       this.procs.delete(id)
-      fs.promises.rm(outFile, { force: true }).catch(() => {})
+      fs.promises.rm(outFile, { force: true }).catch(() => {
+        // temp wav cleanup; a leftover file in the temp dir is harmless
+      })
     }
   }
 
@@ -95,6 +97,7 @@ export class PiperTtsProvider implements MainTtsProvider {
           env: { ...process.env, ...piperLibraryEnv() }
         })
       } catch (e) {
+        // surfaced: rejects with SpeechError SPAWN_FAILED
         reject(new SpeechError('SPAWN_FAILED', e instanceof Error ? e.message : String(e)))
         return
       }

@@ -66,6 +66,7 @@ export class McpLibraryService {
     try {
       entries.push(...(await this.listCodex(projectPath)))
     } catch (error) {
+      // surfaced: returned to the caller in `warnings`
       warnings.push(error instanceof Error ? error.message : String(error))
     }
 
@@ -189,6 +190,7 @@ function readJson<T>(filePath: string): T | null {
     // A UTF-8 BOM (Notepad, Windows PowerShell 5.1) makes JSON.parse throw.
     return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')) as T
   } catch {
+    // client config is user-owned and may be malformed or mid-edit: treat as absent
     return null
   }
 }

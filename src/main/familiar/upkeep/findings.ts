@@ -123,6 +123,7 @@ export function recordFindings(
           result.filed++
           result.cards.push({ taskId: card, title: content.title })
         } catch (err) {
+          // surfaced: collected in result.errors for the run's report
           result.errors.push(errorText(err))
         }
       }
@@ -203,6 +204,7 @@ function syncGroupCard(
       filed = 1
     }
   } catch (err) {
+    // surfaced: returned in `errors` for the run's report
     return { filed, card: null, errors: [errorText(err)] }
   }
   for (const row of open) {
@@ -216,6 +218,7 @@ function safeIsOpen(board: TriageBoard, root: string, taskId: string): boolean {
   try {
     return board.isOpen(root, taskId)
   } catch {
+    // a card that can't be read counts as not open, so a new one may be filed
     return false
   }
 }

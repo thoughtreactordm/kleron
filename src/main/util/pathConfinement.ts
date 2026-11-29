@@ -59,6 +59,7 @@ function readLinkOrNull(p: string): string | null {
   try {
     return fs.lstatSync(p).isSymbolicLink() ? fs.readlinkSync(p) : null
   } catch {
+    // nothing at this path, so there is no link target to read
     return null
   }
 }

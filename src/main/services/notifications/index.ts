@@ -114,6 +114,7 @@ function deliverNtfy(type: NotificationType, push: NonNullable<NotifyRequest['pu
     priority: push.priority ?? 3,
     tags: push.tags ?? []
   }).catch((err) => {
+    // surfaced: logged here; a failed push never blocks the notification path
     console.warn(
       `[notifications] ntfy push "${type}" failed:`,
       err instanceof Error ? err.message : err

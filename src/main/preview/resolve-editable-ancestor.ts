@@ -303,6 +303,7 @@ async function readWalkMetadata(session: CdpSession): Promise<WalkMetadata> {
       hadAnyBinding: m.hadAnyBinding === true
     }
   } catch {
+    // page navigated or debugger detached mid-walk: walk metadata is optional
     return DEFAULT_WALK_META
   }
 }

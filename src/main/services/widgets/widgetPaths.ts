@@ -48,6 +48,7 @@ export function resolveWidgetAsset(id: string, rel: string): string | null {
   try {
     dir = widgetDir(id)
   } catch {
+    // widgetDir throws on an invalid widget id: no path to serve
     return null
   }
   return confineRealPath(dir, '', rel)
@@ -63,6 +64,7 @@ export function resolveWidgetDataPath(id: string, rel: string): string | null {
   try {
     dir = widgetDir(id)
   } catch {
+    // widgetDir throws on an invalid widget id: no data path to resolve
     return null
   }
   return confineRealPath(dir, 'data', rel)

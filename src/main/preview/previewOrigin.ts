@@ -38,6 +38,7 @@ export function resolvePreviewNavigation(
   try {
     base = new URL(currentUrl)
   } catch {
+    // surfaced: returned to the caller as ok:false with an error message
     return { ok: false, error: `The preview's current URL is not a valid URL: ${currentUrl}` }
   }
 
@@ -53,6 +54,7 @@ export function resolvePreviewNavigation(
     // silently reinterpreted).
     target = new URL(trimmed, base)
   } catch {
+    // surfaced: returned to the caller as ok:false with an error message
     return { ok: false, error: `Invalid navigation path: ${trimmed}` }
   }
 

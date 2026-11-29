@@ -179,6 +179,7 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
     try {
       obj = JSON.parse(payload) as OpenAiSseChunk
     } catch {
+      // shim noise on a `data:` line; per-chunk parsing, so logging would flood
       continue // a `data:` line should be whole once newline-terminated; skip noise
     }
     const choice = obj.choices?.[0]
@@ -233,6 +234,7 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
     try {
       obj = JSON.parse(line) as OllamaNdjsonChunk
     } catch {
+      // a partial or noisy NDJSON line; per-chunk parsing, so logging would flood
       continue
     }
     const content = obj.message?.content

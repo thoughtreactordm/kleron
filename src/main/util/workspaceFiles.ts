@@ -29,11 +29,12 @@ export async function excludeFromGit(cwd: string, entry: string): Promise<void> 
     })
     excludePath = stdout.trim()
   } catch {
+    // not a git repo (or git missing): nothing to exclude
     return
   }
   if (!excludePath) return
   if (!isAbsolute(excludePath)) excludePath = resolve(cwd, excludePath)
-  const current = await fs.readFile(excludePath, 'utf-8').catch(() => '')
+  const current = await fs.readFile(excludePath, 'utf-8').catch(() => '') // no exclude file yet: start empty
   if (current.split(/\r?\n/).some((line) => line.trim() === entry)) return
   await fs.mkdir(dirname(excludePath), { recursive: true })
   const sep = current === '' || current.endsWith('\n') ? '' : '\n'
@@ -59,9 +60,11 @@ export async function placeWorkspaceFiles(
       const live = liveWorkspaceFiles.get(file)
       if (live && --live.refs > 0) continue
       liveWorkspaceFiles.delete(file)
-      const now = await fs.readFile(file, 'utf-8').catch(() => undefined)
+      const now = await fs.readFile(file, 'utf-8').catch(() => undefined) // already removed
       if (now === content) await fs.rm(file, { force: true })
-      await fs.rmdir(dirname(file)).catch(() => {})
+      await fs.rmdir(dirname(file)).catch(() => {
+        // folder is non-empty (holds other files) or already gone: leave it
+      })
     }
   }
   try {
@@ -82,11 +85,13 @@ export async function placeWorkspaceFiles(
         if (!ok) throw new Error(`couldn't place ${rel} in ${cwd}`)
       })
       // Only a sharer awaits it; nobody joining must not be an unhandled rejection.
-      ready.catch(() => {})
+      ready.catch(() => {
+        // the failure is reported by the run that placed the file (its throw below)
+      })
       liveWorkspaceFiles.set(file, { content, refs: 1, ready })
       placed.push({ file, content })
       try {
-        const existing = await fs.readFile(file, 'utf-8').catch(() => undefined)
+        const existing = await fs.readFile(file, 'utf-8').catch(() => undefined) // no file there yet: place ours
         if (existing !== undefined && existing !== content && !existing.includes(marker)) {
           // Not ours: release the claim without touching the file.
           placed.pop()

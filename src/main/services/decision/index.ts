@@ -81,6 +81,7 @@ export async function testDecision(transport?: DecisionTransportId): Promise<Dec
     )
     return { result, failures: result.failed ?? [], durationMs: Date.now() - started }
   } catch (err) {
+    // surfaced: returned to Settings as failures/error in the test outcome
     const failures =
       err instanceof DecisionUnavailableError
         ? err.causes.map((c) => ({

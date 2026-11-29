@@ -738,6 +738,7 @@ export class LanguageServerSession {
     try {
       transport.write(encodeMessage(message))
     } catch (err) {
+      // surfaced: every pending request rejects with this error (and per-write, so not logged)
       this.rejectPending(err instanceof Error ? err : new Error(String(err)))
     }
   }
@@ -1430,6 +1431,7 @@ export class LanguageServerManager extends EventEmitter {
           session.syncDocument(document)
           return { ok: true, value: await this.dispatch(session, envelope) }
         } catch (err) {
+          // surfaced: returned as ok:false and merged into the request's answer
           return { ok: false, error: err instanceof Error ? err.message : String(err) }
         }
       })

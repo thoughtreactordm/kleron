@@ -18,6 +18,7 @@ function samePath(a: string, b: string): boolean {
     try {
       return fs.realpathSync(p)
     } catch {
+      // the path doesn't exist (yet): compare it as a resolved path instead
       return path.resolve(p)
     }
   }
@@ -37,7 +38,7 @@ export async function branchExists(cwd: string, branch: string): Promise<boolean
   // `--quiet` writes nothing: a missing branch resolves with empty output.
   const out = await createGit(cwd)
     .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
-    .catch(() => '')
+    .catch(() => '') // a missing branch reads as empty: it doesn't exist
   return out.trim() !== ''
 }
 
@@ -52,7 +53,7 @@ export interface DefaultBranch {
 async function refExists(cwd: string, ref: string): Promise<boolean> {
   const out = await createGit(cwd)
     .raw(['rev-parse', '--verify', '--quiet', ref])
-    .catch(() => '')
+    .catch(() => '') // a missing ref reads as empty: it doesn't exist
   return out.trim() !== ''
 }
 
@@ -62,9 +63,11 @@ async function refExists(cwd: string, ref: string): Promise<boolean> {
  */
 export async function defaultBranch(projectRoot: string): Promise<DefaultBranch | null> {
   const git = createGit(projectRoot)
+  // no origin/HEAD (no remote, or never set): fall through to the other names
   const remoteHead = (
     await git.raw(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).catch(() => '')
   ).trim()
+  // an unset init.defaultBranch exits non-zero: no configured name
   const configured = (await git.raw(['config', 'init.defaultBranch']).catch(() => '')).trim()
   const names = [remoteHead.replace(/^refs\/remotes\/origin\//, ''), configured, 'main', 'master']
   for (const name of names.filter(Boolean)) {
@@ -88,7 +91,9 @@ export function createFamiliarGit(): FamiliarGit {
         .some((line) => samePath(line.slice('worktree '.length).trim(), wt))
       if (listed && fs.existsSync(wt)) return wt
       await ensureGitignore(projectRoot)
-      await git.raw(['worktree', 'prune']).catch(() => {})
+      await git.raw(['worktree', 'prune']).catch(() => {
+        // pruning stale worktree records is housekeeping; a real problem fails the add below
+      })
       await git.raw(['worktree', 'add', '--detach', wt, 'HEAD'])
       return wt
     },
@@ -100,7 +105,7 @@ export function createFamiliarGit(): FamiliarGit {
     async checkedOutBranch(projectRoot) {
       const ref = await createGit(projectRoot)
         .raw(['symbolic-ref', '--quiet', '--short', 'HEAD'])
-        .catch(() => '')
+        .catch(() => '') // detached HEAD: no checked-out branch (null)
       return ref.trim() || null
     },
 
@@ -131,6 +136,7 @@ export function createFamiliarGit(): FamiliarGit {
       if (!fs.existsSync(worktree)) return { branch: null, commits: [], dirtyFiles: [] }
       const git = createGit(worktree)
       const branch = (await git.raw(['branch', '--show-current'])).trim() || null
+      // a base that no longer resolves leaves no commits to list
       const log = base ? await git.raw(['log', '--format=%H', `${base}..HEAD`]).catch(() => '') : ''
       return {
         branch,
@@ -156,7 +162,7 @@ export function createFamiliarGit(): FamiliarGit {
     async branchTip(projectRoot, branch) {
       const out = await createGit(projectRoot)
         .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
-        .catch(() => '')
+        .catch(() => '') // no such branch: no tip (null)
       return out.trim() || null
     },
 
@@ -205,7 +211,7 @@ export function createFamiliarGit(): FamiliarGit {
       const git = createGit(projectRoot)
       const [full, base] = await Promise.all([
         git.revparse([commit]),
-        git.raw(['merge-base', commit, ref]).catch(() => '')
+        git.raw(['merge-base', commit, ref]).catch(() => '') // no common ancestor: not an ancestor
       ])
       return base.trim() === full.trim()
     },
@@ -218,12 +224,14 @@ export function createFamiliarGit(): FamiliarGit {
       try {
         let failure: unknown = null
         await git.raw(['merge', '--no-ff', '--no-edit', '-m', message, commit]).catch((err) => {
+          // kept and rethrown below unless the merge left conflicts, which are returned instead
           failure = err
         })
         // A conflict exits non-zero with its report on stdout, which simple-git may not reject.
         const conflicts = (await git.raw(['diff', '--name-only', '--diff-filter=U']))
           .split('\n')
           .filter(Boolean)
+        // no MERGE_HEAD means no merge in progress
         const merging = (
           await git.raw(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).catch(() => '')
         ).trim()

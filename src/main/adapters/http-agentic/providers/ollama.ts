@@ -125,6 +125,7 @@ function parseArguments(raw: string): unknown {
   try {
     return JSON.parse(raw)
   } catch {
+    // the model streamed malformed tool-call arguments: treat them as empty
     return {}
   }
 }

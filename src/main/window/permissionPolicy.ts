@@ -44,6 +44,7 @@ export function isRendererOrigin(url: string | undefined, rendererOrigin: string
   try {
     parsed = new URL(url)
   } catch {
+    // unparseable URL is never the renderer origin
     return false
   }
   if (rendererOrigin === 'file://') return parsed.protocol === 'file:'
@@ -64,6 +65,7 @@ export function originLabel(url: string | undefined): string {
     const parsed = new URL(url)
     return parsed.origin === 'null' ? `${parsed.protocol}//` : parsed.origin
   } catch {
+    // unparseable URL: label it as such in the denial log line
     return '(unparseable)'
   }
 }
@@ -74,6 +76,7 @@ export function shouldOpenPopupExternally(url: string): boolean {
     const { protocol } = new URL(url)
     return protocol === 'http:' || protocol === 'https:'
   } catch {
+    // unparseable URL: never open it externally
     return false
   }
 }

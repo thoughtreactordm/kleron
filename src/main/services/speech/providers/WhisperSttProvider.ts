@@ -89,12 +89,16 @@ export class WhisperSttProvider implements MainSttProvider {
 
     try {
       await this.run(id, binary, args)
-      const text = await fs.promises.readFile(txtFile, 'utf8').catch(() => '')
+      const text = await fs.promises.readFile(txtFile, 'utf8').catch(() => '') // no transcript written: silence yields empty text
       return { text: text.trim() }
     } finally {
       this.procs.delete(id)
-      fs.promises.rm(wavFile, { force: true }).catch(() => {})
-      fs.promises.rm(txtFile, { force: true }).catch(() => {})
+      fs.promises.rm(wavFile, { force: true }).catch(() => {
+        // temp wav cleanup; a leftover file in the temp dir is harmless
+      })
+      fs.promises.rm(txtFile, { force: true }).catch(() => {
+        // transcript may never have been written; cleanup only
+      })
     }
   }
 
@@ -114,6 +118,7 @@ export class WhisperSttProvider implements MainSttProvider {
         // cwd = binary dir so Windows resolves the sibling GGML DLLs.
         proc = spawn(binary, args, { cwd: path.dirname(binary) })
       } catch (e) {
+        // surfaced: rejects with SpeechError SPAWN_FAILED
         reject(new SpeechError('SPAWN_FAILED', e instanceof Error ? e.message : String(e)))
         return
       }

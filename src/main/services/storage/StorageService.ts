@@ -93,6 +93,7 @@ async function removeAll(paths: string[]): Promise<{ freed: number; failed: stri
     try {
       await fs.rm(p, { recursive: true, force: true })
     } catch {
+      // surfaced: collected in `failed` and shown to the user as "Couldn't remove ..."
       failed.push(path.basename(p))
     }
   }
@@ -197,6 +198,7 @@ export async function runStorageAction(action: StorageAction): Promise<StorageAc
   try {
     return await run()
   } catch (err) {
+    // surfaced: returned as ok:false with the reason for the Storage tab to show
     return { ok: false, reason: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -253,6 +255,7 @@ export async function compactChatDb(hash: string): Promise<StorageActionResult> 
       db.pragma('wal_checkpoint(TRUNCATE)')
     })
   } catch (err) {
+    // surfaced: returned as ok:false with the reason for the Storage tab to show
     return {
       ok: false,
       reason: `SQLite couldn't compact it: ${err instanceof Error ? err.message : String(err)}`

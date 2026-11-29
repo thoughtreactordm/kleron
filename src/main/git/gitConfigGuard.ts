@@ -109,6 +109,7 @@ function readHooks(dir: string): Map<string, HookFile> {
   try {
     names = fs.readdirSync(dir)
   } catch {
+    // no hooks directory (the usual case for a fresh repo): no hooks to record
     return hooks
   }
   for (const name of names) {

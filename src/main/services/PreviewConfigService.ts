@@ -49,6 +49,7 @@ class PreviewConfigService extends EventEmitter {
         activeConfig: data.activeConfig || data.configs[0].name
       }
     } catch {
+      // no saved preview config yet (or unreadable JSON): fall back to the detected default
       return defaultConfigFor(projectPath)
     }
   }

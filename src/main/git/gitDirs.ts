@@ -46,6 +46,7 @@ function linkedWorktreeDirs(root: string, dotGit: string): GitDirs | null {
     if (!m) return null
     gitDir = path.resolve(root, m[1].trim())
   } catch {
+    // .git file unreadable: not a usable linked worktree, so report no git dirs
     return null
   }
   let commonDir = path.resolve(gitDir, '..', '..')

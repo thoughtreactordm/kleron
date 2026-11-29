@@ -53,6 +53,7 @@ export async function stageOwnedFile(filePath: string): Promise<boolean> {
   try {
     top = (await createGit(path.dirname(resolved)).revparse(['--show-toplevel'])).trim()
   } catch {
+    // revparse throws when the file is outside any repo: documented as "stage nothing"
     return false
   }
   const git = createGit(top)

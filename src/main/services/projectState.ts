@@ -388,6 +388,7 @@ export function loadWorkspaceFile(filePath: string, claim: ClaimFn = () => true)
   try {
     raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as WorkspaceFile
   } catch {
+    // workspace file missing or not valid JSON: open nothing, caller handles null
     return { workspace: null, unavailable: [] }
   }
   const dir = path.dirname(filePath)

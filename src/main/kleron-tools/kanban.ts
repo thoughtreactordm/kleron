@@ -91,7 +91,8 @@ function bindingsByTask(ctx: KleronToolContext): Map<string, TaskWorktreeBinding
   if (!projectPath) return new Map()
   try {
     return new Map(listTaskBindings(projectPath).map((b) => [b.taskId, b]))
-  } catch {
+  } catch (err) {
+    console.warn('[kanban:bindings] could not read card bindings', { projectPath }, err)
     return new Map()
   }
 }
@@ -151,6 +152,7 @@ function validateForceAssignment(
     forceAssignment = snapshot.config.forceAssignment
     streams = snapshot.workstreams.map((w) => ({ tag: w.tag, name: w.name }))
   } catch {
+    // advisory check: with no readable workstream config there is nothing to enforce
     return null
   }
   if (!forceAssignment) return null
@@ -194,6 +196,7 @@ export const kanbanGetBoard = defineTool({
         JSON.stringify(snapshot && { ...snapshot, cards: snapshot.cards.map(kanbanCardListing) })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -236,6 +239,7 @@ export const kanbanListCards = defineTool({
         })
       return textResult(JSON.stringify(cards))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -257,6 +261,7 @@ export const kanbanGetCard = defineTool({
       const assignment = assignmentFor(taskId, bindingsByTask(ctx), ctx.conversationId)
       return textResult(JSON.stringify(assignment ? { ...card, assignment } : card))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -338,6 +343,7 @@ export const kanbanCreateCard = defineTool({
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -430,6 +436,7 @@ export const kanbanUpdateCard = defineTool({
       maybeReleaseOnReview(card, ctx)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -474,6 +481,7 @@ export const kanbanMoveCard = defineTool({
       maybeReleaseOnReview(card, ctx)
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -501,6 +509,7 @@ export const kanbanDeleteCard = defineTool({
       const archive = settingsService.get('archive.kanban')
       return textResult(JSON.stringify({ deleted: kanbanFor(ctx).deleteCard(taskId, { archive }) }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -521,6 +530,7 @@ export const openCard = defineTool({
     try {
       card = kanbanFor(ctx).getCard(taskId)
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
     if (!card) return textResult(`No card found with taskId "${taskId}".`, true)
@@ -600,6 +610,7 @@ export const taskInReview = defineTool({
       boundTaskIdCache.delete(ctx.conversationId)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -637,6 +648,7 @@ export const taskBlocked = defineTool({
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -666,6 +678,7 @@ export const kanbanAssignToMe = defineTool({
     try {
       card = kanbanFor(ctx).getCard(taskId)
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
     if (!card) return textResult(`No card found with taskId "${taskId}".`, true)
@@ -703,6 +716,7 @@ export const kanbanAssignToMe = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -728,6 +742,7 @@ export const kanbanUnassign = defineTool({
       boundTaskIdCache.delete(ctx.conversationId)
       return textResult(JSON.stringify({ released, taskId }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -747,6 +762,7 @@ export const workstreamList = defineTool({
     try {
       return textResult(JSON.stringify(workstreamsFor(ctx).getSnapshot()))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -810,6 +826,7 @@ export const workstreamCreate = defineTool({
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -857,6 +874,7 @@ export const workstreamUpdate = defineTool({
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }

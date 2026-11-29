@@ -81,6 +81,7 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
   try {
     steer = experienceModeSteer(settingsService.getMode(), (key) => settingsService.get(key))
   } catch {
+    // settings not readable yet: the prompt simply goes without a mode steer
     steer = null
   }
   const isolation = worktreeIsolationSteer(cwd)

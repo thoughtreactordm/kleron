@@ -33,7 +33,7 @@ const STATUS: Readonly<Record<string, RunChangedFile['status']>> = {
 async function currentBranch(cwd: string): Promise<string | null> {
   const out = await createGit(cwd)
     .raw(['branch', '--show-current'])
-    .catch(() => '')
+    .catch(() => '') // not a git checkout, or detached: no current branch (null)
   return out.trim() || null
 }
 
@@ -132,7 +132,7 @@ async function showAt(projectRoot: string, ref: string, file: string): Promise<s
   // A file missing on one side (added or deleted) diffs against empty.
   return createGit(projectRoot)
     .show([`${ref}:${file}`])
-    .catch(() => '')
+    .catch(() => '') // absent on that side: diffs against empty
 }
 
 /** Each changed file's base and branch content; uncommitted files read from the worktree. */
@@ -156,7 +156,8 @@ export async function readRunDiff(ref: RunBranchRef): Promise<RunFileDiff[]> {
       path: f.path,
       original: await showAt(projectRoot, base, f.path),
       modified: f.uncommitted
-        ? await fs.promises.readFile(path.join(worktree!, f.path), 'utf8').catch(() => '')
+        ? // a file deleted in the worktree reads as empty
+          await fs.promises.readFile(path.join(worktree!, f.path), 'utf8').catch(() => '')
         : await showAt(projectRoot, branch, f.path)
     }))
   )

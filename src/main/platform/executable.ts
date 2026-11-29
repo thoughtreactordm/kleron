@@ -40,6 +40,7 @@ function isRegularFile(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile()
   } catch {
+    // path does not exist or is unreadable: not a regular file
     return false
   }
 }
@@ -51,6 +52,7 @@ export function isExecutableFile(filePath: string): boolean {
     }
     return isRegularFile(filePath)
   } catch {
+    // accessSync throws when the file lacks the execute bit or is missing
     return false
   }
 }
@@ -60,6 +62,7 @@ function applyRealpath(filePath: string | null, realpath?: boolean): string | nu
   try {
     return fs.realpathSync(filePath)
   } catch {
+    // dangling link or unreadable path: keep the unresolved path
     return filePath
   }
 }
@@ -293,6 +296,7 @@ function resolveCursorLauncher(shim: string, dir: string, args: string[]): Spawn
   try {
     entries = fs.readdirSync(path.join(dir, 'versions'))
   } catch {
+    // no versions dir: not a Cursor install layout we can unwrap
     return null
   }
   const versionKey = (name: string): number[] =>
@@ -342,6 +346,7 @@ export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget
   try {
     shim = fs.readFileSync(resolved, 'utf8')
   } catch {
+    // shim unreadable: pass the original command through unchanged
     return { command, args }
   }
   const dir = path.dirname(resolved)
@@ -367,6 +372,7 @@ export function canRunExecutable(command: string, args: string[] = ['--version']
     execFileSync(command, args, { stdio: 'ignore', timeout: 5000, windowsHide: true })
     return true
   } catch {
+    // the probe is the question: a spawn error or non-zero exit means it cannot run
     return false
   }
 }

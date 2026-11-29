@@ -95,6 +95,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
         await copyFile(source.path, target)
         return { saved: true, path: target }
       } catch (err) {
+        // surfaced: returned to the renderer as saved:false with the error
         return { saved: false, error: (err as Error).message }
       }
     }
@@ -116,6 +117,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
         await writeFile(target, Buffer.from(base64, 'base64'))
         return { saved: true, path: target }
       } catch (err) {
+        // surfaced: returned to the renderer as saved:false with the error
         return { saved: false, error: (err as Error).message }
       }
     }

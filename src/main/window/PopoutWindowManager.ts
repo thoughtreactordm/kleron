@@ -43,6 +43,7 @@ function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolea
     const current = currentUrl ? new URL(currentUrl) : null
     return !current || target.origin !== current.origin
   } catch {
+    // unparseable URL: not an external http(s) navigation, so leave it to Electron
     return false
   }
 }

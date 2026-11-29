@@ -53,6 +53,7 @@ export const createArtifact = defineTool({
     try {
       result = artifactsFor(ctx).ingest({ id, type, title, path: sourcePath, network })
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
 

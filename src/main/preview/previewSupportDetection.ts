@@ -95,6 +95,7 @@ function readPackageJson(projectRoot: string): PackageJsonShape | null {
     const raw = fs.readFileSync(pkgPath, 'utf8')
     return JSON.parse(raw) as PackageJsonShape
   } catch {
+    // package.json unreadable or malformed in the user's project: detection falls back to null
     return null
   }
 }

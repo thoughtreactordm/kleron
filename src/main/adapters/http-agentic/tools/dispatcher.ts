@@ -33,6 +33,7 @@ export async function dispatchToolCall(
   try {
     return { content: await tool.execute(input, ctx), isError: false }
   } catch (err) {
+    // surfaced: becomes the tool's error result
     return { content: err instanceof Error ? err.message : String(err), isError: true }
   }
 }

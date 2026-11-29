@@ -46,6 +46,7 @@ export function projectPrettier(filePath: string): { entry: string; root: string
       try {
         return { entry: nodeRequire.resolve('prettier', { paths: [dir] }), root: dir }
       } catch {
+        // the package.json exists but prettier does not resolve from here: no project Prettier
         return null
       }
     }
@@ -111,6 +112,7 @@ function readYaml(file: string): unknown {
   try {
     return yaml.load(fs.readFileSync(file, 'utf-8'))
   } catch {
+    // unreadable or malformed config file: treated as no config
     return null
   }
 }
@@ -155,6 +157,7 @@ parentPort.on('message', async ({ id, prettierPath, filePath, source, ignorePath
     const code = await prettier.format(source, { ...options, filepath: filePath });
     parentPort.postMessage({ id, ok: true, code });
   } catch (err) {
+    // surfaced: posted back to the caller as ok:false with the error text
     parentPort.postMessage({ id, ok: false, error: String((err && err.message) || err) });
   }
 });

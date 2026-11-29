@@ -65,6 +65,7 @@ export function detectRustEdition(filePath: string): string {
     const match = raw.match(/^\s*edition\s*=\s*["'](2015|2018|2021|2024)["']/m)
     return match?.[1] ?? '2021'
   } catch {
+    // Cargo.toml unreadable: use the documented 2021 fallback edition
     return '2021'
   }
 }

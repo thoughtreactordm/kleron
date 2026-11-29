@@ -30,6 +30,7 @@ export const agyAcpChat = new AgyAcpChat({
     try {
       return settingsService.get('antigravity.turnTimeoutMs')
     } catch {
+      // settings not readable: use the default turn timeout
       return 120_000
     }
   },
@@ -87,6 +88,7 @@ export const agyAcpChat = new AgyAcpChat({
     try {
       return settingsService.get('chat.allowAutoPermission') !== false
     } catch {
+      // settings not readable: auto-permission stays allowed, its default
       return true
     }
   }

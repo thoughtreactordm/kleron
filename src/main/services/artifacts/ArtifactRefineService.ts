@@ -207,7 +207,11 @@ export class ArtifactRefineService {
     const state = this.runs.get(runId)
     if (!state || state.run.status !== 'running') return false
     state.abort.abort()
-    if (state.handle) void state.executor.cancel(state.handle).catch(() => {})
+    if (state.handle) {
+      void state.executor.cancel(state.handle).catch(() => {
+        // the run may already have finished; cancel is advisory and abort already fired
+      })
+    }
     return true
   }
 
@@ -291,6 +295,7 @@ export class ArtifactRefineService {
         })
       }
     } catch (err) {
+      // surfaced: finish() records the error on the run for the renderer
       this.finish(run, {
         status: state.abort.signal.aborted ? 'cancelled' : 'failed',
         error: err instanceof Error ? err.message : String(err)
@@ -318,11 +323,15 @@ export class ArtifactRefineService {
     let status = await state.executor.poll(handle)
     while (status.status === 'pending' || status.status === 'running') {
       if (state.abort.signal.aborted) {
-        await state.executor.cancel(handle).catch(() => {})
+        await state.executor.cancel(handle).catch(() => {
+          // the run may already be gone; we return the cancelled status regardless
+        })
         return { handleId: handle.id, status: 'cancelled', error: 'Cancelled' }
       }
       if (Date.now() > deadline) {
-        await state.executor.cancel(handle).catch(() => {})
+        await state.executor.cancel(handle).catch(() => {
+          // the run may already be gone; we return the timed-out failure regardless
+        })
         return { handleId: handle.id, status: 'failed', error: 'Refinement timed out.' }
       }
       await this.sleep(interval)

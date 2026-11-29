@@ -154,6 +154,7 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       const { branch, path, base } = input.worktree
       prepared = await prepareJobWorktree(cwd, branch, path, base)
     } catch (err) {
+      // surfaced: returned to the caller as ok:false with the worktree error
       return {
         ok: false,
         error: `Couldn't cut a worktree in ${entry.name}: ${errMessage(err)}`,

@@ -512,6 +512,7 @@ export class DelegateJobService {
           })
       })
     } catch (err) {
+      // surfaced: becomes the failed run result's error
       return {
         success: false,
         text: '',

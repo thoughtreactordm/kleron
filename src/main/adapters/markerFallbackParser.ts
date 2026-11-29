@@ -161,6 +161,7 @@ export function scanMarkers(chunk: string, state: MarkerScanState): MarkerScanRe
     try {
       payload = JSON.parse(buf.slice(braceAt, jsonEnd))
     } catch {
+      // the model wrote malformed marker JSON; the marker is passed through as text below
       payload = undefined
     }
 
@@ -229,6 +230,7 @@ export function scanNativeJsonToolCalls(text: string): {
     try {
       obj = JSON.parse(text.slice(i, end))
     } catch {
+      // a brace span in prose that isn't JSON; scanning every `{`, so no log
       i++
       continue
     }

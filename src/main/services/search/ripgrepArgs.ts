@@ -79,6 +79,7 @@ export class RipgrepJsonParser {
     try {
       parsed = JSON.parse(line)
     } catch {
+      // partial or non-JSON line from ripgrep: skip it (per-line, so not logged)
       return
     }
     if (!parsed || typeof parsed !== 'object') return

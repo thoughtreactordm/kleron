@@ -80,6 +80,7 @@ function writeStamp(filePath: string): string | null {
     const stat = fs.statSync(filePath)
     return `${stat.mtimeMs}:${stat.size}`
   } catch {
+    // lsp.json does not exist yet (documented: null while missing)
     return null
   }
 }

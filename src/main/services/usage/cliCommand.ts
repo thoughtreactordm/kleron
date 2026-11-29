@@ -82,6 +82,7 @@ export function parseCliJson(stdout: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
+    // stdout is not a single JSON document: fall back to scanning for a JSON line
     for (const line of text.split('\n').reverse()) {
       try {
         return JSON.parse(line)

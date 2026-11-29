@@ -881,6 +881,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.delegator.enabled') as boolean
     } catch {
+      // setting unreadable: the Delegator stays off
       return false
     }
   }
@@ -890,6 +891,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.delegator.router.enabled') === true
     } catch {
+      // setting unreadable: smart routing stays off
       return false
     }
   }
@@ -902,6 +904,7 @@ export class ClaudeStreamSessionService {
         settingsService.get('agents.delegator.router.activeProfile')
       )
     } catch {
+      // settings unreadable: no profiles to list
       return []
     }
   }
@@ -913,6 +916,7 @@ export class ClaudeStreamSessionService {
       if (v === 'suggest' || v === 'encourage' || v === 'insist' || v === 'force') return v
       return 'insist'
     } catch {
+      // setting unreadable: fall back to the documented default
       return 'insist'
     }
   }
@@ -922,6 +926,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('chat.claudeStreamReplies') !== false
     } catch {
+      // setting unreadable: fall back to the default (on)
       return true
     }
   }
@@ -931,6 +936,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.preview.control') as boolean
     } catch {
+      // setting unreadable: fall back to the default (on)
       return true
     }
   }
@@ -941,6 +947,7 @@ export class ClaudeStreamSessionService {
       const root = getPreviewTargetRoot()
       return root ? describePreviewTarget(root).trusted : false
     } catch {
+      // no resolvable preview target: treat as untrusted
       return false
     }
   }

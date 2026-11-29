@@ -241,6 +241,7 @@ function parseComposerSelection(raw: string | null): PersistedComposerSelection 
       effort: parsed.effort ?? null
     }
   } catch {
+    // unparseable stored selection JSON: treat as no saved selection (per-row, so not logged)
     return null
   }
 }
@@ -264,6 +265,7 @@ function parseOrigin(raw: string | null): ConversationOrigin | null {
     }
     return null
   } catch {
+    // unparseable stored origin JSON: treat as no origin (per-row, so not logged)
     return null
   }
 }
@@ -1018,6 +1020,7 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
       updatedAt: row.updatedAt
     }
   } catch {
+    // corrupt snapshot JSON in one row; dropped per-row (flood risk if logged per row)
     return null
   }
 }

@@ -26,7 +26,8 @@ async function httpSource(
   try {
     provider = resolveProvider(brand)
   } catch {
-    return null // No key: not set up, so nothing to compare.
+    // no key for this brand: not set up, so the source is left out rather than failed
+    return null
   }
   try {
     provider.invalidateCatalog?.()
@@ -41,6 +42,7 @@ async function httpSource(
     }))
     return { source: brand, ok: true, models }
   } catch (err) {
+    // surfaced: returned as an ok:false source snapshot the refresh reports
     return { source: brand, ok: false, error: errorText(err) }
   }
 }
@@ -60,6 +62,7 @@ async function kiroSource(): Promise<SourceSnapshot | null> {
       models: catalog.models.map((m) => ({ id: m.id, label: m.name }))
     }
   } catch (err) {
+    // surfaced: returned as an ok:false source snapshot the refresh reports
     return { source: 'kiro', ok: false, error: errorText(err) }
   }
 }

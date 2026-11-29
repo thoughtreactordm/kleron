@@ -88,7 +88,8 @@ export async function resolveModelCapabilities(
   try {
     probe = await provider.probeModel(model)
   } catch {
-    return { capabilities: base } // transient probe failure - fall back to the floor
+    // the provider may be offline or slow: fall back to the static floor, probed again next time
+    return { capabilities: base }
   }
   return {
     capabilities: applyProbe(base, probe),

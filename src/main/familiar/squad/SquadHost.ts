@@ -427,6 +427,7 @@ export class SquadHost {
     if (typeof job.trigger !== 'object' || job.startedAt !== undefined || isHubJob(job)) {
       return false
     }
+    // an unreadable skip setting means "don't skip": the slot's job runs as queued
     return !!(await this.deps.familiarsSkip?.(job.spaceId).catch(() => null))
   }
 
@@ -1340,6 +1341,7 @@ export class SquadHost {
     try {
       result = await land(job)
     } catch (err) {
+      // surfaced: becomes a refused LandResult, so the job sticks with this reason
       const why = err instanceof Error ? err.message : String(err)
       result = {
         ok: false,
@@ -1556,6 +1558,7 @@ export class SquadHost {
       })
       this.launched(job, brief, outcome, brand)
     } catch (err) {
+      // surfaced: the job's waitReason shows why it didn't start
       this.update(job.id, {
         waitReason: `Couldn't start: ${err instanceof Error ? err.message : String(err)}`
       })
@@ -1578,6 +1581,7 @@ export class SquadHost {
       })
       this.launched(job, brief, outcome, brand)
     } catch (err) {
+      // surfaced: the job's waitReason shows why it didn't start
       this.update(job.id, {
         waitReason: `Couldn't start: ${err instanceof Error ? err.message : String(err)}`
       })

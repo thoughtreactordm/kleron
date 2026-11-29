@@ -204,6 +204,7 @@ export class SquadConnector {
     try {
       await this.run(rec, verb, arg)
     } catch (err) {
+      // surfaced: acked back to the chat app as "Couldn't do that"
       this.fromChat.delete(askId)
       const fresh = this.deps.store.getAsk(askId) ?? rec
       await event.ack(this.message(fresh, binding, `Couldn't do that: ${errorText(err)}`))

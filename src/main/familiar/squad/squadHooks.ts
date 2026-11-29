@@ -167,6 +167,7 @@ function readMarker(hooksDir: string): SquadWorktreeMarker | null {
     if (typeof chain !== 'string') return null
     return { familiar, chain }
   } catch {
+    // no marker, or one that isn't valid JSON: this worktree has no squad hooks
     return null
   }
 }
@@ -228,7 +229,9 @@ export async function releaseSquadHooks(worktree: string): Promise<void> {
   const git = simpleGit(worktree, { unsafe: { allowUnsafeHooksPath: true } })
   if (path.resolve(marker.chain) === path.join(commonDir, 'hooks')) {
     // The repo's own hooks: no worktree setting needed. Exit 5 is "not set".
-    await git.raw(['config', '--worktree', '--unset-all', 'core.hooksPath']).catch(() => {})
+    await git.raw(['config', '--worktree', '--unset-all', 'core.hooksPath']).catch(() => {
+      // git exits 5 when the key was never set, which is the state we want anyway
+    })
   } else {
     await git.raw(['config', '--worktree', 'core.hooksPath', marker.chain])
   }

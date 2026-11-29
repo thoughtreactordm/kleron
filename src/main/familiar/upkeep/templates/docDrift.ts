@@ -27,6 +27,7 @@ export function listDocs(root: string): string[] {
     try {
       return fs.readdirSync(path.join(root, dir))
     } catch {
+      // the folder doesn't exist in this project: it has no docs there
       return []
     }
   }
@@ -39,6 +40,7 @@ export function listDocs(root: string): string[] {
       try {
         stat = fs.statSync(path.join(root, rel))
       } catch {
+        // an entry removed or unreadable (a broken symlink) since the listing is skipped
         continue
       }
       if (stat.isDirectory() && depth < 3) walk(rel, depth + 1)

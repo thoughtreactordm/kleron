@@ -103,6 +103,7 @@ export function parseMemoryFile(
       }
     }
   } catch (err) {
+    // surfaced: returned as ok:false with the file's error
     return { ok: false, error: (err as Error).message }
   }
 }

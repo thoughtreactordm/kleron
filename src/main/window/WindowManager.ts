@@ -106,6 +106,7 @@ function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolea
     const current = currentUrl ? new URL(currentUrl) : null
     return !current || target.origin !== current.origin
   } catch {
+    // unparseable URL: not an external http(s) navigation, so leave it to Electron
     return false
   }
 }
@@ -305,7 +306,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     // so the cleanup completes inline before the handler returns.
     getPreviewSessionManager()
       .stopAll()
-      .catch(() => {})
+      .catch((err) => {
+        console.warn('[preview:stop-all] could not stop preview sessions on window close', err)
+      })
 
     // Superset of claudeStreamSessionService.stopAll() — also stops
     // codex/cursor/http-agentic/antigravity sessions instead of leaking them

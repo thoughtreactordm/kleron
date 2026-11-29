@@ -44,7 +44,7 @@ async function toEvent(
   tag: string,
   release: PublishedRelease | undefined
 ): Promise<FamiliarEvent> {
-  const log = await deps.readTagLog(root, tag).catch(() => null)
+  const log = await deps.readTagLog(root, tag).catch(() => null) // unreadable log: the payload says git could not read it
   const name = oneLine(tag, 80)
   const lines = [
     `Tag: ${tag}`,
@@ -79,6 +79,7 @@ export function releaseSource(
     async poll(state) {
       const [tags, releases] = await Promise.all([
         deps.listTags(root),
+        // published releases are optional (offline, no gh); tags alone still make events
         deps.listReleases(root).catch(() => [] as PublishedRelease[])
       ])
       const byTag = new Map(releases.map((r) => [r.tag, r]))

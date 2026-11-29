@@ -17,6 +17,7 @@ export function registerOllamaHandlers(): void {
           result: await ollamaService.generate(prompt, model, format ? { format } : undefined)
         }
       } catch (err) {
+        // surfaced: returned to the renderer as ok:false with an error payload
         return { ok: false, error: errorToPayload(err) }
       }
     }
@@ -38,6 +39,7 @@ export function registerOllamaHandlers(): void {
           result: await ollamaService.chat(messages, model, format ? { format } : undefined)
         }
       } catch (err) {
+        // surfaced: returned to the renderer as ok:false with an error payload
         return { ok: false, error: errorToPayload(err) }
       }
     }
@@ -79,6 +81,7 @@ export function registerOllamaHandlers(): void {
         if ((err as Error).name === 'AbortError') {
           return { ok: true, aborted: true }
         }
+        // surfaced: returned to the renderer as ok:false with an error payload
         return { ok: false, error: errorToPayload(err) }
       }
     }
@@ -92,6 +95,7 @@ export function registerOllamaHandlers(): void {
     try {
       return { ok: true, result: await ollamaService.listModels() }
     } catch (err) {
+      // surfaced: returned to the renderer as ok:false with an error payload
       return { ok: false, error: errorToPayload(err) }
     }
   })
@@ -114,6 +118,7 @@ export function registerOllamaHandlers(): void {
       if ((err as Error).name === 'AbortError') {
         return { ok: true, aborted: true }
       }
+      // surfaced: returned to the renderer as ok:false with an error payload
       return { ok: false, error: errorToPayload(err) }
     }
   })
@@ -127,6 +132,7 @@ export function registerOllamaHandlers(): void {
       await ollamaService.deleteModel(model)
       return { ok: true }
     } catch (err) {
+      // surfaced: returned to the renderer as ok:false with an error payload
       return { ok: false, error: errorToPayload(err) }
     }
   })

@@ -400,6 +400,7 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
         try {
           input = raw ? JSON.parse(raw) : {}
         } catch {
+          // surfaced: null makes the gate refuse the call as an unreadable payload
           return null
         }
       }
@@ -499,6 +500,7 @@ function finish(body) {
   try {
     process.stdout.write(body, () => process.exit(0))
   } catch (e) {
+    // stdout already closed: nothing more can be written, so just exit
     process.exit(0)
   }
 }
@@ -529,6 +531,7 @@ try {
     req.end(Buffer.concat(chunks))
   })
 } catch (e) {
+  // any relay setup failure answers with the refusal: the gate fails closed
   finish(refusal)
 }
 `

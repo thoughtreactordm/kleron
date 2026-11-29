@@ -67,11 +67,14 @@ const BIOME_WORKER_CODE = `
                 workspaceDirectory: msg.projectPath || './'
               });
               break;
-            } catch {}
+            } catch {
+              // this candidate config file is missing or not valid JSON: try the next name
+            }
           }
 
           parentPort.postMessage({ id: msg.id, ok: true });
         } catch (err) {
+          // surfaced: posted back to the caller as ok:false with the error text
           parentPort.postMessage({ id: msg.id, ok: false, error: err.message || String(err) });
         }
       } else if (msg.type === 'format') {
@@ -93,6 +96,7 @@ const BIOME_WORKER_CODE = `
             workspace.closeFile({ projectKey, path: filePath });
           }
         } catch (err) {
+          // surfaced: posted back to the caller as ok:false with the error text
           parentPort.postMessage({ id: msg.id, ok: false, error: err.message || String(err) });
         }
       }

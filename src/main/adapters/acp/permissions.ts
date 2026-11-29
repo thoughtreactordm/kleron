@@ -143,6 +143,7 @@ export function acpHandlerDecide(handler: PermissionHandler, id: string): AcpDec
       })
       return { ...decision, requestId }
     } catch (err) {
+      // surfaced: becomes a deny decision whose message reaches the agent
       const reason = err instanceof Error ? err.message : String(err)
       return { requestId, behavior: 'deny', message: `Kleron's permission check failed: ${reason}` }
     }
