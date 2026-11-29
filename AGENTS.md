@@ -100,6 +100,7 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - process: `main:stall`, `process:uncaughtException`, `process:unhandledRejection`, `startup`, `console`
 - spaces: `space:open`, `space:show`, `space:hide`, `space:suspend`, `space:close`, `space:restore`
 - git and permissions: `git:repo-unreadable`, `git:repo-recovered`, `git:checkout-confirm`, `permission:denied`
+- ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
 - renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`
 - renderer layout and perf: `dock:health`, `chat-zone`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
 - dev only: `hmr:update`, `hmr:full-reload`, `hmr:invalidate`, `hmr:ws`, `vite:error`
@@ -108,6 +109,7 @@ A prefixed `console.*` line is enough for local context that only matters next t
 
 - State-shaped failures: log once when the failure starts and once when it clears. `src/main/git/repoHealth.ts` is the model (`git:repo-unreadable`, then `git:repo-recovered`), classified by `src/shared/gitHealth.ts`.
 - Bursts: rate-limit with `createReportBudget(limit, windowMs)` from `src/shared/diagnostics.ts`, as the perf observers in `install.ts` do.
+- Repeats of one cause: fold them with `createRepeatCollapser(windowMs)` from `src/shared/diagnostics.ts`, which reports the first and then a `repeats` count (see the IPC failure recorder in `mainDiagnostics.ts`).
 - Classify per `src/shared/errorStrategy.ts`: transient polls use `swallowTransient`, persistent failures use `reportCritical`.
 
 **Swallowed errors.** A `catch {}` or `.catch(() => {})` needs a comment saying why the failure is expected. Without one, it logs.

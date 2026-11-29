@@ -133,6 +133,36 @@ export function createReportBudget(limit: number, windowMs: number): (now: numbe
   }
 }
 
+/**
+ * One line per cause with a count, for failures that repeat (an IPC handler
+ * polled every second against a broken repo, a watcher erroring per event).
+ * The first occurrence of a key reports; repeats within `windowMs` of the last
+ * report are only counted; the next occurrence after the window reports again
+ * with `repeats` = how many were held back in between. Keys are evicted
+ * oldest-first past `maxKeys` so an unbounded key space can't grow forever.
+ */
+export function createRepeatCollapser(
+  windowMs: number,
+  maxKeys = 200
+): (key: string, now: number) => { report: boolean; repeats: number } {
+  const seen = new Map<string, { at: number; held: number }>()
+  return (key, now) => {
+    const entry = seen.get(key)
+    if (entry && now - entry.at < windowMs) {
+      entry.held++
+      return { report: false, repeats: 0 }
+    }
+    const repeats = entry?.held ?? 0
+    seen.delete(key)
+    seen.set(key, { at: now, held: 0 })
+    if (seen.size > maxKeys) {
+      const oldest = seen.keys().next().value
+      if (oldest !== undefined) seen.delete(oldest)
+    }
+    return { report: true, repeats }
+  }
+}
+
 const LEVELS: ReadonlySet<string> = new Set<DiagLevel>(['debug', 'info', 'warn', 'error'])
 
 export function isDiagLevel(value: unknown): value is DiagLevel {

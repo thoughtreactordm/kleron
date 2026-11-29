@@ -21,6 +21,7 @@ import path from 'path'
 import util from 'util'
 import {
   createReportBudget,
+  createRepeatCollapser,
   DIAG_CONSOLE_PREFIX,
   serializeError,
   truncateText,
@@ -73,6 +74,8 @@ export function getDiagnosticsLog(): DiagnosticsLog {
 }
 
 let installed = false
+/** Set once `instrumentIpcMain` records handler failures (see the console tee). */
+let ipcFailuresRecorded = false
 
 export function installMainDiagnostics(): void {
   if (installed) return
@@ -104,6 +107,7 @@ export function installMainDiagnostics(): void {
       app.isPackaged
     )
   } catch (err) {
+    // surfaced: reported on the raw console just below (the tee isn't installed yet)
     diagConfig = resolveDiagnosticsConfig({ mode: 'auto', consoleTee: true }, app.isPackaged)
     rawConsole.error(`${DIAG_CONSOLE_PREFIX} could not read diagnostics settings:`, err)
   }
@@ -314,23 +318,137 @@ function isPromiseLike(value: unknown): value is Promise<unknown> {
   return typeof (value as { then?: unknown } | null)?.then === 'function'
 }
 
+// ── IPC handler failures ────────────────────────────────────────────────────
+// Every `ipcMain.handle` failure is recorded here, once per cause: a throw or
+// rejection as `ipc:handler-failed` (error), and a resolved `{ ok: false,
+// error }` as `ipc:handler-error` (warn). Shapes like `{ ok: false, reason }`
+// are expected outcomes (a claimed space, a cancelled pick) and stay quiet.
+// Handlers keep their own contract: a throw still reaches the renderer as a
+// rejection with the handler's readable message (WS26-4).
+
+/** Electron's own line for a rejected handler; the structured record replaces it. */
+const ELECTRON_HANDLER_ERROR_PREFIX = 'Error occurred in handler for '
+
+const IPC_ARG_STRING_MAX = 120
+const IPC_ARG_KEYS_MAX = 6
+
 /**
- * Route every `ipcMain.handle` / `ipcMain.on` handler through the tracker.
+ * A short, content-free picture of a handler's arguments: short strings (ids,
+ * paths, branch names) verbatim, long ones (file contents, prompts) as their
+ * length, objects as their keys.
+ */
+export function summarizeIpcArgs(args: readonly unknown[]): unknown[] {
+  return args.map((arg) => {
+    if (typeof arg === 'string') {
+      return arg.length <= IPC_ARG_STRING_MAX ? arg : `string(${arg.length})`
+    }
+    if (arg === null || typeof arg !== 'object') {
+      return typeof arg === 'function' ? 'function' : arg
+    }
+    if (Array.isArray(arg)) return `array(${arg.length})`
+    if (ArrayBuffer.isView(arg)) return `bytes(${arg.byteLength})`
+    const keys = Object.keys(arg)
+    const shown = keys.slice(0, IPC_ARG_KEYS_MAX).join(',')
+    return `{${shown}${keys.length > IPC_ARG_KEYS_MAX ? ',…' : ''}}`
+  })
+}
+
+/** The `error` of a resolved `{ ok: false, error }`, else null. */
+function refusedError(result: unknown): unknown {
+  if (!result || typeof result !== 'object') return null
+  const r = result as { ok?: unknown; error?: unknown }
+  return r.ok === false && r.error !== undefined && r.error !== null ? r.error : null
+}
+
+function failureText(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  const message = (err as { message?: unknown } | null)?.message
+  return typeof message === 'string' ? message : truncateText(err, 300)
+}
+
+export interface IpcFailureRecorder {
+  /** The handler threw or its promise rejected. */
+  failed(channel: string, args: readonly unknown[], err: unknown): void
+  /** The handler resolved `{ ok: false, error }`. */
+  refused(channel: string, args: readonly unknown[], error: unknown): void
+}
+
+/** Repeats of one channel + message inside this window fold into a count. */
+export const IPC_FAILURE_REPEAT_WINDOW_MS = 60_000
+
+export function createIpcFailureRecorder(
+  diag: Pick<DiagnosticsLog, 'record'>,
+  now: () => number = () => Date.now()
+): IpcFailureRecorder {
+  const collapse = createRepeatCollapser(IPC_FAILURE_REPEAT_WINDOW_MS)
+  const report = (
+    level: DiagLevel,
+    tag: string,
+    channel: string,
+    args: readonly unknown[],
+    err: unknown
+  ): void => {
+    const message = truncateText(failureText(err), 300)
+    const { report: first, repeats } = collapse(`${tag}\u0000${channel}\u0000${message}`, now())
+    if (!first) return
+    diag.record({
+      src: 'main',
+      level,
+      tag,
+      msg: `${channel}: ${message}`,
+      data: {
+        channel,
+        args: summarizeIpcArgs(args),
+        ...(repeats ? { repeats } : {}),
+        ...(err instanceof Error ? { error: serializeError(err) } : {})
+      }
+    })
+  }
+  return {
+    failed: (channel, args, err) => report('error', 'ipc:handler-failed', channel, args, err),
+    refused: (channel, args, error) => report('warn', 'ipc:handler-error', channel, args, error)
+  }
+}
+
+/**
+ * Route every `ipcMain.handle` / `ipcMain.on` handler through the tracker,
+ * and every `handle` failure through the failure recorder.
  * Installed before any handler registers (index.ts calls
  * installMainDiagnostics() at module scope; every register*Handlers runs later).
  */
-function instrumentIpcMain(tracker: IpcActivityTracker): void {
+function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureRecorder): void {
   type Fn = (...args: unknown[]) => unknown
-  const wrap = (channel: string, fn: Fn, rejectionIsHandled: boolean): Fn =>
+  const wrap = (channel: string, fn: Fn, isHandle: boolean): Fn =>
     function (this: unknown, ...args: unknown[]) {
+      // args[0] is the IpcMainInvokeEvent; only the renderer's args are summarised.
+      const callArgs = args.slice(1)
       const end = tracker.begin(channel)
       let result: unknown
       try {
         result = fn.apply(this, args)
+      } catch (err) {
+        if (isHandle) failures.failed(channel, callArgs, err)
+        throw err
       } finally {
         end()
       }
-      if (isPromiseLike(result)) tracker.trackPending(channel, result, rejectionIsHandled)
+      if (isPromiseLike(result)) {
+        tracker.trackPending(channel, result, isHandle)
+        if (isHandle) {
+          // Observes only; Electron still awaits `result` and replies with it.
+          result.then(
+            (value) => {
+              const error = refusedError(value)
+              if (error !== null) failures.refused(channel, callArgs, error)
+            },
+            (err) => failures.failed(channel, callArgs, err)
+          )
+        }
+      } else if (isHandle) {
+        const error = refusedError(result)
+        if (error !== null) failures.refused(channel, callArgs, error)
+      }
       return result
     }
 
@@ -364,7 +482,8 @@ function instrumentIpcMain(tracker: IpcActivityTracker): void {
 function installLoopStallProbe(diag: DiagnosticsLog): void {
   const budget = createReportBudget(12, 60_000)
   const ipcActivity = createIpcActivityTracker()
-  instrumentIpcMain(ipcActivity)
+  instrumentIpcMain(ipcActivity, createIpcFailureRecorder(diag))
+  ipcFailuresRecorded = true
   let expectedAt = Date.now() + LOOP_PROBE_INTERVAL_MS
   const timer = setInterval(() => {
     const now = Date.now()
@@ -403,6 +522,15 @@ function teeConsole(diag: DiagnosticsLog): void {
     console[method] = (...args: unknown[]): void => {
       original(...args)
       if (inTee) return
+      // Electron's own "Error occurred in handler for 'x':" line: the IPC
+      // wrapper already recorded it as ipc:handler-failed, once per cause.
+      if (
+        ipcFailuresRecorded &&
+        typeof args[0] === 'string' &&
+        args[0].startsWith(ELECTRON_HANDLER_ERROR_PREFIX)
+      ) {
+        return
+      }
       inTee = true
       try {
         diag.record({ src: 'main', level, tag: 'console', msg: util.format(...args) })
