@@ -10,6 +10,9 @@ import {
   slowInputReport,
   vueErrorReport,
   HMR_PATHS_KEPT,
+  isBenignError,
+  uncaughtErrorToast,
+  vueErrorToast,
   type DockHealthCounts
 } from '../report'
 
@@ -225,5 +228,42 @@ describe('longFrameReport', () => {
       { what: onInput, count: 2, totalMs: 30 },
       { what: 'user-callback FrameRequestCallback → tick', count: 1, totalMs: 20 }
     ])
+  })
+})
+
+describe('error toasts', () => {
+  it('treats aborted fetches and ResizeObserver loop notices as benign', () => {
+    expect(isBenignError(new DOMException('The user aborted a request.', 'AbortError'))).toBe(true)
+    expect(isBenignError({ name: 'AbortError', message: 'signal is aborted' })).toBe(true)
+    expect(
+      isBenignError(null, 'ResizeObserver loop completed with undelivered notifications.')
+    ).toBe(true)
+    expect(isBenignError(new Error('ResizeObserver loop limit exceeded'))).toBe(true)
+    expect(isBenignError(new TypeError('x is undefined'))).toBe(false)
+    expect(isBenignError(new DOMException('timed out', 'TimeoutError'))).toBe(false)
+  })
+
+  it('summarises uncaught errors and rejections', () => {
+    expect(uncaughtErrorToast(new TypeError('x is undefined'))).toEqual({
+      title: 'Unexpected error',
+      description: 'TypeError: x is undefined'
+    })
+    expect(uncaughtErrorToast(new Error('disk full')).description).toBe('disk full')
+    expect(uncaughtErrorToast('plain reason').description).toBe('plain reason')
+    expect(uncaughtErrorToast(null, 'Uncaught SyntaxError: bad token').description).toBe(
+      'Uncaught SyntaxError: bad token'
+    )
+    expect(uncaughtErrorToast(new Error('a'.repeat(500))).description).toHaveLength(241)
+  })
+
+  it('names the failing component and hook', () => {
+    expect(vueErrorToast(new Error('boom'), 'mounted hook', 'ChatPanel')).toEqual({
+      title: 'Error in <ChatPanel>',
+      description: 'boom (during mounted hook)'
+    })
+    // Production builds pass an error-reference URL instead of the hook name.
+    expect(
+      vueErrorToast(new Error('boom'), 'https://vuejs.org/error-reference/#runtime-1', null)
+    ).toEqual({ title: 'Unexpected error in a component', description: 'boom' })
   })
 })

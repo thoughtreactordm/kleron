@@ -158,4 +158,24 @@ describe('notifyError', () => {
       actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick }]
     })
   })
+
+  it('asks the budget only for toasts the dedupe lets through', () => {
+    const budget = vi.fn(() => true)
+    notifyError({ title: 'Same', budget })
+    notifyError({ title: 'Same', budget })
+    expect(budget).toHaveBeenCalledTimes(1)
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the toast when the budget is spent, without remembering it', () => {
+    let allow = false
+    const budget = (): boolean => allow
+    notifyError({ title: 'Capped', budget })
+    expect(toastAdd).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledTimes(1)
+
+    allow = true
+    notifyError({ title: 'Capped', budget })
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
 })

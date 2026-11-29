@@ -18,9 +18,16 @@
 // over the boolean synchronously at preload init; it gates the dock health
 // probe and its auto-reload below.
 //
+// Uncaught errors, unhandled rejections and Vue errors also toast through
+// `notifyError` (WS26-1), at most TOAST_BURST_LIMIT different ones per
+// TOAST_BURST_WINDOW_MS, never for benign noise and never during an HMR update.
+// Toasts raised before mount wait in Nuxt UI's toast state and show once
+// `UApp` mounts its toaster.
+//
 // Deliberately imports nothing from stores or components. Anything imported
 // here joins main.ts's HMR chain, and main.ts cannot accept updates, so every
-// edit to that import would become a full page reload.
+// edit to that import would become a full page reload. `notifyError` and
+// `clipboard` are leaf utilities, so they are safe to import.
 // =============================================================================
 
 import type { App, ComponentPublicInstance } from 'vue'
@@ -33,21 +40,28 @@ import {
   type DiagDump,
   type DiagReport
 } from '@shared/diagnostics'
+import { errorMessage } from '@shared/errorStrategy'
+import { copyToClipboard } from '../utils/clipboard'
+import { notifyError, type NotifyErrorAction } from '../utils/notifyError'
 import {
   decideAutoReload,
   dockHealthReport,
   fullReloadReport,
   hmrUpdateReport,
+  isBenignError,
   longFrameReport,
   longTaskReport,
   slowInputReport,
   slowRenderReport,
   rejectionReport,
+  uncaughtErrorToast,
   viteErrorReport,
   vueErrorReport,
+  vueErrorToast,
   vueWarnReport,
   windowErrorReport,
   type DiagContext,
+  type ErrorToastCopy,
   type DockHealthCounts,
   type LongFrameParts,
   type LongTaskSample
@@ -95,7 +109,9 @@ const state = {
   beforeCounts: null as DockHealthCounts | null,
   probeTimer: null as ReturnType<typeof setTimeout> | null,
   globalsInstalled: false,
-  warned: new Set<string>()
+  warned: new Set<string>(),
+  /** Error toasts stay quiet until this time (ms epoch); set around HMR updates. */
+  toastsQuietUntil: 0
 }
 
 function ctx(): DiagContext {
@@ -443,12 +459,68 @@ function scheduleProbe(reason: string, delayMs: number): void {
   }, delayMs)
 }
 
+// ── Error toasts ────────────────────────────────────────────────────────────
+
+/** At most this many different error toasts... */
+const TOAST_BURST_LIMIT = 3
+/** ...per this window. Identical repeats are already deduped by notifyError. */
+const TOAST_BURST_WINDOW_MS = 10_000
+const toastBudget = createReportBudget(TOAST_BURST_LIMIT, TOAST_BURST_WINDOW_MS)
+/** Quiet time after `vite:afterUpdate`, while patched components re-render. */
+const HMR_TOAST_GRACE_MS = 1000
+/** Upper bound if an update never reports `vite:afterUpdate`. */
+const HMR_TOAST_MAX_MS = 10_000
+
+function logPath(): Promise<string> {
+  const api = ipc()
+  if (!api) return Promise.reject(new Error('ipcRenderer unavailable'))
+  return api.invoke(DIAG_CHANNELS.LOG_PATH) as Promise<string>
+}
+
+/** Open the log in the external editor (or the OS default); else copy its path. */
+async function openDiagnosticsLog(): Promise<void> {
+  let path: string | undefined
+  try {
+    path = await logPath()
+    const result = await window.api?.editorOpenExternal(path)
+    if (result?.ok) return
+    throw new Error(result?.error ?? 'the external editor bridge is unavailable')
+  } catch (err) {
+    const copied = path !== undefined && (await copyToClipboard(path))
+    notifyError({
+      title: "Couldn't open the diagnostics log",
+      error: err,
+      description: copied
+        ? `${errorMessage(err)}. Its path is on the clipboard: ${path}`
+        : `${errorMessage(err)}. Run window.__kleronDiag.logPath() in DevTools to find it.`
+    })
+  }
+}
+
+const OPEN_LOG_ACTION: NotifyErrorAction = {
+  label: 'Open log',
+  icon: 'i-lucide-file-text',
+  // openDiagnosticsLog reports its own failures.
+  onClick: () => void openDiagnosticsLog()
+}
+
+function toastError(copy: ErrorToastCopy): void {
+  if (Date.now() < state.toastsQuietUntil) return
+  notifyError({ ...copy, actions: [OPEN_LOG_ACTION], budget: toastBudget })
+}
+
 function installGlobals(kind: 'app' | 'popout'): void {
   if (state.globalsInstalled) return
   state.globalsInstalled = true
 
-  window.addEventListener('error', (ev) => send(windowErrorReport(ev, ctx())))
-  window.addEventListener('unhandledrejection', (ev) => send(rejectionReport(ev.reason, ctx())))
+  window.addEventListener('error', (ev) => {
+    send(windowErrorReport(ev, ctx()))
+    if (!isBenignError(ev.error, ev.message)) toastError(uncaughtErrorToast(ev.error, ev.message))
+  })
+  window.addEventListener('unhandledrejection', (ev) => {
+    send(rejectionReport(ev.reason, ctx()))
+    if (!isBenignError(ev.reason)) toastError(uncaughtErrorToast(ev.reason))
+  })
   window.addEventListener('pagehide', () =>
     sendSync({ level: 'info', tag: 'page:unload', msg: kind, ...ctx() })
   )
@@ -457,10 +529,12 @@ function installGlobals(kind: 'app' | 'popout'): void {
   if (hot) {
     hot.on('vite:beforeUpdate', (payload) => {
       state.hmr += 1
+      state.toastsQuietUntil = Date.now() + HMR_TOAST_MAX_MS
       if (kind === 'app' && diagnosticsEnabled()) state.beforeCounts = collectDockCounts()
       send(hmrUpdateReport(payload, ctx()))
     })
     hot.on('vite:afterUpdate', () => {
+      state.toastsQuietUntil = Date.now() + HMR_TOAST_GRACE_MS
       if (kind === 'app' && diagnosticsEnabled()) scheduleProbe('hmr update', PROBE_SETTLE_MS)
     })
     hot.on('vite:beforeFullReload', (payload) => sendSync(fullReloadReport(payload, ctx())))
@@ -494,11 +568,7 @@ function installGlobals(kind: 'app' | 'popout'): void {
       if (!api) throw new Error('ipcRenderer unavailable')
       return (await api.invoke(DIAG_CHANNELS.DUMP, limit)) as DiagDump
     },
-    logPath: async () => {
-      const api = ipc()
-      if (!api) throw new Error('ipcRenderer unavailable')
-      return (await api.invoke(DIAG_CHANNELS.LOG_PATH)) as string
-    },
+    logPath,
     health: (reason = 'manual') => runProbe(reason),
     registerProbe: (name, probe) => {
       state.probes.set(name, probe)
@@ -533,6 +603,7 @@ export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popo
     // prefix tells the main-side console forwarder this is already reported.
     console.error(`${DIAG_CONSOLE_PREFIX} vue error in <${name ?? '?'}> during ${info}:`, err)
     send(vueErrorReport(err, info, name, ctx()))
+    if (!isBenignError(err)) toastError(vueErrorToast(err, info, name))
   }
 
   if (import.meta.env.DEV && opts.kind === 'app' && diagnosticsEnabled()) {

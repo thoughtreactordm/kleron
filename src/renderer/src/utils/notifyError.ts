@@ -16,6 +16,12 @@ export interface NotifyErrorOptions {
   /** Lucide icon, default 'i-lucide-circle-alert' */
   icon?: string
   actions?: NotifyErrorAction[]
+  /**
+   * Rate limit across different errors (e.g. `createReportBudget`), asked only
+   * once the dedupe has let the toast through, so identical repeats don't use
+   * it up. A false return drops the toast. The console log still happens.
+   */
+  budget?: (now: number) => boolean
 }
 
 const DEDUPE_WINDOW_MS = 3000
@@ -47,6 +53,7 @@ export function notifyError(options: NotifyErrorOptions): void {
   if (lastShown !== undefined && now - lastShown < DEDUPE_WINDOW_MS) {
     return
   }
+  if (options.budget && !options.budget(now)) return
   recentToasts.set(dedupeKey, now)
 
   const actions = options.actions?.map((action) => ({
