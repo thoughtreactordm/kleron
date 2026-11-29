@@ -36,6 +36,8 @@ export function resolveVoicesDir(): string {
 
 /** Resolve + validate the Piper executable, self-healing the exec bit. */
 export function resolvePiperBinary(): string {
+  // Explicit suffix, not resolveExecutable: this is a fixed bundled path checked
+  // with existsSync, not a PATH lookup, and the bundle always ships `.exe`.
   const exe = isWindows() ? 'piper.exe' : 'piper'
   const bin = path.join(resolvePiperRoot(), exe)
   if (!fs.existsSync(bin)) throw new PiperBinaryNotFoundError(bin)

@@ -1,4 +1,3 @@
-import { isWindows } from '@shared/platform'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 
@@ -34,7 +33,9 @@ export function cachedCapabilities(): CapabilityMap | null {
   return _cache
 }
 
-const CODEX_CMD = isWindows() ? 'codex.cmd' : 'codex'
+// Bare name: resolveExecutable/resolveSpawnTarget walk PATHEXT, so npm's
+// `codex.cmd` and a standalone `codex.exe` both resolve.
+const CODEX_CMD = 'codex'
 
 /**
  * Probe whether a CLI is present by running a cheap, side-effect-free command.

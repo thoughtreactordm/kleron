@@ -14,7 +14,6 @@
 //   • API key: reports source 'api-key' with limits unavailable.
 // ---------------------------------------------------------------------------
 
-import { isWindows } from '@shared/platform'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -477,7 +476,8 @@ export function createCodexUsageFetcher(
   const statFn = options.stat ?? defaultStat
   const run =
     options.runCommand ??
-    cliRunner(isWindows() ? 'codex.cmd' : 'codex', {
+    // Bare name: cliRunner spawns via resolveSpawnTarget, which walks PATHEXT.
+    cliRunner('codex', {
       cwdName: 'kleron-codex-usage',
       timeoutMs: CODEX_COMMAND_TIMEOUT_MS
     })

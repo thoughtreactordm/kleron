@@ -30,6 +30,8 @@ export function resolveWhisperRoot(): string {
  * bundled binary, self-healing the exec bit lost in extraResources extraction.
  */
 export function resolveWhisperBinary(override?: string): string {
+  // Explicit suffix, not resolveExecutable: this is a fixed bundled path checked
+  // with existsSync, not a PATH lookup, and the bundle always ships `.exe`.
   const exe = isWindows() ? 'whisper-cli.exe' : 'whisper-cli'
 
   const candidate = override?.trim() ? override.trim() : path.join(resolveWhisperRoot(), exe)

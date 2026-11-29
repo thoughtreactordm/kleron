@@ -7,7 +7,6 @@
 // Plan flow is emulated (prompt discipline + kleron_propose_plan), not
 // CLI-enforced — the renderer prepends the plan prompt at send time.
 
-import { isWindows } from '@shared/platform'
 import { settingsService } from '../../services/SettingsService'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
 
@@ -28,7 +27,9 @@ export class CodexExecSession extends PerTurnCliSession {
   // chat DB, so it stays `'openai'`.
   protected readonly brand = 'openai'
   protected readonly defaultLabel = 'Codex'
-  protected readonly command = isWindows() ? 'codex.cmd' : 'codex'
+  // Bare name: resolveSpawnTarget walks PATHEXT, so npm's `codex.cmd` and a
+  // standalone `codex.exe` both resolve.
+  protected readonly command = 'codex'
   protected readonly promptViaStdin = true
   protected readonly resumeIdProbe = '"thread_id"'
 
