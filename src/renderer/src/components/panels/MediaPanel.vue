@@ -240,6 +240,7 @@ import {
   openMediaIn
 } from '@renderer/composables/useMediaPanel'
 import { CONTEXT_CARD_MIME, type ContextCard } from '@shared/contextCards'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   params: {
@@ -355,8 +356,15 @@ const progressPct = computed(() => `${(progressRatio.value * 100).toFixed(2)}%`)
 function togglePlay(): void {
   const el = mediaEl.value
   if (!el) return
-  if (el.paused) void el.play()
-  else el.pause()
+  if (!el.paused) {
+    el.pause()
+    return
+  }
+  el.play().catch((error: unknown) => {
+    // A pause that lands before playback starts aborts the play: not a failure.
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    notifyError({ title: "Couldn't play this file", error })
+  })
 }
 
 function onLoadedMetadata(): void {

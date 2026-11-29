@@ -607,6 +607,7 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
@@ -1609,11 +1610,12 @@ async function onConversationSelect(conversationId: string): Promise<void> {
       route: viaZone ? 'replaceChatZoneConversation' : 'switchConversation'
     }
   })
-  if (viaZone) {
-    void layoutStore.replaceChatZoneConversation(conversationId)
-    return
-  }
-  void chatStore.switchConversation(conversationId)
+  const opening = viaZone
+    ? layoutStore.replaceChatZoneConversation(conversationId)
+    : chatStore.switchConversation(conversationId)
+  opening.catch((err: unknown) => {
+    notifyError({ title: "Couldn't open that chat", error: err })
+  })
 }
 
 async function onNewChat(): Promise<void> {
@@ -1904,7 +1906,9 @@ async function onSubmit(): Promise<void> {
   const text = input.value.trim()
 
   if (text === '/clear') {
-    void clearChatThread()
+    clearChatThread().catch((err: unknown) => {
+      notifyError({ title: "Couldn't clear the chat", error: err })
+    })
     input.value = ''
     return
   }
@@ -1914,6 +1918,13 @@ async function onSubmit(): Promise<void> {
   let queued: QueuedChatMessage
   try {
     queued = await composeQueued(text)
+  } catch (err) {
+    notifyError({
+      title: "Couldn't prepare your message",
+      error: err,
+      description: `${errorMessage(err)}. Your text is still in the composer: send it again.`
+    })
+    return
   } finally {
     composing = false
   }

@@ -147,6 +147,7 @@ import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { AGENT_BRAND_ICONS, agentBrandLabel } from '@shared/agentBrands'
 import type { SecretSettingKey } from '@shared/settings/secrets'
 import SecretInput from '@renderer/components/settings/SecretInput.vue'
+import { openExternal } from '@renderer/utils/openExternal'
 
 /** The step key this component fills — must match the wizard's step list. */
 const STEP_KEY = 'agents'
@@ -290,7 +291,7 @@ const PROVIDERS: ProviderRow[] = [
 ]
 
 function openKeysPage(url: string): void {
-  void window.api.openExternal(url)
+  void openExternal(url)
 }
 
 // ── Default model picker ─────────────────────────────────────────────────

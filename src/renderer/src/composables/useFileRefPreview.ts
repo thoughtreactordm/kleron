@@ -2,6 +2,7 @@ import { computed, ref, onMounted, onUnmounted, type ComputedRef, type Ref } fro
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { openExternal } from '@renderer/utils/openExternal'
 
 interface ActiveFileRef {
   filePath: string
@@ -87,7 +88,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
         if (url.protocol === 'http:' || url.protocol === 'https:') {
           event.preventDefault()
           event.stopPropagation()
-          void window.api.openExternal(url.toString())
+          void openExternal(url.toString())
           return
         }
         if (url.protocol === 'file:') {

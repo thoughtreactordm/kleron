@@ -9,6 +9,7 @@ import ui from '@nuxt/ui/vue-plugin'
 import { createPinia } from 'pinia'
 import { installBundledIcons } from './icons'
 import { installRendererDiagnostics } from './diagnostics/install'
+import { openExternal } from './utils/openExternal'
 
 installBundledIcons()
 initMarkdown()
@@ -28,7 +29,7 @@ function installExternalLinkHandler(): void {
 
         event.preventDefault()
         event.stopPropagation()
-        void window.api.openExternal(url.toString())
+        void openExternal(url.toString())
       } catch {
         // Malformed links can fall through to the browser's default behavior.
       }

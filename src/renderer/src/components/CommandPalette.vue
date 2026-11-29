@@ -266,6 +266,9 @@ import type { ArtifactMeta } from '@shared/artifacts'
 import type { WikiSearchResult, WikiDoc } from '@shared/wiki'
 import type { KanbanCard } from '@shared/kanban'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
+import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
+import type { PopoutDispatch } from '@shared/popout'
 
 // ---------------------------------------------------------------------------
 // Per-project recents — localStorage keyed by project path + mode
@@ -739,6 +742,17 @@ watch(
   }
 )
 
+/** Hand a palette pick from a pop-out to the main window, reporting a failed hand-off. */
+function dispatchToMainWindow(payload: PopoutDispatch): void {
+  window.api.popoutDispatch(payload).catch((error: unknown) => {
+    notifyError({
+      title: "Couldn't send that to the main window",
+      error,
+      description: `${errorMessage(error)}. Run it from the main window instead.`
+    })
+  })
+}
+
 // ── Terminal execution ─────────────────────────────────────────────────────
 
 function runTerminalCommand(command: string): void {
@@ -749,7 +763,7 @@ function runTerminalCommand(command: string): void {
   // tab); otherwise there's no terminal here to run in, so route to the main
   // window.
   if (isPopout && popoutHost !== 'terminal') {
-    void window.api.popoutDispatch({ kind: 'terminal', command })
+    dispatchToMainWindow({ kind: 'terminal', command })
     emit('update:modelValue', false)
     return
   }
@@ -821,7 +835,7 @@ async function runChatCommand(prompt: string): Promise<void> {
   // and the pop-out doesn't wire the chat store — always run it in the main
   // window, which keeps its own effort/fafo defaults.
   if (isPopout) {
-    void window.api.popoutDispatch({ kind: 'chat', agentId: agent.id, prompt })
+    dispatchToMainWindow({ kind: 'chat', agentId: agent.id, prompt })
     return
   }
 
@@ -845,7 +859,11 @@ function enterGitPhase(id: string): void {
     op === 'discard-all' ? 'confirm' : op === 'create-branch' || op === 'commit' ? 'text' : 'branch'
   searchTerm.value = ''
   // Refresh branch data so the picker reflects branches created elsewhere.
-  if (gitPhase.value === 'branch') void gitStore.refreshPanel()
+  if (gitPhase.value === 'branch') {
+    gitStore.refreshPanel().catch((error: unknown) => {
+      notifyError({ title: "Couldn't refresh the branch list", error })
+    })
+  }
   nextTick(measureBadgePad)
 }
 
@@ -886,7 +904,7 @@ function runCommand(cmd: Command): void {
   // input against a git panel the pop-out lacks — run every command in the main
   // window, where it (and any follow-up UI it opens) is fully wired.
   if (isPopout) {
-    void window.api.popoutDispatch({ kind: 'command', commandId: cmd.id })
+    dispatchToMainWindow({ kind: 'command', commandId: cmd.id })
     emit('update:modelValue', false)
     return
   }
@@ -1232,7 +1250,7 @@ async function openFileResult(relPath: string): Promise<void> {
   // per-window code store backs the panel, so `openFile` lands here. A pop-out
   // that can't display the file has nowhere local to put it: route to main.
   if (isPopout && !FILE_DISPLAY_HOSTS.has(popoutHost ?? '')) {
-    void window.api.popoutDispatch({ kind: 'file', relPath })
+    dispatchToMainWindow({ kind: 'file', relPath })
     return
   }
 
@@ -1264,7 +1282,7 @@ function openWikiResult(name: string): void {
   const path = entry ? wikiIndex.pathForEntry(entry) : null
   if (!path) return
   if (isPopout) {
-    void window.api.popoutDispatch({ kind: 'wiki', path })
+    dispatchToMainWindow({ kind: 'wiki', path })
     return
   }
   openWiki(path)
@@ -1282,7 +1300,7 @@ function openKanbanResult(taskId: string): void {
     return
   }
   if (isPopout) {
-    void window.api.popoutDispatch({ kind: 'kanban', taskId })
+    dispatchToMainWindow({ kind: 'kanban', taskId })
     return
   }
   layoutStore.ensurePanel('kanban')
@@ -1295,7 +1313,7 @@ function openArtifactResult(meta: ArtifactMeta): void {
   focusHandedOff = true
   emit('update:modelValue', false)
   if (isPopout) {
-    void window.api.popoutDispatch({ kind: 'artifact', id: meta.id, title: meta.title })
+    dispatchToMainWindow({ kind: 'artifact', id: meta.id, title: meta.title })
     return
   }
   void openArtifact({ id: meta.id, title: meta.title })

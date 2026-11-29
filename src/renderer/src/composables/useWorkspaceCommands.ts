@@ -17,6 +17,9 @@ import { notifyError } from '@renderer/utils/notifyError'
  * Remove-folder and switch-active-repo have no headless flow of their own —
  * choosing *which* folder is a per-row decision — so they open the Project
  * Picker, where those actions live on each folder row.
+ *
+ * The headless helpers report their own failures and never reject, so the
+ * palette, the File menu and `@click` bindings may call them without a catch.
  */
 
 /** True (and warns) when no project/workspace is open — callers should bail. */
@@ -63,9 +66,15 @@ const ADD_REJECTIONS: Record<'duplicate' | 'nested' | 'claimed' | 'disabled', st
 
 export async function addFolderToWorkspace(): Promise<void> {
   if (workspacesRefused() || noWorkspace()) return
-  const folderPath = await window.api.openFolder()
-  if (!folderPath) return
-  const result = await useWorkspaceStore().addFolder(folderPath)
+  let result: Awaited<ReturnType<ReturnType<typeof useWorkspaceStore>['addFolder']>>
+  try {
+    const folderPath = await window.api.openFolder()
+    if (!folderPath) return
+    result = await useWorkspaceStore().addFolder(folderPath)
+  } catch (error) {
+    notifyError({ title: "Couldn't add the folder to the workspace", error })
+    return
+  }
   if (!result.ok) {
     useToast().add({
       title: 'Could not add folder',
@@ -78,9 +87,16 @@ export async function addFolderToWorkspace(): Promise<void> {
 
 export async function saveWorkspaceAs(): Promise<void> {
   if (workspacesRefused() || noWorkspace()) return
-  const filePath = await window.api.workspaceSaveAsDialog()
-  if (!filePath) return
-  const result = await useWorkspaceStore().saveAs(filePath)
+  let filePath: string | null
+  let result: Awaited<ReturnType<ReturnType<typeof useWorkspaceStore>['saveAs']>>
+  try {
+    filePath = await window.api.workspaceSaveAsDialog()
+    if (!filePath) return
+    result = await useWorkspaceStore().saveAs(filePath)
+  } catch (error) {
+    notifyError({ title: "Couldn't save the workspace", error })
+    return
+  }
   if (result.ok) {
     useToast().add({ title: 'Workspace saved', color: 'success', icon: 'i-lucide-save' })
   } else {
@@ -93,8 +109,12 @@ export async function saveWorkspaceAs(): Promise<void> {
 
 export async function openWorkspaceFromDialog(): Promise<void> {
   if (workspacesRefused()) return
-  const filePath = await window.api.workspaceOpenDialog()
-  if (filePath) await openWorkspaceAt(filePath)
+  try {
+    const filePath = await window.api.workspaceOpenDialog()
+    if (filePath) await openWorkspaceAt(filePath)
+  } catch (error) {
+    notifyError({ title: "Couldn't open the workspace", error })
+  }
 }
 
 /**

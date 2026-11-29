@@ -418,8 +418,12 @@ const toasterConfig = computed(() => ({
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  const opened = await store.openProject(project)
-  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  try {
+    const opened = await store.openProject(project)
+    if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  } catch (error) {
+    notifyError({ title: `Couldn't open ${project.name}`, error })
+  }
 }
 
 function getProjectFolderName(path: string): string {

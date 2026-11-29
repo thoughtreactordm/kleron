@@ -7,6 +7,8 @@ import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { WIKI_DIR } from '@shared/wiki'
 import { clearWikiScroll } from '../utils/wikiScrollMemory'
+import { notifyError } from '../utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 
 /** Max wiki docs remembered in the per-project "recently visited" list. */
 const MAX_RECENTS = 10
@@ -342,9 +344,22 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
-  async function runSave(tabId: string): Promise<void> {
+  /** Save a tab. Reports its own failure: false when the save failed, after the toast. */
+  async function runSave(tabId: string): Promise<boolean> {
     const fn = saveHandlers.get(tabId)
-    if (fn) await fn()
+    if (!fn) return true
+    try {
+      await fn()
+      return true
+    } catch (error) {
+      const title = getTab(tabId)?.title
+      notifyError({
+        title: title ? `Couldn't save ${title}` : "Couldn't save the doc",
+        error,
+        description: `${errorMessage(error)}. Your edits are still open: try saving again.`
+      })
+      return false
+    }
   }
 
   function closeTab(id: string, instanceId?: string): void {

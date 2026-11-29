@@ -96,7 +96,6 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { FamiliarLoginItem } from '@shared/familiar/types'
-import type { SettingsSchema } from '@shared/settings/schema'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -111,13 +110,6 @@ const { vis, label } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 
-function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
-  return settingsStore.set(key, value).catch((error) => {
-    notifyError({ title: `Couldn't save ${label(key)}`, error })
-    throw error
-  })
-}
-
 // ── The squad's master switch: on goes through Meet your squad (U10, U12) ──
 
 const activateOpen = ref(false)
@@ -129,14 +121,14 @@ const familiarEnabled = computed({
       activateOpen.value = true
       return
     }
-    save('familiar.enabled', false).catch(() => {})
+    void settingsStore.set('familiar.enabled', false)
   }
 })
 
 const closeToTray = computed({
   get: () => settingsStore.get('familiar.closeToTray') as boolean,
   set: (on: boolean) => {
-    save('familiar.closeToTray', on).catch(() => {})
+    void settingsStore.set('familiar.closeToTray', on)
   }
 })
 
@@ -147,9 +139,9 @@ const loginItem = ref<FamiliarLoginItem | null>(null)
 const startAtLogin = computed({
   get: () => settingsStore.get('familiar.startAtLogin') as boolean,
   set: (on: boolean) => {
-    save('familiar.startAtLogin', on)
-      .then(refreshLoginItem)
-      .catch(() => {})
+    void settingsStore.set('familiar.startAtLogin', on).then((saved) => {
+      if (saved) void refreshLoginItem()
+    })
   }
 })
 

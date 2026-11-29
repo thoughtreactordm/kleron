@@ -422,9 +422,11 @@ const versionItems = computed<DropdownMenuItem[][]>(() => [
 const { compareVersions, openVersionSource } = useArtifactVersionActions()
 
 async function runVersionAction(action: Promise<string | null>): Promise<void> {
-  const error = await action
-  if (error) {
-    notifyError({ title: 'Artifact version action failed', description: error })
+  try {
+    const error = await action
+    if (error) notifyError({ title: 'Artifact version action failed', description: error })
+  } catch (error) {
+    notifyError({ title: 'Artifact version action failed', error })
   }
 }
 
@@ -496,7 +498,10 @@ const refineNotice = computed(
             label: 'Cancel',
             color: 'neutral',
             variant: 'subtle',
-            onClick: () => void refine.cancel()
+            onClick: () =>
+              refine.cancel().catch((error: unknown) => {
+                notifyError({ title: "Couldn't cancel the refine run", error })
+              })
           }
         ]
       }

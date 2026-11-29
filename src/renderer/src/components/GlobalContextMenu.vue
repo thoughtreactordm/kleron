@@ -31,6 +31,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
 import type { EditContextMenuParams } from '@shared/contextMenu'
 import { captureEditTarget, restoreEditTarget, type EditTarget } from '@renderer/utils/editTarget'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const EXCLUDED = '.cm-editor, .xterm'
 const MAX_SUGGESTIONS = 5
@@ -79,7 +80,9 @@ function onShow(params: EditContextMenuParams): void {
 function run(snap: Snapshot, action: () => Promise<void>): void {
   acted = true
   restoreEditTarget(snap)
-  void action()
+  action().catch((error: unknown) => {
+    notifyError({ title: "Couldn't run that edit action", error })
+  })
 }
 
 function onCloseAutoFocus(event: Event): void {

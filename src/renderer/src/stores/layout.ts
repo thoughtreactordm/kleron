@@ -34,6 +34,7 @@ import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
 import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
 import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { notifyError } from '@renderer/utils/notifyError'
 import {
   hasV3Snapshot,
   parseSnapshot,
@@ -2117,13 +2118,18 @@ export const useLayoutStore = defineStore('layout', () => {
     return writeSnapshot(workspaceMode.value, state, currentProjectPath())
   }
 
+  /** Open the space's chat, or a new one. Reports its own failures, so callers may `void` it. */
   async function launchConversation(): Promise<void> {
     const chat = useChatStore()
-    const convId =
-      chat.spaceConversationId ??
-      chat.sortedConversations[0]?.id ??
-      (await chat.createConversation())
-    await openConversationPanel(convId)
+    try {
+      const convId =
+        chat.spaceConversationId ??
+        chat.sortedConversations[0]?.id ??
+        (await chat.createConversation())
+      await openConversationPanel(convId)
+    } catch (error) {
+      notifyError({ title: "Couldn't open the chat", error })
+    }
   }
 
   // ── Popout windows ─────────────────────────────────────────────────────

@@ -67,7 +67,24 @@ export function useFileOpen(): {
     return settingsStore.get('prose.openIn') === 'editor' ? 'editor' : 'prose'
   }
 
+  /** Open a file in the panel its type routes to. Reports its own failures and never rejects. */
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
+    try {
+      if (await openInRoutedPanel(filepath, options)) return
+    } catch (err) {
+      notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+      return
+    }
+    await editorPanel.openFile(filepath, {
+      pin: !(options?.preview ?? true),
+      line: options?.reveal?.line,
+      column: options?.reveal?.column,
+      focus: options?.focus
+    })
+  }
+
+  /** Artifacts, markdown and media open outside the editor: true when one of them took it. */
+  async function openInRoutedPanel(filepath: string, options?: OpenFileOptions): Promise<boolean> {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
 
     // Ahead of the extension checks: an artifact's version files carry ordinary
@@ -77,7 +94,7 @@ export function useFileOpen(): {
       const artifact = parseArtifactPath(filepath)
       if (artifact) {
         await openArtifact(artifact)
-        return
+        return true
       }
     }
 
@@ -85,44 +102,39 @@ export function useFileOpen(): {
       const target = markdownTarget(filepath)
       if (target === 'wiki') {
         openWiki(filepath)
-        return
+        return true
       }
       if (target === 'prose') {
         await openProse(filepath)
-        return
+        return true
       }
     }
 
     if (isMediaPath(filepath)) {
       await openMedia(filepath)
-      return
+      return true
     }
-
-    await editorPanel.openFile(filepath, {
-      pin: !(options?.preview ?? true),
-      line: options?.reveal?.line,
-      column: options?.reveal?.column,
-      focus: options?.focus
-    })
+    return false
   }
 
   /**
    * Open a path a chat wrote. Relative paths resolve against the chat's roots,
    * and markdown follows the same routing as {@link openFile}; everything else
-   * opens in the EditorPanel, which reports its own failures.
+   * opens in the EditorPanel, which reports its own failures. Never rejects.
    */
   async function openChatFile(filepath: string, options?: EditorOpenOptions): Promise<void> {
     if (isMarkdownPath(filepath)) {
       const roots = options?.roots ?? [useAppStore().currentProject?.path]
-      const found = await lookupProjectFile(filepath, roots)
-      const target = found.path ? markdownTarget(found.path) : 'editor'
-      if (found.path && target !== 'editor') {
-        try {
+      try {
+        const found = await lookupProjectFile(filepath, roots)
+        const target = found.path ? markdownTarget(found.path) : 'editor'
+        if (found.path && target !== 'editor') {
           if (target === 'wiki') openWiki(found.path)
           else await openProse(found.path)
-        } catch (err) {
-          notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+          return
         }
+      } catch (err) {
+        notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
         return
       }
     }

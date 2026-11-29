@@ -29,7 +29,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { notifyError } from '@renderer/utils/notifyError'
 
 const settings = useSettingsStore()
 const open = ref(false)
@@ -43,10 +42,8 @@ watch(open, (isOpen) => {
 async function raise(): Promise<void> {
   open.value = false
   // Main pumps the squad on a raise: the jobs it held start once nothing else does.
-  try {
-    await settings.set('familiar.squad.allowanceUsdPerWeek', allowance.value)
-  } catch (error) {
-    notifyError({ title: "Couldn't raise the allowance", error })
-  }
+  await settings.set('familiar.squad.allowanceUsdPerWeek', allowance.value, {
+    errorTitle: "Couldn't raise the allowance"
+  })
 }
 </script>

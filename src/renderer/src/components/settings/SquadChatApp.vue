@@ -166,7 +166,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SETTINGS_METADATA } from '@shared/settings'
 import type { FamiliarConnectorStatus } from '@shared/familiar/types'
-import type { SettingsSchema } from '@shared/settings/schema'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import { useBusyAction } from '@renderer/composables/useBusyAction'
@@ -174,6 +173,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import SecretInput from './SecretInput.vue'
+import { openExternal } from '@renderer/utils/openExternal'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -194,26 +194,19 @@ const META = Object.fromEntries(
   CHAT_KEYS.map((key) => [key, SETTINGS_METADATA.find((s) => s.key === key)?.description])
 ) as Record<(typeof CHAT_KEYS)[number], string | undefined>
 
-function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
-  return settingsStore.set(key, value).catch((error) => {
-    notifyError({ title: `Couldn't save ${label(key)}`, error })
-    throw error
-  })
-}
-
 const enabled = computed({
   get: () => settingsStore.get('familiar.connector.enabled') as boolean,
   set: (on: boolean) => {
-    save('familiar.connector.enabled', on)
-      .then(refresh)
-      .catch(() => {})
+    void settingsStore.set('familiar.connector.enabled', on).then((saved) => {
+      if (saved) void refresh()
+    })
   }
 })
 
 const answerAsks = computed({
   get: () => settingsStore.get('familiar.connector.answerAsks') as boolean,
   set: (on: boolean) => {
-    save('familiar.connector.answerAsks', on).catch(() => {})
+    void settingsStore.set('familiar.connector.answerAsks', on)
   }
 })
 
@@ -310,15 +303,7 @@ async function copyPairCommand(): Promise<void> {
 async function openInvite(): Promise<void> {
   const url = chat.value?.bot?.inviteUrl
   if (!url) return
-  try {
-    await window.api.openExternal(url)
-  } catch (error) {
-    notifyError({
-      title: "Couldn't open the invite link",
-      error,
-      description: 'Your browser did not open. Try again, or check the default browser setting.'
-    })
-  }
+  await openExternal(url)
 }
 
 // A new token reconnects in main; read the state again once it's saved.

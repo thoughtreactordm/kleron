@@ -363,6 +363,7 @@ import {
   type EditTarget
 } from '@renderer/utils/editTarget'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
@@ -482,20 +483,32 @@ onUnmounted(() => {
 })
 
 async function handleOpenFolder(): Promise<void> {
-  const project = await openFolder()
-  if (!project) return
-  const opened = await appStore.openProject(project)
-  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  try {
+    const project = await openFolder()
+    if (!project) return
+    const opened = await appStore.openProject(project)
+    if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  } catch (error) {
+    notifyError({ title: "Couldn't open the folder", error })
+  }
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
-  const opened = await appStore.openProject({ path, name })
-  if (!opened.ok) notifyClaimRefused(name, opened.holder)
+  try {
+    const opened = await appStore.openProject({ path, name })
+    if (!opened.ok) notifyClaimRefused(name, opened.holder)
+  } catch (error) {
+    notifyError({ title: `Couldn't open ${name}`, error })
+  }
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
-  await openWorkspaceAt(path)
+  try {
+    await openWorkspaceAt(path)
+  } catch (error) {
+    notifyError({ title: `Couldn't open the workspace ${basename(path)}`, error })
+  }
 }
 
 function toggleDockviewPanel(panelId: string): void {
@@ -586,25 +599,38 @@ function isEditDisabled(command: EditCommand): boolean {
 
 function runEditCommand(command: EditCommand): void {
   if (menuTarget.value) restoreEditTarget(menuTarget.value)
-  void window.api.contextMenuEdit(command)
+  window.api.contextMenuEdit(command).catch((error: unknown) => {
+    notifyError({ title: `Couldn't run ${command}`, error })
+  })
 }
 
 async function newChat(): Promise<void> {
-  const id = await chatStore.createConversation()
-  await layoutStore.openConversationPanel(id)
+  try {
+    const id = await chatStore.createConversation()
+    await layoutStore.openConversationPanel(id)
+  } catch (error) {
+    notifyError({ title: "Couldn't start a new chat", error })
+  }
+}
+
+async function saveFiles(all: boolean): Promise<void> {
+  try {
+    if (all) await Promise.all([codeStore.saveAllDirty(), saveAllDirtyProse()])
+    else {
+      await codeStore.saveActiveTab()
+      await saveProseDoc()
+    }
+  } catch (error) {
+    notifyError({ title: all ? "Couldn't save every file" : "Couldn't save the file", error })
+  }
 }
 
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'file:open': () => handleOpenFolder(),
   'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
-  'file:save': async () => {
-    await codeStore.saveActiveTab()
-    await saveProseDoc()
-  },
-  'file:saveAll': async () => {
-    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyProse()])
-  },
+  'file:save': () => void saveFiles(false),
+  'file:saveAll': () => void saveFiles(true),
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
   'file:openWorkspace': () => void openWorkspaceFromDialog(),
   'file:close': () => appStore.closeProject(),
