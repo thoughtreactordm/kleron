@@ -17,7 +17,9 @@ export const OPENROUTER_ADAPTER: KleronAgentAdapter = {
     mcp: 'none',
     planFlow: 'none', // becomes 'emulated' when the tool loop resolves native tools
     multiTurn: 'prompt-replay',
-    permissionModes: [],
+    // Same in-process loop and permission card as Ollama: Default (prompt) ⇄
+    // Auto (silent); 'plan' joins when the probe finds native tools.
+    permissionModes: ['default', 'auto'],
     taskSource: 'none',
     usesMarkerFallback: true,
     // Verified for Familiar in WS31-83: a reply resumes the kept history, and a
