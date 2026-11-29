@@ -219,6 +219,16 @@ export interface KanbanCard {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with {@link agent}. */
   effort?: ReasoningEffort
+  /**
+   * The spec anchor this card implements: `<wiki doc>#<anchor>`, where the
+   * anchor is a decision id (`spec-hub#H21`) or an Obsidian block id
+   * (`spec-x#^csv-writer`). See spec-spec-to-ship K5.
+   */
+  specRef?: string
+  /** taskId of the planning card that produced this card. */
+  plannedFrom?: string
+  /** On a planning card: taskIds of the cards it produced. */
+  planned?: string[]
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -253,6 +263,12 @@ export interface KanbanCardCreate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
+  /** Spec anchor the card implements (e.g. `spec-hub#H21`). */
+  specRef?: string
+  /** taskId of the planning card that produced this card. */
+  plannedFrom?: string
+  /** On a planning card: taskIds of the cards it produced. */
+  planned?: string[]
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -277,6 +293,12 @@ export interface KanbanCardUpdate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
+  /** Spec anchor the card implements. An empty string clears it. */
+  specRef?: string
+  /** taskId of the planning card that produced this card. An empty string clears it. */
+  plannedFrom?: string
+  /** On a planning card: taskIds of the cards it produced. An empty list clears it. */
+  planned?: string[]
   body?: string
   order?: number
 }
@@ -360,6 +382,8 @@ export interface Workstream {
    * Squad jobs on its cards branch from it and fast-forward it when they finish.
    */
   integrationBranch?: string
+  /** The wiki doc name of this workstream's spec (e.g. `spec-spec-to-ship`). */
+  spec?: string
 }
 
 /**
@@ -400,6 +424,8 @@ export interface WorkstreamCreate {
   color?: string
   dependsOn?: string[]
   integrationBranch?: string
+  /** Wiki doc name of the workstream's spec. */
+  spec?: string
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -411,6 +437,8 @@ export interface WorkstreamUpdate {
   dependsOn?: string[]
   /** An empty string clears it. */
   integrationBranch?: string
+  /** Wiki doc name of the workstream's spec. An empty string clears it. */
+  spec?: string
 }
 
 /**

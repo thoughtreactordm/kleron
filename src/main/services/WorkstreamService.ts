@@ -128,7 +128,8 @@ export class WorkstreamService {
           : {}),
         ...(typeof w.integrationBranch === 'string' && w.integrationBranch.trim()
           ? { integrationBranch: w.integrationBranch.trim() }
-          : {})
+          : {}),
+        ...(typeof w.spec === 'string' && w.spec.trim() ? { spec: w.spec.trim() } : {})
       }))
       .sort((a, b) => a.order - b.order)
     const store: WorkstreamStore = {
@@ -238,7 +239,8 @@ export class WorkstreamService {
       ...(dependsOn ? { dependsOn } : {}),
       ...(input.integrationBranch?.trim()
         ? { integrationBranch: input.integrationBranch.trim() }
-        : {})
+        : {}),
+      ...(input.spec?.trim() ? { spec: input.spec.trim() } : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -276,6 +278,11 @@ export class WorkstreamService {
       const branch = patch.integrationBranch?.trim()
       if (branch) ws.integrationBranch = branch
       else delete ws.integrationBranch
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'spec')) {
+      const spec = patch.spec?.trim()
+      if (spec) ws.spec = spec
+      else delete ws.spec
     }
 
     this.writeStore(store)

@@ -211,6 +211,18 @@ describe('WorkstreamService', () => {
       expect(svc.getWorkstream(ws.tag)).not.toHaveProperty('integrationBranch')
     })
 
+    it('keeps a spec doc name through disk, and an empty one clears it', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'A', spec: ' spec-spec-to-ship ' })
+      expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)?.spec).toBe(
+        'spec-spec-to-ship'
+      )
+      svc.updateWorkstream(ws.tag, { spec: 'spec-hub' })
+      expect(svc.getWorkstream(ws.tag)?.spec).toBe('spec-hub')
+      svc.updateWorkstream(ws.tag, { spec: '' })
+      expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)).not.toHaveProperty('spec')
+    })
+
     it('assigns ascending order to new workstreams', () => {
       const svc = make({ numberingModel: 'integer' })
       expect(svc.createWorkstream({ name: 'A' }).order).toBe(0)

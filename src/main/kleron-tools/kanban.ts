@@ -50,7 +50,10 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     status: card.status,
     priority: card.priority,
     labels: card.labels,
-    order: card.order
+    order: card.order,
+    ...(card.specRef ? { specRef: card.specRef } : {}),
+    ...(card.plannedFrom ? { plannedFrom: card.plannedFrom } : {}),
+    ...(card.planned ? { planned: card.planned } : {})
   }
 }
 
@@ -170,6 +173,26 @@ function validateForceAssignment(
 const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
 const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
+
+/** Spec spine fields on a card (spec-spec-to-ship K5, K34). */
+const specRefField = z
+  .string()
+  .optional()
+  .describe(
+    'The spec anchor this card implements: "<wiki doc>#<decision id>" (e.g. "spec-hub#H21") or "<wiki doc>#^<block id>"'
+  )
+const plannedFromField = z
+  .string()
+  .optional()
+  .describe('taskId of the planning card that produced this card')
+const plannedField = z
+  .array(z.string())
+  .optional()
+  .describe('On a planning card: taskIds of the cards it produced')
+const specField = z
+  .string()
+  .optional()
+  .describe('Wiki doc name of this workstream\'s spec (e.g. "spec-spec-to-ship")')
 
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
@@ -295,6 +318,9 @@ export const kanbanCreateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog (e.g. "claude-opus-4.8")'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    specRef: specRefField,
+    plannedFrom: plannedFromField,
+    planned: plannedField,
     body: z.string().optional().describe('Markdown description / body of the card')
   },
   hubScope: 'write',
@@ -311,6 +337,9 @@ export const kanbanCreateCard = defineTool({
       dependsOn,
       agent,
       effort,
+      specRef,
+      plannedFrom,
+      planned,
       body
     },
     ctx
@@ -339,6 +368,9 @@ export const kanbanCreateCard = defineTool({
         dependsOn,
         agent,
         effort,
+        specRef,
+        plannedFrom,
+        planned,
         body
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -382,6 +414,15 @@ export const kanbanUpdateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog; "" clears it'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    specRef: specRefField.describe(
+      'The spec anchor this card implements (e.g. "spec-hub#H21"); "" clears it'
+    ),
+    plannedFrom: plannedFromField.describe(
+      'taskId of the planning card that produced this card; "" clears it'
+    ),
+    planned: plannedField.describe(
+      'On a planning card: replace the taskIds of the cards it produced; [] clears it'
+    ),
     body: z.string().optional().describe('Replace the markdown body'),
     order: z.number().optional().describe('Position within the column'),
     humanInstructed: z
@@ -403,6 +444,9 @@ export const kanbanUpdateCard = defineTool({
       dependsOn,
       agent,
       effort,
+      specRef,
+      plannedFrom,
+      planned,
       body,
       order,
       humanInstructed
@@ -430,6 +474,9 @@ export const kanbanUpdateCard = defineTool({
         ...(dependsOn !== undefined ? { dependsOn } : {}),
         ...(agent !== undefined ? { agent } : {}),
         ...(effort !== undefined ? { effort } : {}),
+        ...(specRef !== undefined ? { specRef } : {}),
+        ...(plannedFrom !== undefined ? { plannedFrom } : {}),
+        ...(planned !== undefined ? { planned } : {}),
         body,
         order
       })
@@ -792,6 +839,7 @@ export const workstreamCreate = defineTool({
       .describe(
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
       ),
+    spec: specField,
     humanInstructed: z
       .boolean()
       .optional()
@@ -802,7 +850,7 @@ export const workstreamCreate = defineTool({
   hubScope: 'write',
   gate: gateWorkstreams,
   async handler(
-    { name, tag, description, color, dependsOn, integrationBranch, humanInstructed },
+    { name, tag, description, color, dependsOn, integrationBranch, spec, humanInstructed },
     ctx
   ) {
     const gate = await gateOr(
@@ -822,7 +870,8 @@ export const workstreamCreate = defineTool({
         description,
         color,
         dependsOn,
-        integrationBranch
+        integrationBranch,
+        spec
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
@@ -850,11 +899,12 @@ export const workstreamUpdate = defineTool({
       .optional()
       .describe(
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
-      )
+      ),
+    spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it')
   },
   hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ tag, name, description, color, order, dependsOn, integrationBranch }, ctx) {
+  async handler({ tag, name, description, color, order, dependsOn, integrationBranch, spec }, ctx) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_update',
@@ -870,7 +920,8 @@ export const workstreamUpdate = defineTool({
         ...(color !== undefined ? { color } : {}),
         ...(order !== undefined ? { order } : {}),
         ...(dependsOn !== undefined ? { dependsOn } : {}),
-        ...(integrationBranch !== undefined ? { integrationBranch } : {})
+        ...(integrationBranch !== undefined ? { integrationBranch } : {}),
+        ...(spec !== undefined ? { spec } : {})
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
