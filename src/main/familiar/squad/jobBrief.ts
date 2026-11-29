@@ -35,6 +35,60 @@ export type JobSubject =
   /** Cid's morning pass as the cross-space brief (U34): one Hub job for every space. */
   | { kind: 'brief'; schedule: string; section: string }
 
+/** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
+export const CARD_SECTION = 'Agent To Do cards'
+/** The playbook section every job keeps: when to stop and hand back. */
+export const HAND_BACK_SECTION = 'Hand back when'
+
+interface PlaybookSection {
+  name: string
+  text: string
+}
+
+/** The playbook's text before its first `##`, and each `##` section after it. */
+function splitPlaybook(playbook: string): { intro: string; sections: PlaybookSection[] } {
+  // The brief already heads it "## Playbook": drop the file's own `# Playbook`.
+  const body = playbook.trim().replace(/^# Playbook[ \t]*(\r?\n|$)/, '')
+  const parts = body.split(/^(?=## )/m)
+  const intro = parts[0].startsWith('## ') ? '' : (parts.shift() ?? '')
+  return {
+    intro: intro.trim(),
+    sections: parts.map((text) => ({
+      name: /^## (.*)/.exec(text)?.[1].trim() ?? '',
+      text: text.trim()
+    }))
+  }
+}
+
+const sameName = (a: string, b: string): boolean =>
+  a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * The part of the playbook this job works: a card job leaves out the sections
+ * its schedules work; a scheduled job keeps only its own section and "Hand
+ * back when"; a message keeps it all. Sections are demoted to `###` so they
+ * read as the playbook's, not the brief's. A slot whose section isn't in the
+ * playbook gets the whole playbook rather than none.
+ */
+export function playbookFor(familiar: Familiar, subject: JobSubject): string {
+  const { intro, sections } = splitPlaybook(familiar.playbook)
+  let keep: PlaybookSection[] = sections
+  if (subject.kind === 'card') {
+    const scheduled = familiar.triggers.flatMap((t) =>
+      typeof t === 'object' && t.section ? [t.section] : []
+    )
+    keep = sections.filter((s) => !scheduled.some((name) => sameName(name, s.name)))
+  } else if (subject.kind === 'schedule' || subject.kind === 'brief') {
+    const own = subject.section
+    if (own && sections.some((s) => sameName(s.name, own))) {
+      keep = sections.filter((s) => sameName(s.name, own) || sameName(s.name, HAND_BACK_SECTION))
+    } else if (!own) {
+      keep = sections.filter((s) => !sameName(s.name, CARD_SECTION))
+    }
+  }
+  return [intro, ...keep.map((s) => s.text.replace(/^## /gm, '### '))].filter(Boolean).join('\n\n')
+}
+
 /** A scheduled job's task (WS37-18): its playbook section, in this one space. */
 function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[] {
   return [
@@ -154,7 +208,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     '',
     '## Playbook',
     '',
-    familiar.playbook.trim() || '(No playbook yet.)',
+    playbookFor(familiar, subject) || '(No playbook yet.)',
     '',
     ...task,
     '',
