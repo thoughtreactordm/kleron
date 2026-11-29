@@ -8,7 +8,7 @@
           <UFormField
             v-show="vis('terminal.fontFamily')"
             :label="label('terminal.fontFamily')"
-            description="Font stack used in the terminal (separate from the editor)."
+            :description="desc('terminal.fontFamily')"
           >
             <UInput
               v-model="termFontFamily"
@@ -19,7 +19,7 @@
           <UFormField
             v-show="vis('terminal.fontSize')"
             :label="label('terminal.fontSize')"
-            description="Terminal font size in pixels (8–24)."
+            :description="desc('terminal.fontSize')"
           >
             <UInput
               v-model.number="termFontSize"
@@ -34,7 +34,7 @@
           <UFormField
             v-show="vis('appearance.terminalAnsiPalette')"
             :label="label('appearance.terminalAnsiPalette')"
-            description="Curated 16-color palette for terminal output."
+            :description="desc('appearance.terminalAnsiPalette')"
           >
             <USelect
               v-model="terminalAnsiPalette"
@@ -53,7 +53,7 @@
           <UFormField
             v-show="vis('terminal.cursorBlink')"
             :label="label('terminal.cursorBlink')"
-            description="Blink the terminal cursor."
+            :description="desc('terminal.cursorBlink')"
           >
             <USwitch v-model="termCursorBlink" />
           </UFormField>
@@ -61,7 +61,7 @@
           <UFormField
             v-show="vis('terminal.cursorStyle')"
             :label="label('terminal.cursorStyle')"
-            description="Terminal cursor shape."
+            :description="desc('terminal.cursorStyle')"
           >
             <USelect
               v-model="termCursorStyle"
@@ -80,7 +80,7 @@
           <UFormField
             v-show="vis('terminal.gpuAcceleration')"
             :label="label('terminal.gpuAcceleration')"
-            description="Draw the terminal with WebGL. Scrolling and redraws stay on the GPU. If WebGL is unavailable, or the graphics context is lost, that terminal falls back to the standard renderer."
+            :description="desc('terminal.gpuAcceleration')"
           >
             <USwitch v-model="termGpuAcceleration" />
           </UFormField>
@@ -94,7 +94,7 @@
           <UFormField
             v-show="vis('terminal.defaultShell')"
             :label="label('terminal.defaultShell')"
-            description="Shell used when opening new terminals. Auto detects the platform default."
+            :description="desc('terminal.defaultShell')"
           >
             <USelect
               v-model="termDefaultShell"
@@ -107,7 +107,7 @@
           <UFormField
             v-show="vis('terminal.defaultCwd')"
             :label="label('terminal.defaultCwd')"
-            description="Where a new terminal opens. Active repo follows the Picker; PM root is the opened project folder. A tab's cwd is pinned once its shell starts."
+            :description="desc('terminal.defaultCwd')"
           >
             <USelect
               v-model="termDefaultCwd"
@@ -120,7 +120,7 @@
           <UFormField
             v-show="vis('terminal.scrollback')"
             :label="label('terminal.scrollback')"
-            description="Maximum number of lines retained in the terminal scrollback buffer (100–100000)."
+            :description="desc('terminal.scrollback')"
           >
             <UInput
               v-model.number="termScrollback"
@@ -135,7 +135,7 @@
           <UFormField
             v-show="vis('terminal.copyOnSelect')"
             :label="label('terminal.copyOnSelect')"
-            description="Automatically copy selected text to the clipboard."
+            :description="desc('terminal.copyOnSelect')"
           >
             <USwitch v-model="termCopyOnSelect" />
           </UFormField>
@@ -143,7 +143,7 @@
           <UFormField
             v-show="vis('terminal.rightClickPaste')"
             :label="label('terminal.rightClickPaste')"
-            description="Paste from the clipboard on right-click instead of opening the terminal menu. Shift+right-click still opens the menu."
+            :description="desc('terminal.rightClickPaste')"
           >
             <USwitch v-model="termRightClickPaste" />
           </UFormField>
@@ -151,7 +151,7 @@
           <UFormField
             v-show="vis('terminal.shiftEnterNewline')"
             :label="label('terminal.shiftEnterNewline')"
-            description="Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)."
+            :description="desc('terminal.shiftEnterNewline')"
           >
             <USwitch v-model="termShiftEnterNewline" />
           </UFormField>
@@ -159,7 +159,7 @@
           <UFormField
             v-show="vis('terminal.padding')"
             :label="label('terminal.padding')"
-            description="Padding in pixels around the terminal content (0–32)."
+            :description="desc('terminal.padding')"
           >
             <UInput
               v-model.number="termPadding"
@@ -189,7 +189,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const fontGroupVisible = computed(() =>
   ['terminal.fontFamily', 'terminal.fontSize', 'appearance.terminalAnsiPalette'].some(vis)

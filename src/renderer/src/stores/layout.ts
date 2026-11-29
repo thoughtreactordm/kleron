@@ -34,6 +34,7 @@ import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
 import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
 import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { notifyError } from '@renderer/utils/notifyError'
 import {
   hasV3Snapshot,
   parseSnapshot,
@@ -679,6 +680,14 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   })
 }
 
+/**
+ * A collapsed rail's width: the 36px tab strip plus the 1px it shifts onto the
+ * line, with a pixel to spare. PanelHost also passes it as the theme's
+ * `edgeGroupCollapsedSize`, because dockview's `fromJSON` re-adds rails with
+ * only an id, and the 35px library default clips the tabs' outer edge.
+ */
+export const EDGE_COLLAPSED_SIZE = 38
+
 function addEdgePlacement(
   api: DockviewApi,
   edge: EdgePlacement,
@@ -688,7 +697,7 @@ function addEdgePlacement(
     id: `edge-${edge.position}`,
     initialSize: edge.position === 'bottom' ? 240 : 280,
     minimumSize: 120,
-    collapsedSize: 38
+    collapsedSize: EDGE_COLLAPSED_SIZE
   })
   const edgeGroup = api.groups.find((g) => g.api.id === edgeApi.id)
   if (!edgeGroup) return
@@ -987,6 +996,9 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  // Kept off notifyError on purpose (WS26-3): the app has already recovered
+  // each time (default layout seeded, mode switch cancelled with nothing
+  // lost), so these stay amber warnings rather than error toasts.
   function toastLayoutWarning(title: string, description: string): void {
     try {
       useToast().add({ title, description, color: 'warning', icon: 'i-lucide-layout-template' })
@@ -1355,7 +1367,16 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /** Rebuild the grid as a built-in preset. Reports its own failures and never rejects. */
   async function applyPreset(name: LayoutPresetName): Promise<void> {
+    try {
+      await buildBuiltInPreset(name)
+    } catch (error) {
+      notifyError({ title: `Couldn't apply the ${name} layout`, error })
+    }
+  }
+
+  async function buildBuiltInPreset(name: LayoutPresetName): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
     await closeAllPopouts()
@@ -1371,7 +1392,16 @@ export const useLayoutStore = defineStore('layout', () => {
     persistLayout()
   }
 
+  /** Restore a saved layout. Reports its own failures and never rejects. */
   async function applyCustomPreset(name: string): Promise<void> {
+    try {
+      await restoreCustomPreset(name)
+    } catch (error) {
+      notifyError({ title: `Couldn't apply the ${name} layout`, error })
+    }
+  }
+
+  async function restoreCustomPreset(name: string): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
     const settings = useSettingsStore()
@@ -1425,8 +1455,9 @@ export const useLayoutStore = defineStore('layout', () => {
     const customs = JSON.parse(
       JSON.stringify({ ...(existing ?? {}), [name]: serializeLayout(api) })
     ) as Record<string, SerializedDockview>
-    await settings.set(key, customs)
-    rememberActivePreset(name)
+    if (await settings.set(key, customs, { errorTitle: `Couldn't save the ${name} layout` })) {
+      rememberActivePreset(name)
+    }
   }
 
   async function deleteCustomPreset(name: string): Promise<void> {
@@ -1561,6 +1592,18 @@ export const useLayoutStore = defineStore('layout', () => {
     opts?: ConversationPanelOptions
   ): Promise<string> {
     return mountConversationPanel(conversationId, opts, !multipleChatsAllowed.value)
+  }
+
+  /** {@link openConversationPanel} for a click or menu pick: reports its own failure and never rejects. */
+  async function showConversationPanel(
+    conversationId: string,
+    opts?: ConversationPanelOptions
+  ): Promise<void> {
+    try {
+      await openConversationPanel(conversationId, opts)
+    } catch (error) {
+      notifyError({ title: "Couldn't open the chat", error })
+    }
   }
 
   async function mountConversationPanel(
@@ -2010,7 +2053,7 @@ export const useLayoutStore = defineStore('layout', () => {
         id: edgeId,
         initialSize: position === 'bottom' ? 240 : 280,
         minimumSize: 120,
-        collapsedSize: 38
+        collapsedSize: EDGE_COLLAPSED_SIZE
       })
     }
 
@@ -2114,13 +2157,18 @@ export const useLayoutStore = defineStore('layout', () => {
     return writeSnapshot(workspaceMode.value, state, currentProjectPath())
   }
 
+  /** Open the space's chat, or a new one. Reports its own failures, so callers may `void` it. */
   async function launchConversation(): Promise<void> {
     const chat = useChatStore()
-    const convId =
-      chat.spaceConversationId ??
-      chat.sortedConversations[0]?.id ??
-      (await chat.createConversation())
-    await openConversationPanel(convId)
+    try {
+      const convId =
+        chat.spaceConversationId ??
+        chat.sortedConversations[0]?.id ??
+        (await chat.createConversation())
+      await openConversationPanel(convId)
+    } catch (error) {
+      notifyError({ title: "Couldn't open the chat", error })
+    }
   }
 
   // ── Popout windows ─────────────────────────────────────────────────────
@@ -2221,7 +2269,15 @@ export const useLayoutStore = defineStore('layout', () => {
       api.removePanel(panel)
     }
 
-    const result = await window.api.popoutCreate(panelId, bounds, panelParams)
+    let result: unknown
+    try {
+      result = await window.api.popoutCreate(panelId, bounds, panelParams)
+    } catch (error) {
+      // The panel already left the grid: put it back rather than lose it.
+      dockBackPanel(panelId, panelParams)
+      notifyError({ title: "Couldn't pop out the panel", error })
+      return
+    }
     if (result) {
       poppedOutPanels.value.add(panelId)
       persistLayout()
@@ -2477,6 +2533,7 @@ export const useLayoutStore = defineStore('layout', () => {
     togglePanel,
     addInstancePanel,
     openConversationPanel,
+    showConversationPanel,
     replaceChatZoneConversation,
     unmountedConversationId,
     swapConversationPanel,

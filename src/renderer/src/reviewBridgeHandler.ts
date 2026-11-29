@@ -7,8 +7,28 @@ import { useReviewStore } from './stores/reviewStore'
 import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
 import { languageFromExt } from './utils/languageFromExt'
+import { notifyError } from './utils/notifyError'
+import { readWorkingTreeSide } from './utils/readWorkingTreeSide'
 
 const handledIds = new Set<string>()
+
+/**
+ * The working-tree side of `filepath`, or null after reporting a read that
+ * failed for a reason other than the file being gone (WS26-4). A null result
+ * leaves the file out of the review rather than diffing it against a blank.
+ */
+async function readForReview(absPath: string, filepath: string): Promise<string | null> {
+  try {
+    return await readWorkingTreeSide(absPath)
+  } catch (err) {
+    notifyError({
+      title: `Couldn't load ${filepath} for review`,
+      error: err,
+      icon: 'i-lucide-file-x'
+    })
+    return null
+  }
+}
 
 function toAbsolutePath(projectPath: string, relativePath: string): string {
   const sep = projectPath.includes('\\') ? '\\' : '/'
@@ -45,7 +65,8 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
               .gitGetFileAtRef('HEAD', filepath)
               .catch(() => '')
             const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
-            let modifiedContent = await window.api.fsReadFile(worktreeFilePath).catch(() => '')
+            let modifiedContent = await readForReview(worktreeFilePath, filepath)
+            if (modifiedContent === null) return
             if (!modifiedContent) {
               modifiedContent = await window.api
                 .gitGetFileAtRef(wt.branch, filepath)
@@ -95,8 +116,9 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
       const absolutePath = projectPath ? toAbsolutePath(projectPath, filepath) : filepath
       const [originalContent, modifiedContent] = await Promise.all([
         window.api.gitGetFileAtRef(ref, filepath).catch(() => ''),
-        window.api.fsReadFile(absolutePath).catch(() => '')
+        readForReview(absolutePath, filepath)
       ])
+      if (modifiedContent === null) return
       reviewStore.openDiff({
         filepath: absolutePath,
         title: filepath.split(/[/\\]/).pop()!,

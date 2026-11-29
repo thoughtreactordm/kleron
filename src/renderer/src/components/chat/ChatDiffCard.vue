@@ -85,10 +85,17 @@
       :class="{ 'diff-card-preview--slice': isSlice }"
     >
       <CodePreview
+        v-if="previewCode"
         :code="previewCode"
         language="diff"
         :show-line-numbers="false"
       />
+      <p
+        v-else
+        class="px-3 py-2 text-xs text-muted"
+      >
+        No changes small enough to show inline. Expand to open each file's diff.
+      </p>
     </div>
 
     <!-- Expanded: all files with their diffs -->
@@ -116,12 +123,25 @@
             />
           </div>
         </div>
+        <p
+          v-if="file.truncated"
+          class="px-3 py-2 text-xs text-muted"
+        >
+          {{ truncationNote(file) }}
+        </p>
         <CodePreview
+          v-else
           :code="stripDiffHeaders(file.patch)"
           language="diff"
           :show-line-numbers="false"
         />
       </div>
+      <p
+        v-if="omittedLine"
+        class="diff-file px-3 py-2 text-xs text-muted"
+      >
+        {{ omittedLine }}
+      </p>
     </div>
   </div>
 </template>
@@ -129,7 +149,10 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import type { DiffCardFile } from '../../types/chat'
+import type { DiffCardFile, DiffOmitted } from '@shared/diffCard'
+import { notifyError } from '@renderer/utils/notifyError'
+import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import { diffPreview, diffTotals, omittedNote, truncationNote } from './diffCardView'
 import CodePreview from '../shared/CodePreview.vue'
 import { reconstructFromPatch, stripDiffHeaders } from '@renderer/utils/patch'
 import { toolHue } from '@renderer/utils/toolPartUi'
@@ -151,6 +174,8 @@ const props = withDefaults(
      * `slice` — per-edit inline slice from a single tool invocation.
      */
     variant?: 'summary' | 'slice'
+    /** Files left off the card once its size budget ran out. */
+    omitted?: DiffOmitted
     /** The baseline commit is no longer in the repo; show a note instead of files. */
     baseMissing?: boolean
   }>(),
@@ -163,8 +188,10 @@ const editorPanel = useEditorPanel()
 const isSlice = computed(() => props.variant === 'slice')
 const primaryFile = computed(() => props.files[0])
 
-const totalAdditions = computed(() => props.files.reduce((s, f) => s + f.additions, 0))
-const totalDeletions = computed(() => props.files.reduce((s, f) => s + f.deletions, 0))
+const totals = computed(() => diffTotals(props.files, props.omitted))
+const totalAdditions = computed(() => totals.value.additions)
+const totalDeletions = computed(() => totals.value.deletions)
+const omittedLine = computed(() => omittedNote(props.omitted))
 
 const missingBaseNote = computed(
   () =>
@@ -180,18 +207,13 @@ const headerLabel = computed(() => {
   if (isSlice.value) {
     return primaryFile.value?.filePath ?? 'File edited'
   }
-  const n = props.files.length
+  const n = totals.value.files
   return `Net changes · ${n} file${n === 1 ? '' : 's'}`
 })
 
-const previewCode = computed(() => {
-  if (props.files.length === 0) return ''
-  const stripped = stripDiffHeaders(props.files[0].patch)
-  const lines = stripped.split('\n')
-  const limit = isSlice.value ? SLICE_PREVIEW_LINES : PREVIEW_LINES
-  const preview = lines.slice(0, limit).join('\n')
-  return lines.length > limit ? preview + '\n...' : preview
-})
+const previewCode = computed(() =>
+  diffPreview(props.files, isSlice.value ? SLICE_PREVIEW_LINES : PREVIEW_LINES)
+)
 
 async function openInEditor(file: DiffCardFile): Promise<void> {
   const filePath = file.filePath.replace(/\\/g, '/')
@@ -204,7 +226,8 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
     try {
       const [original, modified] = await Promise.all([
         window.api.gitGetFileAtRef(props.baselineSha, filePath).catch(() => ''),
-        window.api.fsReadFile(absPath).catch(() => '')
+        // A file the turn deleted reads as ''; any other read failure lands below.
+        readWorkingTreeSide(absPath)
       ])
       // Editable: `modified` here is the real working-tree content, so chunk
       // accept/revert and apply write meaningful bytes back to `absPath` — and
@@ -215,9 +238,26 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
         modifiedFromDisk: true
       })
       return
-    } catch {
-      /* fall through */
+    } catch (err) {
+      // Unreadable on disk (no permission, outside the workspace): say so, then
+      // fall back to the read-only diff rebuilt from the patch when there is one.
+      notifyError({
+        title: `Couldn't read ${filePath} from disk`,
+        error: err,
+        icon: 'i-lucide-file-x'
+      })
+      if (file.truncated) return
     }
+  }
+
+  // A truncated file has no patch to rebuild from; git was its only source.
+  if (file.truncated) {
+    notifyError({
+      title: `Couldn't open the diff for ${filePath}`,
+      description:
+        "This card has no starting commit to load the file from, and it didn't keep the patch. Diff the file in the Git panel instead."
+    })
+    return
   }
 
   // Read-only, with nothing to apply to: this pair is *reconstructed* from the

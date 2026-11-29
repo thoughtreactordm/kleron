@@ -354,6 +354,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
           break
 
         case 'extremeUsage':
+          // A sticky wellbeing alert, not a failure: stays off notifyError (WS26-3).
           toast.add({
             color: 'error',
             icon: meta.icon,

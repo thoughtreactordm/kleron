@@ -259,6 +259,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyError } from '@renderer/utils/notifyError'
 import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
@@ -452,12 +453,7 @@ async function initBoard(): Promise<void> {
   try {
     await kanban.initBoard()
   } catch (e) {
-    toast.add({
-      title: 'Could not initialize board',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Could not initialize board', error: e })
   } finally {
     initializing.value = false
   }
@@ -480,12 +476,7 @@ async function saveCardInline(
       color: 'success'
     })
   } catch (e) {
-    toast.add({
-      title: 'Could not save card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Could not save card', error: e })
   }
 }
 
@@ -498,12 +489,7 @@ async function createCard(status: string, title: string, workstream?: string): P
     }
     await kanban.createCard(input)
   } catch (e) {
-    toast.add({
-      title: 'Could not create card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Could not create card', error: e })
   }
 }
 
@@ -532,11 +518,7 @@ async function doDeleteSelected(): Promise<void> {
   }
   kanban.clearSelection()
   if (failures > 0) {
-    toast.add({
-      title: `Could not delete ${failures} of ${cards.length} cards`,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: `Could not delete ${failures} of ${cards.length} cards` })
   } else {
     toast.add({
       title: `Deleted ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`,
@@ -561,12 +543,7 @@ async function onAcceptTriage(card: KanbanCard, toStatus: string): Promise<void>
   try {
     await kanban.moveCard(card.taskId, toStatus)
   } catch (e) {
-    toast.add({
-      title: 'Could not accept card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Could not accept card', error: e })
   }
 }
 

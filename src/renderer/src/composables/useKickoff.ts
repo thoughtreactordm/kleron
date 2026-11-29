@@ -459,7 +459,7 @@ export function useKickoff() {
     ) {
       const convTitle = prompt?.slice(0, 80) ?? 'Agent session'
       const convId = await chatStore.ensureConversation(convTitle)
-      void layoutStore.openConversationPanel(convId)
+      void layoutStore.showConversationPanel(convId)
 
       const isAlive = await window.api.claudeStreamIsAlive(convId)
       const terminalId = `stream:${convId}`
@@ -508,12 +508,10 @@ export function useKickoff() {
           // A rejected send leaves the optimistic bubble with nothing to close
           // it except the previous turn's turn:end ("no text output").
           chatStore.completeAgentMessage(terminalId, false, 'error')
-          toast.add({
+          notifyError({
             title: 'Send failed',
             description:
-              'Agent session rejected the message — it may still be processing the previous turn.',
-            color: 'error',
-            icon: 'i-lucide-alert-circle'
+              'Agent session rejected the message — it may still be processing the previous turn.'
           })
         }
       }
@@ -739,13 +737,7 @@ export function useKickoff() {
       chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
       return { worktreeId: wtInfo.id, path: wtInfo.path }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err)
-      toast.add({
-        title: 'Worktree creation failed',
-        description: msg,
-        color: 'error',
-        icon: 'i-lucide-alert-triangle'
-      })
+      notifyError({ title: 'Worktree creation failed', error: err })
       return null
     }
   }
@@ -785,7 +777,7 @@ export function useKickoff() {
     // focused one) so its thread, worktree, and binding stay one-to-one.
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(card.title)
-    void layoutStore.openConversationPanel(conversationId)
+    void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
     const wt = await createCardWorktree(agent, conversationId, terminalId)
@@ -847,12 +839,7 @@ export function useKickoff() {
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)
-      toast.add({
-        title: 'Kickoff failed',
-        description: message,
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Kickoff failed', error: err })
       return { status: 'error', message }
     }
 

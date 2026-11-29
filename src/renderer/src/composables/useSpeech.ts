@@ -11,6 +11,8 @@
 
 import { reactive } from 'vue'
 import { useSettingsStore } from '../stores/settings'
+import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 import type { TtsProviderId } from '@shared/speech/types'
 
 interface SpeechState {
@@ -151,7 +153,8 @@ export function useSpeech(): UseSpeech {
 
   /**
    * Speak `text`, tagging the utterance with `id` (the message id) for state.
-   * Interrupts any in-progress speech first.
+   * Interrupts any in-progress speech first. Reports its own failures and
+   * never rejects.
    */
   async function speak(text: string, id: string): Promise<void> {
     const trimmed = text.trim()
@@ -191,7 +194,11 @@ export function useSpeech(): UseSpeech {
         return
       }
       if (state.speakingId === id) clear()
-      throw err
+      notifyError({
+        title: "Couldn't read the message aloud",
+        error: err,
+        description: `${errorMessage(err)}. Check the voice in Settings → Voice, or switch to the system voice.`
+      })
     } finally {
       state.busy = false
     }

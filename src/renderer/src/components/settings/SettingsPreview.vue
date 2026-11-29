@@ -29,7 +29,7 @@
       <UFormField
         v-show="vis('preview.defaultCwd')"
         :label="label('preview.defaultCwd')"
-        description="Which folder the dev server runs in. Active repo follows the Picker (each workspace folder previews its own app); PM root is always the opened project."
+        :description="desc('preview.defaultCwd')"
       >
         <USelect
           v-model="previewDefaultCwd"
@@ -42,7 +42,7 @@
       <UFormField
         v-show="vis('preview.autoStartOnProjectOpen')"
         :label="label('preview.autoStartOnProjectOpen')"
-        description="Automatically start the preview dev server when a project is opened."
+        :description="desc('preview.autoStartOnProjectOpen')"
       >
         <USwitch v-model="previewAutoStart" />
       </UFormField>
@@ -50,7 +50,7 @@
       <UFormField
         v-show="vis('preview.defaultZoom')"
         :label="label('preview.defaultZoom')"
-        description="Page zoom new preview sessions start at. Adjust a running session from the preview toolbar or with Ctrl+Alt + / - / 0."
+        :description="desc('preview.defaultZoom')"
       >
         <USelect
           v-model="previewDefaultZoom"
@@ -66,14 +66,14 @@
           <UFormField
             v-show="vis('preview.captureScreenshots')"
             :label="label('preview.captureScreenshots')"
-            description="Automatically capture an element screenshot when picking in the preview. Can also be toggled from the preview toolbar."
+            :description="desc('preview.captureScreenshots')"
           >
             <USwitch v-model="previewCaptureScreenshots" />
           </UFormField>
           <UFormField
             v-show="vis('insights.defaultTab')"
             :label="label('insights.defaultTab')"
-            description="Which tab opens by default in the Insights dev-tools panel."
+            :description="desc('insights.defaultTab')"
           >
             <USelect
               v-model="insightsDefaultTab"
@@ -177,7 +177,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()

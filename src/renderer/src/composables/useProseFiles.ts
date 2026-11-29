@@ -90,8 +90,7 @@ export function useProseFiles(): {
   ): Promise<'unchanged' | 'reloaded' | 'conflict' | 'orphaned'> {
     const path = proseStore.getTab(tabId)?.filepath
     if (!path) return 'unchanged'
-    const exists = await window.api.fsExists(path)
-    const disk = exists ? await window.api.fsReadFile(path) : null
+    const disk = await window.api.fsReadFileIfExists(path)
     // Moved or closed while reading: the answer is about another file now.
     if (proseStore.getTab(tabId)?.filepath !== path) return 'unchanged'
     if (disk === null) {

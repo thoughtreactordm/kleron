@@ -4,6 +4,7 @@ import { requestArtifactRefine } from './useArtifactRefine'
 import { dockviewApi } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { notifyError } from '@renderer/utils/notifyError'
 
 /**
  * Wire the palette-only Artifact commands (WS14-3). Artifact panels are
@@ -26,16 +27,19 @@ export function useArtifactCommands(): void {
       toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
       return
     }
-    void openLatestArtifact().then((opened) => {
-      if (!opened) {
-        toast.add({
-          title: 'No artifacts yet',
-          description: 'Ask an agent to create one and it will open here.',
-          color: 'neutral',
-          icon: 'i-lucide-shapes'
-        })
-      }
-    })
+    openLatestArtifact().then(
+      (opened) => {
+        if (!opened) {
+          toast.add({
+            title: 'No artifacts yet',
+            description: 'Ask an agent to create one and it will open here.',
+            color: 'neutral',
+            icon: 'i-lucide-shapes'
+          })
+        }
+      },
+      (error: unknown) => notifyError({ title: "Couldn't open the latest artifact", error })
+    )
   })
 
   // The dialog itself lives in the panel — the palette only has to say which

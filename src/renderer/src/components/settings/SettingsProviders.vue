@@ -188,6 +188,7 @@ import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import SettingsSection from './SettingsSection.vue'
 import SecretInput from './SecretInput.vue'
+import { openExternal } from '@renderer/utils/openExternal'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -204,6 +205,6 @@ const allowPlaintextFallback = computed<boolean>({
 })
 
 function openKeysPage(url: string): void {
-  void window.api.openExternal(url)
+  void openExternal(url)
 }
 </script>

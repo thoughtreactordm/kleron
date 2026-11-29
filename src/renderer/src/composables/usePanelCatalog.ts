@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import type { DockviewGroupPanel, IDockviewPanel } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
@@ -350,9 +351,10 @@ export function usePanelCatalog(
       if (baseId === 'terminal') {
         layout.addTerminalGroupPanel({ ...position })
       } else if (baseId === 'chat') {
-        void useChatStore()
+        useChatStore()
           .createConversation()
           .then((id) => layout.openConversationPanel(id, here()))
+          .catch((error: unknown) => notifyError({ title: "Couldn't open a new chat", error }))
       } else {
         layout.addInstancePanel(baseId, { ...position })
       }

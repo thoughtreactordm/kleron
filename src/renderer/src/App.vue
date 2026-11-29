@@ -418,8 +418,12 @@ const toasterConfig = computed(() => ({
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  const opened = await store.openProject(project)
-  if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  try {
+    const opened = await store.openProject(project)
+    if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
+  } catch (error) {
+    notifyError({ title: `Couldn't open ${project.name}`, error })
+  }
 }
 
 function getProjectFolderName(path: string): string {
@@ -535,12 +539,17 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
   if (payload.kind === 'chat') {
     const agent = agents.value.find((a) => a.id === payload.agentId)
     if (!agent) return
-    await kickoff({
-      agent,
-      prompt: payload.prompt,
-      effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
-      fafo: chatStore.fafoMode
-    })
+    try {
+      await kickoff({
+        agent,
+        prompt: payload.prompt,
+        effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
+        fafo: chatStore.fafoMode
+      })
+    } catch (error) {
+      notifyError({ title: `Couldn't start ${agent.label}`, error })
+      return
+    }
     layoutStore.ensurePanel('terminal')
     return
   }

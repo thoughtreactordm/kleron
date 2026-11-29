@@ -402,12 +402,10 @@ async function applyToFile(): Promise<void> {
       })
     }
   } catch (err) {
-    console.error('[DiffTab:apply] write failed:', target, err)
-    toast.add({
-      title: 'Could not apply changes',
-      description: String(err),
-      color: 'error',
-      icon: 'i-lucide-triangle-alert'
+    notifyError({
+      title: `Couldn't apply changes to ${props.tab.title}`,
+      error: err,
+      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: applyToFile }]
     })
   } finally {
     applying.value = false

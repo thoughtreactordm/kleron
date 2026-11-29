@@ -5,6 +5,8 @@ import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 import type { StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useChatStore } from './chat'
+import { notifyError } from '@renderer/utils/notifyError'
+import { agentBrandLabel } from '@shared/agentBrands'
 
 export interface AgentUsageSnapshot {
   usageSource?: UsageSource
@@ -228,10 +230,14 @@ export const useUsageStore = defineStore('usage', () => {
     return snap
   }
 
-  /** Refresh every brand that has been loaded; returns those brands. */
+  /** Refresh every brand that has been loaded (a user ask, so failures toast); returns those brands. */
   function refreshAll(): AgentBrand[] {
     const brands = Object.keys(providerByBrand.value) as AgentBrand[]
-    for (const brand of brands) void refreshProvider(brand)
+    for (const brand of brands) {
+      refreshProvider(brand).catch((error: unknown) => {
+        notifyError({ title: `Couldn't refresh ${agentBrandLabel(brand)} plan usage`, error })
+      })
+    }
     return brands
   }
 

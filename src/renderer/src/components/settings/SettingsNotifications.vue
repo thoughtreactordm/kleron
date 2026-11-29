@@ -6,7 +6,7 @@
         <p class="type-section-label text-muted mb-4">In-app</p>
         <UFormField
           :label="label('notifications.toastPosition')"
-          description="Where in-app toasts appear on screen. This applies to every toast, not only wellbeing reminders."
+          :description="desc('notifications.toastPosition')"
         >
           <USelect
             v-model="toastPosition"
@@ -24,7 +24,7 @@
           <UFormField
             v-show="vis('notifications.os.enabled')"
             :label="label('notifications.os.enabled')"
-            description="Raise an OS notification when something needs you while you're not looking at Kleron. Failed actions you started always show, whatever is set here."
+            :description="desc('notifications.os.enabled')"
           >
             <template #hint>
               <SettingTierBadge setting-key="notifications.os.enabled" />
@@ -47,7 +47,7 @@
             <UFormField
               v-show="vis('notifications.os.when')"
               :label="label('notifications.os.when')"
-              description="Another app or another workspace counts as not focused, even while Kleron's window is still on screen."
+              :description="desc('notifications.os.when')"
             >
               <USelect
                 v-model="osWhen"
@@ -93,7 +93,7 @@
           <UFormField
             v-show="vis('notifications.ntfy.enabled')"
             :label="label('notifications.ntfy.enabled')"
-            description="Push events to your phone through ntfy or a relay that speaks its API. A push carries a type line, the agent and the project folder, never chat titles, prompts, output or file names. A Familiar project access can opt out in its form."
+            :description="desc('notifications.ntfy.enabled')"
           >
             <template #hint>
               <SettingTierBadge setting-key="notifications.ntfy.enabled" />
@@ -108,7 +108,7 @@
             <UFormField
               v-show="vis('notifications.ntfy.when')"
               :label="label('notifications.ntfy.when')"
-              description="Away means the screen is locked or the system has been idle for 5 minutes. Where idle time can't be read, it means no Kleron window is focused."
+              :description="desc('notifications.ntfy.when')"
             >
               <USelect
                 v-model="ntfyWhen"
@@ -135,7 +135,7 @@
           <UFormField
             v-show="vis('notifications.ntfy.server')"
             :label="label('notifications.ntfy.server')"
-            description="The relay to publish to. Leave it empty for https://ntfy.sh, or give your own ntfy server's address. Never shown back after save."
+            :description="desc('notifications.ntfy.server')"
           >
             <SecretInput
               secret-key="notifications.ntfy.server"
@@ -146,7 +146,7 @@
           <UFormField
             v-show="vis('notifications.ntfy.topic')"
             :label="label('notifications.ntfy.topic')"
-            description="The topic your phone's ntfy app subscribes to. On a public server anyone who knows it can read it, so pick one that's hard to guess. Never shown back after save."
+            :description="desc('notifications.ntfy.topic')"
           >
             <SecretInput
               secret-key="notifications.ntfy.topic"
@@ -157,7 +157,7 @@
           <UFormField
             v-show="vis('notifications.ntfy.token')"
             :label="label('notifications.ntfy.token')"
-            description="Only for a relay that needs one: sent as a bearer token. Never shown back after save."
+            :description="desc('notifications.ntfy.token')"
           >
             <SecretInput
               secret-key="notifications.ntfy.token"
@@ -201,7 +201,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
@@ -243,8 +243,7 @@ const TYPE_FIELDS: {
     type: 'attention',
     os: 'notifications.os.attention',
     ntfy: 'notifications.ntfy.attention',
-    description:
-      'A permission prompt or a question from an agent waits on you, or Familiar needs an approval or parked a run.'
+    description: 'A permission prompt or a question from an agent is waiting on you.'
   },
   {
     type: 'turnComplete',

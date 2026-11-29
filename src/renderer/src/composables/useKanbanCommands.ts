@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
@@ -8,10 +9,6 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 export function useKanbanCommands(): void {
   const appStore = useAppStore()
@@ -59,12 +56,7 @@ export function useKanbanCommands(): void {
         color: 'success'
       })
     } catch (e) {
-      toast.add({
-        title: 'Could not initialize board',
-        description: errorMessage(e),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Could not initialize board', error: e })
     }
   })
 
@@ -79,12 +71,7 @@ export function useKanbanCommands(): void {
         color: 'success'
       })
     } catch (e) {
-      toast.add({
-        title: 'Could not create card',
-        description: errorMessage(e),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Could not create card', error: e })
     }
   })
 

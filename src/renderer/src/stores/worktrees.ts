@@ -8,6 +8,8 @@ import { useWorkspaceStore } from './workspace'
 import { useChatStore } from './chat'
 import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
+import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 
 /**
  * electron-store key holding worktree metadata keyed by their OWNING workspace
@@ -158,7 +160,17 @@ export const useWorktreesStore = defineStore('worktrees', {
         const workspaceStore = useWorkspaceStore()
         if (workspaceStore.activeRepoPath === removed.path) {
           const owner = workspaceStore.folderForPath(removed.path)
-          if (owner) void workspaceStore.setActiveRepo({ kind: 'folder', folderId: owner.id })
+          if (owner) {
+            workspaceStore
+              .setActiveRepo({ kind: 'folder', folderId: owner.id })
+              .catch((error: unknown) => {
+                notifyError({
+                  title: `Couldn't switch back to ${owner.name}`,
+                  error,
+                  description: `${errorMessage(error)}. Pick the repo again from the repo switcher.`
+                })
+              })
+          }
         }
       }
     },

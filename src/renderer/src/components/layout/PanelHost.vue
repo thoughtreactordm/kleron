@@ -89,6 +89,7 @@ import {
   resolvePosition,
   cleanupEmptyEdgeGroups,
   autoHideEdges,
+  EDGE_COLLAPSED_SIZE,
   chatZoneGroup,
   chatZoneOccupant,
   pinChatZone,
@@ -142,6 +143,7 @@ const kleronTheme = computed<DockviewTheme>(() => ({
   name: 'kleron',
   className: 'dockview-theme-kleron',
   gap: panelGap.value,
+  edgeGroupCollapsedSize: EDGE_COLLAPSED_SIZE,
   dndPanelOverlay: 'content'
 }))
 
@@ -696,9 +698,9 @@ onBeforeUnmount(() => {
 .dockview-theme-kleron {
   /* Layout metrics */
   --dv-tabs-and-actions-container-font-size: 12px;
-  --dv-tabs-and-actions-container-height: 32px;
+  --dv-tabs-and-actions-container-height: 36px;
   --dv-tab-font-size: 12px;
-  --dv-tab-margin: 3px 1px 0;
+  --dv-tab-margin: 4px 1px 0;
   --dv-border-radius: 0px;
   --dv-overlay-z-index: 40;
   --dv-active-sash-transition-duration: 0.1s;
@@ -766,14 +768,17 @@ onBeforeUnmount(() => {
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
-/* Corners, open side and margin come from the strip geometry table below. */
+/* Corners, open side and margin come from the strip geometry table below.
+   Padding glides, so the active tab's (and its neighbour's) wider end
+   padding slides the strip into place on a switch instead of jumping. */
 .dockview-theme-kleron .dv-tab {
   border-radius: var(--kleron-tab-corners);
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
     box-shadow 120ms ease-out,
-    border-color 120ms ease-out;
+    border-color 120ms ease-out,
+    padding var(--dv-transition-duration) ease-out;
 }
 
 /* Tab borders — muted on all tabs, elevated on active */
@@ -854,6 +859,89 @@ onBeforeUnmount(() => {
   color: var(--ui-text-highlighted);
 }
 
+/* ── Tab box and hover close ──────────────────────────────────────────── */
+/* Equal end padding, logical so a vertical rail's tabs pad along their     */
+/* length. PanelTab's row fills the tab and centres the label across the    */
+/* strip (dockview-vue sizes its part to 100%). The close button sits out   */
+/* of flow (the `.dv-tab` is its positioned box). An active tab keeps it    */
+/* showing in a wider end padding, just past the title. Inactive tabs show  */
+/* it on hover or focus only, over the end of the title, on a backdrop that */
+/* fades from transparent to the canvas.                                    */
+.dockview-theme-kleron .dv-tabs-container > .dv-tab {
+  --kleron-tab-close-fade: to right;
+  padding-block: 0;
+  padding-inline: 14px;
+}
+.dockview-theme-kleron .dv-tabs-container-vertical > .dv-tab {
+  --kleron-tab-close-fade: to bottom;
+}
+
+/* Centred on the cross axis by inset + auto margins, sized to the button, so
+   the backdrop never paints over the tab's rounded corner. The 16px button
+   hangs 6px past the tab's end into the gap before the next tab's label, so
+   it and its fade sit in the padding and leave the title clear. Raised over
+   the next tab, which paints later. The tabs container's end padding keeps
+   the last tab's overhang inside its clip. */
+.dockview-theme-kleron .dv-tab .panel-tab-close {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: -6px;
+  block-size: fit-content;
+  margin-block: auto;
+  display: flex;
+  padding-inline-start: 4px;
+  background: linear-gradient(
+    var(--kleron-tab-close-fade),
+    transparent,
+    var(--kleron-surface-canvas) 4px
+  );
+  opacity: 0;
+  pointer-events: none;
+  /* The inset glides with the tab's padding, so the close rides out to its
+     active spot rather than snapping there. */
+  transition:
+    opacity 120ms ease-out,
+    inset var(--dv-transition-duration) ease-out;
+}
+/* Before the active tab the gap holds its outline and flare, so the close
+   stays inside its own tab there, in a wider end padding that clears the
+   title (button 2..18px from the edge, fade to 22px). */
+.dockview-theme-kleron .dv-tabs-container > .dv-tab:has(+ .dv-tab.dv-active-tab) {
+  padding-inline-end: 22px;
+}
+.dockview-theme-kleron .dv-tab:has(+ .dv-tab.dv-active-tab) .panel-tab-close {
+  inset-inline-end: 2px;
+}
+.dockview-theme-kleron .dv-tab:not(.dv-tab-dragging):hover .panel-tab-close,
+.dockview-theme-kleron .dv-tab:focus-visible .panel-tab-close,
+.dockview-theme-kleron .dv-tab .panel-tab-close:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Active: room for the close past the title, so it never covers it. The X
+   glyph starts 6px after the title and ends 12px from the edge. Tabs that
+   can't close (the chat zone) keep the even padding. */
+.dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab:has(.panel-tab-close) {
+  padding-inline-end: 30px;
+}
+.dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab .panel-tab-close {
+  inset-inline-end: 10px;
+  padding-inline-start: 0;
+  background: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+.dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab.dv-tab-dragging .panel-tab-close {
+  opacity: 0;
+}
+
+/* The "+" takes the tabs' margin, so it centres on the same box they do. */
+.dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container .dv-left-actions-container {
+  margin: var(--dv-tab-margin);
+}
+
 /* Keyboard focus. An outline would close the active tab's open side, drawing
    a bar across the line it covers. The active tab recolours its own outline
    instead, and the flares follow through the same token. */
@@ -906,7 +994,7 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-bottom {
-  --dv-tab-margin: 0 1px 3px;
+  --dv-tab-margin: 0 1px 4px;
   --kleron-strip-shift: 0 -1px;
   --kleron-strip-line: 0 0 1px;
   --kleron-tab-border: 0 1px 1px;
@@ -920,7 +1008,7 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-left {
-  --dv-tab-margin: 1px 0 1px 3px;
+  --dv-tab-margin: 1px 0 1px 4px;
   --kleron-strip-shift: 1px 0;
   --kleron-strip-line: 0 0 0 1px;
   --kleron-tab-border: 1px 0 1px 1px;
@@ -934,7 +1022,7 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-right {
-  --dv-tab-margin: 1px 3px 1px 0;
+  --dv-tab-margin: 1px 4px 1px 0;
   --kleron-strip-shift: -1px 0;
   --kleron-strip-line: 0 1px 0 0;
   --kleron-tab-border: 1px 1px 1px 0;

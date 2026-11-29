@@ -66,7 +66,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     {
       label: 'Open chat',
       icon: 'i-lucide-message-square',
-      onSelect: () => layoutStore.openConversationPanel(props.group.conversationId)
+      onSelect: () => void layoutStore.showConversationPanel(props.group.conversationId)
     }
   ]
   // Offered until an expand proves the row has none; unloaded rows might.

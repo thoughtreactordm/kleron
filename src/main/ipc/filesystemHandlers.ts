@@ -3,10 +3,9 @@
 // rename, duplicate, reveal, move/copy/staged delete, watch teardown) plus
 // screenshot:saveTempFile.
 // =============================================================================
-// Extracted verbatim from src/main/index.ts. Project-root containment via
-// assertWithinWorkspace is preserved; the handlers that intentionally bypass it
-// (fs:readDirectory, fs:listAllFiles) still do. Channel strings and argument
-// shapes are unchanged.
+// Extracted from src/main/index.ts. Project-root containment goes through
+// checkWithinWorkspace (`gate`), which throws readable errors; the handlers that
+// intentionally bypass it (fs:readDirectory, fs:listAllFiles) still do.
 // =============================================================================
 
 import { ipcMain, shell } from 'electron'
@@ -14,14 +13,67 @@ import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { assertWithinWorkspace } from '../services/projectState'
+import { checkWithinWorkspace } from '../services/projectState'
 import type { FileWatcherService } from '../services/FileWatcherService'
-import { freeSiblingName, type FileOpsService } from '../services/fileOps'
-import type { FileTransferOptions } from '../../shared/fileOps'
+import {
+  describeFsError,
+  EXPLORER,
+  freeSiblingName,
+  type FileOpsService
+} from '../services/fileOps'
+import type { FileTransferOptions, FsExistsResult } from '../../shared/fileOps'
+
+// ── Readable errors (WS26-4) ────────────────────────────────────────────────
+// Same wording as FileOpsService, so every fs:* handler reads alike in a toast.
+
+/** The name and folder `describeFsError` words a failure with. */
+function where(abs: string): [string, string, string] {
+  return [path.basename(abs) || abs, path.dirname(abs), EXPLORER]
+}
+
+/**
+ * `filePath` resolved, or a readable error when it is outside every live space
+ * root and app root. `verb` is what the handler would have done to it.
+ */
+function gate(filePath: string, verb: string): string {
+  const check = checkWithinWorkspace(filePath)
+  if (check.ok) return check.resolved
+  if (check.reason === 'no-workspace') {
+    throw new Error(
+      `No workspace is open, so Kleron can't ${verb} files. Open a project and retry.`
+    )
+  }
+  const name = path.basename(filePath) || filePath
+  throw new Error(`"${name}" is outside the workspace, so Kleron won't ${verb} it.`)
+}
+
+/** Run an fs call on `abs`, rethrowing its failure as a readable sentence. */
+function readable<T>(abs: string, run: () => T): T {
+  try {
+    return run()
+  } catch (err) {
+    throw describeFsError(err, ...where(abs))
+  }
+}
+
+/**
+ * Read a gated file, or null when it is missing: the one way the read handlers
+ * report a missing file. Every other failure (a folder, no permission, outside
+ * the workspace) throws a readable error.
+ */
+function readOrNull<T>(filePath: string, read: (abs: string) => T): T | null {
+  const resolved = gate(filePath, 'open')
+  try {
+    return read(resolved)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw describeFsError(err, ...where(resolved))
+  }
+}
 
 /**
  * Every file in `rootDir` the user would consider part of the project, as paths
- * relative to it. Deliberately outside `assertWithinWorkspace` — the file explorer
+ * relative to it. Deliberately outside the workspace gate — the file explorer
  * and command palette both browse checkouts the app has not opened as a project.
  */
 async function listProjectFiles(rootDir: string): Promise<string[]> {
@@ -138,25 +190,23 @@ export function registerFilesystemHandlers(
   // File IPC handlers (WS-2)
   // -----------------------------------------------------------------------
 
-  ipcMain.handle('fs:readFile', (_event, filePath: string) => {
-    const resolved = assertWithinWorkspace(filePath)
-    if (!fs.existsSync(resolved)) return null
-    return fs.readFileSync(resolved, 'utf-8')
-  })
+  ipcMain.handle('fs:readFile', (_event, filePath: string) =>
+    readOrNull(filePath, (abs) => fs.readFileSync(abs, 'utf-8'))
+  )
 
   // Binary read for media (images/audio/video) — returns the raw bytes as a
   // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses
   // this to build an in-memory blob URL; the utf-8 fs:readFile corrupts binary.
-  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => {
-    const resolved = assertWithinWorkspace(filePath)
-    if (!fs.existsSync(resolved)) return null
-    return fs.readFileSync(resolved)
-  })
+  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) =>
+    readOrNull(filePath, (abs) => fs.readFileSync(abs))
+  )
 
   ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
-    const resolved = assertWithinWorkspace(filePath)
-    fs.mkdirSync(path.dirname(resolved), { recursive: true })
-    fs.writeFileSync(resolved, content, 'utf-8')
+    const resolved = gate(filePath, 'save')
+    readable(resolved, () => {
+      fs.mkdirSync(path.dirname(resolved), { recursive: true })
+      fs.writeFileSync(resolved, content, 'utf-8')
+    })
   })
 
   ipcMain.handle('screenshot:saveTempFile', (_event, dataUri: string) => {
@@ -190,50 +240,63 @@ export function registerFilesystemHandlers(
   })
 
   ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
-    const resolved = assertWithinWorkspace(dirPath)
-    fs.mkdirSync(resolved, { recursive: true })
+    const resolved = gate(dirPath, 'create')
+    readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
   })
 
-  ipcMain.handle('fs:exists', (_event, filePath: string) => {
-    const resolved = assertWithinWorkspace(filePath)
-    return fs.existsSync(resolved)
+  // Answers instead of throwing (WS26-4): a path outside every root is
+  // `exists: false` with a reason, so the renderer can tell it from a missing file.
+  ipcMain.handle('fs:exists', (_event, filePath: string): FsExistsResult => {
+    const check = checkWithinWorkspace(filePath)
+    if (!check.ok) return { exists: false, reason: check.reason }
+    return { exists: fs.existsSync(check.resolved) }
   })
 
   ipcMain.handle(
     'fs:createFile',
     (_event, { dirPath, name }: { dirPath: string; name: string }) => {
-      const resolved = assertWithinWorkspace(path.join(dirPath, name))
-      fs.mkdirSync(path.dirname(resolved), { recursive: true })
-      fs.writeFileSync(resolved, '', 'utf-8')
+      const resolved = gate(path.join(dirPath, name), 'create')
+      readable(resolved, () => {
+        fs.mkdirSync(path.dirname(resolved), { recursive: true })
+        fs.writeFileSync(resolved, '', 'utf-8')
+      })
       return resolved
     }
   )
 
   ipcMain.handle('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
-    const resolved = assertWithinWorkspace(path.join(dirPath, name))
-    fs.mkdirSync(resolved, { recursive: true })
+    const resolved = gate(path.join(dirPath, name), 'create')
+    readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
     return resolved
   })
 
   ipcMain.handle(
     'fs:rename',
     (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
-      const resolvedOld = assertWithinWorkspace(oldPath)
-      const resolvedNew = assertWithinWorkspace(newPath)
-      fs.renameSync(resolvedOld, resolvedNew)
+      const resolvedOld = gate(oldPath, 'rename')
+      const resolvedNew = gate(newPath, 'rename')
+      try {
+        fs.renameSync(resolvedOld, resolvedNew)
+      } catch (err) {
+        // A missing entry is the source; a clash or permission error is the target's.
+        const named = (err as NodeJS.ErrnoException).code === 'ENOENT' ? resolvedOld : resolvedNew
+        throw describeFsError(err, ...where(named))
+      }
     }
   )
 
   // Reveal in the OS file manager (WS29-10).
   ipcMain.handle('fs:reveal', (_event, filepath: string) => {
-    shell.showItemInFolder(assertWithinWorkspace(filepath))
+    const resolved = gate(filepath, 'reveal')
+    if (!fs.existsSync(resolved)) throw describeFsError({ code: 'ENOENT' }, ...where(resolved))
+    shell.showItemInFolder(resolved)
   })
 
   ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
-    const resolved = assertWithinWorkspace(filepath)
+    const resolved = gate(filepath, 'duplicate')
     const dir = path.dirname(resolved)
     const newPath = path.join(dir, freeSiblingName(dir, path.basename(resolved)))
-    fs.copyFileSync(resolved, newPath)
+    readable(resolved, () => fs.copyFileSync(resolved, newPath))
     return newPath
   })
 

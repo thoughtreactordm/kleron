@@ -9,6 +9,7 @@ import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
 import { openSettingsAt } from './openSettingsAt'
+import { useStorage } from './useStorage'
 import { useProjectPicker } from './useProjectPicker'
 import { useModeSwitch } from './useModeSwitch'
 import { CUSTOMIZED_QUERY } from './useSettingsSearch'
@@ -117,6 +118,16 @@ export function usePanelCommands(): void {
 
   registerAction('settings:open-shortcuts', () => {
     openSettingsSection('shortcuts')
+  })
+
+  registerAction('settings:open-storage', () => {
+    openSettingsSection('storage')
+  })
+
+  // Opens the Storage tab on its confirm step, so the freed size is shown first.
+  registerAction('storage:clear-cache', () => {
+    openSettingsSection('storage')
+    useStorage().requestAction('cache')
   })
 
   registerAction('settings:open-notifications', () => {

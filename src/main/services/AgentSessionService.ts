@@ -242,6 +242,11 @@ export class AgentSessionService {
     return stopped
   }
 
+  /** Conversations with a turn running now, of every brand (WS20-13: no VACUUM under them). */
+  conversationsWithActiveTurn(): string[] {
+    return [...this.brandOf.keys()].filter((id) => this.getActiveTurn(id) !== null)
+  }
+
   stopAll(): void {
     claudeStreamSessionService.stopAll()
     codexExecSession.stopAll()

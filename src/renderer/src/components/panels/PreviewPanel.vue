@@ -395,8 +395,7 @@ const nothingToPreview = computed(() => {
 const selectedConfigName = computed({
   get: () => previewConfigStore.activeConfig,
   set: async (name: string) => {
-    await previewConfigStore.setActive(name)
-    await switchConfig()
+    if (await previewConfigStore.setActive(name)) await switchConfig()
   }
 })
 

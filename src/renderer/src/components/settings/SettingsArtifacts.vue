@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('artifacts.enabled')"
         :label="label('artifacts.enabled')"
-        description="Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked .kleron/artifacts/ store and open them in the Artifact panel."
+        :description="desc('artifacts.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="artifacts.enabled" />
@@ -15,7 +15,7 @@
       <UFormField
         v-show="vis('artifacts.networkAllowlist')"
         :label="label('artifacts.networkAllowlist')"
-        description="Hosts an HTML artifact may load scripts, styles and fonts from. Everything else is cancelled; file:// and localhost stay blocked whatever is listed here."
+        :description="desc('artifacts.networkAllowlist')"
       >
         <UInputTags
           v-model="artifactNetworkAllowlist"
@@ -29,7 +29,7 @@
       <UFormField
         v-show="vis('artifacts.refineExecutor')"
         :label="label('artifacts.refineExecutor')"
-        description="Where the artifact panel's Refine action runs by default. Every refinement still lets you pick something else for that one run."
+        :description="desc('artifacts.refineExecutor')"
       >
         <USelect
           v-model="artifactRefineExecutor"
@@ -42,7 +42,7 @@
       <UFormField
         v-show="vis('artifacts.refineAgent')"
         :label="label('artifacts.refineAgent')"
-        description="The model that executor refines with. Leave it unset to use the executor's own default — the Claude CLI default, or the Delegator's default delegate."
+        :description="desc('artifacts.refineAgent')"
       >
         <div class="flex items-center gap-1">
           <AgentSelector
@@ -65,7 +65,7 @@
       <UFormField
         v-show="vis('artifacts.codexCloudEnvId')"
         :label="label('artifacts.codexCloudEnvId')"
-        description="The --env Refine passes to Codex cloud. Required when a refinement runs there; find it with an interactive `codex cloud`."
+        :description="desc('artifacts.codexCloudEnvId')"
       >
         <UInput
           v-model="artifactCodexCloudEnvId"
@@ -90,7 +90,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

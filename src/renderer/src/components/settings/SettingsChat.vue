@@ -18,7 +18,7 @@
         <UFormField
           v-show="vis('chat.lastComposerSelection')"
           :label="label('chat.lastComposerSelection')"
-          description="The agent and effort a new chat opens with. Updates whenever you change them in the composer; FAFO is never remembered across reloads."
+          :description="desc('chat.lastComposerSelection')"
         >
           <div class="flex flex-wrap items-center gap-2">
             <AgentSelector
@@ -39,7 +39,7 @@
         <UFormField
           v-show="vis('chat.defaultModel')"
           :label="label('chat.defaultModel')"
-          description="Used when a chat's agent isn't installed or available, and for new chats before you've picked an agent in the composer."
+          :description="desc('chat.defaultModel')"
         >
           <AgentSelector
             :selected-id="chatDefaultModel"
@@ -52,7 +52,7 @@
         <UFormField
           v-show="vis('chat.defaultCwd')"
           :label="label('chat.defaultCwd')"
-          description="Where a new conversation runs. Active repo follows the Picker at creation time; PM root is the opened project folder. The choice is pinned per conversation — switching the Picker never redirects a running chat."
+          :description="desc('chat.defaultCwd')"
         >
           <USelect
             v-model="chatDefaultCwd"
@@ -64,7 +64,7 @@
         <UFormField
           v-show="vis('chat.permissionMode')"
           :label="label('chat.permissionMode')"
-          description="How Claude handles gated tools in new chats. Default prompts per tool; Auto runs tools without prompting (questions still surface); Plan presents a plan for approval first. The composer toggle persists here."
+          :description="desc('chat.permissionMode')"
         >
           <USelect
             v-model="chatPermissionMode"
@@ -76,21 +76,21 @@
         <UFormField
           v-show="vis('chat.freshMode')"
           :label="label('chat.freshMode')"
-          description="New conversations start with Fresh Mode on — every send creates a new thread. Each chat's composer toggle is independent and is not persisted across reloads."
+          :description="desc('chat.freshMode')"
         >
           <USwitch v-model="chatFreshMode" />
         </UFormField>
         <UFormField
           v-show="vis('chat.hud.providerUsage')"
           :label="label('chat.hud.providerUsage')"
-          description="Show the active provider's session usage as one bar next to the context bar. Click it for weekly and per-model limits and credits. Polls the provider only while you are chatting with it."
+          :description="desc('chat.hud.providerUsage')"
         >
           <USwitch v-model="chatHudProviderUsage" />
         </UFormField>
         <UFormField
           v-show="vis('chat.hud.bottomBarUsage')"
           :label="label('chat.hud.bottomBarUsage')"
-          description="Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI)."
+          :description="desc('chat.hud.bottomBarUsage')"
         >
           <USwitch v-model="chatHudBottomBarUsage" />
         </UFormField>
@@ -113,7 +113,7 @@
         <UFormField
           v-show="vis('chat.allowFafo')"
           :label="label('chat.allowFafo')"
-          description="Offer the FAFO toggle, which runs an agent directly in your checkout on the current branch. Off hides it and runs every chat, card and task kickoff in an isolated worktree."
+          :description="desc('chat.allowFafo')"
         >
           <template #hint>
             <SettingTierBadge setting-key="chat.allowFafo" />
@@ -123,7 +123,7 @@
         <UFormField
           v-show="vis('chat.allowAutoPermission')"
           :label="label('chat.allowAutoPermission')"
-          description="Offer the Auto permission mode, where the agent runs tools without asking. Off leaves Default and Plan, and a saved Auto falls back to Default. Codex and Cursor have no Default mode, so they keep theirs."
+          :description="desc('chat.allowAutoPermission')"
         >
           <template #hint>
             <SettingTierBadge setting-key="chat.allowAutoPermission" />
@@ -133,7 +133,7 @@
         <UFormField
           v-show="vis('chat.showEffortPicker')"
           :label="label('chat.showEffortPicker')"
-          description="Show the reasoning effort picker in the composer. Hidden, chats run at the effort ceiling below (or the agent's default when it is Unlimited)."
+          :description="desc('chat.showEffortPicker')"
         >
           <template #hint>
             <SettingTierBadge setting-key="chat.showEffortPicker" />
@@ -143,7 +143,7 @@
         <UFormField
           v-show="vis('chat.effortCeiling')"
           :label="label('chat.effortCeiling')"
-          description="The highest reasoning effort any chat, card kickoff or task may use. Higher requests run at the ceiling, lowered to the nearest level each agent supports."
+          :description="desc('chat.effortCeiling')"
         >
           <template #hint>
             <SettingTierBadge setting-key="chat.effortCeiling" />
@@ -167,7 +167,7 @@
         <UFormField
           v-show="vis('chat.allowMultipleChats')"
           :label="label('chat.allowMultipleChats')"
-          description="Let several chats be open side by side. Off keeps one open chat: picking another conversation swaps it in, and extra chats close (a chat mid-turn closes once its turn ends). Closed chats stay in the sidebar."
+          :description="desc('chat.allowMultipleChats')"
         >
           <template #hint>
             <SettingTierBadge setting-key="chat.allowMultipleChats" />
@@ -177,7 +177,7 @@
         <UFormField
           v-show="vis('chat.maxConversations')"
           :label="label('chat.maxConversations')"
-          description="Maximum conversations retained in the sidebar. Oldest unpinned conversations are pruned when this limit is exceeded."
+          :description="desc('chat.maxConversations')"
         >
           <UInput
             v-model.number="chatMaxConversations"
@@ -190,7 +190,7 @@
         <UFormField
           v-show="vis('chat.messageWindowSize')"
           :label="label('chat.messageWindowSize')"
-          description="How many recent messages load and render when a conversation opens. Older messages stay off-screen behind a “Show earlier messages” button — smaller values make long chats open faster."
+          :description="desc('chat.messageWindowSize')"
         >
           <UInput
             v-model.number="chatMessageWindowSize"
@@ -231,14 +231,14 @@
         <UFormField
           v-show="vis('chat.subagents.expandByDefault')"
           :label="label('chat.subagents.expandByDefault')"
-          description="Open subagent cards in the chat transcript expanded — prompt, activity, and result visible without a click. Off keeps them collapsed, even while the subagent is running, until you open one."
+          :description="desc('chat.subagents.expandByDefault')"
         >
           <USwitch v-model="chatSubagentsExpandByDefault" />
         </UFormField>
         <UFormField
           v-show="vis('chat.tools.autoExpandMode')"
           :label="label('chat.tools.autoExpandMode')"
-          description="How tool calls expand in the chat transcript. Active tool only keeps only the currently running tool call open, collapsing finished ones so the chat stays clean and scannable."
+          :description="desc('chat.tools.autoExpandMode')"
         >
           <USelect
             v-model="chatToolsAutoExpandMode"
@@ -250,7 +250,7 @@
         <UFormField
           v-show="vis('chat.tools.maxVisibleCalls')"
           :label="label('chat.tools.maxVisibleCalls')"
-          description="How many tool calls to show in a round before folding the rest behind a “Show all” toggle. Keeps long tool sequences compact while still letting you expand each call individually."
+          :description="desc('chat.tools.maxVisibleCalls')"
         >
           <UInput
             v-model.number="chatToolsMaxVisibleCalls"
@@ -279,21 +279,21 @@
         <UFormField
           v-show="vis('chat.queue.autoSend')"
           :label="label('chat.queue.autoSend')"
-          description="The composer stays enabled during a turn — anything you type queues up. On, queued messages send automatically when the turn finishes. Off, they wait in the queue until you send or push them. Push always interrupts the running turn, either way."
+          :description="desc('chat.queue.autoSend')"
         >
           <USwitch v-model="chatQueueAutoSend" />
         </UFormField>
         <UFormField
           v-show="vis('chat.warnOnAgentSwitch')"
           :label="label('chat.warnOnAgentSwitch')"
-          description="Show a confirmation dialog when switching agents would break an active resume session in the current conversation."
+          :description="desc('chat.warnOnAgentSwitch')"
         >
           <USwitch v-model="chatWarnOnAgentSwitch" />
         </UFormField>
         <UFormField
           v-show="vis('contextCards.maxPinned')"
           :label="label('contextCards.maxPinned')"
-          description="Maximum number of context cards pinned to a conversation at once (1–20). Adding one past the limit drops the oldest."
+          :description="desc('contextCards.maxPinned')"
         >
           <UInput
             v-model.number="maxPinned"
@@ -306,7 +306,7 @@
         <UFormField
           v-show="vis('contextCards.autoDismissOnSend')"
           :label="label('contextCards.autoDismissOnSend')"
-          description="Automatically dismiss unpinned context cards after sending a message."
+          :description="desc('contextCards.autoDismissOnSend')"
         >
           <USwitch v-model="autoDismissOnSend" />
         </UFormField>
@@ -334,7 +334,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

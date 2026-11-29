@@ -31,7 +31,7 @@
       <UFormField
         v-show="vis('startup.reopenLastProject')"
         :label="label('startup.reopenLastProject')"
-        description="Reopen the project you had open when Kleron last closed, along with any extra workspace folders it had."
+        :description="desc('startup.reopenLastProject')"
       >
         <USwitch v-model="reopenLastProject" />
       </UFormField>
@@ -39,7 +39,7 @@
       <UFormField
         v-show="vis('workspaces.enabled')"
         :label="label('workspaces.enabled')"
-        description="Let a workspace span several folders: add and remove folders, switch the active repo, and save or open workspace files. Off keeps one folder per project. A multi-folder workspace already open keeps working until you close it."
+        :description="desc('workspaces.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="workspaces.enabled" />
@@ -50,7 +50,7 @@
       <UFormField
         v-show="vis('general.minimalTopMenu')"
         :label="label('general.minimalTopMenu')"
-        description="Always collapse the File / Edit / View menus into a single hamburger dropdown, regardless of window width."
+        :description="desc('general.minimalTopMenu')"
       >
         <USwitch v-model="minimalTopMenu" />
       </UFormField>
@@ -58,7 +58,7 @@
       <UFormField
         v-show="vis('onboarding.completed')"
         :label="label('onboarding.completed')"
-        description="Re-run the first-launch onboarding wizard to reconfigure agents and preferences."
+        :description="desc('onboarding.completed')"
       >
         <UButton
           size="sm"
@@ -73,7 +73,7 @@
       <UFormField
         v-show="vis('onboarding.tourShown')"
         :label="label('onboarding.tourShown')"
-        description="Replay the guided tour of Kleron's panels. Needs an open project, since the tour highlights real panels."
+        :description="desc('onboarding.tourShown')"
       >
         <UButton
           size="sm"
@@ -89,7 +89,7 @@
       <UFormField
         v-show="vis('dependencies.gatingEnabled')"
         :label="label('dependencies.gatingEnabled')"
-        description="Show agent and speech options disabled when their CLI or binary isn't detected on this machine. Turn off to force-enable everything (useful if a tool is installed on a nonstandard PATH)."
+        :description="desc('dependencies.gatingEnabled')"
       >
         <div class="flex items-center gap-3">
           <USwitch v-model="gatingEnabled" />
@@ -115,7 +115,7 @@
         <UFormField
           v-show="vis('diagnostics.mode')"
           :label="label('diagnostics.mode')"
-          description="Crash capture, console mirroring, and renderer health probes, written to a local log file. Auto is on in dev builds and off in packaged builds. Takes effect the next time Kleron starts."
+          :description="desc('diagnostics.mode')"
         >
           <USelect
             v-model="diagnosticsMode"
@@ -128,7 +128,7 @@
         <UFormField
           v-show="vis('diagnostics.consoleTee')"
           :label="label('diagnostics.consoleTee')"
-          description="Copy every console.log/info/warn/error line (main process and renderer) into the diagnostics log file. Off keeps crash capture and other diagnostic records working, just at much lower volume. Only applies while diagnostic logging is enabled; takes effect the next time Kleron starts."
+          :description="desc('diagnostics.consoleTee')"
         >
           <USwitch v-model="diagnosticsConsoleTee" />
         </UFormField>
@@ -156,7 +156,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const diagnosticsGroupVisible = computed(() =>
   ['diagnostics.mode', 'diagnostics.consoleTee'].some(vis)

@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { computed, ref, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanColumn, KanbanPriority } from '@shared/kanban'
@@ -205,6 +206,13 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     })
   }
 
+  /** A card edit from a menu: the menu has closed, so a failure is a toast. */
+  function reportCardEdit(edit: Promise<unknown>, what: string): void {
+    edit.catch((error: unknown) => {
+      notifyError({ title: `Couldn't ${what}`, error })
+    })
+  }
+
   function statusMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
     return [
       statusColumns().map((column) => {
@@ -213,7 +221,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           label: column.title,
           icon: card.status === column.id ? 'i-lucide-check' : meta.icon,
           onSelect: () => {
-            void kanban.moveCard(card.taskId, column.id)
+            reportCardEdit(kanban.moveCard(card.taskId, column.id), `move ${card.title}`)
             after?.()
           }
         }
@@ -230,7 +238,10 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
             ? 'i-lucide-check'
             : kanbanPriorityIcon(priority) || 'i-lucide-minus',
         onSelect: () => {
-          void kanban.updateCard(card.taskId, { priority })
+          reportCardEdit(
+            kanban.updateCard(card.taskId, { priority }),
+            `set the priority of ${card.title}`
+          )
           after?.()
         }
       }))
@@ -243,7 +254,10 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         label: agent.label,
         icon: card.agent === agent.id ? 'i-lucide-check' : undefined,
         onSelect: () => {
-          void kanban.updateCard(card.taskId, { agent: agent.id })
+          reportCardEdit(
+            kanban.updateCard(card.taskId, { agent: agent.id }),
+            `set the agent of ${card.title}`
+          )
           after?.()
         }
       }))
@@ -282,7 +296,10 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       label: workstream.name,
       icon: card.workstream === workstream.tag ? 'i-lucide-check' : 'i-lucide-layers',
       onSelect: () => {
-        void kanban.updateCard(card.taskId, { workstream: workstream.tag })
+        reportCardEdit(
+          kanban.updateCard(card.taskId, { workstream: workstream.tag }),
+          `set the workstream of ${card.title}`
+        )
         after?.()
       }
     }))
@@ -290,7 +307,10 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       label: 'Clear',
       icon: 'i-lucide-x',
       onSelect: () => {
-        void kanban.updateCard(card.taskId, { workstream: '' })
+        reportCardEdit(
+          kanban.updateCard(card.taskId, { workstream: '' }),
+          `clear the workstream of ${card.title}`
+        )
         after?.()
       }
     }
@@ -316,12 +336,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       openWiki(path)
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not open in Wiki',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not open in Wiki', error: err })
       return false
     }
   }
@@ -339,12 +354,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       })
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not assign card',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not assign card', error: err })
       return false
     }
   }
@@ -354,12 +364,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       await bindings.unassign(card.taskId)
       return true
     } catch (err) {
-      toast.add({
-        title: 'Could not unassign card',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not unassign card', error: err })
       return false
     }
   }
@@ -372,12 +377,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       await previewSessions.createFromActiveConfig(root, worktree.id)
       toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
     } catch (err) {
-      toast.add({
-        title: 'Could not start preview',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-x-circle'
-      })
+      notifyError({ title: 'Could not start preview', error: err })
     }
   }
 
@@ -393,7 +393,10 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
 
   function focusChat(card: KanbanCard): void {
     const convId = cardWorktreeSnapshot(card.taskId).binding?.conversationId
-    if (convId) void chatStore.switchConversation(convId)
+    if (!convId) return
+    chatStore.switchConversation(convId).catch((error: unknown) => {
+      notifyError({ title: "Couldn't open the card's chat", error })
+    })
   }
 
   async function kickoff(card: KanbanCard, opts: KanbanCardKickoffOptions): Promise<void> {
@@ -422,6 +425,8 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           icon: 'i-lucide-rocket'
         })
       }
+    } catch (error) {
+      notifyError({ title: `Couldn't kick off ${card.title}`, error })
     } finally {
       kicking.value = false
     }

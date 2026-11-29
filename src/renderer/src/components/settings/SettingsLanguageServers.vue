@@ -8,7 +8,7 @@
           <UFormField
             v-show="vis('editor.quickSuggestions')"
             :label="label('editor.quickSuggestions')"
-            description="Show autocomplete suggestions automatically while typing."
+            :description="desc('editor.quickSuggestions')"
           >
             <USwitch v-model="quickSuggestions" />
           </UFormField>
@@ -24,7 +24,7 @@
           <UFormField
             v-show="vis('editor.acceptSuggestionOnEnter')"
             :label="label('editor.acceptSuggestionOnEnter')"
-            description="Whether Enter accepts the selected suggestion instead of inserting a newline."
+            :description="desc('editor.acceptSuggestionOnEnter')"
           >
             <USwitch v-model="acceptSuggestionOnEnter" />
           </UFormField>
@@ -32,7 +32,7 @@
           <UFormField
             v-show="vis('editor.tabCompletion')"
             :label="label('editor.tabCompletion')"
-            description="Whether Tab accepts the selected suggestion instead of indenting."
+            :description="desc('editor.tabCompletion')"
           >
             <USwitch v-model="tabCompletion" />
           </UFormField>
@@ -40,7 +40,7 @@
           <UFormField
             v-show="vis('editor.wordBasedSuggestions')"
             :label="label('editor.wordBasedSuggestions')"
-            description="Offer completions drawn from words already in the document."
+            :description="desc('editor.wordBasedSuggestions')"
           >
             <USwitch v-model="wordBasedSuggestions" />
           </UFormField>
@@ -48,7 +48,7 @@
           <UFormField
             v-show="vis('editor.hover.enabled')"
             :label="label('editor.hover.enabled')"
-            description="Show hover tooltips with type information and documentation."
+            :description="desc('editor.hover.enabled')"
           >
             <USwitch v-model="hoverEnabled" />
           </UFormField>
@@ -57,7 +57,7 @@
             v-if="hoverEnabled"
             v-show="vis('editor.hover.delay')"
             :label="label('editor.hover.delay')"
-            description="Delay in milliseconds before the hover tooltip appears (0–2000)."
+            :description="desc('editor.hover.delay')"
           >
             <UInput
               v-model.number="hoverDelay"
@@ -78,7 +78,7 @@
           <UFormField
             v-show="vis('editor.lsp.enabled')"
             :label="label('editor.lsp.enabled')"
-            description="Run real language servers for supported files — completions, problems, hover documentation and go-to-definition."
+            :description="desc('editor.lsp.enabled')"
           >
             <USwitch v-model="lspEnabled" />
           </UFormField>
@@ -87,7 +87,7 @@
             <UFormField
               v-show="vis('editor.lsp.completions')"
               :label="label('editor.lsp.completions')"
-              description="Include language-server suggestions in the completion popup."
+              :description="desc('editor.lsp.completions')"
             >
               <USwitch v-model="lspCompletions" />
             </UFormField>
@@ -95,7 +95,7 @@
             <UFormField
               v-show="vis('editor.lsp.diagnostics')"
               :label="label('editor.lsp.diagnostics')"
-              description="Underline errors and warnings the language server reports."
+              :description="desc('editor.lsp.diagnostics')"
             >
               <USwitch v-model="lspDiagnostics" />
             </UFormField>
@@ -103,7 +103,7 @@
             <UFormField
               v-show="vis('editor.lsp.hover')"
               :label="label('editor.lsp.hover')"
-              description="Ask the language server for type information when hovering a symbol. Requires Hover Tooltips above."
+              :description="desc('editor.lsp.hover')"
             >
               <USwitch v-model="lspHover" />
             </UFormField>
@@ -111,7 +111,7 @@
             <UFormField
               v-show="vis('editor.lsp.clickToDefinition')"
               :label="label('editor.lsp.clickToDefinition')"
-              description="Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition. Holding the modifier underlines symbols the server can resolve."
+              :description="desc('editor.lsp.clickToDefinition')"
             >
               <USwitch v-model="lspClickToDefinition" />
             </UFormField>
@@ -119,7 +119,7 @@
             <UFormField
               v-show="vis('editor.lsp.syncDelay')"
               :label="label('editor.lsp.syncDelay')"
-              description="Quiet period in milliseconds before an edit is sent to the language server (0–2000). Requests you make yourself always carry the current text."
+              :description="desc('editor.lsp.syncDelay')"
             >
               <UInput
                 v-model.number="lspSyncDelay"
@@ -156,7 +156,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const intelliSenseGroupVisible = computed(() =>
   anyVis(

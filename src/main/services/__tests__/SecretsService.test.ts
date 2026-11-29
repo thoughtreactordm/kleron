@@ -92,12 +92,12 @@ describe('SecretsService', () => {
   })
 
   it('re-encrypts when the OS key rotated', async () => {
-    const settings = memorySettings({ 'kimi.apiKey': encrypted('rotate-me') })
+    const settings = memorySettings({ 'antigravity.geminiApiKey': encrypted('rotate-me') })
     const crypto = mockCrypto(true, { reEncrypt: true })
     const encrypt = vi.spyOn(crypto, 'encrypt')
     const secrets = await service(settings, crypto)
     expect(encrypt).toHaveBeenCalledWith('rotate-me')
-    expect(secrets.get('kimi.apiKey')).toBe('rotate-me')
+    expect(secrets.get('antigravity.geminiApiKey')).toBe('rotate-me')
   })
 
   it('a set() during an in-flight refresh() wins', async () => {
@@ -119,16 +119,16 @@ describe('SecretsService', () => {
       'openrouter.apiKey': false,
       'vercelGateway.apiKey': true,
       'typesafe.apiKey': false,
-      'kimi.apiKey': false
+      'antigravity.geminiApiKey': false
     })
   })
 
   it('falls back to prefixed plaintext when encryption is unavailable', async () => {
     const settings = memorySettings({ 'secrets.allowPlaintextFallback': true })
     const secrets = await service(settings, mockCrypto(false))
-    await secrets.set('kimi.apiKey', 'moonshot-key')
-    expect(settings.data['kimi.apiKey']).toBe(`${SECRET_PLAIN_PREFIX}moonshot-key`)
-    expect(secrets.get('kimi.apiKey')).toBe('moonshot-key')
+    await secrets.set('antigravity.geminiApiKey', 'gemini-key')
+    expect(settings.data['antigravity.geminiApiKey']).toBe(`${SECRET_PLAIN_PREFIX}gemini-key`)
+    expect(secrets.get('antigravity.geminiApiKey')).toBe('gemini-key')
     expect(secrets.status().usingPlaintextFallback).toBe(true)
   })
 
@@ -168,29 +168,32 @@ describe('SecretsService', () => {
 
   it('encrypts plaintext and legacy secrets once a keyring is reachable', async () => {
     const settings = memorySettings({
-      'kimi.apiKey': `${SECRET_PLAIN_PREFIX}moonshot-key`,
+      'antigravity.geminiApiKey': `${SECRET_PLAIN_PREFIX}gemini-key`,
       'openrouter.apiKey': 'pasted-in-the-file'
     })
     const secrets = await service(settings)
     await secrets.set('typesafe.apiKey', 'already-encrypted')
     const encryptedKey = settings.data['typesafe.apiKey']
 
-    expect(await secrets.encryptPlaintextSecrets()).toEqual(['openrouter.apiKey', 'kimi.apiKey'])
-    for (const key of ['kimi.apiKey', 'openrouter.apiKey'] as const) {
+    expect(await secrets.encryptPlaintextSecrets()).toEqual([
+      'openrouter.apiKey',
+      'antigravity.geminiApiKey'
+    ])
+    for (const key of ['antigravity.geminiApiKey', 'openrouter.apiKey'] as const) {
       expect((settings.data[key] as string).startsWith(SECRET_ENC_PREFIX)).toBe(true)
     }
-    expect(secrets.get('kimi.apiKey')).toBe('moonshot-key')
+    expect(secrets.get('antigravity.geminiApiKey')).toBe('gemini-key')
     expect(secrets.get('openrouter.apiKey')).toBe('pasted-in-the-file')
     expect(settings.data['typesafe.apiKey']).toBe(encryptedKey)
     expect(await secrets.encryptPlaintextSecrets()).toEqual([])
   })
 
   it('leaves plaintext secrets alone while encryption is unavailable', async () => {
-    const stored = `${SECRET_PLAIN_PREFIX}moonshot-key`
-    const settings = memorySettings({ 'kimi.apiKey': stored })
+    const stored = `${SECRET_PLAIN_PREFIX}gemini-key`
+    const settings = memorySettings({ 'antigravity.geminiApiKey': stored })
     const secrets = await service(settings, mockCrypto(false))
     expect(await secrets.encryptPlaintextSecrets()).toEqual([])
-    expect(settings.data['kimi.apiKey']).toBe(stored)
+    expect(settings.data['antigravity.geminiApiKey']).toBe(stored)
   })
 })
 
@@ -198,12 +201,12 @@ describe('secret settings helpers', () => {
   it('redacts every secret key', () => {
     const redacted = redactSecrets({
       'openrouter.apiKey': 'enc:v1:abc',
-      'kimi.apiKey': 'plain:v1:xyz',
+      'antigravity.geminiApiKey': 'plain:v1:xyz',
       'vercelGateway.apiKey': 'enc:v1:def',
       'ollama.baseUrl': 'http://localhost:11434'
     })
     expect(redacted['openrouter.apiKey']).toBe('')
-    expect(redacted['kimi.apiKey']).toBe('')
+    expect(redacted['antigravity.geminiApiKey']).toBe('')
     expect(redacted['vercelGateway.apiKey']).toBe('')
     expect(redacted['ollama.baseUrl']).toBe('http://localhost:11434')
   })
@@ -223,12 +226,15 @@ describe('secret settings helpers', () => {
   })
 
   it('refuses edits that set, change or remove a secret', () => {
-    const current = { 'openrouter.apiKey': 'plain:v1:sk-or', 'kimi.apiKey': 'enc:v1:QUJD' }
+    const current = {
+      'openrouter.apiKey': 'plain:v1:sk-or',
+      'antigravity.geminiApiKey': 'enc:v1:QUJD'
+    }
     const blanked = redactSecrets(current)
     expect(() =>
       restoreRedactedSecrets({ ...blanked, 'openrouter.apiKey': 'sk-new' }, current)
     ).toThrow(/openrouter\.apiKey.*Settings → Providers/)
-    expect(() => restoreRedactedSecrets({ 'kimi.apiKey': '' }, current)).toThrow(
+    expect(() => restoreRedactedSecrets({ 'antigravity.geminiApiKey': '' }, current)).toThrow(
       /openrouter\.apiKey/
     )
     expect(() =>

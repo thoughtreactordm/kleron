@@ -33,8 +33,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Reopen Spaces on Launch',
     valueType: 'boolean',
     default: true,
-    description:
-      'Bring back every space that was open when Kleron quit, and show the one you were in. Off, Kleron starts at the Hub',
+    description: 'Bring back the spaces that were open when Kleron quit. Off starts at the Hub.',
     group: 'general'
   },
 
@@ -44,7 +43,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Setup Wizard',
     valueType: 'boolean',
     default: false,
-    description: 'Whether the first-run onboarding wizard has been completed',
+    description: 'Re-run the first-launch wizard to set up agents and preferences again.',
     group: 'general'
   },
   {
@@ -52,7 +51,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Replay Feature Tour',
     valueType: 'boolean',
     default: false,
-    description: 'Whether the feature tour has run (fires once on first project open)',
+    description: "Replay the guided tour of Kleron's panels. Needs an open project.",
     group: 'general'
   },
 
@@ -63,7 +62,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'unset',
     description:
-      'Lite, Nimble or Advanced. A mode sets the defaults for which features are on; any setting you change yourself keeps your value across mode switches.',
+      'Lite, Nimble or Advanced: the defaults for which features are on. Settings you change keep your value.',
     group: 'general',
     enum: ['unset', 'lite', 'nimble', 'advanced'],
     tier: 'ungated', // the mode itself, not a feature it layers
@@ -76,7 +75,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Skip Delete Confirmation',
     valueType: 'boolean',
     default: false,
-    description: 'Delete files immediately without confirmation dialog',
+    description: 'Delete files immediately, without a confirmation dialog.',
     group: 'files'
   },
   {
@@ -84,7 +83,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Confirm Before Checkout',
     valueType: 'boolean',
     default: true,
-    description: 'Warn before checkout when working directory is dirty',
+    description:
+      'Warn before switching branches when the working directory has uncommitted changes.',
     group: 'files'
   },
   {
@@ -93,7 +93,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Always collapse the top menu bar into a hamburger dropdown, regardless of window width',
+      'Always collapse the File, Edit and View menus into one dropdown, whatever the window width.',
     group: 'general'
   },
 
@@ -104,7 +104,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'auto',
     description:
-      'Enable the diagnostics log — crash capture, console mirroring, and renderer health probes. Auto turns it on in dev builds and off in packaged builds; On/Off override that for either build type. Takes effect the next time Kleron starts.',
+      'Write a local diagnostics log. Auto is on in dev builds and off in packaged ones. Restart to apply.',
     group: 'general',
     enum: ['auto', 'on', 'off']
   },
@@ -114,7 +114,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Mirror every console.log/info/warn/error line (main process and renderer) into the diagnostics log file. Turn off to cut log volume — crash reports and other diagnostic records still get recorded. Only applies while diagnostics is enabled; takes effect the next time Kleron starts.',
+      'Copy console output into the diagnostics log. Needs diagnostics on. Restart to apply.',
     group: 'general'
   },
 
@@ -124,7 +124,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Font Family',
     valueType: 'string',
     default: 'Menlo, Courier New, monospace',
-    description: 'Font stack for the code editor',
+    description: 'Font stack for the code editor.',
     group: 'editor'
   },
   {
@@ -132,7 +132,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Font Size',
     valueType: 'number',
     default: 14,
-    description: 'Editor font size in pixels',
+    description: 'Editor font size in pixels.',
     group: 'editor',
     min: 8,
     max: 32
@@ -142,7 +142,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Syntax Palette',
     valueType: 'string',
     default: 'ember',
-    description: 'Curated syntax colour palette, shared by the editor and inline code previews',
+    description: 'Curated syntax colour palette, shared by the editor and inline code previews.',
     group: 'editor',
     enum: ['ember', 'kiln', 'frost', 'signal']
   },
@@ -151,7 +151,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Diff Layout',
     valueType: 'string',
     default: 'inline',
-    description: 'How new diff tabs render — inline (unified) or side-by-side',
+    description: 'How new diff tabs open: inline or side by side. Each tab can still be toggled.',
     group: 'editor',
     enum: ['inline', 'sideBySide']
   },
@@ -160,7 +160,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Review Outside Changes',
     valueType: 'boolean',
     default: true,
-    description: 'Open a diff when an agent or another program changes a file open in the editor',
+    description:
+      'When an agent or another program changes an open file, show a diff you can keep or revert.',
     group: 'editor',
     tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
   },
@@ -169,7 +170,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Word Wrap',
     valueType: 'string',
     default: 'off',
-    description: 'How lines wrap in the editor',
+    description: 'How lines wrap in the editor.',
     group: 'editor',
     enum: ['off', 'on']
   },
@@ -178,7 +179,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Line Numbers',
     valueType: 'string',
     default: 'on',
-    description: 'Line number display mode',
+    description: 'Line number display mode.',
     group: 'editor',
     enum: ['on', 'off', 'relative']
   },
@@ -187,7 +188,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Tab Size',
     valueType: 'number',
     default: 2,
-    description: 'Number of spaces per tab stop',
+    description: 'Number of spaces per tab stop.',
     group: 'editor',
     min: 1,
     max: 8
@@ -197,7 +198,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Insert Spaces',
     valueType: 'boolean',
     default: true,
-    description: 'Insert spaces when pressing Tab',
+    description: 'Insert spaces instead of a tab character when pressing Tab.',
     group: 'editor'
   },
   {
@@ -205,7 +206,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Font Ligatures',
     valueType: 'boolean',
     default: false,
-    description: 'Enable font ligatures (requires a ligature-capable font)',
+    description: 'Enable ligatures for fonts that support them, e.g. Fira Code or JetBrains Mono.',
     group: 'editor'
   },
   {
@@ -213,7 +214,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Render Whitespace',
     valueType: 'string',
     default: 'none',
-    description: 'When to render whitespace characters',
+    description: 'When to render whitespace characters.',
     group: 'editor',
     enum: ['none', 'trailing', 'all']
   },
@@ -222,7 +223,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Cursor Blinking',
     valueType: 'string',
     default: 'blink',
-    description: 'Whether the cursor blinks or stays solid',
+    description: 'Whether the cursor blinks or stays solid.',
     group: 'editor',
     enum: ['blink', 'solid']
   },
@@ -231,7 +232,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Indentation Guides',
     valueType: 'boolean',
     default: true,
-    description: 'Show indentation guides',
+    description: 'Show indentation guides.',
     group: 'editor'
   },
   {
@@ -239,7 +240,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Colorized Indentation Guides',
     valueType: 'boolean',
     default: false,
-    description: 'Colour indentation guides by nesting level',
+    description: 'Colour indentation guides by nesting level.',
     group: 'editor'
   },
   {
@@ -247,7 +248,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Code Folding',
     valueType: 'boolean',
     default: true,
-    description: 'Enable code folding',
+    description: 'Enable code folding.',
     group: 'editor'
   },
   {
@@ -255,7 +256,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Format on Save',
     valueType: 'boolean',
     default: false,
-    description: 'Auto-format files on save (requires language formatter)',
+    description: 'Auto-format files on save (requires language formatter).',
     group: 'editor'
   },
   {
@@ -263,7 +264,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Format on Paste',
     valueType: 'boolean',
     default: false,
-    description: 'Auto-format content when pasting into the editor',
+    description: 'Auto-format content when pasting into the editor.',
     group: 'editor'
   },
   {
@@ -271,7 +272,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Formatter',
     valueType: 'string',
     default: 'prettier',
-    description: 'Code formatter engine used by the editor (Prettier or Biome)',
+    description: 'Formatter engine: Prettier, or Biome (faster, experimental).',
     group: 'editor',
     enum: ['prettier', 'biome']
   },
@@ -280,7 +281,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto Save',
     valueType: 'string',
     default: 'off',
-    description: 'When to auto-save dirty files',
+    description: 'When to auto-save dirty files.',
     group: 'editor',
     enum: ['off', 'afterDelay', 'onFocusChange']
   },
@@ -289,7 +290,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto Save Delay',
     valueType: 'number',
     default: 1000,
-    description: 'Delay in ms before auto-save triggers (when afterDelay)',
+    description: 'Delay in ms before auto-save triggers (when afterDelay).',
     group: 'editor',
     min: 100,
     max: 60000
@@ -300,7 +301,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Command used to open files in an external editor (e.g. "code", "cursor", "subl"). Leave blank to use the system default via shell.openPath.',
+      'Command that opens files in an external editor, e.g. "code". Blank uses the system default app.',
     group: 'editor'
   },
   {
@@ -317,7 +318,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Current Line Highlight',
     valueType: 'string',
     default: 'line',
-    description: 'How the line containing the cursor is highlighted',
+    description: 'How the line containing the cursor is highlighted.',
     group: 'editor',
     enum: ['none', 'gutter', 'line', 'all']
   },
@@ -326,7 +327,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Line Height',
     valueType: 'number',
     default: 0,
-    description: 'Line height in pixels (0 = derive from the font size)',
+    description:
+      'Line height: below 8 is a multiplier, 8 or more is pixels. 0 uses 1.5× the font size.',
     group: 'editor',
     min: 0,
     max: 80
@@ -336,7 +338,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Scroll Beyond Last Line',
     valueType: 'boolean',
     default: true,
-    description: 'Allow scrolling past the last line of the file',
+    description: 'Allow scrolling past the last line of the file.',
     group: 'editor'
   },
   {
@@ -344,7 +346,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto Closing Pairs',
     valueType: 'boolean',
     default: true,
-    description: 'Automatically insert the closing bracket or quote as you type',
+    description: 'Automatically insert the closing bracket or quote as you type.',
     group: 'editor'
   },
   {
@@ -352,7 +354,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Match Brackets',
     valueType: 'boolean',
     default: true,
-    description: 'Highlight the bracket matching the one at the cursor',
+    description: 'Highlight the bracket matching the one at the cursor.',
     group: 'editor'
   },
   {
@@ -360,7 +362,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Padding Top',
     valueType: 'number',
     default: 0,
-    description: 'Padding above the first line, in pixels',
+    description: 'Padding above the first line, in pixels.',
     group: 'editor',
     min: 0,
     max: 100
@@ -370,7 +372,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Padding Bottom',
     valueType: 'number',
     default: 0,
-    description: 'Padding below the last line, in pixels',
+    description: 'Padding below the last line, in pixels.',
     group: 'editor',
     min: 0,
     max: 100
@@ -380,7 +382,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Quick Suggestions',
     valueType: 'boolean',
     default: true,
-    description: 'Show autocomplete suggestions automatically while typing',
+    description: 'Show autocomplete suggestions automatically while typing.',
     group: 'languageServers'
   },
   {
@@ -388,7 +390,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Suggest on Trigger Characters',
     valueType: 'boolean',
     default: true,
-    description: 'Show suggestions when typing trigger characters such as "."',
+    description: 'Show suggestions when typing trigger characters such as ".".',
     group: 'languageServers'
   },
   {
@@ -396,7 +398,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Accept Suggestion on Enter',
     valueType: 'boolean',
     default: true,
-    description: 'Whether the Enter key accepts the selected suggestion',
+    description: 'Whether Enter accepts the selected suggestion instead of inserting a newline.',
     group: 'languageServers'
   },
   {
@@ -404,7 +406,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Tab Completion',
     valueType: 'boolean',
     default: false,
-    description: 'Whether the Tab key accepts the selected suggestion instead of indenting',
+    description: 'Whether the Tab key accepts the selected suggestion instead of indenting.',
     group: 'languageServers'
   },
   {
@@ -412,7 +414,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Word Based Suggestions',
     valueType: 'boolean',
     default: true,
-    description: 'Offer word-based (non-semantic) completions from the current document',
+    description: 'Offer completions drawn from words already in the document.',
     group: 'languageServers'
   },
   {
@@ -420,7 +422,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hover Tooltips',
     valueType: 'boolean',
     default: true,
-    description: 'Show hover tooltips with type information and documentation',
+    description: 'Show hover tooltips with type information and documentation.',
     group: 'languageServers',
     tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
   },
@@ -429,7 +431,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hover Delay',
     valueType: 'number',
     default: 300,
-    description: 'Delay in milliseconds before the hover tooltip appears',
+    description: 'Delay in milliseconds before the hover tooltip appears.',
     group: 'languageServers',
     min: 0,
     max: 2000
@@ -442,7 +444,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Run language servers for supported files, providing completions, diagnostics, hover documentation and go-to-definition',
+      'Run language servers for supported files: completions, problems, hover docs and go-to-definition.',
     group: 'languageServers',
     tier: 'ungated' // LSP only attaches inside the Editor panel, which is already gated
   },
@@ -451,7 +453,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Problems',
     valueType: 'boolean',
     default: true,
-    description: 'Underline errors and warnings reported by the language server',
+    description: 'Underline errors and warnings reported by the language server.',
     group: 'languageServers'
   },
   {
@@ -459,7 +461,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Server Completions',
     valueType: 'boolean',
     default: true,
-    description: 'Include language-server suggestions in the completion popup',
+    description: 'Include language-server suggestions in the completion popup.',
     group: 'languageServers'
   },
   {
@@ -467,7 +469,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Server Hover Documentation',
     valueType: 'boolean',
     default: true,
-    description: 'Ask the language server for type information when hovering a symbol',
+    description:
+      'Ask the language server for type information when hovering a symbol. Needs Hover Tooltips on.',
     group: 'languageServers'
   },
   {
@@ -475,8 +478,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Click to Definition',
     valueType: 'boolean',
     default: true,
-    description:
-      'Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition, underlining it while the modifier is held',
+    description: 'Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition.',
     group: 'languageServers'
   },
   {
@@ -484,7 +486,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Sync Delay',
     valueType: 'number',
     default: 250,
-    description: 'Quiet period in milliseconds before an edit is sent to the language server',
+    description:
+      'Milliseconds after you stop typing before an edit is sent to the language server.',
     group: 'languageServers',
     min: 0,
     max: 2000
@@ -495,7 +498,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string[]',
     default: [],
     description:
-      'Server ids whose language server is switched off (e.g. "typescript", "vue", "rust-analyzer") — managed from the Language Servers settings, not edited here',
+      'Language servers you switched off, by id. Managed from the Language Servers list.',
     group: 'languageServers'
   },
 
@@ -505,7 +508,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Font Family',
     valueType: 'string',
     default: 'Menlo, Courier New, monospace',
-    description: 'Font stack for the terminal (separate from editor)',
+    description: 'Font stack for the terminal (separate from editor).',
     group: 'terminal'
   },
   {
@@ -513,7 +516,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Font Size',
     valueType: 'number',
     default: 14,
-    description: 'Terminal font size in pixels',
+    description: 'Terminal font size in pixels.',
     group: 'terminal',
     min: 8,
     max: 24
@@ -523,7 +526,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Shell',
     valueType: 'string',
     default: 'auto',
-    description: 'Shell to use for new terminals (auto detects platform default)',
+    description: 'Shell used for new terminals. Auto detects the platform default.',
     group: 'terminal',
     enum: ['auto', 'pwsh', 'powershell', 'zsh', 'bash', 'fish', 'sh']
   },
@@ -532,7 +535,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Cursor Blink',
     valueType: 'boolean',
     default: true,
-    description: 'Blink the terminal cursor',
+    description: 'Blink the terminal cursor.',
     group: 'terminal'
   },
   {
@@ -540,7 +543,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Cursor Style',
     valueType: 'string',
     default: 'block',
-    description: 'Terminal cursor shape',
+    description: 'Terminal cursor shape.',
     group: 'terminal',
     enum: ['block', 'underline', 'bar']
   },
@@ -549,7 +552,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Scrollback',
     valueType: 'number',
     default: 5000,
-    description: 'Maximum number of lines in the terminal scrollback buffer',
+    description: 'Maximum number of lines in the terminal scrollback buffer.',
     group: 'terminal',
     min: 100,
     max: 100000
@@ -559,7 +562,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Copy on Select',
     valueType: 'boolean',
     default: false,
-    description: 'Automatically copy selected text to clipboard',
+    description: 'Automatically copy selected text to clipboard.',
     group: 'terminal'
   },
   {
@@ -568,7 +571,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Paste from the clipboard on right-click instead of opening the terminal menu (Shift+right-click still opens it)',
+      'Paste on right-click instead of opening the terminal menu. Shift+right-click still opens it.',
     group: 'terminal'
   },
   {
@@ -577,7 +580,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
+      'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps).',
     group: 'terminal'
   },
   {
@@ -585,7 +588,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Padding',
     valueType: 'number',
     default: 4,
-    description: 'Padding in pixels around the terminal content',
+    description: 'Padding in pixels around the terminal content.',
     group: 'terminal',
     min: 0,
     max: 32
@@ -596,7 +599,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Draw the terminal with WebGL. Faster scrolling and redraws. Falls back to the standard renderer if WebGL is unavailable or the graphics context is lost',
+      'Draw the terminal with WebGL for faster scrolling. Falls back if WebGL is unavailable.',
     group: 'terminal'
   },
   {
@@ -604,7 +607,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Directory',
     valueType: 'string',
     default: 'activeRepo',
-    description: 'Working directory a new terminal opens in',
+    description: 'Where new terminals open: the active repo or the PM root.',
     group: 'terminal',
     enum: ['activeRepo', 'pmRoot']
   },
@@ -615,7 +618,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Color Mode',
     valueType: 'string',
     default: 'dark',
-    description: 'Light, dark, or follow the operating system.',
+    description: 'Light, dark, or follow the operating system. Every theme has both.',
     group: 'appearance',
     enum: ['system', 'light', 'dark']
   },
@@ -635,7 +638,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: DEFAULT_THEME_ID,
     description:
-      'The built-in theme the app is colored from. The editor and terminal take their background, cursor and selection from it; syntax and ANSI colors are separate settings.',
+      'The built-in theme that colors the app. The editor and terminal take their background from it.',
     group: 'appearance',
     enum: BUILT_IN_THEMES.map((theme) => theme.id)
   },
@@ -655,15 +658,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description:
-      'Your changes to individual theme tokens — colors, surfaces, text, fonts, radius, motion.',
+      'Override individual theme tokens: colors, surfaces, text, fonts, radius and motion.',
     group: 'appearance'
   },
   {
     key: 'appearance.terminalAnsiPalette',
     label: 'ANSI Palette',
     valueType: 'string',
+    enum: ['default', 'solarized', 'oneDark', 'dracula'],
     default: 'default',
-    description: 'Curated ANSI color palette for the terminal',
+    description: 'Curated ANSI color palette for the terminal.',
     group: 'terminal'
   },
   {
@@ -671,7 +675,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'UI Scale',
     valueType: 'number',
     default: 1.0,
-    description: 'UI zoom level',
+    description: 'UI zoom level.',
     group: 'appearance',
     enum: UI_SCALE_STEPS.map(String)
   },
@@ -681,8 +685,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hide Ignored Files',
     valueType: 'boolean',
     default: false,
-    description:
-      'Hide git-ignored files and folders from the File Explorer tree instead of dimming them',
+    description: 'Hide git-ignored files and folders in the Explorer. Off shows them dimmed.',
     group: 'files'
   },
   {
@@ -690,7 +693,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Search Result Limit',
     valueType: 'number',
     default: 2000,
-    description: 'Most matches a workspace search returns before it stops',
+    description: 'Most matches a workspace search returns before it stops.',
     group: 'files',
     min: 100,
     max: 100000,
@@ -702,7 +705,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Delete Undo Window',
     valueType: 'number',
     default: 8,
-    description: 'Seconds a deleted item can be restored before it goes to the trash',
+    description:
+      'How long the Undo toast stays after an Explorer delete. Afterwards the items go to the OS trash.',
     group: 'files',
     min: 3,
     max: 60,
@@ -716,7 +720,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Capture Screenshots',
     valueType: 'boolean',
     default: false,
-    description: 'Automatically capture element screenshots during inspection',
+    description: 'Automatically capture element screenshots during inspection.',
     group: 'preview'
   },
   {
@@ -724,7 +728,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto-Start on Project Open',
     valueType: 'boolean',
     default: false,
-    description: 'Automatically start the preview dev server when a project is opened',
+    description: 'Automatically start the preview dev server when a project is opened.',
     group: 'preview'
   },
   {
@@ -732,7 +736,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Target Folder',
     valueType: 'string',
     default: 'activeRepo',
-    description: 'Which folder the preview dev server targets: the active repo or the PM root',
+    description: 'Which folder the preview dev server runs in: the active repo or the PM root.',
     group: 'preview',
     enum: ['activeRepo', 'pmRoot']
   },
@@ -741,7 +745,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Zoom',
     valueType: 'number',
     default: 1,
-    description: 'Page zoom new preview sessions start at (1 = 100%)',
+    description:
+      'Page zoom new preview sessions start at (1 = 100%). Change it live from the preview toolbar.',
     group: 'preview',
     min: 0.25,
     max: 5
@@ -754,7 +759,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 5,
     description:
-      'Maximum number of pinned context cards per conversation; adding one past the limit drops the oldest',
+      'Most context cards pinned to a conversation at once. Adding one past the limit drops the oldest.',
     group: 'chat',
     min: 1,
     max: 20
@@ -764,7 +769,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Dismiss Context Cards on Send',
     valueType: 'boolean',
     default: true,
-    description: 'Automatically dismiss context cards after sending a message',
+    description: 'Clear the context cards after you send a message.',
     group: 'chat'
   },
 
@@ -775,7 +780,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 96,
     description:
-      'Number of bars drawn in the Media panel audio waveform — higher is more detailed but heavier to render',
+      'Number of bars drawn in the Media panel audio waveform — higher is more detailed but heavier to render.',
     group: 'files',
     min: 24,
     max: 256,
@@ -786,7 +791,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Playback Speed',
     valueType: 'number',
     default: 1,
-    description: 'Playback speed audio and video start at in the Media panel',
+    description: 'Playback speed audio and video start at in the Media panel.',
     group: 'files',
     min: 0.5,
     max: 2,
@@ -800,7 +805,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'all',
     description:
-      'Which refs the History panel graph walks: every ref, local branches and tags, or only the checked-out branch',
+      'Which refs the History panel graph walks: every ref, local branches and tags, or only the checked-out branch.',
     group: 'files',
     enum: ['all', 'local', 'current']
   },
@@ -809,7 +814,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'History Commit Limit',
     valueType: 'number',
     default: 500,
-    description: 'Most commits the History panel loads, newest first',
+    description: 'Most commits the History panel loads, newest first.',
     group: 'files',
     min: 50,
     max: 5000,
@@ -822,7 +827,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Keyboard Shortcuts',
     valueType: 'record',
     default: {},
-    description: 'User shortcut overrides keyed by action ID',
+    description: 'User shortcut overrides keyed by action ID.',
     group: 'shortcuts'
   },
 
@@ -834,8 +839,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Spaces Column Expanded',
     valueType: 'boolean',
     default: true,
-    description:
-      'In the Hub, show the Spaces column at full width. Off folds it to the strip. The logo and the Toggle Spaces Strip shortcut fold and unfold it too.',
+    description: 'In the Hub, show the Spaces column at full width. Off folds it to the strip.',
     group: 'layout',
     tier: 'ungated' // the Hub ships in every mode (spec-hub H14)
   },
@@ -865,7 +869,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 3,
     description:
-      'How many spaces keep their panels ready to show at once: the one on screen and the ones you were in last. Going back to one of them is instant. An older space’s panels are rebuilt when you return, which takes a moment. Each one kept ready uses about 60 MB of memory.',
+      'How many spaces keep their panels ready for instant switching. Each uses about 60 MB of memory.',
     group: 'layout',
     min: 1,
     max: 8,
@@ -878,7 +882,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Layout Preset',
     valueType: 'string',
     default: 'Orchestration',
-    description: 'Active layout preset name (built-in or custom)',
+    description:
+      'The layout preset Chat Mode opens with. Switching presets in the header updates it.',
     group: 'layout'
   },
   {
@@ -886,8 +891,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Mode',
     valueType: 'string',
     default: 'chat',
-    description:
-      'Workspace mode used on first launch when none is stored yet — Chat Mode (protected conversation zone) or Editor Mode (no privileged chat zone)',
+    description: "The mode Kleron opens in before you've picked one: Chat Mode or Editor Mode.",
     group: 'layout',
     enum: ['chat', 'editor']
   },
@@ -896,7 +900,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Custom Layouts (Chat Mode)',
     valueType: 'record',
     default: {},
-    description: 'User-saved custom layout snapshots keyed by name (Chat Mode)',
+    description: 'User-saved custom layout snapshots keyed by name (Chat Mode).',
     group: 'layout',
     hidden: true
   },
@@ -905,7 +909,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Custom Layouts (Editor Mode)',
     valueType: 'record',
     default: {},
-    description: 'User-saved custom layout snapshots keyed by name (Editor Mode)',
+    description: 'User-saved custom layout snapshots keyed by name (Editor Mode).',
     group: 'layout',
     hidden: true
   },
@@ -914,7 +918,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Popout Window Bounds',
     valueType: 'record',
     default: {},
-    description: 'Saved popout window positions and sizes keyed by panel ID',
+    description: 'Saved popout window positions and sizes keyed by panel ID.',
     group: 'layout',
     hidden: true
   },
@@ -924,7 +928,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Offer Editor Mode (the toggle, command and shortcut). Off keeps the workspace in Chat Mode.',
+      'Offer Editor Mode in the header toggle, command and shortcut. Off keeps Chat Mode only.',
     group: 'layout',
     tier: { min: 'nimble' }
   },
@@ -933,8 +937,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto-hide Edge Panels',
     valueType: 'boolean',
     default: false,
-    description:
-      'Panels pinned to a window edge start collapsed and reveal on hover. Each edge can still be toggled from its tab menu.',
+    description: 'New edge panel groups start collapsed and open on hover.',
     group: 'layout'
   },
 
@@ -955,8 +958,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Multi-Folder Workspaces',
     valueType: 'boolean',
     default: true,
-    description:
-      'Allow workspaces that span several folders: adding and removing folders, switching the active repo, and saving or opening workspace files.',
+    description: 'Allow workspaces that span several folders. Off keeps one folder per project.',
     group: 'general',
     tier: { min: 'advanced' }
   },
@@ -967,7 +969,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Fallback Agent',
     valueType: 'string',
     default: 'claude-sonnet',
-    description: 'Default agent used when opening a new chat session',
+    description: "The agent new chats use when none was picked or the picked one isn't available.",
     group: 'chat'
   },
   {
@@ -975,7 +977,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Directory',
     valueType: 'string',
     default: 'activeRepo',
-    description: 'Working directory a new conversation pins at creation',
+    description: 'Where new chats run: the active repo or the PM root. Pinned per conversation.',
     group: 'chat',
     enum: ['activeRepo', 'pmRoot']
   },
@@ -984,8 +986,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Fresh Mode',
     valueType: 'boolean',
     default: false,
-    description:
-      'Default Fresh Mode for new conversations — every send creates a new thread. The composer toggle is per-chat and not persisted.',
+    description: 'New chats start with Fresh Mode on, so every send starts a new thread.',
     group: 'chat'
   },
   {
@@ -994,7 +995,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Show the active provider's session usage as one bar next to the context bar. Click it for weekly and per-model limits and credits. Polls the provider only while you are chatting with it.",
+      "Show the active provider's session usage as a bar next to the context bar. Click it for details.",
     group: 'chat'
   },
   {
@@ -1003,7 +1004,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude and Codex, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
+      'Show plan usage for your signed-in agent accounts in the bottom bar, checked every 30 minutes.',
     group: 'chat',
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
@@ -1013,7 +1014,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'To show Claude plan limits, Kleron runs `claude auth status` and `claude -p /usage`, which Claude Code answers locally with no agent turn and no saved session. Claude Code uses its own login; Kleron never reads it or calls Anthropic itself. Off, Kleron never runs them, and Claude usage shows "usage reading off".',
+      'Let Kleron run `claude auth status` and `claude -p /usage` to show your Claude plan limits.',
     group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
@@ -1023,7 +1024,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'To show Codex plan limits, Kleron runs `codex login status` and reads the rate limits Codex writes to its session logs (~/.codex/sessions) after each turn. Kleron never reads the Codex login or calls OpenAI itself. Off, Kleron neither runs Codex nor reads its logs, and Codex usage shows "usage reading off".',
+      "Let Kleron run `codex login status` and read Codex's session logs to show your plan limits.",
     group: 'accounts',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
@@ -1032,7 +1033,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Max Conversations',
     valueType: 'number',
     default: 50,
-    description: 'Maximum conversations retained in the sidebar (oldest pruned first)',
+    description:
+      'Most conversations kept per space. Past this, the oldest unpinned ones are deleted.',
     group: 'chat',
     min: 5,
     max: 500
@@ -1043,7 +1045,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 50,
     description:
-      'How many recent messages to load and render per conversation. Older messages stay off-screen until you choose "Show earlier messages" — keeps long chats fast to open.',
+      'How many recent messages load when a chat opens. Older ones sit behind "Show earlier messages".',
     group: 'chat',
     min: 10,
     max: 500
@@ -1053,16 +1055,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Warn on Agent Switch',
     valueType: 'boolean',
     default: true,
-    description: 'Show a warning when switching agents would break an active resume session',
+    description:
+      "Ask before switching agents would break the conversation's active resume session.",
     group: 'chat'
   },
   {
     key: 'chat.claudeStreamInput',
-    label: 'Stream Input (Experimental)',
+    label: 'Persistent Claude Session',
     valueType: 'boolean',
-    default: false,
+    default: true,
     description:
-      'Pass prompts to Claude Code via --input-format stream-json (experimental — keep off until billing P0 is confirmed)',
+      'Send prompts to Claude Code over one persistent session instead of one run per message.',
     group: 'agents'
   },
   {
@@ -1071,7 +1074,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away.",
+      "Show Claude's reply as it is written instead of block by block. Needs Persistent Claude Session.",
     group: 'agents',
     tier: 'ungated' // sub-setting of chat.claudeStreamInput
   },
@@ -1080,19 +1083,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Session Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
-    description:
-      'Minutes of inactivity before a Claude session is considered idle and a new session ID is issued on the next send',
+    description: 'Minutes of inactivity before an idle chat session is ended.',
     group: 'agents',
     min: 1,
     max: 480
   },
   {
     key: 'chat.permissionMode',
-    label: 'Default Permission Mode (Claude)',
+    label: 'Default Permission Mode',
     valueType: 'string',
     default: 'default',
     description:
-      'Default permission mode for Claude stream chats — Default (prompt per tool), Auto (run tools without prompting), or Plan (present a plan first). The composer toggle persists here.',
+      'The permission mode new chats start in: Default asks per tool, Auto runs tools, Plan plans first.',
     group: 'chat',
     enum: ['default', 'auto', 'plan']
   },
@@ -1102,7 +1104,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: { agentId: '', effort: '' },
     description:
-      'Last agent and effort picked in the composer. New chats inherit this pair. Empty agentId falls back to chat.defaultModel; FAFO and Fresh are never stored.',
+      'The agent and effort new chats open with. Updates whenever you change them in the composer.',
     group: 'chat'
   },
   {
@@ -1110,8 +1112,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Chat Density',
     valueType: 'string',
     default: 'default',
-    description:
-      "Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), Quiet (tight; tool activity hidden), or Verbose (Default layout plus the agent's thinking, which every other mode hides)",
+    description: 'How roomy the chat transcript is and how much tool activity it shows.',
     group: 'chat',
     enum: [...CHAT_DENSITY_MODES]
   },
@@ -1120,8 +1121,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto-Send Queued Messages',
     valueType: 'boolean',
     default: true,
-    description:
-      'Send messages queued during a turn automatically once that turn finishes. Off holds them in the queue until you push or send them by hand.',
+    description: 'Send messages queued during a turn automatically when the turn finishes.',
     group: 'chat'
   },
   {
@@ -1129,8 +1129,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Expand Subagents by Default',
     valueType: 'boolean',
     default: false,
-    description:
-      'Open subagent cards in the chat transcript expanded, showing the prompt, live activity, and result without a click.',
+    description: 'Open subagent cards expanded, showing their prompt, activity and result.',
     group: 'chat'
   },
   {
@@ -1138,8 +1137,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Tool Call Expansion',
     valueType: 'string',
     default: 'active-only',
-    description:
-      'How tool-call cards expand in the chat transcript: Active tool only (expands while running, collapses on result), Always collapsed, or Always expanded.',
+    description: 'Whether tool-call cards expand while running, stay collapsed, or stay expanded.',
     group: 'chat',
     enum: ['active-only', 'always', 'never']
   },
@@ -1149,7 +1147,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 4,
     description:
-      'Maximum number of tool calls shown per message round. Earlier calls fold behind a "Show all" toggle; Kleron tool calls always stay visible.',
+      'Tool calls shown per round before the rest fold behind "Show all". Kleron tool calls always show.',
     group: 'chat'
   },
   {
@@ -1157,8 +1155,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Allow Multiple Open Chats',
     valueType: 'boolean',
     default: true,
-    description:
-      'Let several chats be open side by side. Off keeps one open chat; picking another conversation swaps it in.',
+    description: 'Allow several chats open side by side. Off keeps one open chat.',
     group: 'chat',
     tier: { min: 'nimble' }
   },
@@ -1168,7 +1165,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Offer FAFO, which runs an agent directly in your checkout. Off runs every chat in an isolated worktree.',
+      'Offer FAFO, which runs an agent directly in your checkout. Off runs every chat in a worktree.',
     group: 'chat',
     tier: { min: 'nimble' }
   },
@@ -1178,7 +1175,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show the reasoning effort picker in the composer. Hidden → chats use the effort ceiling.',
+      'Show the reasoning effort picker in the composer. Hidden, chats use the effort ceiling.',
     group: 'chat',
     tier: { min: 'nimble' }
   },
@@ -1187,8 +1184,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Effort Ceiling',
     valueType: 'string',
     default: 'unlimited',
-    description:
-      'The highest reasoning effort any chat, card kickoff or task may use. Clamped to what each agent supports.',
+    description: 'The highest reasoning effort any chat, card kickoff or task may use.',
     group: 'chat',
     enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'unlimited'],
     tier: { values: { lite: 'medium' } }
@@ -1198,8 +1194,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Allow Auto Permission Mode',
     valueType: 'boolean',
     default: true,
-    description:
-      'Offer the Auto permission mode, where the agent acts without asking. Off leaves Default and Plan; a saved Auto falls back to Default.',
+    description: 'Offer the Auto permission mode, where the agent runs tools without asking.',
     group: 'chat',
     tier: { min: 'nimble' }
   },
@@ -1211,7 +1206,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked `.kleron/artifacts/` store and open them in the Artifact panel',
+      'Let agents publish HTML, SVG, Markdown and Mermaid documents to the Artifact panel.',
     group: 'artifacts',
     tier: { min: 'lite' }
   },
@@ -1221,7 +1216,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string[]',
     default: [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
     description:
-      'Hosts an HTML artifact is allowed to load scripts, styles and fonts from. Everything else is cancelled; `file://` and localhost stay blocked whatever is listed here',
+      'Hosts an HTML artifact may load scripts, styles and fonts from. Everything else is blocked.',
     group: 'artifacts'
   },
   {
@@ -1230,7 +1225,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'local-agent',
     description:
-      'Where the artifact panel\'s "Refine with…" action runs by default — a local CLI agent, a cheap local delegate model, or Claude / Codex cloud. Each run still lets you pick something else',
+      'Where the artifact Refine action runs. The Refine dialog remembers your last choice.',
     group: 'artifacts'
   },
   {
@@ -1238,8 +1233,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Refine Model',
     valueType: 'string',
     default: '',
-    description:
-      "Model the default refine executor uses. Blank means that executor's own default (the Claude CLI default, or the Delegator's default delegate)",
+    description: "The model Refine uses. Blank uses the executor's own default.",
     group: 'artifacts'
   },
   {
@@ -1248,7 +1242,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Environment id Refine passes to `codex cloud exec --env` when it runs on Codex cloud. Required for that executor. Find it with an interactive `codex cloud`',
+      'Codex cloud environment ID that Refine passes as `--env`. Required to refine on Codex cloud.',
     group: 'artifacts'
   },
 
@@ -1258,7 +1252,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Enable Voice',
     valueType: 'boolean',
     default: false,
-    description: 'Master toggle — all chat speech (voice in/out) features are disabled when off',
+    description: 'Master switch for voice input and output in chat.',
     group: 'voice',
     tier: { min: 'lite' }
   },
@@ -1267,7 +1261,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Read Messages Aloud',
     valueType: 'boolean',
     default: false,
-    description: 'Enable reading assistant messages aloud (Speak/Stop on each message)',
+    description: 'Show a Speak control on assistant messages to read them aloud.',
     group: 'voice',
     tier: 'ungated' // sub-setting of chat.speech.enabled
   },
@@ -1276,8 +1270,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Voice Engine',
     valueType: 'string',
     default: 'piper',
-    description:
-      'Text-to-speech engine — Piper (bundled, offline, uniform across platforms) or System (OS Web Speech voices, quality varies by platform)',
+    description: 'Piper is bundled and offline. System uses your OS voices, which vary in quality.',
     group: 'voice',
     enum: ['system', 'piper']
   },
@@ -1294,7 +1287,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Speaking Rate',
     valueType: 'number',
     default: 1.0,
-    description: 'Speech playback rate (0.5 = slower, 2.0 = faster)',
+    description: 'Speech playback rate (0.5 = slower, 2.0 = faster).',
     group: 'voice',
     min: 0.5,
     max: 2
@@ -1304,7 +1297,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Dictate Prompts',
     valueType: 'boolean',
     default: false,
-    description: 'Enable dictating chat prompts with a mic button (speech-to-text)',
+    description:
+      'Show a mic button for dictating prompts. Transcripts are inserted for review, never sent.',
     group: 'voice',
     tier: 'ungated' // sub-setting of chat.speech.enabled
   },
@@ -1314,7 +1308,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'whisper',
     description:
-      'Speech-to-text engine — Whisper (bundled, offline, uniform across platforms; downloads a model on first use) or System (browser SpeechRecognition, may use a network service)',
+      'Whisper runs offline and downloads a model on first use. System may use a network service.',
     group: 'voice',
     enum: ['system', 'whisper']
   },
@@ -1323,7 +1317,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Spoken Language',
     valueType: 'string',
     default: 'auto',
-    description: "Spoken language for transcription — 'auto' to detect, or a code like 'en'",
+    description: "Spoken language for transcription — 'auto' to detect, or a code like 'en'.",
     group: 'voice'
   },
   {
@@ -1332,7 +1326,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'base',
     description:
-      'Whisper model — larger is more accurate but slower and bigger to download (tiny ~78 MB → small ~488 MB)',
+      'Larger Whisper models are more accurate but slower and bigger to download (78 to 488 MB).',
     group: 'voice',
     enum: ['tiny', 'tiny.en', 'base', 'base.en', 'small', 'small.en']
   },
@@ -1361,7 +1355,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Respect installed dependencies — show agent and speech options disabled when their CLI or binary is not detected. Turn off to force-enable everything.',
+      "Disable agent and speech options whose CLI or binary isn't detected. Off enables everything.",
     group: 'general'
   },
 
@@ -1372,7 +1366,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Attach Kleron's internal MCP server to agent CLI sessions — enables parity tools (kleron_ask_user, task checklist) and app tools for non-Claude agents",
+      "Attach Kleron's MCP server to agent sessions for questions, task lists, delegates and app tools.",
     group: 'bridge',
     tier: { min: 'lite' }
   },
@@ -1384,7 +1378,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 240,
     description:
-      'Minutes a blocking agent question (kleron_ask_user, plan approval) waits for a user response before failing',
+      'Minutes a blocking agent question (kleron_ask_user, plan approval) waits for a user response before failing.',
     group: 'bridge'
   },
   {
@@ -1395,7 +1389,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 5,
     max: 55,
     description:
-      "Seconds a question holds the agent's tool call open before releasing it. Agent CLIs abandon an MCP tool call after 60s, so this must stay below that — the card stays live either way and your answer is delivered as a follow-up message",
+      "Seconds a question holds the agent's tool call open. Keep it below the CLIs' 60s limit.",
     group: 'bridge'
   },
   {
@@ -1404,7 +1398,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring user/project MCP configs (hermetic runs)",
+      "Load only Kleron's MCP server in Claude sessions, ignoring your user and project MCP configs.",
     group: 'agents'
   },
   {
@@ -1413,7 +1407,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Generalize plan mode to non-Claude agents (Codex) — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan',
+      'Plan mode for Codex and similar agents: read-only planning, then a plan-approval card.',
     group: 'agents',
     tier: { min: 'lite' }
   },
@@ -1423,7 +1417,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Show a live list of an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card",
+      "Show an agent's in-flight background tasks and sub-agents on its Agents panel run card.",
     group: 'agents'
   },
   {
@@ -1432,20 +1426,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description:
-      "Which row values (models, branch, subagents, tools, waiting, changes) get their own column in the Agents panel's wide table when there's room, keyed by value id — managed from the table's Columns menu, not edited here",
+      'Which values get their own column in the Agents table. Set from its Columns menu.',
     group: 'agents',
     hidden: true
   },
   {
     key: 'agents.httpAgentic.temperature',
-    label: 'Temperature',
+    label: 'Local Agent Temperature',
     valueType: 'number',
     default: 0.3,
     min: 0,
     max: 2,
     step: 0.1,
     description:
-      'Sampling temperature for the local chat agent (Ollama/OpenRouter/Kimi tool loop). Lower = more focused and deterministic tool use; raise for more varied prose. Does not affect Insights/tab-naming/commit features.',
+      'Sampling temperature for the local chat agent (Ollama, OpenRouter, Vercel AI Gateway).',
     group: 'agents'
   },
   {
@@ -1454,7 +1448,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Expose the Delegator tools (kleron_delegate / _await / _status / _cancel) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
+      'Offer the kleron_delegate tools so an agent can hand bounded subtasks to a cheaper model.',
     group: 'delegation',
     tier: { min: 'advanced' }
   },
@@ -1463,8 +1457,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Delegate Model',
     valueType: 'string',
     default: '',
-    description:
-      'Default delegate model as a brand-qualified id, e.g. "ollama:qwen3:8b" or "claude:haiku". Used when a kleron_delegate call omits an explicit model. Leave blank to require a per-call model.',
+    description: 'Delegate model used when a kleron_delegate call omits one, e.g. claude:haiku.',
     group: 'delegation'
   },
   {
@@ -1473,7 +1466,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'insist',
     description:
-      'How hard to steer a Claude orchestrator toward the delegate tools (Claude weights a system-prompt instruction far more than a tool description, so this is the real lever). Suggest = expose tools only; Encourage = soft "prefer delegating"; Insist = imperative "you MUST delegate read-and-digest work"; Force = imperative AND disables Claude\'s native subagent (Task) tool so delegation is the only offload path. Only affects Claude sessions with the delegator enabled.',
+      'How firmly a Claude orchestrator is told to use delegates. Force also disables native subagents.',
     group: 'delegation'
   },
   {
@@ -1481,8 +1474,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Allow Shell Commands',
     valueType: 'boolean',
     default: false,
-    description:
-      "Let delegates run shell commands via the `bash` tool (or agy's own shell tool for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+    description: 'Let delegates run allowlisted shell commands. Off refuses every command.',
     group: 'delegation'
   },
   {
@@ -1491,7 +1483,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string[]',
     default: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
     description:
-      'Commands a delegate shell may run, matched as a prefix at a token boundary (e.g. "npx vitest run" allows "npx vitest run src/foo.test.ts"). Tune this to your risk tolerance: add scripts delegates should be able to run, or remove the ones that rewrite files ("npm run format", "npx prettier --write"). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install and friends), the no-shell-operator rule and the in-project-path rule still apply on top of anything listed here, because they are what stop an allowlisted command from doing more than it says. An empty list allows nothing.',
+      'Shell commands a delegate may run, matched as a prefix. Hard denials still apply.',
     group: 'delegation'
   },
   {
@@ -1502,8 +1494,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 240,
     step: 5,
-    description:
-      'The longest one delegate job may run, however busy it is. A call that asks for a shorter timeoutSeconds still gets the shorter limit. The idle timeout below is what stops a stuck delegate, so this can stay generous.',
+    description: 'The longest one delegate job may run. A shorter timeout on the call still wins.',
     group: 'delegation'
   },
   {
@@ -1515,7 +1506,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 3600,
     step: 30,
     description:
-      'Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs; the CLI delegates (Claude, Codex, Cursor, Antigravity) cannot, so raise this if they run long shell commands. 0 turns the idle check off, leaving only the job time limit.',
+      'Stop a delegate that shows no activity for this long. 0 turns the idle check off.',
     group: 'delegation'
   },
   {
@@ -1526,8 +1517,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 50,
     step: 1,
-    description:
-      'How many rounds of tool calls an Ollama, OpenRouter or Vercel Gateway delegate may take. At the limit it gets one last turn without tools to answer from what it has gathered. Raise it for jobs that read many files; a small local model rarely benefits from more than 15.',
+    description: 'Tool-call rounds an HTTP delegate may take before it must give a final answer.',
     group: 'delegation'
   },
   {
@@ -1536,7 +1526,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'cancel-all',
     description:
-      'What pressing Stop does to the delegate jobs that chat started. Cancel all = abort running jobs and drop queued ones; Cancel queued = let running jobs finish but start no more; Keep = leave every job running. Pushing a queued message never cancels delegates, and an agent can always cancel its own with kleron_delegate_cancel.',
+      "What Stop does to a chat's delegate jobs: cancel all, cancel queued only, or keep them running.",
     group: 'delegation',
     enum: [...DELEGATE_STOP_POLICIES],
     tier: 'ungated' // sub-setting of agents.delegator.enabled
@@ -1547,7 +1537,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Smart routing: when a kleron_delegate call omits `model`, profile the task and pick a delegate from the tier ladder. Explicit model ids are never rerouted. Off → the default delegate is used, as before.',
+      'When a delegate call omits the model, profile the task and pick one from the tier ladder.',
     group: 'routing',
     tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
@@ -1557,16 +1547,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: defaultRoutingProfiles(),
     description:
-      'Named routing profiles keyed by id. Each has a name, a description agents read to choose it, a tier ladder (ordered delegate ids per tier: local, cheap, standard, strong; `local` may only hold ollama:* ids) and its own confidence threshold, prefer-local, peer cap and escalate-on-failure settings.',
+      'Named routing profiles: a tier ladder of delegate models plus threshold and escalation rules.',
     group: 'routing'
   },
   {
     key: 'agents.delegator.router.activeProfile',
-    label: 'Default Profile',
+    label: 'Default Routing Profile',
     valueType: 'string',
     default: DEFAULT_ROUTING_PROFILE_ID,
-    description:
-      'The routing profile a kleron_delegate call uses when it does not name one with `profile`.',
+    description: "The routing profile a kleron_delegate call uses when it doesn't name one.",
     group: 'routing'
   },
   {
@@ -1577,7 +1566,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     step: 0.5,
     description:
-      'Once delegates in one conversation have cost this much (USD), auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit.',
+      'Past this delegate spend (USD) in one chat, routing picks only local or cheap models. 0 = no limit.',
     group: 'routing'
   },
   {
@@ -1588,7 +1577,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     step: 0.5,
     description:
-      'Once delegates across all projects have cost this much (USD) today, auto-routing only picks local or cheap models until local midnight. Explicit model ids still run. 0 = no limit.',
+      'Past this delegate spend (USD) today, routing picks only local or cheap models. 0 = no limit.',
     group: 'routing'
   },
   {
@@ -1597,7 +1586,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions.',
+      'Give agents kleron_delegate_route, which shows the model routing would pick without running it.',
     group: 'routing'
   },
   {
@@ -1606,7 +1595,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Let agents observe and drive the live preview — navigate it (within your dev-server origin only), screenshot it, and read its console and network. First use each session asks approval; the grant is shown while active and revocable. Off → the preview tools are not advertised to agents at all.',
+      'Let agents navigate, reload and read the live preview. Each session asks for approval first.',
     group: 'bridge',
     tier: { min: 'advanced' }
   },
@@ -1615,8 +1604,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Allow Preview Evaluate',
     valueType: 'boolean',
     default: false,
-    description:
-      'Let agents run arbitrary JavaScript in the live preview page via kleron_preview_evaluate. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session still asks a separate approval before the first evaluate. Off → the evaluate tool is not advertised at all. Leave off unless you need it — it is the most powerful preview capability.',
+    description: 'Let agents run JavaScript in the preview, after a separate per-session approval.',
     group: 'bridge'
   },
   {
@@ -1625,16 +1613,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Let agents click, type, press keys, hover and scroll in the live preview via kleron_preview_click / _type / _press / _hover / _scroll — enough to open a modal, fill a form, tab through fields, or reach a state only interaction can produce. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session asks its own separate approval before the first input (an observe grant never authorizes input). Off → the input tools are not advertised at all. Input mutates your running app and can hit real APIs — leave off unless you need it.',
+      'Let agents click, type and scroll in the preview, after a separate per-session approval.',
     group: 'bridge'
   },
   {
     key: 'agents.mcp.alwaysAllow',
     label: 'Always-Allowed Tools',
-    valueType: 'record',
+    valueType: 'string[]',
     default: [],
     description:
-      'Kleron domain tools (e.g. kleron_preview_start) auto-approved without a permission card. Added from the "always allow" action on a permission prompt; remove one to be asked again',
+      'Kleron tools you chose to always allow from a permission prompt. Remove one to be asked again.',
     group: 'bridge'
   },
   {
@@ -1643,7 +1631,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
+      'Keep context between messages for Codex and Cursor by resuming the session. Off runs each message fresh.',
     group: 'agents'
   },
   {
@@ -1652,7 +1640,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Run Codex chat turns in Codex's workspace-write sandbox: edits and commands stay inside the project folder, with no network for commands. Off, Codex runs with --dangerously-bypass-approvals-and-sandbox and can touch anything your user can, though Kleron's own approval prompts, when on, still apply.",
+      'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands.',
     group: 'agents',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
@@ -1661,8 +1649,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Sandbox Cursor Chats',
     valueType: 'boolean',
     default: false,
-    description:
-      "Run Cursor chat turns with --sandbox enabled, which confines the writes of the commands it runs. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, still apply.",
+    description: 'Run Cursor chats with --sandbox enabled to confine where its commands can write.',
     group: 'agents',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
@@ -1673,8 +1660,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Kanban Board',
     valueType: 'boolean',
     default: true,
-    description:
-      'Expose the git-tracked `.kleron/` kanban store and its kleron_kanban_* agent tools (create, move, query cards)',
+    description: 'Enable the .kleron/ kanban board and its kleron_kanban_* agent tools.',
     group: 'kanban',
     tier: { min: 'lite' }
   },
@@ -1684,7 +1670,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Create `.kleron/board.json` automatically when a project without one is opened (off → the board is created on first card write or from the palette)',
+      'Create the board when a project without one opens. Off creates it on the first card write.',
     group: 'kanban'
   },
   {
@@ -1692,8 +1678,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Show Triage Section',
     valueType: 'boolean',
     default: true,
-    description:
-      'Show the triage section in the Kanban panel — cards whose status is "triage" appear in a collapsible section above the board',
+    description: 'Show cards with the triage status in a collapsible section above the board.',
     group: 'kanban'
   },
   {
@@ -1711,7 +1696,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Confirm Card Delete',
     valueType: 'boolean',
     default: true,
-    description: 'Show a confirmation dialog before deleting a kanban card',
+    description: 'Show a confirmation dialog before deleting a kanban card.',
     group: 'kanban'
   },
   {
@@ -1720,7 +1705,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'When a worktree bound to a card is merged, move that card to the "done" column automatically',
+      'When a worktree bound to a card is merged, move that card to the "done" column automatically.',
     group: 'kanban'
   },
   {
@@ -1729,7 +1714,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Move a card to the "in-progress" column automatically when its agent is kicked off',
+      'Move a card to the "in-progress" column automatically when its agent is kicked off.',
     group: 'kanban'
   },
   {
@@ -1737,8 +1722,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Card Density',
     valueType: 'string',
     default: 'comfortable',
-    description:
-      'How much information each board card surfaces — compact (title only), comfortable (labels + key meta), or detailed (adds a body excerpt and dependency chips)',
+    description: 'How much each board card shows: compact, comfortable or detailed.',
     group: 'kanban',
     enum: ['compact', 'comfortable', 'detailed']
   },
@@ -1748,7 +1732,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string[]',
     default: [],
     description:
-      'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here',
+      'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here.',
     group: 'kanban',
     hidden: true
   },
@@ -1757,8 +1741,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'View Mode',
     valueType: 'string',
     default: 'board',
-    description:
-      'Active Kanban layout — board (columns) or streams (a collapsible table per workstream) — switched from the toolbar toggle, not edited here',
+    description: 'The active Kanban layout, board or streams. Switched from the toolbar.',
     group: 'kanban',
     hidden: true,
     enum: ['board', 'streams']
@@ -1768,8 +1751,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Side Panel Width',
     valueType: 'number',
     default: 380,
-    description:
-      'Width in pixels of the Kanban side panel (card editor / workstream manager) — set by dragging the panel resize handle, not edited here',
+    description: 'Width in pixels of the Kanban side panel. Set by dragging its edge.',
     group: 'kanban',
     hidden: true,
     min: 360,
@@ -1783,16 +1765,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Show the navigator rail (pinned folders, recent and loose docs) beside the Prose editor',
+      'Show the navigator rail beside the Prose editor: pinned folders, recent docs and loose tabs.',
     group: 'prose',
     tier: { min: 'lite' }
   },
   {
     key: 'prose.rails.toc',
-    label: 'Show Table of Contents',
+    label: 'Show Prose Table of Contents',
     valueType: 'boolean',
     default: true,
-    description: 'Show the table-of-contents rail beside the Prose editor',
+    description: 'Show the table-of-contents rail beside the Prose editor.',
     group: 'prose',
     tier: { min: 'lite' }
   },
@@ -1802,7 +1784,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'prose',
     description:
-      'Where markdown files open when they are outside your pinned folders and the wiki vault. Files under a pin always open in Prose.',
+      'Where markdown files outside your pinned folders and the wiki open. Pinned files always open in Prose.',
     group: 'prose',
     enum: ['prose', 'editor'],
     tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
@@ -1813,7 +1795,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Save Prose docs automatically after a pause in typing, on blur and on tab switch. Off: save by hand, with a dirty dot and a close guard.',
+      'Save Prose docs after a typing pause, on blur and on tab switch. Off saves by hand.',
     group: 'prose',
     tier: { min: 'lite' }
   },
@@ -1822,7 +1804,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Autosave Delay',
     valueType: 'number',
     default: 1000,
-    description: 'Idle time in milliseconds before a Prose doc autosaves',
+    description: 'Idle time in milliseconds before a Prose doc autosaves.',
     group: 'prose',
     min: 250,
     max: 10000,
@@ -1833,8 +1815,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Show Assets Folders',
     valueType: 'boolean',
     default: false,
-    description:
-      'List the assets/ folders that hold pasted and dropped images in the Prose navigator',
+    description: 'List the assets/ folders that hold images pasted or dropped into Prose docs.',
     group: 'prose',
     tier: 'ungated' // sub-setting of prose.rails.navigator
   },
@@ -1844,7 +1825,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run on a smart-routed writing model',
+      'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run as delegate jobs.',
     group: 'prose',
     tier: { min: 'lite' }
   },
@@ -1855,8 +1836,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Wiki',
     valueType: 'boolean',
     default: true,
-    description:
-      'Enable the git-tracked `.kleron/wiki/` vault and its kleron_wiki_* agent tools (read, search, create, update docs)',
+    description: 'Enable the .kleron/wiki/ vault and its kleron_wiki_* agent tools.',
     group: 'wiki',
     tier: { min: 'lite' }
   },
@@ -1866,7 +1846,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Create `.kleron/wiki/` automatically when a project without one is opened (off → vault is created on first doc write)',
+      'Create .kleron/wiki/ when a project without one opens. Off creates it on the first doc write.',
     group: 'wiki'
   },
   {
@@ -1875,7 +1855,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 8192,
     description:
-      'Maximum characters to inline from each resolved wiki doc when assembling a card kickoff payload (~8k default; total cap is 32k across all expanded links)',
+      'Most characters inlined from each linked wiki doc when a card is kicked off (32k total cap).',
     group: 'wiki'
   },
   {
@@ -1883,17 +1863,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default View Mode',
     valueType: 'string',
     default: 'read',
-    description:
-      'View mode a wiki doc opens in by default — read (polished reader) or edit (in-panel editor)',
+    description: 'Which view a wiki doc opens in: Read or Edit. Switchable from the wiki toolbar.',
     group: 'wiki',
     enum: ['read', 'edit']
   },
   {
     key: 'wiki.showToc',
-    label: 'Show Table of Contents',
+    label: 'Show Wiki Table of Contents',
     valueType: 'boolean',
     default: true,
-    description: 'Show the table-of-contents rail alongside the wiki read view',
+    description: 'Show the table-of-contents rail alongside the wiki read view.',
     group: 'wiki'
   },
   {
@@ -1902,7 +1881,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Show the frontmatter metadata rail (key/value properties) alongside the wiki read view',
+      'Show the frontmatter metadata rail (key/value properties) alongside the wiki read view.',
     group: 'wiki'
   },
   {
@@ -1910,7 +1889,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Show Backlinks',
     valueType: 'boolean',
     default: true,
-    description: 'Show the backlinks footer (docs/cards that link here) in the wiki read view',
+    description: 'Show the backlinks footer (docs/cards that link here) in the wiki read view.',
     group: 'wiki'
   },
 
@@ -1921,7 +1900,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Enable workstreams — higher-order grouping buckets (JIRA Epic/Story style) that give each card a stable, human-readable tag (e.g. WA-12) and an optional Streams view',
+      'Group cards into workstreams, like epics, with stable tags such as WA-12 and a Streams view.',
     group: 'kanban',
     tier: { min: 'lite' }
   },
@@ -1931,7 +1910,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'Workstream',
     description:
-      'Display noun for a workstream throughout the UI (e.g. Workstream, Phase, Epic, Track)',
+      'The noun used for a workstream throughout the UI, e.g. Workstream, Phase, Epic or Track.',
     group: 'kanban'
   },
   {
@@ -1940,7 +1919,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'W',
     description:
-      'Tag prefix prepended to each workstream\'s generated suffix (e.g. "W" yields WA, WB; "E" yields E1, E2)',
+      'Prefix for generated workstream tags, e.g. "W" gives WA, WB and "E" gives E1, E2.',
     group: 'kanban'
   },
   {
@@ -1949,7 +1928,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'alpha',
     description:
-      "How a workstream's tag suffix is generated — alpha (bijective base-26: WA, WB … WAA), integer (W1, W2), or decimal (auto major + manual minor like W2.4)",
+      'How workstream tags are numbered: alpha (WA, WB), integer (W1, W2) or decimal (W2.4).',
     group: 'kanban',
     enum: ['alpha', 'integer', 'decimal']
   },
@@ -1959,7 +1938,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Require every card to be assigned to a workstream — new cards prompt for one and agents are blocked from creating unassigned cards',
+      "Require every card to belong to a workstream. New cards prompt for one; agents can't skip it.",
     group: 'kanban'
   },
   {
@@ -1967,8 +1946,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Allow Project Override',
     valueType: 'boolean',
     default: true,
-    description:
-      'Allow individual projects to override these global workstream defaults (type name, tag prefix, numbering model, force assignment) via their .kleron/workstreams.json',
+    description: 'Let a project override these defaults in .kleron/workstreams.json.',
     group: 'kanban'
   },
   {
@@ -1976,8 +1954,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Streams Columns',
     valueType: 'record',
     default: {},
-    description:
-      'Per-column visibility for the Streams view table, keyed by column id — managed from the Streams view toolbar, not edited here',
+    description: 'Which columns the Streams view table shows. Set from the Streams view toolbar.',
     group: 'kanban',
     hidden: true
   },
@@ -1987,7 +1964,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description:
-      'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here',
+      'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here.',
     group: 'kanban',
     hidden: true
   },
@@ -1997,7 +1974,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description:
-      'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here',
+      'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here.',
     group: 'kanban',
     hidden: true
   },
@@ -2006,8 +1983,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Collapsed Streams',
     valueType: 'string[]',
     default: [],
-    description:
-      'Collapsed workstream group keys in the Streams view — managed from the stream headers and the collapse-all toolbar button, not edited here',
+    description: 'Collapsed workstream groups in the Streams view. Set from the stream headers.',
     group: 'kanban',
     hidden: true
   },
@@ -2018,8 +1994,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Archive Deleted Docs',
     valueType: 'boolean',
     default: true,
-    description:
-      'Soft-delete wiki docs into a `.kleron/wiki/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
+    description: 'Move deleted wiki docs to .kleron/wiki/.arch/ instead of removing them.',
     group: 'wiki'
   },
   {
@@ -2027,8 +2002,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Archive Deleted Cards',
     valueType: 'boolean',
     default: true,
-    description:
-      'Soft-delete kanban cards into a `.kleron/board/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
+    description: 'Move deleted cards to .kleron/board/.arch/ instead of removing them.',
     group: 'kanban'
   },
 
@@ -2038,7 +2012,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Ollama Base URL',
     valueType: 'string',
     default: 'http://localhost:11434',
-    description: 'Base URL for the Ollama API',
+    description: 'Base URL for the Ollama API.',
     group: 'ollama'
   },
   {
@@ -2046,7 +2020,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Model',
     valueType: 'string',
     default: 'llama3.2',
-    description: 'Default Ollama model for all features',
+    description: 'Default Ollama model for all features.',
     group: 'ollama'
   },
   {
@@ -2054,7 +2028,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Per-Feature Model Overrides',
     valueType: 'record',
     default: {},
-    description: 'Per-feature model overrides (tabNaming, commitDraft)',
+    description: 'Per-feature Ollama model overrides (tabNaming, commitDraft, chatTitle).',
     group: 'ollama'
   },
   {
@@ -2066,7 +2040,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 131072,
     step: 1024,
     description:
-      'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
+      "Context window (num_ctx) for the local agent loop. Ollama's 4096 default forgets earlier turns.",
     group: 'agents'
   },
   {
@@ -2075,12 +2049,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'default',
     description:
-      'How long Ollama keeps a model loaded in memory after a request. Longer avoids the reload wait before the next chat turn or delegate job; shorter frees GPU memory sooner. "default" leaves it to Ollama (5 minutes, or the OLLAMA_KEEP_ALIVE environment variable); a model that is already loaded keeps its last value until it next loads. Applies to Ollama chat sessions and delegate jobs.',
+      'How long Ollama keeps a model loaded after a request. Blank leaves it to Ollama (5 minutes).',
     group: 'agents'
   },
   {
     key: 'openrouter.apiKey',
-    label: 'API Key',
+    label: 'OpenRouter API Key',
     valueType: 'string',
     default: '',
     description:
@@ -2090,20 +2064,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'anthropic.apiKey',
-    label: 'API Key',
+    label: 'Anthropic API Key',
     valueType: 'string',
     default: '',
     description:
-      'Anthropic API key from a Claude Console org. Only Familiar runs on API credits use it; chats keep your Claude subscription. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+      'Claude Console API key, used only by Familiar runs billed on API credits. Kept in the OS keyring.',
     group: 'providers',
     secret: true
   },
   {
     key: 'openrouter.baseUrl',
-    label: 'Base URL',
+    label: 'OpenRouter Base URL',
     valueType: 'string',
     default: 'https://openrouter.ai/api/v1',
-    description: 'OpenRouter API base URL',
+    description: 'OpenRouter API base URL.',
     group: 'providers'
   },
   {
@@ -2112,7 +2086,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app)',
+      'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app).',
     group: 'providers'
   },
   {
@@ -2120,12 +2094,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'App Title',
     valueType: 'string',
     default: 'Kleron',
-    description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution',
+    description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution.',
     group: 'providers'
   },
   {
     key: 'vercelGateway.apiKey',
-    label: 'API Key',
+    label: 'Vercel AI Gateway API Key',
     valueType: 'string',
     default: '',
     description:
@@ -2135,10 +2109,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'vercelGateway.baseUrl',
-    label: 'Base URL',
+    label: 'Vercel AI Gateway Base URL',
     valueType: 'string',
     default: 'https://ai-gateway.vercel.sh/v1',
-    description: 'Vercel AI Gateway API base URL',
+    description: 'Vercel AI Gateway API base URL.',
     group: 'providers'
   },
   {
@@ -2146,8 +2120,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'TypeSafe API Key',
     valueType: 'string',
     default: '',
-    description:
-      'TypeSafe API key for the Jev decision model (DecisionService). Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    description: 'TypeSafe API key for the decision model. Kept in the OS keyring.',
     group: 'providers',
     secret: true
   },
@@ -2157,7 +2130,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string[]',
     default: ['vercel-gateway', 'typesafe', 'openrouter'],
     description:
-      'Order in which decision transports are tried (typesafe, vercel-gateway, openrouter). Only transports with an API key are used; the first to answer wins.',
+      'Order in which decision transports are tried. Those without an API key are skipped.',
     group: 'delegation'
   },
   {
@@ -2165,7 +2138,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Decision Model',
     valueType: 'string',
     default: 'jev-latest',
-    description: "Decision model id, mapped to each transport's own id for Jev",
+    description: "Decision model id, mapped to each transport's own id for Jev.",
     group: 'delegation'
   },
   {
@@ -2176,34 +2149,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 250,
     max: 60_000,
     step: 250,
-    description:
-      'Timeout for one decision transport attempt. After it, the next transport is tried and then the consumer falls back (the router uses its heuristic).',
+    description: 'Timeout for one decision transport attempt before the next is tried.',
     group: 'delegation'
-  },
-  {
-    key: 'kimi.apiKey',
-    label: 'API Key',
-    valueType: 'string',
-    default: '',
-    description:
-      'Moonshot / Kimi API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'providers',
-    // No Kimi provider is wired yet (resolveProvider throws); kept so a saved
-    // key survives until it lands.
-    hidden: true,
-    secret: true
-  },
-  {
-    key: 'kimi.baseUrl',
-    label: 'Base URL',
-    valueType: 'string',
-    default: 'https://api.moonshot.cn/v1',
-    description:
-      'Moonshot API base URL. Default is the China endpoint; use https://api.moonshot.ai/v1 for the international API.',
-    group: 'providers',
-    // No Kimi provider is wired yet (resolveProvider throws); kept so a saved
-    // key survives until it lands.
-    hidden: true
   },
   {
     key: 'antigravity.enabled',
@@ -2211,13 +2158,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Lets Kleron run Gemini chats through Google's Antigravity CLI (`agy acp`), which owns your Google sign-in. Google documents ACP clients like Kleron, but its published docs don't yet cover third-party chat on a Google subscription; a Gemini API key is the documented path. Google may also have humans review your Interactions and use them to train its models. Off hides Antigravity from every model picker, and Kleron never starts `agy`.",
+      "Run Gemini chats through Google's agy CLI, which owns your sign-in. Off never starts agy.",
     group: 'agents',
     tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
   },
   {
     key: 'antigravity.turnTimeoutMs',
-    label: 'Turn Timeout (ms)',
+    label: 'Antigravity Turn Timeout (ms)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
@@ -2228,11 +2175,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'antigravity.apiAuth',
-    label: 'Sign-in',
+    label: 'Antigravity Sign-in',
     valueType: 'string',
     default: 'google',
     description:
-      'How Kleron signs Google’s `agy acp` in. Google uses the sign-in the Antigravity CLI already has, so Kleron never sees a token; that is your subscription, which runs chat only, because its terms don’t allow delegates. A Gemini API key or Vertex (Application Default Credentials) runs chat and Gemini delegates.',
+      'How agy signs in: Google (chat only), a Gemini API key, or Vertex. Keys also run delegates.',
     group: 'agents',
     enum: ['google', 'api-key', 'vertex'],
     tier: 'ungated' // sub-setting of antigravity.enabled
@@ -2243,32 +2190,32 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Gemini Developer API key from AI Studio, passed to `agy acp` as GEMINI_API_KEY. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+      'Gemini API key from AI Studio, passed to agy as GEMINI_API_KEY. Kept in the OS keyring.',
     group: 'agents',
     secret: true,
     tier: 'ungated' // sub-setting of antigravity.apiAuth
   },
   {
     key: 'kiro.turnTimeoutMs',
-    label: 'Turn Timeout (ms)',
+    label: 'Kiro Turn Timeout (ms)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
     max: 600_000,
     step: 10_000,
     description:
-      'How long a Kiro prompt may go without settling while the process is still alive before Kleron cancels it and reports a stall.',
+      'How long a Kiro prompt may stall with its process alive before Kleron cancels it.',
     group: 'agents'
   },
   {
     key: 'kiro.idleTimeoutMinutes',
-    label: 'Idle Process Timeout (minutes)',
+    label: 'Kiro Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     min: 1,
     max: 480,
     description:
-      "Minutes a chat's Kiro process may sit idle before Kleron stops it to free memory. The next message resumes the same Kiro session.",
+      'Minutes an idle Kiro process may sit before Kleron stops it. The next message resumes the session.',
     group: 'agents'
   },
   {
@@ -2277,7 +2224,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
+      'Store API keys as plaintext in settings.json when no OS keyring is available. Off refuses.',
     group: 'providers'
   },
 
@@ -2287,7 +2234,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Enable Wellbeing',
     valueType: 'boolean',
     default: false,
-    description: 'Enable wellbeing features (reminders, alerts, timers)',
+    description: 'Turn on wellbeing reminders, alerts and timers. Everything below needs this on.',
     group: 'wellbeing',
     tier: { min: 'lite' }
   },
@@ -2296,7 +2243,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hydration Reminder',
     valueType: 'boolean',
     default: false,
-    description: 'Enable hydration reminders',
+    description: 'Enable hydration reminders.',
     group: 'wellbeing',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
@@ -2305,7 +2252,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hydration Interval',
     valueType: 'number',
     default: 30,
-    description: 'Hydration reminder interval in minutes',
+    description: 'Hydration reminder interval in minutes.',
     group: 'wellbeing',
     min: 10,
     max: 90
@@ -2315,7 +2262,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Hydration: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
-    description: 'Soft-lock the app when hydration reminder fires',
+    description: 'Soft-lock the app when hydration reminder fires.',
     group: 'wellbeing'
   },
   {
@@ -2323,7 +2270,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Posture Check',
     valueType: 'boolean',
     default: false,
-    description: 'Enable posture check reminders',
+    description: 'Enable posture check reminders.',
     group: 'wellbeing',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
@@ -2332,7 +2279,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Posture Interval',
     valueType: 'number',
     default: 30,
-    description: 'Posture check interval in minutes',
+    description: 'Posture check interval in minutes.',
     group: 'wellbeing',
     min: 5,
     max: 120
@@ -2342,7 +2289,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Posture: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
-    description: 'Soft-lock the app when posture check fires',
+    description: 'Soft-lock the app when posture check fires.',
     group: 'wellbeing'
   },
   {
@@ -2350,7 +2297,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Get Up Timer',
     valueType: 'boolean',
     default: false,
-    description: 'Enable get-up and move reminders',
+    description: 'Remind you to get up and move. The reminder stays until you dismiss it.',
     group: 'wellbeing',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
@@ -2359,7 +2306,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Get Up Interval',
     valueType: 'number',
     default: 60,
-    description: 'Get-up reminder interval in minutes',
+    description: 'Get-up reminder interval in minutes.',
     group: 'wellbeing',
     min: 15,
     max: 240
@@ -2369,7 +2316,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Get Up: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
-    description: 'Soft-lock the app when get-up reminder fires',
+    description: 'Soft-lock the app when get-up reminder fires.',
     group: 'wellbeing'
   },
   {
@@ -2377,7 +2324,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Extreme Usage Alert',
     valueType: 'boolean',
     default: false,
-    description: 'Alert after cumulative hours of daily usage',
+    description: "Alert once a day after you've been active in Kleron for the hours set below.",
     group: 'wellbeing',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
@@ -2386,7 +2333,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Extreme Usage Max Hours',
     valueType: 'number',
     default: 8,
-    description: 'Hours of cumulative daily usage before alert fires',
+    description: 'Hours of cumulative daily usage before alert fires.',
     group: 'wellbeing',
     min: 2,
     max: 16
@@ -2396,7 +2343,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Extreme Usage: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
-    description: 'Soft-lock the app when extreme usage alert fires',
+    description: 'Soft-lock the app when extreme usage alert fires.',
     group: 'wellbeing'
   },
   {
@@ -2404,7 +2351,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Custom Timers',
     valueType: 'record',
     default: {},
-    description: 'User-defined custom wellbeing timers (max 5)',
+    description: 'User-defined custom wellbeing timers (max 5).',
     group: 'wellbeing'
   },
 
@@ -2425,7 +2372,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Raise an OS notification when something needs you while you're not looking at Kleron.",
+      "Raise an OS notification when something needs you while Kleron isn't focused. Failed actions always show.",
     group: 'notifications',
     tier: { min: 'lite' } // spec-notifications §3.3: every mode wants to hear when an agent waits
   },
@@ -2445,8 +2392,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Desktop: Needs Your Input',
     valueType: 'boolean',
     default: true,
-    description:
-      'A permission prompt or question waits on you, or Familiar needs an approval or parked a run.',
+    description: 'A permission prompt or a question from an agent is waiting on you.',
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
@@ -2492,7 +2438,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Push events to your phone through ntfy or a relay that speaks its API. Pushes carry a type line, the agent and the project folder, never chat titles, prompts, output or file names.',
+      'Push events to your phone through ntfy. Pushes carry only the event type, agent and project.',
     group: 'notifications',
     tier: { min: 'nimble' } // spec-notifications §3.3: needs an external relay and a phone app
   },
@@ -2513,7 +2459,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'A permission prompt or question waits on you, or Familiar needs an approval or parked a run. Sent at high priority.',
+      'A permission prompt or a question from an agent is waiting on you. Sent at high priority.',
     group: 'notifications',
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
@@ -2570,7 +2516,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      "The ntfy topic your phone subscribes to. Anyone who knows it can read it, so pick one that's hard to guess. Stored encrypted via the OS keyring when available.",
+      "The topic your phone's ntfy app subscribes to. Anyone who knows it can read it, so make it hard to guess.",
     group: 'notifications',
     secret: true,
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
@@ -2593,7 +2539,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Insights Default Tab',
     valueType: 'string',
     default: 'console',
-    description: 'Which tab opens by default in the Insights panel',
+    description: 'Which tab opens by default in the Insights panel.',
     group: 'preview',
     enum: ['console', 'network', 'storage']
   },
@@ -2616,7 +2562,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run the squad: Familiars that each own a domain, work its Agent To Do cards and schedules in their own worktrees, and ask before anything outward. Turning it off stops their jobs and keeps your picks.',
+      'Run the squad: Familiars that each own a domain and work its cards in their own worktrees.',
     group: 'familiar',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
   },
@@ -2628,8 +2574,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 10,
     min: 1,
     step: 1,
-    description:
-      'The most Familiars switched on at once. Switching on one more is refused until you switch one off. 10 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    description: 'The most Familiars switched on at once. A default, not a ceiling.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2640,8 +2585,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 2,
     min: 1,
     step: 1,
-    description:
-      'The most jobs the squad works at once. Others wait in the queue, and each Familiar works one job at a time. 2 is a default, not a ceiling: raise it at your own risk, on your attention, quota and machine.',
+    description: 'The most jobs the squad works at once. Each Familiar works one job at a time.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2652,8 +2596,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 5,
     min: 0,
     step: 1,
-    description:
-      'What the whole squad may spend each week on API-billed brands, resetting on Monday. Subscription brands are held by the quota reserve instead. A default, not a ceiling: raise it at your own risk.',
+    description: 'What the squad may spend each week on API-billed brands. Resets on Monday.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2665,8 +2608,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     max: 1,
     step: 0.05,
-    description:
-      'No new job starts once any subscription window is this full, so the rest stays yours. 0.8 means 80%. A default: raise it at your own risk to let the squad use more of each window.',
+    description: 'No new job starts once any subscription window is this full. 0.8 means 80%.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2683,18 +2625,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
-    key: 'familiar.squad.jobTimeoutMinutes',
-    label: 'Job Time Limit (minutes)',
-    valueType: 'number',
-    default: 30,
-    min: 1,
-    step: 1,
-    description:
-      'Wall-clock limit for one attempt at a job. An attempt that hits it counts as a try.',
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
-  },
-  {
     key: 'familiar.squad.routingConfidence',
     label: 'Routing Confidence',
     valueType: 'number',
@@ -2703,7 +2633,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 1,
     step: 0.01,
     description:
-      'How sure Jev must be to hand an Agent To Do card to a Familiar on its own. Below it, Jev asks you which of the two best fits, and learns from your answer for similar cards.',
+      'How sure Jev must be to assign a card on its own. Below it, Jev asks you and learns from the answer.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2715,7 +2645,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 2000,
     step: 1000,
     description:
-      "How long a Familiar's Hub thread grows before its older messages are folded into a summary. Job lines keep their links. A default, not a ceiling: raise it at your own risk, as a bigger thread costs more each time it is read back.",
+      "How long a Familiar's Hub thread grows before older messages fold into a summary.",
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2725,7 +2655,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "When a Familiar asks you something, ping your phone (ntfy) and post the ask to the chat app. A stuck job's ask goes out under this or Stuck.",
+      'When a Familiar asks you something, ping your phone and post the ask to the chat app.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2764,7 +2694,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Closing the window hides it to the tray (the menu bar on macOS) so Familiar keeps working. Quit from the tray menu.',
+      'Closing the window hides it to the tray so the squad keeps working. Quit from the tray menu.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2773,8 +2703,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Start at Login',
     valueType: 'boolean',
     default: false,
-    description:
-      'Start Kleron hidden when you log in, so Familiar runs without you opening it. Turning Familiar off removes the login item.',
+    description: 'Start Kleron hidden when you log in, so the squad runs without you opening it.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2784,7 +2713,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Stop the machine idling to sleep while it is plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works; missed schedules catch up when it wakes.',
+      'Keep the machine from idle sleep while plugged in, or while a run is active or a schedule is due.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
     group: 'familiar',
@@ -2796,7 +2725,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, directives or cards use is retired or its price moves 20% or more. It never changes your settings.",
+      'Each Monday, re-read the model catalogs and note retired models or big price moves in the brief.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
     group: 'familiar',
@@ -2807,8 +2736,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Link Previews',
     valueType: 'boolean',
     default: false,
-    description:
-      "Fetch the title and thumbnail of the links on Familiar's cards, once per link. Off, a link stays a plain row and nothing is fetched.",
+    description: 'Fetch the title and thumbnail of links on Familiar cards, once per link.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
     group: 'familiar',
@@ -2823,22 +2751,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 100,
     step: 1,
     description:
-      'Requests one event source (such as CI failures) may open per project access per day. Past it, the rest fold into one "N more" request.',
+      'Requests one event source may open per project per day. The rest fold into one "N more" request.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
-  },
-  {
-    key: 'familiar.githubToken',
-    label: 'GitHub Token',
-    valueType: 'string',
-    default: '',
-    description:
-      "Used by Familiar's own GitHub checks when `gh auth token` has none. Never given to the agent, which pushes with your own git and gh sign-in. Stored encrypted via the OS keyring when available.",
-    group: 'familiar',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
     key: 'familiar.connector.enabled',
@@ -2868,7 +2785,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Let the chat app's buttons answer what the squad asks you, posts and deletes included, with no second confirm. Off, the asks only point back to Needs you.",
+      "Let the chat app's buttons answer squad asks, posts and deletes included, with no second confirm.",
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },

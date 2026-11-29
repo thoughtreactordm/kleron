@@ -12,6 +12,7 @@
 // agent path (D3) gates `done` separately; the human DnD path does not.
 // ---------------------------------------------------------------------------
 
+import { notifyError } from '@renderer/utils/notifyError'
 import { ref } from 'vue'
 import { KANBAN_CARD_MIME } from '@shared/kanban'
 import type { KanbanCard, KanbanCardDragPayload } from '@shared/kanban'
@@ -27,7 +28,6 @@ const activeDrag = ref<KanbanCardDragPayload | null>(null)
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useKanbanDnd() {
   const kanban = useKanbanStore()
-  const toast = useToast()
 
   /** Insertion index highlighted in *this* column while a card hovers over it. */
   const dropIndex = ref<number | null>(null)
@@ -125,12 +125,7 @@ export function useKanbanDnd() {
         await kanban.moveCard(payload.taskId, targetStatus, index)
       }
     } catch (err) {
-      toast.add({
-        title: 'Could not move card',
-        description: err instanceof Error ? err.message : String(err),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Could not move card', error: err })
     }
   }
 

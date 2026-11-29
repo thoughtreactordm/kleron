@@ -7,7 +7,7 @@
       <UFormField
         v-show="vis('agents.planFlow.enabled')"
         :label="label('agents.planFlow.enabled')"
-        description="Generalize plan mode to agents like Codex — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan."
+        :description="desc('agents.planFlow.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="agents.planFlow.enabled" />
@@ -17,7 +17,7 @@
       <UFormField
         v-show="vis('agents.showBackgroundTasks')"
         :label="label('agents.showBackgroundTasks')"
-        description="List an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card."
+        :description="desc('agents.showBackgroundTasks')"
       >
         <USwitch v-model="agentsShowBackgroundTasks" />
       </UFormField>
@@ -39,14 +39,14 @@
         <UFormField
           v-show="vis('chat.claudeStreamInput')"
           :label="label('chat.claudeStreamInput')"
-          description="Send prompts to Claude Code over a persistent --input-format stream-json session instead of one run per message. Experimental."
+          :description="desc('chat.claudeStreamInput')"
         >
           <USwitch v-model="chatClaudeStreamInput" />
         </UFormField>
         <UFormField
           v-show="vis('chat.claudeStreamReplies')"
           :label="label('chat.claudeStreamReplies')"
-          description="Show Claude's reply as it is written instead of when each block is finished. Turn off if long replies make the chat feel slow. Takes effect right away."
+          :description="desc('chat.claudeStreamReplies')"
         >
           <!-- Only persistent stream sessions can stream replies. -->
           <USwitch
@@ -57,7 +57,7 @@
         <UFormField
           v-show="vis('chat.claudeSessionIdleTimeoutMinutes')"
           :label="label('chat.claudeSessionIdleTimeoutMinutes')"
-          description="Minutes of inactivity before a Claude session is considered idle. A new session ID is issued on the next send."
+          :description="desc('chat.claudeSessionIdleTimeoutMinutes')"
         >
           <UInput
             v-model.number="chatClaudeSessionIdleTimeoutMinutes"
@@ -70,7 +70,7 @@
         <UFormField
           v-show="vis('agents.mcp.strictClaudeConfig')"
           :label="label('agents.mcp.strictClaudeConfig')"
-          description="Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring your user/project MCP configs (hermetic runs)."
+          :description="desc('agents.mcp.strictClaudeConfig')"
         >
           <USwitch v-model="agentsMcpStrictClaudeConfig" />
         </UFormField>
@@ -90,21 +90,21 @@
         <UFormField
           v-show="vis('chat.codexMultiTurn')"
           :label="label('chat.codexMultiTurn')"
-          description="Keep chat context across turns by resuming the agent's session (`codex exec resume` for Codex). Off → each message is an independent one-shot run."
+          :description="desc('chat.codexMultiTurn')"
         >
           <USwitch v-model="chatCodexMultiTurn" />
         </UFormField>
         <UFormField
           v-show="vis('chat.codexSandbox')"
           :label="label('chat.codexSandbox')"
-          description="Run Codex chats in Codex's workspace-write sandbox: edits and commands stay inside the project folder, and commands get no network. Off → Codex runs with --dangerously-bypass-approvals-and-sandbox and can reach anything your user can. Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+          :description="desc('chat.codexSandbox')"
         >
           <USwitch v-model="chatCodexSandbox" />
         </UFormField>
         <UFormField
           v-show="vis('chat.cursorSandbox')"
           :label="label('chat.cursorSandbox')"
-          description="Add --sandbox enabled to Cursor chats, which confines where the commands Cursor runs can write. Cursor chats always pass --force (run commands without asking Cursor) and --trust (trust the workspace); Kleron's own approval prompts, when on, work either way. Takes effect on the next turn."
+          :description="desc('chat.cursorSandbox')"
         >
           <USwitch v-model="chatCursorSandbox" />
         </UFormField>
@@ -132,7 +132,7 @@
         <UFormField
           v-show="vis('antigravity.enabled')"
           :label="label('antigravity.enabled')"
-          description="Off by default. Off hides Antigravity from every model picker, and Kleron never starts agy."
+          :description="desc('antigravity.enabled')"
         >
           <UAlert
             color="info"
@@ -173,7 +173,7 @@
         <UFormField
           v-show="antigravityEnabled && vis('antigravity.turnTimeoutMs')"
           :label="label('antigravity.turnTimeoutMs')"
-          description="How long a Gemini turn may go without progress before Kleron cancels it. Default: 120000"
+          :description="desc('antigravity.turnTimeoutMs')"
         >
           <UInput
             :model-value="antigravityTurnTimeoutMs"
@@ -188,7 +188,7 @@
         <UFormField
           v-show="vis('antigravity.apiAuth')"
           :label="label('antigravity.apiAuth')"
-          description="How Kleron signs Google's agy CLI in. Google uses the sign-in agy already has: your subscription, which runs chat only, since its terms don't allow delegates. A Gemini API key or Vertex runs chat and Gemini delegates. Kleron never runs a delegate on your subscription: if agy falls back to it, the job is stopped. Needs the Antigravity CLI (agy) installed."
+          :description="desc('antigravity.apiAuth')"
         >
           <USelect
             v-model="antigravityApiAuth"
@@ -200,7 +200,7 @@
         <UFormField
           v-show="antigravityApiAuth === 'api-key' && vis('antigravity.geminiApiKey')"
           :label="label('antigravity.geminiApiKey')"
-          description="A Gemini Developer API key from AI Studio. Chats and delegates bill the key's project."
+          :description="desc('antigravity.geminiApiKey')"
         >
           <SecretInput secret-key="antigravity.geminiApiKey" />
         </UFormField>
@@ -247,7 +247,7 @@
         <UFormField
           v-show="vis('kiro.turnTimeoutMs')"
           :label="label('kiro.turnTimeoutMs')"
-          description="How long a Kiro prompt may go without settling while the process is still alive before Kleron cancels it and reports a stall. Default: 120000"
+          :description="desc('kiro.turnTimeoutMs')"
         >
           <UInput
             :model-value="kiroTurnTimeoutMs"
@@ -262,7 +262,7 @@
         <UFormField
           v-show="vis('kiro.idleTimeoutMinutes')"
           :label="label('kiro.idleTimeoutMinutes')"
-          description="Minutes a chat's Kiro process may sit idle before Kleron stops it to free memory. The next message resumes the same Kiro session. Default: 30"
+          :description="desc('kiro.idleTimeoutMinutes')"
         >
           <UInput
             :model-value="kiroIdleTimeoutMinutes"
@@ -288,7 +288,7 @@
         <UFormField
           v-show="vis('agents.httpAgentic.temperature')"
           :label="label('agents.httpAgentic.temperature')"
-          :description="`Sampling temperature (${temperature.toFixed(1)}). Lower is more focused and deterministic — better for reliable tool use; raise it for more varied prose. Does not affect Insights, tab-naming, or commit-draft features. Default: 0.3`"
+          :description="`${desc('agents.httpAgentic.temperature')} Now ${temperature.toFixed(1)}.`"
         >
           <USlider
             v-model="temperature"
@@ -301,7 +301,7 @@
         <UFormField
           v-show="vis('ollama.numCtx')"
           :label="label('ollama.numCtx')"
-          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 16384"
+          :description="desc('ollama.numCtx')"
         >
           <UInput
             :model-value="numCtx"
@@ -316,7 +316,7 @@
         <UFormField
           v-show="vis('ollama.keepAlive')"
           :label="label('ollama.keepAlive')"
-          description="How long Ollama keeps the model in memory after a request. Longer avoids the reload wait before the next turn or delegate job; shorter frees GPU memory sooner. Switching back to the Ollama default applies the next time the model loads. Default: Ollama's own setting (5 minutes)"
+          :description="desc('ollama.keepAlive')"
         >
           <USelect
             v-model="keepAlive"
@@ -346,7 +346,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()

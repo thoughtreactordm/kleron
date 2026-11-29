@@ -327,17 +327,9 @@ async function applyPendingMode(): Promise<boolean> {
   const mode = onboarding.pendingMode
   if (!mode) return false
   if (settingsStore.mode === mode) return true
-  try {
-    await settingsStore.set('experience.mode', mode)
-    return true
-  } catch (error) {
-    notifyError({
-      title: "Couldn't save your experience mode",
-      error,
-      actions: [{ label: 'Retry', onClick: () => void next() }]
-    })
-    return false
-  }
+  return settingsStore.set('experience.mode', mode, {
+    errorTitle: "Couldn't save your experience mode"
+  })
 }
 
 function back(): void {

@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
 import { resolvePreviewRoot } from '../composables/usePreviewRoot'
+import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 
 const DEFAULT_STATE: ProjectPreviewConfig = {
   configs: [{ name: 'Dev Server', command: 'npm run dev' }],
@@ -85,9 +87,18 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     await persistConfigs(updated)
   }
 
-  async function setActive(name: string): Promise<void> {
+  // The edits below come from Settings and Preview controls, so each reports
+  // its own failure and never rejects: false when it wasn't saved.
+
+  async function setActive(name: string): Promise<boolean> {
     activeConfig.value = name
-    await window.api.previewConfigSetActive(name, targetPath.value ?? undefined)
+    try {
+      await window.api.previewConfigSetActive(name, targetPath.value ?? undefined)
+      return true
+    } catch (error) {
+      notifyError({ title: `Couldn't switch the preview config to ${name}`, error })
+      return false
+    }
   }
 
   async function persistConfigs(updated: PreviewBuildConfig[]): Promise<void> {
@@ -99,10 +110,18 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     ) {
       activeConfig.value = updated[0].name
     }
-    await window.api.previewConfigSetConfigs(
-      JSON.parse(JSON.stringify(updated)),
-      targetPath.value ?? undefined
-    )
+    try {
+      await window.api.previewConfigSetConfigs(
+        JSON.parse(JSON.stringify(updated)),
+        targetPath.value ?? undefined
+      )
+    } catch (error) {
+      notifyError({
+        title: "Couldn't save the preview configs",
+        error,
+        description: `${errorMessage(error)}. Your edit shows here but isn't saved: make it again.`
+      })
+    }
   }
 
   function applyChanged(projectPath: string, data: ProjectPreviewConfig): void {

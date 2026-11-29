@@ -845,6 +845,6 @@ const expandedRows = computed<Record<string, boolean>>(() =>
 
 // A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
 function focusConversation(group: ConversationRunGroup): void {
-  layoutStore.openConversationPanel(group.conversationId)
+  void layoutStore.showConversationPanel(group.conversationId)
 }
 </script>

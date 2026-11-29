@@ -2,6 +2,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import type { ArtifactType } from '@shared/artifacts'
 import type { ContextCardType } from '@shared/contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from '@shared/familiar/squadThread'
+import type { DiffCardFile, DiffOmitted } from '@shared/diffCard'
 
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
@@ -53,6 +54,8 @@ export type ChatMessagePart =
       /** Absolute path where the diff was captured (worktree or project root). */
       cwd: string
       files: DiffCardFile[]
+      /** Files left off the card once its size budget ran out (WS20-12). */
+      omitted?: DiffOmitted
       /** The baseline commit is no longer in the repo, so no diff could be taken. */
       baseMissing?: boolean
     }
@@ -133,12 +136,7 @@ export type ChatMessagePart =
    */
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
 
-export interface DiffCardFile {
-  filePath: string
-  patch: string
-  additions: number
-  deletions: number
-}
+export type { DiffCardFile } from '@shared/diffCard'
 
 /**
  * A single item from the agent's task-tracking tools (Claude `TaskCreate` /

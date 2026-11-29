@@ -1,6 +1,8 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
+import { notifyError } from '@renderer/utils/notifyError'
+import { notifyGitSyncFailure, type GitSyncOp } from './gitSyncFailure'
 
 /**
  * Git command palette wiring.
@@ -15,10 +17,6 @@ import { useAppStore } from '@renderer/stores/app'
  * queues diffs for review), these helpers are headless: feedback is via toast
  * because the palette closes before the op resolves.
  */
-
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 /** True (and warns) when no project is open — callers should bail. */
 function noProject(): boolean {
@@ -38,7 +36,9 @@ function noProject(): boolean {
 async function runGitOp(
   fn: () => Promise<void>,
   ok: { title: string; icon: string },
-  failTitle: string
+  failTitle: string,
+  /** Push, pull and fetch failures offer Retry and Copy git command. */
+  sync?: GitSyncOp
 ): Promise<void> {
   if (noProject()) return
   const gitStore = useGitStore()
@@ -48,12 +48,8 @@ async function runGitOp(
     await gitStore.refreshPanel()
     toast.add({ title: ok.title, icon: ok.icon, color: 'success' })
   } catch (e) {
-    toast.add({
-      title: failTitle,
-      description: errorMessage(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    if (sync) notifyGitSyncFailure(sync, e, () => runGitOp(fn, ok, failTitle, sync))
+    else notifyError({ title: failTitle, error: e })
   }
 }
 
@@ -145,21 +141,24 @@ export function useGitCommands(): void {
     runGitOp(
       () => window.api.gitPull(),
       { title: 'Pulled', icon: 'i-lucide-arrow-down' },
-      'Pull failed'
+      'Pull failed',
+      'pull'
     )
   )
   registerAction('git:push', () =>
     runGitOp(
       () => window.api.gitPush(),
       { title: 'Pushed', icon: 'i-lucide-arrow-up' },
-      'Push failed'
+      'Push failed',
+      'push'
     )
   )
   registerAction('git:fetch', () =>
     runGitOp(
       () => window.api.gitFetch(),
       { title: 'Fetched', icon: 'i-lucide-refresh-cw' },
-      'Fetch failed'
+      'Fetch failed',
+      'fetch'
     )
   )
   registerAction('git:stash', () =>

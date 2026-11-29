@@ -94,7 +94,6 @@ import { computed, ref } from 'vue'
 import { SETTINGS_METADATA } from '@shared/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { notifyError } from '@renderer/utils/notifyError'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -115,7 +114,6 @@ const CAP_KEYS = [
   'familiar.squad.allowanceUsdPerWeek',
   'familiar.squad.quotaReserve',
   'familiar.squad.maxTries',
-  'familiar.squad.jobTimeoutMinutes',
   'familiar.squad.routingConfidence',
   'familiar.squad.threadTokenBudget'
 ] as const
@@ -152,11 +150,7 @@ const descriptionOf = (key: PingKey): string | undefined =>
   SETTINGS_METADATA.find((s) => s.key === key)?.description
 
 async function setBool(key: PingKey, value: boolean): Promise<void> {
-  try {
-    await settingsStore.set(key, value)
-  } catch (error) {
-    notifyError({ title: `Couldn't save ${label(key)}`, error })
-  }
+  await settingsStore.set(key, value)
 }
 
 const squadOn = computed(() => !!settingsStore.get('familiar.enabled'))
@@ -164,10 +158,6 @@ const activateOpen = ref(false)
 
 async function setNumber(key: CapKey, value: number | null | undefined): Promise<void> {
   if (typeof value !== 'number' || Number.isNaN(value)) return
-  try {
-    await settingsStore.set(key, value)
-  } catch (error) {
-    notifyError({ title: `Couldn't save ${label(key)}`, error })
-  }
+  await settingsStore.set(key, value)
 }
 </script>

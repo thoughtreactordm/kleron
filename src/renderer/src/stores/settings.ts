@@ -1,4 +1,7 @@
 import { defineStore } from 'pinia'
+import { errorMessage } from '@shared/errorStrategy'
+import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
+import { settingLabel } from '@renderer/composables/useSettingsFields'
 import { computed, ref } from 'vue'
 import {
   MODE_SETTING_KEYS,
@@ -57,7 +60,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /**
    * Optimistically update local state, then persist via IPC.
-   * Reverts to the previous value if IPC rejects.
+   * Reverts to the previous value if IPC rejects, and reports the failure
+   * itself (like `useEditorPanel().openFile`), so it never rejects: callers may
+   * `void` it. Resolves false when the write failed, after the toast.
    *
    * `debounceMs` is for continuous input like a colour drag or a keystroke
    * preview. The local value still changes at once, so anything reactive
@@ -69,8 +74,8 @@ export const useSettingsStore = defineStore('settings', () => {
   async function set<K extends keyof SettingsSchema>(
     key: K,
     value: SettingsSchema[K],
-    options: { debounceMs?: number } = {}
-  ): Promise<void> {
+    options: SetOptions = {}
+  ): Promise<boolean> {
     const debounceMs = options.debounceMs ?? 0
     const queued = pending.get(key)
     const previous = (queued ? queued.previous : _data.value[key]) as SettingsSchema[K]
@@ -79,20 +84,22 @@ export const useSettingsStore = defineStore('settings', () => {
     if (debounceMs <= 0 && !queued) {
       try {
         await window.api.settingsSet(key, value)
+        return true
       } catch (err) {
         _data.value[key] = previous
-        throw err
+        reportSetFailure(key, err, options.errorTitle, recoveryFor(key, value))
+        return false
       }
-      return
     }
 
     // A plain write that lands mid-burst takes the burst over and goes now.
     if (queued) clearTimeout(queued.timer)
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<boolean>((resolve) => {
       pending.set(key, {
         value,
         previous,
-        waiters: [...(queued?.waiters ?? []), { resolve, reject }],
+        errorTitle: options.errorTitle ?? queued?.errorTitle,
+        waiters: [...(queued?.waiters ?? []), resolve],
         timer: setTimeout(() => void flushKey(key), debounceMs)
       })
     })
@@ -105,14 +112,36 @@ export const useSettingsStore = defineStore('settings', () => {
     clearTimeout(entry.timer)
     try {
       await window.api.settingsSet(key, entry.value as never)
-      for (const waiter of entry.waiters) waiter.resolve()
+      for (const waiter of entry.waiters) waiter(true)
     } catch (err) {
       // Only revert if nothing newer has replaced the value since.
       if (_data.value[key] === entry.value) {
         _data.value[key] = entry.previous as never
       }
-      for (const waiter of entry.waiters) waiter.reject(err)
+      reportSetFailure(
+        key,
+        err,
+        entry.errorTitle,
+        recoveryFor(key, entry.value as SettingsSchema[typeof key])
+      )
+      for (const waiter of entry.waiters) waiter(false)
     }
+  }
+
+  /** Retry the failed write, or give up on it and go back to the default. */
+  function recoveryFor<K extends keyof SettingsSchema>(
+    key: K,
+    value: SettingsSchema[K]
+  ): NotifyErrorAction[] {
+    return [
+      {
+        label: 'Retry',
+        icon: 'i-lucide-rotate-ccw',
+        // set() reports its own failure, so a failed retry toasts again.
+        onClick: () => void set(key, value)
+      },
+      { label: 'Reset to default', icon: 'i-lucide-undo-2', onClick: () => reset(key) }
+    ]
   }
 
   /** Send every debounced write now, e.g. before the window unloads. */
@@ -165,7 +194,29 @@ interface PendingWrite {
   value: unknown
   previous: unknown
   timer: ReturnType<typeof setTimeout>
-  waiters: { resolve: () => void; reject: (err: unknown) => void }[]
+  errorTitle?: string
+  waiters: ((saved: boolean) => void)[]
+}
+
+interface SetOptions {
+  /** Wait this long for input to settle before the IPC write. */
+  debounceMs?: number
+  /** The failure toast's title, when the caller can say more than the setting's name. */
+  errorTitle?: string
+}
+
+function reportSetFailure(
+  key: keyof SettingsSchema,
+  error: unknown,
+  title: string | undefined,
+  actions: NotifyErrorAction[]
+): void {
+  notifyError({
+    title: title ?? `Couldn't save ${settingLabel(key)}`,
+    error,
+    description: `${errorMessage(error)}. The previous value is back. Try again, or check settings.json is writable.`,
+    actions
+  })
 }
 
 // ── Settings file path ─────────────────────────────────────────────────────

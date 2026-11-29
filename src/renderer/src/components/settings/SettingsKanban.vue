@@ -6,7 +6,7 @@
         <UFormField
           v-show="vis('kanban.enabled')"
           :label="label('kanban.enabled')"
-          description="Expose the .kleron/ kanban store and its kleron_kanban_* agent tools (create, move, and query cards). Turn off to hide the board and remove the agent tools."
+          :description="desc('kanban.enabled')"
         >
           <template #hint>
             <SettingTierBadge setting-key="kanban.enabled" />
@@ -16,7 +16,7 @@
         <UFormField
           v-show="vis('kanban.autoInitBoard')"
           :label="label('kanban.autoInitBoard')"
-          description="Create .kleron/board.json automatically when you open a project that doesn't have one yet. Off → the board is created on the first card write, or from the command palette."
+          :description="desc('kanban.autoInitBoard')"
         >
           <USwitch
             v-model="kanbanAutoInitBoard"
@@ -26,7 +26,7 @@
         <UFormField
           v-show="vis('kanban.showTriageSection')"
           :label="label('kanban.showTriageSection')"
-          description="Show a collapsible triage section above the board for cards with status 'triage'."
+          :description="desc('kanban.showTriageSection')"
         >
           <USwitch
             v-model="kanbanShowTriageSection"
@@ -36,7 +36,7 @@
         <UFormField
           v-show="vis('kanban.triageAutoOpen')"
           :label="label('kanban.triageAutoOpen')"
-          description="Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session."
+          :description="desc('kanban.triageAutoOpen')"
         >
           <USwitch
             v-model="kanbanTriageAutoOpen"
@@ -46,7 +46,7 @@
         <UFormField
           v-show="vis('kanban.confirmCardDelete')"
           :label="label('kanban.confirmCardDelete')"
-          description="Show a confirmation dialog before deleting a card."
+          :description="desc('kanban.confirmCardDelete')"
         >
           <USwitch
             v-model="kanbanConfirmCardDelete"
@@ -56,7 +56,7 @@
         <UFormField
           v-show="vis('archive.kanban')"
           :label="label('archive.kanban')"
-          description="Soft-delete cards into a .kleron/board/.arch/ folder instead of removing them permanently — a passive filesystem safety net with no restore UI. Off → deletes are permanent."
+          :description="desc('archive.kanban')"
         >
           <USwitch
             v-model="archiveKanban"
@@ -66,7 +66,7 @@
         <UFormField
           v-show="vis('kanban.moveToInProgressOnKickoff')"
           :label="label('kanban.moveToInProgressOnKickoff')"
-          description="When you kick off a card's agent, move the card to the 'in-progress' column automatically."
+          :description="desc('kanban.moveToInProgressOnKickoff')"
         >
           <USwitch
             v-model="kanbanMoveToInProgressOnKickoff"
@@ -76,7 +76,7 @@
         <UFormField
           v-show="vis('kanban.autoDoneOnMerge')"
           :label="label('kanban.autoDoneOnMerge')"
-          description="When a worktree bound to a card is merged, move that card to the 'done' column automatically."
+          :description="desc('kanban.autoDoneOnMerge')"
         >
           <USwitch
             v-model="kanbanAutoDoneOnMerge"
@@ -86,7 +86,7 @@
         <UFormField
           v-show="vis('kanban.cardDensity')"
           :label="label('kanban.cardDensity')"
-          description="How much information each board card shows. Also switchable live from the board toolbar."
+          :description="desc('kanban.cardDensity')"
         >
           <USelect
             v-model="kanbanCardDensity"
@@ -105,7 +105,7 @@
         <UFormField
           v-show="vis('workstreams.enabled')"
           :label="label('workstreams.enabled')"
-          description="Group related cards into higher-order workstreams (JIRA Epic/Story style). Each card gets a stable, human-readable tag (e.g. WA-12) and an optional Board ⇄ Streams view. Off → workstreams are hidden everywhere."
+          :description="desc('workstreams.enabled')"
         >
           <template #hint>
             <SettingTierBadge setting-key="workstreams.enabled" />
@@ -115,7 +115,7 @@
         <UFormField
           v-show="vis('workstreams.typeName')"
           :label="label('workstreams.typeName')"
-          description="The noun used for a workstream throughout the UI — e.g. Workstream, Phase, Epic, or Track."
+          :description="desc('workstreams.typeName')"
         >
           <UInput
             v-model="workstreamsTypeName"
@@ -151,7 +151,7 @@
         <UFormField
           v-show="vis('workstreams.forceAssignment')"
           :label="label('workstreams.forceAssignment')"
-          description="Require every card to belong to a workstream. New cards prompt for one and agents are blocked from creating unassigned cards. Projects can override this when overrides are allowed."
+          :description="desc('workstreams.forceAssignment')"
         >
           <USwitch
             v-model="workstreamsForceAssignment"
@@ -161,7 +161,7 @@
         <UFormField
           v-show="vis('workstreams.allowProjectOverride')"
           :label="label('workstreams.allowProjectOverride')"
-          description="Let individual projects override these global defaults (type name, prefix, numbering model, require-assignment) from their .kleron/workstreams.json. Off → every project uses the global defaults above."
+          :description="desc('workstreams.allowProjectOverride')"
         >
           <USwitch
             v-model="workstreamsAllowProjectOverride"
@@ -197,7 +197,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

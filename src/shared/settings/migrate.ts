@@ -161,7 +161,6 @@ const RETIRED_FAMILIAR_LIMITS: ReadonlyArray<
   ['familiar.maxConcurrentRuns', 'familiar.squad.maxConcurrent', (n) => n],
   // Per access per day became the whole squad's per week.
   ['familiar.defaultDailyCapUsd', 'familiar.squad.allowanceUsdPerWeek', (n) => n * 7],
-  ['familiar.runTimeoutMinutes', 'familiar.squad.jobTimeoutMinutes', (n) => n],
   // Retries counted the attempts after the first; tries count them all.
   ['familiar.chain.retries', 'familiar.squad.maxTries', (n) => n + 1]
 ]

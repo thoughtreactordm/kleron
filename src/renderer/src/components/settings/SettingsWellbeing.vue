@@ -5,7 +5,7 @@
       <UFormField
         v-show="vis('wellbeing.enabled')"
         :label="label('wellbeing.enabled')"
-        description="Enable all wellbeing features — reminders, alerts, and timers. Everything below requires this to be on."
+        :description="desc('wellbeing.enabled')"
       >
         <template #hint>
           <SettingTierBadge setting-key="wellbeing.enabled" />
@@ -260,7 +260,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const PRESET_TIMER_KEYS = {
   hydration: [

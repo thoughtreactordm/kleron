@@ -97,6 +97,7 @@ import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWi
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
+import { registerStorageHandlers } from './ipc/storageHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
 // The packaged build's userData, taken before the dev suffix below. The project
@@ -205,6 +206,7 @@ app.whenReady().then(async () => {
 
   registerStoreHandlers()
   registerSpaceHandlers()
+  registerStorageHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()
   registerCloseGuard(getMainWindow)

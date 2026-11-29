@@ -219,6 +219,8 @@ import type { LspRegistrySnapshot, LspUserServerInput } from '@shared/lsp'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import LanguageServerRow from './LanguageServerRow.vue'
+import { notifyError } from '@renderer/utils/notifyError'
+import { swallowTransient } from '@shared/errorStrategy'
 
 const settingsStore = useSettingsStore()
 const editorPanel = useEditorPanel()
@@ -231,8 +233,11 @@ const installed = computed(() => snapshot.value?.entries.filter((e) => e.resolve
 const notInstalled = computed(() => snapshot.value?.entries.filter((e) => !e.resolved) ?? [])
 const notInstalledOpen = ref(false)
 
+/** Re-read the table. Quiet on failure: it re-runs on every registry or status change. */
 async function refresh(): Promise<void> {
-  snapshot.value = await window.api.lspRegistry()
+  snapshot.value = await window.api
+    .lspRegistry()
+    .catch(swallowTransient(snapshot.value, 'lsp registry'))
 }
 
 // A rebuild (watcher-triggered or after an add) and any session state change
@@ -323,6 +328,8 @@ async function submitAdd(): Promise<void> {
     } else {
       addErrors.value = result.errors
     }
+  } catch (error) {
+    notifyError({ title: "Couldn't add the language server", error })
   } finally {
     adding.value = false
   }

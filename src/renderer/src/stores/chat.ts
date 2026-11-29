@@ -4252,8 +4252,11 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           return p.content
         case 'diff-card': {
           if (p.baseMissing) return '[Changes unavailable: starting commit no longer in repo]'
-          const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
-          return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
+          const total =
+            p.files.reduce((s, f) => s + f.additions + f.deletions, 0) +
+            (p.omitted ? p.omitted.additions + p.omitted.deletions : 0)
+          const n = p.files.length + (p.omitted?.files ?? 0)
+          return `[${n} file${n === 1 ? '' : 's'} changed, ${total} modifications]`
         }
         case 'artifact':
           return `[Artifact: ${p.title} (${p.artifactType}, v${p.version})]`
@@ -4315,7 +4318,9 @@ async function injectDiffCard(
   if (!baselineSha || !cwd) return
 
   try {
-    const result = await window.api.gitDiffPatch(baselineSha, cwd)
+    // Files already dirty before the agent ran are excluded in main, before the
+    // card's size caps apply, so only changes the agent made are shown.
+    const result = await window.api.gitDiffPatch(baselineSha, cwd, untrackedBaseline)
     if (result.baseMissing) {
       if (!msg.parts) msg.parts = []
       // The baseline commit is gone (deleted worktree, rewritten history), so
@@ -4325,18 +4330,16 @@ async function injectDiffCard(
       msg.content = buildFlatContent(msg.parts)
       return
     }
-    // Filter out files that were already dirty before the agent ran so we only
-    // show changes the agent actually made.
-    const preExisting = new Set(untrackedBaseline ?? [])
-    const files = result.files.filter((f) => !preExisting.has(f.filePath))
-    if (files.length === 0) return
+    const { files, omitted } = result
+    if (files.length === 0 && !omitted) return
 
     if (!msg.parts) msg.parts = []
     msg.parts.push({
       type: 'diff-card',
       baselineSha,
       cwd,
-      files
+      files,
+      ...(omitted ? { omitted } : {})
     })
     msg.content = buildFlatContent(msg.parts)
   } catch (err) {

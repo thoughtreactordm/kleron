@@ -7,6 +7,10 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
+import { fileManagerName, revealInFileManager } from '@renderer/utils/revealInFileManager'
+
+// Kept importable from here for the Explorer's callers.
+export { fileManagerName, revealInFileManager }
 
 /**
  * Explorer move, copy, staged delete and the in-app file clipboard (WS29).
@@ -202,7 +206,18 @@ export async function transfer(
   try {
     result = await run('fail')
   } catch (err) {
-    notifyError({ title: `Couldn't ${op} ${countLabel(pending)}`, error: err })
+    notifyError({
+      title: `Couldn't ${op} ${countLabel(pending)}`,
+      error: err,
+      // transfer reports its own failures; the tree follows from the fs watcher.
+      actions: [
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => void transfer(op, sources, targetDir, options)
+        }
+      ]
+    })
     return null
   }
 
@@ -312,7 +327,14 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
     notifyError({
       title: `Couldn't delete ${label}`,
       error: err,
-      description: 'Check the permissions, or whether a file is open in another program.'
+      description: 'Check the permissions, or whether a file is open in another program.',
+      actions: [
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => void stagedDelete(paths, undoSeconds)
+        }
+      ]
     })
     return false
   }
@@ -420,23 +442,6 @@ export async function copyPaths(paths: string[], relative: boolean): Promise<voi
     color: 'success',
     duration: 1500
   })
-}
-
-/** What the OS calls its file manager, for "Reveal in …" labels. */
-export function fileManagerName(): string {
-  const ua = navigator.userAgent
-  if (ua.includes('Mac')) return 'Finder'
-  if (ua.includes('Windows')) return 'Explorer'
-  return 'File Manager'
-}
-
-/** Show `path` selected in the OS file manager (WS29-10). */
-export async function revealInFileManager(path: string): Promise<void> {
-  try {
-    await window.api.fsReveal(path)
-  } catch (err) {
-    notifyError({ title: `Couldn't reveal ${basename(path)} in ${fileManagerName()}`, error: err })
-  }
 }
 
 export function useExplorerFileOps(): {

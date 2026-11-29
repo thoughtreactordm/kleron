@@ -85,6 +85,65 @@ export function rejectionReport(reason: unknown, ctx: DiagContext): DiagReport {
   }
 }
 
+// ── Error toasts (WS26-1) ───────────────────────────────────────────────────
+// Uncaught errors are also shown to the user. These decide which ones and with
+// what copy; the logging above is unaffected.
+
+/** Browser noise that says nothing went wrong for the user. */
+const BENIGN_MESSAGE =
+  /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/
+
+/**
+ * True for failures that should not toast: aborted or cancelled fetches
+ * (`AbortError`) and the ResizeObserver loop notices. A window `error` event for
+ * the latter carries no Error, only `message`, so that is checked too.
+ */
+export function isBenignError(err: unknown, message?: string): boolean {
+  const error = serializeError(err)
+  if (error.name === 'AbortError') return true
+  return BENIGN_MESSAGE.test(error.message) || (!!message && BENIGN_MESSAGE.test(message))
+}
+
+export interface ErrorToastCopy {
+  title: string
+  description: string
+}
+
+const TOAST_DESCRIPTION_MAX = 240
+
+function clip(text: string): string {
+  return text.length > TOAST_DESCRIPTION_MAX ? `${text.slice(0, TOAST_DESCRIPTION_MAX)}…` : text
+}
+
+/** `TypeError: x is undefined`, or just the message for a plain `Error`. */
+function errorSummary(err: unknown, fallback?: string): string {
+  if ((err === undefined || err === null) && fallback) return fallback
+  const { name, message } = serializeError(err)
+  if (!message) return fallback || name
+  return name === 'Error' || name === 'string' ? message : `${name}: ${message}`
+}
+
+/** An uncaught script error or unhandled rejection; `fallback` is the event's message. */
+export function uncaughtErrorToast(err: unknown, fallback?: string): ErrorToastCopy {
+  return { title: 'Unexpected error', description: clip(errorSummary(err, fallback)) }
+}
+
+/**
+ * A Vue component error. Production builds pass `info` as an error-reference
+ * URL rather than the hook name, which tells the user nothing, so it is dropped.
+ */
+export function vueErrorToast(
+  err: unknown,
+  info: string,
+  component: string | null
+): ErrorToastCopy {
+  const during = info && !info.startsWith('http') ? ` (during ${info})` : ''
+  return {
+    title: component ? `Error in <${component}>` : 'Unexpected error in a component',
+    description: clip(`${errorSummary(err)}${during}`)
+  }
+}
+
 export interface HmrUpdateLike {
   type?: string
   updates?: Array<{ type?: string; path?: string; acceptedPath?: string }>

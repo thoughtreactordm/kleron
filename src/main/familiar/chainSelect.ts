@@ -3,6 +3,7 @@
 // every step and asks again, so cards added or edited mid-chain are seen.
 
 import {
+  findDependencyCycle,
   KANBAN_PRIORITY_RANK,
   TRIAGE_STATUS,
   type KanbanCard,
@@ -178,7 +179,13 @@ function waitReason(
   byId: Map<string, KanbanCard>,
   blockersOf: (card: KanbanCard) => string[]
 ): string {
-  const cycle = findCycle(blocked, byId, blockersOf)
+  const cycle = findDependencyCycle(
+    blocked.map((c) => c.taskId),
+    (id) => {
+      const card = byId.get(id)
+      return card ? blockersOf(card) : []
+    }
+  )
   if (cycle) {
     const names = cycle.map((id) => ref(byId.get(id)!))
     return (
@@ -196,36 +203,4 @@ function waitReason(
     `${ref(top)} waits on ${on.join(', ')}` +
     (more > 0 ? `, and ${more} more card${more === 1 ? '' : 's'} are blocked` : '')
   )
-}
-
-/** A dependency cycle through unsatisfied cards that one of `from` reaches, closed. */
-function findCycle(
-  from: KanbanCard[],
-  byId: Map<string, KanbanCard>,
-  blockersOf: (card: KanbanCard) => string[]
-): string[] | null {
-  const done = new Set<string>()
-  const path: string[] = []
-  const onPath = new Set<string>()
-  const visit = (id: string): string[] | null => {
-    if (onPath.has(id)) return [...path.slice(path.indexOf(id)), id]
-    if (done.has(id)) return null
-    const card = byId.get(id)
-    if (!card) return null
-    path.push(id)
-    onPath.add(id)
-    for (const next of blockersOf(card)) {
-      const found = visit(next)
-      if (found) return found
-    }
-    path.pop()
-    onPath.delete(id)
-    done.add(id)
-    return null
-  }
-  for (const card of from) {
-    const found = visit(card.taskId)
-    if (found) return found
-  }
-  return null
 }

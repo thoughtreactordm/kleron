@@ -636,7 +636,6 @@ describe('migrateStoredSettings — the old Familiar', () => {
       'familiar.squad.maxConcurrent': 3,
       // A per-day cap per access becomes the squad's per week.
       'familiar.squad.allowanceUsdPerWeek': 14,
-      'familiar.squad.jobTimeoutMinutes': 20,
       // Retries after the first become tries in all.
       'familiar.squad.maxTries': 3
     })

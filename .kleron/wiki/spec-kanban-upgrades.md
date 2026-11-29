@@ -3,6 +3,8 @@ title: 'Spec: Kanban Upgrades (Panel Polish + External PM Linking)'
 created: '2026-10-14T17:23:05.431Z'
 updated: '2026-10-14T18:04:57.192Z'
 ---
+> **2026-11-28: Part B (WS30-7..17) is superseded by [[spec-spec-to-ship]]**, which keeps D1–D4, D7 and D9–D13, tightens D8 (no outward updates at all), and replaces D14 and D15. Part A shipped. The Part B cards get re-cut from that spec.
+
 Status: **design locked, cards cut** (2026-10-14) as workstream **WS30 Kanban Upgrades** (WS30-1..17). Replaces the draft [[spec-kanban-sync]], now marked superseded, which had no cards cut and was never implemented.
 
 **Release targets:** Part A (WS30-1..6) ships as **0.26.x patches**. Part B (WS30-7..17) is the **0.27.0** minor release, gathered on its own integration branch (`0-27-0/integration`) per the Versioning & Branches rules.

@@ -22,7 +22,7 @@
       <UFormField
         v-show="vis('agents.delegator.router.enabled')"
         :label="label('agents.delegator.router.enabled')"
-        description="When an agent calls kleron_delegate without a model, profile the task and pick a delegate from a routing profile's tier ladder — local for simple read-and-digest work, stronger tiers for code and reasoning. An explicit model is never rerouted."
+        :description="desc('agents.delegator.router.enabled')"
       >
         <USwitch
           v-model="routerEnabled"
@@ -32,7 +32,7 @@
       <UFormField
         v-show="vis('agents.delegator.router.activeProfile')"
         :label="label('agents.delegator.router.activeProfile')"
-        description="The profile a kleron_delegate call routes through when it doesn't name one. Agents see every profile's description and can pass `profile` to pick another."
+        :description="desc('agents.delegator.router.activeProfile')"
       >
         <USelect
           v-model="activeProfile"
@@ -146,7 +146,7 @@
         </UFormField>
         <UFormField
           label="Peer Cap"
-          description="Keep auto-routed delegates at least one tier below the calling agent, so a Sonnet orchestrator never auto-delegates to another Sonnet-class model. A maxTier hint on the call lifts it."
+          description="Keep auto-routed delegates at least one tier below the calling agent. A maxTier hint lifts it."
         >
           <USwitch
             :model-value="current.profile.peerCap"
@@ -155,7 +155,7 @@
         </UFormField>
         <UFormField
           label="Escalate on Failure"
-          description="When an auto-routed delegate fails or times out, rerun it once on the next model up the ladder before reporting the failure."
+          description="Rerun a failed or timed-out delegate once on the next model up the ladder."
         >
           <USwitch
             :model-value="current.profile.escalateOnFailure"
@@ -164,7 +164,7 @@
         </UFormField>
         <UFormField
           label="Local Models for Familiar Runs"
-          description="Let a Familiar directive that routes through this profile run on a local-tier model. Off, its runs skip the local tier, since a small local model rarely holds a whole agent run."
+          description="Let Familiar runs on this profile use local-tier models. Off, they skip the local tier."
         >
           <USwitch
             :model-value="current.profile.familiarLocal"
@@ -173,7 +173,7 @@
         </UFormField>
         <UFormField
           label="Delegate Floor"
-          description="The cheapest tier a delegate routed through this profile may use. A Familiar directive on this profile is held to it too. Above Local, a call never falls back to a default delegate below it."
+          description="The cheapest tier a delegate on this profile may use, Familiar runs included."
         >
           <USelect
             :model-value="current.profile.minTier"
@@ -329,7 +329,7 @@
       <UFormField
         v-show="vis('agents.delegator.router.sessionBudgetUsd')"
         :label="label('agents.delegator.router.sessionBudgetUsd')"
-        description="Once delegates in one conversation have cost this much, auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit."
+        :description="desc('agents.delegator.router.sessionBudgetUsd')"
       >
         <UInput
           v-model.number="sessionBudgetUsd"
@@ -343,7 +343,7 @@
       <UFormField
         v-show="vis('agents.delegator.router.dailyBudgetUsd')"
         :label="label('agents.delegator.router.dailyBudgetUsd')"
-        description="Once delegates across all projects have cost this much today, auto-routing only picks local or cheap models until midnight. Explicit model ids still run. 0 = no limit."
+        :description="desc('agents.delegator.router.dailyBudgetUsd')"
       >
         <UInput
           v-model.number="dailyBudgetUsd"
@@ -357,7 +357,7 @@
       <UFormField
         v-show="vis('agents.delegator.router.exposePreviewTool')"
         :label="label('agents.delegator.router.exposePreviewTool')"
-        description="Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions."
+        :description="desc('agents.delegator.router.exposePreviewTool')"
       >
         <USwitch
           v-model="exposePreviewTool"
@@ -499,12 +499,13 @@ import {
   type TierLadder
 } from '@shared/delegate/route'
 import SettingsSection from './SettingsSection.vue'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
@@ -792,6 +793,8 @@ async function suggest(): Promise<void> {
       pending.value = next
       confirmOpen.value = true
     }
+  } catch (error) {
+    notifyError({ title: "Couldn't suggest a ladder from the catalog", error })
   } finally {
     suggesting.value = false
   }

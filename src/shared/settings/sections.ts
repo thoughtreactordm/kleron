@@ -70,6 +70,15 @@ export const SETTINGS_SECTIONS = [
     keywords: 'notify alerts toasts desktop os focus'
   },
   {
+    id: 'storage',
+    label: 'Storage',
+    icon: 'i-lucide-hard-drive',
+    category: 'App',
+    description:
+      'What Kleron keeps on disk, by category and by space, and the caches and leftovers you can clear.',
+    keywords: 'disk space size cache clear vacuum compact cleanup delete orphaned logs backups'
+  },
+  {
     id: 'wellbeing',
     label: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',

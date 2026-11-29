@@ -212,11 +212,7 @@ async function guarded(tabId: string, proceed: () => void): Promise<void> {
   const choice = await askDiscard()
   if (choice === 'cancel') return
   if (choice === 'save') {
-    try {
-      await wikiStore.runSave(tabId)
-    } catch {
-      return
-    }
+    if (!(await wikiStore.runSave(tabId))) return
   }
   proceed()
 }

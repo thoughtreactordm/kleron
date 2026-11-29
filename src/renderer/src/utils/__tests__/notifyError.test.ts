@@ -155,7 +155,64 @@ describe('notifyError', () => {
       description: undefined,
       color: 'error',
       icon: 'i-lucide-alert-triangle',
-      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick }]
+      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: expect.any(Function) }]
     })
+    toastAdd.mock.calls[0][0].actions[0].onClick()
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a rejecting action as its own toast without actions', async () => {
+    const onClick = vi.fn(() => Promise.reject(new Error('still offline')))
+    notifyError({ title: 'Push failed', actions: [{ label: 'Retry', onClick }] })
+    toastAdd.mock.calls[0][0].actions[0].onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(toastAdd).toHaveBeenCalledTimes(2)
+    expect(toastAdd.mock.calls[1][0]).toMatchObject({
+      title: "Retry didn't work",
+      description: 'still offline',
+      actions: undefined
+    })
+  })
+
+  it('reports a throwing action', () => {
+    notifyError({
+      title: 'Copy failed',
+      actions: [
+        {
+          label: 'Copy command',
+          onClick: () => {
+            throw new Error('no clipboard')
+          }
+        }
+      ]
+    })
+    toastAdd.mock.calls[0][0].actions[0].onClick()
+
+    expect(toastAdd.mock.calls[1][0]).toMatchObject({
+      title: "Copy command didn't work",
+      description: 'no clipboard'
+    })
+  })
+
+  it('asks the budget only for toasts the dedupe lets through', () => {
+    const budget = vi.fn(() => true)
+    notifyError({ title: 'Same', budget })
+    notifyError({ title: 'Same', budget })
+    expect(budget).toHaveBeenCalledTimes(1)
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the toast when the budget is spent, without remembering it', () => {
+    let allow = false
+    const budget = (): boolean => allow
+    notifyError({ title: 'Capped', budget })
+    expect(toastAdd).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledTimes(1)
+
+    allow = true
+    notifyError({ title: 'Capped', budget })
+    expect(toastAdd).toHaveBeenCalledTimes(1)
   })
 })

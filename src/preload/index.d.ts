@@ -1,6 +1,7 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
+import type { DiffPatchResult } from '@shared/diffCard'
 import type {
   DispatchStatusSnapshot,
   FamiliarsSkip,
@@ -78,12 +79,14 @@ declare global {
       >
       // File IPC (WS-2)
       fsReadFile: (filePath: string) => Promise<string>
+      /** Like fsReadFile, but a missing file resolves null. Other failures still reject. */
+      fsReadFileIfExists: (filePath: string) => Promise<string | null>
       fsReadFileBytes: (filePath: string) => Promise<Uint8Array>
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       screenshotSaveTempFile: (dataUri: string) => Promise<string>
       attachmentsWriteImage: (dataUri: string) => Promise<string>
       fsEnsureDir: (dirPath: string) => Promise<void>
-      fsExists: (filePath: string) => Promise<boolean>
+      fsExists: (filePath: string) => Promise<import('@shared/fileOps').FsExistsResult>
       fsCreateFile: (dirPath: string, name: string) => Promise<string>
       fsCreateDir: (dirPath: string, name: string) => Promise<string>
       fsRename: (oldPath: string, newPath: string) => Promise<void>
@@ -182,14 +185,8 @@ declare global {
         behind: number
       }>
       gitStagedDiff: () => Promise<string>
-      gitDiffPatch: (
-        ref: string,
-        cwd?: string
-      ) => Promise<{
-        files: Array<{ filePath: string; patch: string; additions: number; deletions: number }>
-        /** The ref isn't in the repo (deleted worktree, rewritten history). */
-        baseMissing?: boolean
-      }>
+      /** Capped per WS20-12; `exclude` drops paths dirty before the turn. */
+      gitDiffPatch: (ref: string, cwd?: string, exclude?: string[]) => Promise<DiffPatchResult>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>
@@ -748,6 +745,13 @@ declare global {
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
+      // Storage (WS20-13)
+      storageUsage: () => Promise<import('@shared/storage').StorageUsage>
+      storageChatDetail: (hash: string) => Promise<import('@shared/storage').ChatDbDetail>
+      storageRun: (
+        action: import('@shared/storage').StorageAction
+      ) => Promise<import('@shared/storage').StorageActionResult>
+      storageCompact: (hash: string) => Promise<import('@shared/storage').StorageActionResult>
       // Speech IPC (SPEECH-P1)
       speechSynthesize: (
         id: string,

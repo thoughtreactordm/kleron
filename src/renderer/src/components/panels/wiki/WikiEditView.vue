@@ -12,7 +12,7 @@
       v-model="content"
       :file-path="currentPath"
       :enable-wiki-completion="true"
-      @save="save"
+      @save="wikiStore.runSave(tab.id)"
       @update:dirty="onDirtyChange"
     />
   </div>

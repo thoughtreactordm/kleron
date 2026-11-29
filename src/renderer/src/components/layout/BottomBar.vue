@@ -96,7 +96,7 @@ const layoutStore = useLayoutStore()
 const needsInputCount = computed(() => chatStore.conversationsNeedingInput.length)
 function focusNeedsInput(): void {
   const id = chatStore.conversationsNeedingInput[0]
-  if (id) layoutStore.openConversationPanel(id)
+  if (id) void layoutStore.showConversationPanel(id)
 }
 
 // Global attention indicator for signed-out agent accounts.

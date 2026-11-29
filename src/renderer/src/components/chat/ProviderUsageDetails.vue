@@ -147,6 +147,7 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { usageTextClass } from '@renderer/utils/usageText'
+import { openExternal } from '@renderer/utils/openExternal'
 
 const props = defineProps<{
   brand: AgentBrand | null
@@ -213,6 +214,6 @@ async function refresh(): Promise<void> {
 
 function openStatus(): void {
   const url = props.provider?.statusUrl
-  if (url) void window.api.openExternal(url)
+  if (url) void openExternal(url)
 }
 </script>

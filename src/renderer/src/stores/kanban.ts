@@ -37,7 +37,8 @@ import {
   DONE_STATUS,
   EMPTY_KANBAN_BOARD_FILTER,
   KANBAN_FILTER_UNSET,
-  KANBAN_PRIORITY_RANK
+  KANBAN_PRIORITY_RANK,
+  openDependencies
 } from '@shared/kanban'
 import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
 
@@ -63,10 +64,7 @@ function readinessOf(
   statusById: Map<string, string>
 ): KanbanCardReadiness | null {
   if (card.status === DONE_STATUS) return null
-  const open = (card.dependsOn ?? []).some((id) => {
-    const status = statusById.get(id)
-    return status !== undefined && status !== DONE_STATUS
-  })
+  const open = openDependencies(card.dependsOn, (id) => statusById.get(id)).length > 0
   return open ? 'blocked' : 'ready'
 }
 

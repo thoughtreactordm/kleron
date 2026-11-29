@@ -103,7 +103,6 @@ export function useChatSend() {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
   const { kickoff, resolveStreamCwd } = useKickoff()
-  const toast = useToast()
 
   /**
    * Record the turn's git baseline, add and persist the user bubble, and kick
@@ -398,12 +397,10 @@ export function useChatSend() {
       if (sent) owedHistory.delete(convId)
       if (!sent) {
         chatStore.completeAgentMessage(terminalId, false, 'error')
-        toast.add({
+        notifyError({
           title: 'Send failed',
           description:
-            'Agent session rejected the message — it may still be processing the previous turn.',
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
+            'Agent session rejected the message — it may still be processing the previous turn.'
         })
       }
     } catch (err) {

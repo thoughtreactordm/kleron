@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import type { KanbanCard } from '@shared/kanban'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { UNASSIGNED_WORKSTREAM, useKanbanStore } from '@renderer/stores/kanban'
@@ -72,12 +73,7 @@ export function useKanbanCardActions(): {
         color: 'neutral'
       })
     } catch (e) {
-      toast.add({
-        title: 'Could not delete card',
-        description: e instanceof Error ? e.message : String(e),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Could not delete card', error: e })
     }
   }
 

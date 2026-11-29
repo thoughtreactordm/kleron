@@ -157,7 +157,7 @@ const emit = defineEmits<{
 // or stops a stream (D-PANEL).
 const layoutStore = useLayoutStore()
 function focusConversation(): void {
-  layoutStore.openConversationPanel(props.group.conversationId)
+  void layoutStore.showConversationPanel(props.group.conversationId)
 }
 
 // Background-attention: this conversation has a pending permission or question.

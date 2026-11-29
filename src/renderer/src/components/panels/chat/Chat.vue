@@ -199,7 +199,7 @@
                 @approve-plan="approvePlan"
                 @reject-plan="rejectPlan"
                 @open-plan-markdown="openPlanInMarkdown"
-                @retry="retryLastMessage"
+                @retry="retryReported"
               />
             </template>
           </UChatMessages>
@@ -607,6 +607,7 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage } from '@shared/errorStrategy'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
@@ -795,7 +796,6 @@ const { agents } = useAgentConfig()
 const { sendMessage, drainQueue } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
-const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
 
 const input = computed({
@@ -1519,6 +1519,8 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   } catch (err) {
     chatStore.isReplayingHistory = false
     chatStore.replayTerminalId = null
+    // The turn is already gone from the thread: keep the prompt to send again.
+    restorePromptToInput()
     throw err
   }
 
@@ -1552,12 +1554,11 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
       chatStore.isReplayingHistory = false
       chatStore.replayTerminalId = null
       restorePromptToInput()
-      toast.add({
+      notifyError({
         title: 'Replay failed',
+        error: err,
         description:
-          err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
+          err instanceof Error ? undefined : 'Could not reconstruct conversation history.'
       })
       return
     }
@@ -1589,11 +1590,9 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   if (!sent) {
     chatStore.completeAgentMessage(terminalId, true, 'error')
     restorePromptToInput()
-    toast.add({
+    notifyError({
       title: 'Retry failed',
-      description: 'Session died before the message could be sent.',
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
+      description: 'Session died before the message could be sent. Send the message again.'
     })
   }
 }
@@ -1613,11 +1612,12 @@ async function onConversationSelect(conversationId: string): Promise<void> {
       route: viaZone ? 'replaceChatZoneConversation' : 'switchConversation'
     }
   })
-  if (viaZone) {
-    void layoutStore.replaceChatZoneConversation(conversationId)
-    return
-  }
-  void chatStore.switchConversation(conversationId)
+  const opening = viaZone
+    ? layoutStore.replaceChatZoneConversation(conversationId)
+    : chatStore.switchConversation(conversationId)
+  opening.catch((err: unknown) => {
+    notifyError({ title: "Couldn't open that chat", error: err })
+  })
 }
 
 async function onNewChat(): Promise<void> {
@@ -1625,6 +1625,14 @@ async function onNewChat(): Promise<void> {
     chatStore.startNewChat()
     return
   }
+  try {
+    await openNewChat()
+  } catch (err) {
+    notifyError({ title: "Couldn't start a new chat", error: err })
+  }
+}
+
+async function openNewChat(): Promise<void> {
   const id = await chatStore.createConversation()
   const viaZone = workspaceMode.value === 'chat' && showSidebar.value
   traceChatZone({
@@ -1677,7 +1685,16 @@ function onPanelKeydown(e: KeyboardEvent): void {
   onStopTurn()
 }
 
+/** /clear and the composer's Clear. Reports its own failure and never rejects. */
 async function clearChatThread(): Promise<void> {
+  try {
+    await detachToFreshChat()
+  } catch (err) {
+    notifyError({ title: "Couldn't clear the chat", error: err })
+  }
+}
+
+async function detachToFreshChat(): Promise<void> {
   const oldId = effectiveConvId.value
   // Clear detaches to a fresh conversation and the worktree stays with the old
   // one, so unapplied changes get the leave prompt first (WS24-13).
@@ -1850,8 +1867,8 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   }
 }
 
-/** Retry action for a failed agent start, offered on the error toast. */
-function retryFromToast(): void {
+/** Retry the last turn from a message's Retry or the error toast's, reporting a failed retry. */
+function retryReported(): void {
   retryLastMessage().catch((retryErr) => notifyError({ title: 'Retry failed', error: retryErr }))
 }
 
@@ -1874,7 +1891,15 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
     props.conversationId &&
     chatStore.getMessagesFor(props.conversationId).length > 0
   ) {
-    const newId = await chatStore.createConversation()
+    let newId: string
+    try {
+      newId = await chatStore.createConversation()
+    } catch (err) {
+      // Nothing was sent: put the typed text back so the user can send it again.
+      if (!input.value.trim()) input.value = queued.text
+      notifyError({ title: "Couldn't start a new chat for your message", error: err })
+      return
+    }
     const agent = composerAgent.value
     if (agent) chatStore.setComposerAgent(newId, agent)
     chatStore.setComposerEffort(newId, composerEffort.value)
@@ -1885,7 +1910,7 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   }
 
   await sendMessage(target, queued, {
-    onRetry: retryFromToast,
+    onRetry: retryReported,
     onConversation: async (convId) => {
       if (!forkFrom) return
       chatStore.setCurrentConversation(convId)
@@ -1918,6 +1943,13 @@ async function onSubmit(): Promise<void> {
   let queued: QueuedChatMessage
   try {
     queued = await composeQueued(text)
+  } catch (err) {
+    notifyError({
+      title: "Couldn't prepare your message",
+      error: err,
+      description: `${errorMessage(err)}. Your text is still in the composer: send it again.`
+    })
+    return
   } finally {
     composing = false
   }
@@ -1981,7 +2013,7 @@ async function pushQueued(id: string): Promise<void> {
       await nextTick()
     }
 
-    await sendMessage(effectiveConvId.value, target, { onRetry: retryFromToast })
+    await sendMessage(effectiveConvId.value, target, { onRetry: retryReported })
   } finally {
     chatStore.endQueueDispatch(effectiveConvId.value)
   }

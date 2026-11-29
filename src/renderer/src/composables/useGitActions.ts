@@ -5,6 +5,9 @@ import { useGitStore } from '@renderer/stores/git'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
+import { notifyError } from '@renderer/utils/notifyError'
+import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
@@ -182,16 +185,26 @@ export function useGitActions(): UseGitActions {
       Promise.all([
         // Untracked files have no HEAD version, so don't spawn git to learn that.
         entry.status === '?' ? '' : headContent(entry.path),
-        isDeleted ? '' : window.api.fsReadFile(abs).catch(() => '')
-      ]).then(([originalContent, modifiedContent]) => {
-        reviewStore.openDiff({
-          filepath: abs,
-          title: basename(entry.path),
-          language: languageFromExt(entry.path),
-          originalContent,
-          modifiedContent
-        })
-      })
+        isDeleted ? '' : readWorkingTreeSide(abs)
+      ]).then(
+        ([originalContent, modifiedContent]) => {
+          reviewStore.openDiff({
+            filepath: abs,
+            title: basename(entry.path),
+            language: languageFromExt(entry.path),
+            originalContent,
+            modifiedContent
+          })
+        },
+        // Unreadable (no permission, outside the workspace): leave it out of
+        // the review queue rather than queue a diff against a blank file.
+        (err: unknown) =>
+          notifyError({
+            title: `Couldn't queue ${entry.path} for review`,
+            error: err,
+            icon: 'i-lucide-file-x'
+          })
+      )
     })
   }
 
@@ -218,10 +231,21 @@ export function useGitActions(): UseGitActions {
     if (!projectPath) return
     const absolutePath = `${projectPath}/${relativePath}`
 
-    const [originalContent, modifiedContent] = await Promise.all([
-      window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
-      window.api.fsReadFile(absolutePath).catch(() => '')
-    ])
+    let originalContent: string
+    let modifiedContent: string
+    try {
+      ;[originalContent, modifiedContent] = await Promise.all([
+        window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+        readWorkingTreeSide(absolutePath)
+      ])
+    } catch (err) {
+      notifyError({
+        title: `Couldn't open the diff for ${relativePath}`,
+        error: err,
+        icon: 'i-lucide-file-x'
+      })
+      return
+    }
 
     // Queue then activate: `openDiff` only records the file, `setActive` is what
     // opens the interactive diff in the editor.
@@ -265,17 +289,25 @@ export function useGitActions(): UseGitActions {
   }
 
   async function stageAll(): Promise<void> {
-    for (const entry of [...gitStore.unstagedFiles]) {
-      await window.api.gitStage(entry.path)
+    try {
+      for (const entry of [...gitStore.unstagedFiles]) {
+        await window.api.gitStage(entry.path)
+      }
+      await gitStore.refreshPanel()
+    } catch (e) {
+      showError('stage', errorMessage(e))
     }
-    await gitStore.refreshPanel()
   }
 
   async function unstageAll(): Promise<void> {
-    for (const entry of [...gitStore.stagedFiles]) {
-      await window.api.gitUnstage(entry.path)
+    try {
+      for (const entry of [...gitStore.stagedFiles]) {
+        await window.api.gitUnstage(entry.path)
+      }
+      await gitStore.refreshPanel()
+    } catch (e) {
+      showError('unstage', errorMessage(e))
     }
-    await gitStore.refreshPanel()
   }
 
   // --- Commit / push / pull ---
@@ -318,6 +350,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('push', errorMessage(e))
+      notifyGitSyncFailure('push', e, push)
     } finally {
       loading.value.push = false
     }
@@ -337,6 +370,8 @@ export function useGitActions(): UseGitActions {
     } catch (e) {
       const action = loading.value.commit ? 'commit' : 'push'
       showError(action, errorMessage(e))
+      // The commit landed; only the push needs retrying.
+      if (action === 'push') notifyGitSyncFailure('push', e, push)
     } finally {
       loading.value.commit = false
       loading.value.push = false
@@ -351,6 +386,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('pull', errorMessage(e))
+      notifyGitSyncFailure('pull', e, pull)
     } finally {
       loading.value.pull = false
     }
@@ -364,6 +400,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('fetch', errorMessage(e))
+      notifyGitSyncFailure('fetch', e, fetch)
     } finally {
       loading.value.fetch = false
     }
@@ -450,17 +487,11 @@ export function useGitActions(): UseGitActions {
       const result = await ollamaGenerate(prompt, 'commitDraft')
       commitMessage.value = result.trim().replace(/^["']|["']$/g, '')
     } catch (err) {
-      const toast = useToast()
       const description =
         err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
           ? `Model not found. Update the model in Settings > Local Models.`
           : 'Could not reach Ollama. Check Settings > Local Models.'
-      toast.add({
-        title: 'Draft failed',
-        description,
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
+      notifyError({ title: 'Commit draft failed', error: err, description })
     } finally {
       draftLoading.value = false
     }

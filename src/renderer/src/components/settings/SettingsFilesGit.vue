@@ -15,14 +15,14 @@
         <UFormField
           v-show="vis('explorer.hideIgnoredFiles')"
           :label="label('explorer.hideIgnoredFiles')"
-          description="Drop git-ignored files and folders from the tree entirely. When off, ignored entries stay visible but dimmed."
+          :description="desc('explorer.hideIgnoredFiles')"
         >
           <USwitch v-model="hideIgnoredFiles" />
         </UFormField>
         <UFormField
           v-show="vis('explorer.search.maxResults')"
           :label="label('explorer.search.maxResults')"
-          description="Most matches a search keeps. Anything past the limit is left out."
+          :description="desc('explorer.search.maxResults')"
         >
           <UInputNumber
             v-model="searchMaxResults"
@@ -35,7 +35,7 @@
         <UFormField
           v-show="vis('explorer.deleteUndoSeconds')"
           :label="label('explorer.deleteUndoSeconds')"
-          description="How long the Undo toast stays after a delete in the Explorer. Afterwards the items go to the OS trash."
+          :description="desc('explorer.deleteUndoSeconds')"
         >
           <UInputNumber
             v-model="deleteUndoSeconds"
@@ -47,7 +47,7 @@
         <UFormField
           v-show="vis('general.skipDeleteConfirm')"
           :label="label('general.skipDeleteConfirm')"
-          description="When enabled, files are deleted immediately without a confirmation dialog."
+          :description="desc('general.skipDeleteConfirm')"
         >
           <USwitch v-model="skipDeleteConfirm" />
         </UFormField>
@@ -65,14 +65,14 @@
         <UFormField
           v-show="vis('general.confirmBeforeCheckout')"
           :label="label('general.confirmBeforeCheckout')"
-          description="Show a warning before switching branches when the working directory has uncommitted changes."
+          :description="desc('general.confirmBeforeCheckout')"
         >
           <USwitch v-model="confirmBeforeCheckout" />
         </UFormField>
         <UFormField
           v-show="vis('git.history.scope')"
           :label="label('git.history.scope')"
-          description="Which refs the History panel graph walks. Also switchable from the panel header."
+          :description="desc('git.history.scope')"
         >
           <USelect
             v-model="historyScope"
@@ -84,7 +84,7 @@
         <UFormField
           v-show="vis('git.history.maxCommits')"
           :label="label('git.history.maxCommits')"
-          description="Most commits the History panel loads, newest first. Older history is cut off at the bottom."
+          :description="desc('git.history.maxCommits')"
         >
           <UInput
             v-model.number="historyMaxCommits"
@@ -107,7 +107,7 @@
         <UFormField
           v-show="vis('media.waveformResolution')"
           :label="label('media.waveformResolution')"
-          description="Number of bars drawn in the audio waveform. Higher is more detailed but heavier to render."
+          :description="desc('media.waveformResolution')"
         >
           <UInput
             v-model.number="mediaWaveformResolution"
@@ -121,7 +121,7 @@
         <UFormField
           v-show="vis('media.defaultPlaybackSpeed')"
           :label="label('media.defaultPlaybackSpeed')"
-          description="Speed audio and video start playing at."
+          :description="desc('media.defaultPlaybackSpeed')"
         >
           <USelect
             v-model="mediaDefaultPlaybackSpeed"
@@ -146,7 +146,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

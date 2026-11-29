@@ -1,9 +1,14 @@
 import { errorMessage } from '@shared/errorStrategy'
+import { copyToClipboard } from './clipboard'
 
 export interface NotifyErrorAction {
   label: string
   icon?: string
-  onClick: () => void
+  /**
+   * May be async. A throw or rejection is caught here and reported as its own
+   * toast (without actions, so a failing Retry can't loop).
+   */
+  onClick: () => void | Promise<void>
 }
 
 export interface NotifyErrorOptions {
@@ -16,6 +21,12 @@ export interface NotifyErrorOptions {
   /** Lucide icon, default 'i-lucide-circle-alert' */
   icon?: string
   actions?: NotifyErrorAction[]
+  /**
+   * Rate limit across different errors (e.g. `createReportBudget`), asked only
+   * once the dedupe has let the toast through, so identical repeats don't use
+   * it up. A false return drops the toast. The console log still happens.
+   */
+  budget?: (now: number) => boolean
 }
 
 const DEDUPE_WINDOW_MS = 3000
@@ -47,12 +58,13 @@ export function notifyError(options: NotifyErrorOptions): void {
   if (lastShown !== undefined && now - lastShown < DEDUPE_WINDOW_MS) {
     return
   }
+  if (options.budget && !options.budget(now)) return
   recentToasts.set(dedupeKey, now)
 
   const actions = options.actions?.map((action) => ({
     label: action.label,
     icon: action.icon,
-    onClick: action.onClick
+    onClick: () => runAction(action)
   }))
 
   try {
@@ -65,6 +77,41 @@ export function notifyError(options: NotifyErrorOptions): void {
     })
   } catch {
     console.warn('[notifyError]', options.title, description)
+  }
+}
+
+/**
+ * A "Copy command" action: puts `command` on the clipboard so the user can run
+ * it in a terminal themselves. A copy the OS rejects is reported as a failed
+ * action.
+ */
+export function copyCommandAction(command: string, label = 'Copy command'): NotifyErrorAction {
+  return {
+    label,
+    icon: 'i-lucide-copy',
+    onClick: async () => {
+      if (!(await copyToClipboard(command))) throw new Error('The clipboard rejected the copy.')
+      try {
+        useToast().add({ title: 'Copied', description: command, icon: 'i-lucide-check' })
+      } catch {
+        // No toast host (tests, popouts without UApp): the copy still happened.
+      }
+    }
+  }
+}
+
+function reportActionFailure(action: NotifyErrorAction, error: unknown): void {
+  notifyError({ title: `${action.label} didn't work`, error })
+}
+
+function runAction(action: NotifyErrorAction): void {
+  try {
+    const result = action.onClick()
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      ;(result as Promise<void>).catch((error: unknown) => reportActionFailure(action, error))
+    }
+  } catch (error) {
+    reportActionFailure(action, error)
   }
 }
 

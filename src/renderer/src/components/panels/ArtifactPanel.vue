@@ -288,6 +288,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyError } from '@renderer/utils/notifyError'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import type { AlertProps, DropdownMenuItem } from '@nuxt/ui'
@@ -421,14 +422,11 @@ const versionItems = computed<DropdownMenuItem[][]>(() => [
 const { compareVersions, openVersionSource } = useArtifactVersionActions()
 
 async function runVersionAction(action: Promise<string | null>): Promise<void> {
-  const error = await action
-  if (error) {
-    toast.add({
-      title: 'Artifact',
-      description: error,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+  try {
+    const error = await action
+    if (error) notifyError({ title: 'Artifact version action failed', description: error })
+  } catch (error) {
+    notifyError({ title: 'Artifact version action failed', error })
   }
 }
 
@@ -500,7 +498,10 @@ const refineNotice = computed(
             label: 'Cancel',
             color: 'neutral',
             variant: 'subtle',
-            onClick: () => void refine.cancel()
+            onClick: () =>
+              refine.cancel().catch((error: unknown) => {
+                notifyError({ title: "Couldn't cancel the refine run", error })
+              })
           }
         ]
       }
@@ -543,12 +544,7 @@ async function startRefine(payload: ArtifactRefineTarget & { instruction: string
     await refine.start({ ...payload, artifactId: current.artifactId, version: current.version })
     refineOpen.value = false
   } catch (err) {
-    toast.add({
-      title: 'Refine',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: 'Refine', error: err })
   } finally {
     starting.value = false
   }
@@ -591,14 +587,22 @@ onBeforeUnmount(() => {
 
 // ── Toolbar actions ─────────────────────────────────────────────────────────
 
-function report(action: string, result: { saved: boolean; path?: string; error?: string }): void {
+type ToolbarResult = { saved: boolean; path?: string; error?: string }
+
+/** Toast a toolbar action's outcome, including an IPC call that rejected. */
+async function report(
+  action: string,
+  pending: ToolbarResult | Promise<ToolbarResult>
+): Promise<void> {
+  let result: ToolbarResult
+  try {
+    result = await pending
+  } catch (error) {
+    notifyError({ title: `${action} failed`, error })
+    return
+  }
   if (result.error) {
-    toast.add({
-      title: `${action} failed`,
-      description: result.error,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
+    notifyError({ title: `${action} failed`, description: result.error })
     return
   }
   // `saved: false` with no error is a cancelled dialog — say nothing.
@@ -609,16 +613,16 @@ function report(action: string, result: { saved: boolean; path?: string; error?:
 async function openExternal(): Promise<void> {
   const current = entry.value
   if (!current) return
-  report(
+  await report(
     'Opened in browser',
-    await window.api.artifactsOpenExternal(current.artifactId, current.version)
+    window.api.artifactsOpenExternal(current.artifactId, current.version)
   )
 }
 
 async function saveAs(): Promise<void> {
   const current = entry.value
   if (!current) return
-  report('Artifact saved', await window.api.artifactsSaveAs(current.artifactId, current.version))
+  await report('Artifact saved', window.api.artifactsSaveAs(current.artifactId, current.version))
 }
 
 async function saveScreenshot(): Promise<void> {
@@ -629,13 +633,15 @@ async function saveScreenshot(): Promise<void> {
   try {
     const dataUri = await view.capture()
     if (!dataUri) {
-      report('Screenshot', { saved: false, error: 'The artifact view is not ready yet.' })
+      await report('Screenshot', { saved: false, error: 'The artifact view is not ready yet.' })
       return
     }
-    report(
+    await report(
       'Screenshot saved',
-      await window.api.artifactsSaveScreenshot(current.artifactId, dataUri)
+      window.api.artifactsSaveScreenshot(current.artifactId, dataUri)
     )
+  } catch (error) {
+    notifyError({ title: "Couldn't capture the artifact", error })
   } finally {
     capturing.value = false
   }

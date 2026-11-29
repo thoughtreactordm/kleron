@@ -80,6 +80,7 @@ import {
 } from '@renderer/codemirror'
 import { formatCode } from '@renderer/formatting'
 import { notifyError } from '@renderer/utils/notifyError'
+import { revealFileAction } from '@renderer/utils/revealInFileManager'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
 import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
@@ -221,7 +222,16 @@ async function writeToDisk(content: string): Promise<boolean> {
     if (props.tab.filepath === settingsFilePath) {
       notifyError({ title: "Couldn't save settings.json", error: err })
     } else {
-      console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+      const path = props.tab.filepath
+      notifyError({
+        title: `Couldn't save ${path.split(/[\\/]/).pop() ?? path}`,
+        error: err,
+        icon: 'i-lucide-save-off',
+        actions: [
+          { label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: doSave },
+          revealFileAction(path)
+        ]
+      })
     }
     return false
   }

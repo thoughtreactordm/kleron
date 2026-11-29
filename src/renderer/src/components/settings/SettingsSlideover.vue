@@ -4,7 +4,8 @@
     title="Settings"
     close
     :ui="{
-      content: 'w-full max-w-[920px]',
+      // `sm:` so it beats Nuxt UI's right-side `sm:max-w-md`, which capped Settings at 448px.
+      content: 'w-full sm:max-w-[920px]',
       close:
         'top-4 end-auto -left-12 bg-default ring ring-default shadow-sm [-webkit-app-region:no-drag] max-[967px]:hidden',
       body: '!p-0 flex flex-col overflow-hidden'

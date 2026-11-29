@@ -14,6 +14,7 @@
 
 import { reactive, ref } from 'vue'
 import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
+import { notifyError } from '@renderer/utils/notifyError'
 
 export interface InstalledModel {
   name: string
@@ -150,7 +151,9 @@ async function installCommand(): Promise<OllamaInstallCommand> {
 }
 
 function openExternal(url: string): void {
-  void window.api.ollamaOpenExternal(url)
+  window.api.ollamaOpenExternal(url).catch((error: unknown) => {
+    notifyError({ title: "Couldn't open the Ollama link", error })
+  })
 }
 
 export function useOllamaModels(): {
