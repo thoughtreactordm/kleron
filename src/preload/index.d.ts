@@ -165,7 +165,7 @@ declare global {
         scope?: import('../shared/gitGraph').GraphScope
       }) => Promise<import('../shared/gitGraph').RawGraphCommit[]>
       gitRemoteUrl: () => Promise<string | null>
-      gitBranches: () => Promise<{ local: string[]; remote: string[] }>
+      gitBranches: () => Promise<import('../shared/gitGraph').GitBranchList>
       gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
       gitCheckoutBranch: (name: string) => Promise<void>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>

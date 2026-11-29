@@ -7,8 +7,11 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import type { GitRepoFailure } from '@shared/gitHealth'
+import type { GitBranchList } from '@shared/gitGraph'
 import { samePath } from '@renderer/utils/samePath'
 import { notifyError } from '@renderer/utils/notifyError'
+
+const emptyBranches = (): GitBranchList => ({ local: [], remote: [], heldByWorktree: {} })
 
 // Priority order: lower index = higher priority
 const STATUS_PRIORITY: GitFileStatusValue[] = [
@@ -44,7 +47,7 @@ export const useGitStore = defineStore('git', () => {
   const hasUpstream = ref(false)
   const ahead = ref(0)
   const behind = ref(0)
-  const branches = ref<{ local: string[]; remote: string[] }>({ local: [], remote: [] })
+  const branches = ref<GitBranchList>(emptyBranches())
   const commitLog = ref<
     Array<{ hash: string; fullHash: string; message: string; date: string; refs: string }>
   >([])
@@ -111,7 +114,7 @@ export const useGitStore = defineStore('git', () => {
     const [panelStatus, log, branchList] = await Promise.all([
       window.api.gitPanelStatus(),
       window.api.gitLog(20),
-      window.api.gitBranches().catch(swallowTransient({ local: [], remote: [] }, 'git branches'))
+      window.api.gitBranches().catch(swallowTransient(emptyBranches(), 'git branches'))
     ])
 
     const untrackedEntries = (panelStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
@@ -352,7 +355,7 @@ export const useGitStore = defineStore('git', () => {
     hasUpstream.value = false
     ahead.value = 0
     behind.value = 0
-    branches.value = { local: [], remote: [] }
+    branches.value = emptyBranches()
     commitLog.value = []
     repoFailure.value = null
     notifiedFailure = null

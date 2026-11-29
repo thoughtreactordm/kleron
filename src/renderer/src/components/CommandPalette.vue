@@ -946,6 +946,10 @@ const groups = computed((): any[] => {
       const local = filterAndScore(gitStore.branches.local)
       const remote = filterAndScore(gitStore.branches.remote)
 
+      // Git refuses to check out a branch another worktree holds; merge and
+      // rebase can still use it.
+      const held = gitOp.value === 'checkout' ? gitStore.branches.heldByWorktree : {}
+
       if (local.length) {
         result.push({
           id: 'git-branches-local',
@@ -954,7 +958,9 @@ const groups = computed((): any[] => {
           items: local.map((n) => ({
             id: `git-branch-local-${n}`,
             label: n,
-            icon: 'i-lucide-git-branch',
+            icon: held[n] ? 'i-lucide-git-fork' : 'i-lucide-git-branch',
+            description: held[n] ? `Checked out in worktree at ${held[n]}` : undefined,
+            disabled: !!held[n],
             onSelect: () => submitGitBranch(n)
           }))
         })

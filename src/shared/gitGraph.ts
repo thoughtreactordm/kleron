@@ -11,6 +11,17 @@ export interface GitRef {
   type: GitRefType
 }
 
+/** `git:branches`: local and origin branches, most recent commit first. */
+export interface GitBranchList {
+  local: string[]
+  remote: string[]
+  /**
+   * Local branches checked out in a worktree other than the active repo, keyed
+   * by branch, valued by that worktree's path. Git refuses to check these out.
+   */
+  heldByWorktree: Record<string, string>
+}
+
 export interface RawGraphCommit {
   hash: string
   parents: string[]
