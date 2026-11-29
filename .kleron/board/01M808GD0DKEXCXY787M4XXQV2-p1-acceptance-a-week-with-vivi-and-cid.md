@@ -1,7 +1,7 @@
 ---
 taskId: 01M808GD0DKEXCXY787M4XXQV2
 title: 'P1 acceptance: a week with Vivi and Cid'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - familiar
@@ -18,9 +18,9 @@ dependsOn:
   - 01M808ETATJXD1WE73T570QMH3
   - 01M808FE50TXPBF6CTFHQS1B10
 effort: medium
-order: 101
+order: 1
 created: '2026-11-21T23:54:15.947Z'
-updated: '2026-11-21T23:54:15.947Z'
+updated: '2026-11-29T04:17:09.595Z'
 ---
 [[spec-familiar-squad]] §12 P1. Human-verified in the dev instance from the main checkout.
 
