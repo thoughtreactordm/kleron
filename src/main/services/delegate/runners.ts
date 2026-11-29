@@ -27,6 +27,7 @@ import { promises as fs } from 'fs'
 import { join, resolve } from 'path'
 import type {
   PromptResponse,
+  SessionConfigOption,
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionNotification
@@ -848,6 +849,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       }
     )
   } catch (err) {
+    // surfaced: becomes the failed run result's error
     const error = deadline.timedOut()
       ? deadline.timeoutMessage()
       : params.signal?.aborted
@@ -986,6 +988,7 @@ function parseLine<T>(line: string): T | undefined {
   try {
     return JSON.parse(line) as T
   } catch {
+    // not a JSON line (plain CLI output): callers skip it
     return undefined
   }
 }
@@ -1084,6 +1087,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       const target = resolveSpawnTarget(spec.command, spec.args)
       proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
     } catch (err) {
+      // surfaced: resolved as the failed run's "Failed to launch" error
       deadline.dispose()
       resolve(
         logEnd(
@@ -1326,6 +1330,7 @@ export function parseClaudeOutput(
   try {
     parsed = JSON.parse(resultEventJson(stdout)) as ClaudeJsonResult
   } catch {
+    // surfaced: becomes the failed outcome's error
     return {
       ok: false,
       error: `claude produced unparseable output: ${stdout.trim().slice(0, 200)}`
@@ -1501,6 +1506,7 @@ export function parseCodexOutput(
     try {
       ev = JSON.parse(trimmed)
     } catch {
+      // non-JSON stdout line (CLI banner or partial chunk): skip it
       continue
     }
     if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
@@ -1528,6 +1534,7 @@ function codexErrorMessage(message: string | undefined): string | undefined {
     const inner = JSON.parse(message) as { error?: { message?: string } }
     return inner.error?.message ?? message
   } catch {
+    // message is plain text, not a wrapped JSON error: use it as is
     return message
   }
 }
@@ -1647,6 +1654,7 @@ export function parseCursorOutput(
   try {
     parsed = JSON.parse(resultEventJson(stdout)) as CursorJsonResult
   } catch {
+    // no parseable result event: handled just below as a failed outcome with the raw output
     parsed = undefined
   }
   if (!parsed || typeof parsed !== 'object') {
@@ -1740,6 +1748,7 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
       JSON.stringify(cursorDelegateConfig(allowBash, writable), null, 2)
     )
   } catch (err) {
+    // surfaced: returned as the failed run's error (and logged on the runner's end line)
     const error = `Refusing to run the Cursor delegate: could not write its permissions config (${
       err instanceof Error ? err.message : String(err)
     }).`
@@ -1799,6 +1808,7 @@ async function readFileState(path: string): Promise<AgyFileState> {
   try {
     return { existed: true, content: await fs.readFile(path) }
   } catch {
+    // file not there (yet): recorded as not existing
     return { existed: false }
   }
 }
@@ -1831,6 +1841,7 @@ async function revertAgyWrite(escape: AgyEscape): Promise<string> {
     }
     return 'The file is unchanged, so there was nothing to revert.'
   } catch (err) {
+    // surfaced: the "Not reverted" text is returned to the caller's refusal message
     return `Not reverted: ${err instanceof Error ? err.message : String(err)}.`
   }
 }
@@ -2083,6 +2094,12 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     let mode = 'default'
     try {
       await setOption('model', split.model)
+      // A run must never report a model it didn't use (WS26-8): if agy kept
+      // another model, fail rather than run on it under the requested name.
+      const modelNow = agyCurrentOption(options, 'model')
+      if (modelNow !== undefined && modelNow !== split.model) {
+        throw new Error(`agy kept "${modelNow}" instead of switching to "${split.model}"`)
+      }
       if (split.thought) {
         if (!agyOptionValues(options, 'thought_level').includes(split.thought)) {
           throw new Error(`${split.model} has no "${split.thought}" thinking level`)
@@ -2117,15 +2134,18 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     try {
       const first = await Promise.race([prompt, turnStopped])
       if (first === 'stopped') {
-        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {})
+        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {
+          // agy may already have exited; the cancel notification is advisory
+        })
         response = await Promise.race([
           prompt,
           new Promise<undefined>((r) => setTimeout(r, AGY_CANCEL_GRACE_MS))
-        ]).catch(() => undefined)
+        ]).catch(() => undefined) // the cancelled prompt rejects: no response to read
       } else {
         response = first
       }
     } catch (err) {
+      // surfaced: kept in `caught` and reported as "agy acp failed mid-turn" in the result
       caught = err
     }
 
@@ -2186,4 +2206,13 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     recordAgyCatalog(params.signIn, session.session, window)
     await session.close()
   }
+}
+
+/** The `currentValue` of a select config option, when agy reports one. */
+function agyCurrentOption(
+  options: SessionConfigOption[] | null | undefined,
+  id: string
+): string | undefined {
+  const option = options?.find((o) => o.id === id)
+  return option?.type === 'select' ? option.currentValue : undefined
 }

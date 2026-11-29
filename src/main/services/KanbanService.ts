@@ -130,6 +130,7 @@ export class KanbanService {
     try {
       return fs.existsSync(this.boardFilePath())
     } catch {
+      // existsSync only throws on exotic path errors: treat as not initialized
       return false
     }
   }
@@ -215,6 +216,7 @@ export class KanbanService {
     try {
       files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'))
     } catch {
+      // cards directory missing: an empty board
       return []
     }
     const cards: KanbanCard[] = []
@@ -247,6 +249,7 @@ export class KanbanService {
     try {
       return this.parseCardFile(file)
     } catch {
+      // unreadable or malformed card file: report it as not found (listCards skips these too)
       return null
     }
   }
@@ -379,7 +382,8 @@ export class KanbanService {
       if (opts?.archive) archiveFile(file)
       else fs.unlinkSync(file)
       return true
-    } catch {
+    } catch (err) {
+      console.error('[kanban:delete] could not delete card file', { taskId, file }, err)
       return false
     }
   }
@@ -426,6 +430,7 @@ export class KanbanService {
     try {
       files = fs.readdirSync(dir)
     } catch {
+      // cards directory doesn't exist yet: no card file to find
       return null
     }
     const match = files.find((f) => f.startsWith(`${taskId}-`) && f.endsWith('.md'))
@@ -449,6 +454,7 @@ export class KanbanService {
       try {
         return fs.statSync(filePath)
       } catch {
+        // file vanished between listing and stat; mtime is optional
         return null
       }
     })()

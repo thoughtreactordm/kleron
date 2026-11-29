@@ -62,7 +62,16 @@ export function parseSettingsText(text: string): Record<string, unknown> {
 function readJsonFile(filePath: string): Record<string, unknown> {
   try {
     return parseSettingsText(fs.readFileSync(filePath, 'utf-8'))
-  } catch {
+  } catch (err) {
+    // A missing file is a first launch. Anything else (corrupt JSON, not an
+    // object, unreadable) means the user's settings are being ignored.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn(
+        '[settings:load] could not read settings file, using defaults',
+        { filePath },
+        err
+      )
+    }
     return {}
   }
 }
