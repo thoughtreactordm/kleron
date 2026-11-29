@@ -1,16 +1,16 @@
 ---
 taskId: 01M3J58XBWYCKGKR62WKA4MC96
 title: 'diagnostics: log space lifecycle, chat-db skips and checkout-confirm outcomes'
-status: in-progress
+status: done
 priority: high
 labels:
   - diagnostics
   - error-handling
 workstream: WS26
 workstreamId: WS26-6
-order: 4
+order: 7
 created: '2026-09-27T19:25:35.605Z'
-updated: '2026-11-29T22:51:44.844Z'
+updated: '2026-11-29T22:58:26.205Z'
 ---
 **B0 prod-build QA (0.23.2, 2026-09-27) could not verify four results from `diagnostics.jsonl`, because the flows behind them leave no line in the log. Projects are now spaces (WS35), so the scope below is the space lifecycle.**
 

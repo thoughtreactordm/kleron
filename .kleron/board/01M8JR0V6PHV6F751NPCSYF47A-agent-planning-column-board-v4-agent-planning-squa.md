@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR0V6PHV6F751NPCSYF47A
 title: Agent Planning column (board v4) + `agent-planning` squad trigger
-status: backlog
+status: todo
 priority: high
 labels:
   - v1
@@ -11,9 +11,9 @@ workstream: WS43
 workstreamId: WS43-6
 dependsOn:
   - 01M8JR00RE2FBN81G9YSCPY8AH
-order: 48
+order: 26
 created: '2026-11-29T04:11:43.188Z'
-updated: '2026-11-29T04:11:43.188Z'
+updated: '2026-11-29T23:32:04.530Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 B-lite, Column and Trigger (K8, K13, K14, K50).
 

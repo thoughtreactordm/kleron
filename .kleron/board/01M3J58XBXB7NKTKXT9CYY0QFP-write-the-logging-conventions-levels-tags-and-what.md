@@ -3,7 +3,7 @@ taskId: 01M3J58XBXB7NKTKXT9CYY0QFP
 title: >-
   Write the logging conventions: levels, tags and what must reach
   diagnostics.jsonl
-status: todo
+status: in-review
 priority: high
 labels:
   - diagnostics
@@ -11,9 +11,9 @@ labels:
   - docs
 workstream: WS26
 workstreamId: WS26-7
-order: 32
+order: 6
 created: '2026-09-27T19:25:35.605Z'
-updated: '2026-11-10T22:10:37.915Z'
+updated: '2026-11-29T23:02:10.232Z'
 ---
 **Do this first. WS26-8 and WS26-9 audit the whole app against these rules, so the rules need to exist before the audit starts. The renderer half of the rules depends on WS26-6, which adds the `diagEvent` helper they point to.**
 
