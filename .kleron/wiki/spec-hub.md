@@ -305,7 +305,7 @@ P3-a, P3-e and the greeting half of P3-f can start in parallel. P3-b and P3-c bo
 
 | # | Card | Depends on |
 | --- | --- | --- |
-| P4-0 (WS35-27) | **Spike: the SSH helper channel.** A throwaway helper over `ssh` stdio, run against a LAN host and a Tailscale host. Measure: connect and upload time; round trips for readdir, readFile and stat on a large repo; chokidar events relayed; ripgrep streaming; a pty over the channel (resize, signals, Ctrl+C); the MCP reverse tunnel with Claude, Codex and Cursor configs; a forwarded Vite dev server in Preview, HMR included; children killed when the channel drops; Windows `ssh.exe`. Report findings here and cut P4-a onward. | none |
+| P4-0 (WS35-27) | **Spike: the SSH helper channel.** A throwaway helper over `ssh` stdio, run against a LAN host and a Tailscale host. Measure: connect and upload time; round trips for readdir, readFile and stat on a large repo; chokidar events relayed; ripgrep streaming; a pty over the channel (resize, signals, Ctrl+C); the MCP reverse tunnel with Claude, Codex and Cursor configs; a forwarded Vite dev server in Preview, HMR included; children killed when the channel drops (the whole process group: a SIGKILLed client orphans Codex, per sandboxing §8 B4); Windows `ssh.exe`. Added from the sandboxing probe: Claude's native sandbox on the host (bubblewrap and socat present, refusal text), git identity on the host, and the S9 git guard's cost over the channel. Report findings here and cut P4-a onward. | none |
 
 Provisional, cut after the spike: `SpaceHost` + `LocalHost` with call sites moved surface by surface; the helper and `SshHost`; Explorer, Editor and Git over the host; watchers and PM services over the host; search; terminals; agent spawns (Claude onto the seam) with preflight; MCP and Preview tunnels; language servers on the host; reconnect and `unreachable`; Add Detached Space.
 
@@ -317,6 +317,11 @@ Provisional, cut after the spike: `SpaceHost` + `LocalHost` with call sites move
 - **Sandboxing S3 (attach only)** holds for SSH. Devcontainer is the one case where Kleron starts the target (`devcontainer up`).
 - **Sandboxing S4 and §5.1 (`ExecutionTarget` in `resolveSpawnTarget`)** are superseded by `SpaceHost` (H40). Layer B becomes a `SpaceHost`.
 - **Sandboxing S6 (Familiar stays local)** holds through P4. Familiar reaches Detached Spaces in P5, once the gate hooks run on the host (H46).
+- **Sandboxing probe findings (WS11-10, 2026-11-29, [[spec-agent-sandboxing]] §8)** bear on P4 and P5:
+  - **Confirmed:** stream-json passes through an exec wrapper unchanged. H45's reverse tunnel is the right MCP route: every container-network route hit a problem, namely the host firewall (`ufw` drops `docker0`), Podman's loopback mapping, and the WS38-4 Host check.
+  - **H43 needs a process-group kill.** Docker's exec never forwarded SIGTERM, and Codex stops reading stdin after its prompt, so a helper that only closes its child's stdin leaves Codex running.
+  - **Layer A runs where the agent runs.** WS44's native sandboxes need bubblewrap and socat **on the host**. The S9 git guard (`gitConfigGuard.ts`) reads `.git` with local `fs` and a local `git`, so in a Detached Space it has to go through `SpaceHost`, or sandboxed Codex is refused there.
+  - **Devcontainers are Docker containers,** so the Docker findings apply to H42 (open question 11).
 
 ## Non-goals
 
@@ -338,3 +343,4 @@ Provisional, cut after the spike: `SpaceHost` + `LocalHost` with call sites move
 8. **Idle but open.** *Resolved as H29:* an idle space stays live until it is closed.
 9. **Release target and workstream number.** *Resolved:* WS35, released as 0.28.0. 0.28.0 waits for P2, since P1 alone isn't feature complete.
 10. ~~**macOS navigation.**~~ Resolved 2026-11-13 as H20. The traffic lights pushed the logo about 72px past the strip it opens. Three corner concepts were mocked up (artifacts `macos-spaces-strip-00-the-problem` and A to C; sources and generator in `docs/plans/hub-mac/`); B was chosen. Still to verify on a Mac: where the lights reappear during the full-screen reveal (pointer at the top edge), and whether `env(titlebar-area-x)` follows a moved `trafficLightPosition`.
+11. **How a devcontainer space reaches Kleron's MCP, and with what identity** (from the sandboxing probe, P5). H42 runs agents through `devcontainer exec` but doesn't route MCP. The Docker findings for a container are: the host firewall drops bridge traffic, there is no `host.docker.internal` without `--add-host`, the Host check rejects the gateway name, files are root-owned unless the exec runs as the host uid, there's no git identity inside, and SIGTERM isn't forwarded. *Lean:* start the same helper inside the container with `devcontainer exec node …` and use H45's tunnel and H43's lifecycle unchanged, so a `DevcontainerHost` is mostly an `SshHost` with a different launcher. Needs Node in the container, and the preflight says so. Check `devcontainer exec`'s `remoteUser` and uid update and whether it copies `.gitconfig` before relying on them.
