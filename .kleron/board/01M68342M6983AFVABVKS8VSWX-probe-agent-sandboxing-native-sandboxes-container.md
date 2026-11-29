@@ -1,7 +1,7 @@
 ---
 taskId: 01M68342M6983AFVABVKS8VSWX
 title: Probe agent sandboxing (native sandboxes + container/sbx stdio transport)
-status: todo
+status: in-progress
 priority: medium
 labels:
   - sandboxing
@@ -9,9 +9,9 @@ labels:
 triageKind: suggestion
 workstream: WS11
 workstreamId: WS11-10
-order: 127
+order: 3
 created: '2026-10-31T04:22:41.023Z'
-updated: '2026-11-29T20:32:27.902Z'
+updated: '2026-11-29T20:36:05.120Z'
 ---
 Probe that gates every runtime card in [[spec-agent-sandboxing]] (placeholder id SBX-1). Use a throwaway harness only (e.g. gitignored under `.claude/`, like [[live-gate-harness]]). No product code. The output is a "Probe findings" section in the spec, with the locked answers.
 

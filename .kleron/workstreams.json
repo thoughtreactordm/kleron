@@ -47,7 +47,7 @@
       "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
       "color": "indigo",
       "order": 10,
-      "cardCounter": 10
+      "cardCounter": 11
     },
     {
       "tag": "WS12",
@@ -336,6 +336,18 @@
       "dependsOn": [
         "WS30",
         "WS37"
+      ]
+    },
+    {
+      "tag": "WS44",
+      "name": "Agent Sandboxing",
+      "description": "Layer A of [[spec-agent-sandboxing]]: turn on each agent CLI's own sandbox (Claude `sandbox.*` via inline `--settings`, Codex `workspace-write`) behind one setting, with mode defaults, a per-brand support line, and a refusal toast when the sandbox can't start (bubblewrap or socat missing). Decisions S1–S10. S8: a default read-deny list for secret stores. S9: Kleron reverts git command keys and hooks around sandboxed Codex turns (built in WS11-10). S10: Claude prompts for unlisted hosts, never auto-approved. Cursor is unsupported (its `--force` voids the sandbox); Kiro and HTTP-agentic are Kleron-executed and out of scope. Layer B (containers) moved to spec-hub's SpaceHost (H40) and its Detached Spaces phases. Probe: WS11-10, findings in §8 of the spec.",
+      "color": "teal",
+      "order": 41,
+      "cardCounter": 4,
+      "dependsOn": [
+        "WS11",
+        "WS24"
       ]
     }
   ],
