@@ -281,7 +281,7 @@ const api = {
     >,
   gitRemoteUrl: () => ipcRenderer.invoke('git:remoteUrl') as Promise<string | null>,
   gitBranches: () =>
-    ipcRenderer.invoke('git:branches') as Promise<{ local: string[]; remote: string[] }>,
+    ipcRenderer.invoke('git:branches') as Promise<import('../shared/gitGraph').GitBranchList>,
   gitCreateBranch: (name: string, checkout?: boolean) =>
     ipcRenderer.invoke('git:createBranch', { name, checkout }) as Promise<void>,
   gitCheckoutBranch: (name: string) =>

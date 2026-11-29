@@ -71,6 +71,27 @@ describe('registerGitHandlers review fixes', () => {
     })
   })
 
+  describe('git:branches', () => {
+    it('names the worktree holding a branch, but not the active one', async () => {
+      h.git.raw.mockResolvedValue(
+        [
+          '*\0refs/heads/main\0/repo',
+          ' \0refs/heads/feature/in-worktree\0C:/Temp/scratch-wt',
+          ' \0refs/heads/idle\0',
+          ' \0refs/remotes/origin/HEAD\0',
+          ' \0refs/remotes/origin/main\0',
+          ''
+        ].join('\n')
+      )
+
+      expect(await invoke('git:branches')).toEqual({
+        local: ['main', 'feature/in-worktree', 'idle'],
+        remote: ['main'],
+        heldByWorktree: { 'feature/in-worktree': 'C:/Temp/scratch-wt' }
+      })
+    })
+  })
+
   describe('git:discardFile', () => {
     it('restores a newly staged file that was edited again from the index, never deleting it', async () => {
       h.git.status.mockResolvedValue({
