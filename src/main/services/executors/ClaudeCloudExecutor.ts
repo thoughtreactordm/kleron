@@ -25,6 +25,7 @@ import type {
   ExecutionRequest
 } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { resolveLoginShellPATH } from '../../platform'
 
 const execFileAsync = promisify(execFile)
 
@@ -159,16 +160,7 @@ function defaultResolveCwd(): string {
 }
 
 function buildCliEnv(): NodeJS.ProcessEnv {
-  let loginPath: string | null = null
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { resolveLoginShellPATH } = require('../shells') as {
-      resolveLoginShellPATH: () => string | null
-    }
-    loginPath = resolveLoginShellPATH()
-  } catch {
-    // vitest / non-electron — fall through to process.env.PATH
-  }
+  const loginPath = resolveLoginShellPATH()
   return {
     ...process.env,
     ...(loginPath ? { PATH: loginPath } : {})

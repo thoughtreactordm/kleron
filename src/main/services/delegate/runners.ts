@@ -57,7 +57,7 @@ import {
 import { isToolRejection, providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
-import { resolveLoginShellPATH } from '../shells'
+import { resolveLoginShellPATH } from '../../platform'
 import { resolveSpawnTarget } from '../../platform/executable'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,

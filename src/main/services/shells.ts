@@ -16,12 +16,6 @@ import {
   canRunExecutable
 } from '../platform'
 
-// Compatibility re-export. ~10 modules still import resolveLoginShellPATH from
-// here (two of them via a lazy require()), so migrating them to '../platform'
-// is its own change — tracked on the platform backlog. New code should import
-// from '../platform' directly.
-export { resolveExecutable, resolveLoginShellPATH, getLoginShellPath }
-
 interface ShellCandidate {
   id: ResolvedTerminalShellId
   label: string

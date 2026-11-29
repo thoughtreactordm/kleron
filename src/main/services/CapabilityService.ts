@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 
-import { resolveLoginShellPATH } from './shells'
+import { resolveLoginShellPATH } from '../platform'
 import { resolveExecutable, resolveSpawnTarget } from '../platform/executable'
 import { resolvePiperBinary } from './speech/piperPaths'
 import { resolveWhisperBinary } from './speech/whisperPaths'

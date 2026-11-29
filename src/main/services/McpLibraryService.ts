@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { promisify } from 'util'
-import { resolveLoginShellPATH } from './shells'
+import { resolveLoginShellPATH } from '../platform'
 import { resolveSpawnTarget } from '../platform/executable'
 import type { McpLibraryClient, McpLibraryScope, McpLibraryEntry } from '@shared/mcpRegistry'
 

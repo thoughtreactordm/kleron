@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 
-import { resolveLoginShellPATH } from './shells'
+import { resolveLoginShellPATH } from '../platform'
 import { settingsService } from './SettingsService'
 import type { OllamaStatus, OllamaInstallCommand } from '@shared/ollamaRegistry'
 

@@ -2,13 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import {
-  listAvailableShells,
-  resolveShell,
-  getShellSpawnConfig,
-  resolveExecutable
-} from '../shells'
-import { clearExecutableCache } from '../../platform'
+import { listAvailableShells, resolveShell, getShellSpawnConfig } from '../shells'
+import { clearExecutableCache, resolveExecutable } from '../../platform'
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
