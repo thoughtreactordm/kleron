@@ -13,6 +13,7 @@
 // Reference: WS-A — Preview Session Layer §Architecture, §Lifecycle invariants.
 // =============================================================================
 
+import { isPrimaryModifier } from '@shared/platform'
 import path from 'node:path'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
@@ -1562,8 +1563,7 @@ export class PreviewSessionManager extends EventEmitter {
       // preview.zoom* shortcuts work while the page has focus) act on THIS
       // view. Handled here, not forwarded, so the default Electron menu's zoom
       // roles never reach the page and the session record stays authoritative.
-      const primaryMod = process.platform === 'darwin' ? input.meta : input.control
-      if (primaryMod) {
+      if (isPrimaryModifier(input)) {
         const zoomKey = zoomKeyFromCode(input.code)
         if (zoomKey) {
           event.preventDefault()

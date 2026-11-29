@@ -7,6 +7,7 @@
 // NOT an option, since relative requires do not survive the bundle into
 // `out/main/index.js`.
 
+import { isLinux } from '@shared/platform'
 import {
   SECRET_ENC_PREFIX,
   SECRET_PLAIN_PREFIX,
@@ -42,7 +43,7 @@ function electronCrypto(): SecretCrypto {
     isAvailable: async () => {
       try {
         if (!(await safeStorage.isAsyncEncryptionAvailable())) return false
-        if (process.platform !== 'linux') return true
+        if (!isLinux()) return true
         // With no reachable keyring the async API still reports available but
         // encrypts under Chromium's hardcoded Linux key (`v10`), where the sync
         // API reported unavailable. Only `v11` is keyring-backed; treat anything

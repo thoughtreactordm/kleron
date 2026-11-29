@@ -16,6 +16,7 @@
 // stub — see stores/__tests__ conventions.
 // =============================================================================
 
+import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -108,7 +109,7 @@ export function isAlive(pid: number): boolean {
     process.kill(pid, 0)
     return true
   } catch (e) {
-    if (process.platform === 'win32') return false
+    if (isWindows()) return false
     return (e as NodeJS.ErrnoException).code === 'EPERM'
   }
 }

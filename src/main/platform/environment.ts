@@ -1,3 +1,4 @@
+import { isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -12,7 +13,7 @@ let _cachedLoginPATH: string | null = null
  * Returns null on Windows.
  */
 export function getLoginShellPath(): string | null {
-  if (process.platform === 'win32') return null
+  if (isWindows()) return null
 
   const envShell = process.env.SHELL
   if (envShell && path.isAbsolute(envShell) && isExecutableFile(envShell)) return envShell
@@ -22,7 +23,7 @@ export function getLoginShellPath(): string | null {
     return userInfo.shell
   }
 
-  if (process.platform === 'darwin') {
+  if (isMac()) {
     try {
       const raw = execFileSync('dscl', ['.', '-read', `/Users/${userInfo.username}`, 'UserShell'], {
         encoding: 'utf8'
@@ -102,7 +103,7 @@ function fallbackPATH(): string {
  * Returns null only on Windows or when no login shell can be found.
  */
 export function resolveLoginShellPATH(): string | null {
-  if (process.platform === 'win32') return null
+  if (isWindows()) return null
   if (_cachedLoginPATH !== null) return _cachedLoginPATH
 
   const shellPath = getLoginShellPath()
@@ -152,7 +153,7 @@ export function buildAgentSpawnEnv(): Record<string, string> {
   }
   env.TERM = 'xterm-256color'
   env.COLORTERM = env.COLORTERM || 'truecolor'
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     const loginPATH = resolveLoginShellPATH()
     env.PATH =
       loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'

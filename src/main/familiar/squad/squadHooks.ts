@@ -19,6 +19,7 @@
 // gate refuses both, but fails open; GitHub branch protection on main is the
 // backstop for that (`BRANCH_PROTECTION_NOTE`). Electron-free.
 
+import { isWindows, toPosixPath } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { simpleGit } from 'simple-git'
@@ -70,7 +71,7 @@ export interface SquadWorktree extends SquadWorktreeMarker {
 
 /** A single-quoted sh word. Windows paths go forward-slashed for Git's sh. */
 function shQuote(text: string): string {
-  const posix = process.platform === 'win32' ? text.replace(/\\/g, '/') : text
+  const posix = isWindows() ? toPosixPath(text) : text
   return `'${posix.replace(/'/g, `'\\''`)}'`
 }
 

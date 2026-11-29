@@ -7,6 +7,7 @@
 // fix commands. Grouped: a project's audit can list a hundred advisories, so
 // they share one triage card.
 
+import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -71,10 +72,9 @@ const looksLikeJson = (text: string): boolean => /^\s*[[{]/.test(text)
 
 /** The project's virtualenv Python, when it has one at `.venv`. */
 function venvPython(root: string): string | null {
-  const candidates =
-    process.platform === 'win32'
-      ? [path.join(root, '.venv', 'Scripts', 'python.exe')]
-      : [path.join(root, '.venv', 'bin', 'python')]
+  const candidates = isWindows()
+    ? [path.join(root, '.venv', 'Scripts', 'python.exe')]
+    : [path.join(root, '.venv', 'bin', 'python')]
   return candidates.find((p) => fs.existsSync(p)) ?? null
 }
 

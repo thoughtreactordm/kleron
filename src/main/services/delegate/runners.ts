@@ -22,6 +22,7 @@
 // docs for preload) lives in `./index`, which injects `provider`, `tools`, and
 // `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
 
+import { isWindows } from '@shared/platform'
 import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
 import { join, resolve } from 'path'
@@ -1444,7 +1445,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
 
 // Codex
 
-const CODEX_COMMAND = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+const CODEX_COMMAND = isWindows() ? 'codex.cmd' : 'codex'
 
 /**
  * Parse `codex exec --json` JSONL. The answer is the LAST `agent_message` item

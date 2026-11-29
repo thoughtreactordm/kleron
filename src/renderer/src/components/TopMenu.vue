@@ -9,7 +9,7 @@
   >
     <template #left>
       <div
-        v-if="!isMac"
+        v-if="!isMac()"
         class="flex items-center gap-2"
         @pointerdown.capture="captureMenuTarget"
       >
@@ -322,6 +322,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMac } from '@shared/platform'
 import Logo from './layout/Logo.vue'
 import HubLogoButton from './hub/HubLogoButton.vue'
 import HubGlyph from './hub/HubGlyph.vue'
@@ -421,12 +422,11 @@ const recentWorkspaces = computed(() =>
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
-const isMac = computed(() => window.api.platform === 'darwin')
 // macOS keeps the corner for the logo (H20): the lights sit after it, so the
 // header isn't inset past them; its left slot pads after them instead.
 const headerRootClass = computed(
   () =>
-    `titlebar-drag ${isMac.value ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
+    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
 )
 
 const openSourcePackages = [
@@ -826,7 +826,7 @@ const spacesMenu = computed<MenuBarItem>(() => {
 
 // macOS: main builds the native Spaces menu (after Go) from the same model,
 // rebuilt whenever it changes; picks come back over `menu:execute`.
-if (isMac.value) {
+if (isMac()) {
   // Compared as JSON: the model is rebuilt on any strip change (a branch, an
   // icon), most of which leave the menu as it was.
   watch(

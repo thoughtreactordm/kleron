@@ -9,6 +9,7 @@
  * Reduced motion is irrelevant to colour and is not read here.
  */
 
+import { isMac, isLinux } from '@shared/platform'
 import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
@@ -27,7 +28,7 @@ export function currentWindowChrome(): WindowChrome {
     darkSurface: settingsService.get('theme.darkSurface'),
     overrides: withNoctaliaColors(
       parseOverrides(settingsService.get('theme.overrides')),
-      process.platform === 'linux' && settingsService.get('theme.colorSource') === 'noctalia'
+      isLinux() && settingsService.get('theme.colorSource') === 'noctalia'
         ? getNoctaliaStatus().palette
         : null,
       mode
@@ -43,7 +44,7 @@ export function currentWindowChrome(): WindowChrome {
  * the header slides under the traffic lights outside fullscreen.
  */
 export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarOverlay | boolean {
-  if (process.platform === 'darwin') return true
+  if (isMac()) return true
   return {
     color: chrome.titlebar,
     symbolColor: chrome.titlebarSymbol,

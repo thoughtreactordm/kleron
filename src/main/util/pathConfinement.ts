@@ -1,3 +1,4 @@
+import { foldPathCase } from '@shared/platform'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -12,8 +13,8 @@ export function isWithinProjectRoot(root: string, candidate: string): boolean {
   // Fold case before resolving on win32, where the filesystem is
   // case-insensitive — a candidate that differs from `root` only in case
   // (`C:\Proj` vs `c:\proj`) still resolves inside it.
-  const foldedRoot = process.platform === 'win32' ? root.toLowerCase() : root
-  const foldedCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate
+  const foldedRoot = foldPathCase(root)
+  const foldedCandidate = foldPathCase(candidate)
   const abs = path.resolve(foldedRoot, foldedCandidate)
   const rel = path.relative(foldedRoot, abs)
   return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel))

@@ -24,6 +24,7 @@
 //
 // Electron-free, like `./commandPolicy`, so it stays unit-testable.
 
+import { isWindows } from '@shared/platform'
 import type { AgentBrand, GateHookWire, ShellGateWire } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
 import { DELEGATE_BRAND_OF_AGENT } from '../../../shared/delegate/route'
@@ -553,6 +554,6 @@ function quoteArg(arg: string): string {
  */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
-  if (process.platform === 'win32') return invocation
+  if (isWindows()) return invocation
   return `/usr/bin/env ELECTRON_RUN_AS_NODE=1 ${invocation}`
 }

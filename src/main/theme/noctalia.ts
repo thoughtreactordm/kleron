@@ -1,3 +1,4 @@
+import { isLinux } from '@shared/platform'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -60,14 +61,13 @@ export function stopNoctaliaThemeSync(): void {
 }
 
 function syncSource(): void {
-  const enabled =
-    process.platform === 'linux' && settingsService.get('theme.colorSource') === 'noctalia'
+  const enabled = isLinux() && settingsService.get('theme.colorSource') === 'noctalia'
   if (!enabled) {
     stopNoctaliaThemeSync()
     publish({
       ...status,
       palette: null,
-      state: process.platform === 'linux' ? 'disabled' : 'unsupported',
+      state: isLinux() ? 'disabled' : 'unsupported',
       message: ''
     })
     return
@@ -121,8 +121,7 @@ export function installNoctaliaThemeSync(): void {
     return status
   })
   ipcMain.handle('theme:noctaliaSetup', (_event, version: NoctaliaVersion) => {
-    if (process.platform !== 'linux')
-      throw new Error('Noctalia integration is available on Linux only.')
+    if (!isLinux()) throw new Error('Noctalia integration is available on Linux only.')
     const legacyDir = process.env.NOCTALIA_CONFIG_DIR
     const modernDir = process.env.NOCTALIA_CONFIG_HOME
     if (version === 'auto' && legacyDir && modernDir && legacyDir !== modernDir) {

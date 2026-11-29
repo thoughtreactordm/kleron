@@ -9,6 +9,7 @@
 // currentProjectPath) were swapped for getMainWindow() / getCurrentProjectPath().
 // =============================================================================
 
+import { isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -88,7 +89,7 @@ function buildTerminalEnv(
   env.COLORTERM = env.COLORTERM || 'truecolor'
   env.SHELL = shellPath
 
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     const loginPATH = resolveLoginShellPATH()
     env.PATH =
       loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
@@ -127,7 +128,7 @@ function resolveNodePtyNativeDir(packageRoot: string): string | null {
 }
 
 function ensureNodePtySpawnHelper(): string | null {
-  if (process.platform !== 'darwin') return null
+  if (!isMac()) return null
 
   const packageRoot = resolveNodePtyPackageRoot()
   if (!packageRoot) return 'Unable to resolve node-pty package root.'
@@ -171,7 +172,7 @@ function ensureNodePtySpawnHelper(): string | null {
 }
 
 function getNodePtySpawnHelperStatus(): string | null {
-  if (process.platform !== 'darwin') return null
+  if (!isMac()) return null
 
   const packageRoot = resolveNodePtyPackageRoot()
   if (!packageRoot) return 'node-pty helper: package root unresolved'
@@ -211,7 +212,7 @@ function spawnPtyWithFallback(
       env: opts.env
     })
   } catch (err) {
-    if (opts.command || process.platform === 'win32' || args.length === 0) {
+    if (opts.command || isWindows() || args.length === 0) {
       throw err
     }
 

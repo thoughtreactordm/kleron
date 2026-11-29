@@ -1,3 +1,4 @@
+import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { execFileSync } from 'child_process'
@@ -45,7 +46,7 @@ function isRegularFile(filePath: string): boolean {
 
 export function isExecutableFile(filePath: string): boolean {
   try {
-    if (process.platform !== 'win32') {
+    if (!isWindows()) {
       fs.accessSync(filePath, fs.constants.X_OK)
     }
     return isRegularFile(filePath)
@@ -259,7 +260,7 @@ export function resolveExecutable(
   command: string,
   options?: ResolveExecutableOptions
 ): string | null {
-  if (process.platform === 'win32') {
+  if (isWindows()) {
     return resolveWindowsExecutable(command, options)
   }
   return resolvePosixExecutable(command, options)
@@ -333,7 +334,7 @@ const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"/i
  * Anything else, and every non-Windows platform, passes through.
  */
 export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget {
-  if (process.platform !== 'win32') return { command, args }
+  if (!isWindows()) return { command, args }
   const resolved = resolveWindowsExecutable(command)
   if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { command, args }
 

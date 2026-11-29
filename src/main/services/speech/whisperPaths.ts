@@ -12,6 +12,7 @@
 // Models live under app.getPath('userData')/speech/whisper-models/ regardless
 // of dev/packaged. A user-provided binaryPath/modelPath always wins.
 
+import { isWindows } from '@shared/platform'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -29,12 +30,12 @@ export function resolveWhisperRoot(): string {
  * bundled binary, self-healing the exec bit lost in extraResources extraction.
  */
 export function resolveWhisperBinary(override?: string): string {
-  const exe = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli'
+  const exe = isWindows() ? 'whisper-cli.exe' : 'whisper-cli'
 
   const candidate = override?.trim() ? override.trim() : path.join(resolveWhisperRoot(), exe)
   if (!fs.existsSync(candidate)) throw new WhisperBinaryNotFoundError(candidate)
 
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     try {
       fs.accessSync(candidate, fs.constants.X_OK)
     } catch {

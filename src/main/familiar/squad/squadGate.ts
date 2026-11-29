@@ -3,6 +3,7 @@
 // Familiar never writes, which need Electron, the worktree's branch and the
 // job's allowance, and leaves the deciding to `hardLines.ts`.
 
+import { isMac } from '@shared/platform'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -23,9 +24,7 @@ function installDirs(): string[] {
   if (!app.isPackaged) return []
   const resources = process.resourcesPath
   // macOS: `Kleron.app/Contents/Resources` → the bundle. Elsewhere: the install folder.
-  return [
-    process.platform === 'darwin' ? path.resolve(resources, '..', '..') : path.dirname(resources)
-  ]
+  return [isMac() ? path.resolve(resources, '..', '..') : path.dirname(resources)]
 }
 
 /** Everything a job in `wt` may not write (R3). */

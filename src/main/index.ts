@@ -1,3 +1,4 @@
+import { isMac } from '@shared/platform'
 import { app, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
@@ -388,7 +389,7 @@ app.on('before-quit', () => {
 // explicitly with Cmd + Q. While Familiar keeps the app running it stays up in
 // the tray (§5.9).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !familiarKeepsAppRunning()) {
+  if (!isMac() && !familiarKeepsAppRunning()) {
     app.quit()
   }
 })

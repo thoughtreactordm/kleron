@@ -12,6 +12,7 @@
 // Packaged → process.resourcesPath/piper/ and process.resourcesPath/voices/
 //            (electron-builder copies the matching platform dir via extraResources)
 
+import { isMac, isWindows, isLinux } from '@shared/platform'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -35,10 +36,10 @@ export function resolveVoicesDir(): string {
 
 /** Resolve + validate the Piper executable, self-healing the exec bit. */
 export function resolvePiperBinary(): string {
-  const exe = process.platform === 'win32' ? 'piper.exe' : 'piper'
+  const exe = isWindows() ? 'piper.exe' : 'piper'
   const bin = path.join(resolvePiperRoot(), exe)
   if (!fs.existsSync(bin)) throw new PiperBinaryNotFoundError(bin)
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     try {
       fs.accessSync(bin, fs.constants.X_OK)
     } catch {
@@ -70,12 +71,12 @@ export function resolveVoice(voiceId: string): { onnx: string; config: string } 
  */
 export function piperLibraryEnv(): NodeJS.ProcessEnv {
   const root = resolvePiperRoot()
-  if (process.platform === 'linux') {
+  if (isLinux()) {
     return {
       LD_LIBRARY_PATH: [root, process.env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter)
     }
   }
-  if (process.platform === 'darwin') {
+  if (isMac()) {
     return {
       DYLD_LIBRARY_PATH: [root, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(path.delimiter)
     }

@@ -1,3 +1,4 @@
+import { isWindows } from '@shared/platform'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 
@@ -33,7 +34,7 @@ export function cachedCapabilities(): CapabilityMap | null {
   return _cache
 }
 
-const CODEX_CMD = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+const CODEX_CMD = isWindows() ? 'codex.cmd' : 'codex'
 
 /**
  * Probe whether a CLI is present by running a cheap, side-effect-free command.

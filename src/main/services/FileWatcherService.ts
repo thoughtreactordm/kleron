@@ -1,3 +1,4 @@
+import { isMac } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import chokidar from 'chokidar'
@@ -28,7 +29,7 @@ const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 // each new PTY at once, so every shell read EOF and exited 0 with no prompt;
 // git spawns failed too. Linux keeps chokidar: inotify watches cost no
 // descriptors.
-const USE_NATIVE_RECURSIVE_WATCH = process.platform === 'darwin'
+const USE_NATIVE_RECURSIVE_WATCH = isMac()
 
 const GIT_POLL_INTERVAL_MS = 30_000
 

@@ -6,6 +6,8 @@
 // (`ctrl_shift_p`, `alt_arrowleft`); user overrides live in `settings.shortcuts`.
 // ---------------------------------------------------------------------------
 
+import { isPrimaryModifier } from '@shared/platform'
+
 /** Physical-key fallback (`e.code` → bare key) for Shift-shifted punctuation. */
 export function keyFromCode(code: string): string {
   const c = code.toLowerCase()
@@ -38,8 +40,7 @@ export function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean
   const parts = shortcut.toLowerCase().split('_')
   const key = parts.pop()!
   const mods = new Set(parts)
-  const isMac = /Mac/.test(navigator.platform)
-  if ((isMac ? e.metaKey : e.ctrlKey) !== mods.has('ctrl')) return false
+  if (isPrimaryModifier(e) !== mods.has('ctrl')) return false
   if (e.shiftKey !== mods.has('shift')) return false
   if (e.altKey !== mods.has('alt')) return false
   if (e.key.toLowerCase() === key) return true

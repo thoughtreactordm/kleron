@@ -1,3 +1,4 @@
+import { isLinux } from '@shared/platform'
 import { watch, onScopeDispose, ref, shallowRef } from 'vue'
 import { useColorMode, useMediaQuery, useThrottleFn } from '@vueuse/core'
 
@@ -196,9 +197,9 @@ export function useThemeSync(): void {
   // Until main reports the Noctalia palette, a repaint would resolve the theme
   // without it and briefly paint the un-tinted base theme over the cached vars
   // index.html replayed. Hold repaints for that first round trip instead.
-  const noctaliaPending = ref(window.api.platform === 'linux')
+  const noctaliaPending = ref(isLinux())
 
-  if (window.api.platform === 'linux') {
+  if (isLinux()) {
     let disposed = false
     let receivedUpdate = false
     let lastError = ''
@@ -259,7 +260,7 @@ export function useThemeSync(): void {
       // One validation gate between whatever is on disk and the resolver.
       overrides: withNoctaliaColors(
         parseOverrides(settings.get('theme.overrides')),
-        window.api.platform === 'linux' && settings.get('theme.colorSource') === 'noctalia'
+        isLinux() && settings.get('theme.colorSource') === 'noctalia'
           ? (noctaliaStatus.value?.palette ?? null)
           : null,
         resolvedColorMode.value
