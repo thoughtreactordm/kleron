@@ -324,6 +324,18 @@
       "dependsOn": [
         "WS28"
       ]
+    },
+    {
+      "tag": "WS43",
+      "name": "Spec-to-ship Kanban",
+      "description": "Kleron's kanban niche: spec-to-ship. An idea or ticket goes to Agent Planning, where a plan is written into a wiki spec and approved. The plan becomes cards that cite spec anchors. Agents work the cards, Kleron verifies the work with local CI it runs itself, the work is reviewed and lands, and the spec is reconciled. Target: 0.29.0. Supersedes WS30 Part B (WS30-7..17, never built). v1, label `v1`, is two thin loops. (A) The spec spine: a `spec` field on workstreams, `specRef` anchors on cards (decision ids or Obsidian `^block` ids), and section chips in the Wiki panel. (B-lite) Agent Planning: the column and the `agent-planning` squad trigger, `kleron_plan_propose`, the `plan` ask, approve-then-cut, and a watched chat kickoff when the squad is off. (F) The local CI core: a tracked `.kleron/checks.json`, a headless check runner, a parsed failure digest, the Verify column before In Review, and `kleron_run_checks`. After v1, in order: E1 inline review on any agent diff, G CI reach (merge gate, watch, pre-push on Kleron's own pushes, Hub status), E2 Agent Review, H local gitignored board, I tracker intake (planning intake, pull-only, no outward updates), J Hub decisions inbox. Deferred: per-phase reconciliation, too-big escalation, custom trigger columns. Spec: [[spec-spec-to-ship]]. Reasoning: [[explore-kanban-niche]].",
+      "color": "emerald",
+      "order": 40,
+      "cardCounter": 12,
+      "dependsOn": [
+        "WS30",
+        "WS37"
+      ]
     }
   ],
   "config": {
