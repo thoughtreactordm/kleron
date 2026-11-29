@@ -17,11 +17,12 @@ import { isPrimaryModifier } from '@shared/platform'
 import path from 'node:path'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import pty, { type IPty } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { currentWindowChrome } from '../window/windowTheme'
 import { getShellSpawnConfig } from '../services/shells'
+import { spawnPty } from '../platform/ptyHelper'
 import { DevServerRun } from './devServerRun'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
@@ -460,14 +461,14 @@ export class PreviewSessionManager extends EventEmitter {
     // tear it down for free.
     const shellConfig = getShellSpawnConfig(undefined, devCommand)
 
-    let term: ReturnType<typeof pty.spawn>
+    let term: IPty
     try {
       const spawnCwd = record.customCwd ? path.resolve(projectRoot, record.customCwd) : projectRoot
       const spawnEnv = record.customEnv
         ? { ...(process.env as Record<string, string>), ...record.customEnv }
         : (process.env as Record<string, string>)
 
-      term = pty.spawn(shellConfig.shell.path, shellConfig.args, {
+      term = spawnPty(shellConfig.shell.path, shellConfig.args, {
         name: 'xterm-color',
         cols: 120,
         rows: 30,
