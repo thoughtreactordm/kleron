@@ -192,6 +192,7 @@
               #default
             >
               <ChatMessageList
+                ref="messageListRef"
                 :messages="convMessages"
                 :timestamps="!!threadFamiliar"
                 @select-choice="submitChoice"
@@ -200,6 +201,7 @@
                 @reject-plan="rejectPlan"
                 @open-plan-markdown="openPlanInMarkdown"
                 @retry="retryReported"
+                @backfill="onTranscriptBackfill"
               />
             </template>
           </UChatMessages>
@@ -792,6 +794,7 @@ function applySuggestion(prompt: string): void {
 
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
+const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null)
 const { agents } = useAgentConfig()
 const { sendMessage, drainQueue } = useChatSend()
 const squadThreads = useSquadThreads()
@@ -1164,6 +1167,15 @@ async function showEarlierMessages(): Promise<void> {
 }
 
 /**
+ * Older messages were mounted above the visible ones (WS25-21). Chromium does
+ * not anchor a scroller sitting at offset 0, so a short first tail would slide
+ * down as they land; jumping back before paint keeps the bottom still.
+ */
+function onTranscriptBackfill(): void {
+  if (stickToBottom) scrollToBottom()
+}
+
+/**
  * Re-pin to the bottom after layout settles. Coalesced into a single rAF so a
  * burst of streaming deltas costs one scroll, and so the read of `scrollHeight`
  * happens after Vue has flushed its DOM patches (microtasks run before rAF).
@@ -1299,6 +1311,7 @@ async function revealMessage(convId: string, messageId: string): Promise<void> {
   }
   // Leave the reader at the message rather than re-pinning to the bottom.
   stickToBottom = false
+  messageListRef.value?.ensureMounted(messageId)
   await nextTick()
   requestAnimationFrame(() => {
     const el = scrollContainerRef.value?.querySelector<HTMLElement>(

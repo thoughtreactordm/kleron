@@ -543,6 +543,13 @@ function failedResult(
 
 /** Longest error text a diagnostics line carries: an upstream error can quote model output. */
 const MAX_LOGGED_ERROR_CHARS = 500
+/**
+ * One-shot output bounds (WS25-16). Stdout is parsed whole, so a run that
+ * outgrows its cap is killed and failed rather than truncated. Stderr is only
+ * ever quoted from its start, so it keeps a bounded head.
+ */
+const MAX_ONE_SHOT_STDOUT_CHARS = 32 * 1024 * 1024
+const MAX_ONE_SHOT_STDERR_CHARS = 64 * 1024
 
 /**
  * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
@@ -1090,6 +1097,16 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     let stdout = ''
     let stderr = ''
+    let overflowed = false
+    const appendStdout = (text: string): void => {
+      if (overflowed) return
+      if (stdout.length + text.length > MAX_ONE_SHOT_STDOUT_CHARS) {
+        overflowed = true
+        proc.kill('SIGKILL')
+        return
+      }
+      stdout += text
+    }
     // With `retainLine`, `toolCalls` or `toolResults`, stdout is framed into lines: each is
     // scanned for tool calls and only the kept ones are stored. `pending` holds
     // the unterminated tail until its newline arrives.
@@ -1129,7 +1146,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
           })
         }
       }
-      if (!spec.retainLine || spec.retainLine(line)) stdout += line + '\n'
+      if (!spec.retainLine || spec.retainLine(line)) appendStdout(line + '\n')
     }
     let settled = false
     const onAbort = (): void => {
@@ -1152,7 +1169,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     proc.stdout?.on('data', (chunk) => {
       deadline.touch()
       if (!framed) {
-        stdout += chunk.toString()
+        appendStdout(chunk.toString())
         return
       }
       const lines = (pending + chunk.toString()).split('\n')
@@ -1161,7 +1178,9 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     })
     proc.stderr?.on('data', (chunk) => {
       deadline.touch()
-      stderr += chunk.toString()
+      if (stderr.length < MAX_ONE_SHOT_STDERR_CHARS) {
+        stderr = (stderr + chunk.toString()).slice(0, MAX_ONE_SHOT_STDERR_CHARS)
+      }
     })
     proc.on('error', (err) => {
       done(fail(`${spec.command} failed: ${err.message}`))
@@ -1174,6 +1193,11 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       }
       if (spec.signal?.aborted) {
         done(fail(CANCELLED))
+        return
+      }
+      if (overflowed) {
+        const mb = MAX_ONE_SHOT_STDOUT_CHARS / (1024 * 1024)
+        done(fail(`${spec.command} produced more than ${mb} MB of output and was stopped`))
         return
       }
       const outcome = spec.parse(stdout, stderr, code)

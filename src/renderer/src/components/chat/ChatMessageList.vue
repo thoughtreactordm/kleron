@@ -1,6 +1,6 @@
 <template>
   <template
-    v-for="row in rows"
+    v-for="row in visible"
     :key="row.msg.id"
   >
     <USeparator
@@ -35,7 +35,12 @@
 // (which re-renders the parent Chat.vue) leaves this child's props referentially
 // unchanged, so Vue skips it entirely — avoiding O(messages) vnode work per
 // keystroke. The thread still re-renders when messages mutate (e.g. streaming).
+//
+// It mounts newest-first (WS25-21): the latest rows at once, the older ones in
+// idle chunks, so opening a thread is never one long mount.
 import { computed } from 'vue'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useTranscriptBackfill } from '@renderer/composables/useTranscriptBackfill'
 import type {
   ChoicePart,
   BinaryChoicePart,
@@ -66,6 +71,14 @@ const rows = computed(() => {
   return folded.map((r, i) => ({ ...r, time: marks[i] ?? {} }))
 })
 
+const { conversationId } = useChatConversation()
+const { visible, ensureMounted } = useTranscriptBackfill(rows, (row) => row.msg.id, {
+  resetKey: () => conversationId.value,
+  onChunk: () => emit('backfill')
+})
+
+defineExpose({ ensureMounted })
+
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
@@ -73,5 +86,7 @@ const emit = defineEmits<{
   (e: 'rejectPlan', part: PlanPart): void
   (e: 'openPlanMarkdown', part: PlanPart): void
   (e: 'retry'): void
+  /** Older rows were just mounted above the ones on screen. */
+  (e: 'backfill'): void
 }>()
 </script>
