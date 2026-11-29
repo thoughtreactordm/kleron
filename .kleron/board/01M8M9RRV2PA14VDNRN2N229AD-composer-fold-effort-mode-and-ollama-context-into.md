@@ -1,7 +1,7 @@
 ---
 taskId: 01M8M9RRV2PA14VDNRN2N229AD
 title: 'Composer: fold effort, mode and Ollama context into the model picker (Mock A)'
-status: in-progress
+status: done
 priority: medium
 labels:
   - chat
@@ -13,7 +13,7 @@ workstreamId: WS10-19
 effort: high
 order: 3
 created: '2026-11-29T18:41:07.424Z'
-updated: '2026-11-29T18:43:06.101Z'
+updated: '2026-11-29T19:23:18.355Z'
 ---
 ## Why
 
