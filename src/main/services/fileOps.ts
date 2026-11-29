@@ -38,7 +38,7 @@ function lstatOrNull(p: string): fs.Stats | null {
 }
 
 /** The view the user refreshes after a stale-tree error. */
-const EXPLORER = 'the Explorer'
+export const EXPLORER = 'the Explorer'
 
 /** A file-system error as a sentence that says what to do next. */
 export function describeFsError(
@@ -64,6 +64,8 @@ export function describeFsError(
       )
     case 'ENOENT':
       return new Error(`"${name}" or its folder no longer exists. Refresh ${view} and retry.`)
+    case 'EISDIR':
+      return new Error(`"${name}" is a folder, not a file. Pick a file instead.`)
     default:
       return err instanceof Error ? err : new Error(String(err))
   }

@@ -8,6 +8,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { notifyError } from '@renderer/utils/notifyError'
+import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
 
 /**
  * Worktree operations (Preview / Review / Merge / Discard) for a single
@@ -110,7 +111,9 @@ export function useWorktreeActions(): WorktreeActions {
           const originalContent = await window.api.gitGetFileAtRef('HEAD', filepath).catch(() => '')
 
           const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
-          let modifiedContent = await window.api.fsReadFile(worktreeFilePath).catch(() => '')
+          // Missing on disk reads as '' and falls back to the branch; any other
+          // read failure rejects into the "Review failed" toast below.
+          let modifiedContent = await readWorkingTreeSide(worktreeFilePath)
           if (!modifiedContent) {
             modifiedContent = await window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
           }

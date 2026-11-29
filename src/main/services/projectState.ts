@@ -443,28 +443,47 @@ export function allowAppRoot(dir: string): void {
   appRoots.add(path.resolve(dir))
 }
 
+/** Why a path failed the workspace boundary check. */
+export type WorkspaceBoundaryReason = 'no-workspace' | 'outside-workspace'
+
+export type WorkspaceBoundaryCheck =
+  | { ok: true; resolved: string }
+  | { ok: false; reason: WorkspaceBoundaryReason }
+
 /**
- * Validate that a resolved path is within a root this window owns: any live
- * space's, so a hidden space's editors and agents can still save. Throws if no
- * space is live or the path escapes every root. Relative paths resolve against
- * the visible PM root (the first live root while none is visible). Gates every
- * fs:writeFile / delete / rename — the riskiest surface in the workstream (WS19-8).
+ * Whether a path is within a root this window owns: any live space's, so a
+ * hidden space's editors and agents can still save, or a file under an app root.
+ * Relative paths resolve against the visible PM root (the first live root while
+ * none is visible). Never throws; `assertWithinWorkspace` is built on it.
  */
-export function assertWithinWorkspace(filePath: string): string {
+export function checkWithinWorkspace(filePath: string): WorkspaceBoundaryCheck {
   if (path.isAbsolute(filePath)) {
     const resolved = path.resolve(filePath)
     for (const root of appRoots) {
-      if (resolved.startsWith(root + path.sep)) return resolved
+      if (resolved.startsWith(root + path.sep)) return { ok: true, resolved }
     }
   }
   const roots = getLiveRoots().map((r) => path.resolve(r))
-  if (roots.length === 0) throw new Error('No workspace is open')
+  if (roots.length === 0) return { ok: false, reason: 'no-workspace' }
   const base = getWorkspaceRoots()[0] ?? roots[0]
   const resolved = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(base, filePath)
   for (const root of roots) {
-    if (resolved === root || resolved.startsWith(root + path.sep)) return resolved
+    if (resolved === root || resolved.startsWith(root + path.sep)) return { ok: true, resolved }
   }
-  throw new Error('Path is outside the workspace')
+  return { ok: false, reason: 'outside-workspace' }
+}
+
+/**
+ * `checkWithinWorkspace`, throwing when the path fails. Throws if no space is
+ * live or the path escapes every root. Gates every fs:writeFile / delete /
+ * rename — the riskiest surface in the workstream (WS19-8).
+ */
+export function assertWithinWorkspace(filePath: string): string {
+  const check = checkWithinWorkspace(filePath)
+  if (check.ok) return check.resolved
+  throw new Error(
+    check.reason === 'no-workspace' ? 'No workspace is open' : 'Path is outside the workspace'
+  )
 }
 
 // ── Workspace mutations (the visible space; the workspace:* IPC handlers) ────

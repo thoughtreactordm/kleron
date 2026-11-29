@@ -30,3 +30,13 @@ export interface StagedDelete {
   /** The original paths, now in the holding folder. */
   paths: string[]
 }
+
+/**
+ * What fs:exists answers (WS26-4). It never throws: a path outside every live
+ * space root and app root reports `exists: false` with a `reason`, so callers
+ * can tell "outside the workspace" apart from "missing".
+ */
+export interface FsExistsResult {
+  exists: boolean
+  reason?: 'outside-workspace' | 'no-workspace'
+}

@@ -11,7 +11,13 @@ import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
-import type { FileTransferOptions, FileTransferResult, StagedDelete } from '@shared/fileOps'
+import type {
+  FileTransferOptions,
+  FileTransferResult,
+  FsExistsResult,
+  StagedDelete
+} from '@shared/fileOps'
+import { errorMessage } from '../shared/errorStrategy'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
   TtsProviderId as SpeechTtsProvider,
@@ -57,6 +63,17 @@ const diagnosticsEnabled: boolean = ipcRenderer.sendSync('diagnostics:enabled')
 // IMPORTANT: contextBridge.exposeInMainWorld does not support nested objects
 // containing functions — they get stripped during serialization. All methods
 // must be top-level properties on the exposed object.
+/**
+ * `ipcRenderer.invoke` for the fs:* channels (WS26-4). A rejection reaches the
+ * renderer as a plain `Error` carrying main's readable message, without
+ * Electron's "Error invoking remote method 'fs:…'" wrapper.
+ */
+function invokeFs<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return (ipcRenderer.invoke(channel, ...args) as Promise<T>).catch((err: unknown) => {
+    throw new Error(errorMessage(err))
+  })
+}
+
 const api = {
   // Platform info — synchronously available in the renderer at module init
   platform: process.platform as NodeJS.Platform,
@@ -99,42 +116,39 @@ const api = {
 
   // File IPC (WS-2)
   fsReadFile: (filePath: string) =>
-    ipcRenderer.invoke('fs:readFile', filePath).then((v) => {
+    invokeFs<string | null>('fs:readFile', filePath).then((v) => {
       if (v === null) throw new Error(`File not found: ${filePath}`)
-      return v as string
+      return v
     }),
+  // Like fsReadFile, but a missing file resolves null instead of rejecting.
+  fsReadFileIfExists: (filePath: string) => invokeFs<string | null>('fs:readFile', filePath),
   fsReadFileBytes: (filePath: string) =>
-    ipcRenderer.invoke('fs:readFileBytes', filePath).then((v) => {
+    invokeFs<Uint8Array | null>('fs:readFileBytes', filePath).then((v) => {
       if (v === null) throw new Error(`File not found: ${filePath}`)
-      return v as Uint8Array
+      return v
     }),
   fsWriteFile: (filePath: string, content: string) =>
-    ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
+    invokeFs<void>('fs:writeFile', filePath, content),
   screenshotSaveTempFile: (dataUri: string) =>
     ipcRenderer.invoke('screenshot:saveTempFile', dataUri) as Promise<string>,
   attachmentsWriteImage: (dataUri: string) =>
     ipcRenderer.invoke('attachments:writeImage', dataUri) as Promise<string>,
-  fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
-  fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
+  fsEnsureDir: (dirPath: string) => invokeFs<void>('fs:ensureDir', dirPath),
+  fsExists: (filePath: string) => invokeFs<FsExistsResult>('fs:exists', filePath),
   fsCreateFile: (dirPath: string, name: string) =>
-    ipcRenderer.invoke('fs:createFile', { dirPath, name }) as Promise<string>,
+    invokeFs<string>('fs:createFile', { dirPath, name }),
   fsCreateDir: (dirPath: string, name: string) =>
-    ipcRenderer.invoke('fs:createDir', { dirPath, name }) as Promise<string>,
-  fsRename: (oldPath: string, newPath: string) =>
-    ipcRenderer.invoke('fs:rename', { oldPath, newPath }) as Promise<void>,
-  fsDuplicate: (filepath: string) =>
-    ipcRenderer.invoke('fs:duplicate', { filepath }) as Promise<string>,
+    invokeFs<string>('fs:createDir', { dirPath, name }),
+  fsRename: (oldPath: string, newPath: string) => invokeFs<void>('fs:rename', { oldPath, newPath }),
+  fsDuplicate: (filepath: string) => invokeFs<string>('fs:duplicate', { filepath }),
   fsMove: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
-    ipcRenderer.invoke('fs:move', { sources, targetDir, options }) as Promise<FileTransferResult>,
+    invokeFs<FileTransferResult>('fs:move', { sources, targetDir, options }),
   fsCopy: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
-    ipcRenderer.invoke('fs:copy', { sources, targetDir, options }) as Promise<FileTransferResult>,
-  fsStageDelete: (paths: string[]) =>
-    ipcRenderer.invoke('fs:stageDelete', paths) as Promise<StagedDelete>,
-  fsRestoreStaged: (stageId: string) =>
-    ipcRenderer.invoke('fs:restoreStaged', stageId) as Promise<string[]>,
-  fsFlushStaged: (stageId: string) =>
-    ipcRenderer.invoke('fs:flushStaged', stageId) as Promise<void>,
-  fsReveal: (filepath: string) => ipcRenderer.invoke('fs:reveal', filepath) as Promise<void>,
+    invokeFs<FileTransferResult>('fs:copy', { sources, targetDir, options }),
+  fsStageDelete: (paths: string[]) => invokeFs<StagedDelete>('fs:stageDelete', paths),
+  fsRestoreStaged: (stageId: string) => invokeFs<string[]>('fs:restoreStaged', stageId),
+  fsFlushStaged: (stageId: string) => invokeFs<void>('fs:flushStaged', stageId),
+  fsReveal: (filepath: string) => invokeFs<void>('fs:reveal', filepath),
   // The disk path of a File from an OS drop; '' for one with no backing file (WS29-11).
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 

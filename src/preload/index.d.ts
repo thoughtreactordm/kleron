@@ -79,12 +79,14 @@ declare global {
       >
       // File IPC (WS-2)
       fsReadFile: (filePath: string) => Promise<string>
+      /** Like fsReadFile, but a missing file resolves null. Other failures still reject. */
+      fsReadFileIfExists: (filePath: string) => Promise<string | null>
       fsReadFileBytes: (filePath: string) => Promise<Uint8Array>
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       screenshotSaveTempFile: (dataUri: string) => Promise<string>
       attachmentsWriteImage: (dataUri: string) => Promise<string>
       fsEnsureDir: (dirPath: string) => Promise<void>
-      fsExists: (filePath: string) => Promise<boolean>
+      fsExists: (filePath: string) => Promise<import('@shared/fileOps').FsExistsResult>
       fsCreateFile: (dirPath: string, name: string) => Promise<string>
       fsCreateDir: (dirPath: string, name: string) => Promise<string>
       fsRename: (oldPath: string, newPath: string) => Promise<void>

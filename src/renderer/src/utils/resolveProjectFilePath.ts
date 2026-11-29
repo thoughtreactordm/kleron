@@ -1,5 +1,3 @@
-import { errorMessage } from '@shared/errorStrategy'
-
 const ABSOLUTE_PATH_RE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2}|\/)/
 const WINDOWS_ABSOLUTE_RE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2})/
 
@@ -42,13 +40,14 @@ export type ProjectFileLookup =
       searchedRoots: number
     }
 
-/** Whether `fs:exists` found the path, or refused it as outside the workspace. */
+/**
+ * Whether `fs:exists` found the path, or refused it as outside the workspace.
+ * With no workspace open there is nothing to search, so that reads as missing.
+ */
 async function probe(candidate: string): Promise<'found' | 'missing' | 'outside-workspace'> {
-  try {
-    return (await window.api.fsExists(candidate)) ? 'found' : 'missing'
-  } catch (err) {
-    return /outside the workspace/i.test(errorMessage(err)) ? 'outside-workspace' : 'missing'
-  }
+  const { exists, reason } = await window.api.fsExists(candidate)
+  if (exists) return 'found'
+  return reason === 'outside-workspace' ? 'outside-workspace' : 'missing'
 }
 
 /**

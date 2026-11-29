@@ -151,6 +151,7 @@ import { ref, computed } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { DiffCardFile, DiffOmitted } from '@shared/diffCard'
 import { notifyError } from '@renderer/utils/notifyError'
+import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
 import { diffPreview, diffTotals, omittedNote, truncationNote } from './diffCardView'
 import CodePreview from '../shared/CodePreview.vue'
 import { reconstructFromPatch, stripDiffHeaders } from '@renderer/utils/patch'
@@ -225,7 +226,8 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
     try {
       const [original, modified] = await Promise.all([
         window.api.gitGetFileAtRef(props.baselineSha, filePath).catch(() => ''),
-        window.api.fsReadFile(absPath).catch(() => '')
+        // A file the turn deleted reads as ''; any other read failure lands below.
+        readWorkingTreeSide(absPath)
       ])
       // Editable: `modified` here is the real working-tree content, so chunk
       // accept/revert and apply write meaningful bytes back to `absPath` — and
@@ -236,8 +238,15 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
         modifiedFromDisk: true
       })
       return
-    } catch {
-      /* fall through */
+    } catch (err) {
+      // Unreadable on disk (no permission, outside the workspace): say so, then
+      // fall back to the read-only diff rebuilt from the patch when there is one.
+      notifyError({
+        title: `Couldn't read ${filePath} from disk`,
+        error: err,
+        icon: 'i-lucide-file-x'
+      })
+      if (file.truncated) return
     }
   }
 

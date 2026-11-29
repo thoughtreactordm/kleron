@@ -173,6 +173,7 @@ export function createApiMock(): ApiMock {
     popoutDockBack: vi.fn(async () => {}),
     gitDiffPatch: vi.fn(async () => ({ files: [] as unknown[] })),
     fsReadFile: vi.fn(async () => ''),
+    fsReadFileIfExists: vi.fn(async () => null),
     capabilitiesDetect: vi.fn(async () => ({})),
     capabilitiesRefresh: vi.fn(async () => ({})),
     settingsGetAll: vi.fn(async () => ({})),

@@ -6,6 +6,7 @@ import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
+import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
@@ -183,16 +184,26 @@ export function useGitActions(): UseGitActions {
       Promise.all([
         // Untracked files have no HEAD version, so don't spawn git to learn that.
         entry.status === '?' ? '' : headContent(entry.path),
-        isDeleted ? '' : window.api.fsReadFile(abs).catch(() => '')
-      ]).then(([originalContent, modifiedContent]) => {
-        reviewStore.openDiff({
-          filepath: abs,
-          title: basename(entry.path),
-          language: languageFromExt(entry.path),
-          originalContent,
-          modifiedContent
-        })
-      })
+        isDeleted ? '' : readWorkingTreeSide(abs)
+      ]).then(
+        ([originalContent, modifiedContent]) => {
+          reviewStore.openDiff({
+            filepath: abs,
+            title: basename(entry.path),
+            language: languageFromExt(entry.path),
+            originalContent,
+            modifiedContent
+          })
+        },
+        // Unreadable (no permission, outside the workspace): leave it out of
+        // the review queue rather than queue a diff against a blank file.
+        (err: unknown) =>
+          notifyError({
+            title: `Couldn't queue ${entry.path} for review`,
+            error: err,
+            icon: 'i-lucide-file-x'
+          })
+      )
     })
   }
 
@@ -219,10 +230,21 @@ export function useGitActions(): UseGitActions {
     if (!projectPath) return
     const absolutePath = `${projectPath}/${relativePath}`
 
-    const [originalContent, modifiedContent] = await Promise.all([
-      window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
-      window.api.fsReadFile(absolutePath).catch(() => '')
-    ])
+    let originalContent: string
+    let modifiedContent: string
+    try {
+      ;[originalContent, modifiedContent] = await Promise.all([
+        window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+        readWorkingTreeSide(absolutePath)
+      ])
+    } catch (err) {
+      notifyError({
+        title: `Couldn't open the diff for ${relativePath}`,
+        error: err,
+        icon: 'i-lucide-file-x'
+      })
+      return
+    }
 
     // Queue then activate: `openDiff` only records the file, `setActive` is what
     // opens the interactive diff in the editor.

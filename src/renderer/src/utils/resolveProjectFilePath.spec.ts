@@ -43,11 +43,10 @@ describe('resolveProjectFilePath', () => {
 
 describe('lookupProjectFile', () => {
   it('reports a path main refused as outside the workspace', async () => {
-    window.api.fsExists = vi.fn(async () => {
-      throw new Error(
-        "Error invoking remote method 'fs:exists': Error: Path is outside the workspace"
-      )
-    })
+    window.api.fsExists = vi.fn(async () => ({
+      exists: false,
+      reason: 'outside-workspace' as const
+    }))
 
     expect(await lookupProjectFile('C:/Users/me/notes.md', ['C:\\work\\project'])).toEqual({
       path: null,
@@ -56,8 +55,18 @@ describe('lookupProjectFile', () => {
     })
   })
 
+  it('treats no open workspace as a miss', async () => {
+    window.api.fsExists = vi.fn(async () => ({ exists: false, reason: 'no-workspace' as const }))
+
+    expect(await lookupProjectFile('src/app.ts', ['/work/project'])).toEqual({
+      path: null,
+      reason: 'missing',
+      searchedRoots: 1
+    })
+  })
+
   it('reports a plain miss with the number of roots it tried', async () => {
-    window.api.fsExists = vi.fn(async () => false)
+    window.api.fsExists = vi.fn(async () => ({ exists: false }))
 
     expect(await lookupProjectFile('src/app.ts', ['/work/worktree', '/work/project'])).toEqual({
       path: null,
@@ -72,7 +81,9 @@ describe('lookupProjectFile', () => {
 
 describe('findExistingProjectFile', () => {
   it('returns the hit in the first root (worktree)', async () => {
-    const fsExists = vi.fn(async (path: string) => path === '/work/worktree/src/app.ts')
+    const fsExists = vi.fn(async (path: string) => ({
+      exists: path === '/work/worktree/src/app.ts'
+    }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', ['/work/worktree', '/work/project'])
@@ -83,7 +94,9 @@ describe('findExistingProjectFile', () => {
   })
 
   it('misses in worktree then returns the hit in project root', async () => {
-    const fsExists = vi.fn(async (path: string) => path === '/work/project/src/app.ts')
+    const fsExists = vi.fn(async (path: string) => ({
+      exists: path === '/work/project/src/app.ts'
+    }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', ['/work/worktree', '/work/project'])
@@ -95,7 +108,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('checks absolute path as-is and ignores roots', async () => {
-    const fsExists = vi.fn(async (path: string) => path === '/work/other/file.ts')
+    const fsExists = vi.fn(async (path: string) => ({ exists: path === '/work/other/file.ts' }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('/work/other/file.ts', [
@@ -109,7 +122,9 @@ describe('findExistingProjectFile', () => {
   })
 
   it('retries a missing POSIX-rooted path against the roots', async () => {
-    const fsExists = vi.fn(async (path: string) => path === '/work/project/src/app.ts')
+    const fsExists = vi.fn(async (path: string) => ({
+      exists: path === '/work/project/src/app.ts'
+    }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('/src/app.ts', ['/work/worktree', '/work/project'])
@@ -121,7 +136,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('returns null when a POSIX-rooted path exists nowhere', async () => {
-    const fsExists = vi.fn(async () => false)
+    const fsExists = vi.fn(async () => ({ exists: false }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('/work/other/missing.ts', ['/work/project'])
@@ -131,7 +146,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('does not retry a missing Windows drive path against the roots', async () => {
-    const fsExists = vi.fn(async () => false)
+    const fsExists = vi.fn(async () => ({ exists: false }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('C:/other/missing.ts', ['C:\\work\\project'])
@@ -142,7 +157,9 @@ describe('findExistingProjectFile', () => {
   })
 
   it('returns one spelling for a Windows file however the link wrote it', async () => {
-    const fsExists = vi.fn(async (path: string) => path === 'C:\\work\\project\\src\\app.ts')
+    const fsExists = vi.fn(async (path: string) => ({
+      exists: path === 'C:\\work\\project\\src\\app.ts'
+    }))
     window.api.fsExists = fsExists
 
     expect(await findExistingProjectFile('c:/work/project/src/app.ts', [])).toBe(
@@ -153,13 +170,12 @@ describe('findExistingProjectFile', () => {
     )
   })
 
-  it('treats fsExists rejection as a miss and continues', async () => {
-    const fsExists = vi.fn(async (path: string) => {
-      if (path === '/work/worktree/src/app.ts') {
-        throw new Error('Path outside workspace')
-      }
-      return path === '/work/project/src/app.ts'
-    })
+  it('keeps searching past a root main refuses as outside the workspace', async () => {
+    const fsExists = vi.fn(async (path: string) =>
+      path === '/work/worktree/src/app.ts'
+        ? { exists: false, reason: 'outside-workspace' as const }
+        : { exists: path === '/work/project/src/app.ts' }
+    )
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', ['/work/worktree', '/work/project'])
@@ -171,7 +187,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('returns null when all roots miss', async () => {
-    const fsExists = vi.fn(async () => false)
+    const fsExists = vi.fn(async () => ({ exists: false }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', ['/work/worktree', '/work/project'])
@@ -181,7 +197,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('skips null, undefined, empty, and duplicate roots', async () => {
-    const fsExists = vi.fn(async () => false)
+    const fsExists = vi.fn(async () => ({ exists: false }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', [
@@ -202,7 +218,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('checks the raw path once when there are no usable roots and path is relative', async () => {
-    const fsExists = vi.fn(async (path: string) => path === 'src/app.ts')
+    const fsExists = vi.fn(async (path: string) => ({ exists: path === 'src/app.ts' }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', [null, undefined, '', '   '])
@@ -213,7 +229,7 @@ describe('findExistingProjectFile', () => {
   })
 
   it('checks the raw path once with an empty roots array', async () => {
-    const fsExists = vi.fn(async () => false)
+    const fsExists = vi.fn(async () => ({ exists: false }))
     window.api.fsExists = fsExists
 
     const result = await findExistingProjectFile('src/app.ts', [])

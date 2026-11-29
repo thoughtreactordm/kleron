@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   allowAppRoot,
   assertWithinWorkspace,
+  checkWithinWorkspace,
   addFolder,
   getActiveRepoPath,
   getPmRoot,
@@ -118,6 +119,36 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
     const result = addFolder(other)
     expect(result.ok).toBe(true)
     expect(assertWithinWorkspace(path.join(other, 'index.ts'))).toBe(path.join(other, 'index.ts'))
+  })
+})
+
+describe('checkWithinWorkspace — the non-throwing boundary check (WS26-4)', () => {
+  it('says why a path fails instead of throwing', () => {
+    showOnlyFolder(null)
+    expect(checkWithinWorkspace(path.join(ROOT, 'a.ts'))).toEqual({
+      ok: false,
+      reason: 'no-workspace'
+    })
+    showOnlyFolder(ROOT)
+    expect(checkWithinWorkspace(path.resolve('/work/proj-evil/x'))).toEqual({
+      ok: false,
+      reason: 'outside-workspace'
+    })
+  })
+
+  it('resolves relative paths against the visible root and passes app-root files', () => {
+    showOnlyFolder(ROOT)
+    expect(checkWithinWorkspace('src/a.ts')).toEqual({
+      ok: true,
+      resolved: path.join(ROOT, 'src', 'a.ts')
+    })
+    const dir = path.resolve('/home/u/.kleron/familiars')
+    allowAppRoot(dir)
+    showOnlyFolder(null)
+    expect(checkWithinWorkspace(path.join(dir, 'vivi.md'))).toEqual({
+      ok: true,
+      resolved: path.join(dir, 'vivi.md')
+    })
   })
 })
 
