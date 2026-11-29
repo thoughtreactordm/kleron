@@ -3,7 +3,7 @@ taskId: 01M3CFTKRE52MJC2KBXW82YBRQ
 title: >-
   upstream: permission log volume, stale MCP bindings, agentRuns eviction,
   login-shell PATH retries
-status: todo
+status: in-review
 priority: low
 labels:
   - upstream
@@ -13,31 +13,30 @@ labels:
 workstream: WS25
 workstreamId: WS25-16
 effort: medium
-order: 22
+order: 5
 created: '2026-09-25T14:34:34.624Z'
-updated: '2026-11-10T22:10:37.771Z'
+updated: '2026-11-29T19:51:33.857Z'
 ---
-## Status (2026-11-27 hygiene pass)
+## Upstream (2026-11-29, branch `ws25/upstream-hygiene` off `0-28-2/integration`)
 
-**Status:** item 4 has changed partly. `platform/environment.ts` now caches a failed login-shell PATH lookup, so the per-call retries are gone, but there is no short TTL. Items 1, 2, 3 and 5 are still open: the permission log lines in `claudeStreamIpc.ts` and `ClaudeStreamSession.ts`, MCP bindings pruned only on revoke in `KleronMcpService.ts`, `evictStaleConversations` not calling `agentRuns.dropConversation`, and uncapped `stdout +=` / `stderr +=` in `delegate/runners.ts`. Items 6 and 7 were not re-checked.
+| # | Finding | Outcome |
+|---|---------|---------|
+| 1 | Permission log volume | **Fixed** (`2c70bfd1`). Dropped the `[ipc] respondToPermission reached` line. `respondToPermission` and `permission-gate` now log denials and rejections only. The current dev log is 4,859 lines with only 5 permission lines, so I couldn't re-measure the 64% figure. |
+| 2 | MCP bindings never pruned | **No change: not a leak.** Every issuer revokes on stop, close or error: Claude on `close`/`error`/`stop`, per-turn CLIs on `stop` (and `start` stops any older session first), agy/kiro through `release`/`onSessionEnd`, terminals through `revokeByTerminal`. The renderer never calls `kleronMcp:issueSession`. The 95 vs 68 gap comes from counting across processes: a dev restart or kill skips `stopAll`, and the maps are per-process. `brandOf`/`modelOf` hold one short string per conversation started and are kept on purpose ("retained until the next start()"). `stopWhere` and `getAgent` read them after a session ends. |
+| 3 | `agentRuns` not dropped on eviction | **No change: by design.** `agentRuns` is the project-wide Agents-panel ledger (`loadPersisted` on project open), not a cache of open chats. Dropping it on chat eviction would make runs disappear from the Agents panel until the project is reopened. |
+| 4 | Login-shell PATH retried on failure | **Already fixed** (WS22). `resolveLoginShellPATH` caches the fallback PATH when the lookup fails. A TTL was not added: retrying would bring back the 5 s block. `resetLoginShellPATH` covers refreshes. |
+| 5 | Uncapped one-shot child output | **Fixed** (`a983b3fc`). Stdout is capped at 32 MB; a run past the cap is killed and failed with a clear error, not truncated, because the parser needs the whole output. Stderr keeps a 64 KB head, since it is only ever quoted from its first 300 chars. |
+| 6 | Composables after `await` in `App.vue` | **Already fixed.** `onMounted` captures the scope and app context and re-enters them through `inAppContext`. |
+| 7 | Duplicated lists and builders | **7a moot:** `SettingsDelegatorRouter.vue`, `SettingsOuro.vue` and `SettingsRuntimeAdapter.vue` no longer exist. **7b/7c not done:** the `SEARCH_REGISTRY` restatement and the brand-grouped menu builders are a separate refactor and need their own card. |
 
-**For Michael.** These findings are in his code. They came from the 2026-09-25 review and are listed here for his decision; they aren't Stephen's to change unilaterally.
+Verification: `npm run lint` (0 errors, no warnings in touched files) and `npm run typecheck` both pass. The delegate and main-service vitest suites pass (896 tests). No test covers the stdout overflow path: `runOneShotCli` isn't exported and would need a fake CLI.
 
-## Findings
+## Original findings (2026-09-25 review)
 
-1. **Permission logging fills the diagnostics log.** `ipc/claudeStreamIpc.ts:41` (`[ipc] respondToPermission reached`) and `ClaudeStreamSession.ts:470,494` (`slog('respondToPermission')`) produce about 6,000 of 9,409 lines, **about 64% of `diagnostics.jsonl` (≈1.2 MB of 2.5 MB)** over 9 days. About 1,200 of those came from a single conversation, which looks like auto-approval traffic rather than one line per user decision. Suggested fix: drop the IPC line, and log decisions only at debug level or only when they're rejected.
-2. **MCP session bindings are never pruned.** The log shows 95 `session-issued` against 68 `session-revoked`. `KleronMcpService.bindings`, and `AgentSessionService`'s `brandOf` / `modelOf`, are never cleaned up for sessions that end without a revoke.
-3. **`agentRuns` has the same eviction gap as the subagent-history card.** `evictStaleConversations` (`stores/chat.ts:2310`) doesn't call `agentRuns.dropConversation` (`agentRuns.ts:289`). Fix it alongside the WS25 subagent-history card.
-4. **A failed login-shell lookup is retried on every call.** `resolveLoginShellPATH` (`platform/environment.ts:55-76`; moved there by Stephen, logic is Michael's) caches only success. A slow or failing login shell then blocks each caller for up to 5 s: Claude, delegate, terminal, capabilities and others. On macOS, `dscl` has no timeout. It's a no-op on Windows. Cache failures too, with a short TTL.
-5. **Uncapped child output.** `delegate/runners.ts:544-549` `runOneShotCli` builds the child's stdout and stderr with `+=` and no cap, for the life of the run.
-6. **Composables called outside setup.** `App.vue:381-405` calls `useThemeSync()` and the `use*Commands()` family after an `await` in `onMounted`. That produces the 557 `inject()` and 92 `onScopeDispose()` warnings: a fixed burst of about 8 per page load. It's harmless but noisy; call them before the first `await`.
-7. **Duplicated lists and builders.**
-   - Brand labels are hand-rolled in `SettingsDelegatorRouter.vue:467-475`, `SettingsOuro.vue:179` and `SettingsRuntimeAdapter.vue:327`, and they disagree with `shared/agentBrands.ts` ("Antigravity" vs "Google").
-   - `useSettingsSearch`'s `SEARCH_REGISTRY` restates `shared/settings/metadata.ts`.
-   - The brand-grouped agent-menu builders are repeated in 5 components.
-
-## Verification
-
-For each item Michael accepts: `npm run lint && npm run typecheck`. For item 1, re-run the log aggregate and confirm permission lines drop below 10% of the log.
-
-Report: the "Upstream" table.
+1. Permission logging fills the diagnostics log (`ipc/claudeStreamIpc.ts`, `ClaudeStreamSession.ts`).
+2. MCP session bindings are never pruned (`KleronMcpService.bindings`, `AgentSessionService` `brandOf`/`modelOf`).
+3. `evictStaleConversations` doesn't call `agentRuns.dropConversation`.
+4. A failed login-shell lookup is retried on every call (`platform/environment.ts`).
+5. Uncapped child output in `delegate/runners.ts` `runOneShotCli`.
+6. Composables called outside setup in `App.vue`.
+7. Duplicated brand labels, `SEARCH_REGISTRY`, and agent-menu builders.

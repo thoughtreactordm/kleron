@@ -3,7 +3,7 @@ taskId: 01M3JCJWF98FAQJYB9XJAXEH5S
 title: >-
   Branch checkout errors show the raw IPC wrapper, and the picker offers
   branches held by another worktree
-status: triage
+status: in-progress
 priority: low
 labels:
   - git
@@ -11,9 +11,11 @@ labels:
   - branch-picker
   - follow-up
 triageKind: suggestion
+workstream: WS26
+workstreamId: WS26-10
 order: 3
 created: '2026-09-27T21:33:22.254Z'
-updated: '2026-09-27T21:33:22.254Z'
+updated: '2026-11-29T20:32:11.063Z'
 ---
 Follow-up to PR 111. Found in prod-build QA on B2 (2026-09-27, test P3).
 

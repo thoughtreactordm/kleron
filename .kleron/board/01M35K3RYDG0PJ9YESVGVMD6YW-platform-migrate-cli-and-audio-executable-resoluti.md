@@ -1,7 +1,7 @@
 ---
 taskId: 01M35K3RYDG0PJ9YESVGVMD6YW
 title: 'platform: migrate CLI and audio executable resolutions to unified resolver'
-status: todo
+status: in-review
 priority: high
 labels:
   - platform
@@ -10,18 +10,19 @@ labels:
 workstream: WS22
 workstreamId: WS22-3
 effort: medium
-order: 5
+order: 2
 created: '2026-09-22T22:17:19.556Z'
-updated: '2026-11-10T22:10:37.533Z'
+updated: '2026-11-29T19:39:00.867Z'
 ---
-## Status (2026-11-27 hygiene pass)
+## Status (2026-11-29 re-scope)
 
-**Already landed (PR #91):** `resolveExecutable` in `src/main/platform/executable.ts`. `TerminalManager.ts` uses it and has no inline `win32` checks left.
+**Already landed (PR #91):** `resolveExecutable` / `resolveSpawnTarget` in `src/main/platform/executable.ts`. Already used by `TerminalManager.ts`, `SearchService.ts`, `agyApiAuth.ts`, `familiar/upkeep/exec.ts` and `shells.ts`.
 
-**What's left:** replace the inline platform ternaries with `resolveExecutable`:
-- `adapters/codex/session.ts` (`codex.cmd` vs `codex`)
-- `services/CapabilityService.ts` (`CODEX_CMD`)
-- `services/speech/whisperPaths.ts` and `services/speech/piperPaths.ts`. Bundled binary paths may justify keeping an explicit suffix; if so, say why in a comment.
-- the binary lookup in `services/McpLibraryService.ts`
+**Done since:** `McpLibraryService.ts` spawns the bare name `codex` through `resolveSpawnTarget`, which walks PATHEXT so both `codex.cmd` and `codex.exe` resolve. Its remaining `win32` check is path normalisation, not a binary lookup, so leave it.
 
-Migrate all scattered binary lookups (`CapabilityService.ts`, `McpLibraryService.ts`, `codex/session.ts`, `whisperPaths.ts`, `piperPaths.ts`) away from ternary expressions like `process.platform === 'win32' ? 'codex.cmd' : 'codex'` to use `resolveExecutable()`.
+## What's left
+
+Replace the inline platform ternaries:
+- `src/main/adapters/codex/session.ts:30`: `command = process.platform === 'win32' ? 'codex.cmd' : 'codex'`. Use the bare name and resolve the way `McpLibraryService` does, since the ternary misses a standalone `codex.exe`.
+- `src/main/services/CapabilityService.ts:36`: `CODEX_CMD`. The file already imports `resolveExecutable`, so only the constant is left.
+- `src/main/services/speech/whisperPaths.ts:32` (`whisper-cli.exe`) and `src/main/services/speech/piperPaths.ts:38` (`piper.exe`). These are bundled-binary paths, not PATH lookups, so an explicit suffix may be the right call. If you keep it, say why in a comment.
