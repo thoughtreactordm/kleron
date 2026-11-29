@@ -15,7 +15,8 @@ const h = vi.hoisted(() => ({
   entries: [] as SpaceEntry[],
   claimedElsewhere: new Set<string>(),
   setVisibleSpace: vi.fn(),
-  syncUserServerProjectRoot: vi.fn()
+  syncUserServerProjectRoot: vi.fn(),
+  record: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -73,6 +74,9 @@ vi.mock('../../services/LanguageServerService', () => ({
 vi.mock('../../window/WindowManager', () => ({ getMainWindow: () => null }))
 vi.mock('../../git/WorktreeService', () => ({ isGitWorkTree: vi.fn(), initProjectRepo: vi.fn() }))
 vi.mock('../../services/spaceIcon', () => ({ findSpaceIcon: vi.fn() }))
+vi.mock('../../diagnostics/mainDiagnostics', () => ({
+  getDiagnosticsLog: () => ({ record: h.record })
+}))
 
 const { registerProjectHandlers, restoreLiveSpacesInMain } = await import('../projectHandlers')
 const { closeSpace, getVisibleSpaceId, listLiveSpaces } =
@@ -100,6 +104,7 @@ beforeEach(() => {
   h.claimedElsewhere.clear()
   h.setVisibleSpace.mockClear()
   h.syncUserServerProjectRoot.mockClear()
+  h.record.mockClear()
 })
 
 afterEach(() => {
@@ -162,5 +167,59 @@ describe('restoreLiveSpacesInMain', () => {
       ids: ['id-a', 'id-b'],
       visible: 'id-b'
     })
+  })
+})
+
+// WS26-6: QA checks restores and switches from diagnostics.jsonl alone.
+describe('space diagnostics', () => {
+  const lines = (tag: string): Array<{ level: string; msg: string; data: unknown }> =>
+    h.record.mock.calls.map(([e]) => e).filter((e) => e.tag === tag)
+
+  it('records each space restored and each failure with its reason', () => {
+    rmSync(folder('gone'), { recursive: true, force: true })
+    h.claimedElsewhere.add(folder('c'))
+    h.store.set('liveSpaces', { ids: ['id-gone', 'id-a', 'id-c'], visible: 'id-a' })
+    restoreLiveSpacesInMain(true)
+    expect(lines('space:restore')).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'not restored: missing',
+        data: expect.objectContaining({ spaceId: 'id-gone', root: folder('gone') })
+      }),
+      expect.objectContaining({
+        level: 'info',
+        msg: 'restored',
+        data: expect.objectContaining({ spaceId: 'id-a', root: folder('a'), visible: true })
+      }),
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'not restored: claimed',
+        data: expect.objectContaining({ spaceId: 'id-c', holder: { pid: 4321, build: 'dev' } })
+      })
+    ])
+  })
+
+  it('records open, show, hide and close with the space id and root', async () => {
+    restoreLiveSpacesInMain(false)
+    h.claimedElsewhere.add(folder('c'))
+    await h.handlers.get('space:open')!({}, { kind: 'project', path: folder('a') })
+    await h.handlers.get('space:open')!({}, { kind: 'project', path: folder('c') })
+    await h.handlers.get('space:show')!({}, 'id-a')
+    await h.handlers.get('space:hide')!({})
+    await h.handlers.get('space:show')!({}, 'id-nope')
+    const a = { spaceId: 'id-a', root: folder('a') }
+    expect(lines('space:open')).toEqual([
+      expect.objectContaining({ level: 'info', msg: 'ok', data: expect.objectContaining(a) }),
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'refused: claimed',
+        data: expect.objectContaining({ root: folder('c'), reason: 'claimed' })
+      })
+    ])
+    expect(lines('space:show')).toEqual([
+      expect.objectContaining({ level: 'info', data: a }),
+      expect.objectContaining({ level: 'warn', msg: 'refused: unknown' })
+    ])
+    expect(lines('space:hide')).toEqual([expect.objectContaining({ level: 'info', data: a })])
   })
 })

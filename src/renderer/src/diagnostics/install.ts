@@ -38,6 +38,7 @@ import {
   DIAG_CONSOLE_PREFIX,
   serializeError,
   type DiagDump,
+  type DiagLevel,
   type DiagReport
 } from '@shared/diagnostics'
 import { errorMessage } from '@shared/errorStrategy'
@@ -592,6 +593,21 @@ function installGlobals(kind: 'app' | 'popout'): void {
     installLongFrameObserver()
     installSlowInputObserver()
   }
+}
+
+/**
+ * Record one line in `diagnostics.jsonl` for a user flow that otherwise leaves
+ * no trace (a confirm's outcome, a switch). Does nothing when diagnostics is
+ * off, and never throws into the caller.
+ */
+export function diagEvent(
+  tag: string,
+  msg: string,
+  data?: Record<string, unknown>,
+  level: DiagLevel = 'info'
+): void {
+  if (!diagnosticsEnabled()) return
+  send({ level, tag, msg, ...(data ? { data } : {}), ...ctx() })
 }
 
 export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popout' }): void {
