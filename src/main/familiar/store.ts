@@ -99,6 +99,7 @@ function parse<T>(text: unknown, fallback: T): T {
   try {
     return JSON.parse(text) as T
   } catch {
+    // a corrupt stored JSON column reads as the caller's fallback
     return fallback
   }
 }

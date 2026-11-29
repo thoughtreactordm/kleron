@@ -193,7 +193,7 @@ export function waitConditionExpression(c: WaitCondition): string {
   let els;
   if (sel !== null) {
     try { els = Array.from(document.querySelectorAll(sel)); }
-    catch (e) { return { invalid: String((e && e.message) || e) }; }
+    catch (e) { /* surfaced: invalid selector is reported to the caller */ return { invalid: String((e && e.message) || e) }; }
   } else {
     els = document.body ? [document.body] : [];
   }

@@ -153,7 +153,7 @@ export function staleBranchesTemplate(deps: StaleBranchesDeps): UpkeepTemplate {
           'refs/heads',
           'refs/remotes'
         ]),
-        git.raw(['branch', '--show-current']).catch(() => '')
+        git.raw(['branch', '--show-current']).catch(() => '') // detached or unreadable: no current branch to protect
       ])
       const picked = selectStale(parseRefs(listed), {
         defaultName: def.name,

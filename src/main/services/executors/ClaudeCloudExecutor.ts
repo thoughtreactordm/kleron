@@ -137,6 +137,7 @@ function parseAgentsJson(stdout: string): AgentRow[] {
         !!row && typeof row === 'object' && typeof (row as AgentRow).id === 'string'
     )
   } catch {
+    // CLI output was not JSON (older CLI or error text): treat as no agents
     return []
   }
 }
@@ -189,6 +190,7 @@ export function createClaudeCliRunner(
           exitCode: 0
         }
       } catch (err) {
+        // surfaced: becomes the CLI result's exitCode/stderr, which callers report
         const e = err as NodeJS.ErrnoException & {
           stdout?: string | Buffer
           stderr?: string | Buffer
@@ -215,6 +217,7 @@ async function listCandidateWorktrees(
   try {
     entries = await fs.readdir(root)
   } catch {
+    // no .claude/worktrees directory: the agent made no worktree
     return []
   }
 
@@ -229,6 +232,7 @@ async function listCandidateWorktrees(
     try {
       st = await fs.stat(full)
     } catch {
+      // entry vanished between readdir and stat; skip it
       continue
     }
     if (!st.isDirectory()) continue
@@ -262,6 +266,7 @@ async function gitLines(cwd: string, args: string[]): Promise<string[]> {
       .map((l) => l.trim())
       .filter(Boolean)
   } catch {
+    // git failed (not a repo or worktree gone): treat as no changed files
     return []
   }
 }
@@ -341,7 +346,7 @@ export async function applyClaudeBackgroundSession(
       encoding: 'utf8',
       timeout: 30_000,
       windowsHide: true
-    }).catch(() => undefined)
+    }).catch(() => undefined) // staging failure resurfaces in the merge below
     await execFileAsync(
       'git',
       [
@@ -352,7 +357,7 @@ export async function applyClaudeBackgroundSession(
         `chore(kleron): claude --bg ${opts.remoteId} session changes`
       ],
       { encoding: 'utf8', timeout: 30_000, windowsHide: true }
-    ).catch(() => undefined)
+    ).catch(() => undefined) // nothing to commit is normal; merge reports real failures
   }
 
   if (!branch) {
@@ -387,7 +392,7 @@ export async function applyClaudeBackgroundSession(
       encoding: 'utf8',
       timeout: 15_000,
       windowsHide: true
-    }).catch(() => undefined)
+    }).catch(() => undefined) // no merge in progress to abort: nothing to undo
     const message = err instanceof Error ? err.message : String(err)
     return {
       applied: false,

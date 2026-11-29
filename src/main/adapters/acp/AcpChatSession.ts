@@ -659,7 +659,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     entry.permissions.cancelAll('stop')
     const link = entry.link
     if (link && turn && entry.sessionId) {
-      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+        // the agent transport may already be down; cancel is advisory and the link closes next
+      })
     }
     if (link) this.closeLink(entry, link, 'stop')
     if (entry.spawning) this.closeLink(entry, entry.spawning, 'stop')
@@ -1119,6 +1121,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           this.recordConfig(entry, res.configOptions)
           this.log('config-set', entry.conversationId, { configId, value })
         } catch (err) {
+          // surfaced: kept as `failure`, logged as config-unapplied and warned in chat for plan mode
           failure = errorMessage(err)
         }
       }
@@ -1276,6 +1279,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     try {
       link = await this.ensureLink(entry)
     } catch (err) {
+      // surfaced: emitted to the chat as an agent:error event
       if (turn.settled || entry.dead) return
       this.finishTurn(entry, turn)
       entry.dead = true

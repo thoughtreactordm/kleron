@@ -59,6 +59,7 @@ function ownershipBlock(
     try {
       return deps.readCard(ownership.projectRoot, taskId)
     } catch {
+      // the card is unreadable or gone from the board: the brief names it by id instead
       return null
     }
   }
@@ -162,6 +163,7 @@ function waitingOnYou(
   try {
     plan = deps.plan(ownership.id)
   } catch {
+    // the plan may not resolve right now (a card moved or gone): the brief omits the human-only line
     plan = null
   }
   if (plan?.humanOnly.length) {

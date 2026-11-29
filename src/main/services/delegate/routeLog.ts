@@ -170,6 +170,7 @@ function parseList<T>(raw: string | null): T[] {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
   } catch {
+    // stored list column is not valid JSON (per row on read): treat as empty
     return []
   }
 }

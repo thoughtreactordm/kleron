@@ -104,6 +104,7 @@ class PreviewReadbackCollector {
       return
     }
     // Claims are refcounted, so Insights closing its panel can't turn these off.
+    // Session may be gone or not attached yet; the attach re-enables claimed domains.
     void manager.enableDomain(sessionId, 'Runtime', OWNER).catch(() => undefined)
     void manager.enableDomain(sessionId, 'Network', OWNER).catch(() => undefined)
   }
@@ -187,6 +188,7 @@ function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: bool
   try {
     return settingsService.get(key) as boolean
   } catch {
+    // settings not readable (e.g. not loaded yet): use the caller's default
     return fallback
   }
 }

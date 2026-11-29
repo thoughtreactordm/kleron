@@ -59,6 +59,7 @@ export class VercelGatewayTransport implements DecisionTransport {
       body: JSON.stringify({ state: req.state, questions: serializeVercelQuestions(req) }),
       signal: req.signal
     })
+    // non-JSON error page or empty body: no payload, errorFor classifies by status alone
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
 
     if (!res.ok) throw this.errorFor(res.status, body)

@@ -71,6 +71,7 @@ export function discordPairing(token: string, rest?: DiscordRest): PairingPlatfo
       .application()
       .then((a) => a.id)
       .catch((err) => {
+        // rethrown below: the caller sees the error; only the cached lookup is cleared so it retries
         appId = null
         throw err
       }))
@@ -184,6 +185,7 @@ export class ConnectorPairing {
     }
     const entry = { answer: platform.identify(), failedAt: null as number | null }
     entry.answer.catch(() => {
+      // the caller awaiting entry.answer gets the error (shown as tokenError); this only stamps the retry clock
       entry.failedAt = this.now()
     })
     this.identities.set(provider, entry)

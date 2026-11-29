@@ -66,6 +66,7 @@ function realpathAllowMissing(p: string): string | null {
     try {
       return path.join(fs.realpathSync(current), ...missing)
     } catch {
+      // path (or its tail) does not exist yet: resolve the nearest existing ancestor instead
       if (isSymlink(current)) return null
       const parent = path.dirname(current)
       if (parent === current) return p
@@ -79,6 +80,7 @@ function isSymlink(p: string): boolean {
   try {
     return fs.lstatSync(p).isSymbolicLink()
   } catch {
+    // nothing at this path, so it is not a symlink
     return false
   }
 }

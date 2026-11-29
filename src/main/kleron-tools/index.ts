@@ -242,6 +242,7 @@ export async function dispatchKleronTool(
   try {
     parsed = z.object(tool.inputSchema).parse(input) as Record<string, unknown>
   } catch (err) {
+    // surfaced: becomes the tool's error result
     return textResult(`Invalid arguments for '${name}': ${errMessage(err)}`, true)
   }
 
@@ -249,6 +250,7 @@ export async function dispatchKleronTool(
   try {
     result = await tool.handler(parsed, ctx)
   } catch (err) {
+    // surfaced: becomes the tool's error result
     return textResult(errMessage(err), true)
   }
 

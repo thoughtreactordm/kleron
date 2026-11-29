@@ -294,6 +294,7 @@ export function redactUrl(url: string): string {
     }
     return truncate(touched ? u.toString() : url, MAX_URL_CHARS)
   } catch {
+    // not a parseable URL (e.g. about:srcdoc fragments): nothing to redact, keep as-is
     return truncate(url, MAX_URL_CHARS)
   }
 }
@@ -318,6 +319,7 @@ function stringifyArg(arg: CdpRemoteObject): string {
     try {
       return JSON.stringify(arg.value)
     } catch {
+      // circular or BigInt value: JSON.stringify throws, so show the plain string form
       return String(arg.value)
     }
   }

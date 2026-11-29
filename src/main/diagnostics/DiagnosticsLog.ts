@@ -92,6 +92,7 @@ export class DiagnosticsLog {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
       this.bytes = fs.existsSync(this.filePath) ? fs.statSync(this.filePath).size : 0
     } catch {
+      // the log directory isn't usable: disable disk writes (the ring keeps working); the logger can't log itself
       this.writeFailures = MAX_CONSECUTIVE_WRITE_FAILURES
     }
   }
@@ -136,6 +137,7 @@ export class DiagnosticsLog {
     try {
       line = `${JSON.stringify(entry)}\n`
     } catch {
+      // an entry that can't be serialised (circular data) is dropped; the logger can't log itself
       return
     }
     const size = Buffer.byteLength(line)
@@ -160,6 +162,7 @@ export class DiagnosticsLog {
       this.bytes += size
       this.writeFailures = 0
     } catch {
+      // the logger can't log its own failure: count it and close the fd; the sink goes quiet after repeats
       this.writeFailures += 1
       this.close()
     }

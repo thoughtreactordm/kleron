@@ -513,10 +513,12 @@ function fileUriPath(uri: string): string | undefined {
   try {
     return fileURLToPath(uri)
   } catch {
+    // drive-less file URI on Windows (or not a file URI): try the manual parse below
     try {
       const url = new URL(uri)
       return url.host ? undefined : decodeURIComponent(url.pathname)
     } catch {
+      // malformed URI from the agent: it names no local path
       return undefined
     }
   }

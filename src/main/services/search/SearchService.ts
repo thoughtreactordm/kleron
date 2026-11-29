@@ -174,6 +174,7 @@ export class SearchService {
         search.remaining += 1
         this.attach(search, child, root)
       } catch (err) {
+        // surfaced: stored on the search and reported to the renderer when it finishes
         search.error ??= err instanceof Error ? err.message : String(err)
       }
     }

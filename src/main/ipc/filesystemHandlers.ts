@@ -123,6 +123,7 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true })
     } catch {
+      // unreadable or vanished directory: skip it (per-directory in a walk, so no log)
       return
     }
     for (const entry of entries) {

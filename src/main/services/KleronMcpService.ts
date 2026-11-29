@@ -222,7 +222,13 @@ export class KleronMcpService {
       const stale = names.filter(
         (n) => n.startsWith(CONFIG_FILE_PREFIX) && n.endsWith(CONFIG_FILE_SUFFIX)
       )
-      await Promise.all(stale.map((n) => rm(join(dir, n), { force: true }).catch(() => {})))
+      await Promise.all(
+        stale.map((n) =>
+          rm(join(dir, n), { force: true }).catch(() => {
+            // force:true already tolerates a missing file; a stuck one is retried next launch
+          })
+        )
+      )
       if (stale.length) slog('config-files-swept', { count: stale.length })
     })()
     return this.sweep
@@ -540,6 +546,7 @@ export class KleronMcpService {
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')))
         } catch (err) {
+          // surfaced: the rejection reaches the request handler's error path
           reject(err)
         }
       })

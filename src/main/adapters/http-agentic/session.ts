@@ -311,6 +311,7 @@ export class HttpAgenticSession {
     try {
       return settingsService.get('agents.mcp.enabled')
     } catch {
+      // settings not readable: MCP stays enabled, its default
       return true
     }
   }
@@ -320,6 +321,7 @@ export class HttpAgenticSession {
     try {
       return settingsService.get('agents.httpAgentic.temperature')
     } catch {
+      // settings not readable: use the provider's default temperature
       return undefined
     }
   }
@@ -335,6 +337,7 @@ export class HttpAgenticSession {
       const n = settingsService.get('ollama.numCtx')
       return typeof n === 'number' && n > 0 ? n : undefined
     } catch {
+      // settings not readable: fall back to the model's default context window
       return undefined
     }
   }
@@ -344,6 +347,7 @@ export class HttpAgenticSession {
     try {
       return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
     } catch {
+      // settings not readable: leave keep_alive to Ollama
       return undefined
     }
   }
@@ -690,6 +694,7 @@ export class HttpAgenticSession {
     try {
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
     } catch {
+      // surfaced: the model's malformed arguments come back to it as the tool's error result
       const content = `Invalid JSON arguments for '${toolName}': ${call.function.arguments}`
       this.emitToolResult(entry, call.id, content, true)
       return { content, isError: true }
@@ -842,6 +847,7 @@ export class HttpAgenticSession {
         message: decision.message
       }
     } catch (err) {
+      // surfaced: a denial whose message becomes the tool's error result (also covers a cancelled prompt)
       return { allowed: false, message: err instanceof Error ? err.message : 'Cancelled' }
     }
   }

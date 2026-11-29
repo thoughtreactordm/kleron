@@ -117,6 +117,7 @@ export async function attachWriteFileBeforeSnapshot(
     const before = await fs.readFile(abs, 'utf8')
     return { ...input, before_content: before }
   } catch {
+    // the file doesn't exist yet (a new file) or is out of the cwd: no before-content for the diff
     return { ...input, before_content: null }
   }
 }
@@ -291,6 +292,7 @@ const grep: CoreTool = {
       try {
         stat = await fs.stat(abs)
       } catch {
+        // a file that vanished or can't be stat'd is skipped; per-file, so no log
         return
       }
       if (!stat.isFile() || stat.size > GREP_MAX_FILE_BYTES) return
@@ -299,6 +301,7 @@ const grep: CoreTool = {
       try {
         content = await fs.readFile(abs, 'utf8')
       } catch {
+        // an unreadable file (permissions, removed mid-scan) is skipped; per-file, so no log
         return
       }
       if (content.includes('\0')) return // skip binary
@@ -321,6 +324,7 @@ const grep: CoreTool = {
       try {
         entries = await fs.readdir(dir, { withFileTypes: true })
       } catch {
+        // an unreadable subdirectory (permissions, removed mid-walk) is skipped; per-directory, so no log
         return
       }
       for (const entry of entries) {
@@ -335,7 +339,7 @@ const grep: CoreTool = {
       }
     }
 
-    const rootStat = await fs.stat(root).catch(() => null)
+    const rootStat = await fs.stat(root).catch(() => null) // missing root: reported as "path not found" next
     if (!rootStat) throw new Error(`path not found: ${rawRoot}`)
     if (rootStat.isFile()) await searchFile(root)
     else await walk(root)

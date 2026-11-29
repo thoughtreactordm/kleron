@@ -103,7 +103,8 @@ export function createProjectIgnore(projectPath: string): ProjectIgnore {
     try {
       contents = fs.readFileSync(path.join(root, rel), 'utf-8')
     } catch {
-      continue // Absent, or unreadable — neither is exceptional.
+      // Absent, or unreadable — neither is exceptional.
+      continue
     }
     ig.add(contents)
     sources.push(rel.replace(/\\/g, '/'))

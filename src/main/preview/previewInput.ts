@@ -444,7 +444,7 @@ async function locate(
 
 /** Resolve a selector to exactly one DOM nodeId, or throw an actionable error. */
 async function resolveUnique(cdp: CdpSession, selector: string, verb: ActionVerb): Promise<number> {
-  await cdp.sendCommand('DOM.enable').catch(() => undefined)
+  await cdp.sendCommand('DOM.enable').catch(() => undefined) // already enabled; getDocument below reports real failures
   const { root } = await cdp.sendCommand<{ root: { nodeId: number } }>('DOM.getDocument', {
     depth: 0
   })
@@ -486,6 +486,7 @@ async function backendIdFor(cdp: CdpSession, nodeId: number): Promise<number | n
     )
     return node.backendNodeId ?? null
   } catch {
+    // the highlight pulse is cosmetic; no backend id just means no pulse
     return null
   }
 }
@@ -499,7 +500,7 @@ async function centerPoint(
 ): Promise<Point> {
   // Bring off-screen targets into view before measuring — a click at stale
   // coordinates hits nothing.
-  await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch(() => undefined)
+  await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch(() => undefined) // already in view or not scrollable; getBoxModel below reports real failures
 
   const box = await cdp.sendCommand<{ model?: { content: number[] } }>('DOM.getBoxModel', {
     nodeId
@@ -615,6 +616,7 @@ async function focusedElement(cdp: CdpSession): Promise<FocusedElement | null> {
     })
     return result ?? null
   } catch {
+    // page navigating or detached: the focused-element hint is optional
     return null
   }
 }
@@ -635,11 +637,11 @@ async function waitForScrollToStop(cdp: CdpSession): Promise<void> {
 
 async function pulse(cdp: CdpSession, backendNodeId: number | null): Promise<void> {
   if (backendNodeId === null) return
-  await highlight(cdp, backendNodeId).catch(() => undefined)
+  await highlight(cdp, backendNodeId).catch(() => undefined) // cosmetic pulse; the action already ran
 }
 
 async function clearPulse(cdp: CdpSession): Promise<void> {
-  await highlight(cdp, null).catch(() => undefined)
+  await highlight(cdp, null).catch(() => undefined) // clearing a cosmetic pulse; page may have navigated
 }
 
 // ── geometry / metrics / timeout helpers ─────────────────────────────────────

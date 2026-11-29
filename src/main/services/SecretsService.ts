@@ -52,6 +52,7 @@ function electronCrypto(): SecretCrypto {
         const probe = await safeStorage.encryptStringAsync('kleron-probe')
         return probe.subarray(0, 3).toString('latin1') === 'v11'
       } catch {
+        // keyring probe threw: report encryption unavailable so the plaintext fallback applies
         return false
       }
     },

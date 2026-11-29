@@ -353,6 +353,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
             })
             if (!hook && gated) throw new Error('no hook is available')
           } catch (err) {
+            // surfaced: kept as editHookIssue (shown with the session; a gated run throws below)
             editHookIssue = err instanceof Error ? err.message : String(err)
           }
           // A gated run fails closed: without the hook, agy's writes go unchecked.
@@ -374,10 +375,17 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
               onStderrLine
             })
           } catch (err) {
-            await hook?.close().catch(() => {})
+            await hook?.close().catch(() => {
+              // teardown on a failed spawn; the spawn error rethrown below is the real failure
+            })
             throw err
           }
-          if (hook) void proc.exited.then(() => hook.close()).catch(() => {})
+          if (hook)
+            void proc.exited
+              .then(() => hook.close())
+              .catch(() => {
+                // the hook server may already be closed when agy exits; nothing left to release
+              })
           return Object.assign(proc, { signIn: current, editHookIssue })
         }
       },

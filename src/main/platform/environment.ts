@@ -77,6 +77,7 @@ function wellKnownBinDirs(): string[] {
     try {
       return fs.statSync(dir).isDirectory()
     } catch {
+      // directory does not exist on this machine: drop it from the candidates
       return false
     }
   })
@@ -120,6 +121,7 @@ export function resolveLoginShellPATH(): string | null {
     })
     _cachedLoginPATH = extractMarkedPATH(raw)
   } catch (err) {
+    // surfaced: the message becomes `reason` in the fallback warning below
     _cachedLoginPATH = extractMarkedPATH((err as { stdout?: unknown }).stdout)
     reason = err instanceof Error ? err.message : String(err)
   }

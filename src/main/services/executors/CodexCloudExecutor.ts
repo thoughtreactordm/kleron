@@ -196,6 +196,7 @@ function parseListJson(stdout: string): CloudTaskRow[] {
       if (Array.isArray(tasks)) return tasks.filter(isTaskRow)
     }
   } catch {
+    // CLI output was not JSON: treat as no tasks
     return []
   }
   return []
@@ -253,6 +254,7 @@ function defaultResolveEnvId(): string | null {
     const v = settingsService.get('ouro.codexCloudEnvId')
     return typeof v === 'string' && v.trim() ? v.trim() : null
   } catch {
+    // settings service unavailable (e.g. in tests): no env id configured
     return null
   }
 }
@@ -287,6 +289,7 @@ export function createCodexCliRunner(
           exitCode: 0
         }
       } catch (err) {
+        // surfaced: becomes the CLI result's exitCode/stderr, which callers report
         const e = err as NodeJS.ErrnoException & {
           stdout?: string | Buffer
           stderr?: string | Buffer

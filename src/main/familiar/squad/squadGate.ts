@@ -48,6 +48,7 @@ function headBranch(gitDir: string): string | undefined {
     const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8')
     return /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim()
   } catch {
+    // no HEAD file (worktree gone or not yet written): the branch is unknown
     return undefined
   }
 }

@@ -70,6 +70,7 @@ export function registerWindowHandlers(): void {
     try {
       await clipboard.writeText(text)
     } catch {
+      // surfaced: returns false and the renderer shows the copy as failed
       return false
     }
     const normalize = (s: string): string => s.replace(/\r\n/g, '\n')

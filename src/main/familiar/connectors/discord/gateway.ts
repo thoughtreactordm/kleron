@@ -143,6 +143,7 @@ export class DiscordGateway {
     try {
       base = mode === 'resume' && this.resumeUrl ? this.resumeUrl : await this.gatewayUrl()
     } catch (err) {
+      // surfaced: a bad token fails the session; anything else retries and shows as the connector's last failure
       if (isHttpError(err, 401)) return this.fail(BAD_TOKEN)
       return this.retry('identify', errorMessage(err))
     }
@@ -156,6 +157,7 @@ export class DiscordGateway {
       try {
         payload = JSON.parse(String(ev.data)) as Payload
       } catch {
+        // a gateway frame that isn't JSON; per-message, so ignored rather than logged
         return
       }
       this.handle(payload, mode)

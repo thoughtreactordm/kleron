@@ -5,6 +5,7 @@ export function isReadableDirectory(dirPath: string): boolean {
   try {
     return fs.statSync(dirPath).isDirectory()
   } catch {
+    // missing or unreadable path: not a usable cwd, caller falls back
     return false
   }
 }

@@ -84,6 +84,7 @@ export function familiarLoginItem(): FamiliarLoginItem {
     const state = getStartAtLogin()
     return { enabled: state.enabled, hint: state.hint ?? null, error: loginError }
   } catch (err) {
+    // surfaced: returned to Settings as `error`
     return { enabled: false, hint: null, error: errorMessage(err) }
   }
 }

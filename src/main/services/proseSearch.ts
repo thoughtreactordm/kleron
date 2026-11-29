@@ -69,7 +69,7 @@ export async function searchProsePins(
 export async function listProseDocs(dir: string, limit: number): Promise<ProseDocListing> {
   const listing: ProseDocListing = { paths: [], total: 0, oversized: 0 }
   for await (const file of markdownUnder(dir, () => false)) {
-    const stat = await fs.promises.stat(file).catch(() => null)
+    const stat = await fs.promises.stat(file).catch(() => null) // file vanished since the directory walk: skip it
     if (!stat) continue
     if (stat.size > PROSE_MAX_DOC_BYTES) {
       listing.oversized++
@@ -88,7 +88,8 @@ async function* markdownUnder(dir: string, isStale: () => boolean): AsyncGenerat
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true })
   } catch {
-    return // gone or unreadable: the navigator already shows that
+    // gone or unreadable: the navigator already shows that
+    return
   }
   for (const entry of entries) {
     const child = path.join(dir, entry.name)
@@ -115,6 +116,7 @@ async function readDoc(
     if (stat.size > PROSE_MAX_DOC_BYTES) return null
     text = await fs.promises.readFile(file, 'utf8')
   } catch {
+    // doc deleted or unreadable mid-search: leave it out of the results
     return null
   }
   const front = text.match(FRONTMATTER_RE)

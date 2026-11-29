@@ -92,6 +92,7 @@ export async function sendPush(
           : `The relay answered HTTP ${res.status}.`
       )
     } catch (err) {
+      // surfaced: kept in `last` and thrown after the retry attempts
       last = err
     }
   }

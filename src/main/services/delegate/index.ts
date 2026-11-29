@@ -141,6 +141,7 @@ function delegateAllowBash(): boolean {
   try {
     return settingsService.get('agents.delegator.allowBash') === true
   } catch {
+    // settings unreadable: shell stays off (the safe default)
     return false
   }
 }
@@ -159,6 +160,7 @@ function delegateCommandAllowlist(): readonly string[] {
       DEFAULT_DELEGATE_COMMAND_ALLOWLIST
     )
   } catch {
+    // settings unreadable: fall back to the default allowlist
     return DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   }
 }
@@ -192,6 +194,7 @@ export function makeRunTool(
     try {
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
     } catch {
+      // surfaced: becomes the tool's error result
       return { content: `Invalid JSON arguments for '${name}'.`, isError: true }
     }
     // `bash` passes the catalog guard only when the setting is on; the command
@@ -218,6 +221,7 @@ export function makeRunTool(
         }
       }
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return { content: err instanceof Error ? err.message : String(err), isError: true }
     }
     return dispatchToolCall(name, input, { cwd, signal, env: { ...DELEGATE_SHELL_ENV } })
@@ -278,6 +282,7 @@ async function buildPreload(
     try {
       docs.push({ label: rawPath, content: await fs.readFile(abs, 'utf8') })
     } catch (err) {
+      // surfaced: the reason goes into the doc entry the delegate is shown
       const reason = err instanceof Error ? err.message : String(err)
       docs.push({
         label: rawPath,
@@ -295,6 +300,7 @@ async function buildPreload(
         ...(!doc && { error: 'was not found' })
       })
     } catch (err) {
+      // surfaced: the reason goes into the doc entry the delegate is shown
       const reason = err instanceof Error ? err.message : String(err)
       docs.push({
         label: `wiki:${name}`,
@@ -351,6 +357,7 @@ function delegateNumCtx(): number | undefined {
     const n = settingsService.get('ollama.numCtx')
     return typeof n === 'number' && n > 0 ? n : undefined
   } catch {
+    // settings unreadable: leave num_ctx unset so Ollama uses its own default
     return undefined
   }
 }
@@ -359,6 +366,7 @@ function delegateKeepAlive(): string | number | undefined {
   try {
     return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
   } catch {
+    // settings unreadable: leave keep_alive unset so Ollama uses its own default
     return undefined
   }
 }
@@ -396,6 +404,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   try {
     target = parseDelegateId(opts.id)
   } catch (err) {
+    // surfaced: becomes the failed delegate result's error
     return fail(err instanceof Error ? err.message : String(err))
   }
 
@@ -442,6 +451,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       try {
         hook = await openShellHook(target.brand, cwd, commandAllowlist)
       } catch (err) {
+        // surfaced: becomes the failed delegate result's error
         return fail(
           `Refusing to run the ${target.brand} delegate with shell access: its command gate ` +
             `could not be attached (${err instanceof Error ? err.message : String(err)}).`
@@ -479,6 +489,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   try {
     provider = resolveProvider(target.brand)
   } catch (err) {
+    // surfaced: becomes the failed delegate result's error
     return fail(providerErrorPayload(target.brand, err).message)
   }
   // Same probe chat runs at session start: a tool-less model is driven through
@@ -547,6 +558,7 @@ function setting<K extends keyof SettingsSchema>(
   try {
     return settingsService.get(key) ?? fallback
   } catch {
+    // settings unreadable (e.g. before init): use the caller's default
     return fallback
   }
 }
@@ -614,6 +626,7 @@ async function preloadManifest(
       const doc = wiki.read(name)
       bytes = doc ? Buffer.byteLength(doc.body, 'utf8') : 0
     } catch {
+      // unreadable wiki doc counts as 0 bytes in the manifest; the run reports it when it reads
       bytes = 0
     }
     manifest.wikiDocs.push({ name, bytes })
@@ -724,6 +737,7 @@ export async function routeFamiliarRun(req: FamiliarRouteRequest): Promise<Famil
   try {
     selected = resolveRoutingProfile(req.profile)
   } catch (err) {
+    // surfaced: returned to the caller as ok:false with the reason
     return { ok: false, profile: req.profile, reasons: [errorText(err)] }
   }
   const p = selected.profile
@@ -777,6 +791,7 @@ export async function routeFamiliarRun(req: FamiliarRouteRequest): Promise<Famil
         : []
     }
   } catch (err) {
+    // surfaced: returned to the caller as ok:false with the reasons
     return {
       ok: false,
       profile: p.name,
@@ -816,6 +831,7 @@ async function catalogPricing(id: string): Promise<CatalogModelPricing | undefin
     const models = await resolveProvider(brand).listModels()
     return models.find((m) => m.id === model)?.pricing
   } catch {
+    // no key or catalog for this brand: the run stays unpriced rather than blocking the log write
     return undefined
   }
 }
@@ -850,6 +866,7 @@ function localOllamaKey(id: string): string | undefined {
     const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(url.hostname)
     return local ? `ollama-local:${url.port || '11434'}` : undefined
   } catch {
+    // unparseable id or malformed base URL: no exclusive-resource key, the job runs unserialised
     return undefined
   }
 }

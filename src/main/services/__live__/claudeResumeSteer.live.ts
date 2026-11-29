@@ -55,6 +55,7 @@ function runTurn(cwd: string, flags: readonly string[], appended: string): Promi
         try {
           obj = JSON.parse(line)
         } catch {
+          // non-JSON stdout line (CLI banner or partial chunk): skip it
           continue
         }
         if (obj.type === 'system' && obj.subtype === 'init' && obj.session_id) {

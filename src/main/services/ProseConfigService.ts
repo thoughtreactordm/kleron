@@ -455,6 +455,7 @@ export class ProseConfigService {
       try {
         fs.rmSync(file)
       } catch (err) {
+        // surfaced: returned to the caller in `warnings`
         warnings.push(
           `Couldn't remove ${file}: ${err instanceof Error ? err.message : String(err)}`
         )
@@ -584,6 +585,7 @@ export class ProseConfigService {
       reportedError.delete(this.requireProject())
       return { config, text, error: null }
     } catch (err) {
+      // surfaced: malformed() logs once per distinct problem and the renderer toasts it
       return this.malformed(text, err)
     }
   }

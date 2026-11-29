@@ -318,6 +318,7 @@ function cardReader(deps: BriefDeps): CardReader {
       try {
         card = deps.readCard?.(projectRoot, taskId) ?? null
       } catch {
+        // the card is unreadable or gone from the board: the brief omits it (cached as null)
         card = null
       }
       cache.set(key, card)

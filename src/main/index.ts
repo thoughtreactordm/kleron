@@ -360,7 +360,9 @@ app.on('before-quit', () => {
   // mainWindow.on('close') already ran stopAll().
   getPreviewSessionManager()
     .stopAll()
-    .catch(() => {})
+    .catch(() => {
+      // the app is quitting; sessions that fail to stop die with the process anyway
+    })
 
   closeAllChatDatabases()
   closeRouteLogDatabase()
@@ -373,7 +375,9 @@ app.on('before-quit', () => {
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
-  kleronMcpService.stopAll().catch(() => {})
+  kleronMcpService.stopAll().catch(() => {
+    // the app is quitting; MCP endpoints die with the process anyway
+  })
   for (const [id, term] of ptyRegistry) {
     try {
       term.kill()

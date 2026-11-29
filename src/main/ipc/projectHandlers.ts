@@ -348,7 +348,9 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   for (const root of released) closeChatDatabase(root)
   await getPreviewSessionManager()
     .stopDevServersOutside(getLiveRoots())
-    .catch(() => {})
+    .catch((err) => {
+      console.warn('[space:close] could not stop dev servers', { spaceId: id }, err)
+    })
   syncWatchers()
   if (lspSpaceId === id) pointLspAtVisible()
   broadcastLiveSpaces()

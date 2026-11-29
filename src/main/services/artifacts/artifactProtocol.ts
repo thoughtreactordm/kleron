@@ -67,6 +67,7 @@ export function serveArtifactRequest(
   try {
     parsed = new URL(url)
   } catch {
+    // surfaced: answered to the requesting view as an HTTP 400
     return text(400, 'Malformed artifact URL')
   }
 

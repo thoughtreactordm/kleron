@@ -93,6 +93,7 @@ export function safeBool(
   try {
     return settingsService.get(key) as boolean
   } catch {
+    // settings not readable yet (early boot or tests): use the feature's default (read per gate build, no log)
     return fallback
   }
 }
@@ -156,6 +157,7 @@ export function modeSelected(): boolean {
   try {
     return settingsService.getMode() !== 'unset'
   } catch {
+    // documented above: unreadable settings count as a mode picked, so tools stay available
     return true
   }
 }

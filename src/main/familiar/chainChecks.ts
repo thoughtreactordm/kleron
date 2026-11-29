@@ -81,6 +81,7 @@ export function runCheck(
         env: { ...(env ?? buildAgentSpawnEnv()), NO_COLOR: '1', FORCE_COLOR: '0' }
       })
     } catch (err) {
+      // surfaced: resolved as a failed check result carrying the reason
       resolve(done(-1, '', [`couldn't start: ${err instanceof Error ? err.message : err}`]))
       return
     }
@@ -134,6 +135,7 @@ function killTree(child: ReturnType<typeof spawn>): void {
       process.kill(-child.pid, 'SIGKILL')
     }
   } catch {
+    // the process group is already gone or can't be signalled: kill the child directly
     child.kill('SIGKILL')
   }
 }

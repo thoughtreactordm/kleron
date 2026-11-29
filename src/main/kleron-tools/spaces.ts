@@ -57,6 +57,7 @@ export function spacePmRoot(entry: SpaceEntry): string | null {
     const pm = path.resolve(dir, raw.pmRoot ?? '.')
     return folders.includes(pm) ? pm : (folders[0] ?? null)
   } catch {
+    // workspace file missing or malformed (moved, deleted): the PM root is unknown
     return null
   }
 }

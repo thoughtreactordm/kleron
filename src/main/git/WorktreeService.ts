@@ -49,6 +49,7 @@ export async function isGitWorkTree(dir: string): Promise<boolean> {
   try {
     return (await createGit(dir).revparse(['--is-inside-work-tree'])).trim() === 'true'
   } catch {
+    // revparse throws outside a work tree (or when git is missing): answer is "no"
     return false
   }
 }
@@ -85,6 +86,7 @@ export async function initProjectRepo(dir: string): Promise<void> {
   try {
     await readFile(path.join(dir, '.gitignore'), 'utf-8')
   } catch {
+    // no .gitignore yet is the case this branch handles: write the default one
     await appendFile(path.join(dir, '.gitignore'), DEFAULT_GITIGNORE, 'utf-8')
   }
   await ensureGitignore(dir)
@@ -129,7 +131,9 @@ export async function createWorktree(opts: {
   await ensureGitignore(opts.projectPath)
 
   // Prune stale worktree refs before creating (handles leftover state from crashed sessions)
-  await git.raw(['worktree', 'prune']).catch(() => {})
+  await git.raw(['worktree', 'prune']).catch(() => {
+    // prune only tidies stale refs; if it fails, `worktree add` below reports the real problem
+  })
 
   await git.raw(['worktree', 'add', '-b', branch, wtPath])
 
@@ -314,6 +318,7 @@ export async function getWorktreeDiff(
       try {
         patches[file] = await git.raw(['diff', range, '--', file])
       } catch {
+        // per-file diff is optional in the preview: show an empty patch (per-file loop, no log)
         patches[file] = ''
       }
     }
@@ -358,6 +363,7 @@ export async function getWorktreeDiff(
         patches[file] = `new file: ${file}`
       }
     } catch {
+      // per-file diff is optional in the preview: show an empty patch (per-file loop, no log)
       patches[file] = ''
     }
   }

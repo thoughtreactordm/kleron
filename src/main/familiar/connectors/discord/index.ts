@@ -304,6 +304,7 @@ export class DiscordConnector implements ChatConnector {
     if (running) return running
     const work = this.prepareWebhook(binding, speaker)
       .catch((err) => {
+        // logged: warned here; the caller falls back to posting without a webhook
         console.warn(`[familiar] discord webhook for ${speaker.name} failed:`, errorMessage(err))
         return null
       })
@@ -553,6 +554,7 @@ export class DiscordConnector implements ChatConnector {
       if (state !== 'open' || this.stopped) return
       state = 'deferred'
       deferral = this.rest.interactionCallback(d.id, d.token, deferred).catch((err) => {
+        // logged: warned here; the answer is still attempted later
         console.warn('[familiar] discord interaction ack failed:', errorMessage(err))
       })
     }, DEFER_AFTER_MS)
@@ -640,6 +642,7 @@ export class DiscordConnector implements ChatConnector {
       this.parents.set(channelId, parent)
       return parent
     } catch {
+      // the channel lookup failed (deleted, no access, offline): no parent, and not cached so it's retried
       return null
     }
   }

@@ -106,6 +106,7 @@ export class ArtifactStoreService {
     try {
       entries = fs.readdirSync(this.artifactsRoot(), { withFileTypes: true })
     } catch {
+      // no artifacts folder yet: the project has none
       return []
     }
     const metas: ArtifactMeta[] = []
@@ -123,11 +124,13 @@ export class ArtifactStoreService {
     try {
       raw = fs.readFileSync(this.metaPath(id), 'utf8')
     } catch {
+      // no meta.json for this id: the artifact doesn't exist
       return null
     }
     try {
       return normalizeMeta(JSON.parse(raw), id)
     } catch {
+      // meta.json is not valid JSON: the artifact reads as missing
       return null
     }
   }
@@ -152,6 +155,7 @@ export class ArtifactStoreService {
     try {
       bytes = fs.readFileSync(this.versionFilePath(id, version.file))
     } catch {
+      // version file missing on disk: reads as "no such version"
       return null
     }
     return { meta, version, mime: ARTIFACT_TYPE_INFO[meta.type].mime, bytes }
@@ -285,6 +289,7 @@ export class ArtifactStoreService {
     try {
       return fs.readFileSync(this.versionFilePath(id, version.file)).equals(bytes)
     } catch {
+      // version file missing or unreadable: it can't match, so the caller writes a new one
       return false
     }
   }

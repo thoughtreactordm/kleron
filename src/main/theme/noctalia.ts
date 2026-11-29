@@ -42,6 +42,7 @@ function readPalette(): void {
     const palette = parseNoctaliaPalette(JSON.parse(fs.readFileSync(status.palettePath, 'utf8')))
     publish({ ...status, state: 'synced', palette, message: 'Synced with Noctalia.' })
   } catch (error) {
+    // surfaced: published as the theme status (waiting/error) with a message for the UI
     const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
     publish({
       ...status, // Keep the last valid palette during replacement or malformed writes.

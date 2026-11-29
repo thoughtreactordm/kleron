@@ -90,7 +90,9 @@ export function revokeAgentPreviewControl(conversationId: string): void {
   const session = targetPreviewSession()
   const manager = getPreviewSessionManager()
   if (session && manager.getViewportOverride(session.id)) {
-    void manager.setViewportOverride(session.id, null).catch(() => undefined)
+    void manager.setViewportOverride(session.id, null).catch(() => {
+      // the preview session may already be gone; restoring the viewport is advisory
+    })
   }
 }
 
@@ -298,6 +300,7 @@ export const previewStart = defineTool({
       }
       return textResult(unavailableReason(session) ?? `The preview is ${session.status}.`, true)
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to start preview: ${errMessage(err)}`, true)
     }
   }
@@ -377,6 +380,7 @@ export const previewNavigate = defineTool({
       })
       return textResult(JSON.stringify(result))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to navigate the preview: ${errMessage(err)}`, true)
     }
   }
@@ -397,6 +401,7 @@ export const previewCurrent = defineTool({
       const info = getPreviewSessionManager().current(session.id)
       return textResult(JSON.stringify({ running: true, ...info }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to read the preview: ${errMessage(err)}`, true)
     }
   }
@@ -429,6 +434,7 @@ export const previewReload = defineTool({
       })
       return textResult(JSON.stringify(result))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to reload the preview: ${errMessage(err)}`, true)
     }
   }
@@ -528,6 +534,7 @@ export const previewScreenshot = defineTool({
         images: [{ base64: shot.base64, mimeType: shot.mimeType }]
       }
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to screenshot the preview: ${errMessage(err)}`, true)
     }
   }
@@ -566,6 +573,7 @@ export const previewSnapshot = defineTool({
       const snap = await capturePreviewSnapshot(session.id, { selector })
       return textResult(JSON.stringify({ url: session.url, ...snap }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to snapshot the preview: ${errMessage(err)}`, true)
     }
   }
@@ -680,6 +688,7 @@ export const previewEvaluate = defineTool({
       try {
         serialized = JSON.stringify(result ?? null) ?? 'null'
       } catch {
+        // result is not JSON-serializable (circular, BigInt): fall back to its string form
         serialized = String(result)
       }
       const truncated = serialized.length > MAX_EVALUATE_RESULT_CHARS
@@ -693,6 +702,7 @@ export const previewEvaluate = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to evaluate in the preview: ${errMessage(err)}`, true)
     }
   }
@@ -790,6 +800,7 @@ export const previewWaitFor = defineTool({
           })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed waiting on the preview: ${errMessage(err)}`, true)
         }
       }
@@ -845,6 +856,7 @@ export const previewViewport = defineTool({
           })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to set the preview viewport: ${errMessage(err)}`, true)
         }
       }
@@ -899,6 +911,7 @@ export const previewClick = defineTool({
           const result = await clickPreview(session.id, { selector })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to click in the preview: ${errMessage(err)}`, true)
         }
       }
@@ -941,6 +954,7 @@ export const previewType = defineTool({
           const result = await typePreview(session.id, { selector, text, clear, submit, perKey })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to type in the preview: ${errMessage(err)}`, true)
         }
       }
@@ -974,6 +988,7 @@ export const previewPress = defineTool({
           const result = await pressPreview(session.id, { key, modifiers })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to press a key in the preview: ${errMessage(err)}`, true)
         }
       }
@@ -1000,6 +1015,7 @@ export const previewHover = defineTool({
           const result = await hoverPreview(session.id, { selector })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to hover in the preview: ${errMessage(err)}`, true)
         }
       }
@@ -1031,6 +1047,7 @@ export const previewScroll = defineTool({
           const result = await scrollPreview(session.id, { selector, dy })
           return textResult(JSON.stringify({ url: session.url, ...result }))
         } catch (err) {
+          // surfaced: becomes the tool's error result
           return textResult(`Failed to scroll the preview: ${errMessage(err)}`, true)
         }
       }

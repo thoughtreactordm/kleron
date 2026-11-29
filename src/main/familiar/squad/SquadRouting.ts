@@ -224,6 +224,7 @@ export async function routeByJev(
     const result = await decide({ state, questions })
     return rankFromAnswers(result.answers, keys) ?? { error: "Jev's answer named no Familiar" }
   } catch (err) {
+    // surfaced: returned to the caller as the JevRoute `error`
     if (err instanceof DecisionUnavailableError) return { error: 'Jev is unavailable' }
     if (err instanceof DecisionError) {
       return { error: err.code === 'aborted' ? 'Jev took too long' : `Jev failed (${err.code})` }
@@ -756,6 +757,7 @@ export class SquadRouting {
         cardId: route.cardId
       })
     } catch (err) {
+      // surfaced: the route goes back to unrouted with this as its reason
       this.update(routeId, {
         state: 'unrouted',
         familiar,

@@ -93,6 +93,7 @@ export function listInstalledVoices(): SpeechVoice[] {
   try {
     entries = fs.readdirSync(dir)
   } catch {
+    // voices dir not created yet: no voices installed
     return []
   }
   return entries

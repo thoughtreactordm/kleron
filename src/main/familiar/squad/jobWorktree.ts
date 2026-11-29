@@ -68,7 +68,9 @@ async function cutOrReuse(
     const id = path.basename(existing)
     if (fs.existsSync(existing)) return { id, branch, path: existing }
     if (await branchExists(repo, branch)) {
-      await git.raw(['worktree', 'prune']).catch(() => {})
+      await git.raw(['worktree', 'prune']).catch(() => {
+        // pruning stale worktree records is housekeeping; a real problem fails the add below
+      })
       await git.raw(['worktree', 'add', existing, branch])
       return { id, branch, path: existing }
     }
@@ -85,7 +87,9 @@ async function cutOrReuse(
   }
 
   await ensureGitignore(repo)
-  await git.raw(['worktree', 'prune']).catch(() => {})
+  await git.raw(['worktree', 'prune']).catch(() => {
+    // pruning stale worktree records is housekeeping; a real problem fails the add below
+  })
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const name = n === 1 ? branch : `${branch}-${n}`
     const id = worktreeDirFor(name)

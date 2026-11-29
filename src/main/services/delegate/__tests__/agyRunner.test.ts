@@ -243,6 +243,16 @@ describe('runAgyDelegate on a Gemini API key', () => {
     ])
   })
 
+  it('fails rather than report a model agy kept instead of switching (WS26-8)', async () => {
+    // The fixture's set_config_option replies keep currentValue at gemini-3.1-pro.
+    const res = await run({ turn: [say('pong')] }, { model: 'gemini-3.8-flash-high' })
+    expect(res.success).toBe(false)
+    expect(res.error).toContain(
+      'agy kept "gemini-3.1-pro" instead of switching to "gemini-3.8-flash"'
+    )
+    expect(sent('session/prompt')).toEqual([])
+  })
+
   it('uses accept-edits for a writable job, and Vertex signs in with agent-platform', async () => {
     const res = await run({ turn: [say('done')] }, { writable: true, signIn: { kind: 'vertex' } })
     expect(res.success).toBe(true)

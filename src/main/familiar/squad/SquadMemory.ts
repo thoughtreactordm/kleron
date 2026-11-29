@@ -293,7 +293,7 @@ export class SquadMemory {
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
     const next = this.queue.then(run, run)
-    this.queue = next.catch(() => undefined)
+    this.queue = next.catch(() => undefined) // the caller gets the error; the queue just moves on
     return next
   }
 }

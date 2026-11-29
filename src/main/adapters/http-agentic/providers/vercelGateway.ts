@@ -81,6 +81,7 @@ export class VercelGatewayProvider extends OpenAiCompatProvider {
         (upstream) => !rejected.has(upstream)
       )
     } catch {
+      // the upstream lookup failed (offline, gateway error): no recovery; the original rejection stands
       return false
     }
     if (candidates.length === 0) {
@@ -105,6 +106,7 @@ export function failedUpstreams(detail: string): string[] {
     }
     routing = parsed.providerMetadata?.gateway?.routing
   } catch {
+    // the error body isn't JSON (a plain-text or HTML error): no upstream attempts to read
     return []
   }
   if (!routing) return []

@@ -166,6 +166,7 @@ export class SquadSchedules {
               schedule: { trigger, slot: slot.getTime() }
             })
           } catch (err) {
+            // surfaced: collected into `failed`, thrown below as one error
             failed.push(`${spaceId}: ${err instanceof Error ? err.message : String(err)}`)
           }
         }

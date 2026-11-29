@@ -103,7 +103,9 @@ async function readPage(url: string): Promise<string> {
     chunks.push(value)
     size += value.byteLength
   }
-  await reader.cancel().catch(() => {})
+  await reader.cancel().catch(() => {
+    // the stream may already be closed or errored; the body was read, cancel only frees it
+  })
   return Buffer.concat(chunks).subarray(0, PAGE_MAX_BYTES).toString('utf8')
 }
 
@@ -140,9 +142,10 @@ export function createLinkPreviews(deps: LinkPreviewsDeps): {
     const video = webVideoOf(url)
     const page = await read(url)
       .then((html) => parseLinkPreview(html, url))
-      .catch(() => null)
+      .catch(() => null) // page unreachable or unparseable: fall back to the video thumbnail, if any
     const thumbUrl = video?.thumbUrl ?? page?.imageUrl
     fs.mkdirSync(dir, { recursive: true })
+    // a thumbnail that won't download just leaves the preview without one
     const thumbPath = thumbUrl ? await fetchImage(dir, thumbUrl).catch(() => undefined) : undefined
     if (!page && !thumbPath) return null
     const preview: LinkPreview = {
@@ -159,11 +162,12 @@ export function createLinkPreviews(deps: LinkPreviewsDeps): {
       try {
         webUrl(url, 'links')
       } catch {
+        // not a previewable web URL (wrong scheme, private host): no preview
         return Promise.resolve(null)
       }
       let found = pending.get(url)
       if (!found) {
-        found = load(url).catch(() => null)
+        found = load(url).catch(() => null) // transient fetch/disk failure: no preview, retried after restart
         pending.set(url, found)
       }
       return found

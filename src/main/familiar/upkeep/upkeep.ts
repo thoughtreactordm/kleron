@@ -336,6 +336,7 @@ export class Upkeep implements UpkeepHooks {
       })
       if (update) this.openScan(run, work, scan, update)
     } catch (err) {
+      // surfaced: the run is marked failed with the reason and a "couldn't run" update opens
       if (this.disposed) return
       store.updateRun(run.id, {
         state: 'failed',

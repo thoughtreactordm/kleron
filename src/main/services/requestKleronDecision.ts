@@ -24,6 +24,7 @@ export function interactionTimeoutMinutes(): number {
   try {
     return settingsService.get('agents.mcp.interactionTimeoutMinutes')
   } catch {
+    // settings not readable (early boot or tests): use the default timeout
     return 30
   }
 }
@@ -39,6 +40,7 @@ function interactionAckSeconds(): number {
   try {
     return settingsService.get('agents.mcp.interactionAckSeconds')
   } catch {
+    // settings not readable (early boot or tests): use the default ack window
     return 45
   }
 }

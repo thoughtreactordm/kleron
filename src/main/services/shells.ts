@@ -158,6 +158,7 @@ function canExecute(filePath: string): boolean {
     fs.accessSync(filePath, fs.constants.X_OK)
     return true
   } catch {
+    // not executable or missing: a shell probe, so false is the answer
     return false
   }
 }
@@ -166,6 +167,7 @@ function realpathOrSelf(filePath: string): string {
   try {
     return fs.realpathSync(filePath)
   } catch {
+    // path does not resolve (missing or dangling link): use it as given
     return filePath
   }
 }

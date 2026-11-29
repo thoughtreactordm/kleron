@@ -67,13 +67,13 @@ export async function capturePreviewSnapshot(
   const send = <T = unknown>(method: string, params?: object): Promise<T> =>
     withTimeout(manager.sendCommand<T>(sessionId, method, params), CDP_TIMEOUT_MS, method)
 
-  await send('Accessibility.enable').catch(() => undefined)
+  await send('Accessibility.enable').catch(() => undefined) // already enabled; the tree fetch below reports real failures
 
   let nodes: AxNode[]
   let rootId: string | undefined
 
   if (opts.selector) {
-    await send('DOM.enable').catch(() => undefined)
+    await send('DOM.enable').catch(() => undefined) // already enabled; getDocument below reports real failures
     const { root } = await send<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
     const { nodeId } = await send<{ nodeId: number }>('DOM.querySelector', {
       nodeId: root.nodeId,

@@ -109,6 +109,7 @@ export function isAlive(pid: number): boolean {
     process.kill(pid, 0)
     return true
   } catch (e) {
+    // ESRCH means the process is gone; EPERM means it exists but is not ours (handled below)
     if (isWindows()) return false
     return (e as NodeJS.ErrnoException).code === 'EPERM'
   }
@@ -119,6 +120,7 @@ function readMap(): ClaimMap {
     const parsed = JSON.parse(fs.readFileSync(registryPath(), 'utf8')) as ClaimMap
     return parsed && typeof parsed === 'object' ? parsed : {}
   } catch {
+    // no registry file yet, or it is corrupt: start from an empty claim map
     return {}
   }
 }
@@ -162,7 +164,8 @@ function withLock<T>(fn: () => T): T {
       try {
         age = Date.now() - fs.statSync(lp).mtimeMs
       } catch {
-        continue // lock vanished between mkdir and stat — retry immediately
+        // lock vanished between mkdir and stat: retry immediately
+        continue
       }
       if (age > LOCK_STALE_MS || Date.now() - start > LOCK_TIMEOUT_MS) {
         try {

@@ -48,6 +48,7 @@ export class OllamaDetectService {
       const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(1500) })
       return res.ok
     } catch {
+      // daemon not running or not answering within 1.5s: that is the "not running" result
       return false
     }
   }
