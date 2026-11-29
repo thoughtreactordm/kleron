@@ -1,7 +1,7 @@
 ---
 taskId: 01M8HYWMPC9RA8WE7GYK3HE44J
 title: 'Storage page: show what Kleron uses on disk and clear caches'
-status: in-review
+status: done
 priority: high
 labels:
   - storage
@@ -9,9 +9,9 @@ labels:
   - perf
 workstream: WS20
 workstreamId: WS20-13
-order: 0
+order: 1
 created: '2026-11-28T20:52:31.050Z'
-updated: '2026-11-28T21:39:21.544Z'
+updated: '2026-11-29T04:15:03.587Z'
 ---
 ## Problem
 
