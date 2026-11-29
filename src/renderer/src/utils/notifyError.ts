@@ -1,4 +1,5 @@
 import { errorMessage } from '@shared/errorStrategy'
+import { copyToClipboard } from './clipboard'
 
 export interface NotifyErrorAction {
   label: string
@@ -76,6 +77,26 @@ export function notifyError(options: NotifyErrorOptions): void {
     })
   } catch {
     console.warn('[notifyError]', options.title, description)
+  }
+}
+
+/**
+ * A "Copy command" action: puts `command` on the clipboard so the user can run
+ * it in a terminal themselves. A copy the OS rejects is reported as a failed
+ * action.
+ */
+export function copyCommandAction(command: string, label = 'Copy command'): NotifyErrorAction {
+  return {
+    label,
+    icon: 'i-lucide-copy',
+    onClick: async () => {
+      if (!(await copyToClipboard(command))) throw new Error('The clipboard rejected the copy.')
+      try {
+        useToast().add({ title: 'Copied', description: command, icon: 'i-lucide-check' })
+      } catch {
+        // No toast host (tests, popouts without UApp): the copy still happened.
+      }
+    }
   }
 }
 

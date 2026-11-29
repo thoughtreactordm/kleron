@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
+import { useLayoutStore } from './layout'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
@@ -80,7 +81,24 @@ export const useGitStore = defineStore('git', () => {
         failure.kind === 'unsafe-repository'
           ? 'Git refuses it because another user owns the folder. Open the Git panel for the fix.'
           : failure.message,
-      icon: 'i-lucide-git-branch'
+      icon: 'i-lucide-git-branch',
+      actions: [
+        {
+          label: 'Open Git panel',
+          icon: 'i-lucide-git-branch',
+          onClick: () => useLayoutStore().ensurePanel('git')
+        },
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => {
+            // A retry that fails the same way should say so again.
+            notifiedFailure = null
+            repoFailure.value = null
+            return refresh()
+          }
+        }
+      ]
     })
   }
 

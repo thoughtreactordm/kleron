@@ -7,6 +7,7 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
 import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
@@ -349,6 +350,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('push', errorMessage(e))
+      notifyGitSyncFailure('push', e, push)
     } finally {
       loading.value.push = false
     }
@@ -368,6 +370,8 @@ export function useGitActions(): UseGitActions {
     } catch (e) {
       const action = loading.value.commit ? 'commit' : 'push'
       showError(action, errorMessage(e))
+      // The commit landed; only the push needs retrying.
+      if (action === 'push') notifyGitSyncFailure('push', e, push)
     } finally {
       loading.value.commit = false
       loading.value.push = false
@@ -382,6 +386,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('pull', errorMessage(e))
+      notifyGitSyncFailure('pull', e, pull)
     } finally {
       loading.value.pull = false
     }
@@ -395,6 +400,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refreshPanel()
     } catch (e) {
       showError('fetch', errorMessage(e))
+      notifyGitSyncFailure('fetch', e, fetch)
     } finally {
       loading.value.fetch = false
     }

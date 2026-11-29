@@ -11,7 +11,8 @@ import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { spaceSlots, type SlotKey } from '../composables/spaceScope'
 import type { SpaceId } from '@shared/spaces'
-import { notifyError } from '../utils/notifyError'
+import { copyCommandAction, notifyError, type NotifyErrorAction } from '../utils/notifyError'
+import { openSettingsAt } from '../composables/openSettingsAt'
 
 const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
 const isWin = platform === 'win32'
@@ -304,28 +305,63 @@ export const useTerminalStore = defineStore('terminal', () => {
     // Pending tabs hold their PTY until startTab() runs on first use.
     if (isPending) return id
 
-    window.api
-      .terminalSpawn({
-        id,
-        shell: shellSetting === 'auto' ? undefined : shellSetting,
-        command: opts.command,
-        stdinData: opts.stdinData,
-        cwd: opts.cwd,
-        env: opts.env,
-        agentId: opts.agentId,
-        agentBrand: opts.agentBrand,
-        headless: opts.executionMode === 'auto' && !!opts.agentId
-      })
-      .catch((err) => {
-        console.error('[terminal] spawn failed:', err)
-        const t = findTab(id)
-        if (t) {
-          t.status = 'exited'
-          t.exitCode = -1
-        }
-      })
+    void spawnTab(id, {
+      id,
+      shell: shellSetting === 'auto' ? undefined : shellSetting,
+      command: opts.command,
+      stdinData: opts.stdinData,
+      cwd: opts.cwd,
+      env: opts.env,
+      agentId: opts.agentId,
+      agentBrand: opts.agentBrand,
+      headless: opts.executionMode === 'auto' && !!opts.agentId
+    })
 
     return id
+  }
+
+  type SpawnRequest = Parameters<typeof window.api.terminalSpawn>[0]
+
+  /**
+   * Spawn a tab's PTY. A failure marks the tab exited and reports it with Retry
+   * (same tab, same request), Copy command when the tab runs one, and Open
+   * settings for the shell setting.
+   */
+  function spawnTab(tabId: string, request: SpawnRequest): Promise<void> {
+    return window.api.terminalSpawn(request).then(
+      () => undefined,
+      (err: unknown) => {
+        const t = findTab(tabId)
+        if (!t) return
+        t.status = 'exited'
+        t.exitCode = -1
+        const actions: NotifyErrorAction[] = [
+          {
+            label: 'Retry',
+            icon: 'i-lucide-rotate-ccw',
+            onClick: () => {
+              const retry = findTab(tabId)
+              if (!retry || retry.status === 'running') return
+              retry.status = 'running'
+              retry.exitCode = undefined
+              return spawnTab(tabId, request)
+            }
+          }
+        ]
+        if (request.command) actions.push(copyCommandAction(request.command))
+        actions.push({
+          label: 'Open settings',
+          icon: 'i-lucide-settings',
+          onClick: () => openSettingsAt({ query: 'terminal.defaultShell' })
+        })
+        notifyError({
+          title: `Couldn't start ${t.agentId ?? t.shellLabel ?? 'the terminal'}`,
+          error: err,
+          icon: 'i-lucide-square-terminal',
+          actions
+        })
+      }
+    )
   }
 
   /**
@@ -357,11 +393,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     if (!tab || tab.status !== 'pending') return
     tab.status = 'running'
     pendingFocusTabId.value = tab.id
-    window.api.terminalSpawn({ id: tab.id, shell: tab.shell, cwd: tab.cwd }).catch((err) => {
-      console.error('[terminal] spawn failed:', err)
-      tab.status = 'exited'
-      tab.exitCode = -1
-    })
+    void spawnTab(tab.id, { id: tab.id, shell: tab.shell, cwd: tab.cwd })
   }
 
   async function loadShells(): Promise<TerminalShellInfo[]> {
