@@ -3,7 +3,11 @@ import { errorMessage } from '@shared/errorStrategy'
 export interface NotifyErrorAction {
   label: string
   icon?: string
-  onClick: () => void
+  /**
+   * May be async. A throw or rejection is caught here and reported as its own
+   * toast (without actions, so a failing Retry can't loop).
+   */
+  onClick: () => void | Promise<void>
 }
 
 export interface NotifyErrorOptions {
@@ -59,7 +63,7 @@ export function notifyError(options: NotifyErrorOptions): void {
   const actions = options.actions?.map((action) => ({
     label: action.label,
     icon: action.icon,
-    onClick: action.onClick
+    onClick: () => runAction(action)
   }))
 
   try {
@@ -72,6 +76,21 @@ export function notifyError(options: NotifyErrorOptions): void {
     })
   } catch {
     console.warn('[notifyError]', options.title, description)
+  }
+}
+
+function reportActionFailure(action: NotifyErrorAction, error: unknown): void {
+  notifyError({ title: `${action.label} didn't work`, error })
+}
+
+function runAction(action: NotifyErrorAction): void {
+  try {
+    const result = action.onClick()
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      ;(result as Promise<void>).catch((error: unknown) => reportActionFailure(action, error))
+    }
+  } catch (error) {
+    reportActionFailure(action, error)
   }
 }
 
