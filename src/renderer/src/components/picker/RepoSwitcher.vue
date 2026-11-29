@@ -123,6 +123,8 @@ import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'
 import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
 import { useSpaceRegistry } from '@renderer/composables/useSpacesStrip'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { diagEvent } from '@renderer/diagnostics/install'
 import { localSpaces, type LocalSpace } from '@shared/spaces'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import type { TaskWorktreeBinding } from '@shared/kanban'
@@ -534,6 +536,8 @@ async function createBranch(name: string): Promise<boolean> {
   }
 }
 
+const CHECKOUT_CONFIRM_TAG = 'git:checkout-confirm'
+
 function selectBranch(name: string): Promise<void> {
   return run(async () => {
     if (name === gitStore.branch) {
@@ -544,10 +548,16 @@ function selectBranch(name: string): Promise<void> {
       // Closing the host popover unmounts this palette, so the confirm runs as
       // an app-level overlay and the checkout continues from this closure.
       emit('close')
+      // QA reads the dirty-checkout outcome from diagnostics.jsonl (WS26-6).
+      const confirmData = { branch: name, spaceId: shownSpaceId.value }
+      diagEvent(CHECKOUT_CONFIRM_TAG, 'shown', confirmData)
       const proceed = await overlay
         .create(DirtyCheckoutDialog, { destroyOnClose: true, props: { branchName: name } })
         .open()
-      if (proceed) await checkout(name)
+      diagEvent(CHECKOUT_CONFIRM_TAG, proceed ? 'continue' : 'abort', confirmData)
+      if (proceed && !(await checkout(name))) {
+        diagEvent(CHECKOUT_CONFIRM_TAG, 'checkout failed', confirmData, 'warn')
+      }
       return
     }
     if (await checkout(name)) emit('close')
