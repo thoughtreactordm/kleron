@@ -453,10 +453,14 @@ export function refreshTray(): void {
   // Every settings change lands here, and on Linux each set re-exports the whole
   // menu over D-Bus. Skip it when nothing visible changed; the click handlers
   // read live state, so the old menu still acts correctly.
-  const signature = JSON.stringify([
-    tooltip,
-    template.map(({ label, type, enabled }) => [label, type, enabled])
-  ])
+  const shape = (items: MenuItemConstructorOptions[]): unknown[] =>
+    items.map(({ label, type, enabled, submenu }) => [
+      label,
+      type,
+      enabled,
+      Array.isArray(submenu) ? shape(submenu) : null
+    ])
+  const signature = JSON.stringify([tooltip, shape(template)])
   if (signature === traySignature) return
   traySignature = signature
   tray.setToolTip(tooltip)
