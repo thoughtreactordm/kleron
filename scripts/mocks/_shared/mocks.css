@@ -1,4 +1,8 @@
 /* The app's stylesheet, plus the mock folder as a Tailwind source:
-   Tailwind skips gitignored paths unless they are named explicitly. */
+   Tailwind skips gitignored paths unless they are named explicitly.
+   The renderer is named too: a mock's Vite root is its own folder, so
+   Tailwind's auto-detection never reaches classes built in renderer .ts
+   files (useTabJoin's trigger classes, panelTabs), and they'd be missing. */
 @import '../../../src/renderer/src/assets/main.css';
 @source '../';
+@source '../../../src/renderer/src';
