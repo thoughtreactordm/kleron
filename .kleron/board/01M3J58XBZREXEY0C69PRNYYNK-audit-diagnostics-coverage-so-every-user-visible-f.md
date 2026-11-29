@@ -14,6 +14,8 @@ updated: '2026-11-10T22:10:37.941Z'
 ---
 **Goal: a QA pass can be checked from `diagnostics.jsonl` alone. Every flow a tester can see work or fail leaves at least one line, following the WS26-7 conventions.**
 
+Rules: AGENTS.md → **Architecture Conventions → Diagnostics** (levels, the tag list, repeats, swallowed errors, context IDs).
+
 B0 prod-build QA (2026-09-27) couldn't confirm or rule out several results from the log, because the flows behind them record nothing. WS26-6 closes the gaps B0 actually hit: space lifecycle (formerly project switches), the checkout confirm and chat-db skips. This card covers the rest of the app. It depends on WS26-6 (the `diagEvent` renderer helper and the space lifecycle records) and WS26-7 (the conventions and registered tags).
 
 ### Known gaps
