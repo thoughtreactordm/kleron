@@ -499,6 +499,7 @@ import {
   type TierLadder
 } from '@shared/delegate/route'
 import SettingsSection from './SettingsSection.vue'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -792,6 +793,8 @@ async function suggest(): Promise<void> {
       pending.value = next
       confirmOpen.value = true
     }
+  } catch (error) {
+    notifyError({ title: "Couldn't suggest a ladder from the catalog", error })
   } finally {
     suggesting.value = false
   }

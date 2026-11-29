@@ -259,6 +259,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { notifyError } from '@renderer/utils/notifyError'
+import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 
 const ollama = useOllamaModels()
 const settingsStore = useSettingsStore()
@@ -315,15 +317,20 @@ const bannerNote = computed(() => {
 onMounted(() => {
   void recheck()
   void ollama.listInstalled()
-  void ollama.installCommand().then((cmd) => {
-    installNote.value = cmd.note ?? ''
-  })
+  void ollama
+    .installCommand()
+    .then((cmd) => {
+      installNote.value = cmd.note ?? ''
+    })
+    .catch(swallowTransient(undefined, 'ollama install command'))
 })
 
 async function recheck(): Promise<void> {
   detecting.value = true
   try {
     await ollama.detect()
+  } catch (error) {
+    notifyError({ title: "Couldn't check for Ollama", error })
   } finally {
     detecting.value = false
   }
@@ -363,6 +370,8 @@ async function installOllama(): Promise<void> {
     } else {
       ollama.openExternal('https://ollama.com/download')
     }
+  } catch (error) {
+    notifyError({ title: "Couldn't start the Ollama install", error })
   } finally {
     installBusy.value = false
   }
@@ -388,6 +397,8 @@ async function confirmDelete(): Promise<void> {
     } else {
       deleteError.value = 'Could not delete the model. Is Ollama running?'
     }
+  } catch (error) {
+    deleteError.value = `Could not delete the model: ${errorMessage(error)}`
   } finally {
     deleting.value = false
   }

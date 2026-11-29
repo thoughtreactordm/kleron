@@ -267,7 +267,13 @@ const isWorktreeRoot = computed(() => props.folder.id.startsWith('worktree:'))
 const removable = computed(() => !isPmRoot.value && !isWorktreeRoot.value && workspacesEnabled())
 
 async function removeFolder(): Promise<void> {
-  const result = await workspaceStore.removeFolder(props.folder.id)
+  let result: Awaited<ReturnType<typeof workspaceStore.removeFolder>>
+  try {
+    result = await workspaceStore.removeFolder(props.folder.id)
+  } catch (error) {
+    notifyError({ title: `Couldn't remove ${props.folder.name} from the workspace`, error })
+    return
+  }
   if (!result.ok) {
     toast.add({
       title: 'Could not remove folder',

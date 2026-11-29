@@ -341,7 +341,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
             {
               label: 'Open in new panel',
               icon: 'i-lucide-panel-right-open',
-              onSelect: () => layoutStore.openConversationPanel(conv.id)
+              onSelect: () => void layoutStore.showConversationPanel(conv.id)
             }
           ]
         : []),

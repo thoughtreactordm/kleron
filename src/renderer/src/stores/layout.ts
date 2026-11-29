@@ -1359,7 +1359,16 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /** Rebuild the grid as a built-in preset. Reports its own failures and never rejects. */
   async function applyPreset(name: LayoutPresetName): Promise<void> {
+    try {
+      await buildBuiltInPreset(name)
+    } catch (error) {
+      notifyError({ title: `Couldn't apply the ${name} layout`, error })
+    }
+  }
+
+  async function buildBuiltInPreset(name: LayoutPresetName): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
     await closeAllPopouts()
@@ -1375,7 +1384,16 @@ export const useLayoutStore = defineStore('layout', () => {
     persistLayout()
   }
 
+  /** Restore a saved layout. Reports its own failures and never rejects. */
   async function applyCustomPreset(name: string): Promise<void> {
+    try {
+      await restoreCustomPreset(name)
+    } catch (error) {
+      notifyError({ title: `Couldn't apply the ${name} layout`, error })
+    }
+  }
+
+  async function restoreCustomPreset(name: string): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
     const settings = useSettingsStore()
@@ -1429,8 +1447,9 @@ export const useLayoutStore = defineStore('layout', () => {
     const customs = JSON.parse(
       JSON.stringify({ ...(existing ?? {}), [name]: serializeLayout(api) })
     ) as Record<string, SerializedDockview>
-    await settings.set(key, customs)
-    rememberActivePreset(name)
+    if (await settings.set(key, customs, { errorTitle: `Couldn't save the ${name} layout` })) {
+      rememberActivePreset(name)
+    }
   }
 
   async function deleteCustomPreset(name: string): Promise<void> {
@@ -1565,6 +1584,18 @@ export const useLayoutStore = defineStore('layout', () => {
     opts?: ConversationPanelOptions
   ): Promise<string> {
     return mountConversationPanel(conversationId, opts, !multipleChatsAllowed.value)
+  }
+
+  /** {@link openConversationPanel} for a click or menu pick: reports its own failure and never rejects. */
+  async function showConversationPanel(
+    conversationId: string,
+    opts?: ConversationPanelOptions
+  ): Promise<void> {
+    try {
+      await openConversationPanel(conversationId, opts)
+    } catch (error) {
+      notifyError({ title: "Couldn't open the chat", error })
+    }
   }
 
   async function mountConversationPanel(
@@ -2230,7 +2261,15 @@ export const useLayoutStore = defineStore('layout', () => {
       api.removePanel(panel)
     }
 
-    const result = await window.api.popoutCreate(panelId, bounds, panelParams)
+    let result: unknown
+    try {
+      result = await window.api.popoutCreate(panelId, bounds, panelParams)
+    } catch (error) {
+      // The panel already left the grid: put it back rather than lose it.
+      dockBackPanel(panelId, panelParams)
+      notifyError({ title: "Couldn't pop out the panel", error })
+      return
+    }
     if (result) {
       poppedOutPanels.value.add(panelId)
       persistLayout()
@@ -2486,6 +2525,7 @@ export const useLayoutStore = defineStore('layout', () => {
     togglePanel,
     addInstancePanel,
     openConversationPanel,
+    showConversationPanel,
     replaceChatZoneConversation,
     unmountedConversationId,
     swapConversationPanel,

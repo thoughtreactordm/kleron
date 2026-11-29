@@ -50,12 +50,15 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import SettingsContent from '../settings/SettingsContent.vue'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const layoutStore = useLayoutStore()
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 
 function openSettingsJson(): void {
-  window.api.settingsOpenFile()
+  window.api.settingsOpenFile().catch((error: unknown) => {
+    notifyError({ title: "Couldn't open settings.json", error })
+  })
 }
 </script>

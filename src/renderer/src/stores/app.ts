@@ -318,9 +318,13 @@ export const useAppStore = defineStore('app', () => {
     return endSpace('suspend', id)
   }
 
-  /** File > Close: end the shown space. */
-  function closeProject(): Promise<void> {
-    return closeSpace()
+  /** File > Close: end the shown space. Reports its own failure and never rejects. */
+  async function closeProject(): Promise<void> {
+    try {
+      await closeSpace()
+    } catch (error) {
+      notifyError({ title: "Couldn't close the project", error })
+    }
   }
 
   function toggleFileExplorer(): void {

@@ -879,8 +879,12 @@ function promptSavePreset(): void {
 async function confirmSavePreset(): Promise<void> {
   const name = savePresetName.value.trim()
   if (!name) return
-  await layoutStore.saveCustomPreset(name)
-  showSavePresetModal.value = false
+  try {
+    await layoutStore.saveCustomPreset(name)
+    showSavePresetModal.value = false
+  } catch (error) {
+    notifyError({ title: `Couldn't save the ${name} layout`, error })
+  }
 }
 
 const presetItems = computed<DropdownMenuItem[][]>(() => {

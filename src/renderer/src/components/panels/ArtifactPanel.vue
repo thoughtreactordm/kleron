@@ -587,7 +587,20 @@ onBeforeUnmount(() => {
 
 // ── Toolbar actions ─────────────────────────────────────────────────────────
 
-function report(action: string, result: { saved: boolean; path?: string; error?: string }): void {
+type ToolbarResult = { saved: boolean; path?: string; error?: string }
+
+/** Toast a toolbar action's outcome, including an IPC call that rejected. */
+async function report(
+  action: string,
+  pending: ToolbarResult | Promise<ToolbarResult>
+): Promise<void> {
+  let result: ToolbarResult
+  try {
+    result = await pending
+  } catch (error) {
+    notifyError({ title: `${action} failed`, error })
+    return
+  }
   if (result.error) {
     notifyError({ title: `${action} failed`, description: result.error })
     return
@@ -600,16 +613,16 @@ function report(action: string, result: { saved: boolean; path?: string; error?:
 async function openExternal(): Promise<void> {
   const current = entry.value
   if (!current) return
-  report(
+  await report(
     'Opened in browser',
-    await window.api.artifactsOpenExternal(current.artifactId, current.version)
+    window.api.artifactsOpenExternal(current.artifactId, current.version)
   )
 }
 
 async function saveAs(): Promise<void> {
   const current = entry.value
   if (!current) return
-  report('Artifact saved', await window.api.artifactsSaveAs(current.artifactId, current.version))
+  await report('Artifact saved', window.api.artifactsSaveAs(current.artifactId, current.version))
 }
 
 async function saveScreenshot(): Promise<void> {
@@ -620,13 +633,15 @@ async function saveScreenshot(): Promise<void> {
   try {
     const dataUri = await view.capture()
     if (!dataUri) {
-      report('Screenshot', { saved: false, error: 'The artifact view is not ready yet.' })
+      await report('Screenshot', { saved: false, error: 'The artifact view is not ready yet.' })
       return
     }
-    report(
+    await report(
       'Screenshot saved',
-      await window.api.artifactsSaveScreenshot(current.artifactId, dataUri)
+      window.api.artifactsSaveScreenshot(current.artifactId, dataUri)
     )
+  } catch (error) {
+    notifyError({ title: "Couldn't capture the artifact", error })
   } finally {
     capturing.value = false
   }

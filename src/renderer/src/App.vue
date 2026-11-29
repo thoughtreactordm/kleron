@@ -539,12 +539,17 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
   if (payload.kind === 'chat') {
     const agent = agents.value.find((a) => a.id === payload.agentId)
     if (!agent) return
-    await kickoff({
-      agent,
-      prompt: payload.prompt,
-      effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
-      fafo: chatStore.fafoMode
-    })
+    try {
+      await kickoff({
+        agent,
+        prompt: payload.prompt,
+        effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
+        fafo: chatStore.fafoMode
+      })
+    } catch (error) {
+      notifyError({ title: `Couldn't start ${agent.label}`, error })
+      return
+    }
     layoutStore.ensurePanel('terminal')
     return
   }

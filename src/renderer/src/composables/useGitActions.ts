@@ -288,17 +288,25 @@ export function useGitActions(): UseGitActions {
   }
 
   async function stageAll(): Promise<void> {
-    for (const entry of [...gitStore.unstagedFiles]) {
-      await window.api.gitStage(entry.path)
+    try {
+      for (const entry of [...gitStore.unstagedFiles]) {
+        await window.api.gitStage(entry.path)
+      }
+      await gitStore.refreshPanel()
+    } catch (e) {
+      showError('stage', errorMessage(e))
     }
-    await gitStore.refreshPanel()
   }
 
   async function unstageAll(): Promise<void> {
-    for (const entry of [...gitStore.stagedFiles]) {
-      await window.api.gitUnstage(entry.path)
+    try {
+      for (const entry of [...gitStore.stagedFiles]) {
+        await window.api.gitUnstage(entry.path)
+      }
+      await gitStore.refreshPanel()
+    } catch (e) {
+      showError('unstage', errorMessage(e))
     }
-    await gitStore.refreshPanel()
   }
 
   // --- Commit / push / pull ---

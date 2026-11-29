@@ -1,5 +1,4 @@
 import { notifyError } from '@renderer/utils/notifyError'
-import { errorMessage } from '@shared/errorStrategy'
 import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
 import { useSettingsStore } from '../stores/settings'
@@ -45,22 +44,6 @@ const noopWikilinkResolver: WikilinkResolver = () => null
 let wikilinkResolver: WikilinkResolver = noopWikilinkResolver
 
 /** Inject the wikilink resolver (A3 integration point). */
-/**
- * Open the kickoff's chat panel without holding up the run. The session starts
- * either way, so a panel that won't open is a toast, not a failed kickoff.
- */
-function showKickoffChat(conversationId: string): void {
-  useLayoutStore()
-    .openConversationPanel(conversationId)
-    .catch((error: unknown) => {
-      notifyError({
-        title: "Couldn't show the kickoff's chat",
-        error,
-        description: `${errorMessage(error)}. The run still started: open it from the chat list.`
-      })
-    })
-}
-
 export function setWikilinkResolver(resolver: WikilinkResolver): void {
   wikilinkResolver = resolver
 }
@@ -348,6 +331,7 @@ export function useKickoff() {
   const worktreesStore = useWorktreesStore()
   const kanbanStore = useKanbanStore()
   const taskBindingsStore = useTaskBindingsStore()
+  const layoutStore = useLayoutStore()
   const toast = useToast()
 
   /**
@@ -475,7 +459,7 @@ export function useKickoff() {
     ) {
       const convTitle = prompt?.slice(0, 80) ?? 'Agent session'
       const convId = await chatStore.ensureConversation(convTitle)
-      showKickoffChat(convId)
+      void layoutStore.showConversationPanel(convId)
 
       const isAlive = await window.api.claudeStreamIsAlive(convId)
       const terminalId = `stream:${convId}`
@@ -793,7 +777,7 @@ export function useKickoff() {
     // focused one) so its thread, worktree, and binding stay one-to-one.
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(card.title)
-    showKickoffChat(conversationId)
+    void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
     const wt = await createCardWorktree(agent, conversationId, terminalId)

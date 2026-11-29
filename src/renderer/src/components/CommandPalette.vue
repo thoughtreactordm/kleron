@@ -839,12 +839,17 @@ async function runChatCommand(prompt: string): Promise<void> {
     return
   }
 
-  await kickoff({
-    agent,
-    prompt,
-    effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
-    fafo: chatStore.fafoMode
-  })
+  try {
+    await kickoff({
+      agent,
+      prompt,
+      effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
+      fafo: chatStore.fafoMode
+    })
+  } catch (error) {
+    notifyError({ title: `Couldn't start ${agent.label}`, error })
+    return
+  }
 
   layoutStore.ensurePanel('terminal')
 }
