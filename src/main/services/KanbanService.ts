@@ -59,6 +59,9 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'dependsOn',
   'agent',
   'effort',
+  'specRef',
+  'plannedFrom',
+  'planned',
   'order',
   'created',
   'updated'
@@ -80,10 +83,10 @@ const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
 
 const VALID_EFFORTS: ReadonlySet<ReasoningEffort> = new Set(KANBAN_AGENT_EFFORTS)
 
-/** Trim an agent id (drop empties); undefined when blank. */
-function normalizeAgent(agent?: string): string | undefined {
-  if (typeof agent !== 'string') return undefined
-  const trimmed = agent.trim()
+/** Trim a single-string field (agent id, spec anchor, taskId); undefined when blank. */
+function normalizeText(value?: string): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
   return trimmed || undefined
 }
 
@@ -282,8 +285,11 @@ export class KanbanService {
       workstreamId: workstream ? this.workstreams.allocateCardId(workstream) : undefined,
       workstreamDependsOn: normalizeWorkstreamTags(input.workstreamDependsOn),
       dependsOn: normalizeWorkstreamTags(input.dependsOn),
-      agent: normalizeAgent(input.agent),
+      agent: normalizeText(input.agent),
       effort: normalizeEffort(input.effort),
+      specRef: normalizeText(input.specRef),
+      plannedFrom: normalizeText(input.plannedFrom),
+      planned: normalizeWorkstreamTags(input.planned),
       created: now,
       updated: now,
       order,
@@ -333,10 +339,19 @@ export class KanbanService {
       card.dependsOn = normalizeWorkstreamTags(patch.dependsOn)
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'agent')) {
-      card.agent = normalizeAgent(patch.agent)
+      card.agent = normalizeText(patch.agent)
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'effort')) {
       card.effort = normalizeEffort(patch.effort)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'specRef')) {
+      card.specRef = normalizeText(patch.specRef)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'plannedFrom')) {
+      card.plannedFrom = normalizeText(patch.plannedFrom)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'planned')) {
+      card.planned = normalizeWorkstreamTags(patch.planned)
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
@@ -476,8 +491,13 @@ export class KanbanService {
       dependsOn: normalizeWorkstreamTags(
         Array.isArray(fm.dependsOn) ? (fm.dependsOn as string[]) : undefined
       ),
-      agent: normalizeAgent(typeof fm.agent === 'string' ? fm.agent : undefined),
+      agent: normalizeText(typeof fm.agent === 'string' ? fm.agent : undefined),
       effort: normalizeEffort(typeof fm.effort === 'string' ? fm.effort : undefined),
+      specRef: normalizeText(typeof fm.specRef === 'string' ? fm.specRef : undefined),
+      plannedFrom: normalizeText(typeof fm.plannedFrom === 'string' ? fm.plannedFrom : undefined),
+      planned: normalizeWorkstreamTags(
+        Array.isArray(fm.planned) ? (fm.planned as string[]) : undefined
+      ),
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
       updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
       order: typeof fm.order === 'number' ? fm.order : 0,
@@ -532,6 +552,9 @@ function serializeCard(card: KanbanCard): string {
     ...(card.dependsOn && card.dependsOn.length > 0 ? { dependsOn: card.dependsOn } : {}),
     ...(card.agent ? { agent: card.agent } : {}),
     ...(card.effort ? { effort: card.effort } : {}),
+    ...(card.specRef ? { specRef: card.specRef } : {}),
+    ...(card.plannedFrom ? { plannedFrom: card.plannedFrom } : {}),
+    ...(card.planned && card.planned.length > 0 ? { planned: card.planned } : {}),
     order: card.order,
     created: card.created,
     updated: card.updated
@@ -553,7 +576,7 @@ function cardContentSignature(card: KanbanCard): string {
   return serializeCard({ ...card, updated: '' })
 }
 
-/** Trim, drop empties, and de-dupe a workstream tag list; undefined when empty. */
+/** Trim, drop empties, and de-dupe a string list (tags, taskIds); undefined when empty. */
 function normalizeWorkstreamTags(tags?: string[]): string[] | undefined {
   if (!Array.isArray(tags)) return undefined
   const cleaned = [

@@ -404,6 +404,51 @@ describe('KanbanService', () => {
     })
   })
 
+  describe('spec spine frontmatter', () => {
+    it('round-trips specRef, plannedFrom and planned through disk', () => {
+      const planner = svc.createCard({ title: 'Planner', planned: [' A ', 'B', 'A', ''] })
+      const card = svc.createCard({
+        title: 'Spine card',
+        specRef: ' spec-x#^csv-writer ',
+        plannedFrom: planner.taskId
+      })
+
+      const fm = parseFrontmatter(fs.readFileSync(cardPath(card.taskId, 'spine-card'), 'utf8')).data
+      expect(fm.specRef).toBe('spec-x#^csv-writer')
+      expect(fm.plannedFrom).toBe(planner.taskId)
+      expect(svc.getCard(planner.taskId)?.planned).toEqual(['A', 'B'])
+
+      const fresh = new KanbanService(() => tmp)
+      expect(fresh.getCard(card.taskId)).toMatchObject({
+        specRef: 'spec-x#^csv-writer',
+        plannedFrom: planner.taskId
+      })
+      expect(fresh.getCard(card.taskId)?.extra).toEqual({})
+    })
+
+    it('omits unset fields and clears them on an empty update', () => {
+      const card = svc.createCard({ title: 'Bare', specRef: 'spec-hub#H21', planned: ['X'] })
+      svc.updateCard(card.taskId, { specRef: '', planned: [] })
+      const raw = fs.readFileSync(cardPath(card.taskId, 'bare'), 'utf8')
+      expect(raw).not.toMatch(/specRef|plannedFrom|planned/)
+      expect(svc.getCard(card.taskId)).toMatchObject({ specRef: undefined, planned: undefined })
+    })
+
+    it('reads hand-authored spine keys and keeps the file byte-stable on a no-op update', () => {
+      const card = svc.createCard({ title: 'Hand' })
+      const file = cardPath(card.taskId, 'hand')
+      const parsed = parseFrontmatter(fs.readFileSync(file, 'utf8'))
+      parsed.data.specRef = 'spec-hub#H21'
+      parsed.data.planned = ['P1']
+      fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
+      const before = fs.readFileSync(file, 'utf8')
+
+      expect(svc.getCard(card.taskId)).toMatchObject({ specRef: 'spec-hub#H21', planned: ['P1'] })
+      svc.updateCard(card.taskId, { specRef: 'spec-hub#H21' })
+      expect(fs.readFileSync(file, 'utf8')).toBe(before)
+    })
+  })
+
   describe('atomic writes', () => {
     it('leaves no temp files behind', () => {
       svc.createCard({ title: 'A' })
