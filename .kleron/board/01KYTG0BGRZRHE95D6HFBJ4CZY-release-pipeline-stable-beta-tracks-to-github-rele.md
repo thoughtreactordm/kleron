@@ -35,7 +35,7 @@ updated: '2026-11-30T01:44:18.523Z'
   - Replace the placeholder `publish: generic / example.com` with `provider: github`, owner `thoughtreactordm`, repo `kleron`.
   - Builds still run with `--publish never`; only the script uploads.
 - **Release body.** `--generate-notes`, plus the Windows SmartScreen install line: "More info → Run anyway".
-- **Docs.** Update AGENTS.md **Versioning & Branches**: "Tags on `main` are meant to trigger release builds; that CI/CD is not built yet" becomes the real trigger rule.
+- **Docs.** Update `docs/RELEASING.md` from "planned" to the real trigger rule.
 
 ### Out of scope
 Nightlies (WS16-29), the in-app updater (WS16-30), macOS in CI and its signing (WS16-31), Windows signing.
