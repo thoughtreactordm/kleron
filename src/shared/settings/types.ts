@@ -864,4 +864,10 @@ export interface SettingMetadata {
    * see the governance test in `__tests__/modes.test.ts`.
    */
   tier?: SettingTier
+  /**
+   * The collection row this key is edited in, when its section shows it inside an
+   * `InventoryList` row (e.g. `'posture'` for `wellbeing.posture.intervalMinutes`). Search
+   * lists that row and deep links open it, since a closed row's fields aren't rendered.
+   */
+  item?: string
 }

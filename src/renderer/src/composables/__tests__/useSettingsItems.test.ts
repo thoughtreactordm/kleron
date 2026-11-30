@@ -1,0 +1,138 @@
+import { effectScope, nextTick, ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SETTINGS_METADATA } from '@shared/settings'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { itemsMatching, settingRowId, useSettingsItemTarget } from '../useSettingsItems'
+import { useSettingsSearch } from '../useSettingsSearch'
+
+const h = vi.hoisted(() => ({ ensurePanel: vi.fn() }))
+vi.mock('@renderer/stores/onboarding', () => ({
+  useOnboardingStore: () => ({ requireMode: () => true })
+}))
+vi.mock('@renderer/stores/app', () => ({ useAppStore: () => ({ currentProject: null }) }))
+vi.mock('@renderer/stores/layout', () => ({
+  useLayoutStore: () => ({ ensurePanel: h.ensurePanel })
+}))
+vi.mock('@renderer/composables/hubState', () => ({ atHub: { value: true } }))
+
+const { openSettingsAt } = await import('../openSettingsAt')
+
+/** Flush the watcher, its nextTick and the panel's nextTick. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) await nextTick()
+}
+
+describe('settings item targets (WS45-3)', () => {
+  const scrolled: string[] = []
+  const el = (id: string): { scrollIntoView: () => void } => ({
+    scrollIntoView: () => scrolled.push(id)
+  })
+  let present: Set<string>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    scrolled.length = 0
+    present = new Set()
+    vi.stubGlobal('CSS', { escape: (s: string) => s })
+    vi.stubGlobal('document', {
+      getElementById: (id: string) => (present.has(id) ? el(id) : null),
+      querySelector: (sel: string) => (present.has(sel) ? el(sel) : null)
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('every item-tagged key sits in a section that hosts the row', () => {
+    const tagged = SETTINGS_METADATA.filter((m) => m.item)
+    expect(tagged.map((m) => `${m.key}→${m.item}`)).toContain(
+      'wellbeing.posture.intervalMinutes→posture'
+    )
+    for (const m of tagged) expect(m.key.startsWith(`${m.group}.`)).toBe(true)
+  })
+
+  it('openSettingsAt with an item asks for the section and the row', () => {
+    openSettingsAt({
+      section: 'wellbeing',
+      item: 'posture',
+      key: 'wellbeing.posture.intervalMinutes'
+    })
+    const nav = useSettingsNavigationStore()
+    expect(nav.requestedSection).toBe('wellbeing')
+    expect(nav.requestedItem).toEqual({
+      section: 'wellbeing',
+      item: 'posture',
+      key: 'wellbeing.posture.intervalMinutes'
+    })
+    expect(nav.isOpen).toBe(true)
+  })
+
+  it('keeps section, query and anchor requests working', () => {
+    openSettingsAt({ section: 'preview', query: '@customized', anchor: 'familiar-avatar' })
+    const nav = useSettingsNavigationStore()
+    expect(nav.consumeSection()).toBe('preview')
+    expect(nav.consumeQuery()).toBe('@customized')
+    expect(nav.consumeAnchor()).toBe('familiar-avatar')
+    expect(nav.requestedItem).toBeNull()
+  })
+
+  it('only the requested section consumes the item', () => {
+    const nav = useSettingsNavigationStore()
+    nav.requestItem({ section: 'wellbeing', item: 'posture' })
+    expect(nav.consumeItem('preview')).toBeNull()
+    expect(nav.consumeItem('wellbeing')).toEqual({ section: 'wellbeing', item: 'posture' })
+    expect(nav.requestedItem).toBeNull()
+  })
+
+  it('the tab opens the row and scrolls the key into view', async () => {
+    present.add(settingRowId('wellbeing.posture.intervalMinutes'))
+    const open = vi.fn()
+    const scope = effectScope()
+    scope.run(() => useSettingsItemTarget('wellbeing', { filter: () => null, open }))
+
+    openSettingsAt({
+      section: 'wellbeing',
+      item: 'posture',
+      key: 'wellbeing.posture.intervalMinutes'
+    })
+    await settle()
+
+    expect(open).toHaveBeenCalledWith('posture')
+    expect(scrolled).toEqual([settingRowId('wellbeing.posture.intervalMinutes')])
+    expect(useSettingsNavigationStore().requestedItem).toBeNull()
+    scope.stop()
+  })
+
+  it('a request made before the tab mounts is picked up when it does', async () => {
+    present.add('[data-inventory-item="getUp"]')
+    openSettingsAt({ section: 'wellbeing', item: 'getUp' })
+    const open = vi.fn()
+    const scope = effectScope()
+    scope.run(() => useSettingsItemTarget('wellbeing', { filter: () => null, open }))
+    await settle()
+
+    expect(open).toHaveBeenCalledWith('getUp')
+    expect(scrolled).toEqual(['[data-inventory-item="getUp"]'])
+    scope.stop()
+  })
+
+  it('a tab rendered for search results leaves the request alone', async () => {
+    const open = vi.fn()
+    const scope = effectScope()
+    scope.run(() => useSettingsItemTarget('wellbeing', { filter: () => new Set(), open }))
+    openSettingsAt({ section: 'wellbeing', item: 'posture' })
+    await settle()
+
+    expect(open).not.toHaveBeenCalled()
+    expect(useSettingsNavigationStore().requestedItem).not.toBeNull()
+    scope.stop()
+  })
+
+  it('searching "posture interval" lists the Posture row', () => {
+    const { matchedEntries } = useSettingsSearch(ref('posture interval'))
+    expect(itemsMatching(matchedEntries.value, 'wellbeing')).toEqual(new Set(['posture']))
+  })
+
+  it('no search shows every row', () => {
+    expect(itemsMatching(null, 'wellbeing')).toBeNull()
+  })
+})

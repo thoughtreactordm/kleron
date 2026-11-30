@@ -2248,6 +2248,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Enable hydration reminders.',
     group: 'wellbeing',
+    item: 'hydration',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2257,6 +2258,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     description: 'Hydration reminder interval in minutes.',
     group: 'wellbeing',
+    item: 'hydration',
     min: 10,
     max: 90
   },
@@ -2266,7 +2268,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when hydration reminder fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'hydration'
   },
   {
     key: 'wellbeing.posture.enabled',
@@ -2275,6 +2278,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Enable posture check reminders.',
     group: 'wellbeing',
+    item: 'posture',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2284,6 +2288,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     description: 'Posture check interval in minutes.',
     group: 'wellbeing',
+    item: 'posture',
     min: 5,
     max: 120
   },
@@ -2293,7 +2298,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when posture check fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'posture'
   },
   {
     key: 'wellbeing.getUp.enabled',
@@ -2302,6 +2308,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Remind you to get up and move. The reminder stays until you dismiss it.',
     group: 'wellbeing',
+    item: 'getUp',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2311,6 +2318,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 60,
     description: 'Get-up reminder interval in minutes.',
     group: 'wellbeing',
+    item: 'getUp',
     min: 15,
     max: 240
   },
@@ -2320,7 +2328,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when get-up reminder fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'getUp'
   },
   {
     key: 'wellbeing.extremeUsage.enabled',
@@ -2329,6 +2338,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: "Alert once a day after you've been active in Kleron for the hours set below.",
     group: 'wellbeing',
+    item: 'extremeUsage',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2338,6 +2348,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 8,
     description: 'Hours of cumulative daily usage before alert fires.',
     group: 'wellbeing',
+    item: 'extremeUsage',
     min: 2,
     max: 16
   },
@@ -2347,7 +2358,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when extreme usage alert fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'extremeUsage'
   },
   {
     key: 'wellbeing.dynamicTimers',
