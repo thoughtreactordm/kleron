@@ -74,8 +74,7 @@ async function request<TRequest, TResponse>(
     payload
   }
   const result = (await ipcRenderer.invoke(channel, envelope)) as
-    | PreviewIpcResult<TResponse>
-    | undefined
+    PreviewIpcResult<TResponse> | undefined
 
   if (!result) {
     throw makeError(channel, {

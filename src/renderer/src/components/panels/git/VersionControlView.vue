@@ -40,8 +40,7 @@
             <pre
               v-if="gitStore.repoFailure.fixCommand"
               class="whitespace-pre-wrap break-all rounded bg-elevated p-2 font-mono"
-              >{{ gitStore.repoFailure.fixCommand }}</pre
-            >
+              >{{ gitStore.repoFailure.fixCommand }}</pre>
             <p>or take ownership of the folder from an admin terminal. Then retry.</p>
           </template>
           <p v-else>Git panel features are paused until this is fixed. Retry once it's resolved.</p>

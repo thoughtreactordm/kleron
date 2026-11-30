@@ -252,9 +252,8 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
   // Switching on and off and the domain file are the squad list's, in squadMain (U7).
   // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
   ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
-  ipcMain.handle(
-    'squad:route-message',
-    (_e, text: string): Promise<SquadMessageRoute> => need().routing.routeMessage(text)
+  ipcMain.handle('squad:route-message', (_e, text: string): Promise<SquadMessageRoute> =>
+    need().routing.routeMessage(text)
   )
   ipcMain.handle(
     'squad:summarize-thread',

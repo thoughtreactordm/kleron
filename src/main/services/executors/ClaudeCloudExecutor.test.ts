@@ -104,12 +104,10 @@ describe('mapClaudeAgentStatus', () => {
 describe('ClaudeCloudExecutor', () => {
   it('dispatch returns promptly with a pending remote handle (does not block)', async () => {
     const cli = makeCli({})
-    const apply = vi.fn(
-      async (): Promise<ClaudeBgApplyResult> => ({
-        applied: false,
-        filesChanged: []
-      })
-    )
+    const apply = vi.fn(async (): Promise<ClaudeBgApplyResult> => ({
+      applied: false,
+      filesChanged: []
+    }))
     const executor = createClaudeCloudExecutor({
       cli,
       apply,
@@ -154,13 +152,11 @@ describe('ClaudeCloudExecutor', () => {
         }
       }
     })
-    const apply = vi.fn(
-      async (): Promise<ClaudeBgApplyResult> => ({
-        applied: true,
-        filesChanged: ['src/foo.ts'],
-        summary: 'Merged Claude background worktree branch agent/abcdef12'
-      })
-    )
+    const apply = vi.fn(async (): Promise<ClaudeBgApplyResult> => ({
+      applied: true,
+      filesChanged: ['src/foo.ts'],
+      summary: 'Merged Claude background worktree branch agent/abcdef12'
+    }))
     const executor = new ClaudeCloudExecutor({
       cli,
       apply,

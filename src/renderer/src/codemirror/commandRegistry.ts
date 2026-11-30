@@ -61,13 +61,7 @@ import { openFindOverlay, openGotoLineOverlay, readSearchQuery } from './search'
  * palette's single `Editor` category regardless — this is presentation only.
  */
 export type EditorCommandCategory =
-  | 'Navigation'
-  | 'Selection'
-  | 'Editing'
-  | 'Folding'
-  | 'Formatting'
-  | 'Diff'
-  | 'View'
+  'Navigation' | 'Selection' | 'Editing' | 'Folding' | 'Formatting' | 'Diff' | 'View'
 
 export interface EditorCommand {
   /** Stable dispatch id, e.g. `editor.toggleComment`. */

@@ -871,10 +871,8 @@ function installListIpc(): void {
   )
   // New Familiar from a sentence (R11, U19): draft, check your edits, add.
   ipcMain.handle('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
-  ipcMain.handle(
-    'squad:check-familiar',
-    async (_e, file: string): Promise<FamiliarDraftCheck> =>
-      checkDraft(file, draftContext(await listRoster()))
+  ipcMain.handle('squad:check-familiar', async (_e, file: string): Promise<FamiliarDraftCheck> =>
+    checkDraft(file, draftContext(await listRoster()))
   )
   // On while there's room under the cap (R7), else off.
   ipcMain.handle('squad:add-familiar', (_e, file: string) =>
@@ -886,9 +884,8 @@ function installListIpc(): void {
     })
   )
   // Outside every repo (R21): the editor opens it through the app root installSquad allows.
-  ipcMain.handle(
-    'squad:domain-file',
-    async (_e, familiar: FamiliarId): Promise<string> => (await listRoster()).fileFor(familiar)
+  ipcMain.handle('squad:domain-file', async (_e, familiar: FamiliarId): Promise<string> =>
+    (await listRoster()).fileFor(familiar)
   )
   // Settings → Squad's Memory section (U27): every entry with its file, and your delete.
   ipcMain.handle('squad:memory', async (): Promise<SquadMemoryItem[]> => {

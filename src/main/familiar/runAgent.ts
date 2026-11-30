@@ -101,9 +101,7 @@ export interface RouteChoice {
 }
 
 export type PickedAgent =
-  | { ok: true; agent: RunAgent }
-  | { ok: true; route: RouteChoice }
-  | { ok: false; reason: string }
+  { ok: true; agent: RunAgent } | { ok: true; route: RouteChoice } | { ok: false; reason: string }
 
 const isRouted = (agent: AgentChoice | null | undefined): boolean =>
   agent?.id === FAMILIAR_ROUTED_AGENT_ID

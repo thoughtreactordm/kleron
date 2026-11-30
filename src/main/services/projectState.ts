@@ -448,8 +448,7 @@ export function allowAppRoot(dir: string): void {
 export type WorkspaceBoundaryReason = 'no-workspace' | 'outside-workspace'
 
 export type WorkspaceBoundaryCheck =
-  | { ok: true; resolved: string }
-  | { ok: false; reason: WorkspaceBoundaryReason }
+  { ok: true; resolved: string } | { ok: false; reason: WorkspaceBoundaryReason }
 
 /**
  * Whether a path is within a root this window owns: any live space's, so a

@@ -6,8 +6,7 @@ import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 
 /** A row of the mention menu: a Familiar to address (`!`, Hub chats, WS37-8), or a file (`@`). */
 export type MentionItem =
-  | { kind: 'familiar'; familiar: SquadRosterEntry }
-  | { kind: 'file'; path: string }
+  { kind: 'familiar'; familiar: SquadRosterEntry } | { kind: 'file'; path: string }
 
 export interface UseChatTypeaheadsOptions {
   /** The chat prompt input model. */

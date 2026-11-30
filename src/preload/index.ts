@@ -839,8 +839,7 @@ const api = {
     callback: (event: import('../shared/streamEvents').StreamEvent) => void
   ): (() => void) => {
     type ParserEventPayload =
-      | import('../shared/streamEvents').StreamEvent
-      | import('../shared/streamEvents').StreamEvent[]
+      import('../shared/streamEvents').StreamEvent | import('../shared/streamEvents').StreamEvent[]
     const handler = (_: unknown, data: ParserEventPayload): void => {
       if (Array.isArray(data)) {
         for (const event of data) callback(event)

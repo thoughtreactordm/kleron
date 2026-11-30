@@ -15,5 +15,4 @@ export interface McpLibraryEntry {
 }
 
 export type McpLibraryResult =
-  | { ok: true; entries: McpLibraryEntry[]; warnings: string[] }
-  | { ok: false; error: string }
+  { ok: true; entries: McpLibraryEntry[]; warnings: string[] } | { ok: false; error: string }

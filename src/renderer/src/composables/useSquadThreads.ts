@@ -460,9 +460,9 @@ export function useSquadThreads(): SquadThreadsApi {
       deliver(request.text, request.familiar, request.familiar ? 'name' : 'jev', {
         fromChatApp: request.fromChatApp
       })
-        .catch(
-          (err): SquadRouteOutcome => ({ error: err instanceof Error ? err.message : String(err) })
-        )
+        .catch((err): SquadRouteOutcome => ({
+          error: err instanceof Error ? err.message : String(err)
+        }))
         .then((outcome) => window.api.squadDeliverReply({ requestId: request.requestId, outcome }))
     })
     // Open <name>'s Thread in the palette, for each Familiar switched on.

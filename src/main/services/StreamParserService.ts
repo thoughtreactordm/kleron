@@ -1630,8 +1630,7 @@ export class AgentParser {
                 description: req.description,
                 toolUseId: req.tool_use_id,
                 permissionSuggestions: req.permission_suggestions as
-                  | import('../../shared/streamEvents').PermissionSuggestion[]
-                  | undefined
+                  import('../../shared/streamEvents').PermissionSuggestion[] | undefined
               }
             }
           )
@@ -1850,8 +1849,7 @@ export class AgentParser {
       if (!('args' in rec) && !('result' in rec)) continue
       const args = rec.args as Record<string, unknown> | undefined
       const success = (rec.result as Record<string, unknown> | undefined)?.success as
-        | Record<string, unknown>
-        | undefined
+        Record<string, unknown> | undefined
       const filePath =
         (typeof success?.path === 'string' ? success.path : undefined) ??
         (typeof args?.path === 'string' ? args.path : undefined)

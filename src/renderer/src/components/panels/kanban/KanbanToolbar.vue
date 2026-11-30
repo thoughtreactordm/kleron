@@ -437,15 +437,13 @@ const densityItems = computed<DropdownMenuItem[]>(() =>
 // unchecking hides the column. Header label sits above the list.
 const columnItems = computed<DropdownMenuItem[]>(() => [
   { label: 'Columns', type: 'label' },
-  ...props.columns.map(
-    (c): DropdownMenuItem => ({
-      label: c.title,
-      type: 'checkbox',
-      checked: !props.hiddenColumnIds.includes(c.id),
-      onUpdateChecked: () => emit('toggle-column', c.id),
-      // Keep the menu open so several columns can be toggled in one go.
-      onSelect: (e: Event) => e.preventDefault()
-    })
-  )
+  ...props.columns.map((c): DropdownMenuItem => ({
+    label: c.title,
+    type: 'checkbox',
+    checked: !props.hiddenColumnIds.includes(c.id),
+    onUpdateChecked: () => emit('toggle-column', c.id),
+    // Keep the menu open so several columns can be toggled in one go.
+    onSelect: (e: Event) => e.preventDefault()
+  }))
 ])
 </script>

@@ -144,7 +144,7 @@ function rangesFromSubmatches(
 function charIndexAtByte(text: string, byteOffset: number): number {
   if (byteOffset <= 0) return 0
   let bytes = 0
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const unit = text.charCodeAt(i)
     const width = unit >= 0xd800 && unit <= 0xdbff && i + 1 < text.length ? 2 : 1
     const size = Buffer.byteLength(text.slice(i, i + width))

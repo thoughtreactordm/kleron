@@ -140,5 +140,4 @@ export interface InsightEventUpdate {
  * one FIFO so an update never reaches the renderer before the event it patches.
  */
 export type InsightBatchItem =
-  | { kind: 'event'; event: InsightEvent }
-  | { kind: 'update'; update: InsightEventUpdate }
+  { kind: 'event'; event: InsightEvent } | { kind: 'update'; update: InsightEventUpdate }

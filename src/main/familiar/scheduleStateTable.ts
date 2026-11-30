@@ -36,8 +36,7 @@ export function scheduleStateTable(
 ): ScheduleStateStore {
   const get = (sourceId: string): ScheduleState | null => {
     const r = db.prepare(`SELECT * FROM ${table} WHERE source_id = ?`).get(sourceId) as
-      | Row
-      | undefined
+      Row | undefined
     return r ? toScheduleState(r) : null
   }
   return {
