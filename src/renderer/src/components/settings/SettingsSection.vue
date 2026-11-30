@@ -37,7 +37,15 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   container: settings / inline-size;
 }
 
-.settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+/*
+  Settings rows are UFormFields. UCheckbox, USwitch, URadioGroup and UAlert reuse the
+  root/wrapper slot names, so every row rule keys on the one shape only UFormField has:
+  a labelWrapper inside its first-child wrapper. Anything else nested in a card or list
+  keeps its own layout.
+*/
+
+.settings-section
+  :deep([data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])) {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) minmax(10rem, auto);
   align-items: center;
@@ -46,36 +54,68 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   border-radius: 0.5rem;
 }
 
-.settings-section :deep([data-slot='root']:has(> [data-slot='wrapper']):nth-child(even)) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(
+        > [data-slot='wrapper']:first-child > [data-slot='labelWrapper']
+      ):nth-child(even)
+  ) {
   background-color: color-mix(in oklab, var(--ui-bg-elevated) 45%, var(--ui-bg));
 }
 
-.settings-section :deep([data-slot='root'] > [data-slot='wrapper']) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+  ) {
   min-width: 0;
 }
 
-.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] [data-slot='label']) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+      [data-slot='label']
+  ) {
   font-weight: 700;
 }
 
-.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] [data-slot='description']) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+      [data-slot='description']
+  ) {
   font-size: 0.75rem;
   line-height: 1.25rem;
 }
 
-.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+      + div
+  ) {
   min-width: 0;
   justify-self: end;
   text-align: right;
 }
 
-.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div:has([data-slot='track'])) {
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+      + div:has([data-slot='track'])
+  ) {
   width: min(16rem, 100%);
 }
 
 .settings-section
   :deep(
-    [data-slot='root'] > [data-slot='wrapper'] + div > [data-slot='root']:has(> [data-slot='track'])
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
+      + div
+      > [data-slot='root']:has(> [data-slot='track'])
   ) {
   width: 100%;
 }
@@ -89,7 +129,9 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   :deep(
     :is(
       .settings-row-stacked,
-      [data-slot='root']:has(> [data-slot='wrapper'] + div :is(textarea, [data-slot='input']))
+      [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper']):has(
+          > [data-slot='wrapper'] + div :is(textarea, [data-slot='input'])
+        )
     )
   ) {
   grid-template-columns: minmax(0, 1fr);
@@ -101,7 +143,9 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   :deep(
     :is(
         .settings-row-stacked,
-        [data-slot='root']:has(> [data-slot='wrapper'] + div :is(textarea, [data-slot='input']))
+        [data-slot='root']:has(
+            > [data-slot='wrapper']:first-child > [data-slot='labelWrapper']
+          ):has(> [data-slot='wrapper'] + div :is(textarea, [data-slot='input']))
       )
       > [data-slot='wrapper']
       + div
@@ -111,13 +155,21 @@ const subtitle = computed(() => props.description ?? def.value?.description)
 }
 
 @media (max-width: 48rem) {
-  .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+  .settings-section
+    :deep(
+      [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+    ) {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     row-gap: 0.75rem;
   }
 
-  .settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+  .settings-section
+    :deep(
+      [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+        > [data-slot='wrapper']
+        + div
+    ) {
     justify-self: stretch;
     text-align: left;
   }
@@ -128,13 +180,21 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   12rem control leaves the description under ~20rem, where it wraps into a tall column.
 */
 @container settings (max-width: 34rem) {
-  .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+  .settings-section
+    :deep(
+      [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+    ) {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     row-gap: 0.75rem;
   }
 
-  .settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+  .settings-section
+    :deep(
+      [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+        > [data-slot='wrapper']
+        + div
+    ) {
     justify-self: stretch;
     text-align: left;
   }
