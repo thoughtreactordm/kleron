@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Familiar avatar prototype</title>
+<style>
+  :root { --bg:#101217; --panel:#181b22; --panel2:#20242d; --text:#e6e8ec; --muted:#8b93a1; --border:#2a2f3a; --accent:#f59e0b; }
+  body.light { --bg:#f5f5f3; --panel:#ffffff; --panel2:#f1f1ee; --text:#1c1917; --muted:#6b7280; --border:#e2e2de; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 ui-sans-serif,system-ui,sans-serif; padding:20px 24px 40px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 18px; max-width:780px; }
+  section { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 12px; font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .ctl { display:flex; flex-direction:column; gap:6px; }
+  .ctls { display:flex; flex-wrap:wrap; gap:18px 28px; }
+  .ctl > label { font-size:12px; color:var(--muted); }
+  button { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:6px 10px; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .swatch { width:24px; height:24px; border-radius:999px; padding:0; }
+  .spbtn { display:flex; align-items:center; gap:6px; padding:3px 10px 3px 3px; }
+  .hero { display:grid; grid-template-columns:auto 1fr; gap:24px; align-items:center; }
+  .stage { width:232px; height:232px; border-radius:16px; background:var(--panel2); display:grid; place-items:center; }
+  .grid { display:flex; flex-wrap:wrap; gap:10px; }
+  .tile { display:flex; flex-direction:column; align-items:center; gap:4px; padding:10px; border-radius:10px; min-width:118px; }
+  .tile b { font-weight:600; font-size:13px; }
+  .tile span, .muted { font-size:12px; color:var(--muted); }
+  .sizes { display:flex; gap:22px; align-items:flex-end; }
+  .sizes div { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .ctx { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
+  .card { width:260px; background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+  .card-title { font-weight:500; margin-bottom:8px; }
+  .card-meta { display:flex; gap:6px; align-items:center; }
+  .pill { font-size:11px; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:1px 6px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; font-size:12px; background:var(--panel); border:1px solid var(--border); border-radius:999px; padding:2px 8px 2px 3px; }
+  .phead, .toast { display:flex; gap:10px; align-items:center; background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+  .toast { width:320px; }
+  .stack { display:flex; flex-direction:column; gap:10px; }
+  .matrix { display:flex; flex-wrap:wrap; gap:10px 28px; }
+  .mrow { display:flex; align-items:center; gap:12px; }
+  .mrow > span { width:44px; }
+
+  /* Avatar layers */
+  svg.fam { display:block; overflow:visible; }
+  svg.fam .fur { fill:var(--fur); }
+  svg.fam .shade { fill:var(--shade); }
+  svg.fam .light { fill:var(--light); }
+  svg.fam .nose { fill:var(--nose); }
+  svg.fam .beak { fill:var(--line); }
+  svg.fam .ink-fill { fill:var(--ink); }
+  svg.fam .soft { stroke:var(--ink); stroke-width:1; stroke-linejoin:round; }
+  svg.fam .hl { fill:#fff; }
+  svg.fam .tongue { fill:#fb7185; }
+  svg.fam .ink-stroke { fill:none; stroke:var(--ink); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  svg.fam .thin { stroke-width:2; }
+  svg.fam .whisk { fill:none; stroke:var(--ink); stroke-width:1.3; stroke-linecap:round; opacity:.35; }
+  svg.fam .blush { fill:#fb7185; }
+  svg.fam .sweat { fill:#bae6fd; stroke:#0284c7; stroke-width:.9; }
+  svg.fam .zz { fill:var(--ink); font:700 11px ui-sans-serif,system-ui,sans-serif; transform-box:fill-box; opacity:0; animation:zz 2.6s ease-in-out infinite; }
+  svg.fam.outline .sil { stroke:var(--line); stroke-width:2.6; stroke-linejoin:round; }
+  svg.fam.mini .whisk, svg.fam.badge.tiny .whisk { display:none; }
+  svg.fam.badge.outline .sil { stroke-width:2; }
+  svg.fam.tiny .ink-stroke { stroke-width:3.2; }
+  svg.fam.tiny .thin { stroke-width:2.8; }
+  svg.fam .backdrop-pale { fill:var(--light); }
+  svg.fam .backdrop-dark { fill:var(--ink); }
+
+  .blink { transform-box:fill-box; transform-origin:center; animation:blink 5.2s infinite; }
+  .peek-l, .peek-r { transform-box:fill-box; transform-origin:center; animation:peek-l 3.6s ease-in-out infinite; }
+  .peek-r { animation-name:peek-r; }
+  .peek-mouth { transform-box:fill-box; transform-origin:center; animation:peek-mouth 3.6s ease-in-out infinite; }
+  .swap { transform-box:fill-box; transform-origin:center; animation:swap .2s ease-out; }
+  @keyframes blink { 0%,93%,100% { transform:scaleY(1); } 96% { transform:scaleY(.08); } }
+  /* Peeking: the eye on the side being looked at grows, the far one shrinks. */
+  @keyframes peek-l { 0%,20%,100% { transform:translateX(0) scale(1); } 35%,55% { transform:translateX(-1.6px) scale(1.06); } 70%,90% { transform:translateX(1.4px) scale(.95); } }
+  /* The mouth shifts and tilts away from whichever eye is enlarged. */
+  @keyframes peek-mouth { 0%,20%,100% { transform:translateX(0) rotate(0); } 35%,55% { transform:translateX(1.2px) rotate(-7deg); } 70%,90% { transform:translateX(-1.2px) rotate(7deg); } }
+  @keyframes peek-r { 0%,20%,100% { transform:translateX(0) scale(1); } 35%,55% { transform:translateX(-1.6px) scale(.95); } 70%,90% { transform:translateX(1.4px) scale(1.06); } }
+  @keyframes zz { 0% { opacity:0; transform:translate(0,4px); } 30% { opacity:1; } 100% { opacity:0; transform:translate(4px,-8px); } }
+  @keyframes swap { from { opacity:.2; transform:scale(.85); } to { opacity:1; transform:scale(1); } }
+  body.still svg.fam * { animation:none !important; }
+  body.still svg.fam .zz { opacity:1; }
+  @media (prefers-reduced-motion: reduce) { svg.fam * { animation:none !important; } svg.fam .zz { opacity:1; } }
+</style>
+</head>
+<body>
+<h1>Familiar avatar prototype</h1>
+<p class="sub">The shapes are placeholder geometry. What's being tested is the layer system: each animal supplies a head and anchor points, and one shared set of eyes, brows and mouths renders on all of them. Click an expression tile to set the base state. Reaction buttons flash an expression briefly, then fall back to that state.</p>
+
+<section>
+  <h2>Customize</h2>
+  <div class="ctls" id="controls"></div>
+</section>
+
+<section>
+  <h2>State &amp; reactions</h2>
+  <div class="hero">
+    <div class="stage" id="stage"></div>
+    <div class="stack">
+      <div><div class="muted" style="margin-bottom:6px">Base state</div><div class="row" id="states"></div></div>
+      <div><div class="muted" style="margin-bottom:6px">Reactions (≈1.8 s, then back to base)</div><div class="row" id="reactions"></div></div>
+      <div class="muted" id="layerNote"></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Expressions: current animal</h2>
+  <div class="grid" id="exprGrid"></div>
+</section>
+
+<section>
+  <h2>Animals: current expression</h2>
+  <div class="grid" id="speciesGrid"></div>
+</section>
+
+<section>
+  <h2>Sizes (32px and below: circle crop, or the full head with details dropped when the crop is off)</h2>
+  <div class="sizes" id="sizes"></div>
+  <div class="muted" style="margin:16px 0 8px">Every animal at 32 / 24 / 16px</div>
+  <div class="matrix" id="smallMatrix"></div>
+</section>
+
+<section>
+  <h2>In context</h2>
+  <div class="ctx" id="context"></div>
+</section>
+
+<script>
+const PAL = {
+  amber:   {100:'#fef3c7',300:'#fcd34d',400:'#fbbf24',500:'#f59e0b',700:'#b45309',800:'#92400e',900:'#78350f'},
+  orange:  {100:'#ffedd5',300:'#fdba74',400:'#fb923c',500:'#f97316',700:'#c2410c',800:'#9a3412',900:'#7c2d12'},
+  rose:    {100:'#ffe4e6',300:'#fda4af',400:'#fb7185',500:'#f43f5e',700:'#be123c',800:'#9f1239',900:'#881337'},
+  pink:    {100:'#fce7f3',300:'#f9a8d4',400:'#f472b6',500:'#ec4899',700:'#be185d',800:'#9d174d',900:'#831843'},
+  violet:  {100:'#ede9fe',300:'#c4b5fd',400:'#a78bfa',500:'#8b5cf6',700:'#6d28d9',800:'#5b21b6',900:'#4c1d95'},
+  indigo:  {100:'#e0e7ff',300:'#a5b4fc',400:'#818cf8',500:'#6366f1',700:'#4338ca',800:'#3730a3',900:'#312e81'},
+  sky:     {100:'#e0f2fe',300:'#7dd3fc',400:'#38bdf8',500:'#0ea5e9',700:'#0369a1',800:'#075985',900:'#0c4a6e'},
+  teal:    {100:'#ccfbf1',300:'#5eead4',400:'#2dd4bf',500:'#14b8a6',700:'#0f766e',800:'#115e59',900:'#134e4a'},
+  emerald: {100:'#d1fae5',300:'#6ee7b7',400:'#34d399',500:'#10b981',700:'#047857',800:'#065f46',900:'#064e3b'},
+  lime:    {100:'#ecfccb',300:'#bef264',400:'#a3e635',500:'#84cc16',700:'#4d7c0f',800:'#3f6212',900:'#365314'},
+  stone:   {100:'#f5f5f4',300:'#d6d3d1',400:'#a8a29e',500:'#78716c',700:'#44403c',800:'#292524',900:'#1c1917'},
+  slate:   {100:'#f1f5f9',300:'#cbd5e1',400:'#94a3b8',500:'#64748b',700:'#334155',800:'#1e293b',900:'#0f172a'}
+}
+const TONES = {
+  pastel: { label:'Pastel', fur:300, shade:400, line:700 },
+  soft:   { label:'Soft',   fur:400, shade:500, line:800 },
+  rich:   { label:'Rich',   fur:500, shade:700, line:900 }
+}
+
+// Shared expression pieces, drawn around (0,0). Each animal positions and scales them.
+const EYES = {
+  open:    { d:'<ellipse rx="4.2" ry="5.2" class="ink-fill"/><circle cx="1.5" cy="-2" r="1.5" class="hl"/>' },
+  wide:    { d:'<ellipse rx="5" ry="6.2" class="ink-fill"/><circle cx="1.8" cy="-2.4" r="2" class="hl"/><circle cx="-1.7" cy="2.3" r="0.9" class="hl"/>' },
+  // Relaxed lid: a soft curve instead of a hard straight line, no lid stroke.
+  focus:   { d:'<path d="M-4.4 -1.4 Q0 -3.6 4.4 -1.4 A4.4 4.6 0 0 1 -4.4 -1.4 Z" class="ink-fill"/><circle cx="1.5" cy="0.2" r="1.3" class="hl"/>' },
+  sleep:   { d:'<path d="M-5 -1 Q0 4.5 5 -1" class="ink-stroke"/>' },
+  happy:   { d:'<path d="M-5 2.2 Q0 -5 5 2.2" class="ink-stroke"/>' },
+  squeeze: { d:'<path d="M-4 -4 L3.6 0 L-4 4" class="ink-stroke"/>', mirror:true },
+  flat:    { d:'<path d="M-5 0 H5" class="ink-stroke"/>' }
+}
+const MOUTHS = {
+  omega:  '<path d="M-4.6 -1.2 Q-2.3 2.8 0 -0.2 Q2.3 2.8 4.6 -1.2" class="ink-stroke thin"/>',
+  sleepy: '<path d="M-1.8 0 Q0 1.5 1.8 0" class="ink-stroke thin"/>',
+  hum:    '<path d="M-3 0.2 Q-0.4 1.8 3 0.3" class="ink-stroke thin"/>',
+  o:      '<ellipse cy="0.6" rx="2.2" ry="2.8" class="ink-fill"/>',
+  smile:  '<path d="M-5 -1.6 Q0 9.2 5 -1.6 Z" class="ink-fill soft"/><ellipse cy="2.5" rx="2.2" ry="1.2" class="tongue"/>',
+  wobble: '<path d="M-5 1 Q-2.5 -1.6 0 1 Q2.5 3.6 5 1" class="ink-stroke thin"/>',
+  frown:  '<path d="M-3.6 1.8 Q0 -1.4 3.6 1.8" class="ink-stroke thin"/>'
+}
+// Left brow; the right one is mirrored.
+const BROWS = {
+  raised:  'M-4 0.5 Q0 -2.4 4 0.5',
+  worried: 'M-4.5 0.8 L4 -2.2',
+  annoyed: 'M-4.5 -2 L4 1'
+}
+
+const EXPR = {
+  idle:    { label:'Idle',      hint:'nothing queued',           chip:'idle',      eyes:'open',    mouth:'omega',  blush:.35, blink:true },
+  asleep:  { label:'Asleep',    hint:'off / outside uptime',     chip:'asleep',    eyes:'sleep',   mouth:'sleepy', zzz:true },
+  working: { label:'Working',   hint:'run in progress',          chip:'running',   eyes:'focus',   mouth:'hum',    blink:true, peek:true, eyeBoost:1.15 },
+  needs:   { label:'Needs you', hint:'approval queued / parked', chip:'needs you', eyes:'wide',    mouth:'o',      brows:'raised', blink:true },
+  done:    { label:'Done',      hint:'run finished / approved',  chip:'done',      eyes:'happy',   mouth:'smile',  blush:.6 },
+  failed:  { label:'Failed',    hint:'run errored',              chip:'failed',    eyes:'squeeze', mouth:'wobble', brows:'worried', sweat:true },
+  denied:  { label:'Denied',    hint:'policy blocked a call',    chip:'blocked',   eyes:'flat',    mouth:'frown',  brows:'annoyed' }
+}
+
+// Each animal: a base (ears + head, in paint order), detail (muzzle, nose) and anchors for the shared pieces.
+const SPECIES = {
+  cat: {
+    base: `<path class="fur sil" d="M19 48 L23 13 Q24 9 27.5 11.5 L49 31 Z"/><path class="light" d="M25 39 L27 20 L40 31 Z"/>
+           <path class="fur sil" d="M81 48 L77 13 Q76 9 72.5 11.5 L51 31 Z"/><path class="light" d="M75 39 L73 20 L60 31 Z"/>
+           <ellipse class="fur sil" cx="50" cy="58" rx="38" ry="31"/>`,
+    detail: `<path class="nose" d="M46.6 63.2 Q50 62.4 53.4 63.2 Q51.2 66.8 50 66.8 Q48.8 66.8 46.6 63.2 Z"/>
+             <path class="whisk" d="M7 61 L23 63.5 M8 69.5 L23 67.5 M93 61 L77 63.5 M92 69.5 L77 67.5"/>`,
+    eyeY:55, eyeDX:15, eyeScale:1, mouthY:69.5, blushDX:25, blushY:64, z:[84,24],
+    crop:[50, 34]
+  },
+  fox: {
+    base: `<path class="shade sil" d="M13 50 L18 9 Q19 5 22.5 7.5 L47 30 Z"/><path class="light" d="M20.5 39 L22.5 17 L37.5 30 Z"/>
+           <path class="shade sil" d="M87 50 L82 9 Q81 5 77.5 7.5 L53 30 Z"/><path class="light" d="M79.5 39 L77.5 17 L62.5 30 Z"/>
+           <path class="fur sil" d="M10 54 Q11 28 50 28 Q89 28 90 54 Q90 71 68 83 Q57 90.5 50 91 Q43 90.5 32 83 Q10 71 10 54 Z"/>`,
+    detail: `<path class="light" d="M12.5 61 Q28 61 40 67 Q50 72 60 67 Q72 61 87.5 61 Q84 75 68 84 Q57 90 50 90.3 Q43 90 32 84 Q16 75 12.5 61 Z"/>
+             <ellipse class="ink-fill" cx="50" cy="75" rx="4.2" ry="3"/>`,
+    eyeY:54, eyeDX:17, eyeScale:1, mouthY:81, blushDX:27, blushY:67, z:[86,26],
+    crop:[64, 31]
+  },
+  rabbit: {
+    base: `<g transform="rotate(-12 38 36)"><ellipse class="fur sil" cx="38" cy="22" rx="9" ry="22"/><ellipse class="light" cx="38" cy="24" rx="4.5" ry="15"/></g>
+           <g transform="rotate(12 62 36)"><ellipse class="fur sil" cx="62" cy="22" rx="9" ry="22"/><ellipse class="light" cx="62" cy="24" rx="4.5" ry="15"/></g>
+           <ellipse class="fur sil" cx="50" cy="64" rx="35" ry="28"/>`,
+    detail: `<circle class="light" cx="45" cy="73" r="6.5"/><circle class="light" cx="55" cy="73" r="6.5"/>
+             <path class="nose" d="M47.4 67.4 Q50 66.6 52.6 67.4 Q51 70 50 70 Q49 70 47.4 67.4 Z"/>`,
+    eyeY:60, eyeDX:15, eyeScale:.95, mouthY:76, blushDX:25, blushY:70, z:[84,42],
+    crop:[56, 32]
+  },
+  bear: {
+    base: `<circle class="fur sil" cx="23" cy="31" r="12"/><circle class="light" cx="23" cy="31" r="6"/>
+           <circle class="fur sil" cx="77" cy="31" r="12"/><circle class="light" cx="77" cy="31" r="6"/>
+           <ellipse class="fur sil" cx="50" cy="58" rx="37" ry="33"/>`,
+    detail: `<ellipse class="light" cx="50" cy="72" rx="15" ry="11"/>
+             <path class="ink-fill" d="M45 66.6 Q50 64.4 55 66.6 Q53 70.6 50 70.6 Q47 70.6 45 66.6 Z"/>`,
+    eyeY:53, eyeDX:16, eyeScale:1, mouthY:76.5, blushDX:27, blushY:63, z:[86,22],
+    crop:[52, 34]
+  },
+  owl: {
+    base: `<path class="shade sil" d="M21 38 L15 10 Q15 6.5 18.5 8.5 L41 25 Z"/><path class="shade sil" d="M79 38 L85 10 Q85 6.5 81.5 8.5 L59 25 Z"/>
+           <ellipse class="fur sil" cx="50" cy="56" rx="38" ry="36"/>`,
+    detail: `<circle class="light" cx="34" cy="52" r="15"/><circle class="light" cx="66" cy="52" r="15"/>
+             <path class="beak" d="M45.5 63 Q50 61 54.5 63 L50.8 71 Q50 72.2 49.2 71 Z"/>`,
+    eyeY:52, eyeDX:16, eyeScale:1.3, mouthY:null, blushDX:30, blushY:68, miniEye:1.35, z:[88,26],
+    crop:[56, 33]
+  },
+  frog: {
+    base: `<ellipse class="fur sil" cx="50" cy="61" rx="42" ry="28"/>
+           <circle class="fur sil" cx="31" cy="35" r="15"/><circle class="fur sil" cx="69" cy="35" r="15"/>`,
+    detail: `<circle class="light" cx="31" cy="35" r="10.5"/><circle class="light" cx="69" cy="35" r="10.5"/>
+             <circle class="ink-fill" cx="46" cy="54" r="1.1" opacity=".55"/><circle class="ink-fill" cx="54" cy="54" r="1.1" opacity=".55"/>`,
+    eyeY:35, eyeDX:19, eyeScale:1.1, browLift:11, mouthY:65, mouthScale:1.8, blushDX:31, blushY:62, miniEye:1.25, z:[90,20],
+    crop:[47, 34]
+  }
+}
+
+let clipSeq = 0
+
+function avatar(o) {
+  const sp = SPECIES[o.species], e = EXPR[o.expr], c = PAL[o.color], t = TONES[o.tone]
+  // Badge: at 32px and below, zoom into the face and clip it to a circle.
+  // Mini (only when the badge is off): keep the full head, drop the details and enlarge the eyes.
+  const badge = o.badge && o.size <= 32
+  const mini = !badge && o.size <= 24
+  const tiny = o.size <= 20
+  const nose = (o.color === 'rose' || o.color === 'pink') ? c[700] : '#fb7185'
+  const vars = `--fur:${c[t.fur]};--shade:${c[t.shade]};--light:${c[100]};--line:${c[t.line]};--ink:${c[900]};--nose:${nose}`
+  const es = sp.eyeScale * (mini ? (sp.miniEye || 1.5) : 1) * (e.eyeBoost || 1)
+  const delay = -(Math.random() * 5).toFixed(2)
+
+  let eyes = ''
+  for (const side of [-1, 1]) {
+    const mx = (EYES[e.eyes].mirror && side === 1) ? -1 : 1
+    eyes += `<g transform="translate(${50 + side * sp.eyeDX} ${sp.eyeY}) scale(${es * mx} ${es})">` +
+      `<g class="${e.blink ? 'blink' : ''}" style="animation-delay:${delay}s"><g class="${e.peek ? (side === -1 ? 'peek-l' : 'peek-r') : ''}">${EYES[e.eyes].d}</g></g></g>`
+  }
+
+  let brows = '', mouth = '', blush = '', extras = ''
+  if (!mini) {
+    if (e.brows) {
+      const by = sp.eyeY - (sp.browLift || 9.5) * sp.eyeScale
+      for (const side of [-1, 1]) {
+        brows += `<g transform="translate(${50 + side * sp.eyeDX} ${by}) scale(${(side === -1 ? 1 : -1) * sp.eyeScale} ${sp.eyeScale})"><path d="${BROWS[e.brows]}" class="ink-stroke thin"/></g>`
+      }
+    }
+    if (sp.mouthY != null) mouth = `<g transform="translate(50 ${sp.mouthY}) scale(${sp.mouthScale || 1})"><g class="${e.peek ? 'peek-mouth' : ''}">${MOUTHS[e.mouth]}</g></g>`
+    if (e.blush) blush = `<g opacity="${e.blush}"><ellipse class="blush" cx="${50 - sp.blushDX}" cy="${sp.blushY}" rx="5.5" ry="3"/><ellipse class="blush" cx="${50 + sp.blushDX}" cy="${sp.blushY}" rx="5.5" ry="3"/></g>`
+    if (e.sweat) extras += `<path class="sweat" transform="translate(${50 + sp.eyeDX + 11} ${sp.eyeY - 7})" d="M0 -5 Q4.2 1 0 3.4 Q-4.2 1 0 -5 Z"/>`
+    if (e.zzz && !badge) {
+      const [zx, zy] = sp.z
+      extras += `<text class="zz" x="${zx - 8}" y="${zy + 8}">z</text><text class="zz" x="${zx}" y="${zy}" style="font-size:8px;animation-delay:1.1s">z</text>`
+    }
+  }
+
+  const body = `<g data-layer="base">${sp.base}</g><g data-layer="detail">${sp.detail}</g><g data-layer="blush">${blush}</g>` +
+    `<g data-layer="face" class="${o.swap ? 'swap' : ''}"><g data-layer="eyes">${eyes}</g><g data-layer="brows">${brows}</g><g data-layer="mouth">${mouth}</g></g>` +
+    `<g data-layer="extras">${extras}</g>`
+  const cls = `fam${o.outline ? ' outline' : ''}${mini ? ' mini' : ''}${badge ? ' badge' : ''}${tiny ? ' tiny' : ''}`
+  const head = `width="${o.size}" height="${o.size}" style="${vars}" role="img" aria-label="${o.species}, ${EXPR[o.expr].label}"`
+  if (!badge) return `<svg class="${cls}" viewBox="-4 -4 108 108" ${head}>${body}</svg>`
+
+  const [cy, r] = sp.crop
+  const id = `fam-clip-${++clipSeq}`
+  const backdrop = o.backdrop === 'none' ? '' : `<circle class="backdrop-${o.backdrop}" cx="50" cy="${cy}" r="${r}"/>`
+  return `<svg class="${cls}" viewBox="${50 - r} ${cy - r} ${2 * r} ${2 * r}" ${head}>` +
+    `<defs><clipPath id="${id}"><circle cx="50" cy="${cy}" r="${r}"/></clipPath></defs>` +
+    `<g clip-path="url(#${id})">${backdrop}${body}</g></svg>`
+}
+
+const S = { species:'cat', color:'amber', tone:'soft', outline:false, expr:'idle', reaction:null, badge:true, backdrop:'none' }
+const NAME = 'Mochi'
+const REACTIONS = [['Approved', 'done'], ['Denied', 'denied'], ['Run failed', 'failed'], ['New approval', 'needs']]
+const TOAST = {
+  idle:    [`${NAME} is idle`, 'Nothing queued'],
+  asleep:  [`${NAME} is asleep`, 'Outside uptime hours (22:00–07:00)'],
+  working: [`${NAME} is working`, 'WS31-21 · step 4 of 9'],
+  needs:   [`${NAME} needs you`, 'Approve push of ws31/catalog-refresh to origin'],
+  done:    [`${NAME} finished a run`, '3 cards moved to In review'],
+  failed:  [`${NAME}'s run failed`, 'Typecheck failed in the worktree'],
+  denied:  ['Policy blocked a call', 'git push --force was denied']
+}
+let lastShown = null, reactTimer = null
+const $ = (s) => document.querySelector(s)
+const pressed = (b) => `aria-pressed="${b}"`
+
+function render() {
+  const cur = S.reaction || S.expr
+  const swap = cur !== lastShown
+  lastShown = cur
+  const base = { ...S, expr: cur }
+
+  $('#controls').innerHTML = `
+    <div class="ctl"><label>Animal</label><div class="row">${Object.keys(SPECIES).map(k =>
+      `<button class="spbtn" data-act="species" data-v="${k}" ${pressed(k === S.species)}>${avatar({ ...S, species:k, expr:'idle', size:28 })}${k}</button>`).join('')}</div></div>
+    <div class="ctl"><label>Fur color</label><div class="row">${Object.keys(PAL).map(k =>
+      `<button class="swatch" title="${k}" style="background:${PAL[k][TONES[S.tone].fur]}" data-act="color" data-v="${k}" ${pressed(k === S.color)}></button>`).join('')}</div></div>
+    <div class="ctl"><label>Tone</label><div class="row">${Object.keys(TONES).map(k =>
+      `<button data-act="tone" data-v="${k}" ${pressed(k === S.tone)}>${TONES[k].label}</button>`).join('')}</div></div>
+    <div class="ctl"><label>Style &amp; preview</label><div class="row">
+      <button data-act="outline" ${pressed(S.outline)}>Outline</button>
+      <button data-act="theme" ${pressed(document.body.classList.contains('light'))}>Light page</button>
+      <button data-act="motion" ${pressed(document.body.classList.contains('still'))}>Reduced motion</button>
+    </div></div>
+    <div class="ctl"><label>Small sizes (32px and below)</label><div class="row">
+      <button data-act="badge" ${pressed(S.badge)}>Circle crop</button>
+      ${['none', 'dark', 'pale'].map(k => `<button data-act="backdrop" data-v="${k}" ${pressed(S.badge && S.backdrop === k)} ${S.badge ? '' : 'disabled'}>Backdrop: ${k}</button>`).join('')}
+    </div></div>`
+
+  $('#stage').innerHTML = avatar({ ...base, size:200, swap })
+  $('#states').innerHTML = Object.keys(EXPR).map(k =>
+    `<button data-act="expr" data-v="${k}" ${pressed(k === S.expr)}>${EXPR[k].label}</button>`).join('')
+  $('#reactions').innerHTML = REACTIONS.map(([l, v]) =>
+    `<button data-act="react" data-v="${v}" ${pressed(S.reaction === v)}>${l}</button>`).join('')
+  const e = EXPR[cur]
+  $('#layerNote').textContent = `Showing: ${e.label}. Layers are eyes "${e.eyes}", mouth "${SPECIES[S.species].mouthY == null ? 'none (beak)' : e.mouth}"` +
+    `${e.brows ? `, brows "${e.brows}"` : ''}${e.blush ? ', blush' : ''}${e.sweat ? ', sweat' : ''}${e.zzz ? ', zzz' : ''}${S.reaction ? '. This is a reaction.' : '.'}`
+
+  $('#exprGrid').innerHTML = Object.keys(EXPR).map(k =>
+    `<button class="tile" data-act="expr" data-v="${k}" ${pressed(k === S.expr)}>${avatar({ ...S, expr:k, size:96 })}<b>${EXPR[k].label}</b><span>${EXPR[k].hint}</span></button>`).join('')
+  $('#speciesGrid').innerHTML = Object.keys(SPECIES).map(k =>
+    `<button class="tile" data-act="species" data-v="${k}" ${pressed(k === S.species)}>${avatar({ ...base, species:k, size:88 })}<b>${k}</b></button>`).join('')
+  $('#sizes').innerHTML = [96, 48, 32, 24, 16].map(n =>
+    `<div>${avatar({ ...base, size:n })}<span class="muted">${n}px</span></div>`).join('')
+  $('#smallMatrix').innerHTML = Object.keys(SPECIES).map(k =>
+    `<div class="mrow"><span class="muted">${k}</span>${[32, 24, 16].map(n => avatar({ ...base, species:k, size:n })).join('')}</div>`).join('')
+
+  const [tt, tb] = TOAST[cur]
+  $('#context').innerHTML = `
+    <div class="card"><div class="card-title">Refresh model catalog prices</div>
+      <div class="card-meta"><span class="pill">WS31-21</span><span class="chip">${avatar({ ...base, size:16 })}${NAME} · ${e.chip}</span></div></div>
+    <div class="phead">${avatar({ ...base, size:28 })}<div><b>${NAME}</b><div class="muted">Keeps kleron tidy</div></div></div>
+    <div class="toast">${avatar({ ...base, size:32 })}<div><b>${tt}</b><div class="muted">${tb}</div></div></div>`
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-act]')
+  if (!b) return
+  const { act, v } = b.dataset
+  switch (act) {
+    case 'species': S.species = v; break
+    case 'color': S.color = v; break
+    case 'tone': S.tone = v; break
+    case 'expr': S.expr = v; S.reaction = null; clearTimeout(reactTimer); break
+    case 'react':
+      S.reaction = v
+      clearTimeout(reactTimer)
+      reactTimer = setTimeout(() => { S.reaction = null; render() }, 1800)
+      break
+    case 'outline': S.outline = !S.outline; break
+    case 'badge': S.badge = !S.badge; break
+    case 'backdrop': S.backdrop = v; break
+    case 'theme': document.body.classList.toggle('light'); break
+    case 'motion': document.body.classList.toggle('still'); break
+  }
+  render()
+})
+
+render()
+</script>
+</body>
+</html>
