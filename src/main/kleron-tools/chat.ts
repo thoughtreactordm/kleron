@@ -228,6 +228,7 @@ export const chatSearch = defineTool({
       if (results.length === 0) return textResult(`No chat messages match "${query}".`)
       return textResult(JSON.stringify(results))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }

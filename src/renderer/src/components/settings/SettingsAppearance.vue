@@ -15,7 +15,7 @@
       </UFormField>
 
       <UFormField
-        v-if="isLinux"
+        v-if="isLinux()"
         v-show="vis('theme.colorSource')"
         :label="label('theme.colorSource')"
         :description="desc('theme.colorSource')"
@@ -100,6 +100,7 @@
 </template>
 
 <script setup lang="ts">
+import { isLinux } from '@shared/platform'
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
@@ -121,9 +122,8 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
-const isLinux = window.api.platform === 'linux'
 const syncingNoctalia = computed(
-  () => isLinux && settingsStore.get('theme.colorSource') === 'noctalia'
+  () => isLinux() && settingsStore.get('theme.colorSource') === 'noctalia'
 )
 const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
 

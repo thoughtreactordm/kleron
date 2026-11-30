@@ -13,14 +13,16 @@
 // Reference: WS-A — Preview Session Layer §Architecture, §Lifecycle invariants.
 // =============================================================================
 
+import { isPrimaryModifier } from '@shared/platform'
 import path from 'node:path'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import pty, { type IPty } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { currentWindowChrome } from '../window/windowTheme'
 import { getShellSpawnConfig } from '../services/shells'
+import { spawnPty } from '../platform/ptyHelper'
 import { DevServerRun } from './devServerRun'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
@@ -459,14 +461,14 @@ export class PreviewSessionManager extends EventEmitter {
     // tear it down for free.
     const shellConfig = getShellSpawnConfig(undefined, devCommand)
 
-    let term: ReturnType<typeof pty.spawn>
+    let term: IPty
     try {
       const spawnCwd = record.customCwd ? path.resolve(projectRoot, record.customCwd) : projectRoot
       const spawnEnv = record.customEnv
         ? { ...(process.env as Record<string, string>), ...record.customEnv }
         : (process.env as Record<string, string>)
 
-      term = pty.spawn(shellConfig.shell.path, shellConfig.args, {
+      term = spawnPty(shellConfig.shell.path, shellConfig.args, {
         name: 'xterm-color',
         cols: 120,
         rows: 30,
@@ -474,6 +476,7 @@ export class PreviewSessionManager extends EventEmitter {
         env: spawnEnv
       })
     } catch (err) {
+      // surfaced: failSession marks the session failed and emits session:failed
       this.failSession(record, {
         reason: 'spawn-error',
         message: `Failed to spawn dev server: ${(err as Error).message}`
@@ -534,7 +537,12 @@ export class PreviewSessionManager extends EventEmitter {
         // Retention frames for the crashed state; fires now and on interval.
         this.startScreenshotCapture(record)
         // If this session pushes us over the cap, sleep the least recent one.
-        await this.enforceSessionCap(session.id).catch(() => {})
+        await this.enforceSessionCap(session.id).catch((err) => {
+          console.warn('[preview:session-cap] could not enforce the session cap', {
+            sessionId: session.id,
+            err
+          })
+        })
       },
       (err: Error) => {
         // A stop or restart during the mount rejects loadURL; that is not a
@@ -633,6 +641,7 @@ export class PreviewSessionManager extends EventEmitter {
     try {
       await this.mountSessionView(record, staticUrl)
     } catch (err) {
+      // surfaced: failSession marks the session failed and emits session:failed
       const message = (err as Error).message
       this.failSession(
         record,
@@ -743,7 +752,13 @@ export class PreviewSessionManager extends EventEmitter {
    */
   async stopAll(): Promise<void> {
     const ids = Array.from(this.records.keys())
-    await Promise.all(ids.map((id) => this.stop(id).catch(() => {})))
+    await Promise.all(
+      ids.map((id) =>
+        this.stop(id).catch(() => {
+          // app is closing; one failing teardown must not block the others
+        })
+      )
+    )
   }
 
   /**
@@ -776,7 +791,9 @@ export class PreviewSessionManager extends EventEmitter {
       const { session } = record
       if (session.kind !== 'dev-server' || session.status === 'stopped') continue
       if (session.projectRoot && inside(session.projectRoot)) continue
-      await this.stop(session.id).catch(() => {})
+      await this.stop(session.id).catch(() => {
+        // one failing teardown must not keep the remaining outside sessions running
+      })
     }
   }
 
@@ -1085,7 +1102,9 @@ export class PreviewSessionManager extends EventEmitter {
       () => {
         // loadURL rejects on client-side redirects / aborts; the load-event
         // listeners decide the real outcome, so the rejection is swallowed.
-        void wc.loadURL(url).catch(() => {})
+        void wc.loadURL(url).catch(() => {
+          // redirects/aborts reject here; the settle listeners decide the outcome
+        })
       },
       {
         timeoutMs: opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS,
@@ -1198,6 +1217,7 @@ export class PreviewSessionManager extends EventEmitter {
       if (!result?.data) return null
       return `data:image/png;base64,${result.data}`
     } catch {
+      // debugger detached or page gone mid-capture; the thumbnail is optional
       return null
     }
   }
@@ -1280,7 +1300,8 @@ export class PreviewSessionManager extends EventEmitter {
     if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
     const enabling = view.webContents.debugger.sendCommand(`${domain}.enable`)
     // Collected so an in-progress mount can wait for it before loading the page.
-    record.pendingEnables?.push(enabling.catch(() => undefined))
+    // The enable's own rejection still reaches the caller through `await enabling` below.
+    record.pendingEnables?.push(enabling.catch(() => undefined)) // waiters only need it settled
     await enabling
   }
 
@@ -1562,8 +1583,7 @@ export class PreviewSessionManager extends EventEmitter {
       // preview.zoom* shortcuts work while the page has focus) act on THIS
       // view. Handled here, not forwarded, so the default Electron menu's zoom
       // roles never reach the page and the session record stays authoritative.
-      const primaryMod = process.platform === 'darwin' ? input.meta : input.control
-      if (primaryMod) {
+      if (isPrimaryModifier(input)) {
         const zoomKey = zoomKeyFromCode(input.code)
         if (zoomKey) {
           event.preventDefault()
@@ -1659,7 +1679,7 @@ export class PreviewSessionManager extends EventEmitter {
     // sent to it never answer, so the mount would wait on them forever.
     // about:blank gives them a target; enabled domains carry over to the
     // real navigation below.
-    await view.webContents.loadURL('about:blank').catch(() => undefined)
+    await view.webContents.loadURL('about:blank').catch(() => undefined) // blank load only gives CDP a target; a failure surfaces on the real load
     try {
       await this.armDebugger(record, view, true)
     } catch (err) {
@@ -2006,6 +2026,7 @@ function safeOrigin(url: string): string | null {
   try {
     return new URL(url).origin
   } catch {
+    // unparseable URL: the caller treats null as "no origin"
     return null
   }
 }

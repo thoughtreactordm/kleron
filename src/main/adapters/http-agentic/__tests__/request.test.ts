@@ -108,3 +108,32 @@ describe('closeOpenToolCalls', () => {
     expect(messages).toHaveLength(3)
   })
 })
+
+describe('buildChatBody reasoning', () => {
+  it('sends reasoning.effort only when set', () => {
+    const messages = [{ role: 'user' as const, content: 'hi' }]
+    expect(buildChatBody({ model: 'm', messages, reasoningEffort: 'high' }).reasoning).toEqual({
+      effort: 'high'
+    })
+    expect(buildChatBody({ model: 'm', messages })).not.toHaveProperty('reasoning')
+  })
+
+  it('echoes reasoning_details on an assistant tool turn', () => {
+    const details = [{ type: 'reasoning.text', text: 't', signature: 's', index: 0 }]
+    const body = buildChatBody({
+      model: 'm',
+      messages: [
+        {
+          role: 'assistant',
+          content: '',
+          thinking: 't',
+          reasoning_details: details,
+          tool_calls: [{ id: 'c', type: 'function', function: { name: 'x', arguments: '{}' } }]
+        }
+      ]
+    })
+    const [msg] = body.messages as Record<string, unknown>[]
+    expect(msg.reasoning_details).toEqual(details)
+    expect(msg).not.toHaveProperty('thinking')
+  })
+})

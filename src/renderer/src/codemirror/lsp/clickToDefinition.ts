@@ -22,6 +22,7 @@
  *     jiggle the mouse first.
  */
 
+import { isPrimaryModifier } from '@shared/platform'
 import { StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
   Decoration,
@@ -35,7 +36,7 @@ import { definitionsAt, goToDefinitionAt } from './navigation'
 
 /** Cmd on macOS — Ctrl-click there is a right-click — and Ctrl everywhere else. */
 export function definitionModifierHeld(event: MouseEvent | KeyboardEvent): boolean {
-  return /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey
+  return isPrimaryModifier(event)
 }
 
 // ---------------------------------------------------------------------------

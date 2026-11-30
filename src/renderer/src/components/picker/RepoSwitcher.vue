@@ -123,6 +123,8 @@ import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'
 import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
 import { useSpaceRegistry } from '@renderer/composables/useSpacesStrip'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { diagEvent } from '@renderer/diagnostics/install'
 import { localSpaces, type LocalSpace } from '@shared/spaces'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import type { TaskWorktreeBinding } from '@shared/kanban'
@@ -466,14 +468,38 @@ const branchItems = computed<SwitcherItem[]>(() => {
     current && localBranches.value.includes(current)
       ? [current, ...localBranches.value.filter((b) => b !== current)]
       : localBranches.value
-  return (searching.value ? ordered : ordered.slice(0, BRANCH_LIMIT)).map((name) => ({
+  const held = gitStore.branches.heldByWorktree
+  return (searching.value ? ordered : ordered.slice(0, BRANCH_LIMIT)).map((name) => {
+    const heldAt = held[name]
+    if (heldAt) return heldBranchItem(name, heldAt)
+    return {
+      id: `branch:${name}`,
+      label: name,
+      icon: name === current ? 'i-lucide-check' : 'i-lucide-git-branch',
+      ui: name === current ? PRIMARY_ICON : undefined,
+      onSelect: () => void selectBranch(name)
+    }
+  })
+})
+
+/**
+ * Git refuses to check out a branch another worktree holds, so its row never
+ * starts a checkout. It opens that worktree when a workspace folder owns it,
+ * and is disabled otherwise.
+ */
+function heldBranchItem(name: string, path: string): SwitcherItem {
+  const canOpen = !!workspaceStore.folderForPath(path)
+  return {
     id: `branch:${name}`,
     label: name,
-    icon: name === current ? 'i-lucide-check' : 'i-lucide-git-branch',
-    ui: name === current ? PRIMARY_ICON : undefined,
-    onSelect: () => void selectBranch(name)
-  }))
-})
+    icon: 'i-lucide-git-fork',
+    description: canOpen ? `Open its worktree at ${path}` : `Checked out in worktree at ${path}`,
+    badges: ['In worktree'],
+    keywords: path,
+    disabled: !canOpen,
+    onSelect: () => void selectWorktree({ path, branch: name })
+  }
+}
 
 function validateBranchName(name: string): string | null {
   if (/\s/.test(name)) return 'Branch names cannot contain spaces.'
@@ -510,6 +536,8 @@ async function createBranch(name: string): Promise<boolean> {
   }
 }
 
+const CHECKOUT_CONFIRM_TAG = 'git:checkout-confirm'
+
 function selectBranch(name: string): Promise<void> {
   return run(async () => {
     if (name === gitStore.branch) {
@@ -520,10 +548,16 @@ function selectBranch(name: string): Promise<void> {
       // Closing the host popover unmounts this palette, so the confirm runs as
       // an app-level overlay and the checkout continues from this closure.
       emit('close')
+      // QA reads the dirty-checkout outcome from diagnostics.jsonl (WS26-6).
+      const confirmData = { branch: name, spaceId: shownSpaceId.value }
+      diagEvent(CHECKOUT_CONFIRM_TAG, 'shown', confirmData)
       const proceed = await overlay
         .create(DirtyCheckoutDialog, { destroyOnClose: true, props: { branchName: name } })
         .open()
-      if (proceed) await checkout(name)
+      diagEvent(CHECKOUT_CONFIRM_TAG, proceed ? 'continue' : 'abort', confirmData)
+      if (proceed && !(await checkout(name))) {
+        diagEvent(CHECKOUT_CONFIRM_TAG, 'checkout failed', confirmData, 'warn')
+      }
       return
     }
     if (await checkout(name)) emit('close')
@@ -588,7 +622,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
 
 // Selecting a worktree makes it the active repo in place (WS19-13): it is never
 // added to `folders`, so the owning folder's row reverts it in one click.
-function selectWorktree(wt: WorktreeInfo): Promise<void> {
+function selectWorktree(wt: Pick<WorktreeInfo, 'path' | 'branch'>): Promise<void> {
   return run(async () => {
     if (samePath(wt.path, workspaceStore.activeRepoPath)) {
       emit('close')

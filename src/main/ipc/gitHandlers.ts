@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { createGit, getGit, stageOwnedFile } from '../git/gitService'
-import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
+import type { GitBranchList, GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import type { GitStatusResult } from '../../shared/gitHealth'
 import { getActiveRepoPath } from '../services/projectState'
 import { noteGitFailure, noteRepoHealth } from '../git/repoHealth'
@@ -129,6 +129,7 @@ export function registerGitHandlers(): void {
       noteRepoHealth(repo, null)
       return { ok: true, branch: status.current ?? 'HEAD', isDirty: !status.isClean() }
     } catch (err) {
+      // surfaced: classified and recorded by noteGitFailure, returned as ok:false
       return { ok: false, failure: noteGitFailure(repo, err) }
     }
   })
@@ -142,6 +143,7 @@ export function registerGitHandlers(): void {
       try {
         return await getGit().show([`${assertSafeRef(ref)}:${filepath}`])
       } catch {
+        // the comment above: no previous version at this ref is an empty base, not an error
         return ''
       }
     }
@@ -152,6 +154,7 @@ export function registerGitHandlers(): void {
     try {
       return (await getGit().revparse(['HEAD'])).trim()
     } catch {
+      // no commits yet (documented above): HEAD does not resolve
       return null
     }
   })
@@ -278,6 +281,7 @@ export function registerGitHandlers(): void {
       const origin = remotes.find((r) => r.name === 'origin')
       return origin?.refs?.fetch ?? null
     } catch {
+      // no repo or no remotes configured: there is no URL to show
       return null
     }
   })
@@ -293,6 +297,7 @@ export function registerGitHandlers(): void {
       const output = await getGit().raw(FILE_STATUS_ARGS)
       return parseFileStatuses(output)
     } catch {
+      // polled: the git:status probe already classifies and reports an unreadable repo
       return []
     }
   })
@@ -310,6 +315,7 @@ export function registerGitHandlers(): void {
           const output = await createGit(root).raw(FILE_STATUS_ARGS)
           result[root] = parseFileStatuses(output)
         } catch {
+          // non-repo or unreadable root: no decorations (polled per root, so no log)
           result[root] = []
         }
       })
@@ -329,6 +335,7 @@ export function registerGitHandlers(): void {
           const status = await createGit(root).status()
           result[root] = { branch: status.current ?? 'HEAD', dirty: !status.isClean() }
         } catch {
+          // non-repo or unreadable root: no branch label (polled per root, so no log)
           result[root] = { branch: null, dirty: false }
         }
       })
@@ -340,25 +347,28 @@ export function registerGitHandlers(): void {
     // for-each-ref, not `git branch -a`: branch's list carries `*` (current) and
     // `+` (checked out in another worktree) markers that leak into the names.
     // Most recent commit first, so pickers that trim the list keep live branches.
+    // %(HEAD) is `*` for this worktree's branch; %(worktreepath) names the
+    // worktree a branch is checked out in, so the rest are held elsewhere.
     const output = await getGit().raw([
       'for-each-ref',
       '--sort=-committerdate',
-      '--format=%(refname)',
+      '--format=%(HEAD)%00%(refname)%00%(worktreepath)',
       'refs/heads',
       'refs/remotes/origin'
     ])
-    const local: string[] = []
-    const remote: string[] = []
+    const result: GitBranchList = { local: [], remote: [], heldByWorktree: {} }
     for (const line of output.split('\n')) {
-      const ref = line.trim()
+      const [head = '', ref = '', worktreePath = ''] = line.replace(/\r$/, '').split('\0')
       if (ref.startsWith('refs/heads/')) {
-        local.push(ref.slice('refs/heads/'.length))
+        const name = ref.slice('refs/heads/'.length)
+        result.local.push(name)
+        if (worktreePath && head !== '*') result.heldByWorktree[name] = worktreePath
       } else if (ref.startsWith('refs/remotes/origin/')) {
         const name = ref.slice('refs/remotes/origin/'.length)
-        if (name !== 'HEAD') remote.push(name)
+        if (name !== 'HEAD') result.remote.push(name)
       }
     }
-    return { local, remote }
+    return result
   })
 
   ipcMain.handle(

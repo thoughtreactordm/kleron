@@ -27,6 +27,7 @@ import { promises as fs } from 'fs'
 import { join, resolve } from 'path'
 import type {
   PromptResponse,
+  SessionConfigOption,
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionNotification
@@ -57,7 +58,7 @@ import {
 import { isToolRejection, providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
-import { resolveLoginShellPATH } from '../shells'
+import { resolveLoginShellPATH } from '../../platform'
 import { resolveSpawnTarget } from '../../platform/executable'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
@@ -543,6 +544,13 @@ function failedResult(
 
 /** Longest error text a diagnostics line carries: an upstream error can quote model output. */
 const MAX_LOGGED_ERROR_CHARS = 500
+/**
+ * One-shot output bounds (WS25-16). Stdout is parsed whole, so a run that
+ * outgrows its cap is killed and failed rather than truncated. Stderr is only
+ * ever quoted from its start, so it keeps a bounded head.
+ */
+const MAX_ONE_SHOT_STDOUT_CHARS = 32 * 1024 * 1024
+const MAX_ONE_SHOT_STDERR_CHARS = 64 * 1024
 
 /**
  * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
@@ -841,6 +849,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       }
     )
   } catch (err) {
+    // surfaced: becomes the failed run result's error
     const error = deadline.timedOut()
       ? deadline.timeoutMessage()
       : params.signal?.aborted
@@ -979,6 +988,7 @@ function parseLine<T>(line: string): T | undefined {
   try {
     return JSON.parse(line) as T
   } catch {
+    // not a JSON line (plain CLI output): callers skip it
     return undefined
   }
 }
@@ -1077,6 +1087,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       const target = resolveSpawnTarget(spec.command, spec.args)
       proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
     } catch (err) {
+      // surfaced: resolved as the failed run's "Failed to launch" error
       deadline.dispose()
       resolve(
         logEnd(
@@ -1090,6 +1101,16 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     let stdout = ''
     let stderr = ''
+    let overflowed = false
+    const appendStdout = (text: string): void => {
+      if (overflowed) return
+      if (stdout.length + text.length > MAX_ONE_SHOT_STDOUT_CHARS) {
+        overflowed = true
+        proc.kill('SIGKILL')
+        return
+      }
+      stdout += text
+    }
     // With `retainLine`, `toolCalls` or `toolResults`, stdout is framed into lines: each is
     // scanned for tool calls and only the kept ones are stored. `pending` holds
     // the unterminated tail until its newline arrives.
@@ -1129,7 +1150,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
           })
         }
       }
-      if (!spec.retainLine || spec.retainLine(line)) stdout += line + '\n'
+      if (!spec.retainLine || spec.retainLine(line)) appendStdout(line + '\n')
     }
     let settled = false
     const onAbort = (): void => {
@@ -1152,7 +1173,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     proc.stdout?.on('data', (chunk) => {
       deadline.touch()
       if (!framed) {
-        stdout += chunk.toString()
+        appendStdout(chunk.toString())
         return
       }
       const lines = (pending + chunk.toString()).split('\n')
@@ -1161,7 +1182,9 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     })
     proc.stderr?.on('data', (chunk) => {
       deadline.touch()
-      stderr += chunk.toString()
+      if (stderr.length < MAX_ONE_SHOT_STDERR_CHARS) {
+        stderr = (stderr + chunk.toString()).slice(0, MAX_ONE_SHOT_STDERR_CHARS)
+      }
     })
     proc.on('error', (err) => {
       done(fail(`${spec.command} failed: ${err.message}`))
@@ -1174,6 +1197,11 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       }
       if (spec.signal?.aborted) {
         done(fail(CANCELLED))
+        return
+      }
+      if (overflowed) {
+        const mb = MAX_ONE_SHOT_STDOUT_CHARS / (1024 * 1024)
+        done(fail(`${spec.command} produced more than ${mb} MB of output and was stopped`))
         return
       }
       const outcome = spec.parse(stdout, stderr, code)
@@ -1302,6 +1330,7 @@ export function parseClaudeOutput(
   try {
     parsed = JSON.parse(resultEventJson(stdout)) as ClaudeJsonResult
   } catch {
+    // surfaced: becomes the failed outcome's error
     return {
       ok: false,
       error: `claude produced unparseable output: ${stdout.trim().slice(0, 200)}`
@@ -1444,7 +1473,8 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
 
 // Codex
 
-const CODEX_COMMAND = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+// Bare name: resolveSpawnTarget walks PATHEXT (`codex.cmd` or `codex.exe`).
+const CODEX_COMMAND = 'codex'
 
 /**
  * Parse `codex exec --json` JSONL. The answer is the LAST `agent_message` item
@@ -1476,6 +1506,7 @@ export function parseCodexOutput(
     try {
       ev = JSON.parse(trimmed)
     } catch {
+      // non-JSON stdout line (CLI banner or partial chunk): skip it
       continue
     }
     if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
@@ -1503,6 +1534,7 @@ function codexErrorMessage(message: string | undefined): string | undefined {
     const inner = JSON.parse(message) as { error?: { message?: string } }
     return inner.error?.message ?? message
   } catch {
+    // message is plain text, not a wrapped JSON error: use it as is
     return message
   }
 }
@@ -1622,6 +1654,7 @@ export function parseCursorOutput(
   try {
     parsed = JSON.parse(resultEventJson(stdout)) as CursorJsonResult
   } catch {
+    // no parseable result event: handled just below as a failed outcome with the raw output
     parsed = undefined
   }
   if (!parsed || typeof parsed !== 'object') {
@@ -1715,6 +1748,7 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
       JSON.stringify(cursorDelegateConfig(allowBash, writable), null, 2)
     )
   } catch (err) {
+    // surfaced: returned as the failed run's error (and logged on the runner's end line)
     const error = `Refusing to run the Cursor delegate: could not write its permissions config (${
       err instanceof Error ? err.message : String(err)
     }).`
@@ -1774,6 +1808,7 @@ async function readFileState(path: string): Promise<AgyFileState> {
   try {
     return { existed: true, content: await fs.readFile(path) }
   } catch {
+    // file not there (yet): recorded as not existing
     return { existed: false }
   }
 }
@@ -1806,6 +1841,7 @@ async function revertAgyWrite(escape: AgyEscape): Promise<string> {
     }
     return 'The file is unchanged, so there was nothing to revert.'
   } catch (err) {
+    // surfaced: the "Not reverted" text is returned to the caller's refusal message
     return `Not reverted: ${err instanceof Error ? err.message : String(err)}.`
   }
 }
@@ -2058,6 +2094,12 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     let mode = 'default'
     try {
       await setOption('model', split.model)
+      // A run must never report a model it didn't use (WS26-8): if agy kept
+      // another model, fail rather than run on it under the requested name.
+      const modelNow = agyCurrentOption(options, 'model')
+      if (modelNow !== undefined && modelNow !== split.model) {
+        throw new Error(`agy kept "${modelNow}" instead of switching to "${split.model}"`)
+      }
       if (split.thought) {
         if (!agyOptionValues(options, 'thought_level').includes(split.thought)) {
           throw new Error(`${split.model} has no "${split.thought}" thinking level`)
@@ -2092,15 +2134,18 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     try {
       const first = await Promise.race([prompt, turnStopped])
       if (first === 'stopped') {
-        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {})
+        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {
+          // agy may already have exited; the cancel notification is advisory
+        })
         response = await Promise.race([
           prompt,
           new Promise<undefined>((r) => setTimeout(r, AGY_CANCEL_GRACE_MS))
-        ]).catch(() => undefined)
+        ]).catch(() => undefined) // the cancelled prompt rejects: no response to read
       } else {
         response = first
       }
     } catch (err) {
+      // surfaced: kept in `caught` and reported as "agy acp failed mid-turn" in the result
       caught = err
     }
 
@@ -2161,4 +2206,13 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     recordAgyCatalog(params.signIn, session.session, window)
     await session.close()
   }
+}
+
+/** The `currentValue` of a select config option, when agy reports one. */
+function agyCurrentOption(
+  options: SessionConfigOption[] | null | undefined,
+  id: string
+): string | undefined {
+  const option = options?.find((o) => o.id === id)
+  return option?.type === 'select' ? option.currentValue : undefined
 }

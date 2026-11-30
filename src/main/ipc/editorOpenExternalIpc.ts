@@ -56,6 +56,7 @@ export function registerEditorOpenExternalHandlers(): void {
           }
           return { ok: true }
         } catch (err) {
+          // surfaced: returned to the renderer as ok:false with the error
           return { ok: false, error: String(err) }
         }
       }
@@ -74,6 +75,7 @@ export function registerEditorOpenExternalHandlers(): void {
             shell: false
           })
         } catch (err) {
+          // surfaced: returned to the renderer as ok:false with the spawn error
           resolve({ ok: false, error: `Failed to spawn "${command}": ${String(err)}` })
           return
         }

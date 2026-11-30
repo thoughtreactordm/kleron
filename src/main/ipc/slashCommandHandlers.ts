@@ -52,6 +52,7 @@ function scanDirectory(
   try {
     items = fs.readdirSync(dirPath, { withFileTypes: true })
   } catch {
+    // unreadable commands directory (permissions or removed mid-scan): no commands from it
     return entries
   }
 

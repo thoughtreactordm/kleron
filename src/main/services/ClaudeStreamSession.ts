@@ -666,6 +666,14 @@ export class ClaudeStreamSessionService {
       })
       return false
     }
+    // Only denials are logged: allows are the bulk of permission traffic and
+    // drowned the diagnostics log (WS25-16).
+    if (decision.behavior !== 'allow') {
+      slog('respondToPermission', conversationId, {
+        requestId: decision.requestId,
+        behavior: decision.behavior
+      })
+    }
     this.writePermissionResponse(entry, decision)
     return true
   }
@@ -680,7 +688,6 @@ export class ClaudeStreamSessionService {
     if (!gate) return
     const { conversationId } = entry
     const { requestId } = request
-    slog('permission-gate', conversationId, { requestId, tool: request.toolName })
     new Promise<PermissionDecision>((resolve) =>
       resolve(gate.handler({ conversationId, request, signal: gate.abort.signal }))
     )
@@ -693,6 +700,10 @@ export class ClaudeStreamSessionService {
       )
       .then((decision) => {
         if (entry.dead) return
+        // A gate answers every tool call, so only its denials are logged.
+        if (decision.behavior !== 'allow') {
+          slog('permission-gate', conversationId, { requestId, tool: request.toolName })
+        }
         this.writePermissionResponse(entry, { ...decision, requestId })
       })
   }
@@ -715,10 +726,6 @@ export class ClaudeStreamSessionService {
         request_id: decision.requestId,
         response
       }
-    })
-    slog('respondToPermission', conversationId, {
-      requestId: decision.requestId,
-      behavior: decision.behavior
     })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)
@@ -874,6 +881,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.delegator.enabled') as boolean
     } catch {
+      // setting unreadable: the Delegator stays off
       return false
     }
   }
@@ -883,6 +891,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.delegator.router.enabled') === true
     } catch {
+      // setting unreadable: smart routing stays off
       return false
     }
   }
@@ -895,6 +904,7 @@ export class ClaudeStreamSessionService {
         settingsService.get('agents.delegator.router.activeProfile')
       )
     } catch {
+      // settings unreadable: no profiles to list
       return []
     }
   }
@@ -906,6 +916,7 @@ export class ClaudeStreamSessionService {
       if (v === 'suggest' || v === 'encourage' || v === 'insist' || v === 'force') return v
       return 'insist'
     } catch {
+      // setting unreadable: fall back to the documented default
       return 'insist'
     }
   }
@@ -915,6 +926,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('chat.claudeStreamReplies') !== false
     } catch {
+      // setting unreadable: fall back to the default (on)
       return true
     }
   }
@@ -924,6 +936,7 @@ export class ClaudeStreamSessionService {
     try {
       return settingsService.get('agents.preview.control') as boolean
     } catch {
+      // setting unreadable: fall back to the default (on)
       return true
     }
   }
@@ -934,6 +947,7 @@ export class ClaudeStreamSessionService {
       const root = getPreviewTargetRoot()
       return root ? describePreviewTarget(root).trusted : false
     } catch {
+      // no resolvable preview target: treat as untrusted
       return false
     }
   }

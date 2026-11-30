@@ -133,6 +133,7 @@ function sessionRunsAutostart(deps: LoginItemDeps): boolean {
     deps.run('systemctl', ['--user', 'is-active', '--quiet', 'xdg-desktop-autostart.target'])
     return true
   } catch {
+    // is-active exits non-zero (or systemctl is absent) when no autostart target is running
     return false
   }
 }
@@ -210,6 +211,7 @@ export function createLoginItem(deps: LoginItemDeps): LoginItem {
       deps.run('schtasks', ['/Query', '/TN', LOGIN_TASK_NAME])
       return { enabled: true, method: 'task-scheduler' }
     } catch {
+      // schtasks /Query exits non-zero when the logon task is not registered: not enabled
       return { enabled: false, method: null }
     }
   }
@@ -237,6 +239,7 @@ export function createLoginItem(deps: LoginItemDeps): LoginItem {
         .split(/\r?\n/)
         .some((line) => line.includes(exe) && line.includes(HIDDEN_FLAG))
     } catch {
+      // the Run key is missing or unreadable: the hidden flag did not stick
       hiddenStuck = false
     }
     if (hiddenStuck) return { enabled: true, method: 'login-item' }
@@ -248,6 +251,7 @@ export function createLoginItem(deps: LoginItemDeps): LoginItem {
     try {
       runPowerShell(deps, registerTaskScript(exe, args))
     } catch (err) {
+      // surfaced: reported through deps.warn
       deps.warn(`Task Scheduler registration failed (${errorText(err)})`)
       return { enabled: false, method: null }
     }

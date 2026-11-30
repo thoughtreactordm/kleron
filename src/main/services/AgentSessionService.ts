@@ -183,6 +183,7 @@ export class AgentSessionService {
       const v = settingsService.get('agents.delegator.onStop')
       return DELEGATE_STOP_POLICIES.includes(v) ? v : 'cancel-all'
     } catch {
+      // settings key unreadable: use the documented default policy
       return 'cancel-all'
     }
   }

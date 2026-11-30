@@ -19,9 +19,11 @@
 // gate refuses both, but fails open; GitHub branch protection on main is the
 // backstop for that (`BRANCH_PROTECTION_NOTE`). Electron-free.
 
+import { isWindows, toPosixPath } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { simpleGit } from 'simple-git'
+import { gitDirsOf } from '../../git/gitDirs'
 import { createGit } from '../../git/gitService'
 import { FAMILIAR_ID_PATTERN, type FamiliarId } from '../../../shared/familiar/squad'
 
@@ -70,7 +72,7 @@ export interface SquadWorktree extends SquadWorktreeMarker {
 
 /** A single-quoted sh word. Windows paths go forward-slashed for Git's sh. */
 function shQuote(text: string): string {
-  const posix = process.platform === 'win32' ? text.replace(/\\/g, '/') : text
+  const posix = isWindows() ? toPosixPath(text) : text
   return `'${posix.replace(/'/g, `'\\''`)}'`
 }
 
@@ -165,6 +167,7 @@ function readMarker(hooksDir: string): SquadWorktreeMarker | null {
     if (typeof chain !== 'string') return null
     return { familiar, chain }
   } catch {
+    // no marker, or one that isn't valid JSON: this worktree has no squad hooks
     return null
   }
 }
@@ -226,7 +229,9 @@ export async function releaseSquadHooks(worktree: string): Promise<void> {
   const git = simpleGit(worktree, { unsafe: { allowUnsafeHooksPath: true } })
   if (path.resolve(marker.chain) === path.join(commonDir, 'hooks')) {
     // The repo's own hooks: no worktree setting needed. Exit 5 is "not set".
-    await git.raw(['config', '--worktree', '--unset-all', 'core.hooksPath']).catch(() => {})
+    await git.raw(['config', '--worktree', '--unset-all', 'core.hooksPath']).catch(() => {
+      // git exits 5 when the key was never set, which is the state we want anyway
+    })
   } else {
     await git.raw(['config', '--worktree', 'core.hooksPath', marker.chain])
   }
@@ -239,40 +244,9 @@ export async function releaseSquadHooks(worktree: string): Promise<void> {
  * spawns nothing, because every session start asks.
  */
 export function squadWorktreeOf(cwd: string | undefined): SquadWorktree | null {
-  if (!cwd) return null
-  let dir = path.resolve(cwd)
-  for (;;) {
-    const dotGit = path.join(dir, '.git')
-    let stat: fs.Stats | undefined
-    try {
-      stat = fs.statSync(dotGit)
-    } catch {
-      // Not here: look one folder up.
-    }
-    if (stat?.isDirectory()) return null // a main checkout
-    if (stat?.isFile()) return markerAt(dir, dotGit)
-    const parent = path.dirname(dir)
-    if (parent === dir) return null
-    dir = parent
-  }
-}
-
-function markerAt(root: string, dotGit: string): SquadWorktree | null {
-  let gitDir: string
-  try {
-    const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))
-    if (!m) return null
-    gitDir = path.resolve(root, m[1].trim())
-  } catch {
-    return null
-  }
-  const marker = readMarker(path.join(gitDir, HOOKS_DIR))
-  if (!marker) return null
-  let commonDir = path.resolve(gitDir, '..', '..')
-  try {
-    commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim())
-  } catch {
-    // Older layouts have no `commondir`: `<common>/worktrees/<id>` it is.
-  }
-  return { ...marker, root, gitDir, commonDir }
+  const dirs = gitDirsOf(cwd)
+  // A main checkout (one git dir) is never a squad worktree.
+  if (!dirs || dirs.gitDir === dirs.commonDir) return null
+  const marker = readMarker(path.join(dirs.gitDir, HOOKS_DIR))
+  return marker ? { ...marker, ...dirs } : null
 }

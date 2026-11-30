@@ -1,4 +1,7 @@
 <template>
+  <!-- Hover-only hints. UTooltip binds focus listeners to its trigger, which
+       puts a bare <svg> in Chromium's tab order, so each icon opts out with
+       tabindex -1: Tab stays on the palette, not on every row's glyphs. -->
   <div
     v-if="visible"
     class="flex items-center gap-1 ms-auto shrink-0"
@@ -10,6 +13,7 @@
     >
       <UIcon
         :name="badge.icon"
+        tabindex="-1"
         class="size-3.5 text-muted"
       />
     </UTooltip>
@@ -19,6 +23,7 @@
     >
       <UIcon
         name="i-lucide-badge-dollar-sign"
+        tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
     </UTooltip>
@@ -28,6 +33,7 @@
     >
       <UIcon
         name="i-lucide-triangle-alert"
+        tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
     </UTooltip>
@@ -37,6 +43,7 @@
     >
       <UIcon
         name="i-lucide-triangle-alert"
+        tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
     </UTooltip>

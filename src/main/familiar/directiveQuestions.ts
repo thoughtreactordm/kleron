@@ -117,6 +117,7 @@ export async function fileByJev(
     }
     return { ...picked, transport: result.transport }
   } catch (err) {
+    // surfaced: returned to the caller as the `reason` the filing was declined
     if (err instanceof DecisionUnavailableError) return { reason: 'Jev is unavailable' }
     if (err instanceof DecisionError) {
       return { reason: err.code === 'aborted' ? 'Jev took too long' : `Jev failed (${err.code})` }

@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR0HP07WP2R04KW1KT7TDK
 title: 'Wiki section chips: cards per anchor, popover, missing-anchors footer'
-status: backlog
+status: todo
 priority: medium
 labels:
   - v1
@@ -11,9 +11,9 @@ workstream: WS43
 workstreamId: WS43-4
 dependsOn:
   - 01M8JR06EKS53WE9T2C6697WWR
-order: 46
+order: 24
 created: '2026-11-29T04:11:33.439Z'
-updated: '2026-11-29T04:11:33.439Z'
+updated: '2026-11-29T23:32:04.419Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 A, Wiki chips (K32).
 

@@ -53,7 +53,7 @@ export interface OpenGateHookOptions {
 
 /** Write `content` to `file` through a rename, unless it already holds exactly that. */
 async function writeIfChanged(file: string, content: string): Promise<void> {
-  const now = await fs.readFile(file, 'utf-8').catch(() => undefined)
+  const now = await fs.readFile(file, 'utf-8').catch(() => undefined) // file not written yet: write it
   if (now === content) return
   const tmp = `${file}.${ulid()}.tmp`
   await fs.writeFile(tmp, content, 'utf-8')

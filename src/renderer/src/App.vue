@@ -158,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import { isLinux, isPrimaryModifier } from '@shared/platform'
 import {
   ref,
   computed,
@@ -769,8 +770,7 @@ function eventToBinding(e: KeyboardEvent): string {
   const key = e.key.toLowerCase()
   if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
   const parts: string[] = []
-  const isMac = /Mac/.test(navigator.platform)
-  if (isMac ? e.metaKey : e.ctrlKey) parts.push('ctrl')
+  if (isPrimaryModifier(e)) parts.push('ctrl')
   if (e.shiftKey) parts.push('shift')
   if (e.altKey) parts.push('alt')
   parts.push(key === ' ' ? 'space' : key)
@@ -1275,7 +1275,7 @@ defineShortcuts(
     if (reloadWidgets) map[reloadWidgets] = () => void useWidgetStore().reloadExternalWidgets()
 
     const noctaliaSettings = resolve('appearance.noctaliaSettings')
-    if (noctaliaSettings && window.api.platform === 'linux') {
+    if (noctaliaSettings && isLinux()) {
       map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })
     }
 

@@ -137,7 +137,7 @@ async function rawCapture(
     manager.capturePage(sessionId),
     CDP_TIMEOUT_MS,
     'capturePage'
-  ).catch(() => null)
+  ).catch(() => null) // stalled capture: fall back to the retained frame below
   const dataUri = fresh ?? retainedDataUri(manager, sessionId)
   if (!dataUri) {
     throw new Error(
@@ -153,7 +153,7 @@ async function selectorClip(
   send: <T>(m: string, p?: object) => Promise<T>,
   selector: string
 ): Promise<Rect> {
-  await send('DOM.enable').catch(() => undefined)
+  await send('DOM.enable').catch(() => undefined) // already enabled; getDocument below reports real failures
   const { root } = await send<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
   const { nodeId } = await send<{ nodeId: number }>('DOM.querySelector', {
     nodeId: root.nodeId,

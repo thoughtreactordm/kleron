@@ -5,6 +5,7 @@
 
 import type { AgentBrand } from './adapters/types'
 import type { SecretSettingKey } from './settings/secrets'
+import type { ReasoningEffort } from './modelCapabilities'
 import { OPENROUTER_FEATURED_MODELS } from './openrouter'
 import { VERCEL_GATEWAY_FEATURED_MODELS } from './vercelGateway'
 
@@ -20,6 +21,11 @@ export interface CatalogModelInfo {
   contextLength?: number
   /** Price in USD per million tokens; undefined = unknown (local models omit it). */
   pricing?: CatalogModelPricing
+  /**
+   * Reasoning effort levels the catalog says the model accepts, leanest first.
+   * Undefined when it lists none, so the composer hides the effort picker.
+   */
+  efforts?: ReasoningEffort[]
 }
 
 export interface CatalogModelPricing {

@@ -19,6 +19,7 @@ async function loadPricingCatalogs(): Promise<PricingCatalogs> {
       try {
         return { brand, models: await resolveProvider(brand).listModels() }
       } catch {
+        // an unreachable or unconfigured catalog is skipped; pricing is optional
         return null
       }
     })
@@ -35,6 +36,7 @@ export function registerHttpAgenticHandlers(): void {
         if (opts?.force === true) provider.invalidateCatalog?.()
         return { ok: true, result: await provider.listModels() }
       } catch (err) {
+        // surfaced: returned to the renderer as ok:false with a provider error payload
         return { ok: false, error: providerErrorPayload(brand, err) }
       }
     }

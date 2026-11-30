@@ -557,6 +557,7 @@ function stringifyArg(arg: {
     try {
       return JSON.stringify(arg.value)
     } catch {
+      // circular or BigInt value: JSON.stringify throws, so show the plain string form
       return String(arg.value)
     }
   }

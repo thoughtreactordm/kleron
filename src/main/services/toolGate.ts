@@ -68,6 +68,7 @@ export function createToolGate(
       try {
         verdict = decide(call)
       } catch (err) {
+        // surfaced: a gate failure becomes a refusal verdict carrying the reason
         const reason = err instanceof Error ? err.message : String(err)
         verdict = { allow: false, reason: `Refused: Kleron's policy gate failed (${reason}).` }
       }

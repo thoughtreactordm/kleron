@@ -156,6 +156,7 @@ async function measureContentHeight(sessionId: string): Promise<number> {
     if (!Number.isFinite(measured) || measured <= 0) return CAPTURE_HEIGHT
     return Math.min(Math.max(Math.round(measured), CAPTURE_HEIGHT), MAX_CAPTURE_HEIGHT)
   } catch {
+    // layout metrics unavailable or timed out: capture at the default height
     return CAPTURE_HEIGHT
   }
 }

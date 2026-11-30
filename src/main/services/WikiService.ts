@@ -153,6 +153,7 @@ export class WikiService {
     try {
       return fs.existsSync(this.vaultDir())
     } catch {
+      // existsSync only throws on a bad path argument: not initialized
       return false
     }
   }
@@ -202,6 +203,7 @@ export class WikiService {
     try {
       return this.parseDocFile(abs)
     } catch {
+      // unparseable doc reads as missing, same as list() skipping it
       return null
     }
   }
@@ -274,7 +276,8 @@ export class WikiService {
       else fs.unlinkSync(abs)
       this.removeFile(abs)
       return true
-    } catch {
+    } catch (err) {
+      console.error('[wiki:delete] could not delete or archive doc', { path: abs }, err)
       return false
     }
   }
@@ -427,7 +430,8 @@ export class WikiService {
     let cards: ReturnType<KanbanService['listCards']>
     try {
       cards = this.kanban.listCards()
-    } catch {
+    } catch (err) {
+      console.warn('[wiki:board-cards] could not list kanban cards for the index', err)
       return []
     }
     const entries: CacheEntry[] = []
@@ -475,6 +479,7 @@ export class WikiService {
         const doc = this.parseDocFile(abs)
         return { node: this.wikiNode(doc), body: doc.body }
       } catch {
+        // doc deleted or mid-write while being indexed: skip it (called per changed file)
         return null
       }
     }
@@ -568,6 +573,7 @@ export class WikiService {
       try {
         return fs.statSync(absPath).mtime.toISOString()
       } catch {
+        // file vanished between read and stat: fall back to the current time
         return new Date().toISOString()
       }
     })()
@@ -640,6 +646,7 @@ function walkMarkdown(dir: string): string[] {
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
   } catch {
+    // directory missing or unreadable (e.g. vault removed mid-walk): nothing to collect
     return out
   }
   for (const entry of entries) {

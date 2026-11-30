@@ -14,7 +14,12 @@
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
-import { parseContextLength, parsePricingPerM, probeFromCatalog } from './catalogFields'
+import {
+  parseCatalogEfforts,
+  parseContextLength,
+  parsePricingPerM,
+  probeFromCatalog
+} from './catalogFields'
 import { buildChatBody, type NormalizedRequest } from '../request'
 import type { ModelInfo } from './types'
 import type { ModelCapabilities } from '../capabilities'
@@ -76,6 +81,7 @@ export class VercelGatewayProvider extends OpenAiCompatProvider {
         (upstream) => !rejected.has(upstream)
       )
     } catch {
+      // the upstream lookup failed (offline, gateway error): no recovery; the original rejection stands
       return false
     }
     if (candidates.length === 0) {
@@ -100,6 +106,7 @@ export function failedUpstreams(detail: string): string[] {
     }
     routing = parsed.providerMetadata?.gateway?.routing
   } catch {
+    // the error body isn't JSON (a plain-text or HTML error): no upstream attempts to read
     return []
   }
   if (!routing) return []
@@ -224,5 +231,20 @@ function parseVercelGatewayModelRow(row: unknown): ModelInfo | null {
       write: price.input_cache_write
     })
 
-  return { id, label, tools, vision, contextLength, pricing }
+  const efforts = parseCatalogEfforts(effortValues(rec.reasoning_options))
+
+  return { id, label, tools, vision, contextLength, pricing, ...(efforts && { efforts }) }
+}
+
+/**
+ * The `values` of a catalog row's `effort` reasoning control. A model with only
+ * a `toggle` or `budget_tokens` control (or no `reasoning_options`) has none.
+ */
+function effortValues(options: unknown): unknown {
+  if (!Array.isArray(options)) return undefined
+  const effort = options.find(
+    (o): o is { values?: unknown } =>
+      !!o && typeof o === 'object' && (o as { type?: unknown }).type === 'effort'
+  )
+  return effort?.values
 }

@@ -73,6 +73,7 @@ export function serveWidgetRequest(url: string): Response {
   try {
     parsed = new URL(url)
   } catch {
+    // surfaced: answered as an HTTP 400 to the widget frame
     return text(400, 'Malformed widget URL')
   }
 
@@ -142,6 +143,7 @@ function readFile(abs: string): Buffer | null {
     if (!stat.isFile()) return null
     return fs.readFileSync(abs)
   } catch {
+    // asset missing or unreadable: the caller answers 404
     return null
   }
 }

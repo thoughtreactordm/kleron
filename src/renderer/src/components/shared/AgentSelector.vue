@@ -2,8 +2,8 @@
   <UPopover
     v-model:open="open"
     :modal="false"
-    :content="{ align: 'start', sideOffset: 4 }"
-    :ui="{ content: 'w-[min(34rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
+    :content="popoverContent"
+    :ui="{ content: contentClass }"
   >
     <slot
       name="trigger"
@@ -14,6 +14,7 @@
       :disabled="disabled"
     >
       <UButton
+        ref="triggerRef"
         :icon="selectedIcon"
         :label="selectedLabel"
         trailing-icon="i-lucide-chevron-down"
@@ -21,8 +22,16 @@
         :color="color"
         :size="size"
         :disabled="disabled"
-        :class="block ? 'w-full justify-between' : undefined"
+        :class="[block ? 'w-full justify-between' : undefined, triggerClass]"
       >
+        <!-- Extras after the label (the composer's effort / mode badges). -->
+        <template
+          v-if="$slots['trigger-badges']"
+          #default
+        >
+          <span class="truncate">{{ selectedLabel }}</span>
+          <slot name="trigger-badges" />
+        </template>
         <template
           v-if="selectedVendorIcon"
           #leading
@@ -37,115 +46,150 @@
     </slot>
 
     <template #content>
+      <TabJoinSeam
+        v-if="tabJoin"
+        :join="join"
+      />
+      <DefineFooter>
+        <div
+          class="flex items-center justify-between gap-2 px-1 text-[11px] text-dimmed leading-none"
+        >
+          <span class="truncate">{{ footerHint }}</span>
+          <span class="hidden sm:flex items-center gap-1 shrink-0">
+            <UKbd value="arrowup" />
+            <UKbd value="arrowdown" />
+            <template v-if="$slots.strip">
+              <span>model</span>
+              <UKbd value="tab" />
+              <span>effort · mode</span>
+            </template>
+            <template v-else>
+              <span>navigate</span>
+              <UKbd value="enter" />
+              <span>select</span>
+            </template>
+          </span>
+        </div>
+      </DefineFooter>
       <!-- Fixed height: switching brands (a one-row "not installed" group vs a
            long catalog) or a brand arriving late must not resize the popover.
            The list flexes to fill it and the footer stays pinned to the bottom. -->
       <div
-        class="flex items-stretch h-[min(25rem,var(--reka-popover-content-available-height,25rem))]"
+        class="flex flex-col"
+        :class="[
+          $slots.strip
+            ? 'h-[min(30rem,var(--reka-popover-content-available-height,30rem))]'
+            : 'h-[min(25rem,var(--reka-popover-content-available-height,25rem))]',
+          tabJoin && 'overflow-hidden rounded-[inherit]'
+        ]"
       >
-        <!-- Provider rail. Hidden while searching so a query spans every brand
+        <div class="flex items-stretch flex-1 min-h-0">
+          <!-- Provider rail. Hidden while searching so a query spans every brand
              (the palette then renders all groups instead of just the active one).
              mousedown is suppressed so clicking a brand never pulls focus out of
              the search input — arrow-key navigation survives a rail click. -->
-        <div
-          v-if="railVisible"
-          class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 overflow-y-auto"
-          @mousedown.prevent
-        >
-          <UNavigationMenu
-            orientation="vertical"
-            :items="railItems"
-            variant="pill"
-            :ui="{
-              list: 'gap-0.5',
-              link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-[11px] leading-tight text-center',
-              linkLeadingIcon: 'size-6',
-              linkLabel: 'truncate w-full'
+          <div
+            v-if="railVisible"
+            class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 overflow-y-auto"
+            @mousedown.prevent
+          >
+            <UNavigationMenu
+              orientation="vertical"
+              :items="railItems"
+              variant="pill"
+              :ui="{
+                list: 'gap-0.5',
+                link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-[11px] leading-tight text-center',
+                linkLeadingIcon: 'size-6',
+                linkLabel: 'truncate w-full'
+              }"
+            />
+          </div>
+
+          <UCommandPalette
+            v-model="paletteValue"
+            v-model:search-term="searchTerm"
+            :groups="groups"
+            :disabled="disabled || listDisabled"
+            :placeholder="searchPlaceholder"
+            value-key="id"
+            preserve-group-order
+            class="flex-1 min-w-0"
+            :fuse="{
+              fuseOptions: {
+                ignoreLocation: true,
+                threshold: 0.2,
+                keys: ['label', 'suffix', 'keywords']
+              },
+              resultLimit: 40,
+              matchAllWhenSearchEmpty: true
             }"
-          />
-        </div>
-
-        <UCommandPalette
-          v-model="paletteValue"
-          v-model:search-term="searchTerm"
-          :groups="groups"
-          :disabled="disabled"
-          :placeholder="searchPlaceholder"
-          value-key="id"
-          preserve-group-order
-          class="flex-1 min-w-0"
-          :fuse="{
-            fuseOptions: {
-              ignoreLocation: true,
-              threshold: 0.2,
-              keys: ['label', 'suffix', 'keywords']
-            },
-            resultLimit: 40,
-            matchAllWhenSearchEmpty: true
-          }"
-          :ui="{
-            root: 'min-h-0',
-            input: '[&>input]:text-sm',
-            content: 'flex-1 min-h-0',
-            viewport: 'min-h-0',
-            item: 'py-2',
-            footer: 'shrink-0 px-2 py-1.5'
-          }"
-          @update:model-value="onPaletteSelect"
-        >
-          <template #item-leading="{ item }">
-            <VendorBadgeIcon
-              v-if="vendorIconFor(item)"
-              :icon="vendorIconFor(item) ?? ''"
-              :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
-              class="size-5 shrink-0"
-            />
-            <UIcon
-              v-else-if="leadingIconFor(item)"
-              :name="leadingIconFor(item) ?? ''"
-              class="size-5 shrink-0"
-            />
-          </template>
-
-          <template #item-trailing="{ item }">
-            <AgentSelectorTrailing
-              :meta="trailingFor(item)"
-              :selected="itemId(item) === selectedId"
-            />
-          </template>
-
-          <template #empty>
-            <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
-              <UIcon
-                name="i-lucide-search-x"
-                class="size-5"
+            :ui="{
+              root: 'min-h-0',
+              input: '[&>input]:text-sm',
+              content: 'flex-1 min-h-0',
+              viewport: 'min-h-0',
+              item: 'py-2',
+              footer: 'shrink-0 px-2 py-1.5'
+            }"
+            @update:model-value="onPaletteSelect"
+          >
+            <template #item-leading="{ item }">
+              <VendorBadgeIcon
+                v-if="vendorIconFor(item)"
+                :icon="vendorIconFor(item) ?? ''"
+                :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
+                class="size-5 shrink-0"
               />
-              <span class="text-sm">No models match</span>
-            </div>
-          </template>
+              <UIcon
+                v-else-if="leadingIconFor(item)"
+                :name="leadingIconFor(item) ?? ''"
+                class="size-5 shrink-0"
+              />
+            </template>
 
-          <template #footer>
-            <div
-              class="flex items-center justify-between gap-2 px-1 text-[11px] text-dimmed leading-none"
+            <template #item-trailing="{ item }">
+              <AgentSelectorTrailing
+                :meta="trailingFor(item)"
+                :selected="itemId(item) === selectedId"
+              />
+            </template>
+
+            <template #empty>
+              <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
+                <UIcon
+                  name="i-lucide-search-x"
+                  class="size-5"
+                />
+                <span class="text-sm">No models match</span>
+              </div>
+            </template>
+
+            <template
+              v-if="!$slots.strip"
+              #footer
             >
-              <span class="truncate">{{ footerHint }}</span>
-              <span class="hidden sm:flex items-center gap-1 shrink-0">
-                <UKbd value="arrowup" />
-                <UKbd value="arrowdown" />
-                <span>navigate</span>
-                <UKbd value="enter" />
-                <span>select</span>
-              </span>
-            </div>
-          </template>
-        </UCommandPalette>
+              <ReuseFooter />
+            </template>
+          </UCommandPalette>
+        </div>
+        <!-- Pinned under the list, above the footer (the composer's tuning strip). -->
+        <template v-if="$slots.strip">
+          <div class="shrink-0 border-t border-default bg-elevated/40 px-3 py-2.5">
+            <slot name="strip" />
+          </div>
+          <div class="shrink-0 border-t border-default px-2 py-1.5">
+            <ReuseFooter />
+          </div>
+        </template>
       </div>
     </template>
   </UPopover>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useSlots, watch } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
@@ -162,6 +206,8 @@ import AgentSelectorTrailing, {
 } from './AgentSelectorTrailing.vue'
 import VendorBadgeIcon from './VendorBadgeIcon.vue'
 import { antigravityVendorIcon } from '@shared/antigravityCatalog'
+import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
+import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 type AgentBrand = NonNullable<AgentConfig['brand']>
 
@@ -205,6 +251,16 @@ const props = withDefaults(
     color?: 'neutral' | 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error'
     /** Stretch the default trigger to full width. */
     block?: boolean
+    /**
+     * Lock the model list but keep the trigger and any `strip` slot live
+     * (the composer while a turn streams: mode stays switchable).
+     */
+    listDisabled?: boolean
+    /**
+     * Open above the trigger and join it to the sheet as a tab (useTabJoin),
+     * like PanelTabAdd. Default trigger only.
+     */
+    tabJoin?: boolean
   }>(),
   {
     selectedId: null,
@@ -212,7 +268,9 @@ const props = withDefaults(
     size: 'sm',
     variant: 'ghost',
     color: 'neutral',
-    block: false
+    block: false,
+    listDisabled: false,
+    tabJoin: false
   }
 )
 
@@ -229,6 +287,29 @@ const kiro = useKiroModels()
 // AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
 // many callers that drive it purely via its trigger button.
 const open = defineModel<boolean>('open', { default: false })
+const slots = useSlots()
+
+const [DefineFooter, ReuseFooter] = createReusableTemplate()
+
+// ── Tab join (opt-in) ─────────────────────────────────────────────────────
+const triggerRef = ref<{ $el: HTMLElement } | null>(null)
+const joined = useTabJoin(
+  () => props.tabJoin && open.value,
+  () => triggerRef.value?.$el,
+  () => 'top'
+)
+const join = joined.join
+const triggerClass = computed(() => (props.tabJoin ? joined.triggerClass.value : ''))
+const popoverContent = computed(() =>
+  props.tabJoin
+    ? { align: 'start' as const, side: 'top' as const, sideOffset: TAB_JOIN_GAP }
+    : { align: 'start' as const, sideOffset: 4 }
+)
+const contentClass = computed(() =>
+  props.tabJoin
+    ? `relative w-[min(34rem,calc(100vw-2rem))] p-0 ${joined.sheetCornerClass.value}`
+    : 'w-[min(34rem,calc(100vw-2rem))] p-0 overflow-hidden'
+)
 const searchTerm = ref('')
 const paletteValue = ref<string | undefined>(undefined)
 /** Brand shown in the list while the rail is visible (i.e. not searching). */
@@ -661,8 +742,10 @@ function onPaletteSelect(value: unknown): void {
         ? String((value as { id: unknown }).id)
         : undefined
   // `brand-*` rows are placeholders (not installed / still loading).
-  if (!id || id.startsWith('brand-')) return
+  if (!id || id.startsWith('brand-') || props.listDisabled) return
   emit('select', id)
-  open.value = false
+  // With a tuning strip, picking a model reveals its effort/context/mode, so the
+  // sheet stays open; Escape or a click outside closes it (WS10-19).
+  if (!slots.strip) open.value = false
 }
 </script>

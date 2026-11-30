@@ -1,3 +1,4 @@
+import { isMac } from '@shared/platform'
 import { app, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
@@ -359,7 +360,9 @@ app.on('before-quit', () => {
   // mainWindow.on('close') already ran stopAll().
   getPreviewSessionManager()
     .stopAll()
-    .catch(() => {})
+    .catch(() => {
+      // the app is quitting; sessions that fail to stop die with the process anyway
+    })
 
   closeAllChatDatabases()
   closeRouteLogDatabase()
@@ -372,7 +375,9 @@ app.on('before-quit', () => {
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
-  kleronMcpService.stopAll().catch(() => {})
+  kleronMcpService.stopAll().catch(() => {
+    // the app is quitting; MCP endpoints die with the process anyway
+  })
   for (const [id, term] of ptyRegistry) {
     try {
       term.kill()
@@ -388,7 +393,7 @@ app.on('before-quit', () => {
 // explicitly with Cmd + Q. While Familiar keeps the app running it stays up in
 // the tray (§5.9).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !familiarKeepsAppRunning()) {
+  if (!isMac() && !familiarKeepsAppRunning()) {
     app.quit()
   }
 })

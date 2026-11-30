@@ -24,6 +24,7 @@ function parseJson(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
+    // audit output that isn't JSON (a tool error message) yields no findings
     return undefined
   }
 }
@@ -160,6 +161,7 @@ export function parseYarnAudit(text: string): UpkeepFinding[] {
     try {
       parsed = JSON.parse(raw)
     } catch {
+      // an NDJSON line that isn't JSON (blank or tool noise) carries no advisory
       continue
     }
     if (

@@ -140,6 +140,7 @@ function parseJson<T>(raw: string | null): T | undefined {
   try {
     return JSON.parse(raw) as T
   } catch {
+    // a corrupt stored JSON column reads as absent; callers fall back to their defaults
     return undefined
   }
 }

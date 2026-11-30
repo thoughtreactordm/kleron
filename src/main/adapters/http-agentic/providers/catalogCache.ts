@@ -42,6 +42,7 @@ export function createCatalogCache(ttlMs = DEFAULT_TTL_MS): CatalogCache {
           return models
         })
         .catch((err) => {
+          // surfaced: rethrown to the load() caller; only the in-flight slot is cleared here
           if (inflight?.promise === promise) inflight = null
           throw err
         })

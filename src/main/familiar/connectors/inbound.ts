@@ -97,6 +97,7 @@ export function createInboundHandler(
       const engine = deps.engine()
       decided = button.approve ? engine.approve(approval.id, via) : engine.deny(approval.id, via)
     } catch (err) {
+      // surfaced: acked to the chat app as the refusal text
       return refuse(`Not ${button.approve ? 'approved' : 'denied'}: ${errorText(err)}`)
     }
     const verb = decided.status === 'approved' ? 'Approved' : 'Denied'
@@ -149,6 +150,7 @@ export function createInboundHandler(
         deps.engine().supervise({ text: words, origin: 'connector', ...target })
       }
     } catch (err) {
+      // surfaced: fail() posts the error back to the chat app
       await fail(err, threadKey)
     }
   }
@@ -162,6 +164,7 @@ export function createInboundHandler(
         try {
           deps.engine().supervise({ text: words, origin: 'connector', ...target })
         } catch (err) {
+          // surfaced: replied to the chat app as the command's answer
           return event.reply(say(errorText(err)))
         }
         return event.reply(say(`Told ${name()}. The answer opens a thread in this channel.`))
@@ -173,6 +176,7 @@ export function createInboundHandler(
         try {
           paused = deps.pauseAccesses()
         } catch (err) {
+          // surfaced: replied to the chat app as the command's answer
           return event.reply(say(errorText(err)))
         }
         return event.reply(
@@ -188,6 +192,7 @@ export function createInboundHandler(
         try {
           resumed = deps.resumeAccesses()
         } catch (err) {
+          // surfaced: replied to the chat app as the command's answer
           return event.reply(say(errorText(err)))
         }
         return event.reply(

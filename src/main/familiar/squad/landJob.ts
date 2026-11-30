@@ -23,7 +23,9 @@ let queue: Promise<unknown> = Promise.resolve()
 /** Fast-forward `base` to the job's `branch`, checked out in `worktree`. */
 export function landOnBase(worktree: string, branch: string, base: string): Promise<LandResult> {
   const run = queue.then(() => land(worktree, branch, base))
-  queue = run.catch(() => {})
+  queue = run.catch(() => {
+    // the caller gets this landing's error; the queue only keeps landings one at a time
+  })
   return run
 }
 

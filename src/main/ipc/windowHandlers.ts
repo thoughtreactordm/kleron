@@ -7,6 +7,7 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
+import { isMac, isWindows } from '@shared/platform'
 import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from 'electron'
 import os from 'os'
 import type { EditCommand } from '@shared/contextMenu'
@@ -25,8 +26,7 @@ export function registerWindowHandlers(): void {
   })
 
   ipcMain.on('platform:windowsBuild', (event) => {
-    event.returnValue =
-      process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
+    event.returnValue = isWindows() ? Number(os.release().split('.').pop()) || 0 : 0
   })
 
   ipcMain.handle('window:setTitle', (_event, title: string) => {
@@ -35,7 +35,7 @@ export function registerWindowHandlers(): void {
   })
 
   ipcMain.handle('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
-    if (process.platform === 'darwin') return
+    if (isMac()) return
     const overlay = symbolColor ? { color, symbolColor } : { color }
     const targets: BrowserWindow[] = []
     const main = getMainWindow()
@@ -70,6 +70,7 @@ export function registerWindowHandlers(): void {
     try {
       await clipboard.writeText(text)
     } catch {
+      // surfaced: returns false and the renderer shows the copy as failed
       return false
     }
     const normalize = (s: string): string => s.replace(/\r\n/g, '\n')

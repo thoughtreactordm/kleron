@@ -83,6 +83,7 @@ export function checkDraft(file: string, ctx: DraftContext): FamiliarDraftCheck 
   try {
     id = parseFrontmatter(file).data.id
   } catch (err) {
+    // surfaced: returned as ok:false so the draft editor shows the YAML error
     return { ok: false, file, error: `the frontmatter isn't valid YAML: ${(err as Error).message}` }
   }
   if (typeof id !== 'string' || !id.trim()) return { ok: false, file, error: 'id is required' }

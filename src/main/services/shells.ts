@@ -1,3 +1,4 @@
+import { isMac, isWindows, foldPathCase } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 
@@ -15,12 +16,6 @@ import {
   onExecutableCacheClear,
   canRunExecutable
 } from '../platform'
-
-// Compatibility re-export. ~10 modules still import resolveLoginShellPATH from
-// here (two of them via a lazy require()), so migrating them to '../platform'
-// is its own change — tracked on the platform backlog. New code should import
-// from '../platform' directly.
-export { resolveExecutable, resolveLoginShellPATH, getLoginShellPath }
 
 interface ShellCandidate {
   id: ResolvedTerminalShellId
@@ -145,7 +140,7 @@ onExecutableCacheClear(() => {
 })
 
 function canRun(command: string): boolean {
-  const cacheKey = process.platform === 'win32' ? command.toLowerCase() : command
+  const cacheKey = foldPathCase(command)
   const cached = _shellProbeCache.get(cacheKey)
   if (cached && (cached.ok || Date.now() - cached.at < FAILED_PROBE_TTL_MS)) {
     return cached.ok
@@ -163,6 +158,7 @@ function canExecute(filePath: string): boolean {
     fs.accessSync(filePath, fs.constants.X_OK)
     return true
   } catch {
+    // not executable or missing: a shell probe, so false is the answer
     return false
   }
 }
@@ -171,6 +167,7 @@ function realpathOrSelf(filePath: string): string {
   try {
     return fs.realpathSync(filePath)
   } catch {
+    // path does not resolve (missing or dangling link): use it as given
     return filePath
   }
 }
@@ -197,7 +194,7 @@ function getShellLabel(id: ResolvedTerminalShellId): string {
     case 'zsh':
       return 'Zsh'
     case 'bash':
-      return process.platform === 'win32' ? 'Git Bash' : 'Bash'
+      return isWindows() ? 'Git Bash' : 'Bash'
     case 'fish':
       return 'Fish'
     case 'sh':
@@ -219,8 +216,7 @@ function pushUniqueShell(
 ): void {
   // POSIX dedupes on the real binary: on UsrMerge distros /bin is a link to
   // /usr/bin, so $SHELL=/usr/bin/zsh and the /bin/zsh candidate are one shell.
-  const normalizedPath =
-    process.platform === 'win32' ? shellPath.toLowerCase() : realpathOrSelf(shellPath)
+  const normalizedPath = isWindows() ? shellPath.toLowerCase() : realpathOrSelf(shellPath)
   if (seenPaths.has(normalizedPath)) return
 
   const id = getShellId(shellPath)
@@ -239,7 +235,7 @@ export function listAvailableShells(): TerminalShellInfo[] {
   const shells: TerminalShellInfo[] = []
   const seenPaths = new Set<string>()
 
-  if (process.platform === 'win32') {
+  if (isWindows()) {
     const seenResolved = new Set<string>()
     for (const candidate of WINDOWS_CANDIDATES) {
       let resolvedCommand: string | null = null
@@ -295,7 +291,7 @@ export function resolveShell(requested?: string): TerminalShellInfo {
     dialectFallback ??
     shells.find((shell) => shell.default) ??
     shells[0] ??
-    (process.platform === 'win32'
+    (isWindows()
       ? {
           id: 'powershell',
           label: 'Windows PowerShell',
@@ -318,8 +314,7 @@ export function resolveShell(requested?: string): TerminalShellInfo {
   if (match) return match
 
   if (path.isAbsolute(normalized) || normalized.includes(path.sep) || normalized.includes('/')) {
-    const resolved =
-      process.platform === 'win32' ? (resolveExecutable(normalized) ?? normalized) : normalized
+    const resolved = isWindows() ? (resolveExecutable(normalized) ?? normalized) : normalized
     const id = getShellId(resolved)
     return {
       id,
@@ -333,10 +328,9 @@ export function resolveShell(requested?: string): TerminalShellInfo {
 
   // A bare name (`pwsh`, `nu`) is looked up on PATH on every platform; on POSIX
   // that is the login-shell PATH, since a Dock launch lacks Homebrew's bin.
-  const onPath =
-    process.platform === 'win32'
-      ? resolveExecutable(normalized)
-      : resolveExecutable(normalized, { pathEnv: resolveLoginShellPATH() ?? undefined })
+  const onPath = isWindows()
+    ? resolveExecutable(normalized)
+    : resolveExecutable(normalized, { pathEnv: resolveLoginShellPATH() ?? undefined })
   if (onPath) {
     const id = getShellId(onPath)
     return {
@@ -366,8 +360,7 @@ export function getShellSpawnConfig(
   }
 
   if (command) {
-    const shouldUseLoginCommand =
-      process.platform === 'darwin' && (shell.id === 'zsh' || shell.id === 'bash')
+    const shouldUseLoginCommand = isMac() && (shell.id === 'zsh' || shell.id === 'bash')
     return {
       shell,
       args: shouldUseLoginCommand ? ['-lc', command] : ['-c', command]

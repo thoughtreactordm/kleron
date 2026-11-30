@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 let kiroOutput: string | null = null
 let kiroExitCode = 0
 
-vi.mock('../shells', () => ({ resolveLoginShellPATH: () => '/usr/bin' }))
+vi.mock('../../platform/environment', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../platform/environment')>()),
+  resolveLoginShellPATH: () => '/usr/bin'
+}))
 vi.mock('../speech/piperPaths', () => ({ resolvePiperBinary: () => '/piper' }))
 vi.mock('../speech/whisperPaths', () => ({ resolveWhisperBinary: () => '/whisper' }))
 vi.mock('../../platform/executable', () => ({

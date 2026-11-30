@@ -5,7 +5,10 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { SubagentStep } from '../../../../shared/streamEvents'
 
-vi.mock('../../shells', () => ({ resolveLoginShellPATH: () => undefined }))
+vi.mock('../../../platform/environment', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../platform/environment')>()),
+  resolveLoginShellPATH: () => null
+}))
 // Keep spawns host-independent: on Windows the real resolver unwraps an
 // installed `codex.cmd` into `node <script>`.
 vi.mock('../../../platform/executable', () => ({

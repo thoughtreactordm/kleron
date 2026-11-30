@@ -1,3 +1,4 @@
+import { isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -12,7 +13,7 @@ let _cachedLoginPATH: string | null = null
  * Returns null on Windows.
  */
 export function getLoginShellPath(): string | null {
-  if (process.platform === 'win32') return null
+  if (isWindows()) return null
 
   const envShell = process.env.SHELL
   if (envShell && path.isAbsolute(envShell) && isExecutableFile(envShell)) return envShell
@@ -22,7 +23,7 @@ export function getLoginShellPath(): string | null {
     return userInfo.shell
   }
 
-  if (process.platform === 'darwin') {
+  if (isMac()) {
     try {
       const raw = execFileSync('dscl', ['.', '-read', `/Users/${userInfo.username}`, 'UserShell'], {
         encoding: 'utf8'
@@ -76,6 +77,7 @@ function wellKnownBinDirs(): string[] {
     try {
       return fs.statSync(dir).isDirectory()
     } catch {
+      // directory does not exist on this machine: drop it from the candidates
       return false
     }
   })
@@ -102,7 +104,7 @@ function fallbackPATH(): string {
  * Returns null only on Windows or when no login shell can be found.
  */
 export function resolveLoginShellPATH(): string | null {
-  if (process.platform === 'win32') return null
+  if (isWindows()) return null
   if (_cachedLoginPATH !== null) return _cachedLoginPATH
 
   const shellPath = getLoginShellPath()
@@ -119,6 +121,7 @@ export function resolveLoginShellPATH(): string | null {
     })
     _cachedLoginPATH = extractMarkedPATH(raw)
   } catch (err) {
+    // surfaced: the message becomes `reason` in the fallback warning below
     _cachedLoginPATH = extractMarkedPATH((err as { stdout?: unknown }).stdout)
     reason = err instanceof Error ? err.message : String(err)
   }
@@ -152,7 +155,7 @@ export function buildAgentSpawnEnv(): Record<string, string> {
   }
   env.TERM = 'xterm-256color'
   env.COLORTERM = env.COLORTERM || 'truecolor'
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     const loginPATH = resolveLoginShellPATH()
     env.PATH =
       loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'

@@ -14,6 +14,7 @@ export function readAntigravityEnabled(): boolean {
   try {
     return settingsService.get('antigravity.enabled') === true
   } catch {
+    // settings not readable yet (early boot): the opt-in counts as off
     return false
   }
 }
@@ -32,6 +33,7 @@ export function readAgyAuthKind(): AgySignIn['kind'] {
   try {
     auth = settingsService.get('antigravity.apiAuth')
   } catch {
+    // settings not readable: fall back to agy's own Google sign-in, which Kleron never touches
     return 'google'
   }
   return auth === 'api-key' || auth === 'vertex' ? auth : 'google'

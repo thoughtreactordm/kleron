@@ -14,6 +14,7 @@
  * Electron-free (vitest has no electron stub); `KiroAcpSession` owns one
  * instance per conversation.
  */
+import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -54,7 +55,7 @@ const LOGGED_COMMAND_CHARS = 200
 
 /** The shell Kleron tells Kiro about (`_meta.kiro.shellType`) and runs commands in. */
 export function kiroShell(): { type: string; executable: string } {
-  return process.platform === 'win32'
+  return isWindows()
     ? { type: 'powershell', executable: 'powershell.exe' }
     : { type: 'bash', executable: 'bash' }
 }
@@ -74,7 +75,7 @@ const spawnShell: KiroShellSpawn = (command, cwd, env) =>
     cwd,
     env,
     shell: kiroShell().executable,
-    detached: process.platform !== 'win32',
+    detached: !isWindows(),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true
   })
@@ -136,7 +137,7 @@ function trimToLimit(t: ClientTerminal): void {
 function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return
   try {
-    if (process.platform === 'win32') {
+    if (isWindows()) {
       spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
         stdio: 'ignore',
         windowsHide: true

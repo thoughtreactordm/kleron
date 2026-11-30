@@ -83,6 +83,7 @@ export class JsonFileStore<T extends object> {
     try {
       parsed = JSON.parse(raw)
     } catch {
+      // invalid JSON: handled just below (file moved aside and warned, defaults used)
       parsed = undefined
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {

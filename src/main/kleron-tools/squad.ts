@@ -114,6 +114,7 @@ export const squadAsk = defineTool({
           "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`The ask was not filed: ${errMessage(err)}`, true)
     }
   }
@@ -176,6 +177,7 @@ export const squadFileCard = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`The card was not filed: ${errMessage(err)}`, true)
     }
   }
@@ -310,6 +312,7 @@ export const squadRemember = defineTool({
         JSON.stringify({ id: out.landed.id, note: `${verb}: ${out.landed.summary}` })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Nothing was remembered: ${errMessage(err)}`, true)
     }
   }
@@ -350,6 +353,7 @@ export const squadRecall = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Couldn't read memory: ${errMessage(err)}`, true)
     }
   }
@@ -434,6 +438,7 @@ export const squadStartJob = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`No job was started: ${errMessage(err)}`, true)
     }
   }
@@ -464,6 +469,7 @@ export const squadMessage = defineTool({
       if ('error' in outcome) return textResult(`Not passed on: ${outcome.error}`, true)
       return textResult(JSON.stringify({ text: args.message, outcome }))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Not passed on: ${errMessage(err)}`, true)
     }
   }

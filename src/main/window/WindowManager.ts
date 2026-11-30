@@ -7,6 +7,7 @@
 // reads the active window via getMainWindow().
 // =============================================================================
 
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import {
   app,
   shell,
@@ -105,6 +106,7 @@ function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolea
     const current = currentUrl ? new URL(currentUrl) : null
     return !current || target.origin !== current.origin
   } catch {
+    // unparseable URL: not an external http(s) navigation, so leave it to Electron
     return false
   }
 }
@@ -147,7 +149,7 @@ let spacesMenu: SpacesMenuModel | null = null
  * model whenever the registry, the attention feed or Hub ↔ space changes.
  */
 export function setSpacesMenu(model: SpacesMenuModel): void {
-  if (process.platform !== 'darwin') return
+  if (!isMac()) return
   spacesMenu = model
   setupApplicationMenu()
 }
@@ -178,7 +180,7 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
 }
 
 export function setupApplicationMenu(): void {
-  if (process.platform !== 'darwin') return
+  if (!isMac()) return
 
   const macAppMenu: Electron.MenuItemConstructorOptions = {
     label: app.name,
@@ -251,9 +253,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     titleBarOverlay: titleBarOverlayOptions(chrome),
     // H20: the lights sit to the right of the logo (TopMenu's 36px button at
     // px-2), centred in the 35px header, so the logo keeps the corner at 26px.
-    ...(process.platform === 'darwin' ? { trafficLightPosition: TRAFFIC_LIGHTS } : {}),
+    ...(isMac() ? { trafficLightPosition: TRAFFIC_LIGHTS } : {}),
     autoHideMenuBar: true,
-    ...(process.platform !== 'darwin' ? { icon } : {}),
+    ...(!isMac() ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -263,7 +265,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    if (process.platform !== 'darwin') {
+    if (!isMac()) {
       mainWindow?.setIcon(nativeImage.createFromPath(icon))
     }
     if (!opts.hidden) mainWindow?.show()
@@ -278,7 +280,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
         return
       }
       // Off macOS, closing the window quits; let the quit prompt ask first.
-      if (process.platform !== 'darwin' && hooks?.askBeforeQuit()) {
+      if (!isMac() && hooks?.askBeforeQuit()) {
         event.preventDefault()
         guardedQuit(mainWindow)
         return
@@ -304,7 +306,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     // so the cleanup completes inline before the handler returns.
     getPreviewSessionManager()
       .stopAll()
-      .catch(() => {})
+      .catch((err) => {
+        console.warn('[preview:stop-all] could not stop preview sessions on window close', err)
+      })
 
     // Superset of claudeStreamSessionService.stopAll() — also stops
     // codex/cursor/http-agentic/antigravity sessions instead of leaking them
@@ -367,8 +371,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       // zoom roles: without an explicit menu Electron installs a default one on
       // Windows/Linux whose Zoom In/Out act on the focused webContents, moving
       // the page zoom without the setting knowing (appZoom.ts snaps it back).
-      const primaryMod = process.platform === 'darwin' ? input.meta : input.control
-      if (primaryMod && !input.alt) {
+      if (isPrimaryModifier(input) && !input.alt) {
         const action = appZoomActionFromCode(input.code)
         if (action) {
           event.preventDefault()
@@ -432,16 +435,16 @@ function trayIcon(): NativeImage {
  */
 export function refreshTray(): void {
   const familiarItems = hooks?.trayItems(trayBadge) ?? null
-  const isMac = process.platform === 'darwin'
-  if (isMac && !familiarItems) {
+  const mac = isMac()
+  if (mac && !familiarItems) {
     tray?.destroy()
     tray = null
     return
   }
   if (!tray || tray.isDestroyed()) {
-    tray = new Tray(isMac ? menuBarIcon() : trayIcon())
+    tray = new Tray(mac ? menuBarIcon() : trayIcon())
     traySignature = ''
-    if (!isMac) tray.on('double-click', () => showMainWindow())
+    if (!mac) tray.on('double-click', () => showMainWindow())
   }
   const tooltip = trayBadge > 0 ? `Kleron: ${trayBadge} waiting for you` : 'Kleron'
   const template: MenuItemConstructorOptions[] = [
@@ -453,14 +456,18 @@ export function refreshTray(): void {
   // Every settings change lands here, and on Linux each set re-exports the whole
   // menu over D-Bus. Skip it when nothing visible changed; the click handlers
   // read live state, so the old menu still acts correctly.
-  const signature = JSON.stringify([
-    tooltip,
-    template.map(({ label, type, enabled }) => [label, type, enabled])
-  ])
+  const shape = (items: MenuItemConstructorOptions[]): unknown[] =>
+    items.map(({ label, type, enabled, submenu }) => [
+      label,
+      type,
+      enabled,
+      Array.isArray(submenu) ? shape(submenu) : null
+    ])
+  const signature = JSON.stringify([tooltip, shape(template)])
   if (signature === traySignature) return
   traySignature = signature
   tray.setToolTip(tooltip)
-  if (isMac) tray.setTitle(trayBadge > 0 ? String(trayBadge) : '')
+  if (mac) tray.setTitle(trayBadge > 0 ? String(trayBadge) : '')
   tray.setContextMenu(Menu.buildFromTemplate(template))
 }
 

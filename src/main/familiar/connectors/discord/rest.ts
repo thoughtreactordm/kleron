@@ -122,7 +122,11 @@ export class DiscordRest {
   request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const route = routeKey(method, path)
     const prior = this.lanes.get(route) ?? Promise.resolve()
-    const run = prior.catch(() => {}).then(() => this.send<T>(route, method, path, body))
+    const run = prior
+      .catch(() => {
+        // the earlier request's failure goes to its own caller; this one just waits its turn
+      })
+      .then(() => this.send<T>(route, method, path, body))
     this.lanes.set(route, run)
     // Drop a finished lane, unless another request queued behind it.
     void run.then(
@@ -328,6 +332,7 @@ function parseJson(text: string): Record<string, unknown> | null {
   try {
     return JSON.parse(text) as Record<string, unknown>
   } catch {
+    // a non-JSON body (an HTML error page, say) is expected; callers treat null as "no payload"
     return null
   }
 }

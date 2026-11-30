@@ -3,7 +3,7 @@ taskId: 01M4P3VBR7YDM44KJT5NGM8SHY
 title: >-
   Layout presets keep their own state when you switch away, plus a "Reset
   current preset" action
-status: triage
+status: todo
 priority: medium
 labels:
   - layout
@@ -13,9 +13,9 @@ labels:
   - alpha14
 triageKind: suggestion
 workstream: WS9
-order: 2
+order: 126
 created: '2026-10-11T18:33:22.438Z'
-updated: '2026-10-11T18:33:22.438Z'
+updated: '2026-11-29T20:30:53.344Z'
 ---
 **Found in:** WS21 phase 3 QA (test T4d), build 0.26.0-alpha14 (`91e0f267`). This is not a regression and not part of WS21; it is how the build has always worked, and the tester expected something different.
 

@@ -47,6 +47,7 @@ import type { RouteDeps } from './router/types'
 
 /** Installed Ollama models with tools + context window, or null when Ollama is down. */
 async function installedOllama(): Promise<CatalogModelInfo[] | null> {
+  // Ollama not running or unreachable is a normal state: null = down
   const models = await ollamaService.listModels().catch(() => null)
   if (!models) return null
   return Promise.all(
@@ -78,8 +79,10 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
   try {
     provider = resolveProvider(brand) // throws without a key
   } catch {
+    // resolveProvider throws when no API key is set: report 'no-key'
     return 'no-key'
   }
+  // key set but catalog fetch failed (offline/rate limit): null = models count as runnable
   return provider.listModels().catch(() => null)
 }
 
@@ -317,6 +320,7 @@ export function knownDelegateIds(): KnownDelegateIds[] {
       try {
         resolveProvider(brand) // throws without a key: nothing to advertise
       } catch {
+        // no API key set for this brand: nothing to advertise
         continue
       }
       out.push({

@@ -5,6 +5,7 @@
 // worktree), so a step is judged only on failures the chain's baseline
 // didn't have. Electron-free.
 
+import { isWindows } from '@shared/platform'
 import { spawn } from 'child_process'
 import path from 'path'
 import { buildAgentSpawnEnv } from '../platform/environment'
@@ -75,11 +76,12 @@ export function runCheck(
         cwd,
         shell: true,
         // Its own process group, so the timeout kills what the shell started too.
-        detached: process.platform !== 'win32',
+        detached: !isWindows(),
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...(env ?? buildAgentSpawnEnv()), NO_COLOR: '1', FORCE_COLOR: '0' }
       })
     } catch (err) {
+      // surfaced: resolved as a failed check result carrying the reason
       resolve(done(-1, '', [`couldn't start: ${err instanceof Error ? err.message : err}`]))
       return
     }
@@ -127,12 +129,13 @@ export function runCheck(
 function killTree(child: ReturnType<typeof spawn>): void {
   if (!child.pid) return
   try {
-    if (process.platform === 'win32') {
+    if (isWindows()) {
       spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
     } else {
       process.kill(-child.pid, 'SIGKILL')
     }
   } catch {
+    // the process group is already gone or can't be signalled: kill the child directly
     child.kill('SIGKILL')
   }
 }

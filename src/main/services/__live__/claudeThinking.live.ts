@@ -77,6 +77,7 @@ function runTurn(flags: readonly string[]): Promise<ProbeRun> {
         try {
           obj = JSON.parse(line)
         } catch {
+          // non-JSON stdout line (CLI banner or partial chunk): skip it
           continue
         }
         for (const b of obj.message?.content ?? []) {

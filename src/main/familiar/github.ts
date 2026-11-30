@@ -66,6 +66,7 @@ export async function ghAuthStatus(projectRoot: string): Promise<GhAuthResult> {
     await gh(['auth', 'status'], projectRoot)
     return { ok: true }
   } catch (err) {
+    // surfaced: returned to the caller as ok:false
     return { ok: false, error: ghError(err) }
   }
 }
@@ -94,6 +95,7 @@ export async function findPullRequest(
     const [pr] = JSON.parse(stdout || '[]') as RunPullRequest[]
     return { pr: pr ?? null, error: null }
   } catch (err) {
+    // surfaced: returned to the caller as `error`
     return { pr: null, error: ghError(err) }
   }
 }
@@ -199,6 +201,7 @@ export async function listWorkflowRuns(
       runs: (parsed.workflow_runs ?? []).map(toWorkflowRun)
     }
   } catch {
+    // surfaced: returned as ok:false for the event source to report
     return { ok: false, error: 'GitHub sent workflow runs gh could not read' }
   }
 }
@@ -264,6 +267,7 @@ export async function listInboundItems(
   try {
     out = (await gh(args, projectRoot)).stdout
   } catch (err) {
+    // surfaced: returned as ok:false for the event source to report (a 304 is a normal answer)
     const stdout = String((err as { stdout?: unknown }).stdout ?? '')
     if (parseGhInclude(stdout).status === 304) return { ok: true, notModified: true }
     return { ok: false, error: ghError(err) }
@@ -279,6 +283,7 @@ export async function listInboundItems(
       items: (Array.isArray(parsed) ? parsed : []).map(toInboundItem)
     }
   } catch {
+    // surfaced: returned as ok:false for the event source to report
     return { ok: false, error: 'GitHub sent issues gh could not read' }
   }
 }
@@ -327,6 +332,7 @@ export async function listReleases(projectRoot: string): Promise<PublishedReleas
       )
     ).stdout
   } catch {
+    // not on GitHub, gh missing or signed out: releases are optional, tags still work without them
     return []
   }
   try {
@@ -348,6 +354,7 @@ export async function listReleases(projectRoot: string): Promise<PublishedReleas
       }
     })
   } catch {
+    // unreadable release JSON: releases are optional, tags still work without them
     return []
   }
 }
@@ -358,6 +365,7 @@ export async function failedRunLog(projectRoot: string, runId: number): Promise<
     const args = ['run', 'view', String(runId), '--log-failed']
     return (await gh(args, projectRoot, FAILED_LOG_MAX_BYTES)).stdout
   } catch (err) {
+    // surfaced: the reason is returned as the log text the agent reads
     return `(The log could not be read: ${ghError(err)}.)`
   }
 }

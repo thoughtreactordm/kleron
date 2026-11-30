@@ -21,6 +21,7 @@ function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResu
   try {
     raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
   } catch {
+    // surfaced: reported in the discovery result so Settings can explain the skip
     return { ok: false, id: folder, manifest: null, error: 'manifest.json is not valid JSON' }
   }
 
@@ -50,6 +51,7 @@ function fileExists(root: string, folder: string, rel: string): boolean {
   try {
     return fs.statSync(path.join(root, folder, rel)).isFile()
   } catch {
+    // the entry file does not exist: the caller reports it as a missing entry
     return false
   }
 }

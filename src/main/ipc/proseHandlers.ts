@@ -31,6 +31,7 @@ async function startProseAi(prompt: string): Promise<ProseAiStart> {
   try {
     resolved = await resolveDelegateModel({ prompt, hints: { taskClass: 'writing' }, ...roots })
   } catch (err) {
+    // surfaced: returned to the editor as the start's error message
     return { error: err instanceof Error ? err.message : String(err) }
   }
   if (!resolved) {

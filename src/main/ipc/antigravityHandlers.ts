@@ -43,6 +43,7 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
   try {
     signIn = agyChatSignIn()
   } catch (err) {
+    // surfaced: returned as a degraded "not-signed-in" health state with the message
     return degraded('not-signed-in', err instanceof Error ? err.message : String(err), false)
   }
   try {
@@ -65,6 +66,7 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
       modes: catalog.modes
     }
   } catch (err) {
+    // surfaced: returned as a degraded health state with the message
     const message = err instanceof Error ? err.message : String(err)
     if (err instanceof AgyStartError) {
       if (err.kind === 'not-installed') return degraded('not-installed', message, false)

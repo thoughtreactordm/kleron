@@ -12,6 +12,7 @@
 
 import { getAdapter } from '../../../shared/adapters'
 import type { AdapterCapabilities, AgentBrand } from '../../../shared/adapters/types'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { HttpProvider } from './providers/types'
 
 /** Normalized per-model capability signal — produced by the provider probe. */
@@ -26,6 +27,8 @@ export interface ModelCapabilities {
   thinking?: boolean
   /** Indicates the model supports multiple think levels. */
   thinkLevels?: boolean
+  /** Reasoning effort levels the gateway catalog lists for the model. */
+  efforts?: ReasoningEffort[]
 }
 
 /**
@@ -66,6 +69,8 @@ export interface ResolvedCapabilities {
   thinking?: boolean
   /** Indicates the model supports multiple think levels. */
   thinkLevels?: boolean
+  /** Reasoning effort levels the gateway catalog lists for the model. */
+  efforts?: ReasoningEffort[]
 }
 
 /**
@@ -83,13 +88,15 @@ export async function resolveModelCapabilities(
   try {
     probe = await provider.probeModel(model)
   } catch {
-    return { capabilities: base } // transient probe failure - fall back to the floor
+    // the provider may be offline or slow: fall back to the static floor, probed again next time
+    return { capabilities: base }
   }
   return {
     capabilities: applyProbe(base, probe),
     contextLength: probe.contextLength,
     ...(probe.thinking !== undefined && { thinking: probe.thinking }),
-    ...(probe.thinkLevels !== undefined && { thinkLevels: probe.thinkLevels })
+    ...(probe.thinkLevels !== undefined && { thinkLevels: probe.thinkLevels }),
+    ...(probe.efforts?.length && { efforts: probe.efforts })
   }
 }
 

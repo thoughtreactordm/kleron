@@ -516,6 +516,7 @@ export class LocalAgentExecutor implements Executor {
       if (!terminalKind) finish('failed', 'Turn did not complete')
       return handle
     } catch (err) {
+      // surfaced: finish('failed') reports the error on the execution
       const message = err instanceof Error ? err.message : String(err)
       finish('failed', message)
       settle()

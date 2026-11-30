@@ -1,6 +1,6 @@
 // =============================================================================
-// TerminalManager — node-pty spawn (with macOS spawn-helper + shell-args
-// fallback), headless child_process mode, output batching, and the
+// TerminalManager — node-pty spawn (via platform/ptyHelper), headless
+// child_process mode, output batching, and the
 // input/resize/interrupt/kill operations behind the terminal:* IPC channels.
 // =============================================================================
 // Extracted from src/main/index.ts. This is a verbatim move — the spawn
@@ -9,26 +9,25 @@
 // currentProjectPath) were swapped for getMainWindow() / getCurrentProjectPath().
 // =============================================================================
 
+import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
-import path from 'path'
-import { createRequire } from 'module'
 import { spawn as cpSpawn } from 'child_process'
-import pty, { type IPty } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { streamParserService } from '../services/StreamParserService'
 import { getShellSpawnConfig, listAvailableShells } from '../services/shells'
-import { resolveExecutable, resolveLoginShellPATH } from '../platform'
+import { resolveLoginShellPATH } from '../platform'
+import { ptySpawnHelperStatus, spawnPty } from '../platform/ptyHelper'
 import { getCurrentProjectPath } from '../services/projectState'
 import { broadcast } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
-
-const nodeRequire = createRequire(__filename)
 
 function isReadableDirectory(dirPath: string): boolean {
   try {
     return fs.statSync(dirPath).isDirectory()
   } catch {
+    // missing or unreadable path: not a usable cwd, caller falls back
     return false
   }
 }
@@ -88,147 +87,13 @@ function buildTerminalEnv(
   env.COLORTERM = env.COLORTERM || 'truecolor'
   env.SHELL = shellPath
 
-  if (process.platform !== 'win32') {
+  if (!isWindows()) {
     const loginPATH = resolveLoginShellPATH()
     env.PATH =
       loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
   }
 
   return env
-}
-
-function resolveNodePtyPackageRoot(): string | null {
-  try {
-    const resolved = path.resolve(path.dirname(nodeRequire.resolve('node-pty')), '..')
-    return resolved.replace(
-      `${path.sep}app.asar${path.sep}`,
-      `${path.sep}app.asar.unpacked${path.sep}`
-    )
-  } catch {
-    return null
-  }
-}
-
-function resolveNodePtyNativeDir(packageRoot: string): string | null {
-  const relativeCandidates = [
-    'build/Release',
-    'build/Debug',
-    path.join('prebuilds', `${process.platform}-${process.arch}`),
-    path.join('lib', 'build', 'Release'),
-    path.join('lib', 'build', 'Debug'),
-    path.join('lib', 'prebuilds', `${process.platform}-${process.arch}`)
-  ]
-
-  return (
-    relativeCandidates
-      .map((relativePath) => path.join(packageRoot, relativePath))
-      .find((candidate) => fs.existsSync(path.join(candidate, 'pty.node'))) ?? null
-  )
-}
-
-function ensureNodePtySpawnHelper(): string | null {
-  if (process.platform !== 'darwin') return null
-
-  const packageRoot = resolveNodePtyPackageRoot()
-  if (!packageRoot) return 'Unable to resolve node-pty package root.'
-
-  const nativeDir = resolveNodePtyNativeDir(packageRoot)
-  if (!nativeDir) return `Unable to locate node-pty native pty.node under ${packageRoot}.`
-
-  const helperPath = path.join(nativeDir, 'spawn-helper')
-  if (!fs.existsSync(helperPath)) {
-    const prebuildHelper = path.join(
-      packageRoot,
-      'prebuilds',
-      `${process.platform}-${process.arch}`,
-      'spawn-helper'
-    )
-    if (fs.existsSync(prebuildHelper)) {
-      try {
-        fs.mkdirSync(nativeDir, { recursive: true })
-        fs.copyFileSync(prebuildHelper, helperPath)
-      } catch (err) {
-        return `Unable to copy node-pty spawn-helper from ${prebuildHelper} to ${helperPath}: ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      }
-    }
-  }
-
-  if (!fs.existsSync(helperPath)) {
-    return `node-pty spawn-helper is missing at ${helperPath}.`
-  }
-
-  try {
-    fs.chmodSync(helperPath, 0o755)
-  } catch (err) {
-    return `Unable to mark node-pty spawn-helper executable at ${helperPath}: ${
-      err instanceof Error ? err.message : String(err)
-    }`
-  }
-
-  return null
-}
-
-function getNodePtySpawnHelperStatus(): string | null {
-  if (process.platform !== 'darwin') return null
-
-  const packageRoot = resolveNodePtyPackageRoot()
-  if (!packageRoot) return 'node-pty helper: package root unresolved'
-
-  const nativeDir = resolveNodePtyNativeDir(packageRoot)
-  if (!nativeDir) return `node-pty helper: native dir unresolved under ${packageRoot}`
-
-  const helperPath = path.join(nativeDir, 'spawn-helper')
-  try {
-    const stat = fs.statSync(helperPath)
-    return `node-pty helper: ${helperPath} mode=${(stat.mode & 0o777).toString(8)}`
-  } catch (err) {
-    return `node-pty helper: ${helperPath} unavailable (${
-      err instanceof Error ? err.message : String(err)
-    })`
-  }
-}
-
-function spawnPtyWithFallback(
-  shellPath: string,
-  args: string[],
-  opts: { cwd: string; env: Record<string, string>; command?: string }
-): IPty {
-  const helperWarning = ensureNodePtySpawnHelper()
-  if (helperWarning) {
-    throw new Error(helperWarning)
-  }
-
-  const targetShell = resolveExecutable(shellPath) ?? shellPath
-
-  try {
-    return pty.spawn(targetShell, args, {
-      name: 'xterm-256color',
-      cols: 80,
-      rows: 30,
-      cwd: opts.cwd,
-      env: opts.env
-    })
-  } catch (err) {
-    if (opts.command || process.platform === 'win32' || args.length === 0) {
-      throw err
-    }
-
-    console.warn(
-      `[terminal:spawn] Retrying interactive PTY without shell args after failure: ${
-        err instanceof Error ? err.message : String(err)
-      }`
-    )
-
-    return pty.spawn(targetShell, [], {
-      name: 'xterm-256color',
-      cols: 80,
-      rows: 30,
-      cwd: opts.cwd,
-      env: opts.env
-    })
-  }
 }
 
 // -----------------------------------------------------------------------
@@ -346,14 +211,10 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   // Interactive / confirm-mode: use PTY for terminal emulation
   let term: IPty
   try {
-    term = spawnPtyWithFallback(shell, spawnArgs, {
-      cwd,
-      env,
-      command: opts.command
-    })
+    term = spawnPty(shell, spawnArgs, { cwd, env, retryWithoutArgs: !opts.command })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    const helperStatus = getNodePtySpawnHelperStatus()
+    const helperStatus = ptySpawnHelperStatus()
     const detailedMessage = helperStatus ? `${message}\n${helperStatus}` : message
     console.error(
       `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
@@ -408,7 +269,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     // kills a helper it will not run before the shell ever starts.
     const how = signal ? `signal ${signal}` : `code ${exitCode}`
     const immediate = Date.now() - spawnedAt < 2000 && (signal || exitCode !== 0)
-    const helperStatus = immediate ? getNodePtySpawnHelperStatus() : null
+    const helperStatus = immediate ? ptySpawnHelperStatus() : null
     if (immediate) {
       console.error(
         `[terminal:spawn] tabId="${opts.id}" shell="${shell}" exited on launch (${how})` +

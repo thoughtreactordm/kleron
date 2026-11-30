@@ -23,7 +23,6 @@ import { app } from 'electron'
 import { CURSOR_MCP_PLUGIN_DIR, CURSOR_MCP_PLUGIN_FILES } from '../../../shared/adapters/cursor'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
 import { resolveAgentCwd } from '../../util/resolveCwd'
-import { settingsService } from '../../services/SettingsService'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
 
 /**
@@ -89,6 +88,7 @@ export async function sweepLegacyKleronEntry(cwd: string): Promise<boolean> {
   try {
     file = JSON.parse(await readFile(path, 'utf-8')) as McpJsonFile
   } catch {
+    // no .cursor/mcp.json (or not valid JSON): no legacy entry to sweep
     return false
   }
   if (!file || typeof file !== 'object' || Array.isArray(file)) return false
@@ -133,8 +133,10 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   protected buildTurnArgs(entry: CursorSessionEntry, prompt: string): string[] {
     const args: string[] = []
     if (entry.resumeId) args.push('--resume', entry.resumeId)
+    // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
+    // silently, and without `--force` print mode rejects every MCP tool call,
+    // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
     args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
-    if (settingsService.get('chat.cursorSandbox') === true) args.push('--sandbox', 'enabled')
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     args.push(prompt)

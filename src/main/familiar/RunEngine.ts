@@ -1468,6 +1468,7 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       await this.deps.git.cutBranch(root, phaseBranch, sha)
     } catch (err) {
+      // surfaced: the landing is held with this as its reason
       return this.holdLanding(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
     }
     this.landingHolds.delete(ownership.id)
@@ -1501,7 +1502,7 @@ export class RunEngine implements FamiliarToolBridge {
       ready &&
       (await this.deps.git
         .isAncestor(work.access.projectRoot, tip, landed.base.branch)
-        .catch(() => false))
+        .catch(() => false)) // git can't say: treated as not merged yet, so the chain keeps waiting
     if (this.stopped) return
     if (merged) return this.startLanding(ownership, landed)
     const reason = ready
@@ -2246,6 +2247,7 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       this.applyDecision(chain, cause, decision)
     } catch (err) {
+      // surfaced: recorded as the coordination outcome and the chain parks on it
       outcome = `Couldn't ${decision.tool}: ${errorText(err)}`
       result = 'failed'
       close()
@@ -2573,6 +2575,7 @@ export class RunEngine implements FamiliarToolBridge {
       try {
         pending = this.planChain({ ownershipId: ownership.id }).order.length
       } catch {
+        // the plan may not resolve right now (a card moved or gone): the feed card shows none pending
         pending = 0
       }
     }
@@ -2677,6 +2680,7 @@ export class RunEngine implements FamiliarToolBridge {
     let failed = false
     const job = work()
       .catch((err) => {
+        // surfaced: the chain is held with this as its wait reason
         failed = true
         const current = this.store.getChain(chain.id)
         if (current && !this.stopped) this.holdChain(current, `Couldn't ${what}: ${errorText(err)}`)
@@ -2875,6 +2879,7 @@ export class RunEngine implements FamiliarToolBridge {
         { chain: { chainId: chain.id }, base: this.phaseTip(chain) }
       )
     } catch (err) {
+      // surfaced: the chain is held with this as its wait reason
       return this.holdChain(chain, errorText(err))
     }
     if (run.recovery?.chain?.chainId !== chain.id) {
@@ -3567,6 +3572,7 @@ export class RunEngine implements FamiliarToolBridge {
         )
       })
       .catch((err) => {
+        // logged: warned here; the run keeps its default routing
         console.warn('[familiar] filing failed:', err)
       })
       .finally(() => {
@@ -4406,7 +4412,7 @@ export class RunEngine implements FamiliarToolBridge {
         }
         throw err
       }
-      diff = await this.deps.git.patch(cwd, base).catch(() => '')
+      diff = await this.deps.git.patch(cwd, base).catch(() => '') // diff is context only: empty when git can't make one
       this.deps.bindings.bind(root, {
         taskId,
         worktreeId: worktreeIdForBranch(branch),
@@ -4674,7 +4680,7 @@ export class RunEngine implements FamiliarToolBridge {
         continue
       }
       const state = run.worktree
-        ? await this.deps.git.inspect(run.worktree, rec.base).catch(() => null)
+        ? await this.deps.git.inspect(run.worktree, rec.base).catch(() => null) // the worktree may be gone after the restart: recorded without git facts
         : null
       if (this.stopped) return
       this.store.updateRun(run.id, {
@@ -4936,6 +4942,7 @@ export class RunEngine implements FamiliarToolBridge {
           refuse: (id, caps) => refuseRouteCandidate(id, caps, this.verified)
         })
       } catch (err) {
+        // surfaced: becomes an ok:false route result whose reasons the caller reports
         result = { ok: false, profile: scopeProfile(work), reasons: [errorText(err)] }
       }
     }
@@ -5406,6 +5413,7 @@ export class RunEngine implements FamiliarToolBridge {
     const log = await this.deps.git
       .onelineLog(root, chain.base.sha, chain.phaseBranch, CHAIN_LOG_MAX + 1)
       .catch((err) => {
+        // logged: warned here; the brief goes ahead without the branch log
         console.warn('[familiar] could not read the phase branch log:', err)
         return []
       })
@@ -5578,6 +5586,7 @@ export class RunEngine implements FamiliarToolBridge {
         base: a.base
       })
     } catch (err) {
+      // surfaced: the run ends failed with this as its stop reason
       await this.finish(a, 'failed', { stopReason: errorText(err) })
       return null
     }
@@ -5639,7 +5648,7 @@ export class RunEngine implements FamiliarToolBridge {
     for (const run of this.store.listRuns({ states })) {
       if (run.recovery?.scratch && !run.recovery.resolution) kept.add(run.recovery.scratch)
     }
-    const names = await fs.promises.readdir(root).catch(() => [] as string[])
+    const names = await fs.promises.readdir(root).catch(() => [] as string[]) // no scratch root yet: nothing to sweep
     await Promise.all(
       names
         .map((name) => path.join(root, name))
@@ -5651,7 +5660,7 @@ export class RunEngine implements FamiliarToolBridge {
   /** The run's worktree as git sees it; null without one (a supervisor turn) or when git can't say. */
   private inspectWorktree(a: ActiveRun): Promise<WorktreeState | null> {
     if (!a.worktree) return Promise.resolve(null)
-    return this.deps.git.inspect(a.worktree, a.base).catch(() => null)
+    return this.deps.git.inspect(a.worktree, a.base).catch(() => null) // git can't say: callers treat it as unknown
   }
 
   /**
@@ -5832,6 +5841,7 @@ export class RunEngine implements FamiliarToolBridge {
     const decision = chain?.coordination?.find((c) => c.runId === a.run.id)?.decision
     if (decision?.tool === 'resolve') return
     await this.deps.git.release(a.worktree, a.branch).catch((err) => {
+      // logged: warned here (the worktree stays on its branch, which is safe)
       console.warn('[familiar] could not release the coordinator worktree:', err)
     })
   }
@@ -5843,6 +5853,7 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       return this.deps.readCard(root, run.goalRef)?.title ?? null
     } catch {
+      // the card is unreadable or gone from the board: the title is optional, callers fall back
       return null
     }
   }
@@ -6460,7 +6471,7 @@ export class RunEngine implements FamiliarToolBridge {
   ): Promise<void> {
     if (this.stopped) return
     const inspected = a.worktree
-      ? await this.deps.git.inspect(a.worktree, a.base).catch(() => null)
+      ? await this.deps.git.inspect(a.worktree, a.base).catch(() => null) // git can't say (worktree gone): the end state records no worktree facts
       : null
     if (this.stopped) return
     const { stopReason: _old, ...prior } = this.store.getRun(a.run.id)?.recovery ?? {}
@@ -7492,6 +7503,7 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       toCome = this.planChain({ ownershipId: ownership.id }).order
     } catch {
+      // the plan may not resolve right now (a card moved or gone): the snapshot lists no upcoming cards
       toCome = []
     }
     return chainLine({

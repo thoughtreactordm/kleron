@@ -22,6 +22,7 @@ import type {
   ExecutionRequest
 } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { resolveLoginShellPATH } from '../../platform'
 
 const execFileAsync = promisify(execFile)
 
@@ -195,6 +196,7 @@ function parseListJson(stdout: string): CloudTaskRow[] {
       if (Array.isArray(tasks)) return tasks.filter(isTaskRow)
     }
   } catch {
+    // CLI output was not JSON: treat as no tasks
     return []
   }
   return []
@@ -252,21 +254,13 @@ function defaultResolveEnvId(): string | null {
     const v = settingsService.get('ouro.codexCloudEnvId')
     return typeof v === 'string' && v.trim() ? v.trim() : null
   } catch {
+    // settings service unavailable (e.g. in tests): no env id configured
     return null
   }
 }
 
 function buildCliEnv(): NodeJS.ProcessEnv {
-  let loginPath: string | null = null
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { resolveLoginShellPATH } = require('../shells') as {
-      resolveLoginShellPATH: () => string | null
-    }
-    loginPath = resolveLoginShellPATH()
-  } catch {
-    // vitest / non-electron — fall through to process.env.PATH
-  }
+  const loginPath = resolveLoginShellPATH()
   return {
     ...process.env,
     ...(loginPath ? { PATH: loginPath } : {})
@@ -295,6 +289,7 @@ export function createCodexCliRunner(
           exitCode: 0
         }
       } catch (err) {
+        // surfaced: becomes the CLI result's exitCode/stderr, which callers report
         const e = err as NodeJS.ErrnoException & {
           stdout?: string | Buffer
           stderr?: string | Buffer

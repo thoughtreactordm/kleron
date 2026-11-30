@@ -20,6 +20,7 @@ export const wikiList = defineTool({
     try {
       return textResult(JSON.stringify(wikiFor(ctx).list()))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -38,6 +39,7 @@ export const wikiRead = defineTool({
     try {
       return textResult(JSON.stringify(wikiFor(ctx).read(name)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -56,6 +58,7 @@ export const wikiSearch = defineTool({
     try {
       return textResult(JSON.stringify(wikiFor(ctx).search(query)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -88,6 +91,7 @@ export const wikiCreate = defineTool({
       const doc = wikiFor(ctx).create({ title, name, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -117,6 +121,7 @@ export const wikiUpdate = defineTool({
       const doc = wikiFor(ctx).update(name, { title, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }

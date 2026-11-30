@@ -82,6 +82,7 @@ let gpuFailureNotified = false
 </script>
 
 <script setup lang="ts">
+import { isWindows } from '@shared/platform'
 import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -327,7 +328,6 @@ function initXterm(): void {
   // produces the "input shifted left / overlapping prompt prefix" class of
   // bug under PowerShell + PSReadLine. Build number is sourced from the
   // preload at module init.
-  const isWindows = window.api.platform === 'win32'
   term = new Terminal({
     cursorBlink: settingsStore.get('terminal.cursorBlink'),
     cursorStyle: settingsStore.get('terminal.cursorStyle'),
@@ -335,7 +335,7 @@ function initXterm(): void {
     fontFamily: settingsStore.get('terminal.fontFamily'),
     scrollback: settingsStore.get('terminal.scrollback'),
     allowProposedApi: true,
-    ...(isWindows && {
+    ...(isWindows() && {
       windowsPty: {
         backend: 'conpty' as const,
         buildNumber: window.api.windowsBuild

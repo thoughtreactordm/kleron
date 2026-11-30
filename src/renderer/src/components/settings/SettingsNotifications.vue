@@ -33,7 +33,7 @@
           </UFormField>
 
           <UAlert
-            v-if="isMac"
+            v-if="isMac()"
             color="warning"
             variant="subtle"
             icon="i-lucide-info"
@@ -186,6 +186,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMac } from '@shared/platform'
 import { computed, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
@@ -207,7 +208,6 @@ const settingsStore = useSettingsStore()
 
 // Every macOS build is unsigned until release CI signs them (WS16), and since
 // Electron 44 those can't show notifications (spec-notifications §3.4).
-const isMac = window.api.platform === 'darwin'
 
 const TOAST_POSITION_ITEMS = [
   { label: 'Top Left', value: 'top-left' },

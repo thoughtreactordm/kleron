@@ -23,6 +23,7 @@ export function validateLadder(ladder: TierLadder): LadderIssue[] {
       try {
         brand = parseDelegateId(id).brand
       } catch (err) {
+        // surfaced: recorded as a ladder issue the settings UI shows
         issues.push({
           tier,
           id,

@@ -184,6 +184,26 @@ export function subscriptionBrands(
   return [...new Set(brands)]
 }
 
+/** The soonest schedule trigger of a switched-on Familiar: the Squad box's and the tray's. */
+export function nextSchedule(
+  familiars: readonly Familiar[],
+  timezone: string,
+  now: number
+): SquadSummary['next'] {
+  let next: SquadSummary['next'] = null
+  for (const f of familiars) {
+    if (!f.on) continue
+    for (const t of f.triggers) {
+      if (typeof t !== 'object') continue
+      const rule = parseSquadSchedule(t.schedule)
+      if (!rule) continue
+      const at = nextWallSlot({ timezone, weekdays: rule.weekdays, times: [rule.time] }, now)
+      if (at !== null && (!next || at < next.at)) next = { familiar: f.id, at }
+    }
+  }
+  return next
+}
+
 /** The Hub's Squad box (U3, U18): the pause, the allowance, the busiest window, the next schedule. */
 export function squadSummary(input: SquadSummaryInput): SquadSummary {
   const on = input.familiars.filter((f) => f.on)
@@ -228,19 +248,7 @@ export function squadSummary(input: SquadSummaryInput): SquadSummary {
       .map((f) => f.id)
   }
 
-  let next: SquadSummary['next'] = null
-  for (const f of on) {
-    for (const t of f.triggers) {
-      if (typeof t !== 'object') continue
-      const rule = parseSquadSchedule(t.schedule)
-      if (!rule) continue
-      const at = nextWallSlot(
-        { timezone: input.timezone, weekdays: rule.weekdays, times: [rule.time] },
-        input.now
-      )
-      if (at !== null && (!next || at < next.at)) next = { familiar: f.id, at }
-    }
-  }
+  const next = nextSchedule(input.familiars, input.timezone, input.now)
 
   // Today's only: yesterday's brief is stale by the time you read it.
   const brief =

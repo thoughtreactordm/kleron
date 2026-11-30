@@ -3,14 +3,16 @@ taskId: 01M6K9818SQ05PXSG1VKDBTGVE
 title: >-
   README.md: Stack still lists electron-store for settings and Electron 39 /
   electron-vite 5 / Vite 7
-status: triage
+status: done
 priority: medium
 labels:
   - familiar-upkeep
 triageKind: suggestion
-order: 21
+workstream: WS16
+workstreamId: WS16-28
+order: 3
 created: '2026-11-04T12:41:20.914Z'
-updated: '2026-11-04T12:41:20.914Z'
+updated: '2026-11-29T20:30:42.746Z'
 ---
 Familiar's **Doc drift** upkeep check found this for the directive "Software engineering". Upkeep only reports. Assign this card to Familiar when you want it fixed.
 

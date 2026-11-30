@@ -91,6 +91,7 @@ export const familiarRequest = defineTool({
           'owner approves, a matching call passes exactly once.'
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -154,6 +155,7 @@ export const familiarReport = defineTool({
       await bridge.report(ctx.conversationId, args)
       return textResult('Reported. Carry on.')
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -183,6 +185,7 @@ export const familiarRemember = defineTool({
       const { noteId } = bridge.remember(ctx.conversationId, note, { handoff })
       return textResult(handoff ? `Handoff noted (${noteId}).` : `Noted (${noteId}).`)
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -227,6 +230,7 @@ export const familiarFindings = defineTool({
           'filed. Report the rest the same way, then finish with a short summary.'
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -338,6 +342,7 @@ export const familiarHandoff = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -360,6 +365,7 @@ export const familiarResult = defineTool({
     try {
       return textResult(JSON.stringify(bridge.chatResult(ctx.conversationId, requestId)))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }
@@ -405,6 +411,7 @@ function viaBridge(call: (bridge: FamiliarToolBridge) => string): ReturnType<typ
   try {
     return textResult(call(bridge))
   } catch (err) {
+    // surfaced: becomes the tool's error result
     return textResult(errMessage(err), true)
   }
 }
@@ -803,6 +810,7 @@ async function decide(
     slog('familiar-chain-decide', { tool: decision.tool })
     return textResult(said)
   } catch (err) {
+    // surfaced: becomes the tool's error result
     return textResult(errMessage(err), true)
   }
 }

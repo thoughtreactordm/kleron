@@ -27,6 +27,7 @@
  * the go-to-definition family that did was filled in by WS15-6.
  */
 
+import { isMac } from '@shared/platform'
 import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language'
 import {
   copyLineDown,
@@ -627,12 +628,8 @@ export function cmKeyToBinding(key: string): string {
     .join('_')
 }
 
-function isMacPlatform(): boolean {
-  return typeof window !== 'undefined' && window.api?.platform === 'darwin'
-}
-
 /** Platform-correct binding for `command`, in the app's underscore format. */
 export function editorCommandBinding(command: EditorCommand): string | undefined {
-  const key = (isMacPlatform() && command.mac) || command.keybinding
+  const key = (isMac() && command.mac) || command.keybinding
   return key ? cmKeyToBinding(key) : undefined
 }

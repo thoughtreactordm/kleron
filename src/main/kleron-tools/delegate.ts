@@ -349,6 +349,7 @@ export const delegateRoute = defineTool({
       })
       return textResult(JSON.stringify(preview))
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
   }

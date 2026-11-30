@@ -1,7 +1,7 @@
 ---
 taskId: 01M3J58XBYGAGMWPFKHZWDVET6
 title: 'Audit main-process error handling: swallowed catches and IPC handler failures'
-status: todo
+status: in-review
 priority: medium
 labels:
   - error-handling
@@ -9,11 +9,13 @@ labels:
   - main
 workstream: WS26
 workstreamId: WS26-8
-order: 33
+order: 7
 created: '2026-09-27T19:25:35.605Z'
-updated: '2026-11-10T22:10:37.928Z'
+updated: '2026-11-29T23:29:42.328Z'
 ---
 **A once-over of every place the main process catches or discards an error, applying the WS26-7 conventions.** Renderer user actions are covered by WS26-2 and WS26-3, and filesystem IPC contracts by WS26-4. This card covers everything else in `src/main`.
+
+Rules: AGENTS.md → **Architecture Conventions → Diagnostics** (levels, the tag list, repeats, swallowed errors, context IDs).
 
 ### Size (grep on `0-28-1/integration`, 2026-11-27, tests excluded)
 - About 369 bare `catch {` blocks in `src/main`, across about 155 files (was 293). The renderer count was not re-measured (125 on 2026-09-27, for WS26-2/3).

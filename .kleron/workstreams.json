@@ -39,7 +39,7 @@
       "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
       "color": "rose",
       "order": 9,
-      "cardCounter": 18
+      "cardCounter": 19
     },
     {
       "tag": "WS11",
@@ -47,7 +47,7 @@
       "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
       "color": "indigo",
       "order": 10,
-      "cardCounter": 10
+      "cardCounter": 11
     },
     {
       "tag": "WS12",
@@ -91,7 +91,7 @@
       "description": "General dumping ground for clean up tasks - eg. removing stale, brittle features, small UI or UX tweaks, etc in prep for 1.0",
       "color": "amber",
       "order": 15,
-      "cardCounter": 27
+      "cardCounter": 28
     },
     {
       "tag": "WS17",
@@ -180,7 +180,7 @@
       "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
       "color": "red",
       "order": 25,
-      "cardCounter": 9,
+      "cardCounter": 10,
       "integrationBranch": "0-28-1/integration"
     },
     {
@@ -336,6 +336,18 @@
       "dependsOn": [
         "WS30",
         "WS37"
+      ]
+    },
+    {
+      "tag": "WS44",
+      "name": "Agent Sandboxing",
+      "description": "Layer A of [[spec-agent-sandboxing]]: turn on each agent CLI's own sandbox (Claude `sandbox.*` via inline `--settings`, Codex `workspace-write`) behind one setting, with mode defaults, a per-brand support line, and a refusal toast when the sandbox can't start (bubblewrap or socat missing). Decisions S1–S10. S8: a default read-deny list for secret stores. S9: Kleron reverts git command keys and hooks around sandboxed Codex turns (built in WS11-10). S10: Claude prompts for unlisted hosts, never auto-approved. Cursor is unsupported (its `--force` voids the sandbox); Kiro and HTTP-agentic are Kleron-executed and out of scope. Layer B (containers) moved to spec-hub's SpaceHost (H40) and its Detached Spaces phases. Probe: WS11-10, findings in §8 of the spec.",
+      "color": "teal",
+      "order": 41,
+      "cardCounter": 4,
+      "dependsOn": [
+        "WS11",
+        "WS24"
       ]
     }
   ],

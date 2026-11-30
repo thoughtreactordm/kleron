@@ -32,6 +32,7 @@ export function pinDelegateProfile(
   try {
     own = deps.resolve(pinned)
   } catch (err) {
+    // surfaced: returned as the refusal the tool reports to the agent
     return {
       refused:
         `This Familiar run's routing profile is gone (${errText(err)}), so it can't delegate. ` +
@@ -44,6 +45,7 @@ export function pinDelegateProfile(
     try {
       other = deps.resolve(asked)
     } catch (err) {
+      // surfaced: returned as the refusal the tool reports to the agent
       return { refused: errText(err) }
     }
     if (other.id !== own.id) {

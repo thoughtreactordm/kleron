@@ -1,20 +1,32 @@
 // familiar/uptime.ts — keeps Kleron up while Familiar is on (spec-familiar D10,
-// §5.9): close to tray, a hidden start at login, Familiar's tray items, the
+// §5.9): close to tray, a hidden start at login, the squad's tray items, the
 // login item, and the quit prompt. Electron-bound; index.ts installs it once,
 // after settings load and before the window is created.
 
 import { app, dialog, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
-import { FAMILIAR_IPC, type FamiliarLoginItem } from '../../shared/familiar/types'
-import { describeSlot } from '../../shared/familiar/wallClock'
+import { SQUAD_CHANGED_CHANNEL, type Familiar } from '../../shared/familiar/squad'
+import type { SquadFamiliarStatus } from '../../shared/familiar/squadThread'
+import type { FamiliarLoginItem } from '../../shared/familiar/types'
+import { describeSlot, systemTimeZone } from '../../shared/familiar/wallClock'
+import { NOTIFICATIONS_IPC, type NotificationTarget } from '../../shared/notifications'
 import { getStartAtLogin, setStartAtLogin, startedAtLogin } from '../platform'
 import { settingsService } from '../services/SettingsService'
 import { showOsNotification } from '../services/notifications/os'
 import { onBroadcast } from '../services/windowBroadcast'
 import { guardedQuit, setQuitPrompt } from '../window/closeGuard'
-import { getMainWindow, installWindowLifecycle, refreshTray } from '../window/WindowManager'
+import {
+  getMainWindow,
+  installWindowLifecycle,
+  refreshTray,
+  setTrayBadge,
+  showAndSend
+} from '../window/WindowManager'
 import type { FamiliarHost } from './FamiliarHost'
 import { getFamiliarHost, parkRunsOnQuit } from './familiarHostMain'
+import type { SquadHost } from './squad/SquadHost'
+import { getSquadHost, getSquadRoster } from './squad/squadMain'
+import { nextSchedule } from './squad/squadStatus'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
@@ -72,6 +84,7 @@ export function familiarLoginItem(): FamiliarLoginItem {
     const state = getStartAtLogin()
     return { enabled: state.enabled, hint: state.hint ?? null, error: loginError }
   } catch (err) {
+    // surfaced: returned to Settings as `error`
     return { enabled: false, hint: null, error: errorMessage(err) }
   }
 }
@@ -84,57 +97,142 @@ export function familiarLoginItem(): FamiliarLoginItem {
  * A failed action always reports (spec-notifications N6), so this skips the
  * gate and the type switches.
  */
-function trayAction(what: string, run: (host: FamiliarHost) => unknown): void {
+function trayAction(what: string, run: (host: SquadHost) => unknown): void {
   try {
-    const host = getFamiliarHost()
-    if (!host) throw new Error('Familiar is off.')
+    const host = getSquadHost()
+    if (!host) throw new Error('The squad is off.')
     run(host)
+    refreshTray()
   } catch (err) {
-    console.error(`[familiar] tray: couldn't ${what}:`, err)
+    console.error(`[squad] tray: couldn't ${what}:`, err)
     const title = `Couldn't ${what}`
     const body = errorMessage(err)
     showOsNotification({ title, body }, () => dialog.showErrorBox(title, body))
   }
 }
 
-function trayItems(): MenuItemConstructorOptions[] | null {
-  const host = getFamiliarHost()
-  if (!host) return null
-  const name = familiarName()
-  const active = host.store.listAccesses({ status: 'active' }).length
-  const paused = host.store.listAccesses({ status: 'paused' }).length
-  const items: MenuItemConstructorOptions[] = [
-    ...nextRunItem(host),
-    active > 0 || paused === 0
-      ? {
-          label: `Pause ${name}`,
-          enabled: active > 0,
-          click: () => trayAction(`pause ${name}`, (h) => h.pauseAccesses())
-        }
-      : {
-          label: `Resume ${name}`,
-          click: () => trayAction(`resume ${name}`, (h) => h.resumeAccesses())
-        }
+/** Bring the window up on the Hub's squad item, as a notification click does. */
+const openInHub = (target: NotificationTarget): void =>
+  showAndSend(NOTIFICATIONS_IPC.activate, target)
+
+/** Menu labels show `&` as a mnemonic on Windows and Linux; long titles get cut. */
+function menuText(text: string, max = 48): string {
+  const one = text.replace(/\s+/g, ' ').trim()
+  const cut = one.length > max ? `${one.slice(0, max - 1)}…` : one
+  return cut.replace(/&/g, '&&')
+}
+
+function stateText(s: SquadFamiliarStatus): string {
+  switch (s.state) {
+    case 'working':
+      return s.job ? `working on ${s.job.title}` : 'working'
+    case 'needs-you':
+      return s.asks.length === 1 ? 'needs you' : `needs you (${s.asks.length})`
+    case 'waiting':
+      return s.waitReason ? `waiting: ${s.waitReason}` : 'waiting'
+    case 'paused':
+      return 'paused'
+    default:
+      return 'idle'
+  }
+}
+
+/** One switched-on Familiar: what it's doing, and its thread, asks and pause. */
+function familiarItem(f: Familiar, s: SquadFamiliarStatus | undefined): MenuItemConstructorOptions {
+  const submenu: MenuItemConstructorOptions[] = [
+    {
+      label: `Open ${menuText(f.name)}'s thread`,
+      click: () => openInHub({ kind: 'familiar', familiar: f.id, open: 'thread' })
+    }
   ]
-  if (host.engine.isDraining) {
-    const left = host.engine.activeRuns
-    items.push({
-      label:
-        left === 1
-          ? 'Quitting after the current run finishes'
-          : `Quitting after ${left} runs finish`,
-      enabled: false
+  if (s?.asks.length) {
+    submenu.push({
+      label: `Needs you (${s.asks.length})`,
+      click: () => openInHub({ kind: 'familiar', familiar: f.id, open: 'needs-you' })
     })
   }
+  if (s && s.tally.nextUp > 0) {
+    submenu.push({ label: `${s.tally.nextUp} up next`, enabled: false })
+  }
+  submenu.push(
+    { type: 'separator' },
+    s?.paused
+      ? {
+          label: `Resume ${menuText(f.name)}`,
+          click: () => trayAction(`resume ${f.name}`, (h) => h.resume(f.id))
+        }
+      : {
+          label: `Pause ${menuText(f.name)}`,
+          click: () => trayAction(`pause ${f.name}`, (h) => h.pause(f.id))
+        }
+  )
+  const doing = s ? stateText(s) : 'idle'
+  return { label: menuText(`${f.name}: ${doing}`, 56), submenu }
+}
+
+/** The squad's tray items while it runs (spec-familiar-squad §7), else null. */
+function trayItems(): MenuItemConstructorOptions[] | null {
+  const host = getSquadHost()
+  const roster = getSquadRoster()
+  if (!host || !roster) return null
+  const familiars = roster.squad.familiars.filter((f) => f.on)
+  const list = host.statuses(familiars)
+  const statuses = new Map(list.map((s) => [s.familiar, s]))
+  const squadPaused = list[0]?.squadPaused ?? false
+  const asks = host.askViews(familiars).length
+  const items: MenuItemConstructorOptions[] = []
+
+  if (asks > 0) {
+    items.push({
+      label: asks === 1 ? '1 thing needs you' : `${asks} things need you`,
+      click: () => openInHub({ kind: 'familiar', open: 'needs-you' })
+    })
+  }
+  const next = nextSchedule(familiars, systemTimeZone(), Date.now())
+  if (next) {
+    const name = familiars.find((f) => f.id === next.familiar)?.name ?? next.familiar
+    items.push({ label: `Next: ${menuText(name)}, ${describeSlot(next.at)}`, enabled: false })
+  }
+  if (items.length) items.push({ type: 'separator' })
+
+  if (familiars.length) {
+    items.push(...familiars.map((f) => familiarItem(f, statuses.get(f.id))))
+  } else {
+    items.push({ label: 'No Familiars switched on', enabled: false })
+  }
+  items.push(
+    { type: 'separator' },
+    { label: 'Open the Hub', click: () => openInHub({ kind: 'familiar' }) },
+    squadPaused
+      ? {
+          label: 'Resume the squad',
+          click: () => trayAction('resume the squad', (h) => h.resume())
+        }
+      : {
+          label: 'Pause the squad',
+          enabled: familiars.length > 0,
+          click: () => trayAction('pause the squad', (h) => h.pause())
+        }
+  )
   return items
 }
 
-/** The tray's "Next run" line (§13 Q4); absent with nothing scheduled. */
-function nextRunItem(host: FamiliarHost): MenuItemConstructorOptions[] {
-  const next = host.scheduler.nextScheduled()
-  return next
-    ? [{ label: `Next run: ${next.label}, ${describeSlot(next.at)}`, enabled: false }]
-    : []
+/** The waiting count on the tray and app badge: the squad's open asks (Needs you). */
+function syncBadge(): void {
+  const host = getSquadHost()
+  const roster = getSquadRoster()
+  const familiars = roster?.squad.familiars ?? []
+  setTrayBadge(host ? host.askViews(familiars).length : 0)
+}
+
+// Jobs report progress often; one rebuild per burst is plenty.
+let trayTimer: ReturnType<typeof setTimeout> | null = null
+function refreshTraySoon(): void {
+  if (trayTimer) return
+  trayTimer = setTimeout(() => {
+    trayTimer = null
+    syncBadge()
+  }, 250)
 }
 
 // ── Quit prompt (Krew D21–D22) ───────────────────────────────────────────────
@@ -219,14 +317,13 @@ export function installFamiliarUptime(): void {
     trayItems
   })
   setQuitPrompt(quitPrompt)
-  onBroadcast((channel, args) => {
-    if (channel !== FAMILIAR_IPC.changed) return
-    const topic = (args[0] as { topic?: string } | undefined)?.topic
-    if (topic === 'status' || topic === 'accesses') refreshTray()
+  onBroadcast((channel) => {
+    if (channel === SQUAD_CHANGED_CHANNEL) refreshTraySoon()
   })
   settingsService.onChange(() => {
     syncLoginItem()
-    refreshTray()
+    // Switching Familiar on or off starts or stops the squad.
+    refreshTraySoon()
   })
   // At startup only an item that should exist is checked: reading it on Windows
   // runs schtasks, which every boot with Familiar off would pay for. Turning

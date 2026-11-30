@@ -1,3 +1,4 @@
+import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { execFileSync } from 'child_process'
@@ -39,17 +40,19 @@ function isRegularFile(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile()
   } catch {
+    // path does not exist or is unreadable: not a regular file
     return false
   }
 }
 
 export function isExecutableFile(filePath: string): boolean {
   try {
-    if (process.platform !== 'win32') {
+    if (!isWindows()) {
       fs.accessSync(filePath, fs.constants.X_OK)
     }
     return isRegularFile(filePath)
   } catch {
+    // accessSync throws when the file lacks the execute bit or is missing
     return false
   }
 }
@@ -59,6 +62,7 @@ function applyRealpath(filePath: string | null, realpath?: boolean): string | nu
   try {
     return fs.realpathSync(filePath)
   } catch {
+    // dangling link or unreadable path: keep the unresolved path
     return filePath
   }
 }
@@ -259,7 +263,7 @@ export function resolveExecutable(
   command: string,
   options?: ResolveExecutableOptions
 ): string | null {
-  if (process.platform === 'win32') {
+  if (isWindows()) {
     return resolveWindowsExecutable(command, options)
   }
   return resolvePosixExecutable(command, options)
@@ -292,6 +296,7 @@ function resolveCursorLauncher(shim: string, dir: string, args: string[]): Spawn
   try {
     entries = fs.readdirSync(path.join(dir, 'versions'))
   } catch {
+    // no versions dir: not a Cursor install layout we can unwrap
     return null
   }
   const versionKey = (name: string): number[] =>
@@ -333,7 +338,7 @@ const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"/i
  * Anything else, and every non-Windows platform, passes through.
  */
 export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget {
-  if (process.platform !== 'win32') return { command, args }
+  if (!isWindows()) return { command, args }
   const resolved = resolveWindowsExecutable(command)
   if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { command, args }
 
@@ -341,6 +346,7 @@ export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget
   try {
     shim = fs.readFileSync(resolved, 'utf8')
   } catch {
+    // shim unreadable: pass the original command through unchanged
     return { command, args }
   }
   const dir = path.dirname(resolved)
@@ -366,6 +372,7 @@ export function canRunExecutable(command: string, args: string[] = ['--version']
     execFileSync(command, args, { stdio: 'ignore', timeout: 5000, windowsHide: true })
     return true
   } catch {
+    // the probe is the question: a spawn error or non-zero exit means it cannot run
     return false
   }
 }

@@ -28,6 +28,7 @@ export function devRendererUrl(): string | null {
     if (LOOPBACK_HOSTS.has(url.hostname)) url.hostname = DEV_RENDERER_HOST
     return url.toString().replace(/\/$/, '')
   } catch {
+    // dev URL does not parse as a URL: use it unchanged
     return raw
   }
 }

@@ -61,6 +61,7 @@ async function branchOf(dir: string | null): Promise<string | null> {
     const branch = (await createGit(dir).revparse(['--abbrev-ref', 'HEAD'])).trim()
     return branch && branch !== 'HEAD' ? branch : null
   } catch {
+    // not a repo or git unreadable: the header says the branch is null (documented above)
     return null
   }
 }
@@ -70,6 +71,7 @@ function boardOf(pmRoot: string | null): BoardCounts | null {
   try {
     return countBoard(kanbanServiceFor(pmRoot).getBoard())
   } catch {
+    // the space has no readable board (none created yet, or unreadable): omit the counts
     return null
   }
 }
@@ -349,6 +351,7 @@ export const spaceDispatch = defineTool({
         })
       )
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Couldn't dispatch to ${resolved.entry.name}: ${errMessage(err)}`, true)
     }
   }

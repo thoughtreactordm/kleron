@@ -120,6 +120,7 @@ export function getBindingForConversation(
   try {
     return findByConversationId(storeFor(projectPath), conversationId)
   } catch {
+    // no chat.db open for this project (read-only lookup): no binding
     return null
   }
 }
@@ -307,6 +308,7 @@ async function readGit<T>(repo: string, read: Promise<T[]>): Promise<T[] | null>
   try {
     return await read
   } catch (err) {
+    // surfaced: noteGitFailure reports it once through repo health
     return noteGitFailure(repo, err).kind === 'not-a-repo' ? [] : null
   }
 }
@@ -335,6 +337,10 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     const removed = pruneBindings(storeFor(projectPath), [...live.map((w) => w.id), ...familiar])
     if (removed.length > 0) emitChanged(projectPath)
   } catch (err) {
-    console.error('[TaskWorktreeService] prune on project open failed:', err)
+    console.warn(
+      '[worktree:prune] could not prune stale bindings on space open',
+      { projectPath },
+      err
+    )
   }
 }

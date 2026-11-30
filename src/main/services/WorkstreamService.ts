@@ -103,6 +103,7 @@ export class WorkstreamService {
     try {
       raw = fs.readFileSync(this.storeFilePath(), 'utf8')
     } catch {
+      // workstreams.json not created yet: empty registry until the first mutation
       return { version: WORKSTREAM_STORE_VERSION, workstreams: [] }
     }
     let parsed: unknown

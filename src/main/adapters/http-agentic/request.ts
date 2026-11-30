@@ -4,6 +4,7 @@
 // `HttpProvider.buildBody()`. See [[kra-runtime-design]] Q1/Q4.
 
 import type { ToolResultImage } from '../../kleron-tools/toolResult'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 
@@ -23,6 +24,12 @@ export interface ChatMessage {
   tool_calls?: ToolCall[]
   /** Present on `tool` role replies — correlates to a ToolCall.id (card 3). */
   tool_call_id?: string
+  /**
+   * The gateway's `reasoning_details` from an assistant turn that requested
+   * tools, echoed back as-is: a thinking model's tool continuation needs its
+   * signed reasoning blocks, or the upstream rejects the next request.
+   */
+  reasoning_details?: unknown[]
   /**
    * Images for a vision model, on the user turn the loop appends after tool
    * results (tool-role messages are text-only on most upstreams). Providers map
@@ -55,6 +62,11 @@ export interface NormalizedRequest {
   numCtx?: number
   think?: OllamaThinkSetting
   keepAlive?: string | number
+  /**
+   * Gateway reasoning effort (OpenRouter / Vercel AI Gateway `reasoning.effort`).
+   * Set only for a level the model's catalog lists; omitted leaves the model default.
+   */
+  reasoningEffort?: ReasoningEffort
 }
 
 /**
@@ -126,6 +138,7 @@ export function buildChatBody(req: NormalizedRequest): Record<string, unknown> {
   if (typeof req.temperature === 'number' && Number.isFinite(req.temperature)) {
     body.temperature = req.temperature
   }
+  if (req.reasoningEffort) body.reasoning = { effort: req.reasoningEffort }
   return body
 }
 

@@ -47,6 +47,7 @@ function git(args: string[], cwd: string): Promise<string> {
  * remote) still lists the local tags; a failed list throws.
  */
 export async function listProjectTags(projectRoot: string): Promise<ProjectTag[]> {
+  // offline or no remote: the local tags still list below
   await git(['fetch', '--tags', '--quiet', '--no-recurse-submodules'], projectRoot).catch(() => '')
   const out = await git(
     ['for-each-ref', 'refs/tags', '--format=%(creatordate:unix)%09%(refname:strip=2)'],
@@ -64,6 +65,7 @@ export async function listProjectTags(projectRoot: string): Promise<ProjectTag[]
 /** The commits `tag` adds since the nearest earlier tag, merges left out. */
 export async function readTagLog(projectRoot: string, tag: string): Promise<TagLog> {
   const ref = `refs/tags/${tag}`
+  // the first tag has no earlier one to describe: previous is null
   const previous =
     (
       await git(['describe', '--tags', '--abbrev=0', `${ref}^`], projectRoot).catch(() => '')

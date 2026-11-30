@@ -165,3 +165,36 @@ describe('buildChatBody', () => {
     expect(body.tools).toHaveLength(1)
   })
 })
+
+describe('parseOpenAiCompatChunk — gateway reasoning', () => {
+  const sse = (delta: unknown): string => `data: ${JSON.stringify({ choices: [{ delta }] })}\n`
+
+  it('streams delta.reasoning as thinking, never as text', () => {
+    const state = createStreamState()
+    const out = parseOpenAiCompatChunk(
+      sse({ reasoning: 'Let me ' }) + sse({ reasoning: 'think' }),
+      state
+    )
+    expect(out.thinkingDelta).toBe('Let me think')
+    expect(out.textDelta).toBeUndefined()
+  })
+
+  it('merges reasoning_details fragments by index, last signature winning', () => {
+    const state = createStreamState()
+    parseOpenAiCompatChunk(
+      sse({ reasoning_details: [{ type: 'reasoning.text', text: 'Step ', index: 0 }] }) +
+        sse({ reasoning_details: [{ type: 'reasoning.text', text: 'one', index: 0 }] }) +
+        sse({
+          reasoning_details: [
+            { type: 'reasoning.text', signature: 'sig', index: 0 },
+            { type: 'reasoning.encrypted', data: 'xyz', index: 1 }
+          ]
+        }),
+      state
+    )
+    expect(state.reasoningDetails).toEqual([
+      { type: 'reasoning.text', text: 'Step one', signature: 'sig', index: 0 },
+      { type: 'reasoning.encrypted', data: 'xyz', index: 1 }
+    ])
+  })
+})

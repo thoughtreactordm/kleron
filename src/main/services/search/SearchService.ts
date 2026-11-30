@@ -7,6 +7,7 @@
 // `rg` on PATH is the fallback.
 // =============================================================================
 
+import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from 'child_process'
 import { randomUUID } from 'crypto'
 import { createRequire } from 'module'
@@ -80,7 +81,7 @@ interface ActiveSearch {
  * archive, then a system `rg`. Null when neither can be executed.
  */
 export function resolveRipgrepBinary(): string | null {
-  const bin = process.platform === 'win32' ? 'rg.exe' : 'rg'
+  const bin = isWindows() ? 'rg.exe' : 'rg'
   const spec = `@vscode/ripgrep-${process.platform}-${process.arch}/bin/${bin}`
   try {
     const unpacked = unpackedPath(nodeRequire.resolve(spec))
@@ -173,6 +174,7 @@ export class SearchService {
         search.remaining += 1
         this.attach(search, child, root)
       } catch (err) {
+        // surfaced: stored on the search and reported to the renderer when it finishes
         search.error ??= err instanceof Error ? err.message : String(err)
       }
     }

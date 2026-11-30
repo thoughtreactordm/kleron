@@ -1,3 +1,4 @@
+import { isMac, isWindows } from '@shared/platform'
 import { computed } from 'vue'
 
 import type { AgentConfig } from '@renderer/types'
@@ -25,13 +26,8 @@ import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCata
 export const OLLAMA_AGENT_PREFIX = 'ollama:'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
-const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
-const AGENT_SHELL: ResolvedTerminalShellId =
-  window?.api?.platform === 'win32'
-    ? 'powershell'
-    : window?.api?.platform === 'darwin'
-      ? 'zsh'
-      : 'bash'
+const CODEX_CMD = isWindows() ? 'codex.cmd' : 'codex'
+const AGENT_SHELL: ResolvedTerminalShellId = isWindows() ? 'powershell' : isMac() ? 'zsh' : 'bash'
 
 /** Claude Code headless flags — includes --dangerously-skip-permissions for non-interactive writes */
 const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-skip-permissions'
@@ -353,7 +349,10 @@ function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): Agen
     shell: AGENT_SHELL,
     supportsRemoteControl: false,
     supportsResume: false,
-    supportsEffort: false,
+    // Only the levels the gateway's catalog lists for this model, so the
+    // picker never offers one the upstream would reject or ignore.
+    supportsEffort: !!m.efforts?.length,
+    ...(m.efforts?.length && { validEfforts: m.efforts }),
     supportsStreamInput: false,
     supportsVision: m.vision,
     supportsToolUse: m.tools,

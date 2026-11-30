@@ -3,7 +3,7 @@ taskId: 01M8JR10XGBK4EVPG5K9K0636E
 title: >-
   Headless check runner + output parsers (exit, tsc, eslint, vitest/jest) +
   digest
-status: backlog
+status: todo
 priority: high
 labels:
   - v1
@@ -12,9 +12,9 @@ workstream: WS43
 workstreamId: WS43-7
 dependsOn:
   - 01M8JR0BXHFEX45998Z0K82P5A
-order: 49
+order: 27
 created: '2026-11-29T04:11:49.038Z'
-updated: '2026-11-29T04:11:49.038Z'
+updated: '2026-11-29T23:32:04.587Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 F, Runner and Parsers (K25, K27, K46).
 

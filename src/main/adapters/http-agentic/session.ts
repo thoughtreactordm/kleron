@@ -61,6 +61,7 @@ import { closeOpenToolCalls, flattenToolHistory, type ChatMessage, type ToolCall
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 
 interface HttpSessionEntry {
   conversationId: string
@@ -111,6 +112,8 @@ interface HttpSessionEntry {
   permissionMode: PermissionMode
   /** Probed context window from the provider catalog, when known. */
   contextLength?: number
+  /** The chat's effort, kept only when the model's catalog lists it (gateways only). */
+  reasoningEffort?: ReasoningEffort
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -180,7 +183,14 @@ export class HttpAgenticSession {
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.
-    const { capabilities, contextLength } = await resolveModelCapabilities(provider, brand, model)
+    const { capabilities, contextLength, efforts } = await resolveModelCapabilities(
+      provider,
+      brand,
+      model
+    )
+    // A level the catalog doesn't list for this model (a sticky pick from
+    // another agent) is dropped, so the model runs at its own default.
+    const reasoningEffort = efforts?.find((e) => e === opts.effort)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
     const scope = chatToolScope({
@@ -230,7 +240,8 @@ export class HttpAgenticSession {
       ...(numCtx && { numCtx }),
       markerCallSeq: 0,
       permissionMode: 'default',
-      contextLength
+      contextLength,
+      ...(reasoningEffort && { reasoningEffort })
     }
     // A resumed history already opens with a system prompt; this replaces it.
     this.refreshKleronGate(entry)
@@ -240,6 +251,7 @@ export class HttpAgenticSession {
       terminalId,
       brand,
       model,
+      ...(reasoningEffort && { effort: reasoningEffort }),
       ...(resumeId && { resumed: !!kept })
     })
     return terminalId
@@ -299,6 +311,7 @@ export class HttpAgenticSession {
     try {
       return settingsService.get('agents.mcp.enabled')
     } catch {
+      // settings not readable: MCP stays enabled, its default
       return true
     }
   }
@@ -308,6 +321,7 @@ export class HttpAgenticSession {
     try {
       return settingsService.get('agents.httpAgentic.temperature')
     } catch {
+      // settings not readable: use the provider's default temperature
       return undefined
     }
   }
@@ -323,6 +337,7 @@ export class HttpAgenticSession {
       const n = settingsService.get('ollama.numCtx')
       return typeof n === 'number' && n > 0 ? n : undefined
     } catch {
+      // settings not readable: fall back to the model's default context window
       return undefined
     }
   }
@@ -332,6 +347,7 @@ export class HttpAgenticSession {
     try {
       return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
     } catch {
+      // settings not readable: leave keep_alive to Ollama
       return undefined
     }
   }
@@ -543,6 +559,7 @@ export class HttpAgenticSession {
       temperature: this.samplingTemperature(),
       numCtx: entry.numCtx ?? this.contextWindow(),
       keepAlive: entry.brand === 'ollama' ? this.keepAlive() : undefined,
+      reasoningEffort: entry.reasoningEffort,
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal),
@@ -677,6 +694,7 @@ export class HttpAgenticSession {
     try {
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
     } catch {
+      // surfaced: the model's malformed arguments come back to it as the tool's error result
       const content = `Invalid JSON arguments for '${toolName}': ${call.function.arguments}`
       this.emitToolResult(entry, call.id, content, true)
       return { content, isError: true }
@@ -829,6 +847,7 @@ export class HttpAgenticSession {
         message: decision.message
       }
     } catch (err) {
+      // surfaced: a denial whose message becomes the tool's error result (also covers a cancelled prompt)
       return { allowed: false, message: err instanceof Error ? err.message : 'Cancelled' }
     }
   }

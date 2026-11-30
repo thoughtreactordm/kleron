@@ -114,7 +114,9 @@ export class WhisperModelInstaller {
       await fs.promises.rename(part, target)
       return target
     } catch (err) {
-      await fs.promises.rm(part, { force: true }).catch(() => {})
+      await fs.promises.rm(part, { force: true }).catch(() => {
+        // partial download cleanup; the original error is rethrown below
+      })
       if (err instanceof ModelChecksumMismatchError) throw err
       throw new ModelDownloadError(
         `Failed to download whisper model '${spec.id}': ${err instanceof Error ? err.message : String(err)}`

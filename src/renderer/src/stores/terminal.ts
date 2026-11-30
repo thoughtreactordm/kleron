@@ -1,3 +1,4 @@
+import { isMac, isWindows } from '@shared/platform'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { TerminalTab, TerminalPane, TerminalGroup } from '../types/terminal'
@@ -13,10 +14,6 @@ import { spaceSlots, type SlotKey } from '../composables/spaceScope'
 import type { SpaceId } from '@shared/spaces'
 import { copyCommandAction, notifyError, type NotifyErrorAction } from '../utils/notifyError'
 import { openSettingsAt } from '../composables/openSettingsAt'
-
-const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
-const isWin = platform === 'win32'
-const isMac = platform === 'darwin'
 
 /** Id of the primary terminal group — mirrors the preset-built `terminal` Dockview panel. */
 export const PRIMARY_TERMINAL_GROUP_ID = 'terminal'
@@ -55,7 +52,7 @@ function fallbackShellInfo(requested?: TerminalShellId): TerminalShellInfo {
     }
   }
 
-  const id = isWin ? 'powershell' : isMac ? 'zsh' : 'bash'
+  const id = isWindows() ? 'powershell' : isMac() ? 'zsh' : 'bash'
   return {
     id,
     label: getShellLabel(id),

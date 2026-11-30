@@ -161,6 +161,7 @@ export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
       }
     }
   } catch (err) {
+    // surfaced: returned as ok:false with the file's error
     if (err instanceof FileError) return { ok: false, error: err.message }
     // Everything else is js-yaml rejecting the frontmatter.
     return { ok: false, error: `the frontmatter isn't valid YAML: ${(err as Error).message}` }

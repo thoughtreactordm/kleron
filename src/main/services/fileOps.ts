@@ -24,6 +24,7 @@ export function statOrNull(p: string): fs.Stats | null {
   try {
     return fs.statSync(p)
   } catch {
+    // path does not exist (or is unreadable): the caller treats it as absent
     return null
   }
 }
@@ -33,6 +34,7 @@ function lstatOrNull(p: string): fs.Stats | null {
   try {
     return fs.lstatSync(p)
   } catch {
+    // nothing at this path: the caller treats it as absent
     return null
   }
 }
@@ -321,6 +323,7 @@ export class FileOpsService {
           try {
             await moveAcrossDevices(path.join(dir, done.staged), done.origin)
           } catch {
+            // surfaced: collected in `stuck` and named in the error thrown below
             stuck.push(done.origin)
           }
         }
@@ -408,6 +411,7 @@ export class FileOpsService {
     try {
       ids = fs.readdirSync(this.deps.trashDir).filter((id) => STAGE_ID_RE.test(id))
     } catch {
+      // no holding area yet (nothing was ever staged): nothing to flush
       return
     }
     for (const id of ids) {
@@ -562,6 +566,7 @@ function readManifest(dir: string): StageManifest | null {
     const parsed = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')) as StageManifest
     return typeof parsed?.pid === 'number' && Array.isArray(parsed.entries) ? parsed : null
   } catch {
+    // manifest missing or corrupt: the stage is treated as unowned
     return null
   }
 }

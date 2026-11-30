@@ -108,7 +108,7 @@ export class SquadRoster {
   /** Re-read the folder now. Reloads run one at a time. */
   reload(): Promise<SquadSnapshot> {
     const next = this.queue.then(() => this.load())
-    this.queue = next.catch(() => undefined)
+    this.queue = next.catch(() => undefined) // the caller gets the error; the queue just moves on
     return next
   }
 

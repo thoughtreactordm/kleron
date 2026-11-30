@@ -232,6 +232,7 @@ export function parseCodexTokenCountLine(line: string): Record<string, unknown> 
   try {
     parsed = JSON.parse(trimmed)
   } catch {
+    // partially written or non-JSON log line: skip it (per line, so not logged)
     return null
   }
   if (!parsed || typeof parsed !== 'object') return null
@@ -278,6 +279,7 @@ async function getSubdirs(
     }
     return sortNumericDesc(subdirs)
   } catch {
+    // no Codex sessions directory yet: no sessions to read
     return []
   }
 }
@@ -347,6 +349,7 @@ async function scanCodexSessions(
     try {
       content = await readFileFn(filePath)
     } catch {
+      // rollout file rotated or removed since listing: try the next one
       continue
     }
 
@@ -476,7 +479,8 @@ export function createCodexUsageFetcher(
   const statFn = options.stat ?? defaultStat
   const run =
     options.runCommand ??
-    cliRunner(process.platform === 'win32' ? 'codex.cmd' : 'codex', {
+    // Bare name: cliRunner spawns via resolveSpawnTarget, which walks PATHEXT.
+    cliRunner('codex', {
       cwdName: 'kleron-codex-usage',
       timeoutMs: CODEX_COMMAND_TIMEOUT_MS
     })

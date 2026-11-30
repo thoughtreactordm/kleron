@@ -337,6 +337,7 @@ export function loadLspJson(filePath: string, scope?: UserServerScope): LoadResu
     const text = fs.readFileSync(filePath, 'utf-8')
     raw = JSON.parse(text)
   } catch (err) {
+    // surfaced: returned in `errors` for the caller to report
     return {
       configs: [],
       errors: [
@@ -455,6 +456,7 @@ export function appendGlobalUserServer(
     try {
       parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
     } catch (err) {
+      // surfaced: returned as ok:false with the parse error
       return {
         ok: false,
         errors: [
@@ -476,6 +478,7 @@ export function appendGlobalUserServer(
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, 'utf-8')
   } catch (err) {
+    // surfaced: returned as ok:false with the error text
     return {
       ok: false,
       errors: [`failed to write ${filePath}: ${err instanceof Error ? err.message : String(err)}`]

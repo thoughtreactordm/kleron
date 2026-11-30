@@ -61,6 +61,7 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
     try {
       inhibitor = deps.spawnInhibitor(why)
     } catch (err) {
+      // surfaced: reported once through warnOnce
       warnOnce(`logind inhibitor failed to start (${errorText(err)})`)
       return
     }
@@ -111,6 +112,7 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
         tracked = true
         if (!osHeld) acquire(reason)
       } catch (err) {
+        // surfaced: reported once through warnOnce
         warnOnce(`idle-sleep block failed (${errorText(err)})`)
       }
       let released = false
@@ -123,6 +125,7 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
         try {
           releaseOs()
         } catch (err) {
+          // surfaced: reported once through warnOnce
           warnOnce(`releasing the idle-sleep block failed (${errorText(err)})`)
         }
       }

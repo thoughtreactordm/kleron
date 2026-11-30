@@ -138,6 +138,7 @@ function defaultResolveCwd(): string {
     }
     return getCurrentProjectPath() ?? ''
   } catch {
+    // project state module unavailable: no cwd, callers fall back
     return ''
   }
 }
@@ -221,6 +222,7 @@ export class DelegateExecutor implements Executor {
       model = routed ? routed.id : (resolved as string | null)
       if (model) parseDelegateId(model)
     } catch (err) {
+      // surfaced: finish('failed') reports the error on the execution
       const message =
         err instanceof DelegateIdError
           ? err.message
@@ -312,6 +314,7 @@ export class DelegateExecutor implements Executor {
       })
       return handle
     } catch (err) {
+      // surfaced: finish('failed') reports the error on the execution
       const message = err instanceof Error ? err.message : String(err)
       finish('failed', { error: message })
       return handle

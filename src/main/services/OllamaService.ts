@@ -238,6 +238,7 @@ export class OllamaService {
       this.probeCache.set(model, probe)
       return probe
     } catch {
+      // daemon down or model unknown: report no capabilities (not cached, so it is re-probed)
       return { tools: false }
     }
   }
@@ -289,7 +290,8 @@ export class OllamaService {
           try {
             chunk = JSON.parse(line)
           } catch {
-            return // skip malformed lines
+            // a partial or non-JSON NDJSON line; skip it, per-chunk so not logged
+            return
           }
           if (chunk.error) throw new Error(chunk.error)
           const total = chunk.total ?? 0

@@ -21,6 +21,7 @@ function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
   try {
     return settingsService.get(key)
   } catch {
+    // settings not readable: use the caller's default
     return fallback
   }
 }
@@ -77,6 +78,7 @@ export const kiroAcpSession = new KiroAcpSession({
     try {
       return settingsService.get('chat.allowAutoPermission') !== false
     } catch {
+      // settings not readable: auto-permission stays allowed, its default
       return true
     }
   }

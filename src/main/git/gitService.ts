@@ -9,10 +9,18 @@ import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectSta
 // backs up simple-git's task queue ahead of the actual `add`. Pinning the config
 // per-invocation makes the panel correct regardless of the user's global git
 // setup; line-ending policy is owned by the repo's .gitattributes instead.
-const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false']
+//
+// `core.fsmonitor=false`: an fsmonitor is a command git runs on every status,
+// and the panel polls status. A sandboxed agent that can write `.git/config`
+// (Codex, spec-agent-sandboxing S9) could plant one and have Kleron run it
+// outside the sandbox mid-turn. fsmonitor only speeds up status, so Kleron's
+// own git never uses it.
+const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 
 export function createGit(projectPath: string): SimpleGit {
-  return simpleGit(projectPath, { config: GIT_CONFIG })
+  // simple-git refuses any `core.fsmonitor` value, `false` included, unless the
+  // key is allowed. Kleron only ever sets it to `false`, above.
+  return simpleGit(projectPath, { config: GIT_CONFIG, allowConfig: ['core.fsmonitor'] })
 }
 
 // getGit() resolves through the workspace's active repo (WS19-13) — a folder or a
@@ -45,6 +53,7 @@ export async function stageOwnedFile(filePath: string): Promise<boolean> {
   try {
     top = (await createGit(path.dirname(resolved)).revparse(['--show-toplevel'])).trim()
   } catch {
+    // revparse throws when the file is outside any repo: documented as "stage nothing"
     return false
   }
   const git = createGit(top)

@@ -1640,7 +1640,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands.',
+      'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands. Git commits still work.',
     group: 'agents',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
@@ -1649,9 +1649,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Sandbox Cursor Chats',
     valueType: 'boolean',
     default: false,
-    description: 'Run Cursor chats with --sandbox enabled to confine where its commands can write.',
+    description:
+      "Not supported yet: Cursor needs --force for Kleron's tools, and --force turns its sandbox off.",
     group: 'agents',
-    tier: 'ungated' // safety control: every mode must be able to turn it on
+    tier: 'ungated', // safety control: every mode must be able to turn it on
+    // Retired from the UI and the spawn (WS11-10): kept so stored values still load.
+    hidden: true
   },
 
   // ── Project Management — Kanban ───────────────────────────────────────────

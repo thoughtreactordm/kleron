@@ -94,6 +94,7 @@ export const openProject = defineTool({
         return textResult(`"${projectPath}" is not a directory.`, true)
       }
     } catch {
+      // realpath/stat throw when the path does not exist; reported to the agent as a result
       return textResult(`No directory exists at "${projectPath}".`, true)
     }
     const name = basename(resolved)
@@ -149,6 +150,7 @@ export const createProject = defineTool({
         return textResult(`Parent path "${parentPath}" is not a directory.`, true)
       }
     } catch {
+      // realpath/stat throw when the parent does not exist; reported to the agent as a result
       return textResult(`Parent directory does not exist: "${parentPath}".`, true)
     }
 
@@ -164,6 +166,7 @@ export const createProject = defineTool({
       // pointing a one-off KanbanService at the target root.
       new KanbanService(() => target).init()
     } catch (err) {
+      // surfaced: becomes the tool's error result
       return textResult(`Failed to create project: ${errMessage(err)}`, true)
     }
 
@@ -250,6 +253,7 @@ async function folderWorktrees(folderPath: string): Promise<{ path: string; bran
   try {
     return (await listWorktrees(folderPath)).map((w) => ({ path: w.path, branch: w.branch }))
   } catch {
+    // not a git repo or git unavailable: shown as no agent worktrees
     return []
   }
 }

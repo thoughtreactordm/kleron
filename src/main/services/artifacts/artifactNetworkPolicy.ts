@@ -80,6 +80,7 @@ export function decideRequest(url: string, allowlist: readonly string[]): Artifa
   try {
     parsed = new URL(url)
   } catch {
+    // surfaced: the denial reason 'Malformed URL' goes back to the caller
     return { allow: false, reason: 'Malformed URL' }
   }
 

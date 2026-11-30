@@ -1,3 +1,4 @@
+import { foldPathCase } from '@shared/platform'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -29,9 +30,6 @@ export function shouldReloadAppAfterFailedLoad(
 }
 
 function samePath(a: string, b: string): boolean {
-  const norm = (p: string): string => {
-    const resolved = path.resolve(p)
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-  }
+  const norm = (p: string): string => foldPathCase(path.resolve(p))
   return norm(a) === norm(b)
 }

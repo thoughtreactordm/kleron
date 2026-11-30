@@ -53,6 +53,9 @@ import {
   listClaimedByOthers
 } from '../services/ProjectClaimRegistry'
 import { getMainWindow } from '../window/WindowManager'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import type { DiagLevel } from '../../shared/diagnostics'
+import { errorMessage } from '../../shared/errorStrategy'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import {
   localPath,
@@ -180,6 +183,45 @@ function pointLspAtVisible(): void {
   lspSpaceId = id
 }
 
+/** A space's folder on this machine, for its diagnostics lines. */
+function spaceRoot(id: SpaceId | null | undefined): string | null {
+  const entry = id ? getSpaceEntry(id) : undefined
+  return entry ? localPath(entry) : null
+}
+
+/**
+ * One `diagnostics.jsonl` line for a space lifecycle step (WS26-6), so QA can
+ * follow opens, switches and closes from the log alone.
+ */
+function recordSpace(
+  level: DiagLevel,
+  tag: string,
+  msg: string,
+  id: SpaceId | null | undefined,
+  data: Record<string, unknown> = {},
+  root: string | null = spaceRoot(id)
+): void {
+  getDiagnosticsLog().record({
+    src: 'main',
+    level,
+    tag,
+    msg,
+    data: { spaceId: id ?? null, root, ...data }
+  })
+}
+
+/** Record a show / hide / suspend / close outcome. */
+function recordLifecycle(
+  tag: string,
+  id: SpaceId | null | undefined,
+  root: string | null,
+  result: SpaceLifecycleResult
+): SpaceLifecycleResult {
+  if (result.ok) recordSpace('info', tag, 'ok', id, {}, root)
+  else recordSpace('warn', tag, `refused: ${result.reason}`, id, { reason: result.reason }, root)
+  return result
+}
+
 /** Release a claim unless another live space still holds that folder. */
 function releaseUnlessLive(root: string): void {
   if (!getLiveRoots().includes(root)) releaseProject(root)
@@ -193,6 +235,26 @@ function releaseUnlessLive(root: string): void {
  * project folder.
  */
 export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
+  const data = { kind: input.kind }
+  let result: SpaceOpenResult
+  try {
+    result = openSpaceUnlogged(input)
+  } catch (err) {
+    recordSpace('warn', 'space:open', `failed: ${errorMessage(err)}`, null, data, input.path)
+    throw err
+  }
+  if (result.ok) {
+    const opened = { ...data, unavailable: result.unavailable }
+    recordSpace('info', 'space:open', 'ok', result.spaceId, opened, input.path)
+  } else {
+    const refused = { ...data, reason: result.reason, unavailable: result.unavailable }
+    const detail = result.holder ? { ...refused, holder: result.holder } : refused
+    recordSpace('warn', 'space:open', `refused: ${result.reason}`, null, detail, input.path)
+  }
+  return result
+}
+
+function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
   const location = { type: 'local' as const, path: input.path }
   const known = findSpaceId({ kind: input.kind, location })
   if (known && isSpaceLive(known)) return { ok: true, spaceId: known, unavailable: [] }
@@ -239,6 +301,10 @@ export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
 
 /** Make a live space the visible one. Nothing else of any space changes (H2). */
 export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
+  return recordLifecycle('space:show', id, spaceRoot(id), showSpaceUnlogged(id))
+}
+
+function showSpaceUnlogged(id: SpaceId): SpaceLifecycleResult {
   if (!showSpace(id)) return { ok: false, reason: 'unknown' }
   // The registry is rescoped first, so a released space reattaches against its
   // own project's lsp.json.
@@ -250,8 +316,14 @@ export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
 
 /** Leave the visible space for the Hub. Tears nothing down and keeps every claim (H2, H28). */
 function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
-  if (id !== undefined && !isSpaceLive(id)) return { ok: false, reason: 'unknown' }
+  // No id hides the visible space, so name it before it stops being visible.
+  const hidden = id ?? getVisibleSpaceId()
+  const root = spaceRoot(hidden)
+  if (id !== undefined && !isSpaceLive(id)) {
+    return recordLifecycle('space:hide', hidden, root, { ok: false, reason: 'unknown' })
+  }
   hideSpace(id)
+  recordLifecycle('space:hide', hidden, root, { ok: true })
   // Starts the hidden space's grace period. A Hub peek shorter than it keeps tsserver.
   languageServerManager.setVisibleSpace(getVisibleSpaceId())
   broadcastLiveSpaces()
@@ -276,7 +348,9 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   for (const root of released) closeChatDatabase(root)
   await getPreviewSessionManager()
     .stopDevServersOutside(getLiveRoots())
-    .catch(() => {})
+    .catch((err) => {
+      console.warn('[space:close] could not stop dev servers', { spaceId: id }, err)
+    })
   syncWatchers()
   if (lspSpaceId === id) pointLspAtVisible()
   broadcastLiveSpaces()
@@ -290,6 +364,17 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
  * longer live just clears it.
  */
 async function endSpaceInMain(id: SpaceId, suspend: boolean): Promise<SpaceLifecycleResult> {
+  const tag = suspend ? 'space:suspend' : 'space:close'
+  const root = spaceRoot(id)
+  try {
+    return recordLifecycle(tag, id, root, await endSpaceUnlogged(id, suspend))
+  } catch (err) {
+    recordSpace('warn', tag, `failed: ${errorMessage(err)}`, id, {}, root)
+    throw err
+  }
+}
+
+async function endSpaceUnlogged(id: SpaceId, suspend: boolean): Promise<SpaceLifecycleResult> {
   const ended = await closeSpaceInMain(id)
   if (ended.ok) {
     setSpaceSuspended(id, suspend)
@@ -304,6 +389,8 @@ interface RestoreTarget {
   kind: SpaceKind
   path: string
   name: string
+  /** The saved registry id; absent for the legacy `activeProject` target. */
+  id?: SpaceId
 }
 
 /**
@@ -331,7 +418,7 @@ function restoreTargets(
     const at = entry ? localPath(entry) : null
     if (!entry || !at) continue
     if (id === saved.visible) visible = targets.length
-    targets.push({ kind: entry.kind, path: at, name: entry.name })
+    targets.push({ kind: entry.kind, path: at, name: entry.name, id })
   }
   return { targets, visible }
 }
@@ -353,19 +440,28 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
   let shown: SpaceId | null = null
   try {
     targets.forEach((target, i) => {
-      const fail = (reason: SpaceRestoreFailure['reason'], holder?: ClaimHolder): void => {
+      const fail = (
+        reason: SpaceRestoreFailure['reason'],
+        holder?: ClaimHolder,
+        error?: string
+      ): void => {
         restoreFailures.push(
           holder ? { name: target.name, reason, holder } : { name: target.name, reason }
         )
+        const detail = { name: target.name, reason, ...(holder ? { holder } : {}) }
+        const msg = `not restored: ${reason}${error ? ` (${error})` : ''}`
+        recordSpace('warn', 'space:restore', msg, target.id, detail, target.path)
       }
       if (!fs.existsSync(target.path)) return fail('missing')
       try {
         const opened = openSpaceInMain(target)
         if (!opened.ok) return fail(opened.reason, opened.holder)
         if (i === visible) shown = opened.spaceId
+        const restored = { name: target.name, visible: i === visible }
+        recordSpace('info', 'space:restore', 'restored', opened.spaceId, restored, target.path)
       } catch (err) {
         console.error('[spaces] reopening a space at launch failed:', target.path, err)
-        fail('unavailable')
+        fail('unavailable', undefined, errorMessage(err))
       }
     })
     if (shown) showSpaceInMain(shown)

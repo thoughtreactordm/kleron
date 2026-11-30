@@ -37,6 +37,7 @@ export function registerStoreHandlers(): void {
       store.set(key, value)
       event.returnValue = { ok: true }
     } catch (err) {
+      // surfaced: returned to the renderer synchronously as ok:false
       event.returnValue = { ok: false, error: String(err) }
     }
   })

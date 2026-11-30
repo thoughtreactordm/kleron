@@ -18,6 +18,7 @@ function readJson(file: string): Record<string, unknown> | null {
     const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
   } catch {
+    // the agent's MCP config is optional: missing or malformed JSON names no servers
     return null
   }
 }
@@ -35,6 +36,7 @@ function codexServers(home: string): string[] {
       (m) => m[1] ?? m[2]
     )
   } catch {
+    // no Codex config on this machine (or unreadable): it just names no servers
     return []
   }
 }

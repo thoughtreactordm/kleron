@@ -4,6 +4,7 @@
 // settings per call, so an edit applies at once, and owns the focus gate (N4)
 // and the ntfy relay's away test (N3).
 
+import { isLinux } from '@shared/platform'
 import { BrowserWindow, powerMonitor } from 'electron'
 import {
   NOTIFICATIONS_IPC,
@@ -58,8 +59,7 @@ export function osWants(type: NotificationType): boolean {
  * trusted there (spec-notifications §7). WS34-6 probes it on Hyprland.
  */
 const idleUntrusted = (): boolean =>
-  process.platform === 'linux' &&
-  (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)
+  isLinux() && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)
 
 /**
  * The screen is locked or the system has been idle 5 minutes. Where idle time
@@ -114,6 +114,7 @@ function deliverNtfy(type: NotificationType, push: NonNullable<NotifyRequest['pu
     priority: push.priority ?? 3,
     tags: push.tags ?? []
   }).catch((err) => {
+    // surfaced: logged here; a failed push never blocks the notification path
     console.warn(
       `[notifications] ntfy push "${type}" failed:`,
       err instanceof Error ? err.message : err

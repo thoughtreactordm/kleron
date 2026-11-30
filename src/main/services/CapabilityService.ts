@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 
-import { resolveLoginShellPATH } from './shells'
+import { resolveLoginShellPATH } from '../platform'
 import { resolveExecutable, resolveSpawnTarget } from '../platform/executable'
 import { resolvePiperBinary } from './speech/piperPaths'
 import { resolveWhisperBinary } from './speech/whisperPaths'
@@ -33,7 +33,9 @@ export function cachedCapabilities(): CapabilityMap | null {
   return _cache
 }
 
-const CODEX_CMD = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+// Bare name: resolveExecutable/resolveSpawnTarget walk PATHEXT, so npm's
+// `codex.cmd` and a standalone `codex.exe` both resolve.
+const CODEX_CMD = 'codex'
 
 /**
  * Probe whether a CLI is present by running a cheap, side-effect-free command.
@@ -62,6 +64,7 @@ async function runCli(
     })
     return { found: true, output: `${stdout}${stderr}` }
   } catch (err) {
+    // non-zero exit or timeout still means the binary exists; only ENOENT is "not found"
     const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string }
     return { found: e.code !== 'ENOENT', output: `${e.stdout ?? ''}${e.stderr ?? ''}` }
   }
@@ -110,6 +113,7 @@ function probeBundled(resolve: () => string): { available: boolean; detail?: str
   try {
     return { available: true, detail: resolve() }
   } catch (err) {
+    // surfaced: the error message becomes the capability's `detail`
     return { available: false, detail: err instanceof Error ? err.message : String(err) }
   }
 }

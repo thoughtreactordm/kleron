@@ -258,7 +258,9 @@ export class ConnectorHub {
   /** One send at a time: a request's first message must open its thread before the next looks for it. */
   private inOrder(work: () => Promise<MessageRef | null>): Promise<MessageRef | null> {
     const sent = this.sending.then(work)
-    this.sending = sent.catch(() => {})
+    this.sending = sent.catch(() => {
+      // the failure reaches this send's own caller; the chain only keeps the order
+    })
     return sent
   }
 
@@ -425,6 +427,7 @@ export class ConnectorHub {
       const identity = await this.pairing.identity(provider)
       if (identity) bot = { name: identity.name, inviteUrl: identity.inviteUrl }
     } catch (err) {
+      // surfaced: returned to Settings as tokenError
       tokenError = errorText(err)
     }
     return {
@@ -591,7 +594,9 @@ export class ConnectorHub {
       this.adapter = null
       this.failure = { provider, message: errorText(err) }
       console.warn(`[familiar] the ${provider} connector failed to start:`, errorText(err))
-      await adapter.stop().catch(() => {})
+      await adapter.stop().catch(() => {
+        // the adapter never started, so there may be nothing to stop; the start failure is logged above
+      })
     }
   }
 

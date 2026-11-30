@@ -21,7 +21,7 @@
 ## Stack
 
 - Electron 45 + `electron-vite` 6 (Vite 8)
-- Vue 3 + Vue Router + Pinia
+- Vue 3 + Pinia
 - TypeScript across main, preload, renderer, and shared code
 - `@nuxt/ui` v4 as the renderer component library, Tailwind CSS v4
 - Dockview (panel system)

@@ -19,6 +19,7 @@ export function registerSpeechHandlers(): void {
       try {
         return { ok: true, result: await speechService.synthesize(id, provider, opts) }
       } catch (err) {
+        // surfaced: returned to the renderer as ok:false with an error payload
         return { ok: false, error: errorToPayload(err) }
       }
     }
@@ -35,6 +36,7 @@ export function registerSpeechHandlers(): void {
     try {
       return { ok: true, result: await speechService.listTtsVoices(provider) }
     } catch (err) {
+      // surfaced: returned to the renderer as ok:false with an error payload
       return { ok: false, error: errorToPayload(err) }
     }
   })
@@ -49,6 +51,7 @@ export function registerSpeechHandlers(): void {
       try {
         return { ok: true, result: await speechService.transcribe(id, provider, opts) }
       } catch (err) {
+        // surfaced: returned to the renderer as ok:false with an error payload
         return { ok: false, error: errorToPayload(err) }
       }
     }
@@ -70,6 +73,7 @@ export function registerSpeechHandlers(): void {
       })
       return { ok: true }
     } catch (err) {
+      // surfaced: returned to the renderer as ok:false with an error payload
       return { ok: false, error: errorToPayload(err) }
     }
   })
