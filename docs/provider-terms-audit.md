@@ -254,7 +254,7 @@ Kleron never runs `agy -p` *(2026-11-27: a plan-usage reader that ran `agy -p /u
 7. *(Open: an action for the publisher, not code.)* **Agree to Anthropic's Commercial Terms** as the party shipping Claude Code inside a product (§3.1). Paperwork, but it is the stated condition on a permission Kleron is relying on.
 8. *(Done in WS40-13: `chat.codexSandbox` and `chat.cursorSandbox`, default off.)* **Make the Codex/Cursor sandbox bypass a visible setting** rather than a hardcoded flag — safety hygiene, and it keeps Kleron clear of "may not remove, disable, or restrict" style conditions if a vendor ever adds one.
 9. *(Done: Antigravity's opt-in alert, the OpenRouter section in Providers & Keys, and the Codex & Cursor block in Agent runtimes.)* **Surface per-provider data handling in Settings.** Antigravity's terms permit human review of Interactions and use for training with telemetry off; OpenRouter's opt-in logging grants a broad content licence; Cursor disclaims training by default. Users choosing a provider in a tool like Kleron are making a data decision and currently have nothing in the UI telling them so.
-10. *(Done: `AGENTS.md`, Versioning & Branches.)* **Add this audit to the release checklist.** These terms move fast — Anthropic's OAuth language and Google's Section 6 both changed during 2026. Re-read before each release that touches an adapter.
+10. *(Done: `docs/RELEASING.md`, Before a release.)* **Add this audit to the release checklist.** These terms move fast — Anthropic's OAuth language and Google's Section 6 both changed during 2026. Re-read before each release that touches an adapter.
 
 ---
 
