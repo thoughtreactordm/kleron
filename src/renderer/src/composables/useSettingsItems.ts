@@ -54,7 +54,11 @@ export function itemsMatching(
  */
 export function useSettingsItemTarget(
   section: SettingsSectionId,
-  opts: { filter: () => Set<string> | null | undefined; open: (item: string) => void }
+  opts: {
+    filter: () => Set<string> | null | undefined
+    /** Opens the row; a drill page resolves once its detail view is in the DOM. */
+    open: (item: string) => void | Promise<void>
+  }
 ): void {
   const nav = useSettingsNavigationStore()
   watch(
@@ -65,7 +69,7 @@ export function useSettingsItemTarget(
       if (!target) return
       // The list mounts with the tab, and the panel renders a tick after it opens.
       await nextTick()
-      opts.open(target.item)
+      await opts.open(target.item)
       await nextTick()
       const el =
         (target.key && document.getElementById(settingRowId(target.key))) ||
