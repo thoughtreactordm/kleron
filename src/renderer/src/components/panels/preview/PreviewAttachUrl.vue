@@ -7,7 +7,7 @@
     <UFieldGroup size="sm">
       <UInput
         v-model="input"
-        placeholder="http://localhost:3000"
+        :placeholder="URL_PLACEHOLDER"
         autocomplete="off"
         spellcheck="false"
         :color="invalid ? 'error' : 'neutral'"
@@ -32,6 +32,10 @@ import { ref, computed } from 'vue'
 import { normalizeManualPreviewUrl } from '@shared/preview/preview'
 
 const emit = defineEmits<{ attach: [url: string] }>()
+
+// URLs in component props stay in script: vue-tsc 3.3.12+ turns the `//` into a
+// comment and stops type-checking the rest of the template (vuejs/language-tools#6322).
+const URL_PLACEHOLDER = 'http://localhost:3000'
 
 const input = ref('')
 const url = computed(() => normalizeManualPreviewUrl(input.value))

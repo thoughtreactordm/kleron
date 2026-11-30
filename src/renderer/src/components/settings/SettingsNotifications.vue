@@ -139,7 +139,7 @@
           >
             <SecretInput
               secret-key="notifications.ntfy.server"
-              placeholder="https://ntfy.sh"
+              :placeholder="NTFY_SERVER_PLACEHOLDER"
             />
           </UFormField>
 
@@ -205,6 +205,10 @@ const props = defineProps<{
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+
+// URLs in component props stay in script: vue-tsc 3.3.12+ turns the `//` into a
+// comment and stops type-checking the rest of the template (vuejs/language-tools#6322).
+const NTFY_SERVER_PLACEHOLDER = 'https://ntfy.sh'
 
 // Every macOS build is unsigned until release CI signs them (WS16), and since
 // Electron 44 those can't show notifications (spec-notifications §3.4).
