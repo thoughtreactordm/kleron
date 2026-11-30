@@ -727,8 +727,9 @@ async function loadGeminiModels(): Promise<void> {
   }
 }
 
+// The opt-in gates Gemini delegates too, so the picker follows it as well as the sign-in.
 watch(
-  () => settingsStore.get('antigravity.apiAuth'),
+  () => [settingsStore.get('antigravity.apiAuth'), settingsStore.get('antigravity.enabled')],
   () => void loadGeminiModels(),
   { immediate: true }
 )

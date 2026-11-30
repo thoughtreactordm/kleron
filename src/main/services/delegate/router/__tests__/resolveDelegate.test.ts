@@ -95,7 +95,7 @@ describe('resolveDelegate', () => {
       )
       expect(got).toMatchObject({ id: 'claude:haiku', source: 'router' })
       expect(got?.route?.reasons.join('\n')).toContain(
-        'antigravity:gemini-4-argon-medium (delegates need a Gemini API key or Vertex)'
+        'antigravity:gemini-4-argon-medium (delegates need Antigravity on and a Gemini API key or Vertex)'
       )
     })
   })

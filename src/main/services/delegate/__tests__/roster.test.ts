@@ -16,10 +16,10 @@ const {
   resolveProvider,
   detectCapabilities,
   cachedCapabilities,
-  agyApiSignIn,
+  agyDelegateSignIn,
   loadAgyCatalog
 } = vi.hoisted(() => ({
-  agyApiSignIn: vi.fn(),
+  agyDelegateSignIn: vi.fn(),
   loadAgyCatalog: vi.fn(),
   listModels: vi.fn(),
   probeModel: vi.fn(),
@@ -35,7 +35,10 @@ vi.mock('../../OllamaService', () => ({
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
 vi.mock('../../CapabilityService', () => ({ detectCapabilities, cachedCapabilities }))
 vi.mock('../../decision', () => ({ getDecisionService: () => ({ decide: vi.fn() }) }))
-vi.mock('../../../adapters/antigravity/agyApiAuth', () => ({ agyApiSignIn }))
+vi.mock('../../../adapters/antigravity/agyApiAuth', () => ({
+  agyDelegateSignIn,
+  readAntigravityEnabled: () => true
+}))
 vi.mock('../../../adapters/antigravity/agyCatalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../adapters/antigravity/agyCatalog')>()),
   loadAgyCatalog
@@ -55,7 +58,7 @@ beforeEach(() => {
   resolveProvider.mockImplementation(() => {
     throw new Error('no key')
   })
-  agyApiSignIn.mockReturnValue(null)
+  agyDelegateSignIn.mockReturnValue(null)
   loadAgyCatalog.mockRejectedValue(new Error('loadAgyCatalog not stubbed'))
   resetAgyCatalogCache()
 })
@@ -117,7 +120,7 @@ describe('Antigravity on a Gemini API key (WS40-3)', () => {
   }
 
   beforeEach(async () => {
-    agyApiSignIn.mockReturnValue(KEY)
+    agyDelegateSignIn.mockReturnValue(KEY)
     const { recordAgyCatalog } = await vi.importActual<
       typeof import('../../../adapters/antigravity/agyCatalog')
     >('../../../adapters/antigravity/agyCatalog')
@@ -177,7 +180,7 @@ describe('Antigravity on a Gemini API key (WS40-3)', () => {
     expect(knownDelegateIds()).toContainEqual({ brand: 'antigravity', source: 'catalog', ids: [] })
     await ladderRoster(['antigravity:gemini-3.1-pro-low'])
     expect(knownDelegateIds().find((k) => k.brand === 'antigravity')?.ids).toHaveLength(2)
-    agyApiSignIn.mockReturnValue(null)
+    agyDelegateSignIn.mockReturnValue(null)
     expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
   })
 })
