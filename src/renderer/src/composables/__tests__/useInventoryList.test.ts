@@ -93,6 +93,15 @@ describe('useInventoryList filter', () => {
     expect(list.shownGroups.value[0].items.map((i) => i.id)).toEqual(['a1'])
   })
 
+  it('never appears when the list opts out, however long it is', () => {
+    const { list } = setup({ filterable: () => false }, [
+      { id: 'a', items: many('a', INVENTORY_FILTER_AT + 2) }
+    ])
+    expect(list.filterable.value).toBe(false)
+    list.query.value = 'a1'
+    expect(list.shownGroups.value[0].items).toHaveLength(INVENTORY_FILTER_AT + 2)
+  })
+
   it('matches on searchText, case-insensitively, and drops groups with no match', () => {
     const { list } = setup({}, [
       { id: 'a', items: many('alpha', 4) },
