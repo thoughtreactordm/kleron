@@ -1,190 +1,149 @@
 # Kleron
 
-`Kleron` is an Electron desktop **agentic command center** for solo developers — a panel-based workspace where chat drives agent orchestration, terminals show execution, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple coding agents (Claude Code, Codex, Cursor, Ollama, OpenRouter, Kimi, and Google Antigravity/Gemini) through persistent CLI stream sessions and in-process agent loops, surfacing their activity in a unified UI.
+**A workshop, not a factory.**
 
-## What It Does
+Kleron is a development engine for people who write code. Work by hand, pair with an agent, or hand whole cards off, and move between them whenever you like. Whatever you hand off, you see every step, and nothing lands until you say so. You stay the engineer.
 
-- **Panel workspace** — Dockable panels (Dockview) arranged around a central Chat panel; panels dock into left/right/bottom slots with tab stacking, drag-to-move, and popout windows
-- **Layout presets** — Switch between named layouts (Planning, Building, Debugging, Review) and save/restore custom presets
-- **Chat-driven orchestration** — Multi-chat sidebar, SQLite-persisted conversations, diff and plan cards, permission prompts, usage HUD, background sub-agents, and in-flight turn replay across reloads
-- **Agents panel** — Every running agent's reasoning, tool use, cost, and completion in one place
-- **Wiki and Kanban** — Obsidian-compatible wiki and a kanban board stored in git-tracked `.kleron/`, with card kickoff straight into an agent
-- **Editor** — Tabbed CodeMirror 6 editor with diff mode, Shiki previews, and LSP-backed IntelliSense from bundled language servers
-- **Preview and Insights** — Embedded app preview with console and network inspection, element picking, and screenshot capture
-- **Terminal** — Integrated PTY-backed terminals (xterm + `node-pty`)
-- **Git** — Project git state, agent worktrees, and related actions
-- **Artifacts and Media** — Agent-produced artifacts with version switching; image and media viewing
-- **Speech** — Offline Piper text-to-speech and Whisper speech-to-text (binaries fetched at build time)
-- **Kleron MCP server** — Exposes workspace, kanban, wiki, preview, and artifact tools to any connected agent
-- **Diagnostics** — Structured main and renderer diagnostics log for crash and reload investigation (see `docs/DIAGNOSTICS.md`)
+Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-1.0 and under active development; the current release line is 0.28.x.
 
-## Stack
+> **Downloads:** there are no packaged releases yet. Release builds are being set up and will appear on [GitHub Releases](https://github.com/thoughtreactordm/kleron/releases). Until then, [build from source](#building-from-source).
 
-- Electron 45 + `electron-vite` 6 (Vite 8)
-- Vue 3 + Pinia
-- TypeScript across main, preload, renderer, and shared code
-- `@nuxt/ui` v4 as the renderer component library, Tailwind CSS v4
-- Dockview (panel system)
-- CodeMirror 6 (editor), Shiki (syntax highlighting)
-- xterm + `node-pty`
-- `better-sqlite3` (chat persistence); settings are a `settings.json` file managed by `SettingsService`
-- `simple-git`
-- `@modelcontextprotocol/sdk` (Kleron MCP server)
-- Mermaid
-- Piper and Whisper (speech, bundled at build)
-- Vitest, Playwright, ESLint, Prettier
+## What you get
 
-## Repository Layout
+**Work the way the task needs**
 
-```text
-src/
-  main/       Electron main process: IPC handlers, agent adapters, services, PTY, git, LSP, speech
-  preload/    contextBridge surface exposed to the renderer
-  renderer/   Vue application: stores, components, composables (only /welcome remains a route)
-  shared/     cross-process types, settings schema, adapters, panels, commands, stream events
+- **Chat or Editor Mode.** Keep a chat in the middle of the workspace, or put the editor there and bring agents in when you want them.
+- **Dockable panels.** Editor, Terminal, Explorer, Git, Preview and the rest dock, tab and stack wherever you like, and layouts can be saved.
+- **Experience modes.** Lite, Nimble and Advanced each start you with a different set of panels and features. Every one of them can be switched on or off by hand.
 
-packages/
-  vite-plugin-source-map/   workspace package used by Builder Mode element picking
+**Agents you can see and steer**
 
-docs/
-  0.9/          current milestone specs and design notes
-  adapter/      runtime adapter contract
-  bg-tasks/     background task design
-  insights/     preview and insights panel notes
-  pkm/          wiki and knowledge management notes
-  pulls/        per-PR implementation writeups (the PR description convention)
-  specs/        feature specs
-  widgets/, widget-ideas/   widget system notes
-  plans/, logs/, media/     local working folders (tracked as empty, contents ignored)
-  _archive/     pre-0.9 material, including the original pivot doc
-  DIAGNOSTICS.md
+- **Plan first, then ask.** Agents can propose a plan for you to approve, then ask before each edit or command: allow, always allow, or deny.
+- **Diff cards.** Every edit shows up in the chat as a diff you can read as it's made.
+- **Worktrees.** Agents can work in their own git worktree. You Apply the result, keep it on its branch, or discard it.
+- **Context from anywhere.** Pick an element in Preview, a kanban card or a file, and it becomes context for the chat.
+- **The Agents panel** shows every running agent's reasoning, tool use and cost in one place.
 
-scripts/      build helpers (Piper/Whisper fetch, asar checks, LSP smoke test) and spikes
-resources/    icons and macOS entitlements; Piper/Whisper binaries land here at build time
-```
+**The project lives in your repo**
 
-## Panel Inventory
+- **Kanban and Wiki** are plain files in `.kleron/`, versioned with your code. The wiki is Obsidian-compatible. A card can be started straight into an agent, and the board has an Agent To Do column for work you hand off.
+- **Hub and Spaces.** Keep several projects open as live Spaces, switch between them, and suspend or close the ones you're not using. The Hub's Needs you inbox collects everything waiting on you across them.
 
-| Panel     | Default slot            | Description                                  |
-| --------- | ----------------------- | -------------------------------------------- |
-| Chat      | Center (always visible) | Primary agent chat interface, multi-instance |
-| Explorer  | Left                    | Project file tree                            |
-| Terminal  | Bottom                  | PTY-backed terminals, multi-instance         |
-| Agents    | Right                   | Running agents, reasoning, tool use, cost    |
-| Git       | Right                   | Git state and worktree actions               |
-| Markdown  | Right                   | Rendered markdown viewer                     |
-| Wiki      | Right                   | Obsidian-compatible wiki, multi-instance     |
-| Editor    | Right                   | CodeMirror editor with diff mode and LSP     |
-| Preview   | Right                   | Embedded app preview                         |
-| Media     | Right                   | Image and media viewer                       |
-| Artifact  | Right                   | Agent-produced artifacts with versions       |
-| Insights  | Right                   | Preview console and network inspection       |
-| Wellbeing | Right                   | Hydration, posture, and break reminders      |
-| Settings  | Right                   | Searchable settings                          |
-| Kanban    | Right                   | Project board backed by `.kleron/`           |
+**Familiars** (Advanced mode, off by default)
 
-Panel metadata lives in `src/shared/panels.ts`.
+- Familiars are agents you give a domain to, such as docs or tests. They pick up cards in that domain and work in their own worktrees, inside hard lines enforced by git hooks, and their work comes back to you for review. They can reach you over Discord or ntfy.
 
-## Getting Started
+**The rest of the workshop**
+
+- **Editor:** tabbed CodeMirror 6 with diff view and IntelliSense from bundled language servers.
+- **Terminal:** real PTY terminals (xterm.js and node-pty).
+- **Git and History:** status, branches, worktrees and a commit graph.
+- **Preview and Insights:** an embedded app preview with console and network inspection.
+- **Artifacts and Media:** agent-made mockups and documents with versions, and an image and media viewer.
+- **Speech** (off by default): offline text-to-speech with Piper and speech-to-text with Whisper.
+- **Wellbeing** (off by default): break, posture and hydration reminders.
+
+## Agents and models
+
+Kleron drives the agent CLIs you already have installed and signed in, and talks to model providers directly:
+
+- **Agent CLIs:** Claude Code, Codex, Cursor, Kiro and Google Antigravity
+- **Model providers:** Ollama (local models), OpenRouter, Vercel AI Gateway and Kimi
+
+Installed CLIs are detected at startup. Kleron also runs an MCP server that gives connected agents tools for the workspace, kanban, wiki, preview and artifacts.
+
+Chats are stored locally in SQLite under the app's data folder. Boards and wiki pages are files in your repo.
+
+## Building from source
 
 ### Prerequisites
 
-- **Node.js 24 LTS or newer** (26 recommended) and npm 10 or newer. The repo is developed against Node 26 and npm 12. `package.json` declares `engines.node >=24` and `.npmrc` sets `engine-strict`, so `npm install` refuses anything older than 24. `.node-version` / `.nvmrc` pin 26, so fnm, nvm, and volta pick that up automatically.
+- **Node.js 24 or newer**, with npm. The repo is developed on Node 26 and npm 12, which `.node-version` and `.nvmrc` pin for fnm, nvm and Volta. `.npmrc` sets `engine-strict`, so `npm install` refuses Node older than 24.
 - **Git** on your PATH.
-- **A C++ toolchain is only needed if a prebuilt native binary is unavailable** for your platform: Visual Studio Build Tools on Windows, Xcode Command Line Tools on macOS, `build-essential` and Python 3 on Linux. `better-sqlite3` and `node-pty` normally install prebuilt binaries, and `postinstall` rebuilds `better-sqlite3` against Electron's ABI.
-- PowerShell on Windows; `pwsh` is preferred when installed.
-- Optional, detected at startup: the `claude`, `codex`, and Cursor `agent` CLIs on your PATH; the Antigravity desktop app for Gemini; an Ollama server for local models.
+- **A C++ toolchain**, only if a prebuilt native binary isn't available for your platform: Visual Studio Build Tools on Windows, Xcode Command Line Tools on macOS, or `build-essential` and Python 3 on Linux.
+- **PowerShell** on Windows (`pwsh` is preferred when installed).
+- **Optional:** the agent CLIs above (`claude`, `codex`, Cursor's `agent`, `kiro-cli`, `agy`) and an Ollama server.
 
-### Install
+### Install and run
 
 ```bash
+git clone https://github.com/thoughtreactordm/kleron.git
+cd kleron
 npm install
-```
-
-**npm 12 and dependency install scripts.** npm 12 blocks every dependency's install script by default and prints the list it skipped. Electron downloads its binary in a postinstall step, and `better-sqlite3`, `node-pty`, and `esbuild` build or fetch native code the same way, so a blocked install leaves `npm run dev` unable to start. The `allowScripts` field in `package.json` allowlists them. If npm reports skipped scripts after an install (for example after a dependency version bump), refresh the allowlist and reinstall:
-
-```bash
-npm approve-scripts
-npm install
-```
-
-On npm 11.16 and later the field is advisory: scripts still run, and npm only warns about packages not yet listed. Older npm ignores the field entirely.
-
-### Run In Development
-
-```bash
 npm run dev
 ```
 
-Speech features are absent in dev until the binaries are fetched once:
+npm 12 runs dependency install scripts only for packages listed in `allowScripts` in `package.json` (Electron, `better-sqlite3`, `node-pty`, `esbuild` and a few more). If `npm install` warns that a script was blocked, usually after a dependency version bump, approve it and install again:
+
+```bash
+npm install-scripts ls                # see what was blocked
+npm install-scripts approve <package>
+npm install
+```
+
+Speech is missing in development until its binaries are fetched once:
 
 ```bash
 npm run fetch:piper
 npm run fetch:whisper
 ```
 
-### Typecheck, Lint, Test
+### Check and test
 
 ```bash
-npm run typecheck
-npm run lint
-npm run test:run
+npm run lint        # ESLint, plus the colour audit
+npm run typecheck   # main and renderer
+npm run test:run    # Vitest
 ```
 
-### Build and Package
+CI runs all three on every pull request.
+
+### Package
 
 ```bash
-npm run build          # typecheck + electron-vite build
-npm run build:unpack   # unpacked app in dist/<version>/ for local smoke testing
-npm run build:win
-npm run build:mac
-npm run build:linux    # AppImage, Snap, Deb
+npm run build:linux   # AppImage, .deb and snap
+npm run build:win     # NSIS installer
+npm run build:mac     # Apple Silicon DMG, unsigned
+npm run build:unpack  # unpacked app in dist/<version>/ for a quick check
 ```
 
-Packaging fetches the platform's Piper and Whisper binaries, runs electron-builder, then `npm run smoke:lsp` to verify the bundled language servers start. `npm run check:asar` verifies the asar unpack list matches the language servers' dependency closure.
+Each packaging script fetches that platform's Piper and Whisper binaries, runs electron-builder, and then checks that every bundled language server starts (`npm run smoke:lsp`).
 
-## Development Notes
+## Stack
 
-- The renderer is a standard Vue 3 SPA, not a Nuxt app.
-- Main and renderer communicate through preload-exposed IPC only; shared contracts live under `src/shared/`.
-- The settings schema is `src/shared/settings/schema.ts` (a barrel over `types.ts`, `defaults.ts`, `metadata.ts`). Every new key must be added there and wired into the matching tab under `src/renderer/src/components/settings/`.
-- Diagnostics are written to `logs/diagnostics.jsonl` under the app's user data directory; see `docs/DIAGNOSTICS.md`.
-- Each PR gets a writeup in `docs/pulls/` following the existing files there.
-- Project-scoped `.claude/` and `.planning/` are gitignored; keep personal agent config local.
+Electron 45 with electron-vite and Vite 8 · Vue 3 and Pinia · TypeScript throughout · Nuxt UI v4 (as a Vue component library, not Nuxt) and Tailwind CSS v4 · Dockview · CodeMirror 6 and Shiki · xterm.js and node-pty · better-sqlite3 · simple-git · the MCP TypeScript SDK · Mermaid · Vitest and Playwright.
 
-## Current State
+## Repository layout
 
-The 0.9 milestone (Project Management Layer) is active: wiki, kanban, `/task` commands, git-tracked project management, and agent orchestration. Completed milestones and the standing per-milestone policy are listed in `AGENTS.md`.
-
-## Useful Commands
-
-```bash
-npm run dev
-npm run dev:inspect
-npm run typecheck
-npm run lint
-npm run format
-npm run test
-npm run test:run
-npm run build
-npm run build:unpack
-npm run build:win
-npm run build:mac
-npm run build:linux
-npm run fetch:piper
-npm run fetch:whisper
-npm run smoke:lsp
-npm run check:asar
-npm run seed:jumbo        # seed a large chat for performance testing
-npm run audit:typography
+```text
+src/
+  main/       Electron main process: IPC, agent adapters, services, terminals, git, language servers, speech
+  preload/    the contextBridge API the renderer uses
+  renderer/   the Vue app: components, stores, composables
+  shared/     types and contracts shared across processes, including the settings schema
+packages/
+  vite-plugin-source-map/   maps Preview elements back to their source files
+docs/         developer docs: diagnostics, widgets, design notes
+scripts/      build helpers, checks and design mocks
+resources/    app icons and packaging resources; Piper and Whisper binaries land here
+.kleron/      Kleron's own kanban board and wiki for this project
 ```
+
+## Contributing
+
+Read [`AGENTS.md`](AGENTS.md) first. It is the source of truth for the architecture, conventions, versioning and branch workflow, for people and coding agents alike. `CLAUDE.md` and `GEMINI.md` import it and only add tool-specific notes.
+
+In short:
+
+- The renderer talks to the main process only through the preload bridge; shared types live in `src/shared/`.
+- UI is built from Nuxt UI components rather than custom CSS.
+- Commits follow Conventional Commits.
+- Pull requests target the current release's integration branch, not `main`, and need a green CI check.
+
+Bug reports and ideas are welcome in [Issues](https://github.com/thoughtreactordm/kleron/issues). When reporting a crash or a reload problem, attach `logs/diagnostics.jsonl` from the app's data folder ([`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md) explains where to find it).
 
 ## License and trademark
 
 The source code is licensed under the [MIT License](LICENSE).
 
 The Kleron™ name, logomark, icon, wordmark and visual identity are trademarks of Thought Reactor and are not covered by the MIT License. Forks distributed as separate products must remove the Kleron name and brand assets. Factual references such as "a fork of Kleron" or "based on Kleron" are permitted. See [TRADEMARK.md](TRADEMARK.md).
-
-## Contributing Context
-
-If you are making changes in this repo, read the local project guidance in `AGENTS.md` first. It contains the current architectural conventions, milestone status, workstream dependencies, and project-specific workflow expectations that are more detailed than this README. `CLAUDE.md` and `GEMINI.md` import it and add only tool-specific notes.
