@@ -130,8 +130,17 @@
           <span class="text-xs text-dimmed tabular-nums">{{ g.items.length }}</span>
         </div>
 
+        <UEmpty
+          v-if="!g.items.length && g.empty"
+          :icon="g.empty.icon"
+          :title="g.empty.title"
+          :description="g.empty.description"
+          :actions="g.empty.actions"
+          variant="outline"
+          size="sm"
+        />
         <UTable
-          v-if="list.groupOpen(g)"
+          v-else-if="list.groupOpen(g)"
           :expanded="expandedFor(g)"
           :data="g.items"
           :columns="allColumns"
@@ -191,7 +200,7 @@
               enter-from-class="opacity-0 motion-safe:-translate-y-1"
             >
               <div
-                class="px-1 pb-2 cursor-default"
+                class="px-1 pb-2 cursor-default whitespace-normal"
                 :data-inventory-item="row.original.id"
               >
                 <slot
@@ -216,9 +225,10 @@
 
 <script setup lang="ts" generic="T extends InventoryItem">
 import { computed, useSlots } from 'vue'
-import type { ButtonProps, TableColumn, TableProps, TableRow } from '@nuxt/ui'
+import type { TableColumn, TableProps, TableRow } from '@nuxt/ui'
 import {
   useInventoryList,
+  type InventoryEmpty,
   type InventoryGroup,
   type InventoryItem
 } from '@renderer/composables/useInventoryList'
@@ -243,7 +253,7 @@ const props = withDefaults(
     refreshing?: boolean
     loading?: boolean
     error?: { title: string; description?: string } | null
-    empty: { icon: string; title: string; description?: string; actions?: ButtonProps[] }
+    empty: InventoryEmpty
   }>(),
   {
     description: undefined,

@@ -1546,6 +1546,7 @@ const api = {
   widgetsReload: () => ipcRenderer.invoke('widgets:reload') as Promise<WidgetDiscoveryResult[]>,
   widgetsOpenExternal: (url: string) =>
     ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>,
+  widgetsOpenFolder: (id?: string) => ipcRenderer.invoke('widgets:openFolder', id) as Promise<void>,
   // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
   // calls here; main authorizes (deny-by-default) and executes.
   widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>

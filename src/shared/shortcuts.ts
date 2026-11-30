@@ -44,6 +44,7 @@ export type ShortcutAction =
   | 'appearance.toggleColorMode'
   | 'appearance.noctaliaSettings'
   | 'widgets.reload'
+  | 'widgets.openFolder'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
@@ -161,6 +162,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'appearance.noctaliaSettings': '',
   // Unbound by default; rebindable in Settings → Shortcuts.
   'widgets.reload': '',
+  'widgets.openFolder': '',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',

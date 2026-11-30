@@ -16,7 +16,7 @@ const EMBEDDED_SECTION: Record<string, string> = {
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
-const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue', 'SettingsWidgets.vue'])
+const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue'])
 
 const registryIds = new Set(SEARCH_REGISTRY.map((e) => e.id))
 

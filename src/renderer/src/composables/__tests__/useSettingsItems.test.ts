@@ -3,8 +3,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_METADATA } from '@shared/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
-import { itemsMatching, settingRowId, useSettingsItemTarget } from '../useSettingsItems'
-import { useSettingsSearch } from '../useSettingsSearch'
+import {
+  itemEntryId,
+  itemsMatching,
+  settingRowId,
+  useSettingsItemTarget
+} from '../useSettingsItems'
+import { useSettingsSearch, type SearchableEntry } from '../useSettingsSearch'
 
 const h = vi.hoisted(() => ({ ensurePanel: vi.fn() }))
 vi.mock('@renderer/stores/onboarding', () => ({
@@ -134,5 +139,27 @@ describe('settings item targets (WS45-3)', () => {
 
   it('no search shows every row', () => {
     expect(itemsMatching(null, 'wellbeing')).toBeNull()
+  })
+
+  it('a run-time row is found by its name (WS45-6)', () => {
+    const widgets = (): SearchableEntry[] => [
+      {
+        id: itemEntryId('widgets', 'clock'),
+        section: 'widgets' as const,
+        label: 'Clock',
+        description: 'by Kleron'
+      },
+      {
+        id: itemEntryId('widgets', 'skipped:weather'),
+        section: 'widgets' as const,
+        label: 'Weather',
+        description: 'weather'
+      }
+    ]
+    const { matchedEntries, matchedSections } = useSettingsSearch(ref('weather'), widgets)
+    expect(matchedSections.value).toEqual(new Set(['widgets']))
+    expect(itemsMatching(matchedEntries.value, 'widgets')).toEqual(new Set(['skipped:weather']))
+    // Another section's run-time rows never leak in.
+    expect(itemsMatching(matchedEntries.value, 'wellbeing')).toEqual(new Set())
   })
 })

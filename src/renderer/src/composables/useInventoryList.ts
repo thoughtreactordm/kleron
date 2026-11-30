@@ -1,4 +1,5 @@
 import { computed, reactive, ref, type Ref } from 'vue'
+import type { ButtonProps } from '@nuxt/ui'
 
 /**
  * State behind `InventoryList` (spec-settings-inventories IN1–IN6): grouping, the filter,
@@ -9,6 +10,14 @@ export interface InventoryItem {
   id: string
 }
 
+/** A `UEmpty` (IN4) for the whole list or one group. */
+export interface InventoryEmpty {
+  icon: string
+  title: string
+  description?: string
+  actions?: ButtonProps[]
+}
+
 export interface InventoryGroup<I> {
   id: string
   label?: string
@@ -16,6 +25,8 @@ export interface InventoryGroup<I> {
   /** Collapsible groups start closed unless `open` is set. */
   collapsible?: boolean
   open?: boolean
+  /** Shown in place of the rows while an always-listed group has none. */
+  empty?: InventoryEmpty
 }
 
 /** The filter input appears once the list holds more than this many items. */

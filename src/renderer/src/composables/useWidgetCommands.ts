@@ -15,7 +15,7 @@ import { widgetHasPanelSurface } from '@shared/widgets'
  * reloaded away loses its entry. `commandPanelId` maps these ids to the
  * `widget` panel kind, so they hide while widget panels are turned off.
  *
- * Also wires the static `widgets:reload` command.
+ * Also wires the static `widgets:reload` and `widgets:open-folder` commands.
  */
 export function useWidgetCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
@@ -23,6 +23,7 @@ export function useWidgetCommands(): void {
   const widgetStore = useWidgetStore()
 
   registerAction('widgets:reload', () => void widgetStore.reloadExternalWidgets())
+  registerAction('widgets:open-folder', () => void widgetStore.openWidgetsFolder())
 
   let registered = new Set<string>()
 

@@ -95,7 +95,14 @@ const SECTION_SEARCH_TEXT = new Map<SettingsSectionId, string>(
   ])
 )
 
-export function useSettingsSearch(query: Ref<string>): {
+/**
+ * `items` adds entries known only at run time (rows like widgets, ids from
+ * `itemEntryId`), so a search for a row's name finds it.
+ */
+export function useSettingsSearch(
+  query: Ref<string>,
+  items: () => readonly SearchableEntry[] = () => []
+): {
   hasQuery: ComputedRef<boolean>
   matchedEntries: ComputedRef<Set<string> | null>
   matchedSections: ComputedRef<Set<string> | null>
@@ -103,6 +110,8 @@ export function useSettingsSearch(query: Ref<string>): {
 } {
   const normalizedQuery = computed(() => query.value.trim().toLowerCase())
   const hasQuery = computed(() => normalizedQuery.value.length > 0)
+
+  const registry = computed(() => [...SEARCH_REGISTRY, ...items()])
 
   const matchedEntries = computed<Set<string> | null>(() => {
     if (!hasQuery.value) return null
@@ -113,7 +122,7 @@ export function useSettingsSearch(query: Ref<string>): {
     }
     const matched = new Set<string>()
 
-    for (const entry of SEARCH_REGISTRY) {
+    for (const entry of registry.value) {
       const sectionText = SECTION_SEARCH_TEXT.get(entry.section) ?? ''
       const searchText = `${entry.id} ${entry.label} ${entry.description}`.toLowerCase()
       if (sectionText.includes(q) || searchText.includes(q)) {
@@ -126,7 +135,7 @@ export function useSettingsSearch(query: Ref<string>): {
   const matchedSections = computed<Set<string> | null>(() => {
     if (!matchedEntries.value) return null
     const sections = new Set<string>()
-    for (const entry of SEARCH_REGISTRY) {
+    for (const entry of registry.value) {
       if (matchedEntries.value.has(entry.id)) {
         sections.add(entry.section)
       }

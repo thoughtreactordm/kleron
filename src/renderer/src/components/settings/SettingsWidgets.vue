@@ -1,185 +1,231 @@
 <template>
   <SettingsSection section="widgets">
-    <div class="space-y-6">
-      <div class="flex items-center justify-between gap-2">
-        <p class="text-xs text-muted">
-          Custom widgets load from
-          <code class="font-mono type-micro bg-elevated px-1 py-0.5 rounded">
-            ~/.kleron/widgets/
-          </code>
-        </p>
+    <InventoryList
+      ref="listRef"
+      title="Widgets"
+      description="Custom widgets load from ~/.kleron/widgets/."
+      :groups="groups"
+      :columns="columns"
+      :expandable="(r) => !!r.problem"
+      :search-text="(r) => `${r.name} ${r.author}`"
+      refresh-label="Reload custom widgets"
+      :refreshing="reloading"
+      :empty="{ icon: 'i-lucide-blocks', title: 'No widgets' }"
+      @refresh="reloadWidgets"
+    >
+      <template #toolbar>
         <UButton
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          variant="soft"
+          icon="i-lucide-folder-open"
+          label="Open folder"
+          variant="ghost"
           color="neutral"
-          :loading="reloading"
-          label="Reload"
-          @click="reloadWidgets"
+          size="sm"
+          @click="widgetStore.openWidgetsFolder()"
         />
-      </div>
+      </template>
 
-      <div
-        v-if="widgetStore.allWidgets.length === 0"
-        class="rounded-lg border border-default p-6 text-sm text-muted text-center"
-      >
+      <template #icon-cell="{ row }">
         <UIcon
-          name="i-lucide-blocks"
-          class="size-6 mx-auto mb-2"
+          :name="row.original.icon"
+          class="size-5 shrink-0 text-muted"
         />
-        No widgets registered yet.
-      </div>
-      <template v-else>
-        <!-- Built-in Widgets -->
-        <div
-          v-if="builtinWidgets.length > 0"
-          class="space-y-3"
-        >
-          <div class="flex items-center gap-2 pb-1 border-b border-default">
-            <UIcon
-              name="i-lucide-box"
-              class="size-4 text-muted"
-            />
-            <h4 class="type-section-label text-muted">Built-in</h4>
-          </div>
-          <div
-            v-for="widget in builtinWidgets"
-            :key="widget.manifest.id"
-            class="flex items-center justify-between rounded-lg border border-default px-4 py-3"
-          >
-            <div class="flex items-center gap-3 min-w-0">
-              <UIcon
-                :name="widget.manifest.icon"
-                class="size-5 shrink-0 text-muted"
-              />
-              <div class="min-w-0">
-                <p class="type-item-title truncate">{{ widget.manifest.name }}</p>
-                <p class="text-xs text-muted truncate">
-                  by {{ widget.manifest.author }} ·
-                  {{ widget.manifest.type === 'thin' ? 'Status' : 'Interactive' }}
-                </p>
-              </div>
-            </div>
-            <USwitch
-              :model-value="widgetStore.isWidgetEnabled(widget.manifest.id)"
-              @update:model-value="widgetStore.toggleWidget(widget.manifest.id, $event)"
-            />
-          </div>
-        </div>
+      </template>
 
-        <!-- Custom / External Widgets -->
-        <div
-          v-if="externalWidgets.length > 0"
-          class="space-y-3"
-        >
-          <div class="flex items-center gap-2 pb-1 border-b border-primary/30">
-            <UIcon
-              name="i-lucide-puzzle"
-              class="size-4 text-primary"
+      <template #name-cell="{ row }">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="truncate font-medium">{{ row.original.name }}</span>
+            <UBadge
+              v-if="row.original.kind === 'skipped'"
+              label="Skipped"
+              color="warning"
+              variant="subtle"
+              size="sm"
             />
-            <h4 class="type-section-label text-primary">Custom</h4>
-          </div>
-          <div
-            v-for="widget in externalWidgets"
-            :key="widget.manifest.id"
-            class="flex items-center justify-between rounded-lg border border-primary/20 px-4 py-3"
-          >
-            <div class="flex items-center gap-3 min-w-0">
-              <UIcon
-                :name="widget.manifest.icon"
-                class="size-5 shrink-0 text-primary"
-              />
-              <div class="min-w-0">
-                <p class="type-item-title truncate">{{ widget.manifest.name }}</p>
-                <p class="text-xs text-muted truncate">
-                  by {{ widget.manifest.author }} ·
-                  {{ widget.manifest.type === 'thin' ? 'Status' : 'Interactive' }}
-                  <a
-                    v-if="widget.manifest.url"
-                    :href="widget.manifest.url"
-                    class="text-primary hover:underline ml-1"
-                    @click.prevent="openExternalUrl(widget.manifest.url!)"
-                  >
-                    ↗ Source
-                  </a>
-                </p>
-                <p
-                  v-if="widget.status === 'error'"
-                  class="text-xs text-error line-clamp-2"
-                  :title="widget.error"
-                >
-                  Failed to load: {{ widget.error }}
-                </p>
-              </div>
-            </div>
-            <USwitch
-              :model-value="widgetStore.isWidgetEnabled(widget.manifest.id)"
-              @update:model-value="widgetStore.toggleWidget(widget.manifest.id, $event)"
+            <UBadge
+              v-else-if="row.original.problem"
+              label="Failed to load"
+              color="error"
+              variant="subtle"
+              size="sm"
             />
           </div>
-        </div>
-
-        <div
-          v-if="externalWidgets.length === 0"
-          class="rounded-lg border border-dashed border-default p-4 text-xs text-muted text-center"
-        >
-          <UIcon
-            name="i-lucide-puzzle"
-            class="size-4 mx-auto mb-1"
-          />
-          No custom widgets installed. Drop widget folders into
-          <code class="font-mono type-micro bg-elevated px-1 py-0.5 rounded">
-            ~/.kleron/widgets/
-          </code>
-          to add them.
+          <p class="text-xs text-muted truncate">{{ row.original.detail }}</p>
         </div>
       </template>
 
-      <!-- Skipped Widgets -->
-      <div
-        v-if="widgetStore.skipped.length > 0"
-        class="space-y-3"
-      >
-        <div class="flex items-center gap-2 pb-1 border-b border-warning/30">
-          <UIcon
-            name="i-lucide-alert-triangle"
-            class="size-4 text-warning"
+      <template #control-cell="{ row }">
+        <div class="flex items-center justify-end gap-1">
+          <USwitch
+            v-if="row.original.kind !== 'skipped'"
+            :model-value="widgetStore.isWidgetEnabled(row.original.id)"
+            size="sm"
+            :aria-label="`${row.original.name} on`"
+            @click.stop
+            @update:model-value="widgetStore.toggleWidget(row.original.id, $event)"
           />
-          <h4 class="type-section-label text-warning">Skipped</h4>
+          <UDropdownMenu
+            v-if="row.original.kind === 'custom'"
+            :items="menuItems(row.original)"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              icon="i-lucide-ellipsis"
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              :aria-label="`${row.original.name} actions`"
+            />
+          </UDropdownMenu>
         </div>
-        <div
-          v-for="entry in widgetStore.skipped"
-          :key="entry.id"
-          class="flex items-center justify-between rounded-lg border border-warning/20 px-4 py-3"
-        >
-          <div class="min-w-0">
-            <p class="type-item-title truncate">{{ entry.name }}</p>
-            <p class="text-xs text-muted truncate">{{ entry.id }} · {{ entry.reason }}</p>
-          </div>
-        </div>
-      </div>
-    </div>
+      </template>
+
+      <template #panel="{ item }">
+        <UAlert
+          :color="item.kind === 'skipped' ? 'warning' : 'error'"
+          variant="subtle"
+          :icon="item.kind === 'skipped' ? 'i-lucide-folder-x' : 'i-lucide-circle-alert'"
+          :title="item.kind === 'skipped' ? 'Skipped' : 'Failed to load'"
+          :description="item.problem"
+          :actions="[
+            {
+              label: 'Show in folder',
+              icon: 'i-lucide-folder-search',
+              color: 'neutral',
+              variant: 'outline',
+              onClick: () => widgetStore.openWidgetsFolder(item.folder)
+            }
+          ]"
+        />
+      </template>
+    </InventoryList>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useWidgetStore } from '@renderer/stores/widgets'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
+import type { InventoryGroup } from '@renderer/composables/useInventoryList'
+import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl } from '@shared/widgetPolicy'
 import SettingsSection from './SettingsSection.vue'
+import InventoryList from './InventoryList.vue'
 
-// The whole section renders on a search match, so the filter is accepted but unused.
-defineProps<{
+const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
 const widgetStore = useWidgetStore()
 
-const builtinWidgets = computed(() => widgetStore.allWidgets.filter((w) => w.source === 'builtin'))
-const externalWidgets = computed(() =>
-  widgetStore.allWidgets.filter((w) => w.source === 'external')
+interface WidgetRow {
+  /** The widget id, or `skipped:<folder>` (a skipped folder can share a builtin's id). */
+  id: string
+  kind: 'builtin' | 'custom' | 'skipped'
+  name: string
+  author: string
+  icon: string
+  detail: string
+  /** Why it failed to load or was skipped; such rows expand to show it. */
+  problem?: string
+  /** Folder name under ~/.kleron/widgets/ (custom and skipped). */
+  folder?: string
+  url?: string
+}
+
+function widgetRow(w: WidgetInstance): WidgetRow {
+  const m = w.manifest
+  const custom = w.source === 'external'
+  return {
+    id: m.id,
+    kind: custom ? 'custom' : 'builtin',
+    name: m.name,
+    author: m.author,
+    icon: m.icon,
+    detail: `by ${m.author} · ${m.type === 'thin' ? 'Status' : 'Interactive'}`,
+    problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
+    folder: custom ? m.id : undefined,
+    url: m.url
+  }
+}
+
+// Search (WS45-6): a match on 'widgets.enabled' or the tab lists every widget; otherwise
+// only the widgets whose name matched (SettingsContent feeds their names to search).
+const matched = computed(() =>
+  props.filter?.has('widgets.enabled') ? null : itemsMatching(props.filter, 'widgets')
 )
+const shown = (r: WidgetRow): boolean => !matched.value || matched.value.has(r.id)
+
+const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
+  const rows = widgetStore.allWidgets.map(widgetRow).filter(shown)
+  const skipped = widgetStore.skipped
+    .map(
+      (s): WidgetRow => ({
+        id: `skipped:${s.id}`,
+        kind: 'skipped',
+        name: s.name,
+        author: '',
+        icon: 'i-lucide-puzzle',
+        detail: `~/.kleron/widgets/${s.id}`,
+        problem: s.reason,
+        folder: s.id
+      })
+    )
+    .filter(shown)
+  const all: InventoryGroup<WidgetRow>[] = [
+    { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },
+    {
+      id: 'custom',
+      label: 'Custom',
+      items: rows.filter((r) => r.kind === 'custom'),
+      empty: {
+        icon: 'i-lucide-puzzle',
+        title: 'No custom widgets',
+        description:
+          'Drop a widget folder into ~/.kleron/widgets/, or ask an agent to build one with the build-kleron-thin-widget or build-kleron-rich-widget skill.',
+        actions: [
+          {
+            label: 'Open folder',
+            icon: 'i-lucide-folder-open',
+            color: 'neutral',
+            variant: 'outline',
+            onClick: () => void widgetStore.openWidgetsFolder()
+          }
+        ]
+      }
+    },
+    // A search hit on a skipped folder opens the group.
+    { id: 'skipped', label: 'Skipped', items: skipped, collapsible: true, open: !!matched.value }
+  ]
+  // While searching, groups without a hit drop out instead of showing their empty state.
+  return matched.value ? all.filter((g) => g.items.length) : all
+})
+
+const columns: TableColumn<WidgetRow>[] = [
+  { id: 'icon', meta: { class: { td: 'w-10 pr-0' } } },
+  { id: 'name' },
+  { id: 'control', meta: { class: { td: 'text-right' } } }
+]
+
+const listRef = ref<{ open: (id: string) => void } | null>(null)
+useSettingsItemTarget('widgets', {
+  filter: () => props.filter,
+  open: (id) => listRef.value?.open(id)
+})
+
+function menuItems(row: WidgetRow): DropdownMenuItem[] {
+  return [
+    ...(row.url
+      ? [{ label: 'View source', icon: 'i-lucide-external-link', onSelect: () => openSource(row) }]
+      : []),
+    {
+      label: 'Show in folder',
+      icon: 'i-lucide-folder-search',
+      onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
+    }
+  ]
+}
 
 const reloading = ref(false)
 
@@ -192,7 +238,8 @@ async function reloadWidgets(): Promise<void> {
   }
 }
 
-function openExternalUrl(url: string): void {
+function openSource(row: WidgetRow): void {
+  const url = row.url ?? ''
   const title = 'Could not open the widget source link'
   if (!isAllowedExternalUrl(url)) {
     notifyError({
