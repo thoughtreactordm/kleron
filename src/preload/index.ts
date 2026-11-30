@@ -1520,8 +1520,8 @@ const api = {
     configs: import('../shared/previewConfig').PreviewBuildConfig[],
     projectPath?: string
   ) => ipcRenderer.invoke('preview-config:setConfigs', configs, projectPath) as Promise<void>,
-  previewConfigSetActive: (name: string, projectPath?: string) =>
-    ipcRenderer.invoke('preview-config:setActive', name, projectPath) as Promise<void>,
+  previewConfigSetActive: (id: string, projectPath?: string) =>
+    ipcRenderer.invoke('preview-config:setActive', id, projectPath) as Promise<void>,
   onPreviewConfigChanged: (
     callback: (payload: {
       projectPath: string

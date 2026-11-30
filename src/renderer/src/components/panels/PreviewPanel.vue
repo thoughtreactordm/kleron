@@ -47,8 +47,9 @@
 
           <!-- Build config dropdown -->
           <USelect
-            v-model="selectedConfigName"
-            :items="configNames"
+            v-model="selectedConfigId"
+            :items="configItems"
+            value-key="value"
             size="sm"
             variant="outline"
             color="neutral"
@@ -375,7 +376,9 @@ const hasActiveSession = computed(
 
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
-const configNames = computed(() => previewConfigStore.configNames)
+const configItems = computed(() =>
+  previewConfigStore.configs.map((c) => ({ label: c.name, value: c.id }))
+)
 
 const projectSupport = computed(() => previewSessionsStore.currentProjectSupport)
 
@@ -392,10 +395,10 @@ const nothingToPreview = computed(() => {
   )
 })
 
-const selectedConfigName = computed({
-  get: () => previewConfigStore.activeConfig,
-  set: async (name: string) => {
-    if (await previewConfigStore.setActive(name)) await switchConfig()
+const selectedConfigId = computed({
+  get: () => previewConfigStore.activeId,
+  set: async (id: string) => {
+    if (await previewConfigStore.setActive(id)) await switchConfig()
   }
 })
 
