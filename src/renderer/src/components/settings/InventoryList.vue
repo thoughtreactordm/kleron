@@ -6,7 +6,10 @@
   <section>
     <div class="flex items-end justify-between gap-4 mb-3">
       <div class="min-w-0">
-        <div class="flex items-center gap-2">
+        <div
+          v-if="title"
+          class="flex items-center gap-2"
+        >
           <p class="type-section-label">{{ title }}</p>
           <UBadge
             v-if="counted && list.total.value"
@@ -130,8 +133,17 @@
           <span class="text-xs text-dimmed tabular-nums">{{ g.items.length }}</span>
         </div>
 
+        <UEmpty
+          v-if="!g.items.length && g.empty"
+          :icon="g.empty.icon"
+          :title="g.empty.title"
+          :description="g.empty.description"
+          :actions="g.empty.actions"
+          variant="outline"
+          size="sm"
+        />
         <UTable
-          v-if="list.groupOpen(g)"
+          v-else-if="list.groupOpen(g)"
           :expanded="expandedFor(g)"
           :data="g.items"
           :columns="allColumns"
@@ -191,7 +203,7 @@
               enter-from-class="opacity-0 motion-safe:-translate-y-1"
             >
               <div
-                class="px-1 pb-2 cursor-default"
+                class="px-1 pb-2 cursor-default whitespace-normal"
                 :data-inventory-item="row.original.id"
               >
                 <slot
@@ -216,16 +228,18 @@
 
 <script setup lang="ts" generic="T extends InventoryItem">
 import { computed, useSlots } from 'vue'
-import type { ButtonProps, TableColumn, TableProps, TableRow } from '@nuxt/ui'
+import type { TableColumn, TableProps, TableRow } from '@nuxt/ui'
 import {
   useInventoryList,
+  type InventoryEmpty,
   type InventoryGroup,
   type InventoryItem
 } from '@renderer/composables/useInventoryList'
 
 const props = withDefaults(
   defineProps<{
-    title: string
+    /** Leave it out when the tab's own heading already names the list. */
+    title?: string
     description?: string
     groups: InventoryGroup<T>[]
     columns: TableColumn<T>[]
@@ -243,9 +257,10 @@ const props = withDefaults(
     refreshing?: boolean
     loading?: boolean
     error?: { title: string; description?: string } | null
-    empty: { icon: string; title: string; description?: string; actions?: ButtonProps[] }
+    empty: InventoryEmpty
   }>(),
   {
+    title: undefined,
     description: undefined,
     expandable: () => false,
     drillIcon: undefined,

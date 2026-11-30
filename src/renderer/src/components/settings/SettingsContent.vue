@@ -107,7 +107,9 @@ import { setSettingsFilePath } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
+import { useSettingsSearch, type SearchableEntry } from '@renderer/composables/useSettingsSearch'
+import { itemEntryId } from '@renderer/composables/useSettingsItems'
+import { useWidgetStore } from '@renderer/stores/widgets'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
@@ -193,7 +195,26 @@ const activeSection = ref<SettingsSectionId>('general')
 
 const searchQuery = ref('')
 const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
-const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(searchQuery)
+const widgetStore = useWidgetStore()
+// Widgets are discovered at run time, so search learns their names here (WS45-6).
+const widgetSearchEntries = (): SearchableEntry[] => [
+  ...widgetStore.allWidgets.map((w) => ({
+    id: itemEntryId('widgets', w.manifest.id),
+    section: 'widgets' as const,
+    label: w.manifest.name,
+    description: `by ${w.manifest.author}`
+  })),
+  ...widgetStore.skipped.map((s) => ({
+    id: itemEntryId('widgets', `skipped:${s.id}`),
+    section: 'widgets' as const,
+    label: s.name,
+    description: s.id
+  }))
+]
+const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
+  searchQuery,
+  widgetSearchEntries
+)
 
 const noResultsTitle = computed(() => `No settings found for "${searchQuery.value}"`)
 

@@ -1104,6 +1104,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
     icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'widgets:open-folder',
+    label: 'Widgets: Open Widgets Folder',
+    category: 'General',
+    icon: 'i-lucide-folder-open'
   }
 ]
 
@@ -1293,6 +1299,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
+  'widgets:open-folder': 'widgets.openFolder',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:filter': 'kanban.filter',

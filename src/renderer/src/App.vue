@@ -1274,6 +1274,9 @@ defineShortcuts(
     const reloadWidgets = resolve('widgets.reload')
     if (reloadWidgets) map[reloadWidgets] = () => void useWidgetStore().reloadExternalWidgets()
 
+    const openWidgetsFolder = resolve('widgets.openFolder')
+    if (openWidgetsFolder) map[openWidgetsFolder] = () => void useWidgetStore().openWidgetsFolder()
+
     const noctaliaSettings = resolve('appearance.noctaliaSettings')
     if (noctaliaSettings && isLinux()) {
       map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })

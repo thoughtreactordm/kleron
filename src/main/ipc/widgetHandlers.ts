@@ -56,9 +56,37 @@ function fileExists(root: string, folder: string, rel: string): boolean {
   }
 }
 
+/** `~/.kleron/widgets/`, where custom widgets are discovered. */
+function widgetsRoot(): string {
+  return path.join(app.getPath('home'), '.kleron', 'widgets')
+}
+
+/**
+ * Settings → Widgets "Open folder" (no id: opens the root, creating it first so a new
+ * user lands somewhere) and a row's "Show in folder" (reveals that widget's folder).
+ * `id` is a folder name inside the root, never a path.
+ */
+async function openWidgetsFolder(id: unknown): Promise<void> {
+  const root = widgetsRoot()
+  if (id === undefined || id === null) {
+    await fs.promises.mkdir(root, { recursive: true })
+    const failure = await shell.openPath(root)
+    if (failure) throw new Error(failure)
+    return
+  }
+  if (typeof id !== 'string' || !id || id !== path.basename(id) || id === '..') {
+    throw new Error('Not a widget folder name')
+  }
+  const dir = path.join(root, id)
+  if (!fs.existsSync(dir)) {
+    throw new Error(`~/.kleron/widgets/${id} no longer exists. Reload custom widgets.`)
+  }
+  shell.showItemInFolder(dir)
+}
+
 /** Scan the widgets root, validate each folder, and sync the main registry. */
 function scanWidgets(): WidgetDiscoveryResult[] {
-  const root = path.join(app.getPath('home'), '.kleron', 'widgets')
+  const root = widgetsRoot()
   if (!fs.existsSync(root)) {
     widgetRegistry.setManifests([])
     return []
@@ -92,4 +120,6 @@ export function registerWidgetHandlers(): void {
     if (!isAllowedExternalUrl(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
   })
+
+  ipcMain.handle('widgets:openFolder', (_e, id: unknown) => openWidgetsFolder(id))
 }

@@ -893,6 +893,8 @@ declare global {
       widgetsDiscover: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
       widgetsReload: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
       widgetsOpenExternal: (url: string) => Promise<void>
+      /** Open `~/.kleron/widgets/`, or reveal one widget's folder in it. */
+      widgetsOpenFolder: (id?: string) => Promise<void>
       widgetsCall: (req: {
         widgetId: string
         name: string

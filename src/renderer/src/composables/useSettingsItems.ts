@@ -10,6 +10,14 @@ const ITEM_OF_KEY = new Map<string, { section: SettingsSectionId; item: string }
   ])
 )
 
+/**
+ * The search-entry id of a row discovered at run time (a widget, say), which has no
+ * setting key. Search matches it by name like any entry; `itemsMatching` maps it back.
+ */
+export function itemEntryId(section: SettingsSectionId, item: string): string {
+  return `item:${section}:${item}`
+}
+
 /** The element id a settings row carries, so a deep link can scroll it into view. */
 export function settingRowId(key: string): string {
   return `setting-${key}`
@@ -17,7 +25,7 @@ export function settingRowId(key: string): string {
 
 /**
  * The rows of `section`'s collection that a search filter matched through one of their
- * keys, or null with no search (every row shows). Comes from metadata, because a closed
+ * keys or their run-time entry (`itemEntryId`), or null with no search (every row shows). Comes from metadata, because a closed
  * row's fields aren't rendered.
  */
 export function itemsMatching(
@@ -26,7 +34,12 @@ export function itemsMatching(
 ): Set<string> | null {
   if (!filter) return null
   const items = new Set<string>()
+  const prefix = itemEntryId(section, '')
   for (const key of filter) {
+    if (key.startsWith(prefix)) {
+      items.add(key.slice(prefix.length))
+      continue
+    }
     const owner = ITEM_OF_KEY.get(key)
     if (owner?.section === section) items.add(owner.item)
   }
