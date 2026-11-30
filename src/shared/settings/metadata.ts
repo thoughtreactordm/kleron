@@ -2260,7 +2260,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing',
     item: 'hydration',
     min: 10,
-    max: 90
+    max: 90,
+    step: 5
   },
   {
     key: 'wellbeing.hydration.brutalMode',
@@ -2290,7 +2291,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing',
     item: 'posture',
     min: 5,
-    max: 120
+    max: 120,
+    step: 5
   },
   {
     key: 'wellbeing.posture.brutalMode',
@@ -2320,7 +2322,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing',
     item: 'getUp',
     min: 15,
-    max: 240
+    max: 240,
+    step: 15
   },
   {
     key: 'wellbeing.getUp.brutalMode',
@@ -2350,7 +2353,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'wellbeing',
     item: 'extremeUsage',
     min: 2,
-    max: 16
+    max: 16,
+    step: 1
   },
   {
     key: 'wellbeing.extremeUsage.brutalMode',
