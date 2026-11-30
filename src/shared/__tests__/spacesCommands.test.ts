@@ -50,7 +50,12 @@ describe('spacesPaletteCommands', () => {
         label: 'Pinned',
         items: [
           { label: 'oscine', action: enterSpaceAction('b'), kind: 'pinned' },
-          { label: 'nas', action: enterSpaceAction('c'), kind: 'pinned', suffix: 'SSH homelab.local' }
+          {
+            label: 'nas',
+            action: enterSpaceAction('c'),
+            kind: 'pinned',
+            suffix: 'SSH homelab.local'
+          }
         ]
       }
     ]
