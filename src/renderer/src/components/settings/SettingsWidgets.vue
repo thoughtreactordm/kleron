@@ -2,7 +2,6 @@
   <SettingsSection section="widgets">
     <InventoryList
       ref="listRef"
-      title="Widgets"
       description="Custom widgets load from ~/.kleron/widgets/."
       :groups="groups"
       :columns="columns"

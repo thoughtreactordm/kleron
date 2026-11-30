@@ -6,7 +6,10 @@
   <section>
     <div class="flex items-end justify-between gap-4 mb-3">
       <div class="min-w-0">
-        <div class="flex items-center gap-2">
+        <div
+          v-if="title"
+          class="flex items-center gap-2"
+        >
           <p class="type-section-label">{{ title }}</p>
           <UBadge
             v-if="counted && list.total.value"
@@ -235,7 +238,8 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    title: string
+    /** Leave it out when the tab's own heading already names the list. */
+    title?: string
     description?: string
     groups: InventoryGroup<T>[]
     columns: TableColumn<T>[]
@@ -256,6 +260,7 @@ const props = withDefaults(
     empty: InventoryEmpty
   }>(),
   {
+    title: undefined,
     description: undefined,
     expandable: () => false,
     drillIcon: undefined,
