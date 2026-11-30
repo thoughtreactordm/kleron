@@ -21,7 +21,11 @@ export const CATEGORY_INFO: Record<
   {
     label: string
     description: string
-    icon: string
+    /**
+     * The row's swatch and its usage-bar segment (theme tokens only). Never `bg-warning`:
+     * it reads as `primary`, which is chat's.
+     */
+    swatch: string
     action: StorageAction | null
     actionLabel?: string
     /** The confirm step's question, naming what goes. */
@@ -33,7 +37,7 @@ export const CATEGORY_INFO: Record<
   cache: {
     label: 'Browser cache',
     description: "Chromium's HTTP, code and GPU caches, mostly from Preview browsing.",
-    icon: 'i-lucide-globe',
+    swatch: 'bg-success',
     action: 'clear-cache',
     confirmTitle: 'Clear the browser cache?',
     actionLabel: 'Clear cache',
@@ -42,7 +46,7 @@ export const CATEGORY_INFO: Record<
   speech: {
     label: 'Speech models',
     description: 'Whisper models for dictation, downloaded on first use.',
-    icon: 'i-lucide-mic',
+    swatch: 'bg-info',
     action: 'remove-speech-models',
     confirmTitle: 'Remove the speech models?',
     actionLabel: 'Remove',
@@ -51,7 +55,7 @@ export const CATEGORY_INFO: Record<
   delegate: {
     label: 'Delegate leftovers',
     description: 'Chat stores the Cursor CLI leaves behind after each delegate run.',
-    icon: 'i-lucide-split',
+    swatch: 'bg-secondary',
     action: 'clean-delegates',
     confirmTitle: 'Clean up delegate leftovers?',
     actionLabel: 'Clean up',
@@ -60,7 +64,7 @@ export const CATEGORY_INFO: Record<
   chat: {
     label: 'Chat history',
     description: 'One database per space. Orphaned ones belong to spaces you removed.',
-    icon: 'i-lucide-message-square',
+    swatch: 'bg-primary',
     action: 'delete-orphans',
     confirmTitle: 'Delete orphaned chat history?',
     actionLabel: 'Delete orphaned',
@@ -69,7 +73,7 @@ export const CATEGORY_INFO: Record<
   backups: {
     label: 'Old backups',
     description: 'Database backups left by past upgrades.',
-    icon: 'i-lucide-archive',
+    swatch: 'bg-inverted/60',
     action: 'delete-backups',
     confirmTitle: 'Delete old backups?',
     actionLabel: 'Delete',
@@ -78,7 +82,7 @@ export const CATEGORY_INFO: Record<
   logs: {
     label: 'Logs',
     description: "Diagnostics logs. The current session's log is kept.",
-    icon: 'i-lucide-scroll-text',
+    swatch: 'bg-error',
     action: 'delete-old-logs',
     confirmTitle: 'Delete old logs?',
     actionLabel: 'Delete old logs',
@@ -87,13 +91,13 @@ export const CATEGORY_INFO: Record<
   config: {
     label: 'Settings and app data',
     description: 'Settings, MCP config, preview configs, the squad and delegate route logs.',
-    icon: 'i-lucide-settings',
+    swatch: 'bg-inverted/35',
     action: null
   },
   other: {
     label: 'Other app data',
     description: 'Browser storage, crash reports and other data Electron keeps.',
-    icon: 'i-lucide-folder',
+    swatch: 'bg-inverted/15',
     action: null
   }
 }

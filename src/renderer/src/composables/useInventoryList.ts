@@ -44,6 +44,8 @@ export interface InventoryListOptions<T extends InventoryItem> {
   expandable: (item: T) => boolean
   drill: () => boolean
   searchText: (item: T) => string
+  /** False for a fixed set of rows that isn't a collection (Storage's categories). */
+  filterable?: () => boolean
   onOpen: (item: T) => void
 }
 
@@ -68,7 +70,9 @@ export function useInventoryList<T extends InventoryItem>(
   const groupState = reactive<Record<string, boolean>>({})
 
   const total = computed(() => opts.groups().reduce((n, g) => n + g.items.length, 0))
-  const filterable = computed(() => total.value > INVENTORY_FILTER_AT)
+  const filterable = computed(
+    () => (opts.filterable?.() ?? true) && total.value > INVENTORY_FILTER_AT
+  )
   const activeQuery = computed(() => (filterable.value ? query.value.trim().toLowerCase() : ''))
 
   const view = computed<InventoryView>(() => {

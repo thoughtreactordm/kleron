@@ -4,7 +4,11 @@
        or more groups of rows. Rows expand in place when `expandable` says so (one open at a
        time), or emit `open` in drill mode. -->
   <section>
-    <div class="flex items-end justify-between gap-4 mb-3">
+    <!-- A nested list (Storage's chats) has none of these, so no header row at all. -->
+    <div
+      v-if="title || description || refreshLabel || $slots.toolbar"
+      class="flex items-end justify-between gap-4 mb-3"
+    >
       <div class="min-w-0">
         <div
           v-if="title"
@@ -254,6 +258,8 @@ const props = withDefaults(
     refreshLabel?: string
     /** Show the item count beside the title. */
     counted?: boolean
+    /** Offer the filter past INVENTORY_FILTER_AT items; off for a fixed set of rows. */
+    filterable?: boolean
     refreshing?: boolean
     loading?: boolean
     error?: { title: string; description?: string } | null
@@ -267,6 +273,7 @@ const props = withDefaults(
     searchText: (i: InventoryItem) => i.id,
     refreshLabel: undefined,
     counted: false,
+    filterable: true,
     error: null
   }
 )
@@ -281,6 +288,7 @@ const list = useInventoryList<T>({
   expandable: (i) => props.expandable(i),
   drill: () => props.drill,
   searchText: (i) => props.searchText(i),
+  filterable: () => props.filterable,
   onOpen: (i) => emit('open', i)
 })
 
