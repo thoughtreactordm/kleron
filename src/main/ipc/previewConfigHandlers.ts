@@ -31,8 +31,8 @@ export function registerPreviewConfigHandlers(
     }
   )
 
-  ipcMain.handle('preview-config:setActive', (_event, name: string, projectPath?: string): void => {
-    previewConfigService.setActiveConfig(resolveProject(projectPath), name)
+  ipcMain.handle('preview-config:setActive', (_event, id: string, projectPath?: string): void => {
+    previewConfigService.setActiveConfig(resolveProject(projectPath), id)
   })
 
   previewConfigService.on('changed', (projectPath: string, config: ProjectPreviewConfig) => {

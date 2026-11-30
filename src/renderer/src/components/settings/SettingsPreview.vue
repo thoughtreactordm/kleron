@@ -1,31 +1,7 @@
 <template>
   <SettingsSection section="preview">
     <div class="space-y-8">
-      <div v-show="vis('preview.buildConfigs')">
-        <p class="type-section-label text-muted mb-4">Active Configuration</p>
-        <div class="space-y-4">
-          <UFormField
-            label="Active Config"
-            description="Select which build configuration to use in the Preview panel"
-          >
-            <template v-if="previewConfigStore.hasProject">
-              <USelect
-                :model-value="previewConfigStore.activeConfig"
-                :items="previewConfigStore.configNames"
-                class="w-48"
-                @update:model-value="previewConfigStore.setActive($event)"
-              />
-            </template>
-            <p
-              v-else
-              class="text-sm text-muted italic"
-            >
-              Open a project to configure build settings.
-            </p>
-          </UFormField>
-        </div>
-      </div>
-
+      <!-- Global settings first (PV1); the per-project build configs come last. -->
       <UFormField
         v-show="vis('preview.defaultCwd')"
         :label="label('preview.defaultCwd')"
@@ -85,93 +61,199 @@
         </div>
       </div>
 
-      <div v-show="vis('preview.buildConfigs')">
-        <div class="flex items-center justify-between mb-4">
-          <p class="type-section-label text-muted">Build Configurations</p>
+      <InventoryList
+        v-show="vis('preview.buildConfigs')"
+        ref="listRef"
+        title="Build configs"
+        description="Saved for this project only. The star marks the one Preview runs."
+        :groups="groups"
+        :columns="columns"
+        :expandable="() => true"
+        :search-text="(c) => `${c.name} ${c.command}`"
+        :loading="store.loading"
+        :empty="{
+          icon: 'i-lucide-folder-open',
+          title: 'Open a project',
+          description: 'Build configs are saved per project. Open one to add and edit them.'
+        }"
+      >
+        <template #toolbar>
+          <UBadge
+            v-if="store.hasProject && folderName"
+            :label="folderName"
+            icon="i-lucide-folder"
+            variant="subtle"
+            color="neutral"
+            size="sm"
+            class="font-mono"
+          />
           <UButton
-            size="xs"
-            variant="soft"
+            v-if="store.hasProject"
             icon="i-lucide-plus"
-            :disabled="!previewConfigStore.hasProject"
-            @click="previewConfigStore.addConfig()"
-          >
-            Add Config
-          </UButton>
-        </div>
-        <div
-          v-if="!previewConfigStore.hasProject"
-          class="text-sm text-muted italic"
-        >
-          Open a project to configure build settings.
-        </div>
-        <div
-          v-else
-          class="space-y-6"
-        >
-          <div
-            v-for="(config, idx) in previewConfigStore.configs"
-            :key="idx"
-            class="rounded-lg border border-default p-4 space-y-3"
-          >
-            <div class="flex items-center justify-between">
-              <UFormField
-                label="Name"
-                class="flex-1 mr-3"
-              >
-                <UInput
-                  :model-value="config.name"
-                  class="w-full"
-                  @update:model-value="previewConfigStore.updateConfig(idx, 'name', $event)"
-                />
-              </UFormField>
-              <UButton
-                v-if="previewConfigStore.configs.length > 1"
-                size="xs"
-                color="error"
-                variant="ghost"
-                icon="i-lucide-x"
-                @click="previewConfigStore.removeConfig(idx)"
+            label="Add config"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            @click="addConfig"
+          />
+        </template>
+
+        <template #active-cell="{ row }">
+          <UTooltip :text="isActive(row.original) ? 'Preview runs this config' : 'Run this one'">
+            <UButton
+              icon="i-lucide-star"
+              size="xs"
+              variant="ghost"
+              :color="isActive(row.original) ? 'primary' : 'neutral'"
+              :class="
+                isActive(row.original) ? '[&_svg]:fill-current' : 'text-dimmed hover:text-default'
+              "
+              :aria-label="isActive(row.original) ? 'Active config' : 'Make active'"
+              :aria-pressed="isActive(row.original)"
+              @click.stop="store.setActive(row.original.id)"
+            />
+          </UTooltip>
+        </template>
+
+        <template #name-cell="{ row }">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="truncate font-medium">{{ row.original.name || 'Untitled' }}</span>
+            <UTooltip
+              v-if="nameError(row.original)"
+              :text="nameError(row.original)!"
+            >
+              <UIcon
+                name="i-lucide-triangle-alert"
+                class="size-3.5 shrink-0 text-warning"
               />
-            </div>
+            </UTooltip>
+          </div>
+        </template>
+
+        <template #summary-cell="{ row }">
+          <div class="flex items-center justify-end gap-1.5 min-w-0">
+            <span
+              v-if="row.original.command"
+              class="truncate max-w-56 font-mono text-xs text-muted"
+              >{{ row.original.command }}</span
+            >
+            <span
+              v-else
+              class="text-xs text-dimmed italic"
+              >No command</span
+            >
+            <UBadge
+              v-if="row.original.cwd"
+              :label="row.original.cwd"
+              variant="outline"
+              color="neutral"
+              size="sm"
+              class="font-mono max-w-32 truncate"
+            />
+            <UBadge
+              v-if="envCount(row.original)"
+              :label="`${envCount(row.original)} env`"
+              variant="subtle"
+              color="neutral"
+              size="sm"
+            />
+          </div>
+        </template>
+
+        <template #panel="{ item }">
+          <div class="space-y-1">
             <UFormField
-              label="Command"
-              description="Shell command to run (e.g. npm run dev, npm run storybook)"
+              label="Name"
+              :error="nameError(item) ?? false"
             >
               <UInput
-                :model-value="config.command"
-                class="w-full font-mono"
-                @update:model-value="previewConfigStore.updateConfig(idx, 'command', $event)"
+                :model-value="item.name"
+                class="w-56"
+                @update:model-value="store.updateConfig(item.id, { name: String($event) })"
               />
             </UFormField>
             <UFormField
-              label="Working Directory"
-              description="Optional cwd override (for monorepos)"
+              label="Command"
+              description="The shell command that starts the dev server, e.g. npm run dev."
+              class="settings-row-stacked"
             >
               <UInput
-                :model-value="config.cwd || ''"
-                class="w-full font-mono"
+                :model-value="item.command"
+                class="w-full"
+                :ui="{ base: 'font-mono' }"
+                @update:model-value="store.updateConfig(item.id, { command: String($event) })"
+              />
+            </UFormField>
+            <UFormField
+              label="Working directory"
+              description="Where the command runs, relative to the project. Useful in monorepos."
+              class="settings-row-stacked"
+            >
+              <UInput
+                :model-value="item.cwd ?? ''"
                 placeholder="(project root)"
+                class="w-full"
+                :ui="{ base: 'font-mono' }"
                 @update:model-value="
-                  previewConfigStore.updateConfig(idx, 'cwd', $event || undefined)
+                  store.updateConfig(item.id, { cwd: String($event) || undefined })
                 "
               />
             </UFormField>
+            <UFormField
+              label="Environment"
+              description="Variables added to the dev server's environment."
+              class="settings-row-stacked"
+            >
+              <PreviewEnvEditor
+                :model-value="item.env"
+                @update:model-value="store.updateConfig(item.id, { env: $event })"
+              />
+            </UFormField>
+            <div class="flex justify-end gap-2 px-4 pt-2">
+              <UButton
+                label="Duplicate"
+                icon="i-lucide-copy"
+                variant="outline"
+                color="neutral"
+                size="sm"
+                @click="duplicateConfig(item.id)"
+              />
+              <UTooltip
+                text="A project needs at least one build config"
+                :disabled="store.configs.length > 1"
+              >
+                <UButton
+                  label="Delete"
+                  icon="i-lucide-trash-2"
+                  variant="ghost"
+                  color="error"
+                  size="sm"
+                  :disabled="store.configs.length <= 1"
+                  @click="deleteConfig(item.id)"
+                />
+              </UTooltip>
+            </div>
           </div>
-        </div>
-      </div>
+        </template>
+      </InventoryList>
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import type { SettingsSchema } from '@shared/settings/schema'
+import type { PreviewBuildConfig } from '@shared/previewConfig'
 import { PREVIEW_ZOOM_PRESETS, clampPreviewZoom, formatPreviewZoom } from '@shared/preview/preview'
 import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import InventoryList from './InventoryList.vue'
+import PreviewEnvEditor from './PreviewEnvEditor.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -180,7 +262,8 @@ const props = defineProps<{
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
-const previewConfigStore = usePreviewConfigStore()
+const store = usePreviewConfigStore()
+const toast = useToast()
 
 const WORKING_DIR_ITEMS = [
   { label: 'Active repo', value: 'activeRepo' },
@@ -223,4 +306,69 @@ const insightsDefaultTab = computed({
   get: () => settingsStore.get('insights.defaultTab') as InsightsTab,
   set: (v: InsightsTab) => settingsStore.set('insights.defaultTab', v)
 })
+
+// ── Build configs (PV2–PV7) ───────────────────────────────────────────────
+
+// No project: one empty state in place of the list (PV7); loading shows the skeleton.
+const groups = computed(() => [{ id: 'configs', items: store.hasProject ? store.configs : [] }])
+
+const folderName = computed(() => store.targetPath?.split(/[\\/]/).filter(Boolean).pop() ?? '')
+
+const columns: TableColumn<PreviewBuildConfig>[] = [
+  { id: 'active', meta: { class: { td: 'w-10 pr-0' } } },
+  { id: 'name' },
+  { id: 'summary', meta: { class: { td: 'text-right' } } }
+]
+
+const isActive = (c: PreviewBuildConfig): boolean => c.id === store.activeConfigObj?.id
+const envCount = (c: PreviewBuildConfig): number => Object.keys(c.env ?? {}).length
+
+function nameError(c: PreviewBuildConfig): string | null {
+  const name = c.name.trim()
+  if (!name) return 'Give this config a name.'
+  const clash = store.configs.some((o) => o.id !== c.id && o.name.trim() === name)
+  return clash ? 'Another config has this name.' : null
+}
+
+const listRef = ref<{ open: (id: string) => void } | null>(null)
+useSettingsItemTarget('preview', {
+  filter: () => props.filter,
+  open: (id) => listRef.value?.open(id)
+})
+
+async function expand(id: string | null): Promise<void> {
+  if (!id) return
+  await nextTick()
+  listRef.value?.open(id)
+}
+
+// Add (SC5) and Duplicate append or insert, then expand the new row.
+async function addConfig(): Promise<void> {
+  await expand(await store.addConfig())
+}
+
+async function duplicateConfig(id: string): Promise<void> {
+  await expand(await store.duplicateConfig(id))
+}
+
+// Delete (SC4): straight away, with Undo restoring it in place (and as active, if it was).
+async function deleteConfig(id: string): Promise<void> {
+  const removed = await store.removeConfig(id)
+  if (!removed) return
+  toast.add({
+    title: `Deleted ${removed.config.name || 'config'}`,
+    icon: 'i-lucide-trash-2',
+    color: 'neutral',
+    actions: [
+      {
+        label: 'Undo',
+        color: 'neutral',
+        variant: 'outline',
+        onClick: () => {
+          void store.restoreConfig(removed.config, removed.index, removed.wasActive)
+        }
+      }
+    ]
+  })
+}
 </script>

@@ -882,7 +882,7 @@ declare global {
         configs: import('../shared/previewConfig').PreviewBuildConfig[],
         projectPath?: string
       ) => Promise<void>
-      previewConfigSetActive: (name: string, projectPath?: string) => Promise<void>
+      previewConfigSetActive: (id: string, projectPath?: string) => Promise<void>
       onPreviewConfigChanged: (
         callback: (payload: {
           projectPath: string
