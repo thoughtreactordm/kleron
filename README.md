@@ -48,7 +48,7 @@ Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-
 Kleron drives the agent CLIs you already have installed and signed in, and talks to model providers directly:
 
 - **Agent CLIs:** Claude Code, Codex, Cursor, Kiro and Google Antigravity
-- **Model providers:** Ollama (local models), OpenRouter, Vercel AI Gateway and Kimi
+- **Model providers:** Ollama (local models), OpenRouter, and Vercel AI Gateway
 
 Installed CLIs are detected at startup. Kleron also runs an MCP server that gives connected agents tools for the workspace, kanban, wiki, preview and artifacts.
 
