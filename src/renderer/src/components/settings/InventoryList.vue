@@ -138,7 +138,7 @@
         </div>
 
         <UEmpty
-          v-if="!g.items.length && g.empty"
+          v-if="!g.items.length && g.empty && !hasAddRow(gi)"
           :icon="g.empty.icon"
           :title="g.empty.title"
           :description="g.empty.description"
@@ -157,12 +157,26 @@
             root: 'rounded-lg ring ring-default',
             thead: 'hidden',
             tr: 'group data-[expanded=true]:bg-elevated/40',
-            td: 'py-2.5'
+            td: 'py-2.5',
+            // Under an add row the group's UEmpty sits in the table; without one, no row.
+            empty: g.empty ? 'p-0' : 'hidden'
           }"
           @select="onSelect"
         >
+          <template #empty>
+            <UEmpty
+              v-if="g.empty"
+              :icon="g.empty.icon"
+              :title="g.empty.title"
+              :description="g.empty.description"
+              :actions="g.empty.actions"
+              variant="naked"
+              size="sm"
+            />
+          </template>
+
           <template
-            v-if="gi === 0 && $slots['add-row']"
+            v-if="hasAddRow(gi)"
             #body-top
           >
             <tr class="border-b border-default">
@@ -306,6 +320,9 @@ const meta: TableProps<T>['meta'] = {
 }
 
 const rowId = (i: T): string => i.id
+
+/** The add row lives at the top of the first group's table. */
+const hasAddRow = (gi: number): boolean => gi === 0 && !!slots['add-row']
 
 function expandedFor(g: InventoryGroup<T>): Record<string, boolean> {
   const id = list.openId.value

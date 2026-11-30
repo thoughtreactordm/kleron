@@ -78,8 +78,9 @@ export function useInventoryList<T extends InventoryItem>(
   const view = computed<InventoryView>(() => {
     if (total.value) return 'list'
     if (opts.loading()) return 'loading'
-    if (opts.error()) return 'error'
-    return opts.hasAddRow() ? 'list' : 'empty'
+    // An add row stays usable under a load error (pulling a model starts Ollama).
+    if (opts.hasAddRow()) return 'list'
+    return opts.error() ? 'error' : 'empty'
   })
 
   const shownGroups = computed(() => {
