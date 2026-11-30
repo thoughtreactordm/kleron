@@ -24,8 +24,7 @@
         <pre
           class="tool-card-pre"
           :class="{ 'tool-card-pre--expanded': promptExpanded || !promptIsLong }"
-          >{{ prompt }}</pre
-        >
+          >{{ prompt }}</pre>
         <UButton
           v-if="promptIsLong"
           :label="promptExpanded ? 'Show less' : 'Show more'"

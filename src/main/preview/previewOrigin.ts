@@ -12,8 +12,7 @@
 // tested without an Electron stub — see previewOrigin.test.ts.
 
 export type PreviewNavResolution =
-  | { ok: true; url: string; origin: string }
-  | { ok: false; error: string }
+  { ok: true; url: string; origin: string } | { ok: false; error: string }
 
 /**
  * Resolve an agent-requested navigation target against the session's current

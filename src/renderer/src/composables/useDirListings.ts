@@ -45,9 +45,11 @@ export function useDirListings(options: DirListingsOptions = {}): {
     inflight.add(dir)
     try {
       const raw = await window.api.readDirectory(dir)
-      const entries = raw.map(
-        (e): DirEntry => ({ name: e.name, path: toPosixDir(e.path), type: e.type })
-      )
+      const entries = raw.map((e): DirEntry => ({
+        name: e.name,
+        path: toPosixDir(e.path),
+        type: e.type
+      }))
       listings.set(dir, { state: 'loaded', entries: keep ? entries.filter(keep) : entries })
     } catch {
       // Gone, or not a folder: the tree shows it as missing.

@@ -20,8 +20,7 @@ import path from 'node:path'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
 
 export type AcpExecution =
-  | { kind: 'read' | 'write'; path: string }
-  | { kind: 'shell'; command: string; cwd?: string | null }
+  { kind: 'read' | 'write'; path: string } | { kind: 'shell'; command: string; cwd?: string | null }
 
 export type AcpExecutionDecision =
   | { allow: true; /** The normalized absolute path (fs) or cwd (shell). */ path: string }

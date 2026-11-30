@@ -810,16 +810,14 @@ const spacesMenu = computed<MenuBarItem>(() => {
     count: count || undefined,
     items: sections.map((section) => [
       ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
-      ...section.items.map(
-        (item): DropdownMenuItem => ({
-          label: item.label,
-          icon: SPACES_ITEM_ICONS[item.kind],
-          color: item.kind === 'needs-you' ? 'warning' : undefined,
-          suffix: item.suffix,
-          kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
-          onSelect: () => spacesStrip.runMenuAction(item.action)
-        })
-      )
+      ...section.items.map((item): DropdownMenuItem => ({
+        label: item.label,
+        icon: SPACES_ITEM_ICONS[item.kind],
+        color: item.kind === 'needs-you' ? 'warning' : undefined,
+        suffix: item.suffix,
+        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
+        onSelect: () => spacesStrip.runMenuAction(item.action)
+      }))
     ])
   }
 })

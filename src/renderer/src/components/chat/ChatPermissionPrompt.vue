@@ -182,8 +182,7 @@
         </p>
         <pre
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
-          >{{ inputPreview(req) }}</pre
-        >
+          >{{ inputPreview(req) }}</pre>
         <div class="flex gap-2 border-t border-default px-3 py-2">
           <UButton
             icon="i-lucide-x"
@@ -207,8 +206,7 @@
             class="size-4 shrink-0 text-warning"
           />
           <span class="type-item-title text-highlighted"
-            >Allow <code class="font-mono">{{ req.toolName }}</code
-            >?</span
+            >Allow <code class="font-mono">{{ req.toolName }}</code>?</span
           >
         </div>
         <p
@@ -219,8 +217,7 @@
         </p>
         <pre
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
-          >{{ inputPreview(req) }}</pre
-        >
+          >{{ inputPreview(req) }}</pre>
         <div
           v-if="optionActions(req)"
           class="flex gap-2 border-t border-default px-3 py-2"

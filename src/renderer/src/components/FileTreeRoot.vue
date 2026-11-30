@@ -138,8 +138,8 @@
     >
       <template #body>
         <p class="text-sm text-muted">
-          Are you sure you want to delete <strong>{{ deleteSubject }}</strong
-          >? You can undo it for a few seconds, then it goes to the trash.
+          Are you sure you want to delete <strong>{{ deleteSubject }}</strong>? You can undo it for
+          a few seconds, then it goes to the trash.
         </p>
         <div class="mt-4">
           <UCheckbox

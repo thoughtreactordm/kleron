@@ -125,12 +125,10 @@ describe('isCodexQuotaExhaustion', () => {
 describe('CodexCloudExecutor', () => {
   it('dispatch returns promptly with a pending remote handle (does not block)', async () => {
     const cli = makeCli({})
-    const apply = vi.fn(
-      async (): Promise<CodexCloudApplyResult> => ({
-        applied: false,
-        filesChanged: []
-      })
-    )
+    const apply = vi.fn(async (): Promise<CodexCloudApplyResult> => ({
+      applied: false,
+      filesChanged: []
+    }))
     const executor = createCodexCloudExecutor({
       cli,
       apply,
@@ -175,13 +173,11 @@ describe('CodexCloudExecutor', () => {
         }
       }
     })
-    const apply = vi.fn(
-      async (): Promise<CodexCloudApplyResult> => ({
-        applied: true,
-        filesChanged: ['src/foo.ts'],
-        summary: 'Applied Codex Cloud task task_abc123'
-      })
-    )
+    const apply = vi.fn(async (): Promise<CodexCloudApplyResult> => ({
+      applied: true,
+      filesChanged: ['src/foo.ts'],
+      summary: 'Applied Codex Cloud task task_abc123'
+    }))
     const executor = new CodexCloudExecutor({
       cli,
       apply,
@@ -313,12 +309,10 @@ describe('CodexCloudExecutor', () => {
         exitCode: 0
       })
     })
-    const apply = vi.fn(
-      async (): Promise<CodexCloudApplyResult> => ({
-        applied: true,
-        filesChanged: ['x.ts']
-      })
-    )
+    const apply = vi.fn(async (): Promise<CodexCloudApplyResult> => ({
+      applied: true,
+      filesChanged: ['x.ts']
+    }))
     const executor = createCodexCloudExecutor({
       cli,
       apply,

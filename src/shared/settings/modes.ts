@@ -26,9 +26,7 @@ export const MODE_ORDER: readonly ExperienceMode[] = ['lite', 'nimble', 'advance
  * - `'ungated'` — the same in every mode (a sub-setting of a gated feature, or not a feature).
  */
 export type SettingTier<V = SettingsSchema[keyof SettingsSchema]> =
-  | { min: ExperienceMode }
-  | { values: Partial<Record<ExperienceMode, V>> }
-  | 'ungated'
+  { min: ExperienceMode } | { values: Partial<Record<ExperienceMode, V>> } | 'ungated'
 
 /** Shared copy for the onboarding step, the switch modal and the agent steer. */
 export const EXPERIENCE_MODE_COPY: Record<

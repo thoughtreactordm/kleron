@@ -38,8 +38,7 @@ export interface CatalogModelPricing {
 }
 
 export type CatalogListResult =
-  | { ok: true; result: CatalogModelInfo[] }
-  | { ok: false; error: { type: string; message: string } }
+  { ok: true; result: CatalogModelInfo[] } | { ok: false; error: { type: string; message: string } }
 
 export interface CatalogBrandSpec {
   /** Secret that gates the catalog; the renderer refetches when it flips. */

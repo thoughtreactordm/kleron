@@ -114,13 +114,7 @@ export interface SquadAskView {
  * - `taken-over`: you took the job over (U14), and its chat is yours.
  */
 export type SquadJobLineEvent =
-  | 'started'
-  | 'in-review'
-  | 'done'
-  | 'stuck'
-  | 'asked'
-  | 'steered'
-  | 'taken-over'
+  'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered' | 'taken-over'
 
 /** One job line, as stored in the thread's `squad-job-line` message part. */
 export interface SquadJobLine {

@@ -22,8 +22,7 @@ import { kleronTool } from './policy/classify'
 
 /** Something a tool result made: an attachment as is, or a screenshot to copy in first. */
 export type CollectedAttachment =
-  | { attachment: FamiliarAttachment }
-  | { screenshot: { path: string; caption: string } }
+  { attachment: FamiliarAttachment } | { screenshot: { path: string; caption: string } }
 
 /**
  * A link, image or video the agent reported (`kleron_familiar_report`): an

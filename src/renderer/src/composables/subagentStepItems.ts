@@ -10,8 +10,7 @@ import { isDelegateToolName } from './useSubagentSpecs'
 
 /** One row of a subagent's Activity list, in the round-part shapes RoundGroupView renders. */
 export type StepRenderItem =
-  | { key: string; kind: 'text'; html: string }
-  | { key: string; kind: 'group'; group: RoundGroup }
+  { key: string; kind: 'text'; html: string } | { key: string; kind: 'group'; group: RoundGroup }
 
 type ToolCard = Extract<RoundGroup, { kind: 'tool-card' }>
 type ToolPart = ToolUsePart | ToolResultPart

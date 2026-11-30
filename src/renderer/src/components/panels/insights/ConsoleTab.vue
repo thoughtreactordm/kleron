@@ -167,8 +167,7 @@
         </div>
         <pre
           class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
-          >{{ selected.detail.args.join(' ') }}</pre
-        >
+          >{{ selected.detail.args.join(' ') }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
           :trace="selected.detail.stackTrace"
@@ -197,8 +196,7 @@
         </div>
         <pre
           class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
-          >{{ selected.detail.message }}</pre
-        >
+          >{{ selected.detail.message }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
           :trace="selected.detail.stackTrace"

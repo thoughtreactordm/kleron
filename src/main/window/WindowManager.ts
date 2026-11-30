@@ -164,17 +164,15 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
       ...(section.label ? [{ label: section.label, enabled: false }] : []),
       ...section.items
         .filter((item) => isSpacesMenuAction(item.action))
-        .map(
-          (item): MenuItemConstructorOptions => ({
-            label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
-            ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
-            // A chord has no native accelerator; the renderer still handles it.
-            ...(item.shortcut && !item.shortcut.includes(' ')
-              ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
-              : {}),
-            click: () => mainWindow?.webContents.send('menu:execute', item.action)
-          })
-        )
+        .map((item): MenuItemConstructorOptions => ({
+          label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
+          ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
+          // A chord has no native accelerator; the renderer still handles it.
+          ...(item.shortcut && !item.shortcut.includes(' ')
+            ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
+            : {}),
+          click: () => mainWindow?.webContents.send('menu:execute', item.action)
+        }))
     ])
   }
 }
@@ -208,18 +206,17 @@ export function setupApplicationMenu(): void {
     submenu: group.sections.flatMap((section, i, arr) => [
       ...section
         .filter((item) => !item.dynamic) // skip items that need renderer runtime state
-        .map(
-          (item): Electron.MenuItemConstructorOptions =>
-            // Edit roles keep the native accelerators and focused-field behavior;
-            // without them macOS text fields lose Cmd+C/V/Z entirely.
-            item.role
-              ? { label: item.label, role: item.role }
-              : {
-                  label: item.label,
-                  accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
-                  enabled: !item.disabled,
-                  click: () => mainWindow?.webContents.send('menu:execute', item.action)
-                }
+        .map((item): Electron.MenuItemConstructorOptions =>
+          // Edit roles keep the native accelerators and focused-field behavior;
+          // without them macOS text fields lose Cmd+C/V/Z entirely.
+          item.role
+            ? { label: item.label, role: item.role }
+            : {
+                label: item.label,
+                accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+                enabled: !item.disabled,
+                click: () => mainWindow?.webContents.send('menu:execute', item.action)
+              }
         ),
       ...(i < arr.length - 1
         ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[])

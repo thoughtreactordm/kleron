@@ -415,7 +415,7 @@ export class DelegateJobService {
     if (jobId) this.enqueue(conversationId, jobId)
     const queue = this.queues.get(conversationId)
     if (!queue) return
-    for (let i = 0; i < queue.length; ) {
+    for (let i = 0; i < queue.length;) {
       if (this.runningCount(conversationId) >= CONCURRENCY_PER_CONVERSATION) return
       const job = this.jobs.get(queue[i])
       const key = job && this.exclusiveKey?.(job.model)

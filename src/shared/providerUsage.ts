@@ -70,12 +70,7 @@ export interface ProviderUsageCredits {
 
 /** Where a snapshot's numbers came from — surfaced in the popover for trust. */
 export type ProviderUsageSource =
-  | 'oauth-api'
-  | 'session-log'
-  | 'api-key'
-  | 'ide-state'
-  | 'cli-command'
-  | 'none'
+  'oauth-api' | 'session-log' | 'api-key' | 'ide-state' | 'cli-command' | 'none'
 
 /** The normalized account-level usage picture for one agent brand. */
 export interface ProviderUsageSnapshot {
@@ -471,8 +466,7 @@ export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
  * point at the key field in Settings.
  */
 export type ProviderSignIn =
-  | { kind: 'cli'; command: string }
-  | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
+  { kind: 'cli'; command: string } | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
 
 /**
  * Sign-in remedy per brand with a usage fetcher, in Accounts-list order.

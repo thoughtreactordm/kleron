@@ -144,8 +144,7 @@ export type FamiliarRouteResult =
 
 /** A routed run's agent and the route record it keeps, or why it can't start. */
 export type RoutedAgent =
-  | { ok: true; agent: RunAgent; route: RunRoute; notes: string[] }
-  | { ok: false; reason: string }
+  { ok: true; agent: RunAgent; route: RunRoute; notes: string[] } | { ok: false; reason: string }
 
 /** Check one routed id, dropping an effort its brand doesn't take (with a note). */
 function routedCheck(

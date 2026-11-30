@@ -691,13 +691,11 @@ export class ClaudeStreamSessionService {
     new Promise<PermissionDecision>((resolve) =>
       resolve(gate.handler({ conversationId, request, signal: gate.abort.signal }))
     )
-      .catch(
-        (err: unknown): PermissionDecision => ({
-          requestId,
-          behavior: 'deny',
-          message: `Kleron's permission check failed: ${err instanceof Error ? err.message : String(err)}`
-        })
-      )
+      .catch((err: unknown): PermissionDecision => ({
+        requestId,
+        behavior: 'deny',
+        message: `Kleron's permission check failed: ${err instanceof Error ? err.message : String(err)}`
+      }))
       .then((decision) => {
         if (entry.dead) return
         // A gate answers every tool call, so only its denials are logged.

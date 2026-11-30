@@ -90,8 +90,7 @@ export interface Familiar {
 
 /** A new Familiar's drafted or edited file, checked (R11): what it makes, or why it won't load. */
 export type FamiliarDraftCheck =
-  | { ok: true; file: string; familiar: Familiar }
-  | { ok: false; file: string; error: string }
+  { ok: true; file: string; familiar: Familiar } | { ok: false; file: string; error: string }
 
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */
 export interface BrokenFamiliar {
@@ -131,13 +130,7 @@ export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settin
  * worktree and branch are yours: the squad never touches them again.
  */
 export type JobState =
-  | 'queued'
-  | 'running'
-  | 'in-review'
-  | 'stuck'
-  | 'done'
-  | 'parked'
-  | 'taken-over'
+  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 
@@ -295,9 +288,7 @@ export type SquadMemoryType = (typeof SQUAD_MEMORY_TYPES)[number]
 
 /** Whose an entry is: the shared "about you", one space's, or one Familiar's own. */
 export type SquadMemoryScope =
-  | { kind: 'you' }
-  | { kind: 'space'; spaceId: string }
-  | { kind: 'familiar'; familiar: FamiliarId }
+  { kind: 'you' } | { kind: 'space'; spaceId: string } | { kind: 'familiar'; familiar: FamiliarId }
 
 /**
  * One memory entry: a markdown file at `~/.kleron/familiars/memory/<scope>/<id>.md`
@@ -410,14 +401,7 @@ export interface SquadAskRecord {
  * came back, waiting on you (U17). `cancelled`: it left the column first.
  */
 export type CardRouteState =
-  | 'waiting'
-  | 'routing'
-  | 'asked'
-  | 'unrouted'
-  | 'claimed'
-  | 'picked'
-  | 'stuck'
-  | 'cancelled'
+  'waiting' | 'routing' | 'asked' | 'unrouted' | 'claimed' | 'picked' | 'stuck' | 'cancelled'
 
 /** States that still hold the card: it isn't routed again while one is open. */
 export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [

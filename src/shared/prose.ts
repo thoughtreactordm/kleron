@@ -848,8 +848,7 @@ export const PROSE_AI_OWNER = `${DETACHED_TASK_OWNER_PREFIX}prose`
 
 /** `prose:ai-start`: the job, or why none started (`unconfigured`: no model to route to). */
 export type ProseAiStart =
-  | { jobId: string; model: string }
-  | { error: string; unconfigured?: boolean }
+  { jobId: string; model: string } | { error: string; unconfigured?: boolean }
 
 /** `prose:ai-await`: a finished job; `text` is the markdown the model wrote. */
 export interface ProseAiResult {

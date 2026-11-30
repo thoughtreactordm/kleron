@@ -1,11 +1,7 @@
 export type ModelProvider = 'anthropic' | 'openai' | 'ollama' | 'cursor'
 
 export type ModelTransport =
-  | 'cli-claude'
-  | 'cli-codex'
-  | 'cli-cursor'
-  | 'ollama-api'
-  | 'openai-responses'
+  'cli-claude' | 'cli-codex' | 'cli-cursor' | 'ollama-api' | 'openai-responses'
 
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 

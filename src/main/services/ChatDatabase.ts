@@ -328,8 +328,7 @@ export function createConversation(
 export function getConversation(projectPath: string, id: string): Conversation | null {
   const db = getChatDatabase(projectPath)
   const row = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as
-    | ConversationRow
-    | undefined
+    ConversationRow | undefined
 
   return row ? rowToConversation(row) : null
 }
