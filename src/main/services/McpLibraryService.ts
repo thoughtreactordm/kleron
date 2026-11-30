@@ -80,13 +80,17 @@ export class McpLibraryService {
     const entries: McpLibraryEntry[] = []
     const rootPath = path.join(os.homedir(), '.claude.json')
     const root = readJson<ClaudeRootConfig>(rootPath)
+    if (fs.existsSync(rootPath) && !root) {
+      warnings.push(`Could not parse ${displayPath(rootPath)}. Its servers are missing below.`)
+    }
 
-    entries.push(...normalizeClaudeServers(root?.mcpServers, 'user'))
+    entries.push(...normalizeClaudeServers(root?.mcpServers, 'user', displayPath(rootPath)))
     if (projectPath) {
       entries.push(
         ...normalizeClaudeServers(
           claudeProjectEntry(root?.projects, projectPath)?.mcpServers,
-          'local'
+          'local',
+          `${displayPath(rootPath)} (this project's entry)`
         )
       )
       const projectConfigPath = path.join(projectPath, '.mcp.json')
@@ -94,9 +98,9 @@ export class McpLibraryService {
         projectConfigPath
       )
       if (fs.existsSync(projectConfigPath) && !projectConfig) {
-        warnings.push(`Could not parse ${projectConfigPath}`)
+        warnings.push(`Could not parse .mcp.json. Its servers are missing below.`)
       }
-      entries.push(...normalizeClaudeServers(projectConfig?.mcpServers, 'project'))
+      entries.push(...normalizeClaudeServers(projectConfig?.mcpServers, 'project', '.mcp.json'))
     }
 
     return entries
@@ -129,13 +133,14 @@ export class McpLibraryService {
     const parsed: unknown = JSON.parse(stdout)
     if (!Array.isArray(parsed)) throw new Error('Codex returned an unexpected MCP list response')
 
-    return normalizeCodexList(parsed)
+    return normalizeCodexList(parsed, displayPath(codexConfigPath()))
   }
 }
 
 export function normalizeClaudeServers(
   servers: Record<string, McpConfigValue> | undefined,
-  scope: McpLibraryScope | 'local'
+  scope: McpLibraryScope | 'local',
+  source: string
 ): McpLibraryEntry[] {
   return Object.entries(servers ?? {}).map(([name, config]) => ({
     id: libraryId('claude', scope, name),
@@ -146,11 +151,12 @@ export function normalizeClaudeServers(
     command: config.command,
     args: stringArray(config.args),
     url: config.url,
-    environmentNames: Object.keys(config.env ?? {}).sort()
+    environmentNames: Object.keys(config.env ?? {}).sort(),
+    source
   }))
 }
 
-export function normalizeCodexList(parsed: unknown[]): McpLibraryEntry[] {
+export function normalizeCodexList(parsed: unknown[], source: string): McpLibraryEntry[] {
   return parsed.flatMap((value): McpLibraryEntry[] => {
     const item = value as CodexListEntry
     if (!item.name || !item.transport?.type) return []
@@ -169,10 +175,24 @@ export function normalizeCodexList(parsed: unknown[]): McpLibraryEntry[] {
           ...(stringArray(item.transport.env_vars ?? []) ?? []),
           ...(item.transport.bearer_token_env_var ? [item.transport.bearer_token_env_var] : [])
         ].sort(),
-        enabled: item.enabled
+        enabled: item.enabled,
+        source
       }
     ]
   })
+}
+
+/** Codex reads `$CODEX_HOME/config.toml`, defaulting to `~/.codex`. */
+function codexConfigPath(): string {
+  return path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml')
+}
+
+/** `~`-relative when under the home directory, for display only. */
+export function displayPath(filePath: string, home: string = os.homedir()): string {
+  const rel = path.relative(home, filePath)
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel)
+    ? `~/${rel.split(path.sep).join('/')}`
+    : filePath
 }
 
 function libraryId(client: McpLibraryClient, scope: string, name: string): string {

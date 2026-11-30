@@ -1,202 +1,202 @@
 <template>
-  <div class="space-y-4">
-    <UCard>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p class="type-item-title">Installed MCP Servers</p>
-          <p class="text-xs text-muted">
-            Live configuration from Claude Code and Codex for this project and user account.
-          </p>
-        </div>
-        <UButton
-          label="Refresh"
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :loading="loading"
-          @click="loadLibrary"
-        />
-      </div>
-    </UCard>
-
-    <div
-      v-if="loading && entries.length === 0"
-      class="grid gap-3"
+  <!-- Read-only (spec-settings-inventories § MCP servers): no switch, no ⋯. -->
+  <InventoryList
+    ref="listRef"
+    description="Read from Claude Code and Codex config. Listed means configured, not connected: Kleron doesn't launch them."
+    :groups="groups"
+    :columns="columns"
+    :expandable="() => true"
+    :search-text="(e) => `${e.name} ${clientLabel(e.client)} ${e.transport}`"
+    refresh-label="Re-read config"
+    :refreshing="loading"
+    :loading="loading"
+    :error="error ? { title: 'Could not read MCP server config', description: error } : null"
+    :empty="{
+      icon: 'i-lucide-library',
+      title: 'No MCP servers configured',
+      description: 'Add one with the Claude Code or Codex CLI and it shows up here.',
+      actions: [
+        {
+          label: 'Copy claude mcp add',
+          icon: 'i-lucide-copy',
+          color: 'neutral',
+          variant: 'outline',
+          onClick: () => void copyAddCommand()
+        }
+      ]
+    }"
+    @refresh="load"
+  >
+    <template
+      v-if="warnings.length"
+      #notices
     >
-      <USkeleton
-        v-for="index in 3"
-        :key="index"
-        class="h-32 w-full"
-      />
-    </div>
-
-    <UCard
-      v-else-if="error"
-      class="border-error/30"
-    >
-      <div class="flex items-start gap-3">
-        <UIcon
-          name="i-lucide-circle-alert"
-          class="mt-0.5 size-5 text-error"
-        />
-        <div>
-          <p class="type-item-title">Could not load the MCP Library</p>
-          <p class="mt-1 text-xs text-muted">{{ error }}</p>
-        </div>
-      </div>
-    </UCard>
-
-    <div
-      v-else-if="entries.length === 0"
-      class="rounded-lg border border-dashed border-default p-8 text-center"
-    >
-      <UIcon
-        name="i-lucide-library"
-        class="mx-auto mb-2 size-6 text-muted"
-      />
-      <p class="type-item-title">No MCP servers configured</p>
-      <p class="mt-1 text-xs text-muted">
-        Add one with the Claude Code or Codex CLI (e.g. <code>claude mcp add</code>) and it will
-        appear here.
-      </p>
-    </div>
-
-    <template v-else>
-      <UCard
-        v-for="entry in entries"
-        :key="entry.id"
-      >
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="type-item-title">{{ entry.name }}</p>
-                <UBadge
-                  :color="entry.client === 'claude' ? 'warning' : 'neutral'"
-                  variant="soft"
-                  size="sm"
-                >
-                  {{ clientLabel(entry.client) }}
-                </UBadge>
-                <UBadge
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                >
-                  {{ scopeLabel(entry.scope) }}
-                </UBadge>
-                <UBadge
-                  color="primary"
-                  variant="soft"
-                  size="sm"
-                >
-                  {{ formatTransport(entry.transport) }}
-                </UBadge>
-                <UBadge
-                  v-if="entry.enabled === false"
-                  color="warning"
-                  variant="soft"
-                  size="sm"
-                >
-                  Disabled
-                </UBadge>
-              </div>
-            </div>
-          </div>
-
-          <div class="rounded-md bg-elevated/50 p-3 font-mono text-xs text-muted">
-            {{ connectionSummary(entry) }}
-          </div>
-
-          <div
-            v-if="entry.environmentNames.length > 0"
-            class="flex flex-wrap items-center gap-2 text-xs text-muted"
-          >
-            <span>Environment:</span>
-            <code
-              v-for="name in entry.environmentNames"
-              :key="name"
-              class="rounded bg-elevated px-1.5 py-0.5"
-            >
-              {{ name }}
-            </code>
-          </div>
-        </div>
-      </UCard>
-    </template>
-
-    <div
-      v-if="warnings.length > 0"
-      class="rounded-lg border border-warning/30 bg-warning/5 p-3"
-    >
-      <p class="text-xs font-medium text-warning">Some client configurations could not be read</p>
-      <p
+      <UAlert
         v-for="warning in warnings"
         :key="warning"
-        class="mt-1 text-xs text-muted"
-      >
-        {{ warning }}
-      </p>
-    </div>
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        title="A client config couldn't be read"
+        :description="warning"
+      />
+    </template>
 
-    <p class="text-xs text-muted">
-      Library status means configured, not connected. Kleron does not launch servers during
-      inventory refresh.
-    </p>
-  </div>
+    <template #lead-cell="{ row }">
+      <UIcon
+        :name="row.original.transport === 'stdio' ? 'i-lucide-terminal' : 'i-lucide-globe'"
+        class="size-4 shrink-0 text-muted"
+      />
+    </template>
+
+    <template #name-cell="{ row }">
+      <div class="flex items-center gap-2 min-w-0">
+        <span
+          class="truncate font-medium"
+          :class="row.original.enabled === false && 'text-muted'"
+          >{{ row.original.name }}</span
+        >
+        <UBadge
+          :label="clientLabel(row.original.client)"
+          variant="outline"
+          color="neutral"
+          size="sm"
+        />
+        <UBadge
+          v-if="row.original.enabled === false"
+          label="Disabled"
+          variant="subtle"
+          color="neutral"
+          size="sm"
+        />
+      </div>
+    </template>
+
+    <template #summary-cell="{ row }">
+      <span class="text-xs text-muted font-mono">{{ transportLabel(row.original.transport) }}</span>
+    </template>
+
+    <template #panel="{ item }">
+      <dl class="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2 text-sm px-4 py-2">
+        <dt class="text-muted">{{ item.url ? 'URL' : 'Command' }}</dt>
+        <dd class="flex items-start gap-1 min-w-0">
+          <span class="flex-1 font-mono text-xs break-all">{{
+            connection(item) || 'Not set in the config'
+          }}</span>
+          <UButton
+            v-if="connection(item)"
+            :icon="copiedId === item.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            :aria-label="item.url ? 'Copy URL' : 'Copy command'"
+            @click="copy(connection(item), item.id)"
+          />
+        </dd>
+        <dt class="text-muted">Environment</dt>
+        <dd class="flex flex-wrap gap-1">
+          <UBadge
+            v-for="name in item.environmentNames"
+            :key="name"
+            :label="name"
+            variant="soft"
+            color="neutral"
+            size="sm"
+            class="font-mono"
+          />
+          <span
+            v-if="!item.environmentNames.length"
+            class="text-xs text-dimmed"
+            >None</span
+          >
+        </dd>
+        <dt class="text-muted">Defined in</dt>
+        <dd class="font-mono text-xs text-muted break-all">{{ item.source }}</dd>
+      </dl>
+    </template>
+  </InventoryList>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
 import type { McpLibraryClient, McpLibraryEntry } from '@shared/mcpRegistry'
+import type { InventoryGroup } from '@renderer/composables/useInventoryList'
+import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
+import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
+import { copyToClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
+import InventoryList from './InventoryList.vue'
 
-const entries = ref<McpLibraryEntry[]>([])
-const warnings = ref<string[]>([])
-const loading = ref(false)
-const error = ref('')
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
 
-onMounted(() => loadLibrary())
+const { entries, warnings, loading, error, load } = useMcpLibrary()
+onMounted(() => void load())
 
-async function loadLibrary(): Promise<void> {
-  loading.value = true
-  error.value = ''
-  try {
-    const response = await window.api.mcpLibraryList()
-    if (!response.ok) {
-      error.value = response.error
-      return
-    }
-    entries.value = response.entries
-    warnings.value = response.warnings
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
-  } finally {
-    loading.value = false
-  }
-}
+// Search: a match on the list itself shows every server; otherwise only the servers whose
+// name matched (SettingsContent feeds their names to search).
+const matched = computed(() =>
+  props.filter?.has('mcp.library') ? null : itemsMatching(props.filter, 'bridge')
+)
+
+const groups = computed<InventoryGroup<McpLibraryEntry>[]>(() => {
+  const shown = entries.value.filter((e) => !matched.value || matched.value.has(e.id))
+  return [
+    // Claude's per-project entry in ~/.claude.json ('local') applies to this project too.
+    { id: 'project', label: 'This project', items: shown.filter((e) => e.scope !== 'user') },
+    { id: 'user', label: 'Your account', items: shown.filter((e) => e.scope === 'user') }
+  ].filter((g) => g.items.length)
+})
+
+const columns: TableColumn<McpLibraryEntry>[] = [
+  { id: 'lead', meta: { class: { td: 'w-8 pr-0' } } },
+  { id: 'name' },
+  { id: 'summary', meta: { class: { td: 'w-20 text-right' } } }
+]
+
+const listRef = ref<{ open: (id: string) => void } | null>(null)
+useSettingsItemTarget('bridge', {
+  filter: () => props.filter,
+  open: (id) => listRef.value?.open(id)
+})
 
 function clientLabel(client: McpLibraryClient): string {
   return client === 'claude' ? 'Claude Code' : 'Codex'
 }
 
-function scopeLabel(scope: McpLibraryEntry['scope']): string {
-  if (scope === 'user') return 'Global'
-  if (scope === 'project') return 'Project'
-  return 'Local project'
+function transportLabel(transport: string): string {
+  return transport === 'streamable_http' || transport === 'streamable-http' ? 'http' : transport
 }
 
-function formatTransport(transport: string): string {
-  return transport === 'streamable_http' || transport === 'streamable-http'
-    ? 'HTTP'
-    : transport.toUpperCase()
+function connection(entry: McpLibraryEntry): string {
+  return entry.url ?? [entry.command, ...(entry.args ?? [])].filter(Boolean).join(' ')
 }
 
-function connectionSummary(entry: McpLibraryEntry): string {
-  if (entry.url) return entry.url
-  return (
-    [entry.command, ...(entry.args ?? [])].filter(Boolean).join(' ') ||
-    'Configuration details unavailable'
-  )
+const toast = useToast()
+const copiedId = ref<string | null>(null)
+
+async function copyAddCommand(): Promise<void> {
+  if (await copy('claude mcp add')) {
+    toast.add({ title: 'Copied claude mcp add', color: 'success', icon: 'i-lucide-check' })
+  }
+}
+
+async function copy(text: string, id?: string): Promise<boolean> {
+  if (!(await copyToClipboard(text))) {
+    notifyError({
+      title: 'Could not copy to the clipboard',
+      description: `Select and copy it by hand: ${text}`
+    })
+    return false
+  }
+  if (id) {
+    copiedId.value = id
+    window.setTimeout(() => {
+      if (copiedId.value === id) copiedId.value = null
+    }, 1500)
+  }
+  return true
 }
 </script>

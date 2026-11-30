@@ -110,6 +110,7 @@ import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch, type SearchableEntry } from '@renderer/composables/useSettingsSearch'
 import { itemEntryId } from '@renderer/composables/useSettingsItems'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
@@ -211,10 +212,22 @@ const widgetSearchEntries = (): SearchableEntry[] => [
     description: s.id
   }))
 ]
+// So are external MCP servers (WS45-7). Their list loads the first time search is used.
+const mcpLibrary = useMcpLibrary()
+const mcpSearchEntries = (): SearchableEntry[] =>
+  mcpLibrary.entries.value.map((e) => ({
+    id: itemEntryId('bridge', e.id),
+    section: 'bridge' as const,
+    label: e.name,
+    description: `MCP server · ${e.client === 'claude' ? 'Claude Code' : 'Codex'} · ${e.source}`
+  }))
 const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
   searchQuery,
-  widgetSearchEntries
+  () => [...widgetSearchEntries(), ...mcpSearchEntries()]
 )
+watch(hasQuery, (searching) => {
+  if (searching) void mcpLibrary.ensureLoaded()
+})
 
 const noResultsTitle = computed(() => `No settings found for "${searchQuery.value}"`)
 
