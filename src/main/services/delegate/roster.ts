@@ -33,7 +33,7 @@ import {
   setAntigravityDelegateGate,
   type DelegateBrand
 } from './delegateId'
-import { agyApiSignIn } from '../../adapters/antigravity/agyApiAuth'
+import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
 import { AgyStartError } from '../../adapters/antigravity/agyAcp'
 import {
   cachedAgyCatalog,
@@ -86,8 +86,8 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
   return provider.listModels().catch(() => null)
 }
 
-// Gemini ids parse only while a Gemini API key or Vertex sign-in is configured.
-setAntigravityDelegateGate(() => agyApiSignIn() !== null)
+// Gemini ids parse only while Antigravity is on with a Gemini API key or Vertex sign-in.
+setAntigravityDelegateGate(() => agyDelegateSignIn() !== null)
 
 /** How long a roster pass waits for a key session's model list (one takes ~0.1 s). */
 const AGY_CATALOG_WAIT_MS = 10_000
@@ -100,8 +100,14 @@ const AGY_CATALOG_WAIT_MS = 10_000
  * runnable; the strict runner fails a miss at start, naming the real ids).
  */
 async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { error: string }> {
-  const signIn = agyApiSignIn()
-  if (!signIn) return { error: 'no Gemini API key or Vertex sign-in' }
+  const signIn = agyDelegateSignIn()
+  if (!signIn) {
+    return {
+      error: readAntigravityEnabled()
+        ? 'no Gemini API key or Vertex sign-in'
+        : 'Antigravity is turned off'
+    }
+  }
   const cached = cachedAgyCatalog(signIn)
   if (cached) return cached
   try {
@@ -329,7 +335,7 @@ export function knownDelegateIds(): KnownDelegateIds[] {
         ids: featuredCatalogModels(brand).map((m) => qualify(brand, m))
       })
     } else if (brand === 'antigravity') {
-      const signIn = agyApiSignIn()
+      const signIn = agyDelegateSignIn()
       if (!signIn) continue
       const cached = cachedAgyCatalog(signIn)
       if (cached?.models.length === 0) continue
