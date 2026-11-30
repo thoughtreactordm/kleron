@@ -96,6 +96,8 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     const v = hubJobVerdict(call('Edit', { file_path: '/repo/a.ts' }), 'Cid')
     expect(v).toMatchObject({ allow: false })
     expect(v.reason).toContain("Cid's Hub job")
+    // Once the owner asks in the chat, the way to the change is a job in the space.
+    expect(v.reason).toContain('kleron_squad_start_job')
   })
 
   it('reads nothing while the squad is off, and survives a failing lookup', () => {

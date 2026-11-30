@@ -18,6 +18,7 @@ import {
   SQUAD_MEMORY_OPS,
   SQUAD_MEMORY_TYPES,
   SQUAD_POST_TARGETS,
+  isHubJob,
   type FamiliarId,
   type Job,
   type SquadAskRecord,
@@ -31,15 +32,18 @@ import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { squadThreadOf } from '../familiar/squad/squadThreads'
 import { defineTool, errMessage, textResult } from './core'
 import { gateSquadJob, gateSquadMemory, gateSquadMessage, gateSquadThread } from './gate'
+import { resolveHubSpace } from './spaces'
 
 /** The squad host's side of the tool. */
 export interface SquadAsksBackend {
   jobFor(where: { chatId?: string; worktree?: string }): Job | null
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
   fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
+  /** `spaceId` is where a Hub job's space note goes; other jobs write to their own space. */
   remember(
     jobId: string,
-    input: MemoryWrite
+    input: MemoryWrite,
+    spaceId?: string
   ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }>
   recall(
     jobId: string,
@@ -220,7 +224,7 @@ export const squadRemember = defineTool({
     'AGENTS.md or CLAUDE.md already say: propose an edit to them instead. Scope "familiar" ' +
     `is your own notes, which land at once; you keep at most ${SQUAD_MEMORY_CAP}, so at the ` +
     'cap merge or retire one first. Scope "space" is for every Familiar working in one ' +
-    'space (a job\'s own; from your thread, pass "space"), and lands at once. Scope ' +
+    'space (a job\'s own; from your thread or a Hub job, pass "space"), and lands at once. Scope ' +
     '"you" is what the whole squad knows about the owner: it waits in Needs you for their ' +
     "OK, and so do updates and retires of those. Don't wait for it. Keys (repo paths, " +
     'workstream tags, labels) narrow which jobs see the note; leave them out for one every ' +
@@ -241,8 +245,8 @@ export const squadRemember = defineTool({
       .string()
       .optional()
       .describe(
-        'Your thread only: the id or name of the space a "space" note is about. A job\'s ' +
-          'notes are about its own space.'
+        'Your thread or a Hub job only: the id or name of the space a "space" note is about. ' +
+          "A space job's notes are about its own space."
       ),
     type: z
       .enum(SQUAD_MEMORY_TYPES)
@@ -292,10 +296,17 @@ export const squadRemember = defineTool({
               ...(args.keys ? { keys: args.keys } : {})
             }
     }
+    // A Hub job has no space of its own: like a thread, it names the one a space note is about.
+    let hubSpace: string | undefined
+    if ('job' in caller && isHubJob(caller.job) && args.space?.trim()) {
+      const resolved = resolveHubSpace(args.space, 'read')
+      if ('error' in resolved) return textResult(`Nothing was remembered: ${resolved.error}`, true)
+      hubSpace = resolved.entry.id
+    }
     try {
       const out: MemoryResult =
         'job' in caller
-          ? await backend!.remember(caller.job.id, input)
+          ? await backend!.remember(caller.job.id, input, hubSpace)
           : await threads!.remember({
               conversationId: caller.thread,
               ...(args.space?.trim() ? { space: args.space.trim() } : {}),
@@ -400,8 +411,10 @@ export function setSquadThreadToolsBackend(next: SquadThreadToolsBackend | null)
 export const squadStartJob = defineTool({
   name: 'kleron_squad_start_job',
   description:
-    'Start a job for yourself from your thread: the way anything that changes code gets done, ' +
-    'since the thread never edits. It queues and returns at once. The job runs on its own branch ' +
+    'Start a job for yourself from your thread, or from a Hub job once the owner asks for the ' +
+    'work there: the way anything that changes code gets done, since neither ever edits. A Hub ' +
+    "job can't start one while its own brief is still running. It queues and returns at once. " +
+    'The job runs on its own branch ' +
     'in a worktree of the space, and its start, end and asks show up in your thread as job ' +
     'lines. Give "message" everything the job needs: what to do, where, and what done looks ' +
     'like. Pass "cardId" instead to work a card on that space\'s board.',
@@ -433,7 +446,7 @@ export const squadStartJob = defineTool({
           state: job.state,
           branch: job.branch,
           note:
-            'Queued. It starts when the caps allow, and its job line appears in this thread. ' +
+            'Queued. It starts when the caps allow, and its job line appears in your thread. ' +
             'Tell the owner in a line, then stop.'
         })
       )

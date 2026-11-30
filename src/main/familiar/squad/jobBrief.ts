@@ -173,7 +173,8 @@ const READ_ONLY_RULES = [
 /** A Hub job (the brief): no worktree, no space, and it only reads (U34). */
 const HUB_JOB_RULES = [
   '- You run unattended, in a Hub chat: no space, no worktree and no branch. Nobody answers questions mid-job: decide, or say in your last message what you need.',
-  '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.'
+  '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.',
+  '- If the owner replies here after the brief and asks for a change, start a job in that space with kleron_squad_start_job (the space, and what to do), and say it has started. A space note takes "space" on kleron_squad_remember.'
 ]
 
 /** The job brief, stored on the job and sent as its first prompt. */
