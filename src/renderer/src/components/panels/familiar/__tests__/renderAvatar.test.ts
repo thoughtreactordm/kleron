@@ -32,9 +32,13 @@ interface ProtoKit {
   avatar: (o: ProtoOptions) => string
 }
 
-/** Run a prototype's script in a sandbox and hand back `exported` (a JS expression over its globals). */
+/**
+ * Run a prototype's script in a sandbox and hand back `exported` (a JS expression over its globals).
+ * The prototypes are copies of artifact versions, kept as fixtures because `.kleron/artifacts/` is
+ * not tracked in git.
+ */
 function loadScript<T>(artifact: string, exported: string): T {
-  const html = readFileSync(resolve(`.kleron/artifacts/${artifact}`), 'utf8')
+  const html = readFileSync(resolve(__dirname, 'fixtures', artifact), 'utf8')
   const script = html.slice(
     html.indexOf('<script>') + '<script>'.length,
     html.lastIndexOf('</script>')
@@ -63,11 +67,11 @@ function loadScript<T>(artifact: string, exported: string): T {
  */
 function loadPrototype(): { proto: ProtoKit; animals: Record<string, unknown> } {
   const proto = loadScript<ProtoKit>(
-    '01m5z51aj4ka0tggdyqd2vm42n-familiar-avatar-prototype-familiars/v2.html',
+    'avatar-prototype-familiars-v2.html',
     '{ PAL, TONES, IRIS, EYES, MOUTHS, BROWS, EXPR, SPECIES, REACTIONS, avatar }'
   )
   const { SPECIES: animals } = loadScript<{ SPECIES: Record<string, unknown> }>(
-    '01m5yx506ms36e6ecm3kg3q7mw-familiar-avatar-prototype/v7.html',
+    'avatar-prototype-v7.html',
     '{ SPECIES }'
   )
   const species = proto.SPECIES as Record<string, unknown>

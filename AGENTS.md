@@ -200,16 +200,16 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 
 - Agree on the target version first. One **integration branch** carries that release and its version bump.
 - Feature and fix PRs target the integration branch, **not `main`**. Keep the integration branch fresh by merging `main` into it.
-- Pre-releases on the integration branch carry an `-alphaN` suffix while the release's first-phase cards are landing, then `-betaN` until the release is ready.
+- Pre-releases on the integration branch carry an `-alpha.N` suffix while the release's first-phase cards are landing, then `-beta.N`, and `-rc.N` once it is a release candidate (`0.29.0-alpha.1`, `0.29.0-beta.3`, `0.29.0-rc.1`). Always put the dot before the number. Semver compares `beta10` and `beta2` as text, so without it `-beta10` sorts before `-beta2`, and update channels and "newest beta" lookups pick the wrong build.
 - The integration branch's PR into `main` is the release. Tags on `main` are meant to trigger release builds; that CI/CD is not built yet (WS16).
 - A PR that targets an integration branch does not bump the version itself unless it is the release's own patch bump. Check the version on `main` first, so a bump never collides with one already shipped.
 - Branch names follow `<type>/<short-slug>` (`feat/`, `fix/`, `docs/`, `chore/`), matching Conventional Commit types.
 - **Provider terms check:** before a release that touches an agent adapter, a usage reader or a provider integration, re-read `docs/provider-terms-audit.md` and check its quoted terms against each vendor's current ones. These terms change often. Record what changed in the audit.
 
-**Current release line** (update as releases ship):
+**Current release line** (update as releases ship). Nightly builds come from the active integration branch named in the repo variable `NIGHTLY_BRANCH`, never from `main`. When the release line moves to a new integration branch, update the variable too: `gh variable set NIGHTLY_BRANCH --body <branch>`.
 
-- **0.27.x**: shipped (0.27.5 is on `main`). Further patches branch from `main` and are merged forward into the 0.28.0 integration branch.
-- **0.28.x**: the Hub and Spaces (WS35) on the UI 2.0 base (spaced panels, the `surface.canvas` token). Integration branch `0-28-0/integration`. 0.28.0 ships with WS35 P2 (live spaces), not just P1, so it stays `-alphaN` at least until the P2 cards land, then moves to `-betaN`.
+- **0.28.x**: shipped (0.28.2 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
+- **0.29.x**: spec-to-ship kanban (WS43). Integration branch `ws43/integration`.
 - **Toward 1.0**: menu and keyboard-shortcut polish. (Ouro, the loop builder, was removed in 0.26.x.)
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
 
