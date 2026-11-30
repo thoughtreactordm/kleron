@@ -55,7 +55,7 @@
             :model-value="settingsStore.get('ollama.baseUrl') as string"
             size="sm"
             type="url"
-            placeholder="http://localhost:11434"
+            :placeholder="BASE_URL_PLACEHOLDER"
             class="w-full"
             @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
           />
@@ -269,6 +269,10 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 
 const { installed, installedLoading, status } = ollama
+
+// URLs in component props stay in script: vue-tsc 3.3.12+ turns the `//` into a
+// comment and stops type-checking the rest of the template (vuejs/language-tools#6322).
+const BASE_URL_PLACEHOLDER = 'http://localhost:11434'
 
 // Install card
 const installInput = ref('')

@@ -55,7 +55,7 @@
                 :model-value="settingsStore.get('openrouter.baseUrl') as string"
                 size="sm"
                 type="url"
-                placeholder="https://openrouter.ai/api/v1"
+                :placeholder="PLACEHOLDERS.openrouterBaseUrl"
                 @update:model-value="settingsStore.set('openrouter.baseUrl', $event)"
               />
               <p class="text-xs text-muted mt-1">Default: https://openrouter.ai/api/v1</p>
@@ -66,7 +66,7 @@
                 :model-value="settingsStore.get('openrouter.referer') as string"
                 size="sm"
                 type="url"
-                placeholder="https://kleron.app"
+                :placeholder="PLACEHOLDERS.openrouterReferer"
                 @update:model-value="settingsStore.set('openrouter.referer', $event)"
               />
               <p class="text-xs text-muted mt-1">
@@ -134,7 +134,7 @@
                 :model-value="settingsStore.get('vercelGateway.baseUrl') as string"
                 size="sm"
                 type="url"
-                placeholder="https://ai-gateway.vercel.sh/v1"
+                :placeholder="PLACEHOLDERS.vercelGatewayBaseUrl"
                 @update:model-value="settingsStore.set('vercelGateway.baseUrl', $event)"
               />
               <p class="text-xs text-muted mt-1">Default: https://ai-gateway.vercel.sh/v1</p>
@@ -197,6 +197,15 @@ const props = defineProps<{
 const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+
+// URLs in component props stay in script: vue-tsc 3.3.12+ turns the `//` into a
+// comment and stops type-checking the rest of the template (vuejs/language-tools#6322).
+const PLACEHOLDERS = {
+  openrouterBaseUrl: 'https://openrouter.ai/api/v1',
+  openrouterReferer: 'https://kleron.app',
+  vercelGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1'
+} as const
+
 const secretsStatus = useSecretsStatus()
 
 const allowPlaintextFallback = computed<boolean>({
