@@ -206,7 +206,7 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 - Branch names follow `<type>/<short-slug>` (`feat/`, `fix/`, `docs/`, `chore/`), matching Conventional Commit types.
 - **Provider terms check:** before a release that touches an agent adapter, a usage reader or a provider integration, re-read `docs/provider-terms-audit.md` and check its quoted terms against each vendor's current ones. These terms change often. Record what changed in the audit.
 
-**Current release line** (update as releases ship):
+**Current release line** (update as releases ship). Nightly builds come from the active integration branch named in the repo variable `NIGHTLY_BRANCH`, never from `main`. When the release line moves to a new integration branch, update the variable too: `gh variable set NIGHTLY_BRANCH --body <branch>`.
 
 - **0.28.x**: shipped (0.28.2 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
 - **0.29.x**: spec-to-ship kanban (WS43). Integration branch `ws43/integration`.
