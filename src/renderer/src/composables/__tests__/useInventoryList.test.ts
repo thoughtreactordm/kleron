@@ -196,6 +196,12 @@ describe('useInventoryList states', () => {
     expect(list.view.value).toBe('error')
   })
 
+  it('keeps the add row usable under a load error', () => {
+    const { list, error } = setup({ hasAddRow: () => true }, [{ id: 'a', items: [] }])
+    error.value = true
+    expect(list.view.value).toBe('list')
+  })
+
   it('keeps loaded rows through a refresh and through an error', () => {
     const { list, loading, error } = setup({}, [{ id: 'a', items: many('a', 2) }])
     loading.value = true

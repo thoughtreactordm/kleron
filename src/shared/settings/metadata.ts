@@ -2012,10 +2012,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
-    label: 'Ollama Base URL',
+    label: 'Server URL',
     valueType: 'string',
     default: 'http://localhost:11434',
-    description: 'Base URL for the Ollama API.',
+    description: 'Where Kleron reaches the Ollama API.',
     group: 'ollama'
   },
   {
