@@ -1129,6 +1129,33 @@ describe('memory (WS37-19)', () => {
     expect(await h.memory!.list()).toHaveLength(1)
   })
 
+  it('a Hub job names the space its space note is about, as a thread does (U34)', async () => {
+    const j = h.host.startJob({
+      familiar: 'cid',
+      spaceId: HUB_JOB_SPACE,
+      schedule: {
+        trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' },
+        slot: Date.parse('2026-11-23T08:00:00Z')
+      }
+    })
+    const note = {
+      op: 'add',
+      scope: 'space',
+      type: 'preference',
+      summary: 'PRs go to the public repo'
+    } as const
+    await expect(h.host.remember(j.id, note)).rejects.toThrow(/needs its space/)
+    const out = await h.host.remember(j.id, note, SPACE.id)
+    if (!('landed' in out)) throw new Error('expected the note to land')
+    expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
+
+    // A space job's notes stay about its own space, whatever it passes.
+    const own = await queue()
+    const mine = await h.host.remember(own.id, { ...note, summary: 'Mine' }, 'elsewhere')
+    if (!('landed' in mine)) throw new Error('expected the note to land')
+    expect(mine.landed.scope).toEqual({ kind: 'space', spaceId: own.spaceId })
+  })
+
   it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
     const out = await h.host.threadRemember('vivi', SPACE.id, {
       op: 'add',

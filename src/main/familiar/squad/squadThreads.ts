@@ -259,7 +259,9 @@ export function hubJobVerdict(call: ToolGateCall, name: string): ToolGateVerdict
     allow: false,
     reason:
       `Refused in ${name}'s Hub job: ${what}. A Hub job reads across the spaces and reports ` +
-      'in its last message: put what you would change there, for the owner.'
+      'in its last message: put what you would change there, for the owner. Once the owner ' +
+      'asks for it in this chat, start a job in the space with kleron_squad_start_job (the ' +
+      'space, and what to do), then tell them it has started.'
   }))
 }
 
