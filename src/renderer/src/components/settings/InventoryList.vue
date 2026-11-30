@@ -245,7 +245,7 @@
 </template>
 
 <script setup lang="ts" generic="T extends InventoryItem">
-import { computed, useSlots } from 'vue'
+import { computed, ref, useSlots, watch } from 'vue'
 import type { TableColumn, TableProps, TableRow } from '@nuxt/ui'
 import {
   useInventoryList,
@@ -266,6 +266,8 @@ const props = withDefaults(
     /** Rows open a page (emit `open`) instead of expanding in place. */
     drill?: boolean
     drillIcon?: (item: T) => string
+    /** A row to glow briefly: the one a drill page just came back from (SettingsDrill). */
+    glow?: string | null
     /** What the filter matches on. */
     searchText?: (item: T) => string
     /** Tooltip for the refresh button, naming what it re-reads. No label, no button. */
@@ -284,6 +286,7 @@ const props = withDefaults(
     description: undefined,
     expandable: () => false,
     drillIcon: undefined,
+    glow: null,
     searchText: (i: InventoryItem) => i.id,
     refreshLabel: undefined,
     counted: false,
@@ -311,11 +314,32 @@ const allColumns = computed<TableColumn<T>[]>(() => [
   { id: 'chevron', meta: { class: { td: 'w-8 pl-0' } } }
 ])
 
+// The glow lands lit, then fades on the next frame: the transition class only goes on
+// for the fade, so the row doesn't fade *in* and hover stays snappy on every other row.
+const glowLit = ref(false)
+watch(
+  () => props.glow,
+  (id) => {
+    if (!id) return
+    glowLit.value = true
+    requestAnimationFrame(() => requestAnimationFrame(() => (glowLit.value = false)))
+  },
+  { immediate: true }
+)
+
+function glowClass(id: string): string {
+  if (id !== props.glow) return ''
+  return glowLit.value ? 'bg-primary/10' : 'transition-colors duration-700'
+}
+
 // Only rows that do something on click look clickable.
 const meta: TableProps<T>['meta'] = {
   class: {
     tr: (row) =>
-      props.drill || props.expandable(row.original) ? 'cursor-pointer hover:bg-elevated/50' : ''
+      [
+        props.drill || props.expandable(row.original) ? 'cursor-pointer hover:bg-elevated/50' : '',
+        glowClass(row.original.id)
+      ].join(' ')
   }
 }
 

@@ -120,6 +120,25 @@ describe('settings item targets (WS45-3)', () => {
     scope.stop()
   })
 
+  it('a drill page is scrolled only once its detail view has slid in (WS45-11)', async () => {
+    const key = 'wellbeing.posture.intervalMinutes'
+    let slidIn!: () => void
+    const open = vi.fn(() => new Promise<void>((r) => (slidIn = r)))
+    const scope = effectScope()
+    scope.run(() => useSettingsItemTarget('wellbeing', { filter: () => null, open }))
+
+    openSettingsAt({ section: 'wellbeing', item: 'posture', key })
+    await settle()
+    expect(open).toHaveBeenCalledWith('posture')
+    expect(scrolled).toEqual([])
+
+    present.add(settingRowId(key))
+    slidIn()
+    await settle()
+    expect(scrolled).toEqual([settingRowId(key)])
+    scope.stop()
+  })
+
   it('a tab rendered for search results leaves the request alone', async () => {
     const open = vi.fn()
     const scope = effectScope()
