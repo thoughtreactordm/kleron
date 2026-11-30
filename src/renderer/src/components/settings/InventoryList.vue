@@ -190,7 +190,10 @@
               enter-active-class="transition duration-200 ease-out"
               enter-from-class="opacity-0 motion-safe:-translate-y-1"
             >
-              <div class="px-1 pb-2 cursor-default">
+              <div
+                class="px-1 pb-2 cursor-default"
+                :data-inventory-item="row.original.id"
+              >
                 <slot
                   name="panel"
                   :item="row.original"
