@@ -3,10 +3,14 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  addUserServer,
   extensionToLanguageId,
   extensionsToLanguageIds,
   loadLspJson,
-  setUserServersProjectRoot
+  readUserServerEntries,
+  removeUserServer,
+  setUserServersProjectRoot,
+  updateUserServer
 } from './userServers'
 
 let root: string
@@ -301,5 +305,97 @@ describe('loadUserServers', () => {
     expect(result.configs).toHaveLength(1)
     expect(result.configs[0].id).toBe('gopls')
     expect(result.configs[0].source).toBe('user')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Writing — add, edit, remove + undo (WS45-10)
+// ---------------------------------------------------------------------------
+
+describe('user server writes', () => {
+  const deno = { id: 'deno', command: 'deno', args: ['lsp'], extensions: ['.ts'] }
+  const tcp = {
+    id: 'godot',
+    transport: { kind: 'tcp', port: 6005 },
+    languageIds: ['gdscript'],
+    env: { FOO: '1' }
+  }
+  const read = (file: string): unknown[] => JSON.parse(fs.readFileSync(file, 'utf-8'))
+
+  it('creates a missing file and appends', () => {
+    const file = path.join(root, 'nested', 'lsp.json')
+    expect(addUserServer(file, deno)).toEqual({ ok: true })
+    expect(addUserServer(file, tcp)).toEqual({ ok: true })
+    expect(read(file).map((e) => (e as { id: string }).id)).toEqual(['deno', 'godot'])
+  })
+
+  it('rejects an invalid entry or a duplicate id without writing', () => {
+    const file = writeLspJson(root, [deno])
+    expect(addUserServer(file, { id: 'x', command: 'x' }).ok).toBe(false)
+    const dup = addUserServer(file, deno)
+    expect(dup.ok).toBe(false)
+    expect(read(file)).toHaveLength(1)
+  })
+
+  it('refuses to touch a file that is not a JSON array', () => {
+    const file = path.join(root, 'lsp.json')
+    fs.writeFileSync(file, '{ broken')
+    expect(addUserServer(file, deno).ok).toBe(false)
+    expect(updateUserServer(file, 'deno', deno).ok).toBe(false)
+    expect(removeUserServer(file, 'deno').ok).toBe(false)
+    expect(fs.readFileSync(file, 'utf-8')).toBe('{ broken')
+  })
+
+  it('updates the editor fields and keeps every other key', () => {
+    const file = writeLspJson(root, [deno, tcp])
+    const result = updateUserServer(file, 'godot', {
+      id: 'godot4',
+      command: '',
+      languageIds: ['gdscript', 'gdshader'],
+      args: []
+    })
+    expect(result).toEqual({ ok: true })
+    expect(read(file)[1]).toEqual({
+      id: 'godot4',
+      transport: { kind: 'tcp', port: 6005 },
+      languageIds: ['gdscript', 'gdshader'],
+      env: { FOO: '1' }
+    })
+  })
+
+  it('drops cleared fields and validates the merged entry', () => {
+    const file = writeLspJson(root, [deno])
+    expect(updateUserServer(file, 'deno', { ...deno, args: [] })).toEqual({ ok: true })
+    expect(read(file)[0]).toEqual({ id: 'deno', command: 'deno', extensions: ['.ts'] })
+    // Clearing the command of a stdio server fails validation and leaves the file alone.
+    const bad = updateUserServer(file, 'deno', { ...deno, command: '' })
+    expect(bad.ok).toBe(false)
+    expect(read(file)[0]).toMatchObject({ command: 'deno' })
+  })
+
+  it('rejects renaming onto another server or editing a missing one', () => {
+    const file = writeLspJson(root, [deno, tcp])
+    expect(updateUserServer(file, 'deno', { ...deno, id: 'godot' }).ok).toBe(false)
+    expect(updateUserServer(file, 'nope', deno).ok).toBe(false)
+  })
+
+  it('removes a server and undo puts it back where it was, keys intact', () => {
+    const third = { id: 'sqls', command: 'sqls', extensions: ['.sql'] }
+    const file = writeLspJson(root, [deno, tcp, third])
+    const removed = removeUserServer(file, 'godot')
+    expect(removed.ok).toBe(true)
+    if (!removed.ok) return
+    expect(removed.index).toBe(1)
+    expect(read(file)).toHaveLength(2)
+    expect(addUserServer(file, removed.entry, removed.index)).toEqual({ ok: true })
+    expect(read(file)).toEqual([deno, tcp, third])
+  })
+
+  it('reads entries as written, by id', () => {
+    const file = writeLspJson(root, [deno, tcp, { command: 'no-id' }])
+    const byId = readUserServerEntries(file)
+    expect([...byId.keys()]).toEqual(['deno', 'godot'])
+    expect(byId.get('godot')).toEqual(tcp)
+    expect(readUserServerEntries(path.join(root, 'missing.json')).size).toBe(0)
   })
 })

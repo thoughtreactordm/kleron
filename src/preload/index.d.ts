@@ -44,7 +44,9 @@ import type {
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
-  LspAddServerResult
+  LspUserServerScope,
+  LspAddServerResult,
+  LspRemoveServerResult
 } from '../shared/lsp'
 
 declare global {
@@ -827,7 +829,16 @@ declare global {
       lspStatuses: () => Promise<LspServerStatus[]>
       lspLanguages: () => Promise<string[]>
       lspRegistry: () => Promise<LspRegistrySnapshot>
-      lspAddUserServer: (input: LspUserServerInput) => Promise<LspAddServerResult>
+      lspAddUserServer: (
+        input: LspUserServerInput,
+        at?: { scope?: LspUserServerScope; index?: number }
+      ) => Promise<LspAddServerResult>
+      lspUpdateUserServer: (
+        scope: LspUserServerScope,
+        id: string,
+        input: LspUserServerInput
+      ) => Promise<LspAddServerResult>
+      lspRemoveUserServer: (scope: LspUserServerScope, id: string) => Promise<LspRemoveServerResult>
       onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void

@@ -38,7 +38,9 @@ import type {
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
-  LspAddServerResult
+  LspUserServerScope,
+  LspAddServerResult,
+  LspRemoveServerResult
 } from '@shared/lsp'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
@@ -1387,8 +1389,15 @@ const api = {
   lspStatuses: () => ipcRenderer.invoke('lsp:status') as Promise<LspServerStatus[]>,
   lspLanguages: () => ipcRenderer.invoke('lsp:languages') as Promise<string[]>,
   lspRegistry: () => ipcRenderer.invoke('lsp:registry') as Promise<LspRegistrySnapshot>,
-  lspAddUserServer: (input: LspUserServerInput) =>
-    ipcRenderer.invoke('lsp:addUserServer', input) as Promise<LspAddServerResult>,
+  // Your own servers in lsp.json: `at.index` puts a removed server back where it was (Undo).
+  lspAddUserServer: (
+    input: LspUserServerInput,
+    at?: { scope?: LspUserServerScope; index?: number }
+  ) => ipcRenderer.invoke('lsp:addUserServer', input, at) as Promise<LspAddServerResult>,
+  lspUpdateUserServer: (scope: LspUserServerScope, id: string, input: LspUserServerInput) =>
+    ipcRenderer.invoke('lsp:updateUserServer', scope, id, input) as Promise<LspAddServerResult>,
+  lspRemoveUserServer: (scope: LspUserServerScope, id: string) =>
+    ipcRenderer.invoke('lsp:removeUserServer', scope, id) as Promise<LspRemoveServerResult>,
   onLspRegistryChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('lsp:registryChanged', handler)
