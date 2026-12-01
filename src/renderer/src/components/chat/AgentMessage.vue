@@ -82,7 +82,7 @@
             <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
             <div
               v-if="!msg.streaming"
-              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
             >
               <IconButton
                 :label="isMsgCopied ? 'Copied!' : 'Copy'"

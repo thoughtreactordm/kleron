@@ -44,7 +44,7 @@
 
         <!-- Quick action buttons on hover -->
         <div
-          class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto"
+          class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
         >
           <UTooltip
             v-for="action in QUICK_ACTIONS"
@@ -77,7 +77,7 @@
         ref="hintInputEl"
         v-model="draftHint"
         type="text"
-        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted outline-none focus:border-primary"
+        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
         aria-label="Edit pin intent"
         @keydown.enter.prevent="commitHint"
         @keydown.escape.prevent="cancelHint"
@@ -103,7 +103,7 @@
       <button
         v-if="hasHint && !editingHint"
         type="button"
-        class="relative hit-target shrink-0 rounded p-0.5 text-dimmed opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
+        class="relative hit-target shrink-0 rounded p-0.5 text-dimmed opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100 focus-visible:opacity-100"
         aria-label="Clear pin intent"
         @click.stop="clearHint"
       >

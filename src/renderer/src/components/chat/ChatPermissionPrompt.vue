@@ -174,6 +174,7 @@
       <!-- Policy-denied — Kleron already refused it; no allow control -->
       <div
         v-else-if="req.policyDenied"
+        role="alert"
         class="rounded-lg border border-error/40 bg-error/5"
       >
         <div class="flex items-center gap-2 px-3 py-2">

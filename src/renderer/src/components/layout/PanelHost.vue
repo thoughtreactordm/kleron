@@ -528,7 +528,20 @@ function onReady(event: DockviewReadyEvent): void {
     if (newId) terminalStore.moveTab(payload.tabId, newId, null)
   })
 
+  // Each dock group is a named region (a11y landmark), called after the panel
+  // it shows, so a screen reader can jump between groups by landmark. The
+  // layout event covers adds, removes, moves and tab switches inside a group.
+  const labelGroups = (): void => {
+    for (const group of event.api.groups) {
+      group.element.setAttribute('role', 'region')
+      group.element.setAttribute('aria-label', group.activePanel?.title ?? 'Empty panel group')
+    }
+  }
+  labelGroups()
+  event.api.onDidActivePanelChange(labelGroups)
+
   event.api.onDidLayoutChange(() => {
+    labelGroups()
     if (!isShownGrid()) return
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
@@ -693,6 +706,14 @@ onBeforeUnmount(() => {
    border-accented, the old value, is a border tone and barely showed. */
 .panel-host :focus-visible {
   outline-color: var(--ui-text-highlighted);
+}
+/* Nuxt UI draws a tree row's focus as a 25% primary outline on its ::before,
+   too faint to find. Draw a full outline on the row itself (FileNavTree and
+   every other UTree in a panel). */
+.panel-host [role='treeitem']:focus-visible {
+  outline: 2px solid var(--ui-text-highlighted);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
 }
 
 /* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */

@@ -24,6 +24,7 @@
     >
       <UAlert
         icon="i-lucide-git-branch"
+        role="alert"
         color="error"
         variant="subtle"
         title="Git can't read this repository"
@@ -76,6 +77,7 @@
         >
           <div
             v-if="errors[key]"
+            role="alert"
             class="flex items-start gap-1.5 text-xs text-error"
           >
             <span class="font-medium capitalize shrink-0">{{ key }}:</span>

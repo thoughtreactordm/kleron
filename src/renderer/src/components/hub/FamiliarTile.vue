@@ -12,7 +12,7 @@
     :size="state === 'needs-you' ? 'xl' : 'sm'"
     position="top-right"
     inset
-    :ui="{ base: 'ring-0' }"
+    :ui="{ base: 'ring-0 forced-color-adjust-none' }"
   >
     <PeekPopover
       v-model:pinned="threadOpen"

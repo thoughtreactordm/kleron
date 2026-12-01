@@ -54,7 +54,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            class="opacity-0 group-hover:opacity-100 shrink-0"
+            class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
             @click="emit('discard', entry.path)"
           />
           <IconButton
@@ -63,7 +63,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            class="opacity-0 group-hover:opacity-100 shrink-0"
+            class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
             @click="emit('toggle', entry.path)"
           />
         </li>

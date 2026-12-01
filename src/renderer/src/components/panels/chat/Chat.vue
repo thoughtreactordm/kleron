@@ -38,6 +38,12 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
+      <!-- Turn boundaries for screen readers: says when a reply starts and ends. -->
+      <span
+        class="sr-only"
+        role="status"
+        >{{ turnAnnouncement }}</span
+      >
       <!-- File drop overlay (pointer-events: none — purely visual) -->
       <div
         class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none transition-opacity duration-200"
@@ -715,6 +721,14 @@ const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
+// The polite live text above the thread. Switching to another conversation
+// resets it quietly, so only a real turn start or end is spoken.
+const turnAnnouncement = ref('')
+watch([convIsStreaming, effectiveConvId], ([streaming, conv], [wasStreaming, prevConv]) => {
+  if (conv !== prevConv) turnAnnouncement.value = ''
+  else if (streaming !== wasStreaming)
+    turnAnnouncement.value = streaming ? 'Agent is responding' : 'Agent finished responding'
+})
 // WS20-3: cold-hydrate loading state for THIS panel's conversation (per-conv
 // projection — a background panel's load must not skeleton this one).
 const convIsHydrating = computed(() => chatStore.isHydratingFor(effectiveConvId.value))

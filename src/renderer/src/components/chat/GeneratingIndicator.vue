@@ -1,15 +1,23 @@
 <template>
-  <span
-    class="generating-indicator type-item-title font-mono"
-    aria-live="polite"
-  >
+  <span class="generating-indicator type-item-title font-mono">
+    <!-- One live text for screen readers; the animated letters are visual only. -->
     <span
-      v-for="(ch, i) in chars"
-      :key="`${rotationCount}-${i}`"
-      class="generating-char"
-      :style="{ animationDelay: `${i * 80}ms` }"
-      >{{ ch === ' ' ? '\u00A0' : ch }}</span
+      class="sr-only"
+      role="status"
+      >{{ phrase }}</span
     >
+    <span
+      aria-hidden="true"
+      class="contents"
+    >
+      <span
+        v-for="(ch, i) in chars"
+        :key="`${rotationCount}-${i}`"
+        class="generating-char"
+        :style="{ animationDelay: `${i * 80}ms` }"
+        >{{ ch === ' ' ? '\u00A0' : ch }}</span
+      >
+    </span>
   </span>
 </template>
 

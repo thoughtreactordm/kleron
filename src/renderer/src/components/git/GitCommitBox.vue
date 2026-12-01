@@ -50,12 +50,14 @@
 
     <p
       v-if="errors.commit"
+      role="alert"
       class="text-xs text-error"
     >
       {{ errors.commit }}
     </p>
     <p
       v-if="errors.push"
+      role="alert"
       class="text-xs text-error"
     >
       {{ errors.push }}

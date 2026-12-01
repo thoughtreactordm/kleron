@@ -40,7 +40,7 @@
             ref="renameInputRef"
             v-model="renameValue"
             aria-label="Terminal name"
-            class="bg-transparent outline-none border-b border-primary/50 text-sm font-mono w-20"
+            class="bg-transparent border-b border-primary/50 text-sm font-mono w-20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
             @keydown.enter.stop="commitRename"
             @keydown.escape.stop="renamingTabId = null"
             @blur="commitRename"

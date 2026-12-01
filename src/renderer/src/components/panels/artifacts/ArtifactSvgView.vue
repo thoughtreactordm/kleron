@@ -20,7 +20,7 @@
     <div
       v-else
       ref="viewportEl"
-      class="relative min-h-0 flex-1 overflow-hidden focus:outline-none"
+      class="relative min-h-0 flex-1 overflow-hidden focus:outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
       tabindex="0"
       @wheel.prevent="onWheel"
       @pointerdown="onPointerDown"
