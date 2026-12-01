@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   createKiroEventState,
-  displayPath,
   normalizeKiroUpdate,
   settleKiroTurn,
   type KiroEvent,
   type KiroEventState,
   type KiroUpdate
-} from '../events'
+} from './kiroAcp'
+import { displayPath } from '../../acp/events'
 import { kiroMeta, type KiroUpdateMeta } from '../types'
 import { TOOL_RESULT_MAX_CHARS } from '../../../../shared/streamEvents'
 import { fixtureNames, loadFixture, wireMessages } from './fixtures'

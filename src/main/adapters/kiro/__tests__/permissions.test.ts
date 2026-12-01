@@ -20,7 +20,7 @@ import {
   normalizeKiroUpdate,
   peekKiroToolCall,
   type KiroEvent
-} from '../events'
+} from './kiroAcp'
 import {
   KIRO_POLICY_REQUEST_PREFIX,
   KiroPermissions,
@@ -29,7 +29,7 @@ import {
   kiroPermissionResponse,
   kiroPolicyDenial,
   type KiroDecide
-} from '../permissions'
+} from './kiroAcp'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'kiro-perm-')))
 const ws = join(base, 'ws')

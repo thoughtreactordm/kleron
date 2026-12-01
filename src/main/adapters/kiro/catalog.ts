@@ -29,7 +29,7 @@ import {
   type KiroModelInfo
 } from '../../../shared/kiroCatalog'
 import { kiroShell } from './clientTools'
-import type { KiroProcess } from './kiroProcess'
+import type { AcpProcess } from '../acp/acpProcess'
 import { kiroMeta, type KiroAgentCapabilitiesMeta } from './types'
 
 /** `_meta.kiro` on one value of the `model` option (WS28-1 probe). */
@@ -128,7 +128,7 @@ export function kiroCatalogFrom(
 
 export interface KiroDiscoveryDeps {
   /** Spawn `kiro-cli acp` in `cwd` (the real one or a fake agent in tests). */
-  spawn(cwd: string, onStderrLine: (line: string) => void): KiroProcess
+  spawn(cwd: string, onStderrLine: (line: string) => void): AcpProcess
   clientVersion(): string
   /** A neutral, empty working directory, removed after discovery. */
   makeTempDir?(): string

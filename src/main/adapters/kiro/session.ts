@@ -3,6 +3,7 @@
  * services. Kept separate so the class itself stays reachable from vitest.
  */
 import { app } from 'electron'
+import { spawnAcpProcess, type AcpProcess } from '../acp/acpProcess'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { kleronMcpService } from '../../services/KleronMcpService'
@@ -12,7 +13,14 @@ import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
 import { KiroAcpSession } from './KiroAcpSession'
-import { spawnKiroProcess } from './kiroProcess'
+
+/** Locked by WS28-1: V3 engine, and the wrapper answers auth from its own store. */
+const KIRO_ACP_ARGV = ['acp', '--agent-engine=v3', '--auth-method=cli']
+
+/** One `kiro-cli acp` child process and its NDJSON ACP stream. */
+function spawnKiroProcess(cwd: string, onStderrLine: (line: string) => void): AcpProcess {
+  return spawnAcpProcess({ command: 'kiro-cli', args: KIRO_ACP_ARGV, cwd, onStderrLine })
+}
 
 function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
   key: K,

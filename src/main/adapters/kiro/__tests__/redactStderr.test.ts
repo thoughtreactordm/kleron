@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { redactKiroStderr } from '../kiroProcess'
+import { redactAcpStderr as redactKiroStderr } from '../../acp/acpProcess'
 
 describe('redactKiroStderr', () => {
   it('keeps ordinary log lines', () => {

@@ -30,10 +30,9 @@ import {
   type AcpStartOpts,
   type AcpWanted
 } from '../acp/AcpChatSession'
-import { KiroClientTools, kiroShell } from './clientTools'
-import { KiroApprovals } from './executionPolicy'
-import type { KiroExit, KiroProcess } from './kiroProcess'
-import { KIRO_PERMISSION_DIALECT } from './permissions'
+import type { AcpExit, AcpProcess } from '../acp/acpProcess'
+import { KiroApprovals, KiroClientTools, kiroShell } from './clientTools'
+import { KIRO_PERMISSION_DIALECT } from './dialect'
 import {
   kiroMeta,
   type KiroAgentCapabilitiesMeta,
@@ -45,7 +44,7 @@ import {
 export const KIRO_V3_REQUIRED_MESSAGE = 'Kiro CLI is too old for ACP V3: run `kiro-cli update`.'
 
 export type KiroPermissionMode = AcpPermissionMode
-export type KiroSessionDeps = AcpSessionDeps<KiroProcess>
+export type KiroSessionDeps = AcpSessionDeps<AcpProcess>
 export type KiroMcpAttachment = AcpMcpAttachment
 export type KiroStartOpts = AcpStartOpts
 
@@ -78,7 +77,7 @@ export function kiroConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[stri
 }
 
 /** Describe an exit the user can act on. */
-function describeKiroExit(exit: KiroExit | null, stderr: string[]): string {
+function describeKiroExit(exit: AcpExit | null, stderr: string[]): string {
   if (exit?.spawnError) {
     return `Couldn't launch \`kiro-cli\` (${exit.spawnError}). Check that Kiro CLI is installed and on your PATH, then retry.`
   }
@@ -122,7 +121,7 @@ function kiroClientSide(
   }
 }
 
-export const KIRO_CHAT_PROFILE: AcpChatProfile<KiroProcess> = {
+export const KIRO_CHAT_PROFILE: AcpChatProfile<AcpProcess> = {
   dialect: KIRO_PERMISSION_DIALECT,
   logTag: '[KiroAcpSession]',
   turnTimeoutSetting: 'Settings → Agent runtimes → Kiro → Turn Timeout',
@@ -160,7 +159,7 @@ export const KIRO_CHAT_PROFILE: AcpChatProfile<KiroProcess> = {
   }
 }
 
-export class KiroAcpSession extends AcpChatSession<KiroProcess> {
+export class KiroAcpSession extends AcpChatSession<AcpProcess> {
   constructor(deps: KiroSessionDeps) {
     super(deps, KIRO_CHAT_PROFILE)
   }
