@@ -230,7 +230,7 @@ Ship `index.html` when you want module scripts or ordinary Vite CSS output. Kler
 
 ```html
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <script src="/__kleron.js"></script>

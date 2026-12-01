@@ -13,7 +13,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :aria-label="`${chip.label} plan usage`"
+          :aria-label="chip.ariaLabel"
           :ui="{ base: 'h-5 gap-1 px-1.5 py-0 text-xs text-muted' }"
         >
           <UIcon
@@ -24,10 +24,12 @@
             v-for="item in chip.headline"
             :key="item.id"
           >
+            <!-- The trailing space keeps "30d 0%" two words in the text
+                 (the flex gap is only visual), matching the aria-label. -->
             <span
               v-if="item.tag"
               class="text-dimmed"
-              >{{ item.tag }}</span
+              >{{ `${item.tag} ` }}</span
             >
             <span
               class="tabular-nums"
@@ -140,6 +142,8 @@ interface UsageChip {
   windows: ProviderUsageWindow[]
   headline: HeadlineItem[]
   title: string
+  /** Starts with the chip's visible figures, so voice control can target it. */
+  ariaLabel: string
 }
 
 function windowItem(w: ProviderUsageWindow): HeadlineItem {
@@ -195,7 +199,8 @@ const chips = computed<UsageChip[]>(() =>
         provider,
         windows: sortWindowsByPressure(windows),
         headline,
-        title: `${account.label}: ${headline.map((h) => h.describe).join(' · ')} — click for details`
+        title: `${account.label}: ${headline.map((h) => h.describe).join(' · ')} — click for details`,
+        ariaLabel: `${headline.map((h) => (h.tag ? `${h.tag} ${h.value}` : h.value)).join(' ')} — ${account.label} plan usage`
       }
     ]
   })

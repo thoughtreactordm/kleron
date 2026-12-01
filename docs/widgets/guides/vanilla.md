@@ -233,7 +233,7 @@ Two document shapes:
 
 ```html
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <script src="/__kleron.js"></script>

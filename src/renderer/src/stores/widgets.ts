@@ -102,6 +102,11 @@ function placeIframe(widgetId: string): void {
   const host = (_claims.get(widgetId) ?? []).filter((el) => el.isConnected).at(-1)
   const parent = host ?? document.body
   iframe.style.cssText = host ? SHOWN_STYLE : HIDDEN_STYLE
+  // Parked offscreen, the iframe is invisible: keep it out of the tab order and
+  // the accessibility tree until a panel claims it.
+  if (host) iframe.removeAttribute('aria-hidden')
+  else iframe.setAttribute('aria-hidden', 'true')
+  iframe.tabIndex = host ? 0 : -1
   if (iframe.parentElement !== parent) moveInto(parent, iframe)
 }
 
@@ -322,6 +327,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
     iframe.src = `${origin}/`
+    iframe.title = `${manifest.name} widget`
 
     w.status = 'loading'
     w.error = undefined

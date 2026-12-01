@@ -142,7 +142,7 @@
             :variant="workspaceMode === 'editor' ? 'soft' : 'ghost'"
             :color="workspaceMode === 'editor' ? 'primary' : 'neutral'"
             size="sm"
-            aria-label="Toggle workspace mode"
+            :aria-label="`${workspaceMode === 'editor' ? 'Editor' : 'Chat'} — toggle workspace mode`"
             @click="layoutStore.toggleWorkspaceMode()"
           />
         </UTooltip>
