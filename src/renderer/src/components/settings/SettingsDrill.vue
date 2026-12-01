@@ -140,10 +140,6 @@ watch(openId, (id, prev) => {
   if (id == null && prev != null) returningId = prev
 })
 
-function open(id: string): void {
-  openId.value = id
-}
-
 function back(): void {
   openId.value = null
 }
@@ -172,11 +168,11 @@ function onEntered(): void {
 onBeforeUnmount(() => clearTimeout(glowTimer))
 
 /**
- * `openSettingsAt({ section, item, key })` drills straight into the item. Resolves once
- * the detail page has slid in, so the key's row exists to scroll to (with a fallback in
- * case the switch never animates, e.g. the panel is hidden).
+ * Drills into the item. Resolves once the detail page has slid in, so a row in it exists
+ * to scroll to (with a fallback in case the switch never animates, e.g. the panel is
+ * hidden). `openSettingsAt({ section, item, key })` lands here too.
  */
-function drillTo(id: string): Promise<void> {
+function open(id: string): Promise<void> {
   if (openId.value === id) return Promise.resolve()
   return new Promise((resolve) => {
     const timer = setTimeout(done, 600)
@@ -189,7 +185,7 @@ function drillTo(id: string): Promise<void> {
   })
 }
 
-useSettingsItemTarget(props.section, { filter: () => props.filter, open: drillTo })
+useSettingsItemTarget(props.section, { filter: () => props.filter, open })
 
 defineExpose({ open, back })
 </script>

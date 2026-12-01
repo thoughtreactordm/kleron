@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { SETTINGS_METADATA, SETTINGS_SECTIONS, type SettingsSectionId } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { PROFILE_FIELDS, profileFieldKey } from '@renderer/utils/routingProfileFields'
 
 export interface SearchableEntry {
   id: string
@@ -68,7 +69,14 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     label: 'Build Configurations',
     description:
       'Named dev-server commands for each project folder, and which one the Preview panel runs'
-  }
+  },
+  // Routing profile fields (RS14): a match lists every profile with its value.
+  ...PROFILE_FIELDS.map((f) => ({
+    id: profileFieldKey(f.field),
+    section: 'routing' as const,
+    label: f.label,
+    description: f.description
+  }))
 ]
 
 /** Every searchable setting: all visible metadata entries plus the extras above. */

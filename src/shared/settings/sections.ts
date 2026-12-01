@@ -155,8 +155,9 @@ export const SETTINGS_SECTIONS = [
     category: 'Agents',
     description:
       'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile.',
-    keywords:
-      'router routing delegate profiles ladder tiers confidence threshold prefer local peer cap escalate budget'
+    // Profile fields are search entries of their own (RS14): naming them here would match
+    // every Routing entry and put a note on every profile for every field.
+    keywords: 'router routing delegate profiles'
   },
   {
     id: 'familiar',

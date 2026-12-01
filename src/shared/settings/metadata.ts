@@ -1567,7 +1567,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.5,
     description:
       'Past this delegate spend (USD) in one chat, routing picks only local or cheap models. 0 = no limit.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.router.dailyBudgetUsd',
@@ -1578,7 +1578,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.5,
     description:
       'Past this delegate spend (USD) today, routing picks only local or cheap models. 0 = no limit.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.router.exposePreviewTool',
@@ -1587,7 +1587,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Give agents kleron_delegate_route, which shows the model routing would pick without running it.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.preview.control',
