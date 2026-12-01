@@ -93,6 +93,11 @@ export type ShortcutAction =
   | 'kanban.filter'
   | 'kanban.toggleStreamsView'
   | 'kanban.manageWorkstreams'
+  | 'kanban.moveCardUp'
+  | 'kanban.moveCardDown'
+  | 'kanban.moveCardLeft'
+  | 'kanban.moveCardRight'
+  | 'kanban.renameCard'
   | 'wiki.back'
   | 'wiki.forward'
   | 'artifacts.openLatest'
@@ -221,6 +226,14 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'kanban.filter': '',
   'kanban.toggleStreamsView': '',
   'kanban.manageWorkstreams': '',
+  // Panel-scoped: only while a card on the board has focus (WS49-4). Alt+↑/↓
+  // reorder within the column, Alt+←/→ move across columns; the same keys are
+  // Prose block moves and Wiki back/forward, each scoped to its own panel.
+  'kanban.moveCardUp': 'alt_arrowup',
+  'kanban.moveCardDown': 'alt_arrowdown',
+  'kanban.moveCardLeft': 'alt_arrowleft',
+  'kanban.moveCardRight': 'alt_arrowright',
+  'kanban.renameCard': 'f2',
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
   'wiki.forward': 'alt_arrowright',

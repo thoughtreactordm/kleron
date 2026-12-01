@@ -224,10 +224,18 @@
       </div>
     </div>
 
-    <!-- Resize handle -->
+    <!-- Resize handle: drag, or focus it and use the arrow keys -->
     <div
-      class="w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors border-r border-default"
+      role="separator"
+      tabindex="0"
+      aria-label="Resize chat list"
+      aria-orientation="vertical"
+      :aria-valuenow="width"
+      :aria-valuemin="SIDEBAR_WIDTH.min"
+      :aria-valuemax="SIDEBAR_WIDTH.max"
+      class="w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 outline-none transition-colors border-r border-default"
       @mousedown="onResizeStart"
+      @keydown="onResizeKey"
     />
   </div>
 </template>
@@ -244,6 +252,12 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { RUN_STATUS_LABELS, statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
 import type { ConversationSummary } from '@shared/chatDb'
+import { separatorKeyValue } from '@renderer/utils/separatorKeys'
+
+const { width = 256 } = defineProps<{
+  /** The sidebar's current width in px, which the resize handle reports. */
+  width?: number
+}>()
 
 const emit = defineEmits<{
   select: [conversationId: string]
@@ -383,6 +397,15 @@ onMounted(() => {
 })
 
 // ── Resize handle ─────────────────────────────────────────────────────
+const SIDEBAR_WIDTH = { min: 180, max: 360, step: 16 }
+
+function onResizeKey(e: KeyboardEvent): void {
+  const next = separatorKeyValue(e, width, SIDEBAR_WIDTH)
+  if (next === null) return
+  e.preventDefault()
+  emit('resize', next)
+}
+
 let resizing = false
 let startX = 0
 let startWidth = 0
@@ -401,7 +424,7 @@ function onResizeStart(e: MouseEvent): void {
 function onResizeMove(e: MouseEvent): void {
   if (!resizing) return
   const delta = e.clientX - startX
-  const newWidth = Math.min(360, Math.max(180, startWidth + delta))
+  const newWidth = Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, startWidth + delta))
   emit('resize', newWidth)
 }
 

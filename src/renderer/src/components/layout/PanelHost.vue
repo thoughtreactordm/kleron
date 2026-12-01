@@ -687,8 +687,12 @@ onBeforeUnmount(() => {
   background: color-mix(in oklab, var(--ui-text) 25%, transparent);
   color: var(--ui-text-highlighted);
 }
+/* Keyboard focus in every panel. text.highlighted is the one foreground the
+   colour audit holds to AA on both the window and raised surfaces in every
+   built-in theme, so the outline clears the 3:1 non-text minimum everywhere.
+   border-accented, the old value, is a border tone and barely showed. */
 .panel-host :focus-visible {
-  outline-color: var(--ui-border-accented);
+  outline-color: var(--ui-text-highlighted);
 }
 
 /* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */

@@ -16,12 +16,19 @@
         :aria-label="collapsed ? 'Expand column' : 'Collapse column'"
         @click.stop="collapsed = !collapsed"
       />
-      <span
-        class="type-section-label flex-1 min-w-0 truncate cursor-pointer"
+      <!-- Selecting the column is what Enter-to-add acts on, so the title is a
+           real button: Tab reaches it and Enter/Space select it. -->
+      <UButton
+        variant="link"
+        color="neutral"
+        size="xs"
+        :label="column.title"
+        :aria-pressed="isColumnSelected"
+        class="type-section-label flex-1 min-w-0 p-0"
         :class="isColumnSelected ? 'text-primary' : 'text-highlighted'"
+        :ui="{ label: 'truncate' }"
         @click.stop="onSelectColumn"
-        >{{ column.title }}</span
-      >
+      />
       <UDropdownMenu
         :items="sortMenuItems"
         :content="{ align: 'end' }"

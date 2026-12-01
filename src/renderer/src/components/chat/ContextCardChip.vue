@@ -6,9 +6,13 @@
       :disabled="expanded || editingHint"
     >
       <div class="relative">
+        <!-- The remove ✕ sits inside this button, out of the tab order; Delete or
+             Backspace on the chip removes it from the keyboard. -->
         <UButton
           variant="subtle"
           size="sm"
+          aria-keyshortcuts="Delete Backspace"
+          @keydown.delete.prevent="$emit('remove', card.id)"
         >
           <img
             v-if="thumbnailUrl"
@@ -28,6 +32,8 @@
             tabindex="-1"
             aria-label="Remove card"
             @click.stop="$emit('remove', card.id)"
+            @keydown.enter.stop.prevent="$emit('remove', card.id)"
+            @keydown.space.stop.prevent="$emit('remove', card.id)"
           >
             <UIcon
               name="i-lucide-x"

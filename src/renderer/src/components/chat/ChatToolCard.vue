@@ -27,12 +27,16 @@
             :class="{ 'motion-safe:animate-pulse': running }"
           />
         </span>
+        <!-- Without a body the summary itself opens the file, so it takes focus and
+             Enter/Space; with one, the header row is the control. -->
         <span
           class="text-sm text-muted truncate"
-          :class="{
-            'cursor-pointer hover:text-default transition-colors': !!toolUse.filePath && !hasBody
-          }"
+          :class="{ 'cursor-pointer hover:text-default transition-colors': opensFile }"
+          :role="opensFile ? 'button' : undefined"
+          :tabindex="opensFile ? 0 : undefined"
           @click.stop="toolUse.filePath && openFile(toolUse.filePath)"
+          @keydown.enter.stop.prevent="opensFile && openFile(toolUse.filePath!)"
+          @keydown.space.stop.prevent="opensFile && openFile(toolUse.filePath!)"
         >
           {{ toolUse.summary }}
         </span>
@@ -276,6 +280,7 @@ const widget = computed(() =>
 const hasBody = computed(
   () => thinking.value.length > 0 || !!(props.result?.content && props.result.content.length > 0)
 )
+const opensFile = computed(() => !!props.toolUse.filePath && !hasBody.value)
 
 /**
  * Governed by `chat.tools.autoExpandMode`:

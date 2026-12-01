@@ -63,6 +63,11 @@ export interface Command {
   /** Callable handler. Populated by useCommandRegistry; no-op until registered. */
   action: () => void
   icon?: string
+  /**
+   * The action puts focus somewhere itself (an inline edit, a moved card), so the
+   * palette must not hand focus back to where it was opened on close.
+   */
+  handsOffFocus?: boolean
 }
 
 /** Static command shape before actions are wired in by the renderer. */
@@ -823,6 +828,41 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:move-card-up',
+    label: 'Move Selected Card Up',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-up',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-down',
+    label: 'Move Selected Card Down',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-down',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-left',
+    label: 'Move Selected Card to Previous Column',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-left',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-right',
+    label: 'Move Selected Card to Next Column',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-right',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:rename-card',
+    label: 'Rename Selected Card',
+    category: 'Kanban',
+    icon: 'i-lucide-pencil',
+    handsOffFocus: true
+  },
+  {
     id: 'palette:kanban',
     label: 'Go to Kanban Card…',
     category: 'Kanban',
@@ -1297,6 +1337,11 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'kanban:filter': 'kanban.filter',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
+  'kanban:move-card-up': 'kanban.moveCardUp',
+  'kanban:move-card-down': 'kanban.moveCardDown',
+  'kanban:move-card-left': 'kanban.moveCardLeft',
+  'kanban:move-card-right': 'kanban.moveCardRight',
+  'kanban:rename-card': 'kanban.renameCard',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
