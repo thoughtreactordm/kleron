@@ -58,8 +58,33 @@ describe('settings item targets (WS45-3)', () => {
     const brands = new Set<string>(PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => b.brand))
     for (const m of tagged) {
       if (m.group === 'providers') expect(brands.has(m.item as string)).toBe(true)
+      // The Squad tab's Discord page holds the familiar.connector.* keys (SQ6).
+      else if (m.group === 'squad') expect(m.item).toBe('discord')
       else expect(m.key.startsWith(`${m.group}.`)).toBe(true)
     }
+  })
+
+  it('searching "pair" or "token" lists the Discord row (WS45-25)', () => {
+    for (const term of ['pair', 'token']) {
+      const { matchedEntries } = useSettingsSearch(ref(term))
+      expect(itemsMatching(matchedEntries.value, 'squad')).toEqual(new Set(['discord']))
+    }
+    const { matchedEntries } = useSettingsSearch(ref('pairing'))
+    expect(matchedEntries.value?.has('squad.discord.pairing')).toBe(true)
+  })
+
+  it('openSettingsAt opens the Discord page (WS45-25)', async () => {
+    present.add('[data-inventory-item="discord"]')
+    const open = vi.fn()
+    const scope = effectScope()
+    scope.run(() => useSettingsItemTarget('squad', { filter: () => null, open }))
+    openSettingsAt({ section: 'squad', item: 'discord' })
+    await settle()
+
+    expect(useSettingsNavigationStore().requestedSection).toBe('squad')
+    expect(open).toHaveBeenCalledWith('discord')
+    expect(scrolled).toEqual(['[data-inventory-item="discord"]'])
+    scope.stop()
   })
 
   it('openSettingsAt with an item asks for the section and the row', () => {

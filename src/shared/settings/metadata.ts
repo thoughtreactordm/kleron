@@ -2806,8 +2806,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Post the squad's asks to a private Discord channel, each Familiar under its own name and avatar, and answer them there.",
+      "Each Familiar posts to a private Discord channel as itself, asks with buttons. Bot chats aren't end-to-end encrypted.",
     group: 'squad',
+    item: 'discord',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2824,21 +2825,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.connector.answerAsks',
-    label: 'Chat App: Answer Asks',
+    label: 'Answer Asks',
     valueType: 'boolean',
     default: true,
     description:
       "Let the chat app's buttons answer squad asks, posts and deletes included, with no second confirm.",
     group: 'squad',
+    item: 'discord',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
     key: 'familiar.connector.discord.token',
-    label: 'Discord Bot Token',
+    label: 'Bot Token',
     valueType: 'string',
     default: '',
-    description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
+    description:
+      'Developer Portal → your app → Bot → Reset Token, with the Message Content intent on. A new token unpairs.',
     group: 'squad',
+    item: 'discord',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   },
