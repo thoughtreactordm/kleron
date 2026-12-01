@@ -1788,8 +1788,9 @@ const api = {
     >,
   workstreamDelete: (tag: string) =>
     ipcRenderer.invoke('workstream:delete', tag) as Promise<boolean>,
-  workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
-    ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
+  workstreamSetProjectConfig: (
+    config: Partial<import('../shared/kanban').WorkstreamConfig> | null
+  ) => ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
   onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
     const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('workstreams:changed', handler)

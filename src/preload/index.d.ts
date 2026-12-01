@@ -1085,7 +1085,7 @@ declare global {
       ) => Promise<import('../shared/kanban').Workstream>
       workstreamDelete: (tag: string) => Promise<boolean>
       workstreamSetProjectConfig: (
-        config: import('../shared/kanban').WorkstreamConfig | null
+        config: Partial<import('../shared/kanban').WorkstreamConfig> | null
       ) => Promise<void>
       onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)
