@@ -5,7 +5,8 @@
 // Builds the app, launches it under Playwright's `_electron` with an isolated
 // profile and a scratch project seeded from this repo's own board and wiki,
 // walks the surfaces below and runs axe-core with the WCAG 2.2 AA rule tags on
-// each. Exits 1 when any surface has a critical or serious violation.
+// each. Exits 1 when any surface has a critical or serious violation, or when
+// reaching one raises the app's "Unexpected error" toast.
 //
 //   npm run audit:a11y                    build, then audit every surface
 //   npm run audit:a11y -- --no-build      reuse the last build
@@ -230,6 +231,20 @@ const SURFACES = [
     }
   },
   {
+    id: 'add-panel',
+    label: 'Add Panel',
+    include: '[role="dialog"]',
+    async enter(page) {
+      await page.getByRole('button', { name: 'Add panel' }).first().click()
+      await page.getByPlaceholder('Search panels…').waitFor({ timeout: 10_000 })
+      await settle(page)
+    },
+    async leave(page) {
+      await page.keyboard.press('Escape')
+      await settle(page)
+    }
+  },
+  {
     id: 'settings',
     label: 'Settings',
     async enter(page) {
@@ -322,6 +337,22 @@ async function main() {
         continue
       }
       await surface.enter(page, box)
+      // An uncaught renderer error surfaces as this toast; reaching a surface
+      // must not raise one (the Add panel trigger once threw on open).
+      const crashToast = page.locator('li', { hasText: 'Unexpected error' }).first()
+      const crashed = (await crashToast.count()) > 0
+      if (crashed) {
+        failed = true
+        const detail = (await crashToast.innerText()).replace(/\s+/g, ' ').replace(/ Open log$/, '')
+        console.log(`✖ ${surface.label.padEnd(16)} entering it raised: ${detail}`)
+        // Dismiss it so the next surface starts clean.
+        await crashToast
+          .getByRole('button', { name: /close/i })
+          .click()
+          .catch(() => {
+            // Already gone (toasts time out); nothing to dismiss.
+          })
+      }
       const result = await axe(page, surface.include)
       if (typeof args.get('screenshots') === 'string') {
         mkdirSync(resolve(args.get('screenshots')), { recursive: true })
@@ -361,7 +392,7 @@ async function main() {
   }
   console.log(
     failed
-      ? '\n[audit-a11y] critical/serious WCAG 2.2 AA violations found'
+      ? '\n[audit-a11y] failed: critical/serious WCAG 2.2 AA violations or a renderer error (above)'
       : '\n[audit-a11y] no critical/serious WCAG 2.2 AA violations'
   )
   process.exit(failed ? 1 : 0)
