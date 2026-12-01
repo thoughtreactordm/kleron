@@ -1,0 +1,112 @@
+import { invokeIpc, onIpc } from '../ipc'
+import type { AgentImageBlock } from '@shared/agentImages'
+import type {
+  ChatCreateTarget,
+  ChatMessagesPage,
+  ChatMessagesPageOptions,
+  ChatScope,
+  CreateConversationInput,
+  CreateMessageInput,
+  PersistedChatMessage,
+  UpdateConversationInput,
+  UpsertAgentRunInput,
+  UpsertSubagentRunInput
+} from '@shared/chatDb'
+import type { PermissionDecision } from '@shared/permissions'
+import type {
+  ActiveTurnSnapshot,
+  AgentCostData,
+  HandoffData,
+  StreamEvent
+} from '@shared/streamEvents'
+
+export const chatApi = {
+  // Slash command discovery for chat typeahead
+  listSlashCommands: (projectPath?: string) => invokeIpc('slashCommands:list', projectPath),
+
+  // Stream parser IPC (WS-A — Phase 3). The main process coalesces events into
+  // batched arrays per event-loop turn; unpack and invoke the callback per event
+  // so consumers see one StreamEvent at a time (single events tolerated too).
+  onParserEvent: (callback: (event: StreamEvent) => void): (() => void) =>
+    onIpc('parser:event', (data) => {
+      if (Array.isArray(data)) {
+        for (const event of data) callback(event)
+      } else {
+        callback(data)
+      }
+    }),
+  onParserCost: (callback: (cost: AgentCostData) => void): (() => void) =>
+    onIpc('parser:cost', callback),
+  onParserHandoff: (callback: (handoff: HandoffData) => void): (() => void) =>
+    onIpc('parser:handoff', callback),
+
+  // Chat persistence IPC (M3 — P1)
+  chatCreateConversation: (input: CreateConversationInput, scope?: ChatCreateTarget) =>
+    invokeIpc('chat:createConversation', input, scope),
+  chatGetConversation: (id: string) => invokeIpc('chat:getConversation', id),
+  chatListConversations: (scope?: ChatScope) => invokeIpc('chat:listConversations', scope),
+  chatListConversationSummaries: (scope?: ChatScope) =>
+    invokeIpc('chat:listConversationSummaries', scope),
+  chatUpdateConversation: (id: string, input: UpdateConversationInput) =>
+    invokeIpc('chat:updateConversation', { id, input }),
+  chatDeleteConversation: (id: string) => invokeIpc('chat:deleteConversation', id),
+  chatAddMessage: (conversationId: string, input: CreateMessageInput) =>
+    invokeIpc('chat:addMessage', { conversationId, input }),
+  // Overloaded: with page options → ChatMessagesPage envelope; without → full
+  // ascending history (legacy shape, byte-for-byte what existing callers get).
+  chatGetMessages: ((conversationId: string, options?: ChatMessagesPageOptions) =>
+    invokeIpc('chat:getMessages', conversationId, options)) as {
+    (conversationId: string): Promise<PersistedChatMessage[]>
+    (conversationId: string, options: ChatMessagesPageOptions): Promise<ChatMessagesPage>
+  },
+  chatDeleteMessage: (conversationId: string, messageId: string) =>
+    invokeIpc('chat:deleteMessage', { conversationId, messageId }),
+  chatSearchMessages: (query: string, scope?: ChatScope) =>
+    invokeIpc('chat:searchMessages', query, scope),
+  chatPruneConversations: (maxCount: number, scope?: ChatScope) =>
+    invokeIpc('chat:pruneConversations', maxCount, scope),
+  chatUpsertAgentRun: (input: UpsertAgentRunInput) => invokeIpc('chat:upsertAgentRun', input),
+  chatListAgentRuns: () => invokeIpc('chat:listAgentRuns'),
+  chatDeleteAgentRun: (conversationId: string, model: string) =>
+    invokeIpc('chat:deleteAgentRun', conversationId, model),
+  chatUpsertSubagentRun: (input: UpsertSubagentRunInput) =>
+    invokeIpc('chat:upsertSubagentRun', input),
+  chatListSubagentRuns: (conversationId: string) =>
+    invokeIpc('chat:listSubagentRuns', conversationId),
+  chatCountSubagentRuns: () => invokeIpc('chat:countSubagentRuns'),
+
+  // Claude stream session IPC (M3 — B3)
+  claudeStreamStart: (opts: {
+    conversationId: string
+    cwd: string
+    model?: string
+    effort?: string
+    resumeSessionId?: string
+    /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+    forkSession?: boolean
+    brand?: string
+    agentLabel?: string
+  }) => invokeIpc('claudeStream:start', opts),
+  claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
+    invokeIpc('claudeStream:sendUser', conversationId, text, images),
+  claudeStreamInterrupt: (conversationId: string, opts?: { endCommands?: boolean }) =>
+    invokeIpc('claudeStream:interrupt', conversationId, opts),
+  claudeStreamSetPermissionMode: (
+    conversationId: string,
+    mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+  ) => invokeIpc('claudeStream:setPermissionMode', conversationId, mode),
+  claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
+    invokeIpc('claudeStream:respondToPermission', conversationId, decision),
+  claudeStreamEnd: (conversationId: string) => invokeIpc('claudeStream:end', conversationId),
+  claudeStreamIsAlive: (conversationId: string) =>
+    invokeIpc('claudeStream:isAlive', conversationId),
+  claudeStreamGetAgent: (conversationId: string) =>
+    invokeIpc('claudeStream:getAgent', conversationId),
+  claudeStreamLostResume: (conversationId: string) =>
+    invokeIpc('claudeStream:lostResume', conversationId),
+  claudeStreamGetActiveTurn: (conversationId: string): Promise<ActiveTurnSnapshot | null> =>
+    invokeIpc('claudeStream:getActiveTurn', conversationId),
+  onStreamIdleEnd: (
+    callback: (payload: { conversationId: string; terminalId: string }) => void
+  ): (() => void) => onIpc('stream:idle-end', callback)
+}

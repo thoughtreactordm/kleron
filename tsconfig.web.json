@@ -4,7 +4,7 @@
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.vue",
     "src/shared/**/*",
-    "src/preload/*.d.ts",
+    "src/preload/**/*.ts",
     "src/renderer/auto-imports.d.ts",
     "src/renderer/components.d.ts"
   ],
