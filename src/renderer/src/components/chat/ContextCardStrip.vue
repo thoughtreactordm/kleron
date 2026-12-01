@@ -176,23 +176,3 @@ function onDrop(e: DragEvent): void {
   }
 }
 </script>
-
-<style scoped>
-.scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-border) transparent;
-}
-
-.scrollbar-thin::-webkit-scrollbar {
-  height: 4px;
-}
-
-.scrollbar-thin::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: var(--ui-border);
-  border-radius: 2px;
-}
-</style>

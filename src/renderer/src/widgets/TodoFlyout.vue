@@ -6,15 +6,14 @@
         <p class="text-sm text-default">{{ todoStore.tooltip }}</p>
       </div>
       <UTooltip text="Close">
-        <button
-          class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Close"
           @click="$emit('close')"
-        >
-          <UIcon
-            name="i-lucide-x"
-            class="size-3.5"
-          />
-        </button>
+        />
       </UTooltip>
     </div>
 
@@ -59,15 +58,15 @@
           class="flex items-start gap-2 rounded-md border border-default bg-default px-3 py-2"
         >
           <UTooltip :text="task.done ? 'Mark incomplete' : 'Mark complete'">
-            <button
-              class="mt-0.5 rounded-sm text-muted transition-colors hover:text-default cursor-pointer"
+            <UButton
+              :icon="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+              size="xs"
+              color="neutral"
+              variant="link"
+              class="mt-0.5 p-0"
+              :aria-label="task.done ? 'Mark incomplete' : 'Mark complete'"
               @click="todoStore.toggleTask(task.id)"
-            >
-              <UIcon
-                :name="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
-                class="size-4"
-              />
-            </button>
+            />
           </UTooltip>
           <p
             class="min-w-0 flex-1 text-sm leading-relaxed"
@@ -76,15 +75,15 @@
             {{ task.text }}
           </p>
           <UTooltip text="Delete">
-            <button
-              class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-error cursor-pointer"
+            <UButton
+              icon="i-lucide-trash-2"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="hover:text-error"
+              aria-label="Delete task"
               @click="todoStore.removeTask(task.id)"
-            >
-              <UIcon
-                name="i-lucide-trash-2"
-                class="size-3.5"
-              />
-            </button>
+            />
           </UTooltip>
         </div>
       </div>

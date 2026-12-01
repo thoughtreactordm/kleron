@@ -105,11 +105,13 @@
                 >
               </button>
             </div>
-            <textarea
+            <UTextarea
               v-model="notesFor(req.requestId)[currentQuestionIndex(req)]"
-              rows="1"
+              :rows="1"
+              autoresize
+              size="xs"
               placeholder="Add a note (optional)…"
-              class="mt-0.5 w-full resize-y rounded-md border border-default bg-default px-2 py-1 text-xs text-default placeholder:text-muted/60 focus:border-primary focus:outline-none"
+              class="mt-0.5 w-full"
             />
           </div>
 

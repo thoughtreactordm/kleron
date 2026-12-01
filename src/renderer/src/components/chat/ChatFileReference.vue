@@ -1,23 +1,25 @@
 <template>
   <!-- Overlay card shown when a file reference is expanded from chat -->
-  <div class="file-ref-card">
+  <div
+    class="flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border border-default bg-elevated shadow-lg"
+  >
     <!-- Header row -->
-    <div class="file-ref-header">
-      <div class="file-ref-header-left">
+    <div class="flex items-center justify-between gap-2 border-b border-muted bg-default px-3 py-2">
+      <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <UIcon
           name="i-lucide-file-code"
           class="size-4 shrink-0 text-primary opacity-80"
         />
         <UTooltip :text="filePath">
-          <span class="file-ref-path">{{ displayPath }}</span>
+          <span class="truncate font-mono text-xs text-highlighted">{{ displayPath }}</span>
         </UTooltip>
         <span
           v-if="line"
-          class="file-ref-line"
+          class="shrink-0 whitespace-nowrap font-mono text-xs text-primary"
           >:{{ line }}</span
         >
       </div>
-      <div class="file-ref-header-actions">
+      <div class="flex shrink-0 items-center gap-0.5">
         <!--
           `i-lucide-code` is the Editor panel's own icon (see shared/panels.ts).
           The external-link glyph this used to carry read as "opens outside the
@@ -46,10 +48,10 @@
     </div>
 
     <!-- Body: loading / error / code -->
-    <div class="file-ref-body">
+    <div class="min-h-0 flex-1 overflow-y-auto">
       <div
         v-if="loading"
-        class="file-ref-status"
+        class="flex items-center gap-1.5 px-4 py-3 text-xs text-muted"
       >
         <UIcon
           name="i-lucide-loader-circle"
@@ -59,7 +61,7 @@
       </div>
       <div
         v-else-if="loadError"
-        class="file-ref-status file-ref-error"
+        class="flex items-center gap-1.5 px-4 py-3 text-xs text-error"
       >
         <UIcon
           name="i-lucide-alert-triangle"
@@ -74,7 +76,7 @@
         :start-line="previewStartLine"
         :end-line="previewEndLine"
         :show-line-numbers="true"
-        class="file-ref-code"
+        class="max-h-[380px] rounded-none!"
       />
     </div>
   </div>
@@ -193,90 +195,3 @@ watch(
   { immediate: true }
 )
 </script>
-
-<style scoped>
-/* ── Card shell ──────────────────────────────────────────────────────────────── */
-.file-ref-card {
-  background: var(--ui-bg-elevated);
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow:
-    0 8px 24px color-mix(in oklch, var(--ui-bg) 45%, transparent),
-    0 2px 6px color-mix(in oklch, var(--ui-bg) 30%, transparent);
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: 100%;
-}
-
-/* ── Header ──────────────────────────────────────────────────────────────────── */
-.file-ref-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--ui-bg);
-  border-bottom: 1px solid var(--ui-border-muted);
-}
-
-.file-ref-header-left {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-  flex: 1;
-}
-
-.file-ref-path {
-  font-family: 'Space Mono', monospace;
-  font-size: var(--text-xs);
-  color: var(--ui-text-highlighted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.file-ref-line {
-  font-family: 'Space Mono', monospace;
-  font-size: var(--text-xs);
-  color: var(--ui-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.file-ref-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.125rem;
-  flex-shrink: 0;
-}
-
-/* ── Body ────────────────────────────────────────────────────────────────────── */
-.file-ref-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.file-ref-status {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.75rem 1rem;
-  font-size: var(--text-xs);
-  color: var(--ui-text-muted);
-}
-
-.file-ref-error {
-  color: var(--ui-error);
-}
-
-.file-ref-code {
-  border-radius: 0;
-  max-height: 380px;
-  overflow-y: auto;
-}
-</style>

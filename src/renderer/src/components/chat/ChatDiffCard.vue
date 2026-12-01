@@ -5,7 +5,7 @@
   >
     <!-- Header: same chip + wash as ChatToolCard so file changes read as tool cards. -->
     <div
-      class="chat-card-header diff-card-header"
+      class="chat-card-header chat-card-header--clickable diff-card-header"
       :class="{ 'cursor-default!': baseMissing }"
       :role="baseMissing ? undefined : 'button'"
       :tabindex="baseMissing ? undefined : 0"
@@ -273,18 +273,9 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   max-height: 180px;
 }
 
+/* The diff body sits flush under the header, so the divider lives here. */
 .diff-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
   border-bottom: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
-  cursor: pointer;
-}
-
-.diff-card-header:hover {
-  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
 }
 
 .diff-card-preview {
@@ -300,7 +291,7 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   left: 0;
   right: 0;
   height: 2rem;
-  background: linear-gradient(transparent, var(--tool-card-bg));
+  background: linear-gradient(transparent, var(--chat-card-bg));
   pointer-events: none;
 }
 
@@ -319,7 +310,7 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
-  background: color-mix(in oklab, var(--tool-card-bg) 70%, var(--ui-bg));
+  background: color-mix(in oklab, var(--chat-card-bg) 70%, var(--ui-bg));
   border-bottom: 1px solid var(--ui-border-muted);
 }
 

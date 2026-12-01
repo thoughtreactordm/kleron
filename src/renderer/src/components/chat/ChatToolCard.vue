@@ -2,12 +2,12 @@
   <div
     ref="rootRef"
     class="chat-card"
-    :class="{ 'tool-card--error': result?.isError }"
+    :class="{ 'chat-card--error': result?.isError }"
     :style="{ '--tool-hue': hue }"
   >
     <div
-      class="chat-card-header tool-card-header"
-      :class="{ 'tool-card-header--clickable': hasBody }"
+      class="chat-card-header"
+      :class="{ 'chat-card-header--clickable': hasBody }"
       :role="hasBody ? 'button' : undefined"
       :tabindex="hasBody ? 0 : undefined"
       @click="toggleExpanded"
@@ -140,38 +140,38 @@
 
     <div
       v-if="hasBody && expanded"
-      class="tool-card-body"
+      class="chat-card-body"
     >
       <div
         v-for="(t, i) in thinking"
         :key="'t-' + i"
-        class="tool-card-section"
+        class="chat-card-section"
       >
-        <div class="tool-card-section-label">
+        <div class="chat-card-section-label">
           <span
-            class="tool-card-section-icon"
+            class="chat-card-section-icon"
             aria-hidden="true"
           >
             <UIcon name="i-lucide-brain" />
           </span>
-          <span class="tool-card-section-text">Thinking</span>
+          <span class="chat-card-section-text">Thinking</span>
         </div>
-        <pre class="tool-card-pre">{{ t.text }}</pre>
+        <pre class="chat-card-pre">{{ t.text }}</pre>
       </div>
 
       <div
         v-if="result?.content"
-        class="tool-card-section"
-        :class="{ 'tool-card-section--error': result.isError }"
+        class="chat-card-section"
+        :class="{ 'chat-card-section--error': result.isError }"
       >
-        <div class="tool-card-section-label">
+        <div class="chat-card-section-label">
           <span
-            class="tool-card-section-icon"
+            class="chat-card-section-icon"
             aria-hidden="true"
           >
             <UIcon :name="result.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'" />
           </span>
-          <span class="tool-card-section-text">{{
+          <span class="chat-card-section-text">{{
             result.isError ? 'Error' : widget ? 'Raw' : 'Result'
           }}</span>
         </div>
@@ -370,95 +370,3 @@ function openDoc(nameOrPath: string): void {
   }
 }
 </script>
-
-<style scoped>
-.tool-card--error {
-  --tool-card-bg: color-mix(
-    in oklab,
-    var(--ui-bg-elevated) 35%,
-    color-mix(in oklab, var(--ui-error) 6%, var(--ui-bg))
-  );
-  --tool-card-border: color-mix(in oklab, var(--ui-border) 70%, var(--ui-error));
-}
-
-.tool-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
-}
-
-.tool-card-header--clickable {
-  cursor: pointer;
-}
-
-.tool-card-header--clickable:hover {
-  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
-}
-
-.tool-card-body {
-  border-top: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
-}
-
-.tool-card-section {
-  padding: 0.35rem 0.55rem 0.45rem;
-}
-
-.tool-card-section + .tool-card-section {
-  border-top: 1px solid var(--ui-border-muted);
-}
-
-.tool-card-section--error .tool-card-section-label {
-  color: var(--ui-error);
-}
-
-.tool-card-section-label {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  margin-bottom: 0.25rem;
-  color: color-mix(in oklab, var(--ui-text-muted) 70%, var(--tool-hue));
-}
-
-/*
- * Iconify ships as a sized host span (mask/bg), not a reliable <svg> child.
- * Pin both columns to the same 14px row so icon + label share one midline.
- */
-.tool-card-section-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  line-height: 0;
-}
-
-.tool-card-section-icon :deep(*) {
-  display: block !important;
-  width: 14px !important;
-  height: 14px !important;
-  font-size: 14px !important;
-  line-height: 0 !important;
-}
-
-.tool-card-section-text {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 14px;
-  letter-spacing: 0.01em;
-}
-
-.tool-card-pre {
-  margin: 0;
-  max-height: 8rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: 'Space Mono', 'Fira Code', 'Cascadia Code', monospace;
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: var(--ui-text-muted);
-}
-</style>
