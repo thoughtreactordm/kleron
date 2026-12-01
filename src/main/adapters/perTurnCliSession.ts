@@ -22,7 +22,7 @@ import { SessionRegistry, type IdleTimer, type SessionEntryBase } from './sessio
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { resolveSpawnTarget } from '../platform/executable'
 import { buildAgentSpawnEnv } from '../platform/environment'
-import { broadcast } from '../services/windowBroadcast'
+import { broadcast, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
 import { sessionSteer } from '../kleron-tools/modeSteer'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
@@ -282,7 +282,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feed(entry.terminalId, data)
       this.captureResumeId(entry, data)
       entry.idle.reset()
@@ -291,7 +291,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feedStderr(entry.terminalId, data)
     })
 

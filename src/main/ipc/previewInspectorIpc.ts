@@ -61,6 +61,8 @@ import {
 } from '../preview/cdp-wrappers'
 import { resolveEditableAncestor } from '../preview/resolve-editable-ancestor'
 import { PickerController, type PickerEventSink } from '../preview/picker'
+import { throttleProgress } from '../util/throttleProgress'
+import { BATCH_WINDOW_MS } from '../services/windowBroadcast'
 
 // -----------------------------------------------------------------------------
 // Envelope helpers
@@ -134,6 +136,18 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   const manager = getPreviewSessionManager()
 
+  // Sweeping the pointer across a page fires a hover per element crossed: at
+  // most one reaches the renderer per frame, and the last one always does
+  // (WS48-5).
+  const hover = throttleProgress(
+    (event: PickerHoverEvent) => {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      window.webContents.send(PREVIEW_CHANNELS.PICKER_HOVER, event)
+    },
+    { intervalMs: BATCH_WINDOW_MS, trailing: true }
+  )
+
   // Push-event sink: the picker controller calls these when Overlay events
   // fire; we forward them to the renderer as `preview:picker:hover` /
   // `preview:picker:pick`. Guarded against a closed main window.
@@ -151,9 +165,11 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         backendNodeId: payload.backendNodeId,
         boundingBox: { x: 0, y: 0, width: 0, height: 0 }
       }
-      window.webContents.send(PREVIEW_CHANNELS.PICKER_HOVER, event)
+      hover.push(event)
     },
     onPick(payload) {
+      // The held hover lands before the pick, never after it.
+      hover.flush()
       const window = getMainWindow()
       if (!window || window.isDestroyed()) return
       const event: PickerPickEvent = { backendNodeId: payload.backendNodeId }

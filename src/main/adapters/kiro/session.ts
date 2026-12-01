@@ -9,7 +9,7 @@ import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
-import { broadcast } from '../../services/windowBroadcast'
+import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
 import { KiroAcpSession } from './KiroAcpSession'
@@ -50,7 +50,7 @@ export const kiroCatalog = createKiroCatalogStore({
 
 export const kiroAcpSession = new KiroAcpSession({
   spawn: spawnKiroProcess,
-  emit: (event) => broadcast('parser:event', [event]),
+  emit: (event) => queueBroadcast('parser:event', event),
   broadcast,
   turnTimeoutMs: () => setting('kiro.turnTimeoutMs', 120_000),
   idleTimeoutMs: () => setting('kiro.idleTimeoutMinutes', 30) * 60_000,

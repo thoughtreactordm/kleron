@@ -35,10 +35,10 @@ export const fsApi = {
   fsFlushStaged: (stageId: string) => invokeFs('fs:flushStaged', stageId),
   fsReveal: (filepath: string) => invokeFs('fs:reveal', filepath),
 
-  // File watcher (fs:changed push). `root` is the owning workspace root the
-  // changed dir belongs to (WS19-10 multi-root).
+  // File watcher (fs:changed push): every dir that changed in one debounce
+  // window. `root` is the owning workspace root they belong to (WS19-10 multi-root).
   onFsChanged: (
-    callback: (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+    callback: (payload: { dirs: string[]; root?: string } & Partial<SpaceTag>) => void
   ): (() => void) => onIpc('fs:changed', callback),
 
   // Workspace search (WS29-4). Matches stream in batches; `done` ends the run.

@@ -399,8 +399,8 @@ watch(
 
 // Files created or removed while filtering show up without retyping.
 let filterReload: ReturnType<typeof setTimeout> | null = null
-useIpcListener(window.api.onFsChanged, ({ dir }) => {
-  if (!filesFor || !isUnderRoot(toPosixDir(dir), rootPath.value)) return
+useIpcListener(window.api.onFsChanged, ({ dirs }) => {
+  if (!filesFor || !dirs.some((dir) => isUnderRoot(toPosixDir(dir), rootPath.value))) return
   if (filterReload) clearTimeout(filterReload)
   const root = filesFor
   filterReload = setTimeout(() => void loadAllFiles(root), 300)

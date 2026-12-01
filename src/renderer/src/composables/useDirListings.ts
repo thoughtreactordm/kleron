@@ -78,10 +78,10 @@ export function useDirListings(options: DirListingsOptions = {}): {
     return entries.length === found.entries.length ? found : { state: 'loaded', entries }
   }
 
-  useIpcListener(window.api.onFsChanged, ({ dir }) => {
-    const changed = toPosixDir(dir)
+  useIpcListener(window.api.onFsChanged, ({ dirs }) => {
+    const changed = new Set(dirs.map(toPosixDir))
     for (const key of listings.keys()) {
-      if (key === changed || parentOf(key) === changed) void load(key)
+      if (changed.has(key) || changed.has(parentOf(key))) void load(key)
     }
   })
 

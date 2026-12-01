@@ -45,6 +45,8 @@ vi.mock('../../../platform/executable', async (importOriginal) => ({
 }))
 vi.mock('../../../services/windowBroadcast', () => ({
   broadcast: () => {},
+  queueBroadcast: () => {},
+  queueBroadcastText: () => {},
   onBroadcast: () => () => {}
 }))
 const flags = vi.hoisted(() => ({ mcp: false, userData: '', sandbox: false }))

@@ -83,7 +83,7 @@ const { restoreLiveSpacesInMain } = await import('../spaceLifecycle')
 const { closeSpace, getVisibleSpaceId, listLiveSpaces } =
   await import('../../services/projectState')
 
-registerProjectHandlers({ start: vi.fn() } as never)
+registerProjectHandlers({ start: vi.fn(), catchUpGitPoll: vi.fn() } as never)
 
 let root: string
 const folder = (name: string): string => path.join(root, name)

@@ -8,7 +8,7 @@ import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv } from '../platform/environment'
 import { resolveAgentCwd } from '../util/resolveCwd'
-import { broadcast } from './windowBroadcast'
+import { broadcast, queueBroadcastText } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { bindCliSessionMcp, releaseSessionMcp, type CliSessionMcp } from './sessionMcp'
 import { parseJsonLine } from '../util/ndjson'
@@ -35,32 +35,6 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
-
-// ---------------------------------------------------------------------------
-// IPC batching — coalesce rapid stdout chunks into one message per event loop
-// turn so the renderer's event loop isn't flooded during high-throughput turns.
-// ---------------------------------------------------------------------------
-
-const _pendingStreamData = new Map<string, string>()
-let _streamFlushScheduled = false
-
-function _flushStreamData(): void {
-  _streamFlushScheduled = false
-  if (_pendingStreamData.size === 0) return
-  for (const [id, data] of _pendingStreamData) {
-    broadcast('terminal:data', { id, data })
-  }
-  _pendingStreamData.clear()
-}
-
-function _sendStreamTerminalData(id: string, data: string): void {
-  const existing = _pendingStreamData.get(id)
-  _pendingStreamData.set(id, existing ? existing + data : data)
-  if (!_streamFlushScheduled) {
-    _streamFlushScheduled = true
-    setImmediate(_flushStreamData)
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -448,7 +422,7 @@ export class ClaudeStreamSessionService {
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      _sendStreamTerminalData(terminalId, data)
+      queueBroadcastText('terminal:data', terminalId, data)
       if (entry.heldStdout) entry.heldStdout.push(data)
       else handleStdout(data)
     })
@@ -463,7 +437,7 @@ export class ClaudeStreamSessionService {
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      _sendStreamTerminalData(terminalId, data)
+      queueBroadcastText('terminal:data', terminalId, data)
       streamParserService.feedStderr(terminalId, data)
     })
 
