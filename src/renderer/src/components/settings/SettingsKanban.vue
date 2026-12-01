@@ -187,12 +187,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban'
+import type { WorkstreamNumberingModel } from '@shared/kanban'
 import type { SettingsSchema } from '@shared/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
@@ -231,54 +231,16 @@ function setWorkstreamGlobal<K extends WorkstreamGlobalKey>(
   })
 }
 
-const kanbanEnabled = computed({
-  get: () => settingsStore.get('kanban.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.enabled', v)
-})
-
-const kanbanAutoInitBoard = computed({
-  get: () => settingsStore.get('kanban.autoInitBoard') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.autoInitBoard', v)
-})
-
-const kanbanShowTriageSection = computed({
-  get: () => settingsStore.get('kanban.showTriageSection') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
-})
-
-const kanbanTriageAutoOpen = computed({
-  get: () => settingsStore.get('kanban.triageAutoOpen') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.triageAutoOpen', v)
-})
-
-const archiveKanban = computed({
-  get: () => settingsStore.get('archive.kanban') as boolean,
-  set: (v: boolean) => settingsStore.set('archive.kanban', v)
-})
-const kanbanConfirmCardDelete = computed({
-  get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)
-})
-
-const kanbanMoveToInProgressOnKickoff = computed({
-  get: () => settingsStore.get('kanban.moveToInProgressOnKickoff') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.moveToInProgressOnKickoff', v)
-})
-
-const kanbanAutoDoneOnMerge = computed({
-  get: () => settingsStore.get('kanban.autoDoneOnMerge') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.autoDoneOnMerge', v)
-})
-
-const kanbanCardDensity = computed({
-  get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
-  set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
-})
-
-const workstreamsEnabled = computed({
-  get: () => settingsStore.get('workstreams.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('workstreams.enabled', v)
-})
+const kanbanEnabled = settingModel('kanban.enabled')
+const kanbanAutoInitBoard = settingModel('kanban.autoInitBoard')
+const kanbanShowTriageSection = settingModel('kanban.showTriageSection')
+const kanbanTriageAutoOpen = settingModel('kanban.triageAutoOpen')
+const archiveKanban = settingModel('archive.kanban')
+const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
+const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
+const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
+const kanbanCardDensity = settingModel('kanban.cardDensity')
+const workstreamsEnabled = settingModel('workstreams.enabled')
 
 const workstreamsTypeName = computed({
   get: () => settingsStore.get('workstreams.typeName') as string,

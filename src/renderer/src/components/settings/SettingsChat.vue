@@ -318,13 +318,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import type {
   ChatDensityMode,
   ChatEffortCeiling,
-  ChatToolAutoExpandMode,
-  LastComposerSelection,
-  SettingsSchema
+  LastComposerSelection
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -338,25 +336,10 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
-const chatAllowMultipleChats = computed({
-  get: () => settingsStore.get('chat.allowMultipleChats') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.allowMultipleChats', v)
-})
-
-const chatAllowFafo = computed({
-  get: () => settingsStore.get('chat.allowFafo') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.allowFafo', v)
-})
-
-const chatAllowAutoPermission = computed({
-  get: () => settingsStore.get('chat.allowAutoPermission') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.allowAutoPermission', v)
-})
-
-const chatShowEffortPicker = computed({
-  get: () => settingsStore.get('chat.showEffortPicker') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.showEffortPicker', v)
-})
+const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
+const chatAllowFafo = settingModel('chat.allowFafo')
+const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
+const chatShowEffortPicker = settingModel('chat.showEffortPicker')
 
 const EFFORT_CEILING_ITEMS: Array<{ label: string; value: ChatEffortCeiling }> = [
   { label: 'Unlimited', value: 'unlimited' },
@@ -368,25 +351,15 @@ const EFFORT_CEILING_ITEMS: Array<{ label: string; value: ChatEffortCeiling }> =
   { label: 'Low', value: 'low' }
 ]
 
-const chatEffortCeiling = computed({
-  get: () => settingsStore.get('chat.effortCeiling') as ChatEffortCeiling,
-  set: (v: ChatEffortCeiling) => settingsStore.set('chat.effortCeiling', v)
-})
-
-const chatDefaultModel = computed({
-  get: () => settingsStore.get('chat.defaultModel') as string,
-  set: (v: string) => settingsStore.set('chat.defaultModel', v)
-})
+const chatEffortCeiling = settingModel('chat.effortCeiling')
+const chatDefaultModel = settingModel('chat.defaultModel')
 
 const WORKING_DIR_ITEMS = [
   { label: 'Active repo', value: 'activeRepo' },
   { label: 'PM root', value: 'pmRoot' }
 ]
 
-const chatDefaultCwd = computed({
-  get: () => settingsStore.get('chat.defaultCwd'),
-  set: (v: string) => settingsStore.set('chat.defaultCwd', v as SettingsSchema['chat.defaultCwd'])
-})
+const chatDefaultCwd = settingModel('chat.defaultCwd')
 
 // Reka's <SelectItem> rejects an empty-string value (it's reserved for clearing
 // the selection), so the "Default" (inherit / no explicit effort) choice uses a
@@ -422,33 +395,12 @@ const lastComposerEffort = computed({
   set: (v: string) => patchLastComposer({ effort: v === EFFORT_DEFAULT ? '' : v })
 })
 
-const chatFreshMode = computed({
-  get: () => settingsStore.get('chat.freshMode') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.freshMode', v)
-})
-const chatHudProviderUsage = computed({
-  get: () => settingsStore.get('chat.hud.providerUsage') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.hud.providerUsage', v)
-})
-const chatHudBottomBarUsage = computed({
-  get: () => settingsStore.get('chat.hud.bottomBarUsage') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.hud.bottomBarUsage', v)
-})
-
-const chatMessageWindowSize = computed({
-  get: () => settingsStore.get('chat.messageWindowSize') as number,
-  set: (v: number) => settingsStore.set('chat.messageWindowSize', v)
-})
-
-const chatMaxConversations = computed({
-  get: () => settingsStore.get('chat.maxConversations') as number,
-  set: (v: number) => settingsStore.set('chat.maxConversations', v)
-})
-
-const chatWarnOnAgentSwitch = computed({
-  get: () => settingsStore.get('chat.warnOnAgentSwitch') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.warnOnAgentSwitch', v)
-})
+const chatFreshMode = settingModel('chat.freshMode')
+const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
+const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')
+const chatMessageWindowSize = settingModel('chat.messageWindowSize')
+const chatMaxConversations = settingModel('chat.maxConversations')
+const chatWarnOnAgentSwitch = settingModel('chat.warnOnAgentSwitch')
 
 const permissionModeItems = [
   { label: 'Default', value: 'default' },
@@ -456,10 +408,7 @@ const permissionModeItems = [
   { label: 'Plan', value: 'plan' }
 ]
 
-const chatPermissionMode = computed({
-  get: () => settingsStore.get('chat.permissionMode'),
-  set: (v: 'default' | 'auto' | 'plan') => settingsStore.set('chat.permissionMode', v)
-})
+const chatPermissionMode = settingModel('chat.permissionMode')
 
 const densityModeItems: Array<{ label: string; value: ChatDensityMode }> = [
   { label: 'Default / Cozy', value: 'default' },
@@ -477,24 +426,14 @@ const DENSITY_DESCRIPTIONS: Record<ChatDensityMode, string> = {
   verbose: "Default spacing, plus the agent's thoughts as they arrive. Every other mode hides them."
 }
 
-const chatDensityMode = computed({
-  get: () => settingsStore.get('chat.densityMode') as ChatDensityMode,
-  set: (v: ChatDensityMode) => settingsStore.set('chat.densityMode', v)
-})
+const chatDensityMode = settingModel('chat.densityMode')
 
 const densityModeDescription = computed(
   () => DENSITY_DESCRIPTIONS[chatDensityMode.value] ?? DENSITY_DESCRIPTIONS.default
 )
 
-const chatQueueAutoSend = computed({
-  get: () => settingsStore.get('chat.queue.autoSend') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.queue.autoSend', v)
-})
-
-const chatSubagentsExpandByDefault = computed({
-  get: () => settingsStore.get('chat.subagents.expandByDefault') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.subagents.expandByDefault', v)
-})
+const chatQueueAutoSend = settingModel('chat.queue.autoSend')
+const chatSubagentsExpandByDefault = settingModel('chat.subagents.expandByDefault')
 
 const TOOL_EXPAND_MODE_ITEMS = [
   { label: 'Active tool only (auto-collapse when done)', value: 'active-only' },
@@ -502,26 +441,11 @@ const TOOL_EXPAND_MODE_ITEMS = [
   { label: 'Always expanded', value: 'always' }
 ]
 
-const chatToolsAutoExpandMode = computed({
-  get: () =>
-    (settingsStore.get('chat.tools.autoExpandMode') as ChatToolAutoExpandMode) ?? 'active-only',
-  set: (v: ChatToolAutoExpandMode) => settingsStore.set('chat.tools.autoExpandMode', v)
-})
-
-const chatToolsMaxVisibleCalls = computed({
-  get: () => (settingsStore.get('chat.tools.maxVisibleCalls') as number) ?? 4,
-  set: (v: number) => settingsStore.set('chat.tools.maxVisibleCalls', v)
-})
+const chatToolsAutoExpandMode = settingModel('chat.tools.autoExpandMode')
+const chatToolsMaxVisibleCalls = settingModel('chat.tools.maxVisibleCalls')
 
 // ── Context cards ─────────────────────────────────────────────────────────────
 
-const maxPinned = computed({
-  get: () => settingsStore.get('contextCards.maxPinned') as number,
-  set: (v: number) => settingsStore.set('contextCards.maxPinned', v)
-})
-
-const autoDismissOnSend = computed({
-  get: () => settingsStore.get('contextCards.autoDismissOnSend') as boolean,
-  set: (v: boolean) => settingsStore.set('contextCards.autoDismissOnSend', v)
-})
+const maxPinned = settingModel('contextCards.maxPinned')
+const autoDismissOnSend = settingModel('contextCards.autoDismissOnSend')
 </script>

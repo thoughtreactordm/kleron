@@ -139,7 +139,7 @@
 import { computed } from 'vue'
 import type { GraphScope } from '@shared/gitGraph'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -152,10 +152,7 @@ const settingsStore = useSettingsStore()
 
 // ── Explorer ──────────────────────────────────────────────────────────────────
 
-const hideIgnoredFiles = computed({
-  get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,
-  set: (v: boolean) => settingsStore.set('explorer.hideIgnoredFiles', v)
-})
+const hideIgnoredFiles = settingModel('explorer.hideIgnoredFiles')
 
 const searchMaxResults = computed({
   get: () => settingsStore.get('explorer.search.maxResults') as number,
@@ -173,17 +170,11 @@ const deleteUndoSeconds = computed({
   }
 })
 
-const skipDeleteConfirm = computed({
-  get: () => settingsStore.get('general.skipDeleteConfirm'),
-  set: (v: boolean) => settingsStore.set('general.skipDeleteConfirm', v)
-})
+const skipDeleteConfirm = settingModel('general.skipDeleteConfirm')
 
 // ── Git ───────────────────────────────────────────────────────────────────────
 
-const confirmBeforeCheckout = computed({
-  get: () => settingsStore.get('general.confirmBeforeCheckout'),
-  set: (v: boolean) => settingsStore.set('general.confirmBeforeCheckout', v)
-})
+const confirmBeforeCheckout = settingModel('general.confirmBeforeCheckout')
 
 const HISTORY_SCOPE_ITEMS: { label: string; value: GraphScope }[] = [
   { label: 'All refs', value: 'all' },
@@ -191,15 +182,8 @@ const HISTORY_SCOPE_ITEMS: { label: string; value: GraphScope }[] = [
   { label: 'Current branch only', value: 'current' }
 ]
 
-const historyScope = computed({
-  get: () => settingsStore.get('git.history.scope') as GraphScope,
-  set: (v: GraphScope) => settingsStore.set('git.history.scope', v)
-})
-
-const historyMaxCommits = computed({
-  get: () => settingsStore.get('git.history.maxCommits') as number,
-  set: (v: number) => settingsStore.set('git.history.maxCommits', v)
-})
+const historyScope = settingModel('git.history.scope')
+const historyMaxCommits = settingModel('git.history.maxCommits')
 
 // ── Media viewer ──────────────────────────────────────────────────────────────
 
@@ -212,13 +196,6 @@ const PLAYBACK_SPEED_ITEMS = [
   { label: '2x', value: 2 }
 ]
 
-const mediaWaveformResolution = computed({
-  get: () => settingsStore.get('media.waveformResolution') as number,
-  set: (v: number) => settingsStore.set('media.waveformResolution', v)
-})
-
-const mediaDefaultPlaybackSpeed = computed({
-  get: () => settingsStore.get('media.defaultPlaybackSpeed') as number,
-  set: (v: number) => settingsStore.set('media.defaultPlaybackSpeed', v)
-})
+const mediaWaveformResolution = settingModel('media.waveformResolution')
+const mediaDefaultPlaybackSpeed = settingModel('media.defaultPlaybackSpeed')
 </script>

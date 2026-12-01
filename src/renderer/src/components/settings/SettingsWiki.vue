@@ -96,10 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { WikiMode } from '@renderer/types/wiki'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -114,45 +111,12 @@ const props = defineProps<{
 
 const { vis, label, desc } = useSettingsFields(props)
 
-const settingsStore = useSettingsStore()
-
-const wikiEnabled = computed({
-  get: () => settingsStore.get('wiki.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('wiki.enabled', v)
-})
-
-const wikiAutoCreateVault = computed({
-  get: () => settingsStore.get('wiki.autoCreateVault') as boolean,
-  set: (v: boolean) => settingsStore.set('wiki.autoCreateVault', v)
-})
-
-const wikiKickoffLinkExpansionLimit = computed({
-  get: () => settingsStore.get('wiki.kickoffLinkExpansionLimit') as number,
-  set: (v: number) => settingsStore.set('wiki.kickoffLinkExpansionLimit', v)
-})
-
-const wikiDefaultMode = computed({
-  get: () => settingsStore.get('wiki.defaultMode') as WikiMode,
-  set: (v: WikiMode) => settingsStore.set('wiki.defaultMode', v)
-})
-
-const wikiShowToc = computed({
-  get: () => settingsStore.get('wiki.showToc') as boolean,
-  set: (v: boolean) => settingsStore.set('wiki.showToc', v)
-})
-
-const wikiShowMeta = computed({
-  get: () => settingsStore.get('wiki.showMeta') as boolean,
-  set: (v: boolean) => settingsStore.set('wiki.showMeta', v)
-})
-
-const wikiShowBacklinks = computed({
-  get: () => settingsStore.get('wiki.showBacklinks') as boolean,
-  set: (v: boolean) => settingsStore.set('wiki.showBacklinks', v)
-})
-
-const archiveWiki = computed({
-  get: () => settingsStore.get('archive.wiki') as boolean,
-  set: (v: boolean) => settingsStore.set('archive.wiki', v)
-})
+const wikiEnabled = settingModel('wiki.enabled')
+const wikiAutoCreateVault = settingModel('wiki.autoCreateVault')
+const wikiKickoffLinkExpansionLimit = settingModel('wiki.kickoffLinkExpansionLimit')
+const wikiDefaultMode = settingModel('wiki.defaultMode')
+const wikiShowToc = settingModel('wiki.showToc')
+const wikiShowMeta = settingModel('wiki.showMeta')
+const wikiShowBacklinks = settingModel('wiki.showBacklinks')
+const archiveWiki = settingModel('archive.wiki')
 </script>

@@ -187,7 +187,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -200,22 +200,12 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
 
-const chatSpeechEnabled = computed({
-  get: () => settingsStore.get('chat.speech.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.speech.enabled', v)
-})
+const chatSpeechEnabled = settingModel('chat.speech.enabled')
 
 // ── Read aloud (TTS) ──────────────────────────────────────────────────────────
 
-const chatSpeechTtsEnabled = computed({
-  get: () => settingsStore.get('chat.speech.tts.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.speech.tts.enabled', v)
-})
-
-const chatSpeechTtsProvider = computed({
-  get: () => settingsStore.get('chat.speech.tts.provider') as 'system' | 'piper',
-  set: (v: 'system' | 'piper') => settingsStore.set('chat.speech.tts.provider', v)
-})
+const chatSpeechTtsEnabled = settingModel('chat.speech.tts.enabled')
+const chatSpeechTtsProvider = settingModel('chat.speech.tts.provider')
 
 // reka-ui's SelectItem forbids an empty-string value (it's reserved for "cleared"),
 // so the "Default" option uses this sentinel and maps to/from the stored empty string.
@@ -280,35 +270,17 @@ watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
 
 // ── Dictation (STT) ───────────────────────────────────────────────────────────
 
-const chatSpeechSttEnabled = computed({
-  get: () => settingsStore.get('chat.speech.stt.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.speech.stt.enabled', v)
-})
-
-const chatSpeechSttProvider = computed({
-  get: () => settingsStore.get('chat.speech.stt.provider') as 'system' | 'whisper',
-  set: (v: 'system' | 'whisper') => settingsStore.set('chat.speech.stt.provider', v)
-})
-
-const chatSpeechSttModel = computed({
-  get: () => settingsStore.get('chat.speech.stt.model') as string,
-  set: (v: string) => settingsStore.set('chat.speech.stt.model', v)
-})
+const chatSpeechSttEnabled = settingModel('chat.speech.stt.enabled')
+const chatSpeechSttProvider = settingModel('chat.speech.stt.provider')
+const chatSpeechSttModel = settingModel('chat.speech.stt.model')
 
 const chatSpeechSttLanguage = computed({
   get: () => settingsStore.get('chat.speech.stt.language') as string,
   set: (v: string) => settingsStore.set('chat.speech.stt.language', v || 'auto')
 })
 
-const chatSpeechSttBinaryPath = computed({
-  get: () => settingsStore.get('chat.speech.stt.binaryPath') as string,
-  set: (v: string) => settingsStore.set('chat.speech.stt.binaryPath', v)
-})
-
-const chatSpeechSttModelPath = computed({
-  get: () => settingsStore.get('chat.speech.stt.modelPath') as string,
-  set: (v: string) => settingsStore.set('chat.speech.stt.modelPath', v)
-})
+const chatSpeechSttBinaryPath = settingModel('chat.speech.stt.binaryPath')
+const chatSpeechSttModelPath = settingModel('chat.speech.stt.modelPath')
 
 const sttProviderItems = computed(() => {
   const whisperOk = capStore.isAvailable('speech.whisper')
