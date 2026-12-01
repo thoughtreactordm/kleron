@@ -37,16 +37,12 @@ import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllow
 import { getAdapter } from '../../../shared/adapters'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
-// Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
-// KleronMcpService, but each side only touches the other's exports inside
-// functions, never at module load.
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
-import { agentSessionService } from '../AgentSessionService'
 import { delegateAvailability, routeDeps } from './roster'
 import {
   previewRoute,
@@ -58,6 +54,7 @@ import {
 } from './router/resolveDelegate'
 import type { PreloadManifest, RouterConfig } from './router/types'
 import type { RouteHints, RoutingProfile } from '../../../shared/delegate/route'
+import type { AgentBrand } from '../../../shared/adapters/types'
 import {
   DEFAULT_ROUTING_PROFILE_ID,
   DELEGATE_BRAND_OF_AGENT,
@@ -633,10 +630,27 @@ async function preloadManifest(
   return manifest
 }
 
+/** A live conversation's agent, or undefined when none is running. */
+export type DelegateAgentLookup = (
+  conversationId: string
+) => { brand: AgentBrand; model?: string } | undefined
+
+let agentLookup: DelegateAgentLookup = () => undefined
+
+/**
+ * Registered at wiring time in `src/main/index.ts` with
+ * `agentSessionService.getAgent`. Injected rather than imported because
+ * AgentSessionService imports this module to cancel a conversation's jobs
+ * (WS47-2).
+ */
+export function registerDelegateAgentLookup(fn: DelegateAgentLookup): void {
+  agentLookup = fn
+}
+
 /** The calling conversation's `brand:model`, for the peer cap; undefined = unknown. */
 function orchestratorOf(conversationId?: string): string | undefined {
   if (!conversationId) return undefined
-  const agent = agentSessionService.getAgent(conversationId)
+  const agent = agentLookup(conversationId)
   if (!agent?.model) return undefined
   return `${DELEGATE_BRAND_OF_AGENT[agent.brand] ?? agent.brand}:${agent.model}`
 }

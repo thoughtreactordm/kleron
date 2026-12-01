@@ -14,8 +14,9 @@
   "scripts": {
     "audit:colours": "node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
+    "audit:cycles": "node scripts/audit-cycles.mjs",
     "format": "prettier --write .",
-    "lint": "eslint --cache . && npm run audit:colours && npm run audit:typography",
+    "lint": "eslint --cache . && npm run audit:colours && npm run audit:typography && npm run audit:cycles",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",

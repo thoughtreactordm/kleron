@@ -1,13 +1,14 @@
 // conversation.ts — conversation-scoped module state (the bound card, the task
 // counter) and the nudges appended to successful tool results.
 
-import { clearPreviewGrants, hasAnyPreviewGrant } from './previewGrants'
+import { clearPreviewGrants, hasAnyPreviewGrant } from '../preview/previewGrants'
+import { broadcastPreviewControl } from '../preview/previewAgentControl'
 import { delegateJobService } from '../services/delegate'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
 import type { KanbanCard } from '../../shared/kanban'
 import { boundRoot, kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
 import { safeBool } from './gate'
-import { broadcastPreviewControl, readyPreviewSession } from './preview'
+import { readyPreviewSession } from './preview'
 
 /** The context fields the card-binding lookups need. */
 type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot' | 'spaceRoot'>

@@ -6,11 +6,7 @@ import { broadcast } from '../services/windowBroadcast'
 import { previewConfigService } from '../services/PreviewConfigService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
-import {
-  PREVIEW_HIDDEN_ERROR,
-  pickTargetSession,
-  previewUnavailableError
-} from '../preview/previewAgentState'
+import { PREVIEW_HIDDEN_ERROR, previewUnavailableError } from '../preview/previewAgentState'
 import { resolvePreviewNavigation } from '../preview/previewOrigin'
 import { capturePreviewScreenshot } from '../preview/previewScreenshot'
 import { capturePreviewSnapshot } from '../preview/previewSnapshot'
@@ -30,11 +26,9 @@ import {
   hasPreviewGrant,
   recordPreviewGrant,
   touchPreviewGrant,
-  hasAnyPreviewGrant,
-  grantedTiers,
-  revokePreviewGrant,
   type PreviewTier
-} from './previewGrants'
+} from '../preview/previewGrants'
+import { broadcastPreviewControl, targetPreviewSession } from '../preview/previewAgentControl'
 import type { PreviewSession } from '../../shared/preview/preview'
 import type { ToolResult } from './toolResult'
 import {
@@ -50,7 +44,7 @@ import { gatePreviewPanel, gatePreviewControl, gatePreviewEvaluate, gatePreviewI
 /**
  * Session-scoped approval for preview control (WS18-2). The first action of a
  * tier prompts via gateOr; once granted, subsequent actions of that tier reuse
- * the grant silently within its sliding idle window (see previewGrants). Tiers
+ * the grant silently within its sliding idle window (see preview/previewGrants). Tiers
  * are not hierarchical — an observe grant never authorizes input or evaluate.
  */
 export async function gatePreview(
@@ -73,29 +67,6 @@ export async function gatePreview(
   return gate
 }
 
-/** Notify the renderer that a conversation's preview-control grant changed (drives the "agent is driving" indicator). */
-export function broadcastPreviewControl(conversationId: string): void {
-  broadcast('preview:agent-control', {
-    conversationId,
-    active: hasAnyPreviewGrant(conversationId),
-    tiers: grantedTiers(conversationId)
-  })
-}
-
-/** User-initiated revoke from the preview indicator — drops all tiers and re-shows the honest state. */
-export function revokeAgentPreviewControl(conversationId: string): void {
-  revokePreviewGrant(conversationId)
-  broadcast('preview:agent-control', { conversationId, active: false, tiers: [] })
-  // Taking control back also gives the user their full-size page back.
-  const session = targetPreviewSession()
-  const manager = getPreviewSessionManager()
-  if (session && manager.getViewportOverride(session.id)) {
-    void manager.setViewportOverride(session.id, null).catch(() => {
-      // the preview session may already be gone; restoring the viewport is advisory
-    })
-  }
-}
-
 /** Live preview sessions scoped to the preview target root (or all if none open). */
 export function previewSessionsForProject(): PreviewSession[] {
   const projectRoot = getPreviewTargetRoot()
@@ -105,14 +76,6 @@ export function previewSessionsForProject(): PreviewSession[] {
 
 /** Broadcast that asks the renderer to show the Preview panel (WS18-7). */
 const KLERON_OPEN_PREVIEW_CHANNEL = 'kleron:open-preview'
-
-/**
- * The one session every preview tool targets: the target root's, preferring
- * ready > starting > sleeping (WS18-7 B5). See pickTargetSession.
- */
-export function targetPreviewSession(): PreviewSession | null {
-  return pickTargetSession(getPreviewSessionManager().list(), getPreviewTargetRoot())
-}
 
 /** The target session when it is ready, else null. */
 export function readyPreviewSession(): PreviewSession | null {
