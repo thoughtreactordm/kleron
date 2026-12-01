@@ -2134,7 +2134,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: ['vercel-gateway', 'typesafe', 'openrouter'],
     description:
       'Order in which decision transports are tried. Those without an API key are skipped.',
-    group: 'delegation'
+    group: 'routing'
   },
   {
     key: 'decision.model',
@@ -2142,7 +2142,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'jev-latest',
     description: "Decision model id, mapped to each transport's own id for Jev.",
-    group: 'delegation'
+    group: 'routing'
   },
   {
     key: 'decision.timeoutMs',
@@ -2152,8 +2152,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 250,
     max: 60_000,
     step: 250,
-    description: 'Timeout for one decision transport attempt before the next is tried.',
-    group: 'delegation'
+    description:
+      'How long one transport gets to answer before the next is tried. A late decision is worth less than a fallback.',
+    group: 'routing'
   },
   {
     key: 'antigravity.enabled',
