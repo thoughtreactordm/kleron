@@ -14,7 +14,8 @@ const EMBEDDED_SECTION: Record<string, string> = {
   'RoutingDecisionTransports.vue': 'routing',
   'SettingsOllamaModels.vue': 'ollama',
   'SettingsMcpLibrary.vue': 'bridge',
-  'SquadChatApp.vue': 'squad'
+  'SquadChatApp.vue': 'squad',
+  'SquadAppSettings.vue': 'squad'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
@@ -64,7 +65,13 @@ describe('settings search registry', () => {
           (WHOLE_SECTION_FILES.has(t.file) ||
             t.source.includes(`'${entry.id}'`) ||
             // Routing profile fields anchor their rows through profileFieldKey (RS14).
-            t.source.includes(`profileFieldKey('${entry.id.replace(/^routing\.profile\./, '')}')`))
+            t.source.includes(
+              `profileFieldKey('${entry.id.replace(/^routing\.profile\./, '')}')`
+            ) ||
+            // Rows generated from the metadata group by key prefix (Squad's caps and pings, SQ7).
+            [...t.source.matchAll(/key\.startsWith\('([^']+)'\)/g)].some((m) =>
+              entry.id.startsWith(m[1])
+            ))
       )
       if (!rendered) missing.push(`${entry.section}: ${entry.id}`)
     }

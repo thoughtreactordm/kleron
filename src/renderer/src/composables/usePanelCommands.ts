@@ -96,8 +96,9 @@ export function usePanelCommands(): void {
     openSettingsSection('routing')
   })
 
+  // The id predates the merge into Squad (SQ1); kept so saved shortcuts still bind.
   registerAction('settings:open-familiar', () => {
-    openSettingsSection('familiar')
+    openSettingsSection('squad')
   })
 
   registerAction('settings:open-project-management', () => {

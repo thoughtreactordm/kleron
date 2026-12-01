@@ -15,6 +15,33 @@ export function settingDescription(key: keyof SettingsSchema): string {
   return DESCRIPTIONS.get(key as string) ?? ''
 }
 
+const META = new Map(SETTINGS_METADATA.map((m) => [m.key as string, m]))
+
+/** A number setting's clamp from SETTINGS_METADATA, to bind on its UInputNumber. */
+export function settingBounds(key: keyof SettingsSchema): {
+  min?: number
+  max?: number
+  step?: number
+} {
+  const m = META.get(key as string)
+  return { min: m?.min, max: m?.max, step: m?.step }
+}
+
+/**
+ * What a number setting should store for an input's value: clamped to its metadata
+ * bounds, and its default when the input was cleared (instead of dropping the edit).
+ */
+export function settingNumberValue(
+  key: keyof SettingsSchema,
+  value: number | null | undefined
+): number {
+  const m = META.get(key as string)
+  if (typeof value !== 'number' || Number.isNaN(value)) return m?.default as number
+  const lo = m?.min ?? -Infinity
+  const hi = m?.max ?? Infinity
+  return Math.min(hi, Math.max(lo, value))
+}
+
 /** A setting value as short display text: On/Off for booleans, else as-is. */
 export function formatSettingValue(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off'

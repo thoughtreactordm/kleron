@@ -5,20 +5,19 @@
     <slot />
     <template #content>
       <div class="flex w-56 flex-col gap-2 p-3">
-        <span class="text-xs text-muted">The squad's weekly allowance</span>
+        <span class="text-xs text-muted">{{ editor.label }}</span>
         <UInputNumber
           v-model="allowance"
-          :min="0"
-          :step="1"
+          v-bind="editor.bounds"
           size="sm"
-          :format-options="{ style: 'currency', currency: 'USD' }"
+          :format-options="editor.format"
         />
         <UButton
           label="Raise"
           size="xs"
           color="primary"
           block
-          :disabled="allowance <= current"
+          :disabled="allowanceValue(allowance) <= current"
           @click="raise"
         />
       </div>
@@ -29,11 +28,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import {
+  ALLOWANCE_KEY,
+  allowanceValue,
+  useSquadAllowance
+} from '@renderer/composables/useSquadAllowance'
 
 const settings = useSettingsStore()
 const open = ref(false)
-const current = computed(() => settings.get('familiar.squad.allowanceUsdPerWeek'))
-const allowance = ref(0)
+const editor = useSquadAllowance()
+const current = computed(() => settings.get(ALLOWANCE_KEY))
+const allowance = ref<number | null>(0)
 
 watch(open, (isOpen) => {
   if (isOpen) allowance.value = current.value + 5
@@ -42,8 +47,6 @@ watch(open, (isOpen) => {
 async function raise(): Promise<void> {
   open.value = false
   // Main pumps the squad on a raise: the jobs it held start once nothing else does.
-  await settings.set('familiar.squad.allowanceUsdPerWeek', allowance.value, {
-    errorTitle: "Couldn't raise the allowance"
-  })
+  await editor.set(allowance.value, "Couldn't raise the allowance")
 }
 </script>

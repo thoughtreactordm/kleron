@@ -2606,7 +2606,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Run the squad: Familiars that each own a domain and work its cards in their own worktrees.',
-    group: 'familiar',
+    group: 'squad',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
   },
   // Squad caps (WS37, spec-familiar-squad §5): defaults with no ceilings (R7).
@@ -2738,7 +2738,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Closing the window hides it to the tray so the squad keeps working. Quit from the tray menu.',
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2747,7 +2747,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Start Kleron hidden when you log in, so the squad runs without you opening it.',
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2759,7 +2759,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Keep the machine from idle sleep while plugged in, or while a run is active or a schedule is due.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2771,7 +2771,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Each Monday, re-read the model catalogs and note retired models or big price moves in the brief.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2782,7 +2782,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Fetch the title and thumbnail of links on Familiar cards, once per link.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2797,7 +2797,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Requests one event source may open per project per day. The rest fold into one "N more" request.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
   {
@@ -2854,7 +2854,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: "The Telegram bot's token. Stored encrypted via the OS keyring when available.",
     // Surfaced with the Telegram adapter (WS32-9).
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   }
