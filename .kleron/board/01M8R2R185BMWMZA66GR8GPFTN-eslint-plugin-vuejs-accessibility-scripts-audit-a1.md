@@ -3,7 +3,7 @@ taskId: 01M8R2R185BMWMZA66GR8GPFTN
 title: >-
   eslint-plugin-vuejs-accessibility, scripts/audit-a11y.mjs (npm run audit:a11y)
   & @vue/test-utils + happy-dom suite
-status: backlog
+status: done
 priority: medium
 labels:
   - hardening
@@ -17,9 +17,9 @@ dependsOn:
   - 01M8R2QBPX80S185YJXG1RF67W
   - 01M8R2QJ82CGDGV49RNQHBBKNQ
   - 01M8R2QTDAHD1TNDQ2B55TPMEB
-order: 85
+order: 10
 created: '2026-12-01T05:55:20.963Z'
-updated: '2026-12-01T05:55:20.963Z'
+updated: '2026-12-01T23:35:34.873Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream D → D4 (placeholder `A11Y-6`, decisions D8, D10). Final card in the stream.
 

@@ -1,16 +1,16 @@
 ---
 taskId: 01M8SRW1C0JYPE4ZPPBRQHTMPT
 title: Shared agent-message context menu on ChatMessageList
-status: backlog
+status: blocked
 priority: low
 labels:
   - hardening
   - perf
 workstream: WS48
 workstreamId: WS48-7
-order: 86
+order: 2
 created: '2026-12-01T21:41:15.262Z'
-updated: '2026-12-01T21:41:15.262Z'
+updated: '2026-12-01T23:29:30.021Z'
 ---
 Follow-up from WS48-6, which left this item out of its DOM-hotspot scope.
 

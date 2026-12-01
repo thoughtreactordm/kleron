@@ -3,16 +3,16 @@ taskId: 01M8R2Q60QQFBZCKBT1X4EZBY8
 title: >-
   Shared IconButton wrapper + migrate ~60 unnamed icon buttons + 24px compact
   hit targets
-status: backlog
+status: done
 priority: high
 labels:
   - hardening
   - a11y
 workstream: WS49
 workstreamId: WS49-2
-order: 81
+order: 6
 created: '2026-12-01T05:54:53.077Z'
-updated: '2026-12-01T05:54:53.077Z'
+updated: '2026-12-01T23:35:34.680Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream D → D2, bullets 1 and 4 (placeholder `A11Y-2`, decision D8). Folds in [[accessibility-audit-2026-11]] #2 and #12.
 
