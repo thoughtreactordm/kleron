@@ -4,7 +4,7 @@ import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
 // Electron-free import, as in the other parser tests ([[vitest-no-electron-stub]]).
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
 // ---------------------------------------------------------------------------
 // Regression: one large stream event must never silence the rest of the stream.

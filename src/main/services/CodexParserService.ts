@@ -10,6 +10,7 @@ import type {
   TransportMode
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
+import { LineFramer, parseJsonLine } from '../util/ndjson'
 
 const MAX_RING_BUFFER = 1000
 
@@ -63,7 +64,7 @@ interface CodexEvent {
 
 export class CodexParser {
   private cost: AgentCostData
-  private jsonBuffer = ''
+  private readonly lines = new LineFramer()
   private ringBuffer: StreamEvent[] = []
   private turnCount = 0
   private sessionStartedAt: number | undefined
@@ -102,18 +103,12 @@ export class CodexParser {
   }
 
   feed(chunk: string): void {
-    this.jsonBuffer += chunk
-    const lines = this.jsonBuffer.split('\n')
-    this.jsonBuffer = lines.pop() ?? ''
-
-    for (const line of lines) {
+    for (const line of this.lines.push(chunk)) {
       const trimmed = line.trim()
       if (!trimmed) continue
 
-      let parsed: CodexEvent
-      try {
-        parsed = JSON.parse(trimmed)
-      } catch {
+      const parsed = parseJsonLine<CodexEvent>(trimmed)
+      if (parsed === undefined) {
         // non-JSON stdout line (banner, warning): surfaced as an agent:raw event
         this.emit(
           this.makeEvent('agent:raw', trimmed.slice(0, 200), { line: trimmed.slice(0, 500) })
@@ -136,9 +131,8 @@ export class CodexParser {
     if (this.transportMode !== 'stream-session') return
 
     // Flush a trailing line that lacked \n
-    if (this.jsonBuffer.trim()) {
-      this.feed('\n')
-    }
+    const tail = this.lines.flush()
+    if (tail.trim()) this.feed(tail + '\n')
 
     if (!this.turnEndEmitted) {
       this.turnEndEmitted = true
@@ -147,12 +141,9 @@ export class CodexParser {
   }
 
   finalize(): void {
-    if (this.jsonBuffer.trim()) {
-      this.emit(
-        this.makeEvent('agent:raw', this.jsonBuffer.trim().slice(0, 200), {
-          line: this.jsonBuffer.trim().slice(0, 500)
-        })
-      )
+    const tail = this.lines.flush().trim()
+    if (tail) {
+      this.emit(this.makeEvent('agent:raw', tail.slice(0, 200), { line: tail.slice(0, 500) }))
     }
 
     if (this.failed) {
