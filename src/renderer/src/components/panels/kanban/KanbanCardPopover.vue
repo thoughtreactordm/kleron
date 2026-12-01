@@ -172,7 +172,7 @@
               variant="ghost"
               color="neutral"
               icon="i-lucide-columns-3"
-              label="Set status"
+              label="Move to…"
               trailing-icon="i-lucide-chevron-right"
               class="justify-start"
             />

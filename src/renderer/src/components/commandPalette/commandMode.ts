@@ -40,7 +40,7 @@ export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
       return
     }
     cmd.action()
-    ctx.close()
+    ctx.close({ handOffFocus: cmd.handsOffFocus })
   }
 
   function commandItem(cmd: Command, id: string): PaletteItem {

@@ -29,13 +29,28 @@
       />
       <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>
     </div>
+
+    <!-- Keyboard moves announce where the card landed (polite: after speech). -->
+    <p
+      class="sr-only"
+      role="status"
+    >
+      {{ kanban.announcement }}
+    </p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { KanbanCard, KanbanColumn as KanbanColumnDef, KanbanCardDensity } from '@shared/kanban'
+import type { ShortcutAction } from '@shared/shortcuts'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+import {
+  useKanbanCardMoves,
+  type KanbanMoveDirection
+} from '@renderer/composables/useKanbanCardMoves'
 import KanbanColumn from './KanbanColumn.vue'
 
 const props = defineProps<{
@@ -77,18 +92,96 @@ function isTextEntry(el: EventTarget | null): boolean {
   )
 }
 
-// Board-level keyboard: Enter opens the selected column's add-card input;
-// Delete/Backspace deletes the selected cards; Escape clears selection. Ignored
-// while typing in an input (e.g. the add-card field or the filter box).
+const { resolve } = useShortcuts()
+const { moveCardBy } = useKanbanCardMoves()
+
+const MOVE_KEYS: [ShortcutAction, KanbanMoveDirection][] = [
+  ['kanban.moveCardUp', 'up'],
+  ['kanban.moveCardDown', 'down'],
+  ['kanban.moveCardLeft', 'left'],
+  ['kanban.moveCardRight', 'right']
+]
+
+/** The rendered cards of a column, top to bottom. */
+function columnCardEls(columnId: string): HTMLElement[] {
+  const column = boardEl.value?.querySelector(`[data-column-id="${CSS.escape(columnId)}"]`)
+  return Array.from(column?.querySelectorAll<HTMLElement>('[data-kanban-card]') ?? [])
+}
+
+/**
+ * Plain arrows walk focus between cards: ↑/↓ within the column, ←/→ to the
+ * nearest column that has cards, at the same row or its last card.
+ */
+function focusNeighbour(card: KanbanCard, key: string): boolean {
+  const here = columnCardEls(card.status)
+  const row = here.findIndex((el) => el.dataset.kanbanCard === card.taskId)
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const next = here[row + (key === 'ArrowUp' ? -1 : 1)]
+    next?.focus()
+    return !!next
+  }
+  const ids = props.columns.map((c) => c.id)
+  const step = key === 'ArrowLeft' ? -1 : 1
+  for (let i = ids.indexOf(card.status) + step; i >= 0 && i < ids.length; i += step) {
+    const els = columnCardEls(ids[i])
+    if (els.length) {
+      els[Math.min(Math.max(row, 0), els.length - 1)].focus()
+      return true
+    }
+  }
+  return false
+}
+
+/** Keys on a focused card. Returns true when it handled the key. */
+function onCardKeydown(e: KeyboardEvent, card: KanbanCard): boolean {
+  for (const [action, direction] of MOVE_KEYS) {
+    const key = resolve(action)
+    if (key && matchesNuxtShortcut(e, key)) {
+      void moveCardBy(card, direction, boardEl.value)
+      return true
+    }
+  }
+  const renameKey = resolve('kanban.renameCard')
+  if (renameKey && matchesNuxtShortcut(e, renameKey)) {
+    kanban.setRenamingCard(card.taskId)
+    return true
+  }
+  const plain = !e.altKey && !e.ctrlKey && !e.metaKey
+  if (e.key === 'Enter' && plain && !e.shiftKey) {
+    emit('edit', card)
+    return true
+  }
+  if (e.key === ' ' && !e.altKey) {
+    const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
+    kanban.selectCard(card.taskId, mode)
+    return true
+  }
+  if (plain && !e.shiftKey && e.key.startsWith('Arrow')) return focusNeighbour(card, e.key)
+  return false
+}
+
+// Board-level keyboard. A focused card takes its own keys first (above). Then
+// Enter opens the selected column's add-card input; Delete/Backspace deletes the
+// selected cards; Escape clears selection. Ignored while typing in an input
+// (e.g. the add-card field, a card's rename, or the filter box).
 function onKeydown(e: KeyboardEvent): void {
   if (isTextEntry(e.target)) return
+  const taskId = (e.target as HTMLElement).dataset?.kanbanCard
+  const card = taskId ? kanban.cardByTaskId(taskId) : undefined
+  if (card && onCardKeydown(e, card)) {
+    e.preventDefault()
+    return
+  }
+  // Enter and Delete belong to whatever button or menu trigger has focus.
+  const onBoard = e.target === boardEl.value || !!card
   if (e.key === 'Enter') {
+    if (!onBoard) return
     if (kanban.selectedColumnId && !kanban.addingInColumnId) {
       kanban.setAddingColumn(kanban.selectedColumnId)
       e.preventDefault()
     }
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (kanban.hasCardSelection) {
+    if (onBoard && kanban.hasCardSelection) {
       emit('delete-selected')
       e.preventDefault()
     }
@@ -99,11 +192,13 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 // Pull focus to the board when a selection becomes active so the shortcuts
-// above fire — but never steal focus from the add-card / filter inputs.
+// above fire — but never steal focus from the add-card / filter inputs, or from
+// a card or control already focused inside the board.
 watch(
   () => [kanban.selectedColumnId, kanban.selectedCardIds, kanban.addingInColumnId] as const,
   () => {
     if (kanban.addingInColumnId || isTextEntry(document.activeElement)) return
+    if (boardEl.value?.contains(document.activeElement)) return
     if (kanban.selectedColumnId || kanban.selectedCardIds.size) {
       boardEl.value?.focus({ preventScroll: true })
     }

@@ -15,12 +15,20 @@
         @pointerdown.capture="onPointerDown"
         @contextmenu.capture="prepareContextMenu"
       >
+        <!-- Focusable on the board: the board's keydown reads `data-kanban-card`
+             for Enter (open), Space (select), Alt+Arrow (move) and F2 (rename). -->
         <UCard
+          ref="cardRef"
           variant="subtle"
           :ui="cardUi"
           :class="cardClass"
           :style="cardStyle"
-          draggable="true"
+          :draggable="!renaming"
+          tabindex="0"
+          role="group"
+          aria-roledescription="card"
+          :aria-label="isSelected ? `${card.title}, selected` : card.title"
+          :data-kanban-card="card.taskId"
           @dragstart="onDragStart"
           @dragend="(onCardDragEnd(), (dragging = false))"
           @click.stop="onCardClick"
@@ -64,7 +72,20 @@
                 :class="['size-3.5 shrink-0 mt-px', priorityColor]"
               />
             </LazyTooltip>
+            <UInput
+              v-if="renaming"
+              v-model="draftTitle"
+              aria-label="Card title"
+              autofocus
+              size="xs"
+              class="flex-1 min-w-0"
+              @keydown="onRenameKeydown"
+              @blur="commitRename(false)"
+              @click.stop
+              @dblclick.stop
+            />
             <span
+              v-else
               class="type-item-title flex-1 min-w-0 text-default leading-snug break-words"
               :class="titleClamp"
             >
@@ -345,7 +366,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, toRef } from 'vue'
+import { ref, computed, inject, toRef, watch, nextTick, type ComponentPublicInstance } from 'vue'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import {
   KANBAN_CARD_MIME,
@@ -481,6 +502,47 @@ function onCardClick(e: MouseEvent): void {
   kanban.selectCard(props.card.taskId, mode)
 }
 
+// ── Inline rename (F2 or the context menu's Rename) ─────────────────────────
+// Board cards only: the chat widget's standalone cards have no Rename entry.
+const renaming = computed(() => !ownsActions && kanban.renamingCardId === props.card.taskId)
+const draftTitle = ref('')
+const cardRef = ref<ComponentPublicInstance | null>(null)
+watch(renaming, (on) => {
+  if (on) draftTitle.value = props.card.title
+})
+
+function onRenameKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    void commitRename(true)
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    kanban.setRenamingCard(null)
+    void refocusCard()
+  }
+}
+
+async function refocusCard(): Promise<void> {
+  await nextTick()
+  const el = cardRef.value?.$el
+  if (el instanceof HTMLElement) el.focus()
+}
+
+/** Save the edited title. `refocus` puts focus back on the card (Enter, not blur). */
+async function commitRename(refocus: boolean): Promise<void> {
+  if (!renaming.value) return
+  kanban.setRenamingCard(null)
+  if (refocus) void refocusCard()
+  const title = draftTitle.value.trim()
+  if (!title || title === props.card.title) return
+  try {
+    await kanban.updateCard(props.card.taskId, { title })
+  } catch (error) {
+    notifyError({ title: `Couldn't rename “${props.card.title}”`, error })
+  }
+}
+
 // Worktree badge — surfaces whether this card is bound / running / merge-ready.
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const worktreeBadge = computed(() => {
@@ -584,7 +646,7 @@ const compactWorkstreamActive = computed(
 )
 
 const cardClass = computed(() => [
-  'group shrink-0 cursor-pointer select-none transition',
+  'group shrink-0 cursor-pointer select-none transition outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
   !compactWorkstreamActive.value && 'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
