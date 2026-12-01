@@ -1,5 +1,5 @@
 import { isLinux } from '@shared/platform'
-import { ref, shallowRef, computed, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   AddPanelPositionOptions,
@@ -10,6 +10,8 @@ import type {
   EdgeGroupPosition
 } from 'dockview-core'
 import { useSettingsStore } from './settings'
+import { dockviewApi } from './dockviewApi'
+import { onAppEvent } from '@renderer/utils/appEvents'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useSettingsNavigationStore } from './settingsNavigation'
 import { useAppStore } from './app'
@@ -51,11 +53,9 @@ import {
 } from './layoutStorage'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
-// Stored outside Pinia state (class instance, not serializable).
-// The shown space's grid's API (each warm space has its own grid, WS35-12):
-// the store points it there on show, and every programmatic open and the
-// `resolvePosition` ladder go through it. Null while no grid is shown.
-export const dockviewApi = shallowRef<DockviewApi | null>(null)
+// Lives in ./dockviewApi so stores below layout can read it; re-exported for
+// the components and composables that import it from here.
+export { dockviewApi }
 let restoreGeneration = 0
 
 // ── Panel drag state ────────────────────────────────────────────────────
@@ -2509,7 +2509,63 @@ export const useLayoutStore = defineStore('layout', () => {
     settleRestored(spaceId) // nothing left to wait for
   })
 
+  // ── Requests from stores below layout (WS47-6) ────────────────────────
+  onAppEvent('layout:open-panel', ({ panelId }) => ensurePanel(panelId))
+  // Deleting the chat zone's own conversation closes its panel, which is the
+  // one layout event that can hand the zone role (history sidebar) to another
+  // group — see chatZoneTrace.ts. Record the delete before anything moves.
+  onAppEvent('chat:conversation-deleting', ({ convId, wasFocused }) => {
+    traceChatZone({
+      event: 'deleteConversation',
+      api: dockviewApi.value,
+      zoneConv: chatZoneConvId.value,
+      data: {
+        conv: convId,
+        wasFocused,
+        panelGroup: dockviewApi.value?.getPanel(chatPanelId(convId))?.group.api.id ?? null
+      }
+    })
+  })
+  onAppEvent('chat:conversation-deleted', ({ convId }) => releaseDeletedConversation(convId))
+
+  /**
+   * After a delete: keep the chat zone filled, then close the deleted chat's
+   * mounted view without stopping its stream. A popped-out window is closed
+   * too. Repair-on-restore already prunes snapshots whose conversation no
+   * longer exists.
+   */
+  async function releaseDeletedConversation(convId: string): Promise<void> {
+    // The chat zone must never empty: closing its only chat drops the group and
+    // the zone role (history sidebar) lands on another one. Put the replacement
+    // in first; that swap also removes the deleted chat's panel. An open chat is
+    // never taken over, so with every other conversation open this is a new one.
+    if (chatZoneConvId.value === convId) {
+      const next = unmountedConversationId() ?? (await useChatStore().createConversation())
+      await replaceChatZoneConversation(next)
+    }
+    const id = chatPanelId(convId)
+    if (isPoppedOut(id)) {
+      window.api.popoutClose(id).catch((err: unknown) => {
+        console.warn('[chat:delete] could not close the popped-out chat window', err, { id })
+      })
+      handlePopoutClosed(id)
+    }
+    dockviewApi.value?.getPanel(id)?.api.close()
+  }
+
+  // The module-level globals, for code outside this file (WS47-6). Only the
+  // store and its pure helpers write them; components read these getters.
+  /** Set by PanelHost while a Dockview drag runs; native views hide meanwhile. */
+  function setPanelDragging(dragging: boolean): void {
+    isPanelDragging.value = dragging
+  }
+
   return {
+    workspaceMode: computed(() => workspaceMode.value),
+    isPanelDragging: computed(() => isPanelDragging.value),
+    autoHideEdges: computed(() => autoHideEdges.value),
+    layoutFlipInProgress: computed(() => layoutFlipInProgress.value),
+    setPanelDragging,
     activePreset,
     savedState,
     chatZoneConvId,

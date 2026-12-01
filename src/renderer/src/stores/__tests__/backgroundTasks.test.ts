@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useBackgroundTasksStore } from '../backgroundTasks'
+import { useChatStore } from '../chat'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { PersistedSubagentRun } from '@shared/chatDb'
 
@@ -406,6 +407,8 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   beforeEach(() => {
     mock = setupHarness()
+    // The chat store owns conversation writes; it persists what this store announces.
+    useChatStore()
     useBackgroundTasksStore().init()
   })
 

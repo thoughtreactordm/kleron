@@ -73,7 +73,7 @@ export function initStdoutParser(): void {
     // Usage snapshots feed the chat HUD only. Replay events must not stamp the
     // conversation's live snapshot; route them to replay cost tracking instead (F14).
     if (event.type === 'agent:usage') {
-      if (chatStore.isReplayingHistory && event.agentId === chatStore.replayTerminalId) {
+      if (chatStore.isReplayTerminal(event.agentId)) {
         if (event.costUsd != null || event.turnCount != null) {
           usageStore.ingestReplayCost(event.agentId, event.costUsd, event.turnCount)
         }
@@ -84,7 +84,7 @@ export function initStdoutParser(): void {
     }
 
     // E2: track replay turn completions and fresh session starts for the cost HUD.
-    if (chatStore.isReplayingHistory && event.agentId === chatStore.replayTerminalId) {
+    if (chatStore.isReplayTerminal(event.agentId)) {
       if (event.type === 'agent:started') {
         // New CLI session — reset any prior replay cost for this conversation
         usageStore.resetReplayCost(event.agentId)
@@ -135,7 +135,7 @@ export function initStdoutParser(): void {
   // Per-agent cost updates: route replay costs to the usage store so the HUD
   // can show a summary (E2). Run-level cost aggregation lives in agentRuns.
   const unsubCost = window.api.onParserCost((cost) => {
-    if (chatStore.isReplayingHistory && cost.agentId === chatStore.replayTerminalId) {
+    if (chatStore.isReplayTerminal(cost.agentId)) {
       usageStore.ingestReplayCost(cost.agentId, cost.costUsd)
     }
   })
