@@ -46,9 +46,10 @@
       </UDropdownMenu>
       <!-- Labels are an open-ended list, so they get a typeahead like the card
          editor's label picker rather than a submenu. -->
+      <!-- The name starts with the visible text (WCAG 2.5.3 label in name). -->
       <USelectMenu
         v-if="labelOptions.length"
-        aria-label="Filter by label"
+        :aria-label="`${labelsText} — filter by label`"
         :model-value="kanban.boardFilter.labels"
         :items="labelOptions"
         multiple
@@ -60,7 +61,7 @@
         :ui="{ base: 'w-auto', content: 'min-w-52' }"
         @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
       >
-        {{ selectedLabels.length ? `Labels · ${selectedLabels.length}` : 'Labels' }}
+        {{ labelsText }}
       </USelectMenu>
       <UFieldGroup
         v-if="workstreamsEnabled"
@@ -293,6 +294,9 @@ function facetMenu(
 const PRIORITY_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
 
 const selectedLabels = computed(() => kanban.boardFilter.labels)
+const labelsText = computed(() =>
+  selectedLabels.value.length ? `Labels · ${selectedLabels.value.length}` : 'Labels'
+)
 /** Facets picked in the Filter menu; labels count on their own control. */
 const menuFacetCount = computed(() => kanban.boardFacetCount - selectedLabels.value.length)
 
