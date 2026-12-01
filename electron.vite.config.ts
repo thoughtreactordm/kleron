@@ -4,7 +4,10 @@ import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import { version } from './package.json'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
-import { jsonSchemaMarkdownShim } from './scripts/viteJsonSchemaMarkdownShim'
+import {
+  jsonSchemaMarkdownShim,
+  jsonSchemaMarkdownShimDeps
+} from './scripts/viteJsonSchemaMarkdownShim'
 import { bundleReport } from './scripts/viteBundleReport'
 import { iconSubset } from './scripts/viteIconSubset'
 
@@ -73,7 +76,9 @@ export default defineConfig(({ mode }) => {
           '@nuxt/ui > prosemirror-model',
           '@nuxt/ui > prosemirror-view',
           '@nuxt/ui > prosemirror-gapcursor'
-        ]
+        ],
+        // The pre-bundle skips Vite plugins: give it the json-schema markdown shim too.
+        rolldownOptions: { plugins: [jsonSchemaMarkdownShimDeps()] }
       },
       plugins: [
         jsonSchemaMarkdownShim(),
