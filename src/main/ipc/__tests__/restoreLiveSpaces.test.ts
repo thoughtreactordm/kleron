@@ -78,7 +78,8 @@ vi.mock('../../diagnostics/mainDiagnostics', () => ({
   getDiagnosticsLog: () => ({ record: h.record })
 }))
 
-const { registerProjectHandlers, restoreLiveSpacesInMain } = await import('../projectHandlers')
+const { registerProjectHandlers } = await import('../projectHandlers')
+const { restoreLiveSpacesInMain } = await import('../spaceLifecycle')
 const { closeSpace, getVisibleSpaceId, listLiveSpaces } =
   await import('../../services/projectState')
 
