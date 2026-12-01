@@ -198,7 +198,7 @@ interface PendingWrite {
   waiters: ((saved: boolean) => void)[]
 }
 
-interface SetOptions {
+export interface SetOptions {
   /** Wait this long for input to settle before the IPC write. */
   debounceMs?: number
   /** The failure toast's title, when the caller can say more than the setting's name. */

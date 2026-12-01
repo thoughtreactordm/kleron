@@ -147,8 +147,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import LanguageServerList from './LanguageServerList.vue'
 
@@ -181,70 +180,17 @@ const languageServerGroupVisible = computed(() =>
   )
 )
 
-const settingsStore = useSettingsStore()
-
-const quickSuggestions = computed({
-  get: () => settingsStore.get('editor.quickSuggestions'),
-  set: (v: boolean) => settingsStore.set('editor.quickSuggestions', v)
-})
-
-const suggestOnTriggerCharacters = computed({
-  get: () => settingsStore.get('editor.suggestOnTriggerCharacters'),
-  set: (v: boolean) => settingsStore.set('editor.suggestOnTriggerCharacters', v)
-})
-
-const acceptSuggestionOnEnter = computed({
-  get: () => settingsStore.get('editor.acceptSuggestionOnEnter'),
-  set: (v: boolean) => settingsStore.set('editor.acceptSuggestionOnEnter', v)
-})
-
-const tabCompletion = computed({
-  get: () => settingsStore.get('editor.tabCompletion'),
-  set: (v: boolean) => settingsStore.set('editor.tabCompletion', v)
-})
-
-const wordBasedSuggestions = computed({
-  get: () => settingsStore.get('editor.wordBasedSuggestions'),
-  set: (v: boolean) => settingsStore.set('editor.wordBasedSuggestions', v)
-})
-
-const hoverEnabled = computed({
-  get: () => settingsStore.get('editor.hover.enabled'),
-  set: (v: boolean) => settingsStore.set('editor.hover.enabled', v)
-})
-
-const lspEnabled = computed({
-  get: () => settingsStore.get('editor.lsp.enabled'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.enabled', v)
-})
-
-const lspCompletions = computed({
-  get: () => settingsStore.get('editor.lsp.completions'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.completions', v)
-})
-
-const lspDiagnostics = computed({
-  get: () => settingsStore.get('editor.lsp.diagnostics'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.diagnostics', v)
-})
-
-const lspHover = computed({
-  get: () => settingsStore.get('editor.lsp.hover'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.hover', v)
-})
-
-const lspClickToDefinition = computed({
-  get: () => settingsStore.get('editor.lsp.clickToDefinition'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.clickToDefinition', v)
-})
-
-const lspSyncDelay = computed({
-  get: () => settingsStore.get('editor.lsp.syncDelay'),
-  set: (v: number) => settingsStore.set('editor.lsp.syncDelay', v)
-})
-
-const hoverDelay = computed({
-  get: () => settingsStore.get('editor.hover.delay'),
-  set: (v: number) => settingsStore.set('editor.hover.delay', v)
-})
+const quickSuggestions = settingModel('editor.quickSuggestions')
+const suggestOnTriggerCharacters = settingModel('editor.suggestOnTriggerCharacters')
+const acceptSuggestionOnEnter = settingModel('editor.acceptSuggestionOnEnter')
+const tabCompletion = settingModel('editor.tabCompletion')
+const wordBasedSuggestions = settingModel('editor.wordBasedSuggestions')
+const hoverEnabled = settingModel('editor.hover.enabled')
+const lspEnabled = settingModel('editor.lsp.enabled')
+const lspCompletions = settingModel('editor.lsp.completions')
+const lspDiagnostics = settingModel('editor.lsp.diagnostics')
+const lspHover = settingModel('editor.lsp.hover')
+const lspClickToDefinition = settingModel('editor.lsp.clickToDefinition')
+const lspSyncDelay = settingModel('editor.lsp.syncDelay')
+const hoverDelay = settingModel('editor.hover.delay')
 </script>

@@ -166,17 +166,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type WritableComputedRef } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { agentBrandIcon } from '@shared/agentBrands'
 import { PROVIDER_SIGN_IN } from '@shared/providerUsage'
 import { SETTINGS_METADATA } from '@shared/settings'
 import type { SettingsSchema } from '@shared/settings/types'
 import { swallowTransient } from '@shared/errorStrategy'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useUsageStore } from '@renderer/stores/usage'
-import { settingLabel, useSettingsFields } from '@renderer/composables/useSettingsFields'
+import {
+  settingLabel,
+  useSettingsFields,
+  settingModel
+} from '@renderer/composables/useSettingsFields'
 import { itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
@@ -203,7 +206,6 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
-const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const usageStore = useUsageStore()
 const ollama = useOllamaModels()
@@ -211,16 +213,9 @@ const { accounts, signIn } = useProviderAccounts()
 const { statusFor } = useProviderStatus()
 const secretsStatus = useSecretsStatus()
 
-function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<SettingsSchema[K]> {
-  return computed({
-    get: () => settingsStore.get(key),
-    set: (v) => void settingsStore.set(key, v)
-  })
-}
-
-const planFlowEnabled = setting('agents.planFlow.enabled')
-const showBackgroundTasks = setting('agents.showBackgroundTasks')
-const allowPlaintextFallback = setting('secrets.allowPlaintextFallback')
+const planFlowEnabled = settingModel('agents.planFlow.enabled')
+const showBackgroundTasks = settingModel('agents.showBackgroundTasks')
+const allowPlaintextFallback = settingModel('secrets.allowPlaintextFallback')
 
 // ── The brand page ──────────────────────────────────────────────────────────
 

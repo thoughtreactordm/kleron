@@ -180,9 +180,8 @@
 import { computed, onMounted } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import type { SettingsSchema } from '@shared/settings/schema'
 import type { TerminalShellId } from '@shared/terminalShell'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -220,10 +219,7 @@ const ANSI_PALETTE_ITEMS = [
   { label: 'Dracula', value: 'dracula' }
 ]
 
-const terminalAnsiPalette = computed({
-  get: () => settingsStore.get('appearance.terminalAnsiPalette'),
-  set: (v: string) => settingsStore.set('appearance.terminalAnsiPalette', v)
-})
+const terminalAnsiPalette = settingModel('appearance.terminalAnsiPalette')
 
 const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },
@@ -248,65 +244,21 @@ onMounted(() => {
   void terminalStore.loadShells()
 })
 
-const termFontFamily = computed({
-  get: () => settingsStore.get('terminal.fontFamily'),
-  set: (v: string) => settingsStore.set('terminal.fontFamily', v)
-})
-
-const termFontSize = computed({
-  get: () => settingsStore.get('terminal.fontSize'),
-  set: (v: number) => settingsStore.set('terminal.fontSize', v)
-})
+const termFontFamily = settingModel('terminal.fontFamily')
+const termFontSize = settingModel('terminal.fontSize')
 
 const termDefaultShell = computed({
   get: () => settingsStore.get('terminal.defaultShell'),
   set: (v: string) => settingsStore.set('terminal.defaultShell', v as TerminalShellId)
 })
 
-const termDefaultCwd = computed({
-  get: () => settingsStore.get('terminal.defaultCwd'),
-  set: (v: string) =>
-    settingsStore.set('terminal.defaultCwd', v as SettingsSchema['terminal.defaultCwd'])
-})
-
-const termCursorBlink = computed({
-  get: () => settingsStore.get('terminal.cursorBlink'),
-  set: (v: boolean) => settingsStore.set('terminal.cursorBlink', v)
-})
-
-const termCursorStyle = computed({
-  get: () => settingsStore.get('terminal.cursorStyle'),
-  set: (v: string) =>
-    settingsStore.set('terminal.cursorStyle', v as SettingsSchema['terminal.cursorStyle'])
-})
-
-const termScrollback = computed({
-  get: () => settingsStore.get('terminal.scrollback'),
-  set: (v: number) => settingsStore.set('terminal.scrollback', v)
-})
-
-const termCopyOnSelect = computed({
-  get: () => settingsStore.get('terminal.copyOnSelect'),
-  set: (v: boolean) => settingsStore.set('terminal.copyOnSelect', v)
-})
-
-const termRightClickPaste = computed({
-  get: () => settingsStore.get('terminal.rightClickPaste'),
-  set: (v: boolean) => settingsStore.set('terminal.rightClickPaste', v)
-})
-
-const termShiftEnterNewline = computed({
-  get: () => settingsStore.get('terminal.shiftEnterNewline'),
-  set: (v: boolean) => settingsStore.set('terminal.shiftEnterNewline', v)
-})
-
-const termPadding = computed({
-  get: () => settingsStore.get('terminal.padding'),
-  set: (v: number) => settingsStore.set('terminal.padding', v)
-})
-
-const termGpuAcceleration = computed({
-  get: () => settingsStore.get('terminal.gpuAcceleration'),
-  set: (v: boolean) => settingsStore.set('terminal.gpuAcceleration', v)
-})
+const termDefaultCwd = settingModel('terminal.defaultCwd')
+const termCursorBlink = settingModel('terminal.cursorBlink')
+const termCursorStyle = settingModel('terminal.cursorStyle')
+const termScrollback = settingModel('terminal.scrollback')
+const termCopyOnSelect = settingModel('terminal.copyOnSelect')
+const termRightClickPaste = settingModel('terminal.rightClickPaste')
+const termShiftEnterNewline = settingModel('terminal.shiftEnterNewline')
+const termPadding = settingModel('terminal.padding')
+const termGpuAcceleration = settingModel('terminal.gpuAcceleration')
 </script>

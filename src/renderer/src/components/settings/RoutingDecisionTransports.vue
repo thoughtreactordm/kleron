@@ -195,7 +195,7 @@
 import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
@@ -359,8 +359,5 @@ function setTimeoutMs(value: string | number): void {
   void settingsStore.set('decision.timeoutMs', Math.min(60_000, Math.max(250, n)))
 }
 
-const model = computed({
-  get: () => settingsStore.get('decision.model') as string,
-  set: (v: string) => void settingsStore.set('decision.model', v)
-})
+const model = settingModel('decision.model')
 </script>

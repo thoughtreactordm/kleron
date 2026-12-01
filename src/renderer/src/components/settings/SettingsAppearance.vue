@@ -103,13 +103,12 @@
 import { isLinux } from '@shared/platform'
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ColorModePreference } from '@shared/settings/schema'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
-import { panelGapPx, type DarkSurface, type ThemeOverrides } from '@shared/theme'
+import { panelGapPx, type DarkSurface } from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemePicker from './theme/ThemePicker.vue'
@@ -152,26 +151,14 @@ const darkSurfaceDescription = computed(() =>
       : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'
 )
 
-const colorMode = computed({
-  get: () => settingsStore.get('appearance.colorMode'),
-  set: (v: ColorModePreference) => settingsStore.set('appearance.colorMode', v)
-})
-
-const darkSurface = computed({
-  get: () => settingsStore.get('theme.darkSurface'),
-  set: (v: DarkSurface) => settingsStore.set('theme.darkSurface', v)
-})
+const colorMode = settingModel('appearance.colorMode')
+const darkSurface = settingModel('theme.darkSurface')
 
 // The token editor commits on every keystroke and picker drag frame. The
 // repaint follows the local value at once, and the write waits for a pause.
-const themeOverrides = computed({
-  get: () => settingsStore.get('theme.overrides'),
-  set: (v: ThemeOverrides) => {
-    void settingsStore.set('theme.overrides', v, {
-      debounceMs: 300,
-      errorTitle: "Couldn't save your theme edit"
-    })
-  }
+const themeOverrides = settingModel('theme.overrides', {
+  debounceMs: 300,
+  errorTitle: "Couldn't save your theme edit"
 })
 
 // Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no
@@ -197,8 +184,5 @@ const panelSpacingItems = computed(() => [
     : [])
 ])
 
-const uiScale = computed({
-  get: () => settingsStore.get('appearance.uiScale'),
-  set: (v: number) => settingsStore.set('appearance.uiScale', v)
-})
+const uiScale = settingModel('appearance.uiScale')
 </script>
