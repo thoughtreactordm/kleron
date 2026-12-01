@@ -46,7 +46,7 @@
             :text="action.label"
           >
             <button
-              class="rounded p-0.5 text-muted hover:text-default hover:bg-elevated transition-colors"
+              class="relative hit-target rounded p-0.5 text-muted hover:text-default hover:bg-elevated transition-colors"
               :aria-label="action.label"
               @click.stop="$emit('action', action.verb, card)"
             >
@@ -97,7 +97,7 @@
       <button
         v-if="hasHint && !editingHint"
         type="button"
-        class="shrink-0 rounded p-0.5 text-muted/40 opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
+        class="relative hit-target shrink-0 rounded p-0.5 text-muted/40 opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
         aria-label="Clear pin intent"
         @click.stop="clearHint"
       >

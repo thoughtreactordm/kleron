@@ -331,7 +331,8 @@ const chipMenu = {
   size: 'xs' as const,
   trailing: false,
   ui: {
-    base: 'inline-flex h-auto w-auto max-w-full flex-wrap items-center bg-transparent p-0 ring-0 hover:bg-transparent',
+    // The chips stay compact; `hit-target` widens what the pointer can hit to 24px.
+    base: 'relative hit-target inline-flex h-auto w-auto max-w-full flex-wrap items-center bg-transparent p-0 ring-0 hover:bg-transparent',
     content: 'min-w-52'
   }
 }

@@ -84,46 +84,37 @@
               v-if="!msg.streaming"
               class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
             >
-              <LazyTooltip
-                :active="armed"
-                :text="isMsgCopied ? 'Copied!' : 'Copy'"
-              >
-                <UButton
-                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click="copyMessage"
-                />
-              </LazyTooltip>
-              <LazyTooltip
+              <IconButton
+                :label="isMsgCopied ? 'Copied!' : 'Copy'"
+                :tooltip="armed"
+                :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                @click="copyMessage"
+              />
+              <IconButton
                 v-if="speechEnabled"
-                :active="armed"
-                :text="isThisSpeaking ? 'Stop' : 'Speak'"
-              >
-                <UButton
-                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
-                  :loading="isThisBusy"
-                  size="xs"
-                  variant="ghost"
-                  :color="isThisSpeaking ? 'primary' : 'neutral'"
-                  @click="toggleSpeak"
-                />
-              </LazyTooltip>
-              <LazyTooltip
+                :label="isThisSpeaking ? 'Stop' : 'Speak'"
+                :tooltip="armed"
+                :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                :loading="isThisBusy"
+                size="xs"
+                variant="ghost"
+                :color="isThisSpeaking ? 'primary' : 'neutral'"
+                @click="toggleSpeak"
+              />
+              <IconButton
                 v-if="isLastAssistantMessage"
-                :active="armed"
-                text="Retry"
-              >
-                <UButton
-                  icon="i-lucide-rotate-ccw"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :disabled="convIsStreaming"
-                  @click="emit('retry')"
-                />
-              </LazyTooltip>
+                label="Retry"
+                :tooltip="armed"
+                icon="i-lucide-rotate-ccw"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="convIsStreaming"
+                @click="emit('retry')"
+              />
             </div>
           </div>
         </div>
@@ -150,7 +141,7 @@ import {
   type PlanPart
 } from '@renderer/composables/useMessageSegments'
 import MessageParts from './MessageParts.vue'
-import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import type { ChatMessage } from '../../types'
 

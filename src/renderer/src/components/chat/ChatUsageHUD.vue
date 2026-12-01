@@ -192,12 +192,12 @@
         v-if="infoButtonClass"
         :ui="{ content: 'w-64' }"
       >
-        <UButton
+        <IconButton
+          label="Session details"
           icon="i-lucide-info"
           color="neutral"
           variant="ghost"
           size="xs"
-          aria-label="Session details"
           :class="infoButtonClass"
           :ui="{ base: 'p-0.5 text-muted/60', leadingIcon: 'size-3.5' }"
         />
@@ -222,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGrids'
 import { useUsageStore } from '@renderer/stores/usage'

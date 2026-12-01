@@ -119,8 +119,11 @@
           :aria-pressed="expanded"
           @click.stop="toggleExpanded"
         />
-        <UButton
+        <IconButton
           v-else-if="hasBody"
+          :label="expanded ? 'Collapse result' : 'Expand result'"
+          :tooltip="false"
+          :aria-expanded="expanded"
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
           variant="ghost"
@@ -188,6 +191,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useFileOpen } from '@renderer/composables/useFileOpen'

@@ -26,7 +26,8 @@
           @update:model-value="onTabSelect"
         >
           <template #trailing="{ item }">
-            <UButton
+            <IconButton
+              label="Close tab"
               icon="i-lucide-x"
               size="2xs"
               variant="ghost"
@@ -93,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import type { TabsItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'

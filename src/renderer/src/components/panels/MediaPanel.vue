@@ -54,7 +54,8 @@
                so it reads as part of the tab above it. -->
           <PanelHeader v-if="entry.kind === 'image'">
             <div class="flex items-center gap-1">
-              <UButton
+              <IconButton
+                label="Zoom out"
                 icon="i-lucide-zoom-out"
                 size="xs"
                 variant="ghost"
@@ -65,7 +66,8 @@
               <span class="min-w-11 text-center text-xs text-muted tabular-nums"
                 >{{ Math.round(imageZoom * 100) }}%</span
               >
-              <UButton
+              <IconButton
+                label="Zoom in"
                 icon="i-lucide-zoom-in"
                 size="xs"
                 variant="ghost"
@@ -149,7 +151,8 @@
             v-if="entry.kind !== 'image'"
             class="flex items-center gap-2 border-t border-default bg-elevated px-2.5 py-1.5"
           >
-            <UButton
+            <IconButton
+              :label="isPlaying ? 'Pause' : 'Play'"
               :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
               size="xs"
               variant="ghost"
@@ -191,8 +194,9 @@
               :ui="{ content: 'z-[1001]' }"
             />
 
-            <UButton
+            <IconButton
               v-if="entry.kind === 'video'"
+              :label="isFullscreen ? 'Exit full screen' : 'Full screen'"
               :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
               size="xs"
               variant="ghost"
@@ -226,6 +230,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'

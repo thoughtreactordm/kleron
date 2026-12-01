@@ -58,16 +58,15 @@
       </template>
 
       <template #trailing="{ item }">
-        <UTooltip text="Show remote control QR code">
-          <UButton
-            v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
-            icon="i-lucide-globe"
-            size="2xs"
-            variant="ghost"
-            color="primary"
-            @click.stop="showRemoteControl(String(item.value))"
-          />
-        </UTooltip>
+        <IconButton
+          v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
+          label="Show remote control QR code"
+          icon="i-lucide-globe"
+          size="2xs"
+          variant="ghost"
+          color="primary"
+          @click.stop="showRemoteControl(String(item.value))"
+        />
         <UBadge
           v-if="
             item.value !== 'add_tab' &&
@@ -79,8 +78,9 @@
           variant="soft"
           size="xs"
         />
-        <UButton
+        <IconButton
           v-if="item.value !== 'add_tab'"
+          label="Close terminal"
           icon="i-lucide-x"
           size="2xs"
           variant="ghost"
@@ -94,15 +94,14 @@
              strip, so tabs and tools sit in one bar. -->
         <div class="ml-auto flex items-center gap-1 self-center">
           <slot name="tools" />
-          <UTooltip text="Close pane">
-            <UButton
-              icon="i-lucide-x"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              @click="emit('close-pane')"
-            />
-          </UTooltip>
+          <IconButton
+            label="Close pane"
+            icon="i-lucide-x"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="emit('close-pane')"
+          />
         </div>
       </template>
     </UTabs>
@@ -136,7 +135,8 @@
     >
       <PanelHeader>
         <div class="ml-auto flex items-center gap-1">
-          <UButton
+          <IconButton
+            label="New terminal"
             icon="i-lucide-plus"
             size="xs"
             variant="ghost"
@@ -160,6 +160,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, nextTick } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
@@ -208,7 +209,8 @@ const tabItems = computed<TabsItem[]>(() => [
     label: '',
     slot: tab.id
   })),
-  { value: 'add_tab', icon: 'i-lucide-plus', label: '' }
+  // Icon-only, so the label is for screen readers alone.
+  { value: 'add_tab', icon: 'i-lucide-plus', label: 'New terminal', ui: { label: 'sr-only' } }
 ])
 
 function handleNewTerminal(): void {

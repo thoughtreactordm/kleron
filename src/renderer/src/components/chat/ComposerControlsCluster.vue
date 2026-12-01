@@ -13,6 +13,7 @@
         <UButton
           icon="i-lucide-folder-git-2"
           :label="iconOnly ? undefined : cwdLabel"
+          :aria-label="iconOnly ? 'Working directory' : undefined"
           :trailing-icon="iconOnly ? undefined : 'i-lucide-chevron-down'"
           variant="ghost"
           color="neutral"

@@ -6,7 +6,8 @@
       <PanelHeader>
         <div class="flex flex-1 items-center gap-1 min-w-0">
           <!-- Navigation buttons -->
-          <UButton
+          <IconButton
+            label="Back"
             icon="i-lucide-arrow-left"
             size="xs"
             variant="ghost"
@@ -14,7 +15,8 @@
             :disabled="!hasActiveSession"
             @click="goBack"
           />
-          <UButton
+          <IconButton
+            label="Forward"
             icon="i-lucide-arrow-right"
             size="xs"
             variant="ghost"
@@ -22,7 +24,8 @@
             :disabled="!hasActiveSession"
             @click="goForward"
           />
-          <UButton
+          <IconButton
+            label="Reload"
             icon="i-lucide-refresh-cw"
             size="xs"
             variant="ghost"
@@ -74,7 +77,9 @@
           </UDropdownMenu>
 
           <!-- Picker toggle -->
-          <UButton
+          <IconButton
+            label="Pick an element"
+            :aria-pressed="previewStore.pickerActive"
             icon="i-lucide-crosshair"
             size="xs"
             :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
@@ -84,7 +89,9 @@
           />
 
           <!-- Screenshot capture toggle -->
-          <UButton
+          <IconButton
+            label="Capture screenshots"
+            :aria-pressed="captureScreenshots"
             icon="i-lucide-camera"
             size="xs"
             :variant="captureScreenshots ? 'solid' : 'ghost'"
@@ -94,7 +101,8 @@
           />
 
           <!-- Play / Stop toggle -->
-          <UButton
+          <IconButton
+            :label="hasActiveSession ? 'Stop preview' : 'Start preview'"
             :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
             size="xs"
             variant="ghost"
@@ -295,6 +303,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'

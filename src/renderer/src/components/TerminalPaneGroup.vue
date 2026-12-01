@@ -49,25 +49,23 @@
               v-if="index === panes.length - 1"
               #tools
             >
-              <UTooltip text="New terminal panel">
-                <UButton
-                  icon="i-lucide-copy-plus"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click.stop="handleNewPanel"
-                />
-              </UTooltip>
-              <UTooltip :text="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'">
-                <UButton
-                  icon="i-lucide-columns-2"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :disabled="panes.length >= 3"
-                  @click.stop="handleSplit"
-                />
-              </UTooltip>
+              <IconButton
+                label="New terminal panel"
+                icon="i-lucide-copy-plus"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                @click.stop="handleNewPanel"
+              />
+              <IconButton
+                :label="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
+                icon="i-lucide-columns-2"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="panes.length >= 3"
+                @click.stop="handleSplit"
+              />
             </template>
           </TerminalPanel>
         </div>
@@ -105,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
