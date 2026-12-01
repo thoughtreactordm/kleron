@@ -108,8 +108,8 @@
               @error="failed = true"
             />
 
+            <!-- eslint-disable vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach (a block, so the colour marker below stays on the line above the tag) -->
             <!-- raw-colour-ok: video letterbox -->
-            <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
             <video
               v-else-if="entry.kind === 'video'"
               ref="mediaEl"
@@ -122,6 +122,7 @@
               @ended="isPlaying = false"
               @error="failed = true"
             />
+            <!-- eslint-enable vuejs-accessibility/media-has-caption -->
 
             <div
               v-else
