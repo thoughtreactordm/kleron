@@ -1,8 +1,6 @@
-import { defineComponent, h, type Component } from 'vue'
+import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import FileExplorer from '../FileExplorer.vue'
-import AgentsView from '../panels/AgentsPanel.vue'
-import VersionControlView from '../panels/git/VersionControlView.vue'
 
 /**
  * Wraps a view that has no panel chrome of its own (Explorer, Agents, Git) as a
@@ -28,5 +26,12 @@ function panelBody(name: string, view: Component): Component {
 }
 
 export const FileExplorerPanel = panelBody('FileExplorerPanel', FileExplorer)
-export const AgentsPanel = panelBody('AgentsPanel', AgentsView)
-export const GitPanel = panelBody('GitPanel', VersionControlView)
+// Agents and Git load on first mount; Explorer is a boot surface and stays eager.
+export const AgentsPanel = panelBody(
+  'AgentsPanel',
+  defineAsyncComponent(() => import('../panels/AgentsPanel.vue'))
+)
+export const GitPanel = panelBody(
+  'GitPanel',
+  defineAsyncComponent(() => import('../panels/git/VersionControlView.vue'))
+)

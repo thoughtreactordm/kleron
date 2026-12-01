@@ -21,7 +21,7 @@
 
 import { EditorView } from '@codemirror/view'
 import type { LspLocation, LspPosition, LspTextDocument } from '@shared/lsp'
-import { normalizePath } from '../docRegistry'
+import { normalizePath } from '@renderer/utils/samePath'
 import { editorOverlay, type QuickPickItem, type QuickPickRequest } from '../search'
 import { capabilitiesFor, currentVersion, lspRequest, textDocument } from './bridge'
 import { lspDocument, lspEnabledForLanguage, type LspDocumentInfo } from './client'

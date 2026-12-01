@@ -15,41 +15,12 @@
 
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
-import { themeHex, type DarkSurface, type ResolvedTokens, type ThemeMode } from '@shared/theme'
+import { themeHex, type ResolvedTokens } from '@shared/theme'
 import type { ThemeVariant } from './roles'
 
 export interface ChromeOptions {
   tokens: ResolvedTokens
   variant: ThemeVariant
-}
-
-/**
- * The syntax variant for a resolved mode and dark-surface choice. Light ignores
- * the surface, the same way the token resolver does.
- */
-export function resolveVariant(mode: ThemeMode, darkSurface: DarkSurface): ThemeVariant {
-  if (mode === 'light') return 'light'
-  return darkSurface === 'default' ? 'dark' : darkSurface
-}
-
-/**
- * Is the app currently rendering in light mode?
- *
- * Reads the `dark` class, because that class *is* the contract: Nuxt UI
- * declares `@variant dark (&:where(.dark, .dark *))` and defines its light
- * token set on `.light, :host, :root`, so an element with no class is light by
- * Nuxt UI's own reckoning — hence the negation rather than a check for
- * `.light`. Everything that can change the mode (`appearance.colorMode`,
- * VueUse's `useColorMode`, the header dropdown) expresses itself through it.
- *
- * This used to sample the computed background of `#app`, which never once
- * reported light: nothing sets a background on that element, so the probe read
- * `rgba(0, 0, 0, 0)`, hit the zero-alpha guard and returned false every time.
- * Reading the class is also immune to being sampled mid-transition, which a
- * pixel probe is not.
- */
-export function isLightColorMode(): boolean {
-  return !document.documentElement.classList.contains('dark')
 }
 
 interface ChromeColors {

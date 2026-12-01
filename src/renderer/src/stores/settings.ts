@@ -236,6 +236,19 @@ export function getSettingsFilePath(): string | null {
   return settingsFilePath
 }
 
+/**
+ * Resolve the settings.json path up front, rather than waiting for the settings
+ * panel to open the file. Opening settings.json from the file explorer has to
+ * light up the schema too, and that path never touches the settings panel.
+ */
+export async function initSettingsFilePath(): Promise<void> {
+  try {
+    setSettingsFilePath(await window.api.settingsGetFilePath())
+  } catch (error) {
+    console.warn('[settings-json] could not resolve settings.json path', error)
+  }
+}
+
 // ── IPC listener bootstrap ─────────────────────────────────────────────────
 // Called once in App.vue after the store is created so the store stays in
 // sync with external edits (file watch, other windows, etc.).

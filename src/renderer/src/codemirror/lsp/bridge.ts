@@ -40,7 +40,7 @@ import type {
   LspServerStatus,
   LspTextDocument
 } from '@shared/lsp'
-import { normalizePath } from '../docRegistry'
+import { normalizePath } from '@renderer/utils/samePath'
 import { pathToUri, uriToPath } from './protocol'
 
 // ---------------------------------------------------------------------------
