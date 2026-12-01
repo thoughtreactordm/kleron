@@ -57,7 +57,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiBacklink } from '@shared/wiki'
 import { onlyShown } from '@renderer/composables/spaceScope'
 
@@ -82,7 +83,8 @@ async function load(): Promise<void> {
   loading.value = true
   try {
     backlinks.value = await window.api.wikiGetBacklinks(target)
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:backlinks] could not load backlinks', err)
     backlinks.value = []
   } finally {
     loading.value = false
@@ -100,11 +102,12 @@ watch(
 )
 
 // Backlinks shift as docs/cards are edited or created.
-const offWiki = window.api.onWikiChanged(onlyShown(() => void load()))
-const offKanban = window.api.onKanbanChanged(onlyShown(() => void load()))
-
-onBeforeUnmount(() => {
-  offWiki()
-  offKanban()
-})
+useIpcListener(
+  window.api.onWikiChanged,
+  onlyShown(() => void load())
+)
+useIpcListener(
+  window.api.onKanbanChanged,
+  onlyShown(() => void load())
+)
 </script>

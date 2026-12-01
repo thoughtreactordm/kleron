@@ -35,6 +35,7 @@ vi.mock('../../OllamaService', () => ({
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
 vi.mock('../../CapabilityService', () => ({ detectCapabilities, cachedCapabilities }))
 vi.mock('../../decision', () => ({ getDecisionService: () => ({ decide: vi.fn() }) }))
+vi.mock('../../secretsHost', () => ({ secretsReady: () => Promise.resolve() }))
 vi.mock('../../../adapters/antigravity/agyApiAuth', () => ({
   agyDelegateSignIn,
   readAntigravityEnabled: () => true

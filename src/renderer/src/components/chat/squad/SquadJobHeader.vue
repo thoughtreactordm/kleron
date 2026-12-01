@@ -37,7 +37,7 @@
     />
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="truncate text-sm font-semibold text-highlighted">{{ job.title }}</span>
+        <span class="truncate type-item-title text-highlighted">{{ job.title }}</span>
         <UBadge
           :label="state.label"
           :color="state.color"

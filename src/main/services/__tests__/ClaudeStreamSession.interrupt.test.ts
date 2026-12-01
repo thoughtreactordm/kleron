@@ -40,6 +40,10 @@ vi.mock('child_process', async (importOriginal) => ({
 const broadcasts = vi.hoisted(() => [] as Array<{ channel: string; args: unknown[] }>)
 vi.mock('../windowBroadcast', () => ({
   broadcast: (channel: string, ...args: unknown[]) => broadcasts.push({ channel, args }),
+  queueBroadcast: (channel: string, item: unknown) =>
+    void broadcasts.push({ channel, args: [[item]] }),
+  queueBroadcastText: (channel: string, id: string, data: string) =>
+    void broadcasts.push({ channel, args: [{ id, data }] }),
   onBroadcast: () => () => {}
 }))
 vi.mock('../SettingsService', () => ({

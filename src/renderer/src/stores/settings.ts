@@ -198,7 +198,7 @@ interface PendingWrite {
   waiters: ((saved: boolean) => void)[]
 }
 
-interface SetOptions {
+export interface SetOptions {
   /** Wait this long for input to settle before the IPC write. */
   debounceMs?: number
   /** The failure toast's title, when the caller can say more than the setting's name. */
@@ -234,6 +234,19 @@ export function setSettingsFilePath(path: string): void {
 /** Read the resolved path. Prefer this over importing the mutable binding. */
 export function getSettingsFilePath(): string | null {
   return settingsFilePath
+}
+
+/**
+ * Resolve the settings.json path up front, rather than waiting for the settings
+ * panel to open the file. Opening settings.json from the file explorer has to
+ * light up the schema too, and that path never touches the settings panel.
+ */
+export async function initSettingsFilePath(): Promise<void> {
+  try {
+    setSettingsFilePath(await window.api.settingsGetFilePath())
+  } catch (error) {
+    console.warn('[settings-json] could not resolve settings.json path', error)
+  }
 }
 
 // ── IPC listener bootstrap ─────────────────────────────────────────────────

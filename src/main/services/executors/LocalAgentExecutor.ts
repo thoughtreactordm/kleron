@@ -202,23 +202,6 @@ function matchAgent(raw: string, ctxModel: string, ctxLabel: string): ResolvedAg
   return null
 }
 
-/** Claude's init `apiKeySource` when it runs on the env key Kleron set. */
-export const API_KEY_SOURCE = 'ANTHROPIC_API_KEY'
-
-/** Why an API-billed run was stopped: its CLI isn't on the key. */
-function apiBillingMismatch(source: string | undefined): string {
-  const on =
-    source === 'none'
-      ? 'your Claude subscription login'
-      : source
-        ? `credentials from "${source}"`
-        : 'credentials it never reported'
-  return (
-    `Stopped: this run bills Claude to API credits, but the CLI started on ${on}, ` +
-    'not the Anthropic API key. The run was killed rather than bill anything else.'
-  )
-}
-
 function terminalIdFor(conversationId: string): string {
   return `stream:${conversationId}`
 }
@@ -231,6 +214,210 @@ function extractFilePath(toolInput: unknown): string | undefined {
     if (typeof v === 'string' && v.trim()) return v.trim()
   }
   return undefined
+}
+
+/** What a run needs from its session, beyond the start options. */
+interface RunPolicy {
+  gated: boolean
+  permissionMode: ClaudePermissionMode
+  permissionHandler?: ExecutionRequest['permissionHandler']
+  toolGate?: ExecutionRequest['toolGate']
+}
+
+/**
+ * One dispatch's turn state: what the session's stream reported (output,
+ * usage, files, session id) and how the run ended. `turnDone` resolves once
+ * it has ended (or been cancelled).
+ */
+class LocalRun {
+  readonly status: ExecStatus
+  readonly turnDone: Promise<void>
+
+  private readonly terminalId: string
+  private readonly outputChunks: string[] = []
+  private readonly filesChanged = new Set<string>()
+  // Per-turn usage (Claude, Cursor, HTTP) adds up over a steered run's turns;
+  // a session total (Codex) is already the whole run.
+  private readonly usage = {
+    doneTokens: 0,
+    doneCost: 0,
+    turnTokens: 0,
+    turnCost: 0,
+    tokens: 0,
+    cost: 0
+  }
+  private creditsUsed = 0
+  private summary: string | undefined
+  private turnError: string | undefined
+  private terminalKind: ExecStatusKind | null = null
+  // Owner instructions for the next turn. They go in when a turn ends, never
+  // into a turn in flight (as chat's queue), so one turn:end is one turn. A
+  // brand whose loop takes one between tool calls (HTTP) gets it in the turn
+  // itself, and the turn runs on with it. Before the prompt is sent there is
+  // no turn to interrupt: they go with it.
+  private readonly steers: string[] = []
+  private prompted = false
+  private resolveTurn!: () => void
+
+  constructor(
+    private readonly sessions: LocalAgentSession,
+    handleId: string,
+    private readonly conversationId: string,
+    private readonly agent: ResolvedAgent,
+    private readonly policy: RunPolicy
+  ) {
+    this.status = { handleId, status: 'running' }
+    this.terminalId = terminalIdFor(conversationId)
+    this.turnDone = new Promise<void>((resolve) => {
+      this.resolveTurn = resolve
+    })
+  }
+
+  get ended(): boolean {
+    return this.terminalKind !== null
+  }
+
+  finish(kind: ExecStatusKind, error?: string): void {
+    if (this.terminalKind) return
+    this.terminalKind = kind
+    const { status, usage } = this
+    const output = this.outputChunks.join('').trim() || undefined
+    status.status = kind
+    status.output = output
+    status.summary = this.summary ?? (output ? output.slice(0, 240) : undefined)
+    const tokensUsed = Math.max(usage.tokens, usage.doneTokens + usage.turnTokens)
+    const costUsd = Math.max(usage.cost, usage.doneCost + usage.turnCost)
+    if (tokensUsed > 0) status.tokensUsed = tokensUsed
+    if (costUsd > 0) status.costUsd = costUsd
+    if (this.creditsUsed > 0) status.creditsUsed = this.creditsUsed
+    if (this.filesChanged.size > 0) status.filesChanged = [...this.filesChanged]
+    if (error || this.turnError) status.error = error || this.turnError
+  }
+
+  /** Let `dispatch` stop waiting on the turn. */
+  settle(): void {
+    this.resolveTurn()
+  }
+
+  /** {@link LocalAgentExecutor.steer} for this run. */
+  steer(text: string, interrupt: boolean): boolean {
+    if (this.terminalKind) return false
+    if (!interrupt && this.prompted && this.sessions.steer?.(this.conversationId, text)) return true
+    this.steers.push(text)
+    if (interrupt && this.prompted) this.sessions.interrupt(this.conversationId)
+    return true
+  }
+
+  /** The prompt is going out: steers that came in before it go with it. */
+  takeEarlySteers(): string[] {
+    this.prompted = true
+    return this.steers.splice(0)
+  }
+
+  readonly onEvents: StreamEventListener = (events) => {
+    for (const event of events) {
+      if (event.agentId === this.terminalId) this.onEvent(event)
+    }
+  }
+
+  private onEvent(event: StreamEvent): void {
+    // The CLI's own id, so a later chat can fork this session (spec-familiar Q6).
+    if ((event.type === 'agent:started' || event.type === 'turn:start') && event.sessionId) {
+      this.status.sessionId = event.sessionId
+    }
+
+    switch (event.type) {
+      case 'agent:reasoning':
+      case 'agent:thinking': {
+        const chunk = event.content ?? event.message
+        if (chunk) this.outputChunks.push(chunk)
+        return
+      }
+      case 'agent:usage':
+      case 'agent:cost-update':
+        return this.onUsage(event)
+      case 'agent:file-edit': {
+        const path = extractFilePath(event.toolInput)
+        if (path) this.filesChanged.add(path)
+        return
+      }
+      case 'agent:permission-request':
+        // Executor turns must not hang on interactive prompts — auto-allow.
+        // A gated run's session answers them through its handler or gate instead.
+        if (event.permission && !this.policy.gated) {
+          this.sessions.respondToPermission?.(this.conversationId, {
+            requestId: event.permission.requestId,
+            behavior: 'allow',
+            updatedInput: event.permission.toolInput
+          })
+        }
+        return
+      case 'agent:tool-result':
+        return this.checkGateCovered(event)
+      case 'turn:end':
+        return this.onTurnEnd(event)
+      case 'agent:error':
+        this.turnError = event.message || 'Agent error'
+        this.finish('failed', this.turnError)
+        return this.settle()
+      case 'agent:complete':
+        this.finish('done')
+        return this.settle()
+    }
+  }
+
+  private onUsage(event: StreamEvent): void {
+    const { usage } = this
+    const perTurn = event.turnInputTokens != null || event.turnOutputTokens != null
+    const inTok = (perTurn ? event.turnInputTokens : event.inputTokens) ?? 0
+    const outTok = (perTurn ? event.turnOutputTokens : event.outputTokens) ?? 0
+    if (inTok + outTok > 0) usage[perTurn ? 'turnTokens' : 'tokens'] = inTok + outTok
+    if (typeof event.turnCostUsd === 'number') {
+      if (event.turnCostUsd > 0) usage.turnCost = event.turnCostUsd
+    } else if (typeof event.costUsd === 'number' && event.costUsd > 0) {
+      usage.cost = event.costUsd
+    }
+    // Session-wide, and a dispatch is one session.
+    if (typeof event.creditsUsed === 'number' && event.creditsUsed > 0) {
+      this.creditsUsed = event.creditsUsed
+    }
+  }
+
+  /**
+   * A gated run's tool that the gate never decided means its pre-tool hook
+   * isn't firing (fail-open): kill the run, don't continue. A failed call may
+   * never have reached the hook (bad input is refused before it); a tool that
+   * ran ungated and succeeded always shows up here.
+   */
+  private checkGateCovered(event: StreamEvent): void {
+    const { toolGate } = this.policy
+    if (!toolGate || event.isError || toolGate.covers(event.callId, event.toolName)) return
+    const breach =
+      `Stopped: ${this.agent.label} ran a tool (${event.callId ?? 'no call id'}) that ` +
+      "Kleron's policy gate never decided, so its pre-tool hook is not firing. " +
+      'The run was killed rather than continue ungated.'
+    console.warn(
+      `[LocalAgentExecutor] gate-breach ${JSON.stringify({ handleId: this.status.handleId, brand: this.agent.brand, callId: event.callId })}`
+    )
+    this.sessions.stop(this.conversationId)
+    this.finish('failed', breach)
+    this.settle()
+  }
+
+  private onTurnEnd(event: StreamEvent): void {
+    const { usage } = this
+    if (event.message) this.summary = event.message
+    usage.doneTokens += usage.turnTokens
+    usage.doneCost += usage.turnCost
+    usage.turnTokens = usage.turnCost = 0
+    if (this.steers.length) {
+      // The run isn't over: the owner's instructions are its next turn.
+      if (this.sessions.sendUser(this.conversationId, this.steers.splice(0).join('\n\n'))) return
+      this.finish('failed', "Session rejected the owner's instruction (dead or turn in flight)")
+    } else if (event.message === 'interrupted') this.finish('cancelled')
+    else this.finish('done')
+    this.settle()
+  }
 }
 
 export class LocalAgentExecutor implements Executor {
@@ -265,175 +452,25 @@ export class LocalAgentExecutor implements Executor {
     if (toolGate && !TOOL_GATE_BRANDS.has(agent.brand)) {
       throw new Error(`${agent.label} can't run a gated run: no gate can hold its tool calls`)
     }
-    // WS31-25: only Claude bills API credits, and only once its init proves it.
-    const billsApi = execution.billing === 'api'
-    if (billsApi && agent.brand !== 'claude') {
-      throw new Error(`${agent.label} can't bill Anthropic API credits; only Claude runs can`)
-    }
-    let billingConfirmed = !billsApi
 
     const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
     const conversationId = `${EXECUTOR_SESSION_PREFIX}${handleId}`
     const handle: ExecHandle = { id: handleId, executorId: this.id }
-    const terminalId = terminalIdFor(conversationId)
 
+    const policy: RunPolicy = { gated, permissionMode, permissionHandler, toolGate }
+    const run = new LocalRun(this.sessions, handleId, conversationId, agent, policy)
     const jobAbort = new AbortController()
-    const status: ExecStatus = { handleId, status: 'running' }
     const job: JobState = {
       handle,
       runId: execution.runId,
       conversationId,
-      status,
+      status: run.status,
       abort: jobAbort
     }
+    if (canSteerLive(agent.brand)) job.steer = (text, interrupt) => run.steer(text, interrupt)
     this.jobs.set(handleId, job)
 
-    const outputChunks: string[] = []
-    const filesChanged = new Set<string>()
-    // Per-turn usage (Claude, Cursor, HTTP) adds up over a steered run's turns;
-    // a session total (Codex) is already the whole run.
-    const usage = { doneTokens: 0, doneCost: 0, turnTokens: 0, turnCost: 0, tokens: 0, cost: 0 }
-    let creditsUsed = 0
-    let summary: string | undefined
-    let turnError: string | undefined
-    let terminalKind: ExecStatusKind | null = null
-
-    const finish = (kind: ExecStatusKind, error?: string): void => {
-      if (terminalKind) return
-      terminalKind = kind
-      const output = outputChunks.join('').trim() || undefined
-      status.status = kind
-      status.output = output
-      status.summary = summary ?? (output ? output.slice(0, 240) : undefined)
-      const tokensUsed = Math.max(usage.tokens, usage.doneTokens + usage.turnTokens)
-      const costUsd = Math.max(usage.cost, usage.doneCost + usage.turnCost)
-      if (tokensUsed > 0) status.tokensUsed = tokensUsed
-      if (costUsd > 0) status.costUsd = costUsd
-      if (creditsUsed > 0) status.creditsUsed = creditsUsed
-      if (filesChanged.size > 0) status.filesChanged = [...filesChanged]
-      if (error || turnError) status.error = error || turnError
-    }
-
-    // Owner instructions for the next turn. They go in when a turn ends, never
-    // into a turn in flight (as chat's queue), so one turn:end is one turn. A
-    // brand whose loop takes one between tool calls (HTTP) gets it in the turn
-    // itself, and the turn runs on with it. Before the prompt is sent there is
-    // no turn to interrupt: they go with it.
-    const steers: string[] = []
-    let prompted = false
-    if (canSteerLive(agent.brand)) {
-      job.steer = (text, interrupt) => {
-        if (terminalKind) return false
-        if (!interrupt && prompted && this.sessions.steer?.(conversationId, text)) return true
-        steers.push(text)
-        if (interrupt && prompted) this.sessions.interrupt(conversationId)
-        return true
-      }
-    }
-
-    let resolveTurn!: () => void
-    const turnDone = new Promise<void>((resolve) => {
-      resolveTurn = resolve
-    })
-    const settle = (): void => {
-      resolveTurn()
-    }
-
-    const onEvents: StreamEventListener = (events) => {
-      for (const event of events) {
-        if (event.agentId !== terminalId) continue
-
-        // The CLI's own id, so a later chat can fork this session (spec-familiar Q6).
-        if ((event.type === 'agent:started' || event.type === 'turn:start') && event.sessionId) {
-          status.sessionId = event.sessionId
-        }
-
-        if (billsApi && (event.type === 'agent:started' || event.type === 'turn:start')) {
-          if (event.apiKeySource === API_KEY_SOURCE) {
-            billingConfirmed = true
-          } else {
-            // Never let an API-billed run draw on the subscription unannounced.
-            this.sessions.stop(conversationId)
-            finish('failed', apiBillingMismatch(event.apiKeySource))
-            settle()
-            continue
-          }
-        }
-
-        if (event.type === 'agent:reasoning' || event.type === 'agent:thinking') {
-          const chunk = event.content ?? event.message
-          if (chunk) outputChunks.push(chunk)
-        } else if (event.type === 'agent:usage' || event.type === 'agent:cost-update') {
-          const perTurn = event.turnInputTokens != null || event.turnOutputTokens != null
-          const inTok = (perTurn ? event.turnInputTokens : event.inputTokens) ?? 0
-          const outTok = (perTurn ? event.turnOutputTokens : event.outputTokens) ?? 0
-          if (inTok + outTok > 0) usage[perTurn ? 'turnTokens' : 'tokens'] = inTok + outTok
-          if (typeof event.turnCostUsd === 'number') {
-            if (event.turnCostUsd > 0) usage.turnCost = event.turnCostUsd
-          } else if (typeof event.costUsd === 'number' && event.costUsd > 0) {
-            usage.cost = event.costUsd
-          }
-          // Session-wide, and a dispatch is one session.
-          if (typeof event.creditsUsed === 'number' && event.creditsUsed > 0) {
-            creditsUsed = event.creditsUsed
-          }
-        } else if (event.type === 'agent:file-edit') {
-          const path = extractFilePath(event.toolInput)
-          if (path) filesChanged.add(path)
-        } else if (event.type === 'agent:permission-request' && event.permission && !gated) {
-          // Executor turns must not hang on interactive prompts — auto-allow.
-          // A gated run's session answers them through its handler or gate instead.
-          this.sessions.respondToPermission?.(conversationId, {
-            requestId: event.permission.requestId,
-            behavior: 'allow',
-            updatedInput: event.permission.toolInput
-          })
-        } else if (
-          event.type === 'agent:tool-result' &&
-          toolGate &&
-          // A failed call may never have reached the hook (bad input is
-          // refused before it); a tool that ran ungated and succeeded always
-          // shows up here.
-          !event.isError &&
-          !toolGate.covers(event.callId, event.toolName)
-        ) {
-          // The hook never fired for this tool (fail-open): kill, don't continue.
-          const breach =
-            `Stopped: ${agent.label} ran a tool (${event.callId ?? 'no call id'}) that ` +
-            "Kleron's policy gate never decided, so its pre-tool hook is not firing. " +
-            'The run was killed rather than continue ungated.'
-          console.warn(
-            `[LocalAgentExecutor] gate-breach ${JSON.stringify({ handleId, brand: agent.brand, callId: event.callId })}`
-          )
-          this.sessions.stop(conversationId)
-          finish('failed', breach)
-          settle()
-        } else if (event.type === 'turn:end') {
-          if (event.message) summary = event.message
-          usage.doneTokens += usage.turnTokens
-          usage.doneCost += usage.turnCost
-          usage.turnTokens = usage.turnCost = 0
-          if (billingConfirmed && steers.length) {
-            // The run isn't over: the owner's instructions are its next turn.
-            if (this.sessions.sendUser(conversationId, steers.splice(0).join('\n\n'))) continue
-            finish('failed', "Session rejected the owner's instruction (dead or turn in flight)")
-          } else if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
-          else if (event.message === 'interrupted') finish('cancelled')
-          else finish('done')
-          settle()
-        } else if (event.type === 'agent:error') {
-          turnError = event.message || 'Agent error'
-          finish('failed', turnError)
-          settle()
-        } else if (event.type === 'agent:complete') {
-          if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
-          else finish('done')
-          settle()
-        }
-      }
-    }
-
-    const unsubscribe = this.onStreamEvents(onEvents)
+    const unsubscribe = this.onStreamEvents(run.onEvents)
 
     const onExternalAbort = (): void => {
       this.sessions.interrupt(conversationId)
@@ -442,84 +479,31 @@ export class LocalAgentExecutor implements Executor {
     execution.signal?.addEventListener('abort', onExternalAbort, { once: true })
     const onJobAbort = (): void => {
       this.sessions.interrupt(conversationId)
-      if (!terminalKind) finish('cancelled', 'Cancelled')
-      settle()
+      if (!run.ended) run.finish('cancelled', 'Cancelled')
+      run.settle()
     }
     jobAbort.signal.addEventListener('abort', onJobAbort, { once: true })
 
     try {
       if (execution.signal?.aborted || jobAbort.signal.aborted) {
-        finish('cancelled', 'Cancelled before start')
+        run.finish('cancelled', 'Cancelled before start')
         return handle
       }
 
-      const cwd =
-        (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
-        this.resolveCwd()
-
-      const start = async (resumeSessionId?: string): Promise<void> => {
-        await this.sessions.start({
-          conversationId,
-          cwd,
-          projectRoot: execution.projectRoot,
-          model: agent.model,
-          effort: execution.effort,
-          brand: agent.brand,
-          agentLabel: agent.label,
-          ...(resumeSessionId && { resumeSessionId }),
-          ...(permissionHandler && { permissionHandler }),
-          ...(toolGate && { toolGate }),
-          ...(execution.toolProfile && { toolProfile: execution.toolProfile }),
-          ...(billsApi && { billing: 'api' as const })
-        })
-        this.sessions.setPermissionMode?.(conversationId, permissionMode)
-      }
-      const note = toolGate && gatedRunPromptNote(agent.brand)
-      const withNote = (body: string): string => [...(note ? [note] : []), body].join('\n\n')
-
-      const resume = execution.resume
-      await start(resume?.sessionId)
-      prompted = true
-      // Steers that came in before the prompt go with it, in either session.
-      const early = steers.splice(0)
-      // A brand that reports its session at start (Kiro) and couldn't load the
-      // old one, or one that knew it was gone (Cursor), is already in a new
-      // session: it needs the whole context.
-      const lost =
-        !!resume &&
-        ((!!status.sessionId && status.sessionId !== resume.sessionId) ||
-          !!this.sessions.lostResume?.(conversationId))
-      let sent = this.sessions.sendUser(
-        conversationId,
-        [withNote(lost ? resume.fallbackPrompt : execution.prompt), ...early].join('\n\n')
-      )
-      if (!sent && resume && !lost) {
-        // The session didn't come back: a fresh one gets the context in its prompt.
-        try {
-          this.sessions.stop(conversationId)
-        } catch {
-          // already gone
-        }
-        await start()
-        sent = this.sessions.sendUser(
-          conversationId,
-          [withNote(resume.fallbackPrompt), ...early].join('\n\n')
-        )
-      }
-      if (!sent) {
-        finish('failed', 'Session rejected sendUser (dead or turn in flight)')
+      if (!(await this.startAndPrompt(run, execution, agent, policy, conversationId))) {
+        run.finish('failed', 'Session rejected sendUser (dead or turn in flight)')
         return handle
       }
 
-      await turnDone
+      await run.turnDone
 
-      if (!terminalKind) finish('failed', 'Turn did not complete')
+      if (!run.ended) run.finish('failed', 'Turn did not complete')
       return handle
     } catch (err) {
       // surfaced: finish('failed') reports the error on the execution
       const message = err instanceof Error ? err.message : String(err)
-      finish('failed', message)
-      settle()
+      run.finish('failed', message)
+      run.settle()
       return handle
     } finally {
       unsubscribe()
@@ -533,6 +517,71 @@ export class LocalAgentExecutor implements Executor {
       delete job.abort
       delete job.steer
     }
+  }
+
+  /**
+   * Start the run's session (resuming the one asked for, if any) and send the
+   * first prompt. A resume the session couldn't honour gets the fallback
+   * prompt with the whole context, in a fresh session if need be. False when
+   * no session took the prompt.
+   */
+  private async startAndPrompt(
+    run: LocalRun,
+    execution: ExecutionRequest,
+    agent: ResolvedAgent,
+    policy: RunPolicy,
+    conversationId: string
+  ): Promise<boolean> {
+    const { permissionHandler, toolGate, permissionMode } = policy
+    const cwd =
+      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
+      this.resolveCwd()
+
+    const start = async (resumeSessionId?: string): Promise<void> => {
+      await this.sessions.start({
+        conversationId,
+        cwd,
+        projectRoot: execution.projectRoot,
+        model: agent.model,
+        effort: execution.effort,
+        brand: agent.brand,
+        agentLabel: agent.label,
+        ...(resumeSessionId && { resumeSessionId }),
+        ...(permissionHandler && { permissionHandler }),
+        ...(toolGate && { toolGate })
+      })
+      this.sessions.setPermissionMode?.(conversationId, permissionMode)
+    }
+    const note = toolGate && gatedRunPromptNote(agent.brand)
+    const withNote = (body: string): string => [...(note ? [note] : []), body].join('\n\n')
+
+    const resume = execution.resume
+    await start(resume?.sessionId)
+    const early = run.takeEarlySteers()
+    // A brand that reports its session at start (Kiro) and couldn't load the
+    // old one, or one that knew it was gone (Cursor), is already in a new
+    // session: it needs the whole context.
+    const lost =
+      !!resume &&
+      ((!!run.status.sessionId && run.status.sessionId !== resume.sessionId) ||
+        !!this.sessions.lostResume?.(conversationId))
+    const sent = this.sessions.sendUser(
+      conversationId,
+      [withNote(lost ? resume.fallbackPrompt : execution.prompt), ...early].join('\n\n')
+    )
+    if (sent || !resume || lost) return sent
+
+    // The session didn't come back: a fresh one gets the context in its prompt.
+    try {
+      this.sessions.stop(conversationId)
+    } catch {
+      // already gone
+    }
+    await start()
+    return this.sessions.sendUser(
+      conversationId,
+      [withNote(resume.fallbackPrompt), ...early].join('\n\n')
+    )
   }
 
   /**
@@ -571,9 +620,4 @@ export class LocalAgentExecutor implements Executor {
       job.status.error = job.status.error ?? 'Cancelled'
     }
   }
-}
-
-/** Factory with production defaults (AgentSessionService + parser:event tap). */
-export function createLocalAgentExecutor(deps: LocalAgentExecutorDeps = {}): LocalAgentExecutor {
-  return new LocalAgentExecutor(deps)
 }

@@ -611,8 +611,6 @@ export interface RoutingProfile {
   peerCap: boolean
   /** Rerun a failed or timed-out routed job once on the next model up the ladder. */
   escalateOnFailure: boolean
-  /** Let a Familiar run route to the local tier (WS31-27); off, its runs skip local models. */
-  familiarLocal: boolean
   /**
    * The delegate floor (spec-familiar-sidekick SK8): calls routed through this
    * profile never go below this tier, and never fall back to a default
@@ -639,7 +637,6 @@ export function newRoutingProfile(name: string): RoutingProfile {
     preferLocal: true,
     peerCap: true,
     escalateOnFailure: true,
-    familiarLocal: false,
     minTier: 'local'
   }
 }
@@ -674,7 +671,6 @@ export function normalizeRoutingProfile(raw: unknown, fallbackName: string): Rou
     preferLocal: bool(p.preferLocal, base.preferLocal),
     peerCap: bool(p.peerCap, base.peerCap),
     escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure),
-    familiarLocal: bool(p.familiarLocal, base.familiarLocal),
     minTier: TIERS.includes(p.minTier as Tier) ? (p.minTier as Tier) : base.minTier
   }
 }

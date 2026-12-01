@@ -8,7 +8,7 @@ import {
   type SquadSnapshot
 } from '../../../../shared/familiar/squad'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import type { StartJobInput } from '../SquadHost'
 import { SquadSchedules, scheduleSourceId } from '../squadSchedules'
 import { squadSummary } from '../squadStatus'

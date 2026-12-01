@@ -5,7 +5,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { SpaceId } from '@shared/spaces'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
-import { useChatStore } from './chat'
+import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -235,7 +235,12 @@ export const useWorktreesStore = defineStore('worktrees', {
     forgetConversationWorktree(convId: string, worktreeId: string): void {
       delete this.changes[worktreeId]
       this.remove(worktreeId)
-      useChatStore().unbindChatWorktree(convId)
+      // Chat sits above this store; it unbinds on the event (WS47-6).
+      emitAppEvent('worktree:conversation-unbound', { convId }).catch((err: unknown) =>
+        console.warn('[worktrees] could not unbind the chat from its removed worktree', err, {
+          convId
+        })
+      )
       void useGitStore().refresh()
     },
 
@@ -293,7 +298,10 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
 
       this.worktrees = reconciled
-      await window.api.storeSet(WT_STORE_KEY, all).catch(() => {})
+      await window.api.storeSet(WT_STORE_KEY, all).catch((err: unknown) => {
+        // The next load reconciles again, so stale entries only linger until then.
+        console.warn('[worktrees] could not persist reconciled worktrees', err)
+      })
       // Chats kept for later show a pending badge in the sidebar (WS24-13).
       void this.refreshAllConversationChanges()
     },

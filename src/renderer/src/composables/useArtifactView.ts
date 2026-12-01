@@ -1,4 +1,5 @@
 import { ref, computed, watch, onBeforeUnmount, type Ref, type ComputedRef } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useNativeViewOverlay } from './useNativeViewOverlay'
 import type { ArtifactBlockedRequest, ArtifactVersionRef } from '@shared/artifacts'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -125,7 +126,7 @@ export function useArtifactView(options: {
     ([id, v], previous) => {
       // `previous` is undefined on the immediate run.
       const prevId = previous?.[0]
-      if (prevId && prevId !== id) void window.api.artifactsCloseView(prevId)
+      if (prevId && prevId !== id) closeView(prevId)
       if (!id) {
         session.value = null
         return
@@ -160,7 +161,7 @@ export function useArtifactView(options: {
 
   // Main pushes status transitions (crash, sleep, cap eviction) on the shared
   // preview channel; mirror them so the panel's overlays stay truthful.
-  const offPreview = window.api.onPreviewEvent((event) => {
+  useIpcListener(window.api.onPreviewEvent, (event) => {
     // `changed` carries the session itself; the failure events wrap it.
     const wrapped = event.payload as { session?: PreviewSession; failure?: { message: string } }
     const updated = (event.type === 'changed' ? event.payload : wrapped.session) as
@@ -172,19 +173,17 @@ export function useArtifactView(options: {
     if (event.type === 'crashed') error.value = 'The artifact view crashed.'
   })
 
-  const offBlocked = window.api.onArtifactBlockedRequest((blocked) => {
+  useIpcListener(window.api.onArtifactBlockedRequest, (blocked) => {
     if (blocked.artifactId !== artifactId.value) return
     lastBlocked.value = blocked
   })
 
   onBeforeUnmount(() => {
-    offPreview()
-    offBlocked()
     // Closing the panel tears the view down — unlike PreviewPanel there is no
     // dev server to keep warm, and a stranded overlay would paint over whatever
     // takes the panel's place.
     const id = artifactId.value
-    if (id) void window.api.artifactsCloseView(id)
+    if (id) closeView(id)
   })
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -235,4 +234,11 @@ export function useArtifactView(options: {
 function unwrapIpcError(err: unknown): string {
   if (!(err instanceof Error)) return 'Failed to open the artifact view'
   return errorMessage(err)
+}
+
+/** Tear down an artifact's native view; a stranded one would paint over the panel's replacement. */
+function closeView(id: string): void {
+  window.api.artifactsCloseView(id).catch((err: unknown) => {
+    console.warn('[artifacts:view] could not close the artifact view', err, { id })
+  })
 }

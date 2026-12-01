@@ -20,6 +20,7 @@
     <template #content>
       <UInput
         v-model="url"
+        aria-label="Link URL"
         autofocus
         name="url"
         type="url"

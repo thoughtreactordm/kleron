@@ -410,7 +410,7 @@ describe('every built-in theme is legible', () => {
 
   for (const mode of MODES) {
     it(`high-contrast / ${mode} also passes the pairs the defaults skip`, () => {
-      // The defaults deliberately do not meet these two. This theme exists so
+      // The defaults deliberately do not meet these. This theme exists so
       // that "lenient" cannot quietly decay into "broken" — if the checker
       // itself stops working, this run is what notices.
       const { tokens } = resolve(HIGH_CONTRAST_THEME_ID, mode)

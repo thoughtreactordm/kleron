@@ -358,6 +358,53 @@
       "order": 42,
       "cardCounter": 26,
       "integrationBranch": "ws45/integration"
+    },
+    {
+      "tag": "WS46",
+      "name": "Hardening: Hygiene & Dead-Code Cut",
+      "description": "Stream A of [[spec-codebase-hardening]] (Wave 1, no upstream deps). Fix the leaky guardrails (audit:colours slot shorthand, tsconfig.web scope leaking src/main into vue-tsc, the main → renderer type import, unwired audit:typography), delete dead code (src/main/spike, useFileSystem, ping handler, spike scripts), retire the ~22K LOC Familiar v1 (WS31) runtime after moving DirtyWorktreeError into familiar/worktree.ts (D2), drop the unused familiar.connector.telegram.* keys (keep ChatConnector for WS32-9), and sweep error handling (uncommented .catch, unguarded void window.api.*, bare console.*), duplicated CSS, raw HTML controls and the 29 typography findings (D9). Must land before Stream B's MOD-1 (WS47-1). Order: 1 ∥ 2 ∥ 3 ∥ 4, then 5 after 4. Card branches ws46/<slug>, cut from and merged locally into ws46/integration (cut from 0-28-4/integration). Spec: [[spec-codebase-hardening]].",
+      "color": "slate",
+      "order": 43,
+      "cardCounter": 8,
+      "integrationBranch": "ws46/integration"
+    },
+    {
+      "tag": "WS47",
+      "name": "Hardening: Modularity & Typed IPC",
+      "description": "Stream B of [[spec-codebase-hardening]] (Wave 2, after WS46). Typed IpcContract (IpcInvokeMap/IpcSendMap/IpcEventMap) behind the unchanged flat window.api surface, preload split into src/preload/domains/*, index.d.ts derived from typeof api, preload contract tests (D3, D10). Break the 36-file main-process runtime cycle and the 13 Pinia store cycles (appEvents bus) with a CI cycle guard. Decompose the >1,000 LOC files: StreamParserService, delegate/runners, session lifecycles, PreviewSessionManager, LanguageServerService, fat git/project handlers, SquadHost (gated on WS43 v1), stores/chat.ts behind the useChatStore facade (D4), Chat.vue, CommandPalette.vue, App.vue. Renderer DRY (useIpcListener, shared empty state, one markdown path, model-catalog factory) and settingModel(key) (D9, gated on WS45). WS47-1 is the sole owner of src/preload/. Exit: 0 value cycles, 0 `as Promise<...>` casts in preload, no active non-schema file >1,500 LOC. Card branches ws47/<slug>, merged locally into ws47/integration. Spec: [[spec-codebase-hardening]].",
+      "color": "violet",
+      "order": 44,
+      "cardCounter": 9,
+      "dependsOn": [
+        "WS46"
+      ],
+      "integrationBranch": "ws47/integration"
+    },
+    {
+      "tag": "WS48",
+      "name": "Hardening: Boot & Runtime Performance",
+      "description": "Stream C of [[spec-codebase-hardening]] (Wave 3, after WS46 and the PanelHost change in WS47-8). Boot: build-time subset of simple-icons + devicon-plain (keep full lucide, D5), defineAsyncComponent for all panels but Chat and Explorer plus shell modals (D6), on-demand Shiki grammars, and main-process boot deferral with a non-blocking secretsReady (D7). Runtime: async fs/execFile in hot IPC handlers and services (Wiki/Kanban gated on WS43 v1), one shared 16 ms IPC batcher for every stream adapter, batched fs:changed, focus-gated git poll, ChatDatabase batching and indexes, incremental streaming markdown, warm-space pause (terminal WebGL, ChatUsageHUD, native-view heartbeat), HistoryPanel virtualization. Paired with WS25-22, whose perfSpan boot trace validates the gains. Exit: icon payload down ≥7 MB, Hub chunk free of @xterm/@codemirror/katex, no long tasks >200 ms at packaged boot. Card branches ws48/<slug>, merged locally into ws48/integration. Spec: [[spec-codebase-hardening]].",
+      "color": "orange",
+      "order": 45,
+      "cardCounter": 7,
+      "dependsOn": [
+        "WS46",
+        "WS47",
+        "WS25"
+      ],
+      "integrationBranch": "ws48/integration"
+    },
+    {
+      "tag": "WS49",
+      "name": "Hardening: Accessibility & Test Harness",
+      "description": "Stream D of [[spec-codebase-hardening]] (Wave 4, after WS46). Full WCAG 2.2 AA (D8), folding all 15 findings of [[accessibility-audit-2026-11]] into one card set: lang/dialog names/BrutalOverlay modal, a shared IconButton (label required → aria-label + tooltip) for the ~60 unnamed icon buttons, labels for ~63 placeholder-only controls, --ui-text-dimmed ≥ 4.5:1 in every theme with an automated contrast check, 24px targets, keyboard Kanban (Alt+Arrow moves, live announcements), keyboard resizers/expanders, visible focus, Space landmarks, live regions, prefers-reduced-motion and forced-colors. Guards (D8, D10): eslint-plugin-vuejs-accessibility, scripts/audit-a11y.mjs (Playwright _electron + axe), and @vue/test-utils + happy-dom mounted tests. Settings switch labels wait on WS45. Order: 1–5 in parallel (watch file overlap), 6 last. Exit: audit:a11y reports 0 critical/serious across Hub, Space, Explorer, Chat, Kanban, Wiki, palette and Settings. Card branches ws49/<slug>, merged locally into ws49/integration. Spec: [[spec-codebase-hardening]].",
+      "color": "green",
+      "order": 46,
+      "cardCounter": 6,
+      "dependsOn": [
+        "WS46"
+      ],
+      "integrationBranch": "ws49/integration"
     }
   ],
   "config": {

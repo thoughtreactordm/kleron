@@ -32,15 +32,13 @@ const REQUEST = {
 }
 
 async function contextFor(
-  conversationId: string,
-  toolProfile?: 'familiar' | 'supervisor'
+  conversationId: string
 ): Promise<{ ctx: KleronToolContext; emit: ReturnType<typeof vi.fn> }> {
   const ep = await svc.issueSession({
     conversationId,
     brand: 'claude',
     transport: 'stream-session',
-    terminalId: `stream:${conversationId}`,
-    ...(toolProfile && { toolProfile })
+    terminalId: `stream:${conversationId}`
   })
   const internals = svc as unknown as Internals
   const ctx = internals.toolContext(internals.bindings.get(ep.sessionToken))
@@ -53,18 +51,7 @@ describe('KleronMcpService — a Kleron tool asking for permission', (): void =>
     await svc.stopAll()
   })
 
-  it("lets a Familiar run's call through without a card: its policy gate already decided", async (): Promise<void> => {
-    for (const profile of ['familiar', 'supervisor'] as const) {
-      const { ctx } = await contextFor(`exec-local-agent:run-${profile}:h`, profile)
-      await expect(ctx.requestDecision(REQUEST)).resolves.toMatchObject({ behavior: 'allow' })
-      // Nothing claimed the conversation's interaction slot, so nothing waits on a hidden card.
-      expect(kleronMcpInteractionBroker.hasPendingFor(`exec-local-agent:run-${profile}:h`)).toBe(
-        false
-      )
-    }
-  })
-
-  it("still asks in a chat's session", async (): Promise<void> => {
+  it("asks in a chat's session", async (): Promise<void> => {
     const { ctx } = await contextFor('conv-chat')
     const pending = ctx.requestDecision(REQUEST)
     expect(kleronMcpInteractionBroker.hasPendingFor('conv-chat')).toBe(true)

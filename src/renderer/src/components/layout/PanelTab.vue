@@ -52,12 +52,12 @@
             v-if="closeable"
             class="panel-tab-close"
           >
-            <UButton
+            <IconButton
+              label="Close tab"
               icon="i-lucide-x"
               size="xs"
               variant="ghost"
               color="neutral"
-              aria-label="Close tab"
               :ui="{
                 base: 'p-0.5 text-muted hover:text-highlighted hover:bg-transparent active:bg-transparent focus-visible:bg-transparent',
                 leadingIcon: 'size-3'
@@ -73,12 +73,14 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, onUnmounted } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
-import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { useChatStore } from '@renderer/stores/chat'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
@@ -94,6 +96,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const { autoHideEdges } = storeToRefs(layout)
 const chatStore = useChatStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')

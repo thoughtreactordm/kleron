@@ -126,6 +126,10 @@ export const useKanbanStore = defineStore('kanban', () => {
   const selectionAnchor = ref<string | null>(null)
   /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
   const addingInColumnId = ref<string | null>(null)
+  /** Card whose title is being edited inline (F2 or the context menu's Rename). */
+  const renamingCardId = ref<string | null>(null)
+  /** Text for the board's polite live region: the last keyboard move (see `announce`). */
+  const announcement = ref('')
 
   /**
    * Board-wide filter shared by the board and streams views. View-only state —
@@ -575,6 +579,24 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = columnId
   }
 
+  /** Start (or end, with null) the inline title edit on a card. */
+  function setRenamingCard(taskId: string | null): void {
+    renamingCardId.value = taskId
+  }
+
+  /**
+   * Say something in the board's live region. A repeat of the last text is
+   * cleared first, so screen readers announce it again.
+   */
+  function announce(text: string): void {
+    if (announcement.value === text) {
+      announcement.value = ''
+      queueMicrotask(() => (announcement.value = text))
+    } else {
+      announcement.value = text
+    }
+  }
+
   // ── board filter ─────────────────────────────────────────────────────────────
   /**
    * Lowercased search text per card, built once per snapshot so a keystroke
@@ -845,6 +867,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     addingInColumnId,
+    renamingCardId,
+    announcement,
     // board + per-column view state
     boardFilter,
     columnSort,
@@ -885,6 +909,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectAllInColumn,
     clearSelection,
     setAddingColumn,
+    setRenamingCard,
+    announce,
     boardFacetCount,
     boardFilterActive,
     filterBoardCards,

@@ -16,8 +16,8 @@ import type { PermissionDecision } from '../../../../shared/permissions'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import { KleronMcpInteractionBroker } from '../../../services/KleronMcpInteractionBroker'
 import { KIRO_V3_REQUIRED_MESSAGE, KiroAcpSession, type KiroSessionDeps } from '../KiroAcpSession'
-import type { KiroDecide } from '../permissions'
-import type { KiroExit, KiroProcess } from '../kiroProcess'
+import type { KiroDecide } from './kiroAcp'
+import type { AcpExit as KiroExit, AcpProcess as KiroProcess } from '../../acp/acpProcess'
 import {
   createFakeAcpAgent,
   type Exchange,

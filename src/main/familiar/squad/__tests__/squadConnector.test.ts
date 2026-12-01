@@ -18,7 +18,7 @@ import type {
   MessageRef,
   OutboundMessage
 } from '../../connectors/types'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import type { SquadRouteOutcome } from '../../../../shared/familiar/squadThread'
 import { PROSE_LIMIT } from '../../connectors/render'
 import { SquadConnector } from '../squadConnector'

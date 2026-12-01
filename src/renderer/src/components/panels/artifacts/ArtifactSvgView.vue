@@ -17,10 +17,11 @@
       title="Nothing to draw"
       description="Nothing survived sanitization — the source may not be valid SVG."
     />
+    <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- pan/zoom viewport: double-click fits, and so does F/0 from @keydown -->
     <div
       v-else
       ref="viewportEl"
-      class="relative min-h-0 flex-1 overflow-hidden focus:outline-none"
+      class="relative min-h-0 flex-1 overflow-hidden focus:outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
       tabindex="0"
       @wheel.prevent="onWheel"
       @pointerdown="onPointerDown"

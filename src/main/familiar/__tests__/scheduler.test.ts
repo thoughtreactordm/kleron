@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { nextWallSlot, type WallSlotRule } from '../../../shared/familiar/wallClock'
-import { DUE_SOON_MS, Scheduler, type ScheduleSource, type SchedulerKeepAwake } from '../scheduler'
-import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import {
+  DUE_SOON_MS,
+  Scheduler,
+  type ScheduleSource,
+  type ScheduleStateStore,
+  type SchedulerKeepAwake
+} from '../scheduler'
+import { openSquadStore } from './squadDbHarness'
 
 const MIN = 60_000
 const at = (iso: string): number => Date.parse(iso)
@@ -49,12 +54,13 @@ function source(
 }
 
 function setup(start = '2026-10-26T08:00:00Z'): {
-  store: FamiliarStore
+  store: ScheduleStateStore
   time: ReturnType<typeof clock>
   changes: string[]
   make: (keepAwake?: SchedulerKeepAwake) => Scheduler
 } {
-  const { store } = openStore()
+  const { store: squad } = openSquadStore()
+  const store = squad.schedules
   const time = clock(start)
   const changes: string[] = []
   const make = (keepAwake?: SchedulerKeepAwake): Scheduler =>
@@ -183,7 +189,7 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     expect(fired).toEqual([{ slot: '2026-10-28T09:00:00.000Z', catchUp: false }])
   })
 
-  it('files an offerCatchUp source in the inbox, and runs or skips it from there', async () => {
+  it('offers the missed slot of an offerCatchUp source, and runs or skips it', async () => {
     const { store, time, changes, make } = setup()
     const s = make()
     const { source: src, fired } = source('access:m1:job:j1', {}, { offerCatchUp: true })
@@ -194,23 +200,17 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     await s.wake()
     expect(fired).toEqual([])
     expect(changes).toContain('inbox')
-    const [item] = store.listInbox('2026-10-28')
-    expect(item).toMatchObject({
-      kind: 'catch-up',
-      id: 'catch-up:access:m1:job:j1',
-      actions: ['run-now', 'skip'],
-      offer: { sourceId: 'access:m1:job:j1', slotAt: at('2026-10-28T09:00:00Z') }
-    })
+    expect(store.getScheduleState('access:m1:job:j1')?.offerSlotAt).toBe(at('2026-10-28T09:00:00Z'))
 
     await s.runCatchUp('access:m1:job:j1')
     expect(fired).toEqual([{ slot: '2026-10-28T09:00:00.000Z', catchUp: true }])
-    expect(store.listInbox('2026-10-28')).toEqual([])
+    expect(store.getScheduleState('access:m1:job:j1')?.offerSlotAt).toBeNull()
     await expect(s.runCatchUp('access:m1:job:j1')).rejects.toThrow(/no longer waiting/)
 
     time.set('2026-10-30T10:00:00Z')
     await s.tick()
     s.skipCatchUp('access:m1:job:j1')
-    expect(store.listInbox('2026-10-30')).toEqual([])
+    expect(store.getScheduleState('access:m1:job:j1')?.offerSlotAt).toBeNull()
     expect(fired).toHaveLength(1)
   })
 
@@ -222,11 +222,11 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     await s.tick()
     time.set('2026-10-27T10:00:00Z')
     await s.tick()
-    expect(store.listCatchUpOffers()).toHaveLength(1)
+    expect(store.getScheduleState('job')?.offerSlotAt).not.toBeNull()
     time.set('2026-10-28T09:00:20Z')
     await s.tick()
     expect(fired).toEqual([{ slot: '2026-10-28T09:00:00.000Z', catchUp: false }])
-    expect(store.listCatchUpOffers()).toEqual([])
+    expect(store.getScheduleState('job')?.offerSlotAt).toBeNull()
   })
 
   it('records a failed fire and keeps going', async () => {

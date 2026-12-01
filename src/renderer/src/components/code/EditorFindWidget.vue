@@ -28,6 +28,7 @@
             <UInput
               ref="findInputRef"
               v-model="searchText"
+              aria-label="Find"
               placeholder="Find"
               autocomplete="off"
               spellcheck="false"
@@ -110,6 +111,7 @@
             <UInput
               ref="replaceInputRef"
               v-model="replaceText"
+              aria-label="Replace"
               placeholder="Replace"
               autocomplete="off"
               spellcheck="false"

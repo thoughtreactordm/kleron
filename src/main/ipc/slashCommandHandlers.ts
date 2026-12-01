@@ -1,6 +1,7 @@
-import { ipcMain, app } from 'electron'
+import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { handleIpc } from './typedIpc'
 
 export interface SlashCommandEntry {
   name: string
@@ -90,7 +91,7 @@ function scanDirectory(
 }
 
 export function registerSlashCommandHandlers(): void {
-  ipcMain.handle('slashCommands:list', (_event, projectPath?: string): SlashCommandEntry[] => {
+  handleIpc('slashCommands:list', (_event, projectPath?: string): SlashCommandEntry[] => {
     const homedir = app.getPath('home')
     const claudeDir = path.join(homedir, '.claude')
     const entries: SlashCommandEntry[] = []

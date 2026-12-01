@@ -3,7 +3,7 @@ import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
 import { currentTheme } from './useThemeSync'
 import { spaceVeiled, stripReserved } from './useSpacesStrip'
-import { useSpaceGrid } from './spaceGrids'
+import { useSpaceGrid, useUnveiledInterval } from './spaceGrids'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -256,11 +256,17 @@ export function useNativeViewOverlay(options: {
     scheduleSync()
   }
 
-  const heartbeat = window.setInterval(() => {
-    if (!session.value) return
-    sync()
-    onHeartbeat?.()
-  }, HEARTBEAT_MS)
+  // The heartbeat only runs while the view can be on screen: a veiled view is
+  // already down, and unveiling raises a settle window of its own.
+  useUnveiledInterval(
+    veiled,
+    () => {
+      if (!session.value) return
+      sync()
+      onHeartbeat?.()
+    },
+    HEARTBEAT_MS
+  )
 
   let resizeObserver: ResizeObserver | null = null
   watch(
@@ -311,7 +317,6 @@ export function useNativeViewOverlay(options: {
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', scheduleSync)
-    window.clearInterval(heartbeat)
     if (rafId !== null) cancelAnimationFrame(rafId)
     rafId = null
     resizeObserver?.disconnect()

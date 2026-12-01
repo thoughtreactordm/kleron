@@ -4,8 +4,8 @@ import { computed, reactive, ref } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 
-import { dockviewApi } from './layout'
-import { useChatStore } from './chat'
+import { dockviewApi } from './dockviewApi'
+import { useChatRoutingStore } from './chat/routing'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { kanbanCardPromptText } from '../utils/kanbanContextCard'
@@ -102,7 +102,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   const trays = reactive(new Map<string, ContextCard[]>())
 
   function keyOf(tray: TrayKey): string {
-    const key = tray === undefined ? useChatStore().currentConversationId : tray
+    const key = tray === undefined ? useChatRoutingStore().focusedConversationId : tray
     return key ?? CHAT_DRAFT_TRAY
   }
 
@@ -291,9 +291,9 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   // (WS35-11). A closing space takes its own conversations' trays with it.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceClose((spaceId) => {
-    const chat = useChatStore()
+    const routing = useChatRoutingStore()
     for (const key of [...trays.keys()]) {
-      if (chat.spaceOfConversation(key) === spaceId) trays.delete(key)
+      if (routing.spaceOfConversation(key) === spaceId) trays.delete(key)
     }
   })
 

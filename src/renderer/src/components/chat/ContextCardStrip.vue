@@ -14,7 +14,7 @@
       v-if="convCardCount === 0 && !isDragOver"
       class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
     >
-      <span class="type-micro text-muted/40 select-none"
+      <span class="type-micro text-dimmed select-none"
         >Drop items or files here to add context</span
       >
     </div>
@@ -176,23 +176,3 @@ function onDrop(e: DragEvent): void {
   }
 }
 </script>
-
-<style scoped>
-.scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-border) transparent;
-}
-
-.scrollbar-thin::-webkit-scrollbar {
-  height: 4px;
-}
-
-.scrollbar-thin::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: var(--ui-border);
-  border-radius: 2px;
-}
-</style>

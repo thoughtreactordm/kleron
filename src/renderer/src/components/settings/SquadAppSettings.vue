@@ -53,8 +53,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { FamiliarLoginItem } from '@shared/familiar/types'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import type { FamiliarLoginItem } from '@shared/familiar/squad'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { copyToClipboard } from '@renderer/utils/clipboard'
@@ -67,13 +67,7 @@ const props = defineProps<{
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
-const closeToTray = computed({
-  get: () => settingsStore.get('familiar.closeToTray') as boolean,
-  set: (on: boolean) => {
-    // The store reports a failed write itself.
-    void settingsStore.set('familiar.closeToTray', on)
-  }
-})
+const closeToTray = settingModel('familiar.closeToTray')
 
 // ── Start at login (D10) ─────────────────────────────────────────────────────
 

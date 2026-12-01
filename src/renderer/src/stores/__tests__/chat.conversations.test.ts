@@ -99,7 +99,7 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('resumed')
     expect(chat.chatSession.claudeSessionId).toBe('sess-xyz')
     expect(chat.chatSession.agentId).toBe('claude')
-    expect(chat.persistentStreamConvIds.has('resumed')).toBe(false)
+    expect(chat.hasPersistentStream('resumed')).toBe(false)
   })
 
   it('marks a still-alive persistent stream session as such on switch-in', async () => {
@@ -110,7 +110,7 @@ describe('chat store — conversation switching', () => {
     })
 
     await chat.switchConversation('live')
-    expect(chat.persistentStreamConvIds.has('live')).toBe(true)
+    expect(chat.hasPersistentStream('live')).toBe(true)
     expect(chat.chatSession.claudeSessionId).toBe('sess-live')
   })
 
@@ -143,7 +143,7 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('live')
     await flushFrame()
 
-    expect(chat.persistentStreamConvIds.has('live')).toBe(true)
+    expect(chat.hasPersistentStream('live')).toBe(true)
     expect(chat.streamingTurnTerminalId).toBe('stream:live')
     const tail = chat.messages.at(-1)
     expect(tail).toBeDefined()
@@ -176,7 +176,7 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('live-noturn')
     await flushFrame()
 
-    expect(chat.persistentStreamConvIds.has('live-noturn')).toBe(true)
+    expect(chat.hasPersistentStream('live-noturn')).toBe(true)
     expect(chat.streamingTurnTerminalId).toBeNull()
     const streaming = chat.messages.find((m) => m.streaming)
     expect(streaming).toBeUndefined()
@@ -253,7 +253,7 @@ describe('chat store — Fresh (start new chat)', () => {
     const c1 = 'conv-out'
     chat.currentConversationId = c1
     chat.startAgentMessage(streamTerminal(c1), 'Claude')
-    chat.persistentStreamConvIds.add(c1)
+    chat.markPersistentStream(c1)
 
     chat.startNewChat()
 
@@ -270,7 +270,7 @@ describe('chat store — Fresh (start new chat)', () => {
     const c1 = 'conv-out2'
     chat.currentConversationId = c1
     chat.startAgentMessage(streamTerminal(c1), 'Claude')
-    chat.persistentStreamConvIds.add(c1)
+    chat.markPersistentStream(c1)
 
     chat.startNewChat()
     h.emitStreamIdleEnd({ conversationId: c1, terminalId: streamTerminal(c1) })
@@ -456,7 +456,7 @@ describe('chat store — session status & streaming ids', () => {
     const convId = 'conv-status'
     expect(chat.getSessionStatus(convId)).toBeNull()
 
-    chat.persistentStreamConvIds.add(convId)
+    chat.markPersistentStream(convId)
     expect(chat.getSessionStatus(convId)).toBe('idle')
 
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
@@ -479,7 +479,7 @@ describe('chat store — session status & streaming ids', () => {
 
   it('endSession terminates a live session (model switch) and finalizes it as closed', () => {
     const convId = 'conv-switch'
-    chat.persistentStreamConvIds.add(convId)
+    chat.markPersistentStream(convId)
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
     expect(chat.getSessionStatus(convId)).toBe('streaming')
 
@@ -487,7 +487,7 @@ describe('chat store — session status & streaming ids', () => {
 
     // The CLI process is ended, the idle marker dropped, and the run finalizes.
     expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
-    expect(chat.persistentStreamConvIds.has(convId)).toBe(false)
+    expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getSessionStatus(convId)).toBe('closed')
   })
 
@@ -522,14 +522,14 @@ describe('chat store — session status & streaming ids', () => {
     // CLI process running for hours (20–40h phantom "runs", HUD lifetime timer
     // pinned to the dead session, run never renamed). Clear must tear it down.
     const convId = 'conv-clear-ends-session'
-    chat.persistentStreamConvIds.add(convId)
+    chat.markPersistentStream(convId)
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
     expect(chat.getSessionStatus(convId)).toBe('streaming')
 
     chat.clearChat(convId)
 
     expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
-    expect(chat.persistentStreamConvIds.has(convId)).toBe(false)
+    expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getMessagesFor(convId)).toEqual([])
   })
 
@@ -680,7 +680,7 @@ describe('chat store — session id persistence (resume binding)', () => {
       // ChatSession.sessionIds doc in chat.ts).
       expect(chat.chatSession.claudeSessionId).toBe('cascade-abc-123')
       expect(chat.chatSession.agentId).toBe('antigravity:cascade-test')
-      expect(chat.persistentStreamConvIds.has('conv-antigravity-resume')).toBe(true)
+      expect(chat.hasPersistentStream('conv-antigravity-resume')).toBe(true)
     })
   })
 })

@@ -7,6 +7,7 @@
     <UFieldGroup size="sm">
       <UInput
         v-model="input"
+        aria-label="Server URL"
         :placeholder="URL_PLACEHOLDER"
         autocomplete="off"
         spellcheck="false"

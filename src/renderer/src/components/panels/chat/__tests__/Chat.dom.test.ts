@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import Chat from '@renderer/components/panels/chat/Chat.vue'
+import { useChatStore } from '@renderer/stores/chat'
+import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
+
+// The chat panel's own a11y surface (WS49-3/5): a named composer, named
+// buttons, a polite live region that speaks turn boundaries, and a slash-command
+// typeahead driven from the composer's keyboard. The thread, sidebar and agent
+// bar are stubbed: they have their own tests and their own IPC.
+
+const CONV = 'conv-1'
+const SLASH = [
+  { name: 'review', description: 'Review the diff', source: 'builtin' },
+  { name: 'release', description: 'Cut a release', source: 'builtin' }
+]
+
+describe('Chat', () => {
+  let wrapper: VueWrapper
+
+  beforeEach(() => {
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [],
+      squadAsks: async () => [],
+      chatGetMessages: async () => ({ messages: [], hasMore: false }),
+      chatGetConversation: async () => null,
+      chatListSubagentRuns: async () => [],
+      listSlashCommands: async () => SLASH
+    })
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+  })
+
+  async function mountChat(): Promise<HTMLTextAreaElement> {
+    ;({ wrapper } = mountInApp(Chat, {
+      props: { conversationId: CONV },
+      global: {
+        stubs: {
+          ChatSidebar: true,
+          ChatMessageList: true,
+          AgentSelectorBar: true,
+          ChatUsageHUD: true,
+          ChatChangesCard: true,
+          HubChatWelcome: true
+        }
+      }
+    }))
+    await settle(5)
+    return document.querySelector<HTMLTextAreaElement>('textarea')!
+  }
+
+  async function type(el: HTMLTextAreaElement, value: string): Promise<void> {
+    el.focus()
+    el.value = value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+
+  const status = (): HTMLElement => document.querySelector('[role="status"]')!
+
+  it('mounts with a named composer and only named buttons', async () => {
+    const composer = await mountChat()
+    expect(composer).not.toBeNull()
+    expect(composer.getAttribute('aria-label')).toBe('Message')
+    for (const button of document.querySelectorAll('button')) {
+      const name = button.getAttribute('aria-label') ?? button.textContent?.trim()
+      expect(name, button.outerHTML).toBeTruthy()
+    }
+  })
+
+  it('keeps Send disabled until there is something to send', async () => {
+    const composer = await mountChat()
+    const send = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
+    expect(send().disabled).toBe(true)
+    await type(composer, 'hello')
+    expect(send().disabled).toBe(false)
+  })
+
+  it('announces turn starts and ends in a polite status region', async () => {
+    await mountChat()
+    expect(status().textContent).toBe('')
+    const chat = useChatStore()
+    chat.ensureConvState(CONV).streamingTurnTerminalId = 'term-1'
+    await settle()
+    expect(status().textContent).toBe('Agent is responding')
+    chat.ensureConvState(CONV).streamingTurnTerminalId = null
+    await settle()
+    expect(status().textContent).toBe('Agent finished responding')
+  })
+
+  it('drives the slash-command typeahead from the keyboard', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    chat.slashCommands = SLASH
+    const items = (): HTMLButtonElement[] =>
+      [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) =>
+        b.textContent?.trim().startsWith('/')
+      )
+
+    await type(composer, '/re')
+    expect(items().map((b) => b.querySelector('.font-medium')?.textContent)).toEqual([
+      '/review',
+      '/release'
+    ])
+
+    // Arrow keys move the highlight; Enter picks it into the composer.
+    press('ArrowDown', {}, composer)
+    press('Enter', {}, composer)
+    await settle()
+    expect(composer.value).toBe('/release ')
+    expect(items()).toHaveLength(0)
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('closes the slash-command typeahead on Escape without leaving the composer', async () => {
+    const composer = await mountChat()
+    useChatStore().slashCommands = SLASH
+    await type(composer, '/')
+    expect(document.body.textContent).toContain('/review')
+    press('Escape', {}, composer)
+    await settle()
+    expect(document.body.textContent).not.toContain('/review')
+    expect(document.activeElement).toBe(composer)
+  })
+})

@@ -21,7 +21,7 @@
 import { randomBytes } from 'node:crypto'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
-import type { DelegateRunResult } from './runners'
+import type { DelegateRunResult } from './runnerCore'
 import type { DelegateEscalation } from './router/resolveDelegate'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */

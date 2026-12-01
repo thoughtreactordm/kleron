@@ -32,11 +32,11 @@
     </div>
 
     <!-- Collapsible markdown preview -->
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut; the Show more button below is the keyboard control -->
     <div
       class="relative cursor-pointer px-3 pb-2"
       @click="expanded = !expanded"
     >
-      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
       <div
         class="chat-markdown text-sm leading-relaxed"
         :class="{ 'plan-card-collapsed': !expanded }"
@@ -46,9 +46,13 @@
         v-if="!expanded && isLong"
         class="pointer-events-none absolute inset-x-0 bottom-2 h-12 bg-gradient-to-t from-[var(--ui-bg)] to-transparent"
       />
+      <!-- The keyboard control for the preview: its click bubbles to the
+           wrapper's toggle, which is the mouse shortcut for the whole area. -->
       <button
         v-if="isLong"
+        type="button"
         class="mt-1 text-xs text-muted hover:text-default transition-colors"
+        :aria-expanded="expanded"
       >
         {{ expanded ? 'Show less' : 'Show more' }}
       </button>

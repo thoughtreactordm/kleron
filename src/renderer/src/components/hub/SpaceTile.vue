@@ -10,7 +10,7 @@
     size="sm"
     position="top-right"
     inset
-    :ui="{ base: 'ring-0' }"
+    :ui="{ base: 'ring-0 forced-color-adjust-none' }"
   >
     <!-- Rendered like the top menus and the panel "+": on hover or focus the
          tile becomes a tab reaching out to the peek sheet, hung just clear of
@@ -29,7 +29,7 @@
       <template #default="{ triggerRef, tabClass }">
         <UButton
           :ref="triggerRef"
-          :aria-label="`${space.name}${current ? ' (current)' : ''}`"
+          :aria-label="ariaLabel"
           :aria-current="current ? 'page' : undefined"
           color="neutral"
           variant="ghost"
@@ -73,6 +73,13 @@ function onPeek(value: boolean): void {
 }
 
 const status = computed(() => spaceStatus(props.space))
+
+// The chip's colour says running or needs-you; the name says it too.
+const STATUS_SPOKEN = { running: ', working', 'needs-you': ', needs you', idle: '' } as const
+const ariaLabel = computed(
+  () =>
+    `${props.space.name}${props.current ? ' (current)' : ''}${props.space.live ? STATUS_SPOKEN[status.value] : ''}`
+)
 
 // Open spaces are small cards, the same surface and ring as the panels, so
 // they read in light and dark modes alike. The current one carries the

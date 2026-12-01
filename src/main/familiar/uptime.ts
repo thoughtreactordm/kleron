@@ -1,37 +1,32 @@
 // familiar/uptime.ts — keeps Kleron up while Familiar is on (spec-familiar D10,
 // §5.9): close to tray, a hidden start at login, the squad's tray items, the
-// login item, and the quit prompt. Electron-bound; index.ts installs it once,
+// login item and its Settings read. Electron-bound; index.ts installs it once,
 // after settings load and before the window is created.
 
-import { app, dialog, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
+import { app, dialog, type MenuItemConstructorOptions } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
 import { SQUAD_CHANGED_CHANNEL, type Familiar } from '../../shared/familiar/squad'
 import type { SquadFamiliarStatus } from '../../shared/familiar/squadThread'
-import type { FamiliarLoginItem } from '../../shared/familiar/types'
+import { FAMILIAR_IPC, type FamiliarLoginItem } from '../../shared/familiar/squad'
 import { describeSlot, systemTimeZone } from '../../shared/familiar/wallClock'
 import { NOTIFICATIONS_IPC, type NotificationTarget } from '../../shared/notifications'
 import { getStartAtLogin, setStartAtLogin, startedAtLogin } from '../platform'
 import { settingsService } from '../services/SettingsService'
 import { showOsNotification } from '../services/notifications/os'
 import { onBroadcast } from '../services/windowBroadcast'
-import { guardedQuit, setQuitPrompt } from '../window/closeGuard'
 import {
-  getMainWindow,
   installWindowLifecycle,
   refreshTray,
   setTrayBadge,
   showAndSend
 } from '../window/WindowManager'
-import type { FamiliarHost } from './FamiliarHost'
-import { getFamiliarHost, parkRunsOnQuit } from './familiarHostMain'
 import type { SquadHost } from './squad/SquadHost'
 import { getSquadHost, getSquadRoster } from './squad/squadMain'
 import { nextSchedule } from './squad/squadStatus'
+import { handleIpc } from '../ipc/typedIpc'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
-
-const familiarName = (): string => 'Familiar'
 
 /** Closing the window hides it, and closing every window doesn't quit. */
 export function familiarKeepsAppRunning(): boolean {
@@ -235,74 +230,6 @@ function refreshTraySoon(): void {
   }, 250)
 }
 
-// ── Quit prompt (Krew D21–D22) ───────────────────────────────────────────────
-
-let asking: Promise<boolean> | null = null
-
-const activeRuns = (): number => getFamiliarHost()?.engine.activeRuns ?? 0
-
-/** Resolves true to go on quitting. */
-function quitPrompt(): Promise<boolean> {
-  const host = getFamiliarHost()
-  if (!host || host.engine.activeRuns === 0) {
-    parkRunsOnQuit(false)
-    return Promise.resolve(true)
-  }
-  // A second Quit while the dialog is up waits on the same answer.
-  asking ??= ask(host).finally(() => {
-    asking = null
-  })
-  return asking
-}
-
-async function ask(host: FamiliarHost): Promise<boolean> {
-  const count = host.engine.activeRuns
-  const runs = count === 1 ? 'a run' : `${count} runs`
-  const options: MessageBoxOptions = {
-    type: 'question',
-    title: 'Quit Kleron',
-    message: `${familiarName()} has ${runs} in progress`,
-    detail:
-      'Pause and quit parks them; resume them from the inbox later. Finish current runs lets them end and starts nothing new, then quits.',
-    buttons: ['Stay', 'Pause and quit', 'Finish current runs, then quit'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true
-  }
-  // Works with the window hidden in the tray: a parentless dialog needs no window.
-  const win = getMainWindow()
-  const { response } =
-    win && !win.isDestroyed() && win.isVisible()
-      ? await dialog.showMessageBox(win, options)
-      : await dialog.showMessageBox(options)
-
-  if (response === 1) {
-    host.engine.setDraining(false)
-    parkRunsOnQuit(true)
-    return true
-  }
-  parkRunsOnQuit(false)
-  if (response === 2) {
-    finishThenQuit(host)
-    return false
-  }
-  // Stay. This also calls off an earlier "finish current runs, then quit".
-  host.engine.setDraining(false)
-  refreshTray()
-  return false
-}
-
-function finishThenQuit(host: FamiliarHost): void {
-  if (host.engine.isDraining) return
-  host.engine.setDraining(true)
-  refreshTray()
-  void host.engine.idle().then(() => {
-    // Called off (Stay), or Familiar was turned off meanwhile.
-    if (getFamiliarHost() !== host || !host.engine.isDraining) return
-    guardedQuit(getMainWindow())
-  })
-}
-
 // ── Install ──────────────────────────────────────────────────────────────────
 
 let installed = false
@@ -313,10 +240,9 @@ export function installFamiliarUptime(): void {
   installed = true
   installWindowLifecycle({
     hideOnClose: familiarKeepsAppRunning,
-    askBeforeQuit: () => activeRuns() > 0,
     trayItems
   })
-  setQuitPrompt(quitPrompt)
+  handleIpc(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
   onBroadcast((channel) => {
     if (channel === SQUAD_CHANGED_CHANNEL) refreshTraySoon()
   })

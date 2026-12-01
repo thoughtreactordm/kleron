@@ -9,7 +9,7 @@ import type {
   FamiliarFurColor,
   FamiliarSpeciesId,
   FamiliarTone
-} from '@shared/familiar/types'
+} from '@shared/familiar/avatar'
 
 export type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone }
 

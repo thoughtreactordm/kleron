@@ -28,17 +28,29 @@
         v-for="(pane, index) in panes"
         :key="pane.id"
       >
-        <!-- Drag handle between panes -->
+        <!-- Drag handle between panes; focus it and use the arrow keys too.
+             Its value is the left pane's share of the group, in percent. -->
         <div
           v-if="index > 0"
-          class="w-1 cursor-col-resize bg-neutral-950/40 hover:bg-primary/30 active:bg-primary/50 shrink-0"
+          role="separator"
+          tabindex="0"
+          aria-label="Resize terminal panes"
+          aria-orientation="vertical"
+          :aria-valuenow="Math.round(paneWidths[index - 1])"
+          :aria-valuemin="PANE_MIN_PERCENT"
+          :aria-valuemax="Math.round(pairWidth(index) - PANE_MIN_PERCENT)"
+          class="w-1 cursor-col-resize bg-neutral-950/40 hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 outline-none shrink-0"
           @mousedown="startResize(index, $event)"
+          @keydown="onResizeKey(index, $event)"
         />
-        <!-- Pane -->
+        <!-- Pane. Focus landing anywhere inside (Tab into the terminal) makes it
+             the active pane, as a click does. -->
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- @focusin is the keyboard path -->
         <div
           class="min-w-[200px] overflow-hidden"
           :style="{ width: paneWidths[index] + '%' }"
           @click="terminalStore.setActivePane(groupId, pane.id)"
+          @focusin="terminalStore.setActivePane(groupId, pane.id)"
         >
           <TerminalPanel
             :group-id="groupId"
@@ -49,25 +61,23 @@
               v-if="index === panes.length - 1"
               #tools
             >
-              <UTooltip text="New terminal panel">
-                <UButton
-                  icon="i-lucide-copy-plus"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click.stop="handleNewPanel"
-                />
-              </UTooltip>
-              <UTooltip :text="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'">
-                <UButton
-                  icon="i-lucide-columns-2"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :disabled="panes.length >= 3"
-                  @click.stop="handleSplit"
-                />
-              </UTooltip>
+              <IconButton
+                label="New terminal panel"
+                icon="i-lucide-copy-plus"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                @click.stop="handleNewPanel"
+              />
+              <IconButton
+                :label="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
+                icon="i-lucide-columns-2"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="panes.length >= 3"
+                @click.stop="handleSplit"
+              />
             </template>
           </TerminalPanel>
         </div>
@@ -105,12 +115,14 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import TerminalPanel from './TerminalPanel.vue'
 import PanelEmpty from './panels/_shared/PanelEmpty.vue'
+import { separatorKeyValue } from '@renderer/utils/separatorKeys'
 
 const props = defineProps<{
   groupId: string
@@ -186,6 +198,28 @@ function doClosePane(paneId: string): void {
   }
 }
 
+/** The narrowest a pane can be resized to, as a percentage of the group. */
+const PANE_MIN_PERCENT = 10
+
+/** The combined width of the two panes either side of the handle at `rightIndex`. */
+function pairWidth(rightIndex: number): number {
+  return paneWidths.value[rightIndex - 1] + paneWidths.value[rightIndex]
+}
+
+function onResizeKey(rightIndex: number, e: KeyboardEvent): void {
+  const leftIndex = rightIndex - 1
+  const total = pairWidth(rightIndex)
+  const next = separatorKeyValue(e, paneWidths.value[leftIndex], {
+    min: PANE_MIN_PERCENT,
+    max: total - PANE_MIN_PERCENT,
+    step: 5
+  })
+  if (next === null) return
+  e.preventDefault()
+  paneWidths.value[leftIndex] = next
+  paneWidths.value[rightIndex] = total - next
+}
+
 // Drag resize logic — follows App.vue startTerminalResize pattern
 function startResize(rightIndex: number, e: MouseEvent): void {
   e.preventDefault()
@@ -200,7 +234,10 @@ function startResize(rightIndex: number, e: MouseEvent): void {
   function onMouseMove(ev: MouseEvent): void {
     const delta = ev.clientX - startX
     const deltaPercent = (delta / containerWidth) * 100
-    const newLeft = Math.max(10, Math.min(totalWidth - 10, startWidths[leftIndex] + deltaPercent))
+    const newLeft = Math.max(
+      PANE_MIN_PERCENT,
+      Math.min(totalWidth - PANE_MIN_PERCENT, startWidths[leftIndex] + deltaPercent)
+    )
     paneWidths.value[leftIndex] = newLeft
     paneWidths.value[rightIndex] = totalWidth - newLeft
   }

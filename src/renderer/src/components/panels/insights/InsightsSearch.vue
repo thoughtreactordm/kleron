@@ -3,6 +3,7 @@
        Settings' (PanelHeader's reference). -->
   <UInput
     v-model="query"
+    :aria-label="placeholder"
     :placeholder="placeholder"
     size="sm"
     icon="i-lucide-search"

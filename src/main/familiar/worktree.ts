@@ -9,7 +9,79 @@ import fs from 'fs'
 import path from 'path'
 import { createGit } from '../git/gitService'
 import { ensureGitignore } from '../git/WorktreeService'
-import { DirtyWorktreeError, type FamiliarGit, type WorktreeState } from './RunEngine'
+
+/** What a worktree holds right now, against the commit its branch was cut from. */
+export interface WorktreeState {
+  branch: string | null
+  commits: string[]
+  dirtyFiles: string[]
+}
+
+/** The worktree has uncommitted changes and isn't on the run's branch. */
+export class DirtyWorktreeError extends Error {
+  constructor(readonly files: string[]) {
+    super(`The Familiar worktree has uncommitted changes (${files.slice(0, 5).join(', ')})`)
+  }
+}
+
+/** Git, always against the access's project (see `worktree.ts`). */
+export interface FamiliarGit {
+  /** Create the project's Familiar worktree if it's missing; returns its path. */
+  ensureWorktree(projectRoot: string): Promise<string>
+  /** The main checkout's HEAD commit. */
+  head(projectRoot: string): Promise<string>
+  /** The branch the main checkout has checked out; null on a detached HEAD. */
+  checkedOutBranch(projectRoot: string): Promise<string | null>
+  /** The project's default branch tip (`origin/HEAD`, else `main` / `master`), else HEAD. */
+  defaultHead(projectRoot: string): Promise<string>
+  /** Detach a clean worktree at `commit`, for an upkeep run. Throws `DirtyWorktreeError`. */
+  detach(worktree: string, commit: string): Promise<void>
+  /** Check `branch` out in the worktree, cutting it from `base` when new. Throws `DirtyWorktreeError`. */
+  checkout(worktree: string, branch: string, base: string): Promise<void>
+  inspect(worktree: string, base: string | undefined): Promise<WorktreeState>
+  /** Drop the branch's work: reset the worktree off it and delete it. */
+  discard(projectRoot: string, worktree: string, branch: string): Promise<void>
+  /**
+   * Drop the worktree's uncommitted changes, keeping `branch` and its commits.
+   * Throws when the worktree isn't on `branch`.
+   */
+  resetChanges(worktree: string, branch: string): Promise<void>
+  /**
+   * Detach a clean worktree from `branch` so you can check the branch out
+   * elsewhere. A dirty worktree keeps it, for the inbox's Resume.
+   */
+  release(worktree: string, branch: string): Promise<void>
+  branchExists(projectRoot: string, branch: string): Promise<boolean>
+  /** `git diff <base>` in the worktree: the branch's commits plus its uncommitted edits. */
+  patch(worktree: string, base: string): Promise<string>
+  /** A local branch's tip commit; null when there's no such branch. */
+  branchTip(projectRoot: string, branch: string): Promise<string | null>
+  /** Create `branch` at `sha` without checking it out. Throws when it exists. */
+  cutBranch(projectRoot: string, branch: string, sha: string): Promise<void>
+  /** Commits on `to` that `from` lacks (`git log from..to`), newest first. */
+  commitsBetween(projectRoot: string, from: string, to: string): Promise<string[]>
+  /** `git log --oneline from..to`, newest first, at most `max` lines. */
+  onelineLog(projectRoot: string, from: string, to: string, max: number): Promise<string[]>
+  /**
+   * `git merge --ff-only <branch>` into `target`, in a clean worktree that
+   * ends detached; returns `target`'s new tip. Throws when it can't fast-forward.
+   */
+  fastForward(worktree: string, target: string, branch: string): Promise<string>
+  /** Delete a local branch no worktree has out. A missing one is fine. */
+  deleteBranch(projectRoot: string, branch: string): Promise<void>
+  /** Whether `commit` is an ancestor of (or is) `ref`: `git merge-base --is-ancestor`. */
+  isAncestor(projectRoot: string, commit: string, ref: string): Promise<boolean>
+  /**
+   * Merge `commit` into `branch` in a clean worktree that ends detached. On a
+   * conflict the merge is aborted and the conflicted files come back.
+   */
+  mergeInto(worktree: string, branch: string, commit: string, message: string): Promise<MergeResult>
+  /** Write `content` to `name` in the worktree's own git dir (never committed); returns its path. */
+  writeGitFile(worktree: string, name: string, content: string): Promise<string>
+}
+
+/** A merge's outcome: the branch's new tip, or the files that conflicted. */
+export type MergeResult = { ok: true; sha: string } | { ok: false; conflicts: string[] }
 
 export const FAMILIAR_WORKTREE_DIR = path.join('.claude', 'worktrees', 'familiar')
 

@@ -1,5 +1,4 @@
 import { tmpdir } from 'os'
-import { ipcMain } from 'electron'
 import {
   antigravityVendorOfModelId,
   type AntigravityCatalogHealth,
@@ -17,6 +16,8 @@ import {
 } from '../adapters/antigravity/agyApiAuth'
 import { cachedAgyCatalog, loadAgyCatalog } from '../adapters/antigravity/agyCatalog'
 import { AGY_DISABLED_MESSAGE } from '../adapters/antigravity/agyChat'
+import { secretsReady } from '../services/secretsHost'
+import { handleIpc } from './typedIpc'
 
 export interface AntigravityModelInfo {
   key: string
@@ -40,6 +41,7 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
     return degraded('not-installed', `\`agy\` was not found. ${AGY_NOT_INSTALLED_REMEDY}`, false)
   }
   let signIn: AgySignIn
+  await secretsReady()
   try {
     signIn = agyChatSignIn()
   } catch (err) {
@@ -82,12 +84,9 @@ export function registerAntigravityHandlers(): void {
   // Filesystem-only probe (`agy` on PATH, never spawned) so pickers can reserve
   // the Antigravity slot at boot while discovery itself stays lazy. Off reads
   // as not installed, so nothing even probes for the binary.
-  ipcMain.handle(
-    'antigravity:isInstalled',
-    (): boolean => readAntigravityEnabled() && agyInstalled()
-  )
+  handleIpc('antigravity:isInstalled', (): boolean => readAntigravityEnabled() && agyInstalled())
 
-  ipcMain.handle(
+  handleIpc(
     'antigravity:listModels',
     async (_event, force?: unknown): Promise<AntigravityModelList> => {
       if (!readAntigravityEnabled()) {

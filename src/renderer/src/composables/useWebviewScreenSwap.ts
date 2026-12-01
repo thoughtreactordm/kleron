@@ -1,6 +1,7 @@
 import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
 import { useOverlayObserver } from './useOverlayObserver'
-import { isPanelDragging } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
+import { useLayoutStore } from '@renderer/stores/layout'
 
 /**
  * Swaps a live WebContentsView for a static screenshot when DOM overlays
@@ -46,6 +47,7 @@ export function useWebviewScreenSwap(
   const manageVisibility = options.manageVisibility ?? true
   const screenshotUri = ref<string | null>(null)
   const { overlayActive } = useOverlayObserver()
+  const { isPanelDragging } = storeToRefs(useLayoutStore())
 
   // veiled: the grid is fading to or from the Hub, so the still frame moves
   // with it; behind the Hub or in a hidden grid, nothing shows.

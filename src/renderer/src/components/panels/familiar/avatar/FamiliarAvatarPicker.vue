@@ -168,7 +168,7 @@ import {
   type FamiliarAvatar as FamiliarLook,
   type FamiliarEyeColor,
   type FamiliarSpeciesId
-} from '@shared/familiar/types'
+} from '@shared/familiar/avatar'
 import { notifyError } from '@renderer/utils/notifyError'
 import FamiliarAvatar from './FamiliarAvatar.vue'
 import { accentFill, EXPR, PAL, SPECIES, TONES, type FamiliarExpression } from './kit'

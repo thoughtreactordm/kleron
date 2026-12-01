@@ -10,7 +10,15 @@
 // Kept free of Pinia and .vue imports so node-only unit tests can use it.
 // =============================================================================
 
-import { inject, ref, watch, type ComputedRef, type InjectionKey, type Ref } from 'vue'
+import {
+  inject,
+  onScopeDispose,
+  ref,
+  watch,
+  type ComputedRef,
+  type InjectionKey,
+  type Ref
+} from 'vue'
 import type { SpaceId } from '@shared/spaces'
 import { shownSpaceId } from './spaceScope'
 
@@ -40,6 +48,33 @@ export const SPACE_GRID: InjectionKey<SpaceGrid> = Symbol('spaceGrid')
 /** The grid this component is mounted in, or null outside one (the Hub, a popout). */
 export function useSpaceGrid(): SpaceGrid | null {
   return inject(SPACE_GRID, null)
+}
+
+/**
+ * A `setInterval` that only runs while `veiled` is false, cleared with the
+ * caller's scope. Hidden grids are frozen, but a frozen scope doesn't stop a
+ * timer: this does. The watcher is sync so the timer stops as the veil rises,
+ * before the freeze would hold it.
+ */
+export function useUnveiledInterval(
+  veiled: Readonly<Ref<boolean>>,
+  tick: () => void,
+  ms: number
+): void {
+  let handle: number | null = null
+  const stop = (): void => {
+    if (handle !== null) window.clearInterval(handle)
+    handle = null
+  }
+  watch(
+    veiled,
+    (v) => {
+      if (v) stop()
+      else if (handle === null) handle = window.setInterval(tick, ms)
+    },
+    { flush: 'sync', immediate: true }
+  )
+  onScopeDispose(stop)
 }
 
 /** Shown spaces, most recent first. Closed spaces leave it through `forgetShown`. */

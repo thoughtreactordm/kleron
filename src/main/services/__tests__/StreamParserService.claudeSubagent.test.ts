@@ -6,7 +6,7 @@ import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
 // Electron-free ([[vitest-no-electron-stub]]).
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 type AgentParserInstance = InstanceType<typeof AgentParser>
 
 /** Drive an AgentParser with raw NDJSON frames and collect every StreamEvent.

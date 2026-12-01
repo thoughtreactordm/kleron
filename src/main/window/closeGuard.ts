@@ -20,7 +20,8 @@
 // only once it shows a prompt that waits on the user.
 // =============================================================================
 
-import { app, ipcMain, type BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
+import { onIpcMessage } from '../ipc/typedIpc'
 
 const ACK_TIMEOUT_MS = 5000
 
@@ -72,31 +73,9 @@ export function resetCloseGuard(): void {
   clearAckTimer()
 }
 
-/** Resolves false to cancel the quit. Asked before the renderer is. */
-export type QuitPrompt = () => Promise<boolean>
-
-let quitPrompt: QuitPrompt | null = null
-
-/** Install the one quit prompt (Familiar's, while runs are active). */
-export function setQuitPrompt(prompt: QuitPrompt | null): void {
-  quitPrompt = prompt
-}
-
 /** Quit through the guard. Used by Kleron's own Quit menu and tray entries. */
 export function guardedQuit(win: BrowserWindow | null): void {
-  const quit = (): void => {
-    if (mayClose(win, true)) app.quit()
-  }
-  if (!quitPrompt) return quit()
-  quitPrompt().then(
-    (go) => {
-      if (go) quit()
-    },
-    (err) => {
-      console.error('[closeGuard] quit prompt failed; quitting:', err)
-      quit()
-    }
-  )
+  if (mayClose(win, true)) app.quit()
 }
 
 export function registerCloseGuard(getWindow: () => BrowserWindow | null): void {
@@ -109,8 +88,8 @@ export function registerCloseGuard(getWindow: () => BrowserWindow | null): void 
 
   // The renderer is handling it (and may be waiting on the user): stop the
   // no-answer timeout.
-  ipcMain.on('app:close-ack', () => clearAckTimer())
-  ipcMain.on('app:close-response', (_event, proceedWithClose: boolean) => {
+  onIpcMessage('app:close-ack', () => clearAckTimer())
+  onIpcMessage('app:close-response', (_event, proceedWithClose: boolean) => {
     if (proceedWithClose) {
       proceed(getWindow())
       return

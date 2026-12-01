@@ -1,22 +1,8 @@
-import { ipcMain } from 'electron'
-import { kanbanService, kanbanServiceFor } from '../services/KanbanService'
+import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath } from '../services/projectState'
-import { releaseChatAssignmentOnReview } from '../services/TaskWorktreeService'
-import type { KanbanCard, KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
-
-/**
- * When a card lands in `in-review`, release any chat-only checkout so the agent
- * hands the card back to the user (WS1-15). Covers the UI drag/drop + IPC write
- * paths; the MCP tools call the same release directly. Best-effort.
- */
-function afterCardWrite(card: KanbanCard): KanbanCard {
-  if (card.status === 'in-review') {
-    const projectPath = getCurrentProjectPath()
-    if (projectPath) releaseChatAssignmentOnReview(projectPath, card.taskId)
-  }
-  return card
-}
+import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+import { handleIpc } from './typedIpc'
 
 /**
  * Initialize `root`'s board when its space opens IF the user opted into it
@@ -40,39 +26,37 @@ export function maybeAutoInitKanban(root: string): void {
  * panel drives the board through these channels.
  */
 export function registerKanbanHandlers(): void {
-  ipcMain.handle('kanban:isInitialized', () => kanbanService.isInitialized())
+  handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
 
-  ipcMain.handle('kanban:init', () => kanbanService.init())
+  handleIpc('kanban:init', () => kanbanService.init())
 
   // A root reads that project's board (Familiar's directive form, for its access's project).
-  ipcMain.handle('kanban:getBoard', (_event, root?: string) =>
+  handleIpc('kanban:getBoard', (_event, root?: string) =>
     (typeof root === 'string' && root ? kanbanServiceFor(root) : kanbanService).getBoard()
   )
 
-  ipcMain.handle('kanban:listCards', (_event, filter?: { status?: string }) =>
+  handleIpc('kanban:listCards', (_event, filter?: { status?: string }) =>
     kanbanService.listCards(filter)
   )
 
-  ipcMain.handle('kanban:getCard', (_event, taskId: string) => kanbanService.getCard(taskId))
+  handleIpc('kanban:getCard', (_event, taskId: string) => kanbanService.getCard(taskId))
 
-  ipcMain.handle('kanban:createCard', (_event, input: KanbanCardCreate) =>
+  handleIpc('kanban:createCard', (_event, input: KanbanCardCreate) =>
     kanbanService.createCard(input)
   )
 
-  ipcMain.handle('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) =>
-    afterCardWrite(kanbanService.updateCard(taskId, patch))
+  handleIpc('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) =>
+    releaseCheckoutOnReview(kanbanService.updateCard(taskId, patch), getCurrentProjectPath())
   )
 
-  ipcMain.handle('kanban:moveCard', (_event, taskId: string, status: string, order?: number) =>
-    afterCardWrite(kanbanService.moveCard(taskId, status, order))
+  handleIpc('kanban:moveCard', (_event, taskId: string, status: string, order?: number) =>
+    releaseCheckoutOnReview(kanbanService.moveCard(taskId, status, order), getCurrentProjectPath())
   )
 
-  ipcMain.handle('kanban:deleteCard', (_event, taskId: string) =>
+  handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
   )
 
   // Return the absolute path to a card file so the renderer can open it externally.
-  ipcMain.handle('kanban:getCardPath', (_event, taskId: string) =>
-    kanbanService.getCardPath(taskId)
-  )
+  handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
 }

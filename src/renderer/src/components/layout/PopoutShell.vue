@@ -23,7 +23,8 @@
               class="ml-auto flex items-center gap-1"
               style="-webkit-app-region: no-drag"
             >
-              <UButton
+              <IconButton
+                label="Dock back into the main window"
                 icon="i-lucide-arrow-left-to-line"
                 size="xs"
                 variant="ghost"
@@ -31,7 +32,8 @@
                 :ui="{ base: 'opacity-60 hover:opacity-100' }"
                 @click="dockBack"
               />
-              <UButton
+              <IconButton
+                label="Close window"
                 icon="i-lucide-x"
                 size="xs"
                 variant="ghost"
@@ -73,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind } from '@shared/panelId'
@@ -93,9 +96,7 @@ import GlobalTooltip from '../GlobalTooltip.vue'
 
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
-import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
-import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
-import GitPanel from '../panels/GitPanel.vue'
+import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import ProsePanel from '../panels/ProsePanel.vue'
@@ -111,7 +112,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
   chat: ChatPanel,
   terminal: TerminalPanel,
-  agents: AgentsPanelWrapper,
+  agents: AgentsPanel,
   git: GitPanel,
   history: HistoryPanel,
   prose: ProsePanel,

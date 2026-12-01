@@ -15,7 +15,7 @@ import type {
   FamiliarScheduleKind,
   FamiliarScheduleOwner,
   FamiliarTopic
-} from '../../shared/familiar/types'
+} from '../../shared/familiar/squad'
 
 /**
  * One schedule source's row: `schedule_state` (familiar 002_schedule_state.sql)

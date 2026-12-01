@@ -20,6 +20,8 @@
             ref="bodyRef"
             class="group/msg"
             :class="contentSpacingClass"
+            @pointerenter="armed = true"
+            @focusin="armed = true"
           >
             <UBadge
               v-if="msg.agentLabel"
@@ -48,7 +50,7 @@
             />
 
             <!-- Fallback: plain content -->
-            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
             <div
               v-else-if="fallbackContentHtml"
               class="chat-markdown text-base leading-relaxed"
@@ -80,43 +82,39 @@
             <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
             <div
               v-if="!msg.streaming"
-              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
             >
-              <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
-                <UButton
-                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click="copyMessage"
-                />
-              </UTooltip>
-              <UTooltip
+              <IconButton
+                :label="isMsgCopied ? 'Copied!' : 'Copy'"
+                :tooltip="armed"
+                :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                @click="copyMessage"
+              />
+              <IconButton
                 v-if="speechEnabled"
-                :text="isThisSpeaking ? 'Stop' : 'Speak'"
-              >
-                <UButton
-                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
-                  :loading="isThisBusy"
-                  size="xs"
-                  variant="ghost"
-                  :color="isThisSpeaking ? 'primary' : 'neutral'"
-                  @click="toggleSpeak"
-                />
-              </UTooltip>
-              <UTooltip
+                :label="isThisSpeaking ? 'Stop' : 'Speak'"
+                :tooltip="armed"
+                :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                :loading="isThisBusy"
+                size="xs"
+                variant="ghost"
+                :color="isThisSpeaking ? 'primary' : 'neutral'"
+                @click="toggleSpeak"
+              />
+              <IconButton
                 v-if="isLastAssistantMessage"
-                text="Retry"
-              >
-                <UButton
-                  icon="i-lucide-rotate-ccw"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :disabled="convIsStreaming"
-                  @click="emit('retry')"
-                />
-              </UTooltip>
+                label="Retry"
+                :tooltip="armed"
+                icon="i-lucide-rotate-ccw"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :disabled="convIsStreaming"
+                @click="emit('retry')"
+              />
             </div>
           </div>
         </div>
@@ -126,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { useChatStore } from '@renderer/stores/chat'
@@ -143,6 +141,7 @@ import {
   type PlanPart
 } from '@renderer/composables/useMessageSegments'
 import MessageParts from './MessageParts.vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import type { ChatMessage } from '../../types'
 
@@ -191,6 +190,12 @@ const {
   roundSummary
 } = useMessageSegments(toRef(props, 'msg'))
 
+/**
+ * The action bar's tooltips mount on the first hover or focus, not with every
+ * message in a long thread (see LazyTooltip).
+ */
+const armed = ref(false)
+
 // ── Message copy ──────────────────────────────────────────────────────────────
 
 const isMsgCopied = ref(false)
@@ -205,6 +210,9 @@ async function copyMessage(): Promise<void> {
     isMsgCopied.value = false
   }, 2000)
 }
+onBeforeUnmount(() => {
+  if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
+})
 
 // ── Right-click menu ──────────────────────────────────────────────────────────
 // It takes the right-click from the global edit menu, so it copies too: the

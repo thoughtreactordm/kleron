@@ -1,8 +1,7 @@
 // familiar/policy/git.ts — classify `git` and `gh` invocations (spec-familiar
-// §6, D13). Remote-changing commands carry a `GitAction` so a one-shot grant
-// can match them on action, branch or PR number, and remote — not on the exact
-// command string, so a harmless extra flag still passes and a force flag never
-// does.
+// §6, D13). Remote-changing commands carry a `GitAction` (action, branch or PR
+// number, remote, and any force flag), so the squad's hard lines and hand-backs
+// read what a command does, not its exact string.
 
 import type { ActionClass, GitAction } from './types'
 
@@ -81,7 +80,7 @@ const GIT_LOCAL_WRITE = new Set([
  */
 const GIT_GLOBAL_VALUE = new Set(['--namespace', '--exec-path', '--super-prefix', '--config-env'])
 
-/** `git push` flags no grant can cover (D13). */
+/** `git push` flags that force or delete (D13). */
 const PUSH_FORBIDDEN = new Set([
   '-f',
   '--force',

@@ -1,11 +1,11 @@
 <template>
   <div
     class="chat-card"
-    :class="{ 'tool-card--error': status === 'failed' }"
+    :class="{ 'chat-card--error': status === 'failed' }"
     :style="{ '--tool-hue': hue }"
   >
     <div
-      class="chat-card-header tool-card-header tool-card-header--clickable"
+      class="chat-card-header chat-card-header--clickable"
       role="button"
       tabindex="0"
       @click="toggleOpen"
@@ -162,7 +162,7 @@
 
     <div
       v-if="isOpen"
-      class="tool-card-body"
+      class="chat-card-body"
     >
       <SubagentDetail
         :task="props.task"
@@ -321,34 +321,3 @@ watch(
   }
 )
 </script>
-
-<style scoped>
-.tool-card--error {
-  --tool-card-bg: color-mix(
-    in oklab,
-    var(--ui-bg-elevated) 35%,
-    color-mix(in oklab, var(--ui-error) 6%, var(--ui-bg))
-  );
-  --tool-card-border: color-mix(in oklab, var(--ui-border) 70%, var(--ui-error));
-}
-
-.tool-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
-}
-
-.tool-card-header--clickable {
-  cursor: pointer;
-}
-
-.tool-card-header--clickable:hover {
-  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
-}
-
-.tool-card-body {
-  border-top: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
-}
-</style>

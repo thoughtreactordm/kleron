@@ -25,6 +25,7 @@ import { ptyRegistry } from '../services/ptyRegistry'
 import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
+import { setMainWindow } from './mainWindowRef'
 import { shouldReloadAppAfterFailedLoad } from './failedLoad'
 import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
@@ -50,8 +51,6 @@ let appQuitting = false
 export interface WindowLifecycleHooks {
   /** Closing the window hides it to the tray instead. */
   hideOnClose(): boolean
-  /** Closing the window would quit the app, and the quit prompt has something to ask. */
-  askBeforeQuit(): boolean
   /** Familiar's tray items while it's on, else null. `badge` is the waiting count. */
   trayItems(badge: number): MenuItemConstructorOptions[] | null
 }
@@ -67,9 +66,7 @@ export function installWindowLifecycle(next: WindowLifecycleHooks): void {
   })
 }
 
-export function getMainWindow(): BrowserWindow | null {
-  return mainWindow
-}
+export { getMainWindow } from './mainWindowRef'
 
 /** Bring the main window up, creating it if there is none. */
 export function showMainWindow(): BrowserWindow {
@@ -260,6 +257,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       nodeIntegration: false
     }
   })
+  setMainWindow(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     if (!isMac()) {
@@ -274,12 +272,6 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       if (hooks?.hideOnClose()) {
         event.preventDefault()
         mainWindow?.hide()
-        return
-      }
-      // Off macOS, closing the window quits; let the quit prompt ask first.
-      if (!isMac() && hooks?.askBeforeQuit()) {
-        event.preventDefault()
-        guardedQuit(mainWindow)
         return
       }
     }

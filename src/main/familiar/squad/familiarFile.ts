@@ -7,7 +7,7 @@ import {
   FAMILIAR_FUR_COLORS,
   FAMILIAR_SPECIES_IDS,
   FAMILIAR_TONES
-} from '../../../shared/familiar/types'
+} from '../../../shared/familiar/avatar'
 import {
   FAMILIAR_ID_PATTERN,
   SQUAD_EVENT_TRIGGERS,

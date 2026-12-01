@@ -73,7 +73,8 @@
 import { computed, nextTick, ref, watch, onUnmounted, type CSSProperties } from 'vue'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useLayoutStore, dockviewApi, workspaceMode } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 interface TourStep {
@@ -151,6 +152,7 @@ const steps = computed<TourStep[]>(() => [
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 const layoutStore = useLayoutStore()
+const { workspaceMode } = storeToRefs(layoutStore)
 const commandPalette = useCommandPaletteStore()
 
 const index = ref(0)

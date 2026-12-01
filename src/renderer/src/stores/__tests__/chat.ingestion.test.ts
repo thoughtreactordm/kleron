@@ -81,7 +81,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     const convId = 'conv-B'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    chat.persistentStreamConvIds.add(convId)
+    chat.markPersistentStream(convId)
     const msgId = chat.startAgentMessage(term, 'Claude')
 
     h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'done' }))
@@ -91,7 +91,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.streaming).toBe(false)
     expect(chat.streamingTurnTerminalId).toBeNull()
     // turn:end does NOT record a session-end reason — the process stays alive.
-    expect(chat.persistentStreamConvIds.has(convId)).toBe(true)
+    expect(chat.hasPersistentStream(convId)).toBe(true)
     expect(chat.getSessionStatus(convId)).toBe('idle')
   })
 

@@ -16,8 +16,10 @@
 
 import { randomUUID } from 'node:crypto'
 import { settingsService } from '../../services/SettingsService'
+import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
-import { broadcast } from '../../services/windowBroadcast'
+import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
+import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
 import {
   gatedRunDecision,
@@ -25,7 +27,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
-import { FAMILIAR_MIN_CONTEXT_TOKENS, type KleronToolProfile } from '../../../shared/familiar/types'
+import { FAMILIAR_MIN_CONTEXT_TOKENS } from '../../../shared/familiar/helpers'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
   AdapterCapabilities,
@@ -52,7 +54,6 @@ import {
   getKleronTool,
   isKleronTool,
   kleronToolGateInput,
-  toolProfileGate,
   type KleronToolContext,
   type KleronToolGateInput
 } from '../../kleron-tools'
@@ -63,7 +64,7 @@ import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 
-interface HttpSessionEntry {
+interface HttpSessionEntry extends SessionEntryBase {
   conversationId: string
   terminalId: string
   cwd: string
@@ -82,14 +83,10 @@ interface HttpSessionEntry {
   kleronGate: KleronToolGateInput | null
   /** Decides every tool call before it runs (a Familiar run, WS31-9). Replaces the permission card. */
   toolGate: ToolGate | undefined
-  /** The Kleron tool set the session gets (WS31-10); unset → the chat's. */
-  toolProfile: KleronToolProfile | undefined
   /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
   abort: AbortController | null
-  dead: boolean
-  idleTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
   /** Running token and cost totals across the session's turns. */
   usageTotals: UsageTotals
@@ -152,7 +149,7 @@ function describeToolUse(toolName: string, input: Record<string, unknown>): stri
 }
 
 export class HttpAgenticSession {
-  private sessions = new Map<string, HttpSessionEntry>()
+  private sessions = new SessionRegistry<HttpSessionEntry>()
   /**
    * Gated runs' histories by session id, kept in memory only: a reply after
    * an app restart finds nothing, reports `lostResume`, and the executor
@@ -180,6 +177,7 @@ export class HttpAgenticSession {
     if (!model) {
       throw new Error(`[http-agentic] no model specified for brand '${brand}'`)
     }
+    await secretsReady()
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.
@@ -193,18 +191,8 @@ export class HttpAgenticSession {
     const reasoningEffort = efforts?.find((e) => e === opts.effort)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const scope = chatToolScope({
-      conversationId,
-      projectRoot: opts.projectRoot,
-      familiar: !!opts.toolProfile
-    })
-    const kleronGate = this.kleronGateFor(
-      capabilities,
-      opts.toolProfile,
-      scope.hub,
-      cwd,
-      conversationId
-    )
+    const scope = chatToolScope({ conversationId, projectRoot: opts.projectRoot })
+    const kleronGate = this.kleronGateFor(capabilities, scope.hub, cwd, conversationId)
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -226,11 +214,10 @@ export class HttpAgenticSession {
       capabilities,
       kleronGate,
       toolGate: opts.toolGate,
-      toolProfile: opts.toolProfile,
       history: kept ?? [],
       abort: null,
       dead: false,
-      idleTimer: null,
+      idle: this.idleTimerFor(conversationId, terminalId),
       startedAt: Date.now(),
       usageTotals: { inputTokens: 0, outputTokens: 0 },
       turnTotals: { inputTokens: 0, outputTokens: 0 },
@@ -246,7 +233,7 @@ export class HttpAgenticSession {
     // A resumed history already opens with a system prompt; this replaces it.
     this.refreshKleronGate(entry)
     this.sessions.set(conversationId, entry)
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
     slog('start', conversationId, {
       terminalId,
       brand,
@@ -288,7 +275,6 @@ export class HttpAgenticSession {
 
   private kleronGateFor(
     capabilities: AdapterCapabilities,
-    profile: KleronToolProfile | undefined,
     hub: boolean,
     cwd: string,
     conversationId: string
@@ -301,8 +287,7 @@ export class HttpAgenticSession {
           taskSource: capabilities.taskSource,
           hub,
           cwd,
-          conversationId,
-          ...toolProfileGate(profile)
+          conversationId
         })
       : null
   }
@@ -528,7 +513,7 @@ export class HttpAgenticSession {
     slog('turn-start', conversationId, { historyLength: entry.history.length, model: entry.model })
     this.runTurn(entry, controller, emitter)
 
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
     return true
   }
 
@@ -603,7 +588,7 @@ export class HttpAgenticSession {
       .finally(() => {
         if (continued) return
         if (entry.abort === controller) entry.abort = null
-        this.resetIdleTimer(conversationId)
+        entry.idle.reset()
       })
   }
 
@@ -627,7 +612,6 @@ export class HttpAgenticSession {
   private refreshKleronGate(entry: HttpSessionEntry): void {
     entry.kleronGate = this.kleronGateFor(
       entry.capabilities,
-      entry.toolProfile,
       entry.hub,
       entry.cwd,
       entry.conversationId
@@ -905,7 +889,7 @@ export class HttpAgenticSession {
     if (!entry) return
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.dead = true
-    this.clearIdleTimer(entry)
+    entry.idle.clear()
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
     clearKleronToolConversation(conversationId)
     entry.abort?.abort()
@@ -919,8 +903,7 @@ export class HttpAgenticSession {
   }
 
   isAlive(conversationId: string): boolean {
-    const entry = this.sessions.get(conversationId)
-    return !!entry && !entry.dead
+    return this.sessions.isAlive(conversationId)
   }
 
   /**
@@ -947,9 +930,7 @@ export class HttpAgenticSession {
   }
 
   stopAll(): void {
-    for (const conversationId of Array.from(this.sessions.keys())) {
-      this.stop(conversationId)
-    }
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
   }
 
   // ── Synthetic StreamEvent emission (mirrors KleronMcpService.emit) ──────────
@@ -961,38 +942,25 @@ export class HttpAgenticSession {
       agentLabel: partial.agentLabel ?? entry.agentLabel,
       timestamp: Date.now()
     }
-    broadcast('parser:event', [event])
+    queueBroadcast('parser:event', event)
   }
 
   // ── Idle timer — sole expiry mechanism; mirrors Codex (same setting) ────────
 
-  private resetIdleTimer(conversationId: string): void {
-    const entry = this.sessions.get(conversationId)
-    if (!entry || entry.dead) return
-    this.clearIdleTimer(entry)
-
-    const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
-    const timeoutMs = timeoutMinutes * 60 * 1000
-
-    entry.idleTimer = setTimeout(() => {
+  private idleTimerFor(conversationId: string, terminalId: string): IdleTimer {
+    return this.sessions.idleTimer(conversationId, {
+      timeoutMs: () => settingsService.get('chat.claudeSessionIdleTimeoutMinutes') * 60 * 1000,
       // Don't expire while a blocking MCP interaction awaits the user (the loop
       // is legitimately idle then) — re-arm and wait for the answer instead.
-      if (kleronMcpInteractionBroker.hasPendingFor(conversationId)) {
-        this.resetIdleTimer(conversationId)
-        return
+      busy: () => kleronMcpInteractionBroker.hasPendingFor(conversationId),
+      onExpire: () => {
+        slog('idle-timeout', conversationId, {
+          timeoutMinutes: settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+        })
+        broadcast('stream:idle-end', { conversationId, terminalId })
+        this.stop(conversationId)
       }
-      slog('idle-timeout', conversationId, { timeoutMinutes })
-      broadcast('stream:idle-end', { conversationId, terminalId: entry.terminalId })
-      this.stop(conversationId)
-    }, timeoutMs)
-    entry.idleTimer.unref?.()
-  }
-
-  private clearIdleTimer(entry: HttpSessionEntry): void {
-    if (entry.idleTimer) {
-      clearTimeout(entry.idleTimer)
-      entry.idleTimer = null
-    }
+    })
   }
 }
 

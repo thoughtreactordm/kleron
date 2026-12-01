@@ -86,9 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -98,45 +96,16 @@ const props = defineProps<{
 
 const { vis, label, desc } = useSettingsFields(props)
 
-const settingsStore = useSettingsStore()
-
 const OPEN_IN_ITEMS = [
   { label: 'Prose', value: 'prose', icon: 'i-lucide-feather' },
   { label: 'Editor', value: 'editor', icon: 'i-lucide-code' }
 ]
 
-const openIn = computed({
-  get: () => settingsStore.get('prose.openIn') as 'prose' | 'editor',
-  set: (v: 'prose' | 'editor') => settingsStore.set('prose.openIn', v)
-})
-
-const autosave = computed({
-  get: () => settingsStore.get('prose.autosave') as boolean,
-  set: (v: boolean) => settingsStore.set('prose.autosave', v)
-})
-
-const autosaveDelay = computed({
-  get: () => settingsStore.get('prose.autosaveDelayMs') as number,
-  set: (v: number) => settingsStore.set('prose.autosaveDelayMs', v)
-})
-
-const navigatorRail = computed({
-  get: () => settingsStore.get('prose.rails.navigator') as boolean,
-  set: (v: boolean) => settingsStore.set('prose.rails.navigator', v)
-})
-
-const showAssets = computed({
-  get: () => settingsStore.get('prose.navigator.showAssets') as boolean,
-  set: (v: boolean) => settingsStore.set('prose.navigator.showAssets', v)
-})
-
-const aiActions = computed({
-  get: () => settingsStore.get('prose.ai.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('prose.ai.enabled', v)
-})
-
-const tocRail = computed({
-  get: () => settingsStore.get('prose.rails.toc') as boolean,
-  set: (v: boolean) => settingsStore.set('prose.rails.toc', v)
-})
+const openIn = settingModel('prose.openIn')
+const autosave = settingModel('prose.autosave')
+const autosaveDelay = settingModel('prose.autosaveDelayMs')
+const navigatorRail = settingModel('prose.rails.navigator')
+const showAssets = settingModel('prose.navigator.showAssets')
+const aiActions = settingModel('prose.ai.enabled')
+const tocRail = settingModel('prose.rails.toc')
 </script>

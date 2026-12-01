@@ -35,7 +35,7 @@
             :badge="false"
           />
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-highlighted">{{ f.name }}</div>
+            <div class="type-item-title text-highlighted">{{ f.name }}</div>
             <div class="type-supporting text-muted">
               {{ draft.isOn(f.id) ? 'Starts on' : 'Stays off' }}
             </div>

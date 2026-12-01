@@ -27,7 +27,7 @@
         <!-- File couldn't be read (missing / outside project) -->
         <div
           v-if="entry?.error"
-          class="media-stage"
+          class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
             icon="i-lucide-file-x"
@@ -39,7 +39,7 @@
         <!-- Decoded by Chromium but the codec/container isn't playable -->
         <div
           v-else-if="failed"
-          class="media-stage"
+          class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
             icon="i-lucide-triangle-alert"
@@ -54,7 +54,8 @@
                so it reads as part of the tab above it. -->
           <PanelHeader v-if="entry.kind === 'image'">
             <div class="flex items-center gap-1">
-              <UButton
+              <IconButton
+                label="Zoom out"
                 icon="i-lucide-zoom-out"
                 size="xs"
                 variant="ghost"
@@ -62,8 +63,11 @@
                 :disabled="imageZoom <= MIN_ZOOM"
                 @click="zoomBy(1 / ZOOM_STEP)"
               />
-              <span class="media-zoom-label">{{ Math.round(imageZoom * 100) }}%</span>
-              <UButton
+              <span class="min-w-11 text-center text-xs text-muted tabular-nums"
+                >{{ Math.round(imageZoom * 100) }}%</span
+              >
+              <IconButton
+                label="Zoom in"
                 icon="i-lucide-zoom-in"
                 size="xs"
                 variant="ghost"
@@ -85,15 +89,15 @@
 
           <!-- Stage -->
           <div
-            class="media-stage"
-            :class="{ 'is-image': entry.kind === 'image' }"
+            class="flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+            :class="{ 'p-3': entry.kind !== 'image' }"
           >
             <img
               v-if="entry.kind === 'image'"
               ref="imageEl"
               :src="entry.url"
               :alt="entry.name"
-              class="media-image"
+              class="max-h-full max-w-full object-contain select-none will-change-transform [-webkit-user-drag:none]"
               :style="imageStyle"
               draggable="false"
               @wheel.prevent="onWheel"
@@ -104,11 +108,13 @@
               @error="failed = true"
             />
 
+            <!-- eslint-disable vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach (a block, so the colour marker below stays on the line above the tag) -->
+            <!-- raw-colour-ok: video letterbox -->
             <video
               v-else-if="entry.kind === 'video'"
               ref="mediaEl"
               :src="entry.url"
-              class="media-video"
+              class="max-h-full max-w-full bg-black"
               @loadedmetadata="onLoadedMetadata"
               @timeupdate="onTimeUpdate"
               @play="isPlaying = true"
@@ -116,17 +122,19 @@
               @ended="isPlaying = false"
               @error="failed = true"
             />
+            <!-- eslint-enable vuejs-accessibility/media-has-caption -->
 
             <div
               v-else
-              class="media-audio-wrap"
+              class="flex size-full items-center justify-center p-4"
             >
               <canvas
                 ref="waveformCanvas"
-                class="media-waveform"
+                class="size-full max-h-60 cursor-pointer"
                 @pointerdown="onWaveformPointer"
                 @pointermove="onWaveformPointer"
               />
+              <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
               <audio
                 ref="mediaEl"
                 :src="entry.url"
@@ -144,45 +152,45 @@
           <!-- Transport (audio + video) -->
           <div
             v-if="entry.kind !== 'image'"
-            class="media-transport"
+            class="flex items-center gap-2 border-t border-default bg-elevated px-2.5 py-1.5"
           >
-            <UButton
+            <IconButton
+              :label="isPlaying ? 'Pause' : 'Play'"
               :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
               size="xs"
               variant="ghost"
               color="neutral"
               @click="togglePlay"
             />
-            <span class="media-time">{{ fmtTime(currentTime) }}</span>
+            <span class="min-w-9 text-center type-micro text-muted tabular-nums">{{
+              fmtTime(currentTime)
+            }}</span>
 
             <!-- Video gets a linear scrub bar; audio scrubs via its waveform. -->
-            <div
+            <USlider
               v-if="entry.kind === 'video'"
-              ref="scrubTrack"
-              class="media-scrub"
-              @pointerdown="onScrubPointer"
-              @pointermove="onScrubPointer"
-              @pointerup="onScrubPointerUp"
-              @pointercancel="onScrubPointerUp"
-            >
-              <div
-                class="media-scrub-fill"
-                :style="{ width: progressPct }"
-              />
-              <div
-                class="media-scrub-thumb"
-                :style="{ left: progressPct }"
-              />
-            </div>
+              :model-value="currentTime"
+              :min="0"
+              :max="duration || 1"
+              :step="0.01"
+              :disabled="duration <= 0"
+              size="xs"
+              class="flex-1"
+              aria-label="Seek"
+              @update:model-value="seekTo"
+            />
             <div
               v-else
-              class="media-transport-spacer"
+              class="flex-1"
             />
 
-            <span class="media-time">{{ fmtTime(duration) }}</span>
+            <span class="min-w-9 text-center type-micro text-muted tabular-nums">{{
+              fmtTime(duration)
+            }}</span>
 
             <USelect
               v-model="playbackRate"
+              aria-label="Playback speed"
               :items="PLAYBACK_SPEED_ITEMS"
               value-key="value"
               size="xs"
@@ -190,8 +198,9 @@
               :ui="{ content: 'z-[1001]' }"
             />
 
-            <UButton
+            <IconButton
               v-if="entry.kind === 'video'"
+              :label="isFullscreen ? 'Exit full screen' : 'Full screen'"
               :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
               size="xs"
               variant="ghost"
@@ -204,7 +213,7 @@
         <!-- Reading bytes -->
         <div
           v-else-if="hydrating"
-          class="media-stage"
+          class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <UIcon
             name="i-lucide-loader-circle"
@@ -215,7 +224,7 @@
         <!-- Nothing bound (picker "New Media", or restored empty) -->
         <div
           v-else
-          class="media-stage"
+          class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <MediaEmptyState :instance-id="instanceId" />
         </div>
@@ -225,6 +234,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
@@ -351,7 +361,6 @@ function readDefaultSpeed(): number {
 }
 
 const progressRatio = computed(() => (duration.value > 0 ? currentTime.value / duration.value : 0))
-const progressPct = computed(() => `${(progressRatio.value * 100).toFixed(2)}%`)
 
 function togglePlay(): void {
   const el = mediaEl.value
@@ -379,10 +388,13 @@ function onTimeUpdate(): void {
 }
 
 function seekToRatio(ratio: number): void {
+  seekTo(Math.min(1, Math.max(0, ratio)) * duration.value)
+}
+
+function seekTo(seconds: number | undefined): void {
   const el = mediaEl.value
-  if (!el || duration.value <= 0) return
-  const r = Math.min(1, Math.max(0, ratio))
-  el.currentTime = r * duration.value
+  if (!el || duration.value <= 0 || seconds === undefined) return
+  el.currentTime = seconds
   currentTime.value = el.currentTime
 }
 
@@ -400,27 +412,10 @@ function fmtTime(s: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`
 }
 
-// Video linear scrub
-const scrubTrack = ref<HTMLElement | null>(null)
-const scrubbing = ref(false)
-
+// Audio scrubs by pointer position on its waveform canvas.
 function ratioFromPointer(el: HTMLElement, clientX: number): number {
   const rect = el.getBoundingClientRect()
   return rect.width > 0 ? (clientX - rect.left) / rect.width : 0
-}
-
-function onScrubPointer(e: PointerEvent): void {
-  if (e.type === 'pointerdown') {
-    scrubbing.value = true
-    scrubTrack.value?.setPointerCapture(e.pointerId)
-  }
-  if (!scrubbing.value || !scrubTrack.value) return
-  seekToRatio(ratioFromPointer(scrubTrack.value, e.clientX))
-}
-
-function onScrubPointerUp(e: PointerEvent): void {
-  scrubbing.value = false
-  scrubTrack.value?.releasePointerCapture?.(e.pointerId)
 }
 
 // Video fullscreen — the native HTML Fullscreen API is a no-op in this
@@ -657,117 +652,3 @@ onBeforeUnmount(() => {
   document.removeEventListener('dragend', resetDragState)
 })
 </script>
-
-<style scoped>
-.media-zoom-label {
-  min-width: 44px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.media-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  overflow: hidden;
-}
-
-.media-stage.is-image {
-  padding: 0;
-}
-
-.media-image {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  user-select: none;
-  -webkit-user-drag: none;
-  will-change: transform;
-}
-
-.media-video {
-  max-width: 100%;
-  max-height: 100%;
-  background: #000; /* raw-colour-ok: video letterbox */
-}
-
-.media-audio-wrap {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.media-waveform {
-  width: 100%;
-  height: 100%;
-  max-height: 240px;
-  cursor: pointer;
-}
-
-.media-transport {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-}
-
-.media-time {
-  font-size: 11px;
-  color: var(--ui-text-muted);
-  font-variant-numeric: tabular-nums;
-  min-width: 36px;
-  text-align: center;
-}
-
-.media-transport-spacer {
-  flex: 1;
-}
-
-.media-scrub {
-  position: relative;
-  flex: 1;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.media-scrub::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 4px;
-  border-radius: 9999px;
-  background: var(--ui-border-accented);
-}
-
-.media-scrub-fill {
-  position: absolute;
-  left: 0;
-  height: 4px;
-  border-radius: 9999px;
-  background: var(--ui-primary);
-}
-
-.media-scrub-thumb {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  border-radius: 9999px;
-  background: var(--ui-primary);
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-</style>

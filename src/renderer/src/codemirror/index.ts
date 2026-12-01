@@ -5,6 +5,9 @@
  * ported from the previous engine vs. died with it.
  */
 
+// Binds the code store's reveal/run verbs (see storeVerbs.ts).
+import './storeVerbs'
+
 export {
   createEditor,
   editorFoundation,
@@ -31,7 +34,6 @@ export {
   hasDocForPath,
   pathForDoc,
   syncDoc,
-  normalizePath,
   registeredPaths,
   type DocEntry
 } from './docRegistry'

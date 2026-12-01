@@ -57,7 +57,9 @@ function cancelCurrent(): void {
   const id = currentId
   if (!id) return
   currentId = null
-  void window.api.searchCancel(id).catch(() => {})
+  void window.api.searchCancel(id).catch(() => {
+    // Best-effort: onResults already drops batches for a search that isn't current.
+  })
 }
 
 function onResults(event: SearchResultsEvent): void {
@@ -140,7 +142,9 @@ export async function runFind(): Promise<void> {
     return
   }
   if (serial !== runSerial) {
-    void window.api.searchCancel(searchId).catch(() => {})
+    void window.api.searchCancel(searchId).catch(() => {
+      // Best-effort: this search was never made current, so its results are dropped.
+    })
     return
   }
   currentId = searchId

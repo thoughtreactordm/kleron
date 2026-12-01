@@ -48,7 +48,7 @@
             class="size-8 text-muted mb-2"
           />
           <p class="text-xs text-muted">No conversations yet</p>
-          <p class="text-xs text-muted/60 mt-1">Start chatting to create one.</p>
+          <p class="text-xs text-dimmed mt-1">Start chatting to create one.</p>
         </div>
 
         <!-- Conversation list -->
@@ -95,12 +95,14 @@
                     v-if="editingId === conv.id"
                     :ref="(el) => setEditRef(el as HTMLInputElement | null)"
                     v-model="editTitle"
-                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
+                    aria-label="Chat title"
+                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full text-default focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     @keydown.enter.prevent="commitEdit"
                     @keydown.escape.prevent="cancelEdit"
                     @blur="commitEdit"
                     @click.stop
                   />
+                  <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- mouse shortcut; Rename in the row's context menu is the keyboard path -->
                   <span
                     v-else
                     class="type-item-title text-default truncate min-w-0"
@@ -167,10 +169,10 @@
                     class="size-3.5 shrink-0 text-muted"
                   />
                 </div>
-                <p class="text-xs text-muted/60 truncate mt-0.5">
+                <p class="text-xs text-dimmed truncate mt-0.5">
                   {{ conv.lastMessagePreview || 'No messages' }}
                 </p>
-                <span class="text-xs text-muted/40 mt-0.5 block">{{
+                <span class="text-xs text-dimmed mt-0.5 block">{{
                   relativeTime(conv.updatedAt)
                 }}</span>
               </div>
@@ -178,7 +180,11 @@
               <!-- Actions (visible on hover, or always if confirming delete) -->
               <div
                 class="flex items-center shrink-0 transition-opacity"
-                :class="confirmDeleteId === conv.id ? '' : 'opacity-0 group-hover:opacity-100'"
+                :class="
+                  confirmDeleteId === conv.id
+                    ? ''
+                    : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                "
               >
                 <template v-if="confirmDeleteId === conv.id">
                   <UButton
@@ -223,10 +229,18 @@
       </div>
     </div>
 
-    <!-- Resize handle -->
+    <!-- Resize handle: drag, or focus it and use the arrow keys -->
     <div
-      class="w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors border-r border-default"
+      role="separator"
+      tabindex="0"
+      aria-label="Resize chat list"
+      aria-orientation="vertical"
+      :aria-valuenow="width"
+      :aria-valuemin="SIDEBAR_WIDTH.min"
+      :aria-valuemax="SIDEBAR_WIDTH.max"
+      class="w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 outline-none transition-colors border-r border-default"
       @mousedown="onResizeStart"
+      @keydown="onResizeKey"
     />
   </div>
 </template>
@@ -243,6 +257,12 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { RUN_STATUS_LABELS, statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
 import type { ConversationSummary } from '@shared/chatDb'
+import { separatorKeyValue } from '@renderer/utils/separatorKeys'
+
+const { width = 256 } = defineProps<{
+  /** The sidebar's current width in px, which the resize handle reports. */
+  width?: number
+}>()
 
 const emit = defineEmits<{
   select: [conversationId: string]
@@ -382,6 +402,15 @@ onMounted(() => {
 })
 
 // ── Resize handle ─────────────────────────────────────────────────────
+const SIDEBAR_WIDTH = { min: 180, max: 360, step: 16 }
+
+function onResizeKey(e: KeyboardEvent): void {
+  const next = separatorKeyValue(e, width, SIDEBAR_WIDTH)
+  if (next === null) return
+  e.preventDefault()
+  emit('resize', next)
+}
+
 let resizing = false
 let startX = 0
 let startWidth = 0
@@ -400,7 +429,7 @@ function onResizeStart(e: MouseEvent): void {
 function onResizeMove(e: MouseEvent): void {
   if (!resizing) return
   const delta = e.clientX - startX
-  const newWidth = Math.min(360, Math.max(180, startWidth + delta))
+  const newWidth = Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, startWidth + delta))
   emit('resize', newWidth)
 }
 

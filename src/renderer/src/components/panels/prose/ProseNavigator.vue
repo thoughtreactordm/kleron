@@ -96,6 +96,7 @@
           <UInput
             v-if="renamingPinId === view.pin.id"
             v-model="renameDraft"
+            aria-label="Pin name"
             size="xs"
             autofocus
             @click.stop
@@ -110,7 +111,7 @@
             :content="{ onCloseAutoFocus: keepEditFocus }"
           >
             <span
-              class="text-sm font-medium text-default"
+              class="type-item-title text-default"
               :draggable="!!pinTarget(view)"
               @pointerdown="onPinPointerDown(view)"
               @dragstart="onPinDragStart($event, view)"
@@ -149,6 +150,7 @@
           <template #edit>
             <UInput
               v-model="editDraft"
+              :aria-label="editPlaceholder"
               size="xs"
               class="w-full"
               :placeholder="editPlaceholder"

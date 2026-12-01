@@ -14,18 +14,17 @@
         }"
         :ui="{ content: contentClass }"
       >
-        <UTooltip text="Add panel">
-          <UButton
-            ref="trigger"
-            icon="i-lucide-plus"
-            size="xs"
-            variant="ghost"
-            color="secondary"
-            square
-            class="px-2"
-            :class="buttonClass"
-          />
-        </UTooltip>
+        <IconButton
+          ref="trigger"
+          label="Add panel"
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="secondary"
+          square
+          class="px-2"
+          :class="buttonClass"
+        />
 
         <template #content>
           <TabJoinSeam :join="join" />
@@ -113,7 +112,7 @@
               </template>
 
               <template #footer>
-                <div class="flex items-center gap-3 px-1 text-[11px] text-dimmed leading-none">
+                <div class="flex items-center gap-3 px-1 type-micro text-dimmed leading-none">
                   <span class="flex items-center gap-1">
                     <UKbd value="1" />–<UKbd value="9" />
                     <span>quick pick</span>
@@ -139,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -218,14 +218,14 @@ watch(
 
 // While open, the button becomes a tab and the popover hangs just clear of it
 // (TAB_JOIN_GAP), the tab reaching across, lifting the sheet over the strip line.
-const trigger = ref<{ $el: HTMLElement } | null>(null)
+const trigger = ref<{ el: HTMLElement | null } | null>(null)
 const {
   join,
   sheetCornerClass,
   triggerClass: buttonClass
 } = useTabJoin(
   () => open.value,
-  () => trigger.value?.$el,
+  () => trigger.value?.el,
   () => (isEdgeGroup.value ? 'top' : 'bottom')
 )
 

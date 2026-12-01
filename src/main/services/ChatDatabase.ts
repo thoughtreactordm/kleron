@@ -5,6 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
+import { cachedStatement } from '../util/sqlStatements'
 import { CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import type {
@@ -26,7 +27,7 @@ import type {
   PersistedSubagentRun,
   SubagentRunCounts
 } from '../../shared/chatDb'
-import type { ChatMessagePart } from '../../renderer/src/types/chat'
+import type { ChatMessagePart } from '../../shared/chat'
 import type { UsageSource } from '../../shared/streamEvents'
 
 const nodeRequire = createRequire(__filename)
@@ -103,6 +104,10 @@ export function closeAllChatDatabases(): void {
     openDatabases.delete(dbPath)
   }
 }
+
+/** A cached statement for static SQL (WS48-5); dynamic SQL stays a plain `prepare`. */
+const stmt = (db: Database.Database, sql: string): Database.Statement =>
+  cachedStatement<Database.Statement>(db, sql)
 
 // --- Moving conversations between project dbs ---
 
@@ -293,7 +298,8 @@ export function createConversation(
   const db = getChatDatabase(projectPath)
   const now = Date.now()
 
-  db.prepare(
+  stmt(
+    db,
     `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd, origin)
      VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd, @origin)`
   ).run({
@@ -327,7 +333,7 @@ export function createConversation(
 
 export function getConversation(projectPath: string, id: string): Conversation | null {
   const db = getChatDatabase(projectPath)
-  const row = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as
+  const row = stmt(db, 'SELECT * FROM conversations WHERE id = ?').get(id) as
     ConversationRow | undefined
 
   return row ? rowToConversation(row) : null
@@ -335,9 +341,10 @@ export function getConversation(projectPath: string, id: string): Conversation |
 
 export function getAllConversations(projectPath: string): Conversation[] {
   const db = getChatDatabase(projectPath)
-  const rows = db
-    .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC')
-    .all() as ConversationRow[]
+  const rows = stmt(
+    db,
+    'SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC'
+  ).all() as ConversationRow[]
 
   return rows.map(rowToConversation)
 }
@@ -346,9 +353,10 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
   const db = getChatDatabase(projectPath)
   // Flat scan (WS20-4): messageCount/lastMessagePreview are denormalized columns
   // maintained by createMessage/deleteMessage — no per-conversation aggregate.
-  const rows = db
-    .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC')
-    .all() as ConversationRow[]
+  const rows = stmt(
+    db,
+    'SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC'
+  ).all() as ConversationRow[]
 
   return rows.map((row) => ({
     id: row.id,
@@ -414,20 +422,19 @@ export function updateConversation(
 
 export function deleteConversation(projectPath: string, id: string): void {
   const db = getChatDatabase(projectPath)
-  db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
+  stmt(db, 'DELETE FROM conversations WHERE id = ?').run(id)
 }
 
 export function pruneConversations(projectPath: string, maxCount: number): number {
   const db = getChatDatabase(projectPath)
-  const result = db
-    .prepare(
-      `DELETE FROM conversations WHERE pinned = 0 AND id IN (
+  const result = stmt(
+    db,
+    `DELETE FROM conversations WHERE pinned = 0 AND id IN (
          SELECT id FROM conversations WHERE pinned = 0
          ORDER BY updatedAt DESC
          LIMIT -1 OFFSET ?
        )`
-    )
-    .run(maxCount)
+  ).run(maxCount)
   return result.changes
 }
 
@@ -481,12 +488,14 @@ export function createMessage(
 ): PersistedChatMessage {
   const db = getChatDatabase(projectPath)
 
-  const insertMsg = db.prepare(
+  const insertMsg = stmt(
+    db,
     `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder)
      VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder)`
   )
 
-  const insertPart = db.prepare(
+  const insertPart = stmt(
+    db,
     `INSERT INTO message_parts (messageId, partIndex, type, data)
      VALUES (@messageId, @partIndex, @type, @data)`
   )
@@ -521,7 +530,8 @@ export function createMessage(
     // Maintain the denormalized summary columns (012) in the same transaction.
     // The preview re-derives from the highest-sortOrder message (an O(1) seek on
     // idx_messages_conversation) so an out-of-order insert can't corrupt it.
-    db.prepare(
+    stmt(
+      db,
       `UPDATE conversations SET
          updatedAt = @now,
          messageCount = messageCount + @counted,
@@ -603,17 +613,17 @@ export function getMessagesByConversation(
     return getMessagesPage(db, conversationId, options)
   }
 
-  const messageRows = db
-    .prepare('SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC')
-    .all(conversationId) as MessageRow[]
+  const messageRows = stmt(
+    db,
+    'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC'
+  ).all(conversationId) as MessageRow[]
 
   if (messageRows.length === 0) return []
 
-  const partRows = db
-    .prepare(
-      'SELECT * FROM message_parts WHERE messageId IN (SELECT id FROM messages WHERE conversationId = ?) ORDER BY messageId, partIndex ASC'
-    )
-    .all(conversationId) as MessagePartRow[]
+  const partRows = stmt(
+    db,
+    'SELECT * FROM message_parts WHERE messageId IN (SELECT id FROM messages WHERE conversationId = ?) ORDER BY messageId, partIndex ASC'
+  ).all(conversationId) as MessagePartRow[]
 
   const partsByMessage = new Map<string, MessagePartRow[]>()
   for (const row of partRows) {
@@ -645,16 +655,14 @@ function getMessagesPage(
 
   const probeRows = (
     beforeSortOrder !== undefined
-      ? db
-          .prepare(
-            'SELECT * FROM messages WHERE conversationId = ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
-          )
-          .all(conversationId, beforeSortOrder, limit + 1)
-      : db
-          .prepare(
-            'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder DESC LIMIT ?'
-          )
-          .all(conversationId, limit + 1)
+      ? stmt(
+          db,
+          'SELECT * FROM messages WHERE conversationId = ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, beforeSortOrder, limit + 1)
+      : stmt(
+          db,
+          'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, limit + 1)
   ) as MessageRow[]
 
   const hasMore = probeRows.length > limit
@@ -665,12 +673,10 @@ function getMessagesPage(
     return { messages: [], hasMore: false, nextBeforeSortOrder: null }
   }
 
-  const placeholders = messageRows.map(() => '?').join(', ')
-  const partRows = db
-    .prepare(
-      `SELECT * FROM message_parts WHERE messageId IN (${placeholders}) ORDER BY messageId, partIndex ASC`
-    )
-    .all(...messageRows.map((msg) => msg.id)) as MessagePartRow[]
+  const partRows = stmt(
+    db,
+    'SELECT * FROM message_parts WHERE messageId IN (SELECT value FROM json_each(?)) ORDER BY messageId, partIndex ASC'
+  ).all(JSON.stringify(messageRows.map((msg) => msg.id))) as MessagePartRow[]
 
   const partsByMessage = new Map<string, MessagePartRow[]>()
   for (const row of partRows) {
@@ -691,17 +697,18 @@ function getMessagesPage(
 
 export function deleteMessage(projectPath: string, messageId: string): void {
   const db = getChatDatabase(projectPath)
-  const owner = db
-    .prepare('SELECT conversationId, content FROM messages WHERE id = ?')
-    .get(messageId) as { conversationId: string; content: string } | undefined
+  const owner = stmt(db, 'SELECT conversationId, content FROM messages WHERE id = ?').get(
+    messageId
+  ) as { conversationId: string; content: string } | undefined
   if (!owner) return
 
   // Delete + summary-column maintenance (012) in one transaction. The preview
   // is recomputed unconditionally — it's an O(1) indexed seek, and that covers
   // the "deleted message was the latest" case without a comparison.
   db.transaction(() => {
-    db.prepare('DELETE FROM messages WHERE id = ?').run(messageId)
-    db.prepare(
+    stmt(db, 'DELETE FROM messages WHERE id = ?').run(messageId)
+    stmt(
+      db,
       `UPDATE conversations SET
          messageCount = MAX(messageCount - @counted, 0),
          lastMessagePreview = (
@@ -723,8 +730,9 @@ export function deleteMessage(projectPath: string, messageId: string): void {
  * Fold a conversation's older messages into one summary (a Familiar's thread,
  * spec-familiar-squad R25): the folded messages go, the summary takes the
  * first one's place, and the rest are renumbered 0…n-1, so the renderer's
- * windowed index math (WS20-9) holds on the next load. Synchronous, so no other
- * write lands in between; each step keeps its own transaction.
+ * windowed index math (WS20-9) holds on the next load. One transaction
+ * (WS48-5): a crash part-way leaves the thread as it was, never with messages
+ * folded and no summary, and the writes commit once instead of per message.
  */
 export function compactConversationMessages(
   projectPath: string,
@@ -733,18 +741,25 @@ export function compactConversationMessages(
   summary: Omit<CreateMessageInput, 'sortOrder'>
 ): void {
   const db = getChatDatabase(projectPath)
-  const orderOf = db.prepare('SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?')
-  const orders = foldIds
-    .map((id) => (orderOf.get(id, conversationId) as { sortOrder: number } | undefined)?.sortOrder)
-    .filter((o): o is number => o !== undefined)
-  if (!orders.length) return
-  for (const id of foldIds) deleteMessage(projectPath, id)
-  createMessage(projectPath, conversationId, { ...summary, sortOrder: Math.min(...orders) })
-  const rows = db
-    .prepare('SELECT id FROM messages WHERE conversationId = ? ORDER BY sortOrder, rowid')
-    .all(conversationId) as { id: string }[]
-  const renumber = db.prepare('UPDATE messages SET sortOrder = ? WHERE id = ?')
-  db.transaction(() => rows.forEach((row, i) => renumber.run(i, row.id)))()
+  const orderOf = stmt(db, 'SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?')
+  const listIds = stmt(
+    db,
+    'SELECT id FROM messages WHERE conversationId = ? ORDER BY sortOrder, rowid'
+  )
+  const renumber = stmt(db, 'UPDATE messages SET sortOrder = ? WHERE id = ?')
+  db.transaction(() => {
+    const orders = foldIds
+      .map(
+        (id) => (orderOf.get(id, conversationId) as { sortOrder: number } | undefined)?.sortOrder
+      )
+      .filter((o): o is number => o !== undefined)
+    if (!orders.length) return
+    // deleteMessage / createMessage nest their own transactions as savepoints.
+    for (const id of foldIds) deleteMessage(projectPath, id)
+    createMessage(projectPath, conversationId, { ...summary, sortOrder: Math.min(...orders) })
+    const rows = listIds.all(conversationId) as { id: string }[]
+    rows.forEach((row, i) => renumber.run(i, row.id))
+  })()
 }
 
 // --- Full-text search ---
@@ -888,7 +903,8 @@ function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
 export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput): void {
   const db = getChatDatabase(projectPath)
   try {
-    db.prepare(
+    stmt(
+      db,
       `INSERT INTO agent_runs (
          conversation_id, model, agent_label, agent_icon, worktree_id, branch, status,
          cost_usd, turn_count, files_changed, input_tokens, output_tokens,
@@ -968,7 +984,7 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
  */
 export function deleteAgentRun(projectPath: string, conversationId: string, model: string): void {
   const db = getChatDatabase(projectPath)
-  db.prepare('DELETE FROM agent_runs WHERE conversation_id = ? AND model = ?').run(
+  stmt(db, 'DELETE FROM agent_runs WHERE conversation_id = ? AND model = ?').run(
     conversationId,
     model
   )
@@ -977,18 +993,17 @@ export function deleteAgentRun(projectPath: string, conversationId: string, mode
 /** What a conversation has cost so far, across every model it ran on (USD). */
 export function getConversationCostUsd(projectPath: string, conversationId: string): number {
   const db = getChatDatabase(projectPath)
-  const row = db
-    .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM agent_runs WHERE conversation_id = ?')
-    .get(conversationId) as { cost: number } | undefined
+  const row = stmt(
+    db,
+    'SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM agent_runs WHERE conversation_id = ?'
+  ).get(conversationId) as { cost: number } | undefined
   return row?.cost ?? 0
 }
 
 /** All persisted run aggregates for the project, newest activity first. */
 export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
   const db = getChatDatabase(projectPath)
-  const rows = db
-    .prepare('SELECT * FROM agent_runs ORDER BY updated_at DESC')
-    .all() as AgentRunRow[]
+  const rows = stmt(db, 'SELECT * FROM agent_runs ORDER BY updated_at DESC').all() as AgentRunRow[]
   return rows.map(rowToAgentRun)
 }
 
@@ -1034,16 +1049,20 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
 export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
   const db = getChatDatabase(projectPath)
   try {
-    db.prepare(
-      `INSERT INTO subagent_runs (conversationId, taskId, data, updatedAt)
-       VALUES (@conversationId, @taskId, @data, @updatedAt)
+    stmt(
+      db,
+      `INSERT INTO subagent_runs (conversationId, taskId, data, status, updatedAt)
+       VALUES (@conversationId, @taskId, @data, @status, @updatedAt)
        ON CONFLICT(conversationId, taskId) DO UPDATE SET
          data      = excluded.data,
+         status    = excluded.status,
          updatedAt = excluded.updatedAt`
     ).run({
       conversationId: input.conversationId,
       taskId: input.taskId,
       data: JSON.stringify({ task: input.task, steps: input.steps }),
+      // Kept beside the JSON so countSubagentRuns reads an index (021).
+      status: input.task.status ?? '',
       updatedAt: Date.now()
     })
   } catch (err) {
@@ -1060,20 +1079,16 @@ export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunI
  */
 export function countSubagentRuns(projectPath: string): Record<string, SubagentRunCounts> {
   const db = getChatDatabase(projectPath)
-  const rows = db
-    .prepare(
-      `SELECT conversationId,
+  const rows = stmt(
+    db,
+    `SELECT conversationId,
               COUNT(*) AS total,
               SUM(status = 'failed') AS failed,
               SUM(status IN ('running', 'abandoned')) AS interrupted
-       FROM (
-         SELECT conversationId, json_extract(data, '$.task.status') AS status
-         FROM subagent_runs
-         WHERE json_valid(data)
-       )
+       FROM subagent_runs
+       WHERE status IS NOT NULL
        GROUP BY conversationId`
-    )
-    .all() as ({ conversationId: string } & SubagentRunCounts)[]
+  ).all() as ({ conversationId: string } & SubagentRunCounts)[]
   return Object.fromEntries(
     rows.map(({ conversationId, total, failed, interrupted }) => [
       conversationId,
@@ -1088,9 +1103,9 @@ export function getSubagentRuns(
   conversationId: string
 ): PersistedSubagentRun[] {
   const db = getChatDatabase(projectPath)
-  const rows = db
-    .prepare('SELECT * FROM subagent_runs WHERE conversationId = ?')
-    .all(conversationId) as SubagentRunRow[]
+  const rows = stmt(db, 'SELECT * FROM subagent_runs WHERE conversationId = ?').all(
+    conversationId
+  ) as SubagentRunRow[]
 
   const result: PersistedSubagentRun[] = []
   for (const row of rows) {

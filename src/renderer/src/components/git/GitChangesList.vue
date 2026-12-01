@@ -47,27 +47,25 @@
           <span class="text-xs text-muted truncate max-w-24 hidden @md:inline">{{
             dirName(entry.path)
           }}</span>
-          <UTooltip text="Discard changes">
-            <UButton
-              v-if="entry.status !== '?'"
-              icon="i-lucide-rotate-ccw"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              class="opacity-0 group-hover:opacity-100 shrink-0"
-              @click="emit('discard', entry.path)"
-            />
-          </UTooltip>
-          <UTooltip :text="section === 'staged' ? 'Unstage' : 'Stage'">
-            <UButton
-              :icon="section === 'staged' ? 'i-lucide-minus' : 'i-lucide-plus'"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              class="opacity-0 group-hover:opacity-100 shrink-0"
-              @click="emit('toggle', entry.path)"
-            />
-          </UTooltip>
+          <IconButton
+            v-if="entry.status !== '?'"
+            label="Discard changes"
+            icon="i-lucide-rotate-ccw"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
+            @click="emit('discard', entry.path)"
+          />
+          <IconButton
+            :label="section === 'staged' ? 'Unstage' : 'Stage'"
+            :icon="section === 'staged' ? 'i-lucide-minus' : 'i-lucide-plus'"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
+            @click="emit('toggle', entry.path)"
+          />
         </li>
       </UContextMenu>
     </ul>
@@ -75,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { basename, dirname } from 'path-browserify'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'

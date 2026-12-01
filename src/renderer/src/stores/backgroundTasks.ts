@@ -3,7 +3,8 @@ import { reactive } from 'vue'
 import type { StreamEvent, BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import { isDetachedTaskOwner } from '@shared/streamEvents'
 import type { SubagentRunCounts } from '@shared/chatDb'
-import { useChatStore } from './chat'
+import { useChatRoutingStore } from './chat/routing'
+import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { SpaceId } from '@shared/spaces'
 
@@ -65,7 +66,7 @@ function mergeDefinedInPlace<T extends object>(target: T, patch: Partial<T>): vo
  * session. Live state always wins over a hydrated one.
  */
 export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
-  const chatStore = useChatStore()
+  const routing = useChatRoutingStore()
 
   /** convId → (taskId → task). Only running tasks are retained. */
   const byConversation = reactive(new Map<string, Map<string, BackgroundTask>>())
@@ -192,7 +193,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!task) return
     // A panel's own jobs (Prose AI) belong to no chat: their owner stands in for one.
     const convId =
-      chatStore.convIdForTerminal(event.agentId) ??
+      routing.convIdForTerminal(event.agentId) ??
       (isDetachedTaskOwner(event.agentId) ? event.agentId : null)
     if (!convId) return
     const m = tasksMap(convId)
@@ -412,16 +413,13 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       const plain = JSON.parse(
         JSON.stringify({ task, steps: steps.slice(-MAX_PERSISTED_SUBAGENT_STEPS) })
       ) as { task: BackgroundTask; steps: SubagentStep[] }
-      useChatStore()
-        .runConvWrite(convId, 'subagent run', () =>
-          window.api.chatUpsertSubagentRun({
-            conversationId: convId,
-            taskId,
-            task: plain.task,
-            steps: plain.steps
-          })
-        )
-        .catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
+      // The chat store owns conversation writes and their guards (WS47-6).
+      emitAppEvent('chat:subagent-run-changed', {
+        convId,
+        taskId,
+        task: plain.task,
+        steps: plain.steps
+      }).catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
     } catch (err) {
       console.error('[backgroundTasks] persist subagent run failed:', err)
     }
@@ -504,7 +502,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       ...persistedCounts.keys()
     ])
     for (const convId of convIds) {
-      if (chatStore.spaceOfConversation(convId) !== spaceId) continue
+      if (routing.spaceOfConversation(convId) !== spaceId) continue
       dropConversation(convId)
       persistedCounts.delete(convId)
     }

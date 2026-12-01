@@ -20,23 +20,10 @@
  */
 
 import { Prec, type Extension } from '@codemirror/state'
-import { getSettingsFilePath, setSettingsFilePath } from '@renderer/stores/settings'
+import { getSettingsFilePath } from '@renderer/stores/settings'
 import { buildSettingsJsonSchema } from '@shared/settings'
 import { json5Schema } from 'codemirror-json-schema/json5'
 import type { JSONSchema7 } from 'json-schema'
-
-/**
- * Resolve the settings.json path up front, rather than waiting for the settings
- * panel to open the file. Opening settings.json from the file explorer has to
- * light up the schema too, and that path never touches the settings panel.
- */
-export async function initSettingsJsonSchema(): Promise<void> {
-  try {
-    setSettingsFilePath(await window.api.settingsGetFilePath())
-  } catch (error) {
-    console.warn('[settings-json] could not resolve settings.json path', error)
-  }
-}
 
 /** Whether this path is the app's own settings.json. */
 export function isSettingsFile(path: string | undefined): boolean {

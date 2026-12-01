@@ -60,43 +60,10 @@ import {
   squadStartJob
 } from './squad'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
-import {
-  familiarBrief,
-  familiarChainControl,
-  familiarChainNote,
-  familiarChainPark,
-  familiarChainReprioritize,
-  familiarChainSkipCard,
-  familiarChainRescope,
-  familiarChainResolve,
-  familiarChainRetry,
-  familiarChainSkip,
-  familiarFindings,
-  familiarOverride,
-  familiarPropose,
-  familiarSchedule,
-  familiarReport,
-  familiarRequest,
-  familiarRemember,
-  familiarRunBudget,
-  familiarRunControl,
-  familiarRuns,
-  familiarSteer,
-  familiarStart,
-  familiarFile,
-  familiarHandoff,
-  familiarResult
-} from './familiar'
 
 export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
-export {
-  kleronToolGateInput,
-  exposesKleronTool,
-  toolProfileGate,
-  type KleronToolGateInput
-} from './gate'
+export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
-export { revokeAgentPreviewControl } from './preview'
 
 /**
  * The registry. Order mirrors the former `buildServerFor` registration order so
@@ -175,37 +142,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegateAwait,
   delegateStatus,
   delegateCancel,
-  delegateRoute,
-  // Familiar runs only (the familiar tool profile).
-  familiarRequest,
-  familiarRemember,
-  familiarFindings,
-  familiarReport,
-  // Every Familiar session but a coordinator's.
-  familiarBrief,
-  // Chats only, while Familiar is on (sidekick §4.8).
-  familiarHandoff,
-  familiarResult,
-  // Supervisor turns only (the supervisor tool profile).
-  familiarRuns,
-  familiarSteer,
-  familiarStart,
-  familiarFile,
-  familiarRunControl,
-  familiarRunBudget,
-  familiarOverride,
-  familiarPropose,
-  familiarSchedule,
-  familiarChainControl,
-  familiarChainSkipCard,
-  familiarChainReprioritize,
-  familiarChainNote,
-  // Chain coordinator turns only (the coordinator tool profile).
-  familiarChainRetry,
-  familiarChainSkip,
-  familiarChainRescope,
-  familiarChainResolve,
-  familiarChainPark
+  delegateRoute
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

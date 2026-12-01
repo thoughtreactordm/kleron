@@ -7,6 +7,7 @@
         <UInput
           ref="searchInputRef"
           v-model="searchQuery"
+          aria-label="Search settings"
           icon="i-lucide-search"
           placeholder="Search settings..."
           size="sm"
@@ -96,7 +97,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, type Component } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import {
   SETTINGS_SECTIONS,
@@ -174,19 +176,14 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
 const settingsNavigation = useSettingsNavigationStore()
 const editorPanel = useEditorPanel()
 
-let unsubOpenFile: (() => void) | null = null
-
-onMounted(() => {
-  unsubOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
-    setSettingsFilePath(filePath)
-    editorPanel.openFile(filePath, { pin: true, content })
-  })
-  // Re-probe dependencies so a CLI installed since launch is reflected here.
-  useCapabilitiesStore().refresh()
+useIpcListener(window.api.onSettingsOpenFile, (filePath: string, content: string) => {
+  setSettingsFilePath(filePath)
+  editorPanel.openFile(filePath, { pin: true, content })
 })
 
-onUnmounted(() => {
-  unsubOpenFile?.()
+onMounted(() => {
+  // Re-probe dependencies so a CLI installed since launch is reflected here.
+  useCapabilitiesStore().refresh()
 })
 
 const activeSection = ref<SettingsSectionId>('general')

@@ -4,7 +4,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 import type { StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { useChatStore } from './chat'
+import { useChatRoutingStore } from './chat/routing'
 import { notifyError } from '@renderer/utils/notifyError'
 import { agentBrandLabel } from '@shared/agentBrands'
 
@@ -199,7 +199,12 @@ export const useUsageStore = defineStore('usage', () => {
   function init(): void {
     if (unsubscribeUsage) return
     unsubscribeUsage = window.api.onUsageUpdate(setProvider)
-    void window.api.usageGetAll().then((all) => all.forEach(setProvider))
+    window.api
+      .usageGetAll()
+      .then((all) => all.forEach(setProvider))
+      .catch((err: unknown) => {
+        console.warn('[usage] could not load cached plan usage', err)
+      })
     window.api.usageProbeSignIn().catch((err: unknown) => {
       console.warn('[usage] startup sign-in check failed', err)
     })
@@ -258,9 +263,9 @@ export const useUsageStore = defineStore('usage', () => {
   // snapshots (WS35-11); a space's close drops its own conversations'.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceClose((spaceId) => {
-    const chat = useChatStore()
+    const routing = useChatRoutingStore()
     const ownedBy = (convId: string | null): boolean =>
-      !!convId && chat.spaceOfConversation(convId) === spaceId
+      !!convId && routing.spaceOfConversation(convId) === spaceId
     byTerminalId.value = Object.fromEntries(
       Object.entries(byTerminalId.value).filter(([term]) => !ownedBy(convIdFromTerminal(term)))
     )

@@ -4,6 +4,7 @@
       <UInput
         ref="inputRef"
         v-model="findQuery"
+        aria-label="Find in files"
         size="sm"
         class="w-full"
         icon="i-lucide-search"
@@ -33,6 +34,7 @@
       </UInput>
       <UInput
         v-model="findInclude"
+        aria-label="Files to include"
         size="xs"
         class="w-full"
         placeholder="files to include  e.g. src/**"
@@ -40,6 +42,7 @@
       />
       <UInput
         v-model="findExclude"
+        aria-label="Files to exclude"
         size="xs"
         class="w-full"
         placeholder="files to exclude  e.g. **/*.test.ts"

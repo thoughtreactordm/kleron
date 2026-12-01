@@ -20,7 +20,7 @@ import type {
   DelegateJobService,
   DelegateJobSnapshot
 } from '../delegate/DelegateJobService'
-import type { DelegateRunResult } from '../delegate/runners'
+import type { DelegateRunResult } from '../delegate/runnerCore'
 import type { DelegateEscalation } from '../delegate/router/resolveDelegate'
 import type { RouteDecision } from '../../../shared/delegate/route'
 
@@ -351,9 +351,4 @@ export class DelegateExecutor implements Executor {
       state.status.error = state.status.error ?? 'Cancelled'
     }
   }
-}
-
-/** Factory with production defaults (shared delegateJobService + delegate router). */
-export function createDelegateExecutor(deps: DelegateExecutorDeps = {}): DelegateExecutor {
-  return new DelegateExecutor(deps)
 }

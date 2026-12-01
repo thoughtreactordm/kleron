@@ -42,15 +42,14 @@ import {
   type AcpProcess,
   type AcpSpawnOptions
 } from '../acp/acpProcess'
-import {
-  AcpChatSession,
-  AcpLinkError,
-  type AcpChatProfile,
-  type AcpConfig,
-  type AcpSessionDeps,
-  type AcpStartOpts,
-  type AcpWanted
-} from '../acp/AcpChatSession'
+import { AcpChatSession, AcpLinkError } from '../acp/AcpChatSession'
+import type {
+  AcpChatProfile,
+  AcpConfig,
+  AcpSessionDeps,
+  AcpStartOpts,
+  AcpWanted
+} from '../acp/chatProfile'
 import type { AcpEventDialect, AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
 import {
@@ -231,8 +230,8 @@ export const AGY_DISABLED_MESSAGE =
   'Antigravity is turned off. To chat with Gemini through Google’s Antigravity CLI (`agy`), turn on Settings → Providers → Antigravity → Use Antigravity.'
 
 export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
-  /** The sign-in to spawn with, read fresh for each process. */
-  signIn(): AgySignIn
+  /** The sign-in to spawn with, read fresh for each process (async: a key waits on the keyring). */
+  signIn(): AgySignIn | Promise<AgySignIn>
   /** `antigravity.enabled`, read at each start; off refuses with {@link AGY_DISABLED_MESSAGE}. */
   enabled?(): boolean
   /** Tests inject the fake agent here. */
@@ -337,7 +336,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
       {
         ...rest,
         spawn: async (cwd, onStderrLine, conversationId) => {
-          const current = signIn()
+          const current = await signIn()
           const { gated, toolGate } = late.gate?.(conversationId) ?? { gated: false }
           if (gated && current.kind === 'google') {
             throw new AcpLinkError(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)

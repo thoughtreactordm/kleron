@@ -17,21 +17,21 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
+import { bindCliSessionMcp, releaseSessionMcp } from '../services/sessionMcp'
+import { SessionRegistry, type IdleTimer, type SessionEntryBase } from './sessionLifecycle'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { resolveSpawnTarget } from '../platform/executable'
 import { buildAgentSpawnEnv } from '../platform/environment'
-import { broadcast } from '../services/windowBroadcast'
-import { kleronMcpService } from '../services/KleronMcpService'
+import { broadcast, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
 import { sessionSteer } from '../kleron-tools/modeSteer'
-import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
 import { openGateHook, type OpenGateHook } from '../services/gateHook'
 import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts } from '../services/ClaudeStreamSession'
 
-export interface PerTurnSessionEntry {
+export interface PerTurnSessionEntry extends SessionEntryBase {
   conversationId: string
   terminalId: string
   cwd: string
@@ -44,10 +44,10 @@ export interface PerTurnSessionEntry {
   lostResume: boolean
   /** The in-flight turn process, or null between turns. */
   proc: ChildProcess | null
+  /** An awaited `beforeSpawn` is running: the turn's process is about to start. */
+  spawning: boolean
   /** Prompts sent while a turn's process was still running: the next turn, once it exits. */
   queued: string[]
-  dead: boolean
-  idleTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
   /** Kleron MCP bridge token (revoked on stop) + per-spawn injection. */
   mcpToken: string | undefined
@@ -65,7 +65,7 @@ export interface PerTurnSessionEntry {
 }
 
 export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnSessionEntry> {
-  protected sessions = new Map<string, E>()
+  protected sessions = new SessionRegistry<E>()
 
   /** Log prefix, e.g. `CodexExecSession`. */
   protected abstract readonly logTag: string
@@ -95,14 +95,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** Brand-specific MCP attachment beyond argv/env (e.g. a config file). May throw. */
   protected onMcpIssued?(entry: E, endpoint: KleronMcpEndpoint): Promise<void>
 
-  /** Runs just before each turn's spawn. */
-  protected beforeSpawn?(entry: E): void
+  /** Runs just before each turn's spawn; a returned promise holds the spawn until it settles. */
+  protected beforeSpawn?(entry: E): void | Promise<void>
 
   /**
    * Runs when each turn's process closes, also after a stop or an interrupt,
-   * so cleanup tied to a spawn always happens. Before the next queued turn.
+   * so cleanup tied to a spawn always happens. Before the next queued turn,
+   * which waits for a returned promise to settle.
    */
-  protected afterTurn?(entry: E): void
+  protected afterTurn?(entry: E): void | Promise<void>
 
   /** Runs on stop, after the bridge is revoked. */
   protected onStop?(entry: E): void
@@ -155,15 +156,16 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       lostResume,
       proc: null,
       queued: [],
+      spawning: false,
       dead: false,
-      idleTimer: null,
       startedAt: Date.now(),
       mcpToken: undefined,
       mcpArgs: [],
       mcpEnv: undefined,
       modeSteerSent: undefined,
       gateHook: undefined,
-      gateArgs: []
+      gateArgs: [],
+      idle: this.idleTimerFor(conversationId, terminalId)
     } as PerTurnSessionEntry as E
 
     // Attached first and NOT best-effort: a gate that can't be set up fails
@@ -184,32 +186,30 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // Kleron MCP bridge — issued once for the session, reused on every turn's
     // spawn, revoked on stop. Best-effort: a bridge failure must never block
     // the chat session itself.
-    if (settingsService.get('agents.mcp.enabled')) {
-      try {
-        const adapter = getAdapter(this.brand)
-        const endpoint = await kleronMcpService.issueSession({
-          conversationId,
-          brand: this.brand,
-          agentLabel,
-          transport: 'stream-session',
-          terminalId,
-          projectRoot: opts.projectRoot,
-          cwd: entry.cwd,
-          toolProfile: opts.toolProfile
-        })
-        entry.mcpToken = endpoint.sessionToken
-        entry.mcpArgs = adapter.mcpInjection.buildArgs(endpoint)
-        entry.mcpEnv = adapter.mcpInjection.buildEnv?.(endpoint)
-        await this.onMcpIssued?.(entry, endpoint)
-      } catch (err) {
-        this.slog('mcp-inject-failed', conversationId, { error: String(err) })
-      }
+    const logMcpFailure = (err: unknown): void =>
+      this.slog('mcp-inject-failed', conversationId, { error: String(err) })
+    const mcp = await bindCliSessionMcp(
+      {
+        conversationId,
+        brand: this.brand,
+        agentLabel,
+        terminalId,
+        projectRoot: opts.projectRoot,
+        cwd
+      },
+      logMcpFailure
+    )
+    if (mcp) {
+      entry.mcpToken = mcp.endpoint.sessionToken
+      entry.mcpArgs = mcp.args
+      entry.mcpEnv = mcp.env
+      await this.onMcpIssued?.(entry, mcp.endpoint).catch(logMcpFailure)
     }
 
     streamParserService.attach(terminalId, agentLabel, this.brand, 'stream-session', model)
 
     this.sessions.set(conversationId, entry)
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
     this.slog('start', conversationId, { terminalId, model, effort, mcp: !!entry.mcpToken })
     return terminalId
   }
@@ -221,10 +221,10 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       this.slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
       return false
     }
-    if (entry.proc) {
-      // A turn is still running, or its process is still exiting after its
-      // result (when a Familiar run's steer arrives). These CLIs take one
-      // prompt at a time, so this one waits and spawns as the next turn when
+    if (entry.proc || entry.spawning) {
+      // A turn is still running (or about to spawn), or its process is still
+      // exiting after its result (when a Familiar run's steer arrives). These
+      // CLIs take one prompt at a time, so this one waits and spawns as the next turn when
       // the process exits, never as a racing process. Chat never gets here:
       // the renderer doesn't send during a turn.
       entry.queued.push(text)
@@ -232,8 +232,34 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       return true
     }
 
-    this.beforeSpawn?.(entry)
+    let before: void | Promise<void>
+    try {
+      before = this.beforeSpawn?.(entry)
+    } catch (err) {
+      before = Promise.reject(err)
+    }
+    if (!before) {
+      this.spawnTurn(entry, text)
+      return true
+    }
+    entry.spawning = true
+    before
+      .catch((err: unknown) => {
+        this.slog('before-spawn-failed', conversationId, { error: String(err) })
+      })
+      .finally(() => {
+        entry.spawning = false
+        if (!entry.dead) this.spawnTurn(entry, text)
+      })
+      .catch((err: unknown) => {
+        this.slog('spawn-turn-failed', conversationId, { error: String(err) })
+      })
+    return true
+  }
 
+  /** Spawn the turn's process and wire its output into the parser. */
+  private spawnTurn(entry: E, text: string): void {
+    const { conversationId } = entry
     const prompt = this.withModeSteer(entry, text)
     const args = this.buildTurnArgs(entry, prompt)
     this.slog('spawn-turn', conversationId, {
@@ -256,16 +282,16 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feed(entry.terminalId, data)
       this.captureResumeId(entry, data)
-      this.resetIdleTimer(conversationId)
+      entry.idle.reset()
     })
 
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feedStderr(entry.terminalId, data)
     })
 
@@ -280,23 +306,38 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // may exit without emitting its completion event (crash, API error,
     // missing trailing newline on the last JSONL line).
     proc.on('close', () => {
+      let after: void | Promise<void>
       try {
-        this.afterTurn?.(entry)
+        after = this.afterTurn?.(entry)
       } catch (err) {
-        this.slog('after-turn-failed', conversationId, { error: String(err) })
+        after = Promise.reject(err)
       }
-      if (this.sessions.get(conversationId) === entry) {
-        streamParserService.completeStaleTurn(entry.terminalId)
-        entry.proc = null
-        this.resetIdleTimer(conversationId)
-        if (entry.queued.length && !entry.dead) {
-          this.sendUser(conversationId, entry.queued.splice(0).join('\n\n'))
-        }
-      }
+      if (!after) return this.nextTurn(entry)
+      // `proc` still holds the closed process while this runs, so a prompt
+      // sent meanwhile queues rather than spawning mid-cleanup.
+      after
+        .catch((err: unknown) => {
+          this.slog('after-turn-failed', conversationId, { error: String(err) })
+        })
+        .finally(() => this.nextTurn(entry))
+        .catch((err: unknown) => {
+          this.slog('next-turn-failed', conversationId, { error: String(err) })
+        })
     })
 
-    this.resetIdleTimer(conversationId)
-    return true
+    entry.idle.reset()
+  }
+
+  /** Close out a finished turn, then spawn the next queued one. */
+  private nextTurn(entry: E): void {
+    const { conversationId } = entry
+    if (this.sessions.get(conversationId) !== entry) return
+    streamParserService.completeStaleTurn(entry.terminalId)
+    entry.proc = null
+    entry.idle.reset()
+    if (entry.queued.length && !entry.dead) {
+      this.sendUser(conversationId, entry.queued.splice(0).join('\n\n'))
+    }
   }
 
   /** Best-effort resume-id capture from the raw output chunk. */
@@ -349,7 +390,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     if (!entry) return
     this.slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.dead = true
-    this.clearIdleTimer(entry)
+    entry.idle.clear()
     this.sessions.delete(conversationId)
     void entry.gateHook?.close()
 
@@ -360,15 +401,14 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     }
     // Session end: revoke the bridge AND drop per-conversation tool state
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
-    kleronMcpService.revokeByConversation(conversationId)
+    releaseSessionMcp(conversationId)
     this.onStop?.(entry)
     streamParserService.detach(entry.terminalId, 0)
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
   }
 
   isAlive(conversationId: string): boolean {
-    const entry = this.sessions.get(conversationId)
-    return !!entry && !entry.dead
+    return this.sessions.isAlive(conversationId)
   }
 
   getSessionId(conversationId: string): string | undefined {
@@ -381,43 +421,24 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   stopAll(): void {
-    for (const conversationId of Array.from(this.sessions.keys())) {
-      this.stop(conversationId)
-    }
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
   }
 
-  // -------------------------------------------------------------------------
-  // Idle timer — no live process between turns, so this is the sole
-  // session-expiry mechanism. Mirrors Claude's idle handling (same setting).
-  // -------------------------------------------------------------------------
-
-  private resetIdleTimer(conversationId: string): void {
-    const entry = this.sessions.get(conversationId)
-    if (!entry || entry.dead) return
-    this.clearIdleTimer(entry)
-
-    const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
-    const timeoutMs = timeoutMinutes * 60 * 1000
-
-    entry.idleTimer = setTimeout(() => {
+  /** The sole expiry: no live process between turns. Mirrors Claude's (same setting). */
+  private idleTimerFor(conversationId: string, terminalId: string): IdleTimer {
+    return this.sessions.idleTimer(conversationId, {
+      timeoutMs: () => settingsService.get('chat.claudeSessionIdleTimeoutMinutes') * 60 * 1000,
       // Don't kill the session while a blocking MCP interaction (a question /
       // plan approval) is awaiting the user — stdout is legitimately quiet
       // then. Re-arm and wait for the answer instead.
-      if (kleronMcpInteractionBroker.hasPendingFor(conversationId)) {
-        this.resetIdleTimer(conversationId)
-        return
+      busy: () => kleronMcpInteractionBroker.hasPendingFor(conversationId),
+      onExpire: () => {
+        this.slog('idle-timeout', conversationId, {
+          timeoutMinutes: settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+        })
+        broadcast('stream:idle-end', { conversationId, terminalId })
+        this.stop(conversationId)
       }
-      this.slog('idle-timeout', conversationId, { timeoutMinutes })
-      broadcast('stream:idle-end', { conversationId, terminalId: entry.terminalId })
-      this.stop(conversationId)
-    }, timeoutMs)
-    entry.idleTimer.unref?.()
-  }
-
-  private clearIdleTimer(entry: E): void {
-    if (entry.idleTimer) {
-      clearTimeout(entry.idleTimer)
-      entry.idleTimer = null
-    }
+    })
   }
 }

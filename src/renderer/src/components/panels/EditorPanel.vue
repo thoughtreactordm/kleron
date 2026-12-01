@@ -24,15 +24,10 @@
           class="h-full min-h-0"
           :ui="PANEL_TABS_UI"
           @update:model-value="onTabSelect"
+          @keydown.delete="onTabDeleteKey"
         >
           <template #trailing="{ item }">
-            <UButton
-              icon="i-lucide-x"
-              size="2xs"
-              variant="ghost"
-              color="neutral"
-              @click.stop="onCloseTab(String(item.value))"
-            />
+            <TabCloseGlyph @close="onCloseTab(String(item.value))" />
           </template>
 
           <!-- Regular editor tabs -->
@@ -101,7 +96,8 @@ import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
 import DockviewProviders from './DockviewProviders.vue'
-import { PANEL_TABS_UI } from './_shared/panelTabs'
+import { PANEL_TABS_UI, tabIdFromTrigger } from './_shared/panelTabs'
+import TabCloseGlyph from './_shared/TabCloseGlyph.vue'
 import { fileIcon } from '@renderer/utils/fileIcon'
 import { useEditorDiskSync } from '@renderer/composables/useEditorDiskSync'
 
@@ -208,6 +204,17 @@ function onTabSelect(value: string | number): void {
   // programmatic activation (an agent surfacing a file, a diff landing in the
   // background) still keeps its hands off the user's focus.
   codeStore.focusIn(id)
+}
+
+/** Delete on a focused tab closes it; keys typed in the editor never reach a trigger. */
+function onTabDeleteKey(e: KeyboardEvent): void {
+  const id = tabIdFromTrigger(
+    e.target,
+    allTabs.value.map((t) => t.id)
+  )
+  if (!id) return
+  e.preventDefault()
+  onCloseTab(id)
 }
 
 function onCloseTab(id: string): void {

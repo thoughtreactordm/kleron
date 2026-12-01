@@ -13,7 +13,7 @@ import {
   type NotifyRequest
 } from '../../../shared/notifications'
 import type { SettingsSchema } from '../../../shared/settings/types'
-import { getSecretsService } from '../secretsHost'
+import { getSecretsService, secretsReady } from '../secretsHost'
 import { settingsService } from '../SettingsService'
 import { broadcast } from '../windowBroadcast'
 import { showAndSend, showMainWindow } from '../../window/WindowManager'
@@ -98,6 +98,11 @@ export function readNtfyConfig(): NtfyConfig {
 
 /** Publish in the background; a failure only logs, it never throws into the caller. */
 function deliverNtfy(type: NotificationType, push: NonNullable<NotifyRequest['push']>): void {
+  // The relay's token is a secret, which boot decrypts without waiting (WS48-2).
+  void secretsReady().then(() => publishNtfy(type, push))
+}
+
+function publishNtfy(type: NotificationType, push: NonNullable<NotifyRequest['push']>): void {
   let config: NtfyConfig
   try {
     config = readNtfyConfig()
@@ -162,11 +167,14 @@ export async function sendTestNotification(): Promise<void> {
       }),
     { key: 'test', onClick: () => showMainWindow() }
   )
-  if (settingsService.get('notifications.ntfy.enabled')) await sendTestPush(readNtfyConfig())
+  if (!settingsService.get('notifications.ntfy.enabled')) return
+  await secretsReady()
+  await sendTestPush(readNtfyConfig())
 }
 
 /** Settings → Notifications → Phone → Send test: one push, even while ntfy is off. */
-export function sendNtfyTest(): Promise<void> {
+export async function sendNtfyTest(): Promise<void> {
+  await secretsReady()
   return sendTestPush(readNtfyConfig())
 }
 

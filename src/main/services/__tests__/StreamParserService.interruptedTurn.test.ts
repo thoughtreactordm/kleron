@@ -3,7 +3,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
 const INIT = { type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's1' }
 const RESULT = { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01 }

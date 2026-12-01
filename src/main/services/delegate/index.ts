@@ -15,6 +15,7 @@ import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
+import { secretsReady } from '../secretsHost'
 import { getCurrentProjectPath } from '../projectState'
 import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
@@ -37,16 +38,12 @@ import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllow
 import { getAdapter } from '../../../shared/adapters'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
-// Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
-// KleronMcpService, but each side only touches the other's exports inside
-// functions, never at module load.
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
-import { agentSessionService } from '../AgentSessionService'
 import { delegateAvailability, routeDeps } from './roster'
 import {
   previewRoute,
@@ -56,16 +53,14 @@ import {
   type ResolveDelegateRequest,
   type RoutePreview
 } from './router/resolveDelegate'
-import type { PreloadManifest, RouteDeps, RouterConfig } from './router/types'
-import { routeDelegate, RouteError } from './router/route'
-import type { RouteHints, RoutingProfile, Tier } from '../../../shared/delegate/route'
+import type { PreloadManifest, RouterConfig } from './router/types'
+import type { RouteHints, RoutingProfile } from '../../../shared/delegate/route'
+import type { AgentBrand } from '../../../shared/adapters/types'
 import {
   DEFAULT_ROUTING_PROFILE_ID,
   DELEGATE_BRAND_OF_AGENT,
-  TIERS,
   selectRoutingProfile
 } from '../../../shared/delegate/route'
-import type { FamiliarRouteRequest, FamiliarRouteResult } from '../../familiar/runRoute'
 import type { SettingsSchema } from '../../../shared/settings/types'
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import {
@@ -378,6 +373,8 @@ function delegateKeepAlive(): string | number | undefined {
  * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
+  // Keyed brands read their key below, and boot decrypts keys without waiting (WS48-2).
+  await secretsReady()
   const startedAt = Date.now()
   // A job refused here never reaches a runner, so its only diagnostics line is this one.
   const fail = (error: string): DelegateRunResult => {
@@ -636,10 +633,27 @@ async function preloadManifest(
   return manifest
 }
 
+/** A live conversation's agent, or undefined when none is running. */
+export type DelegateAgentLookup = (
+  conversationId: string
+) => { brand: AgentBrand; model?: string } | undefined
+
+let agentLookup: DelegateAgentLookup = () => undefined
+
+/**
+ * Registered at wiring time in `src/main/index.ts` with
+ * `agentSessionService.getAgent`. Injected rather than imported because
+ * AgentSessionService imports this module to cancel a conversation's jobs
+ * (WS47-2).
+ */
+export function registerDelegateAgentLookup(fn: DelegateAgentLookup): void {
+  agentLookup = fn
+}
+
 /** The calling conversation's `brand:model`, for the peer cap; undefined = unknown. */
 function orchestratorOf(conversationId?: string): string | undefined {
   if (!conversationId) return undefined
-  const agent = agentSessionService.getAgent(conversationId)
+  const agent = agentLookup(conversationId)
   if (!agent?.model) return undefined
   return `${DELEGATE_BRAND_OF_AGENT[agent.brand] ?? agent.brand}:${agent.model}`
 }
@@ -671,6 +685,7 @@ export interface ResolveDelegateModelOptions {
 export async function resolveDelegateModel(
   opts: ResolveDelegateModelOptions
 ): Promise<DelegateResolution | null> {
+  await secretsReady()
   const router = opts.explicit?.trim() ? null : routerSettings(opts.profile)
   return resolveDelegate(
     { explicit: opts.explicit, ...routeRequest(opts, router) },
@@ -686,6 +701,7 @@ export async function resolveDelegateModel(
 export async function previewDelegateRoute(
   opts: Omit<ResolveDelegateModelOptions, 'explicit'>
 ): Promise<RoutePreview> {
+  await secretsReady()
   const router = routerSettings(opts.profile)
   return previewRoute(routeRequest(opts, router), resolveEnv(opts, router))
 }
@@ -724,89 +740,6 @@ function resolveEnv(
     available: delegateAvailability
   }
 }
-
-// ── Familiar runs (WS31-27) ──────────────────────────────────────────────────
-
-/**
- * The model a routed Familiar run runs on: the directive's profile ladder,
- * walked by the same router a delegate job uses. The ladder is cut to what
- * `req.refuse` lets run, the local tier is dropped unless the profile opts in
- * (`familiarLocal`), and no peer cap applies, since no agent calls it. Never
- * falls back to the default delegate: that's the run's own fallback agent.
- */
-export async function routeFamiliarRun(req: FamiliarRouteRequest): Promise<FamiliarRouteResult> {
-  let selected: ReturnType<typeof resolveRoutingProfile>
-  try {
-    selected = resolveRoutingProfile(req.profile)
-  } catch (err) {
-    // surfaced: returned to the caller as ok:false with the reason
-    return { ok: false, profile: req.profile, reasons: [errorText(err)] }
-  }
-  const p = selected.profile
-  if (!routerEnabled()) return { ok: false, profile: p.name, reasons: ['smart routing is off'] }
-  const reasons: string[] = []
-  const ladder = p.familiarLocal ? p.ladder : { ...p.ladder, local: [] }
-  if (!p.familiarLocal && p.ladder.local.length) {
-    reasons.push('local tier off for Familiar runs')
-  }
-  const refused: string[] = []
-  try {
-    const base = await routeDeps(ladder)
-    const deps: RouteDeps = {
-      ...base,
-      isRunnable: (id) => {
-        if (!base.isRunnable(id)) return false
-        const why = req.refuse(id, base.capabilities(id))
-        if (why) refused.push(why)
-        return !why
-      }
-    }
-    const decision = await routeDelegate(
-      {
-        prompt: req.prompt,
-        preload: { files: [], wikiDocs: [] },
-        hints: req.hints,
-        config: {
-          profile: p.name,
-          ladder,
-          confidenceThreshold: p.confidenceThreshold,
-          preferLocal: p.preferLocal,
-          peerCap: false
-        }
-      },
-      deps
-    )
-    const tierOf = (id: string): Tier => TIERS.find((t) => ladder[t].includes(id)) ?? decision.tier
-    return {
-      ok: true,
-      profile: p.name,
-      decision: {
-        ...decision,
-        reasons: [
-          ...reasons,
-          ...decision.reasons,
-          ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
-        ]
-      },
-      escalation: p.escalateOnFailure
-        ? decision.escalationPath.map((model) => ({ model, tier: tierOf(model) }))
-        : []
-    }
-  } catch (err) {
-    // surfaced: returned to the caller as ok:false with the reasons
-    return {
-      ok: false,
-      profile: p.name,
-      reasons: [
-        ...reasons,
-        ...(err instanceof RouteError ? err.reasons : [errorText(err)]),
-        ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
-      ]
-    }
-  }
-}
-
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // ── Route log + budgets (WS23-9) ─────────────────────────────────────────────
 

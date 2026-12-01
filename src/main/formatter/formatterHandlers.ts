@@ -13,22 +13,22 @@
 // the last survivor of a Rust-specific IPC surface.
 // =============================================================================
 
-import { ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { getCurrentProjectPath } from '../services/projectState'
 import { formatRust } from '../services/RustFormatService'
 import { formatWithProjectPrettier } from './prettierProject'
 import { isBiomeInitialized, initBiome, formatWithBiome, biomeExtMap } from './biomeWorker'
+import { handleIpc } from '../ipc/typedIpc'
 
 export function registerFormatterHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'formatter:prettier-format',
     (_event, { source, filePath }: { source: string; filePath: string }) =>
       formatWithProjectPrettier(source, filePath)
   )
 
-  ipcMain.handle('formatter:resolveConfig', async () => {
+  handleIpc('formatter:resolveConfig', async () => {
     const currentProjectPath = getCurrentProjectPath()
     if (!currentProjectPath) return { biome: null }
 
@@ -52,7 +52,7 @@ export function registerFormatterHandlers(): void {
     return result
   })
 
-  ipcMain.handle(
+  handleIpc(
     'formatter:biome-format',
     async (
       _event,
@@ -83,7 +83,7 @@ export function registerFormatterHandlers(): void {
     }
   )
 
-  ipcMain.handle('rust:format', async (_event, input: { source: string; filePath: string }) =>
+  handleIpc('rust:format', async (_event, input: { source: string; filePath: string }) =>
     formatRust(input)
   )
 }

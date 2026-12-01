@@ -43,6 +43,7 @@
         <div class="flex min-w-0 flex-1 flex-col gap-1">
           <USlider
             v-model="tuning.ctxIndex.value"
+            aria-label="Context window"
             :min="0"
             :max="OLLAMA_CTX_STEPS.length - 1"
             :step="1"
@@ -51,7 +52,7 @@
             :tooltip="{ text: `${tuning.ctxValueLabel.value} tokens` }"
           />
           <!-- Labels sit on the stops, which are inset by half the thumb. -->
-          <div class="relative mx-2 h-2.5 text-[10px] leading-none text-dimmed tabular-nums">
+          <div class="relative mx-2 h-2.5 type-micro leading-none text-dimmed tabular-nums">
             <span
               v-for="(v, i) in OLLAMA_CTX_STEPS"
               :key="v"

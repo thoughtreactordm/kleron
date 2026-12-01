@@ -349,7 +349,11 @@ import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { PROVIDER_SIGN_IN } from '@shared/providerUsage'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { settingDescription, settingLabel } from '@renderer/composables/useSettingsFields'
+import {
+  settingDescription,
+  settingLabel,
+  settingModel
+} from '@renderer/composables/useSettingsFields'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { useProviderStatus } from '@renderer/composables/useProviderStatus'
@@ -375,13 +379,6 @@ const toast = useToast()
 
 const def = computed(() => providerBrandDef(props.brand))
 const status = computed(() => statusFor(props.brand))
-
-function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<SettingsSchema[K]> {
-  return computed({
-    get: () => settingsStore.get(key),
-    set: (v) => void settingsStore.set(key, v)
-  })
-}
 
 type MsKey = 'antigravity.turnTimeoutMs' | 'kiro.turnTimeoutMs'
 
@@ -476,23 +473,23 @@ async function check(): Promise<void> {
 
 // ── Claude ──────────────────────────────────────────────────────────────────
 
-const readLoginClaude = setting('usage.readLogin.claude')
-const claudeStreamInput = setting('chat.claudeStreamInput')
-const claudeStreamReplies = setting('chat.claudeStreamReplies')
-const claudeIdleMinutes = setting('chat.claudeSessionIdleTimeoutMinutes')
-const strictClaudeConfig = setting('agents.mcp.strictClaudeConfig')
+const readLoginClaude = settingModel('usage.readLogin.claude')
+const claudeStreamInput = settingModel('chat.claudeStreamInput')
+const claudeStreamReplies = settingModel('chat.claudeStreamReplies')
+const claudeIdleMinutes = settingModel('chat.claudeSessionIdleTimeoutMinutes')
+const strictClaudeConfig = settingModel('agents.mcp.strictClaudeConfig')
 
 // ── Codex ───────────────────────────────────────────────────────────────────
 
-const readLoginCodex = setting('usage.readLogin.codex')
-const codexMultiTurn = setting('chat.codexMultiTurn')
-const codexSandbox = setting('chat.codexSandbox')
+const readLoginCodex = settingModel('usage.readLogin.codex')
+const codexMultiTurn = settingModel('chat.codexMultiTurn')
+const codexSandbox = settingModel('chat.codexSandbox')
 
 // ── Antigravity ─────────────────────────────────────────────────────────────
 
-const antigravityEnabled = setting('antigravity.enabled')
+const antigravityEnabled = settingModel('antigravity.enabled')
 const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
-const antigravityApiAuth = setting('antigravity.apiAuth')
+const antigravityApiAuth = settingModel('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [
   { label: 'Google account', value: 'google', icon: 'simple-icons:google' },
@@ -512,7 +509,7 @@ const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
 // ── Kiro ────────────────────────────────────────────────────────────────────
 
 const kiroTurnTimeoutSec = secondsOf('kiro.turnTimeoutMs')
-const kiroIdleMinutes = setting('kiro.idleTimeoutMinutes')
+const kiroIdleMinutes = settingModel('kiro.idleTimeoutMinutes')
 
 // ── Cursor ──────────────────────────────────────────────────────────────────
 
@@ -535,10 +532,10 @@ async function copyCursorInstall(): Promise<void> {
 
 // ── Gateways ────────────────────────────────────────────────────────────────
 
-const openrouterBaseUrl = setting('openrouter.baseUrl')
-const openrouterReferer = setting('openrouter.referer')
-const openrouterTitle = setting('openrouter.title')
-const vercelGatewayBaseUrl = setting('vercelGateway.baseUrl')
+const openrouterBaseUrl = settingModel('openrouter.baseUrl')
+const openrouterReferer = settingModel('openrouter.referer')
+const openrouterTitle = settingModel('openrouter.title')
+const vercelGatewayBaseUrl = settingModel('vercelGateway.baseUrl')
 
 function openKeysPage(url: string): void {
   void openExternal(url)

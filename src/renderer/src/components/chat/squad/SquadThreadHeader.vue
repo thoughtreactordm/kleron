@@ -44,7 +44,8 @@
  * `scripts/mocks/squad` Hub tab): who it is, what it owns, and whether it is
  * working, with a way to the running job.
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { Job } from '@shared/familiar/squad'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import { swallowTransient } from '@shared/errorStrategy'
@@ -84,10 +85,6 @@ async function refresh(): Promise<void> {
     .catch(swallowTransient([] as Job[], 'thread header: jobs'))
 }
 
-let off: (() => void) | null = null
-onMounted(() => {
-  void refresh()
-  off = window.api.onSquadChanged(() => void refresh())
-})
-onUnmounted(() => off?.())
+useIpcListener(window.api.onSquadChanged, () => void refresh())
+onMounted(() => void refresh())
 </script>

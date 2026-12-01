@@ -69,7 +69,7 @@ Panel metadata (ids, titles, default slots, tiers) lives in `src/shared/panels.t
 
 - **Settings consumer**: `useSettingsStore` (Pinia) in the renderer.
 - **Settings source of truth**: `src/shared/settings/` — add a new key's type in `types.ts`, its default in `defaults.ts` and its metadata in `metadata.ts` (`schema.ts` is the barrel that re-exports them).
-- **Settings UI**: every new setting must also be wired into the matching tab component in `src/renderer/src/components/settings/` (computed getter/setter, template control, description) — the schema alone does not surface in the UI.
+- **Settings UI**: every new setting must also be wired into the matching tab component in `src/renderer/src/components/settings/` (a `settingModel(key)` from `useSettingsFields.ts` for the v-model, template control, description). Hand-write a computed only when the control transforms the value or acts after the save — the schema alone does not surface in the UI.
 - **Experience modes**: every new feature flag and panel ships its `minTier`. In `metadata.ts`, give the key a `tier`: `{ min: 'lite' | 'nimble' | 'advanced' }` for booleans, `{ values: { … } }` for per-mode defaults, or `'ungated'` for a sub-setting of an already-gated feature, with a one-line reason comment (`tier: 'ungated' // sub-setting of x.enabled`). Advanced never gets its own values, because it is the base. Record non-obvious calls in the Tier decisions table of the `spec-experience-modes` wiki doc. `src/shared/settings/__tests__/modes.test.ts` fails on an undeclared `*.enabled`, `panels.enabled.*`, `chat.allow*` or `chat.show*` key.
 - **Theme sync**: the `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → CodeMirror → xterm theme updates.
 - **Theme values**: colours come from the resolved theme tokens in `src/shared/theme/` (`themeHex` reads them as hex for CodeMirror and xterm). Do not hard-code palette hex values.
@@ -116,7 +116,8 @@ Panel metadata (ids, titles, default slots, tiers) lives in `src/shared/panels.t
 
 **Current release line** (update as releases ship, along with the `NIGHTLY_BRANCH` repo variable):
 
-- **0.28.x**: shipped (0.28.2 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
+- **0.28.x**: shipped (0.28.3 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
+- **0.28.4**: codebase hardening (WS46–WS49, `spec-codebase-hardening`). Integration branch `0-28-4/integration`; each stream lands on `ws4N/integration` cut from it.
 - **0.29.x**: spec-to-ship kanban (WS43). Integration branch `ws43/integration`.
 - **Toward 1.0**: menu and keyboard-shortcut polish; release builds and in-app updates (WS16).
 - **Later**: theming and UI-scale refactor (accessibility, contrast).

@@ -180,34 +180,34 @@ describe('case-only renames', () => {
 
   it.runIf(caseSensitive)(
     'treats the same inode under another name as the source, not a clash',
-    () => {
+    async () => {
       const src = write(path.join(rootA, 'readme.md'))
       // A hard link stands in for a case-insensitive filesystem's case variant.
       const variant = path.join(rootA, 'README.md')
       fs.linkSync(src, variant)
-      expect(() => assertMovable(src, variant)).not.toThrow()
+      await expect(assertMovable(src, variant)).resolves.toBeUndefined()
     }
   )
 
-  it.runIf(caseSensitive)('still rejects a different file under the target name', () => {
+  it.runIf(caseSensitive)('still rejects a different file under the target name', async () => {
     const src = write(path.join(rootA, 'readme.md'))
     const other = write(path.join(rootA, 'README.md'))
-    expect(() => assertMovable(src, other)).toThrow('"README.md" already exists')
+    await expect(assertMovable(src, other)).rejects.toThrow('"README.md" already exists')
   })
 
-  it.runIf(!caseSensitive)('renames to a case variant that already names the source', () => {
+  it.runIf(!caseSensitive)('renames to a case variant that already names the source', async () => {
     const src = write(path.join(rootA, 'readme.md'), 'hi')
     const variant = path.join(rootA, 'README.md')
-    expect(() => assertMovable(src, variant)).not.toThrow()
-    renameEntry(src, variant)
+    await expect(assertMovable(src, variant)).resolves.toBeUndefined()
+    await renameEntry(src, variant)
     expect(fs.readdirSync(rootA)).toEqual(['README.md'])
     expect(read(variant)).toBe('hi')
   })
 
-  it.runIf(!caseSensitive)('still rejects a case variant that names a different file', () => {
+  it.runIf(!caseSensitive)('still rejects a case variant that names a different file', async () => {
     write(path.join(rootA, 'readme.md'))
     const src = write(path.join(rootA, 'other.md'))
-    expect(() => assertMovable(src, path.join(rootA, 'README.md'))).toThrow(
+    await expect(assertMovable(src, path.join(rootA, 'README.md'))).rejects.toThrow(
       '"README.md" already exists'
     )
   })

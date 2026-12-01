@@ -30,14 +30,20 @@ vi.mock('module', async (importOriginal) => {
     prepare(sql: string): ReturnType<DatabaseSync['prepare']> {
       return this.db.prepare(sql)
     }
+    // Nested calls become savepoints, as in better-sqlite3.
+    private depth = 0
     transaction(fn: () => void): () => void {
       return () => {
-        this.db.exec('BEGIN')
+        const name = `sp${this.depth}`
+        this.db.exec(this.depth ? `SAVEPOINT ${name}` : 'BEGIN')
+        this.depth++
         try {
           fn()
-          this.db.exec('COMMIT')
+          this.depth--
+          this.db.exec(this.depth ? `RELEASE ${name}` : 'COMMIT')
         } catch (err) {
-          this.db.exec('ROLLBACK')
+          this.depth--
+          this.db.exec(this.depth ? `ROLLBACK TO ${name}; RELEASE ${name}` : 'ROLLBACK')
           throw err
         }
       }
@@ -164,6 +170,28 @@ describe('compactConversationMessages', () => {
       ['a2', 3]
     ])
     expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'second answer' })
+  })
+
+  it('leaves the thread as it was when a step fails part-way', () => {
+    // The summary reuses a live message's id, so its insert fails after the folds.
+    expect(() =>
+      compactConversationMessages(PROJECT, CONV, ['u1', 'a1'], {
+        id: 'u2',
+        role: 'agent',
+        content: 'summary',
+        timestamp: 't'
+      })
+    ).toThrow()
+
+    const rows = getMessagesByConversation(PROJECT, CONV)
+    expect(rows.map((m) => [m.id, m.sortOrder])).toEqual([
+      ['u1', 0],
+      ['a1', 1],
+      ['j1', 2],
+      ['u2', 3],
+      ['a2', 4]
+    ])
+    expect(summary()).toEqual({ messageCount: 5, lastMessagePreview: 'second answer' })
   })
 
   it('does nothing when none of the ids are in the conversation', () => {

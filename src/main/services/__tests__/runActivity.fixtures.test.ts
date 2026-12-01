@@ -19,13 +19,13 @@ import {
   settleKiroTurn,
   type KiroEvent,
   type KiroUpdate
-} from '../../adapters/kiro/events'
+} from '../../adapters/kiro/__tests__/kiroAcp'
 import { kiroMeta, type KiroUpdateMeta } from '../../adapters/kiro/types'
 import { loadFixture, wireMessages } from '../../adapters/kiro/__tests__/fixtures'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
 function fold(events: Array<Pick<StreamEvent, 'type' | 'callId' | 'isError'>>): ToolTally {
   const tally = createToolTally()

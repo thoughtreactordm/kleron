@@ -21,7 +21,7 @@ import type {
 } from '../../../kleron-tools/hub'
 import type { BriefAttention } from '../crossSpaceBrief'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import {
   LOST_AFTER_MS,
   PR_POLL_MS,

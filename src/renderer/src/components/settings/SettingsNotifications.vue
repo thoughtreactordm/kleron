@@ -187,13 +187,12 @@
 
 <script setup lang="ts">
 import { isMac } from '@shared/platform'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
 import type { NotificationType } from '@shared/notifications'
-import type { SettingsSchema } from '@shared/settings/schema'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -292,36 +291,11 @@ const PHONE_KEYS = [
   'notifications.ntfy.token'
 ]
 
-const toastPosition = computed({
-  get: () => settingsStore.get('notifications.toastPosition'),
-  set: (v: string) =>
-    settingsStore.set(
-      'notifications.toastPosition',
-      v as SettingsSchema['notifications.toastPosition']
-    )
-})
-
-const osEnabled = computed({
-  get: () => settingsStore.get('notifications.os.enabled'),
-  set: (v: boolean) => settingsStore.set('notifications.os.enabled', v)
-})
-
-const osWhen = computed({
-  get: () => settingsStore.get('notifications.os.when'),
-  set: (v: string) =>
-    settingsStore.set('notifications.os.when', v as SettingsSchema['notifications.os.when'])
-})
-
-const ntfyEnabled = computed({
-  get: () => settingsStore.get('notifications.ntfy.enabled'),
-  set: (v: boolean) => settingsStore.set('notifications.ntfy.enabled', v)
-})
-
-const ntfyWhen = computed({
-  get: () => settingsStore.get('notifications.ntfy.when'),
-  set: (v: string) =>
-    settingsStore.set('notifications.ntfy.when', v as SettingsSchema['notifications.ntfy.when'])
-})
+const toastPosition = settingModel('notifications.toastPosition')
+const osEnabled = settingModel('notifications.os.enabled')
+const osWhen = settingModel('notifications.os.when')
+const ntfyEnabled = settingModel('notifications.ntfy.enabled')
+const ntfyWhen = settingModel('notifications.ntfy.when')
 
 const testingPush = ref(false)
 

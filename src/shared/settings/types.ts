@@ -817,8 +817,8 @@ export interface SettingsSchema {
   'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */
   'familiar.connector.discord.token': string
-  /** The Telegram bot's token (secret) */
-  'familiar.connector.telegram.token': string
+  /** Days finished history (delegate route log, squad jobs and asks) is kept before it is pruned */
+  'storage.historyRetentionDays': number
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

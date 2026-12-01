@@ -6,7 +6,7 @@ import {
   type DelegateRunner
 } from '../delegate/DelegateJobService'
 import type { DelegateRunResult } from '../delegate/runners'
-import { createDelegateExecutor, createDelegateModelResolver } from './DelegateExecutor'
+import { DelegateExecutor, createDelegateModelResolver } from './DelegateExecutor'
 
 const ok = (text: string, extras?: Partial<DelegateRunResult>): DelegateRunResult => ({
   success: true,
@@ -55,7 +55,7 @@ describe('DelegateExecutor', () => {
       seen.push(opts.writable)
       return ok(`ran:${opts.prompt}`, { costUsd: 0.002 })
     })
-    const executor = createDelegateExecutor({
+    const executor = new DelegateExecutor({
       jobs,
       resolveModel: () => 'ollama:qwen3:8b',
       resolveCwd: () => '/tmp/project',
@@ -86,7 +86,7 @@ describe('DelegateExecutor', () => {
   it('AbortSignal cancels an in-flight delegate job', async () => {
     const { runner, settle, calls } = deferredRunner()
     const jobs = new DelegateJobService(runner)
-    const executor = createDelegateExecutor({
+    const executor = new DelegateExecutor({
       jobs,
       resolveModel: () => 'ollama:qwen3:8b',
       resolveCwd: () => '/tmp/project',
@@ -115,7 +115,7 @@ describe('DelegateExecutor', () => {
   it('cancel() marks a completed-handle terminal state when still running', async () => {
     const { runner, settle } = deferredRunner()
     const jobs = new DelegateJobService(runner)
-    const executor = createDelegateExecutor({
+    const executor = new DelegateExecutor({
       jobs,
       resolveModel: () => 'ollama:qwen3:8b',
       resolveCwd: () => '/tmp/project',
@@ -144,7 +144,7 @@ describe('DelegateExecutor', () => {
   })
 
   it('fails fast when no delegate model can be resolved', async () => {
-    const executor = createDelegateExecutor({
+    const executor = new DelegateExecutor({
       jobs: new DelegateJobService(async () => ok('noop')),
       resolveModel: () => null,
       emit: noopEmit
@@ -166,7 +166,7 @@ describe('DelegateExecutor — routing (WS23-8)', () => {
       return o.id === 'ollama:qwen3:8b' ? fail('timed out') : ok('escalated answer')
     })
     const seen: Array<{ explicit?: string; prompt: string; files?: string[] }> = []
-    const executor = createDelegateExecutor({
+    const executor = new DelegateExecutor({
       jobs,
       resolveModel: async (explicit, req) => {
         seen.push({ explicit, prompt: req.prompt, files: req.files })

@@ -3,19 +3,17 @@ import { EXECUTOR_IDS } from '../../../shared/executors'
 import type { ExecutionRequest } from '../../../shared/executors'
 import {
   ClaudeCloudExecutor,
-  createClaudeCloudExecutor,
   mapClaudeAgentStatus,
   parseBackgroundSessionId,
-  type ClaudeBgApplyResult,
-  type ClaudeCliResult,
-  type ClaudeCliRunner
+  type ClaudeBgApplyResult
 } from './ClaudeCloudExecutor'
+import type { CloudCliResult, CloudCliRunner } from './CloudCliExecutor'
 
 function makeCli(handlers: {
-  onBg?: (args: string[], cwd?: string) => ClaudeCliResult
-  onAgents?: (args: string[], cwd?: string) => ClaudeCliResult
-  onStop?: (args: string[], cwd?: string) => ClaudeCliResult
-}): ClaudeCliRunner & { calls: Array<{ args: string[]; cwd?: string }> } {
+  onBg?: (args: string[], cwd?: string) => CloudCliResult
+  onAgents?: (args: string[], cwd?: string) => CloudCliResult
+  onStop?: (args: string[], cwd?: string) => CloudCliResult
+}): CloudCliRunner & { calls: Array<{ args: string[]; cwd?: string }> } {
   const calls: Array<{ args: string[]; cwd?: string }> = []
   return {
     calls,
@@ -108,7 +106,7 @@ describe('ClaudeCloudExecutor', () => {
       applied: false,
       filesChanged: []
     }))
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       apply,
       resolveCwd: () => '/proj',
@@ -191,7 +189,7 @@ describe('ClaudeCloudExecutor', () => {
 
   it('cancel stops the background session', async () => {
     const cli = makeCli({})
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       apply: async () => ({ applied: false, filesChanged: [] }),
       resolveCwd: () => '/proj',
@@ -209,7 +207,7 @@ describe('ClaudeCloudExecutor', () => {
     const cli = makeCli({
       onBg: () => ({ stdout: 'something went wrong', stderr: 'boom', exitCode: 1 })
     })
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'
@@ -224,7 +222,7 @@ describe('ClaudeCloudExecutor', () => {
 
   it('passes model and effort as Claude flags only (positional prompt)', async () => {
     const cli = makeCli({})
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'
@@ -259,7 +257,7 @@ describe('ClaudeCloudExecutor', () => {
         exitCode: 0
       })
     })
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       apply: async () => ({
         applied: false,
@@ -284,7 +282,7 @@ describe('ClaudeCloudExecutor', () => {
         exitCode: 1
       })
     })
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'
@@ -305,7 +303,7 @@ describe('ClaudeCloudExecutor', () => {
         exitCode: 1
       })
     })
-    const executor = createClaudeCloudExecutor({
+    const executor = new ClaudeCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'

@@ -16,12 +16,19 @@
         :aria-label="collapsed ? 'Expand column' : 'Collapse column'"
         @click.stop="collapsed = !collapsed"
       />
-      <span
-        class="type-section-label flex-1 min-w-0 truncate cursor-pointer"
+      <!-- Selecting the column is what Enter-to-add acts on, so the title is a
+           real button: Tab reaches it and Enter/Space select it. -->
+      <UButton
+        variant="link"
+        color="neutral"
+        size="xs"
+        :label="column.title"
+        :aria-pressed="isColumnSelected"
+        class="type-section-label flex-1 min-w-0 p-0"
         :class="isColumnSelected ? 'text-primary' : 'text-highlighted'"
+        :ui="{ label: 'truncate' }"
         @click.stop="onSelectColumn"
-        >{{ column.title }}</span
-      >
+      />
       <UDropdownMenu
         :items="sortMenuItems"
         :content="{ align: 'end' }"
@@ -89,6 +96,7 @@
       </UTooltip>
     </div>
 
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
       v-if="!collapsed"
       class="flex flex-col min-h-0 flex-1 rounded-lg ring-2 transition-colors"
@@ -160,6 +168,7 @@
         >
           <UInput
             v-model="newCardTitle"
+            aria-label="New card title"
             autofocus
             size="sm"
             placeholder="Card title…"

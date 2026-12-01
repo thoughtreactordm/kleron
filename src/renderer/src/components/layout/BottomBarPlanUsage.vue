@@ -13,7 +13,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :aria-label="`${chip.label} plan usage`"
+          :aria-label="chip.ariaLabel"
           :ui="{ base: 'h-5 gap-1 px-1.5 py-0 text-xs text-muted' }"
         >
           <UIcon
@@ -24,10 +24,12 @@
             v-for="item in chip.headline"
             :key="item.id"
           >
+            <!-- The trailing space keeps "30d 0%" two words in the text
+                 (the flex gap is only visual), matching the aria-label. -->
             <span
               v-if="item.tag"
               class="text-dimmed"
-              >{{ item.tag }}</span
+              >{{ `${item.tag} ` }}</span
             >
             <span
               class="tabular-nums"
@@ -72,6 +74,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
 import { ACCOUNT_BRANDS, useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { usageTextClass } from '@renderer/utils/usageText'
+import { swallowTransient } from '@shared/errorStrategy'
 import ProviderUsageDetails from '@renderer/components/chat/ProviderUsageDetails.vue'
 
 const settingsStore = useSettingsStore()
@@ -117,7 +120,7 @@ watch(
 
 onUnmounted(() => {
   if (tickHandle) clearInterval(tickHandle)
-  void window.api.usageSetBackground([]).catch(() => {})
+  void window.api.usageSetBackground([]).catch(swallowTransient(undefined, 'usage background stop'))
 })
 
 /** One figure on the chip: a window's percent, or a credit balance. */
@@ -139,6 +142,8 @@ interface UsageChip {
   windows: ProviderUsageWindow[]
   headline: HeadlineItem[]
   title: string
+  /** Starts with the chip's visible figures, so voice control can target it. */
+  ariaLabel: string
 }
 
 function windowItem(w: ProviderUsageWindow): HeadlineItem {
@@ -194,7 +199,8 @@ const chips = computed<UsageChip[]>(() =>
         provider,
         windows: sortWindowsByPressure(windows),
         headline,
-        title: `${account.label}: ${headline.map((h) => h.describe).join(' · ')} — click for details`
+        title: `${account.label}: ${headline.map((h) => h.describe).join(' · ')} — click for details`,
+        ariaLabel: `${headline.map((h) => (h.tag ? `${h.tag} ${h.value}` : h.value)).join(' ')} — ${account.label} plan usage`
       }
     ]
   })
@@ -220,7 +226,9 @@ watch(
       const updatedAt = usageStore.providerByBrand[brand]?.updatedAt
       if (updatedAt == null || refreshedFor.get(brand) === updatedAt) continue
       refreshedFor.set(brand, updatedAt)
-      void usageStore.refreshProvider(brand).catch(() => {})
+      void usageStore
+        .refreshProvider(brand)
+        .catch(swallowTransient(undefined, 'usage refresh after reset'))
     }
   }
 )

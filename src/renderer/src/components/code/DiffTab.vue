@@ -2,65 +2,61 @@
   <div class="flex h-full flex-col overflow-hidden">
     <PanelHeader>
       <div class="flex min-w-0 flex-1 items-center gap-1">
-        <UTooltip :text="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
-          <UButton
-            :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="toggleLayout"
-          />
-        </UTooltip>
+        <IconButton
+          :label="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
+          :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          @click="toggleLayout"
+        />
 
         <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
 
-        <UTooltip text="Previous change (Shift+F7)">
-          <UButton
-            icon="i-lucide-chevron-up"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="chunkState.total === 0"
-            @click="goToPrev"
-          />
-        </UTooltip>
-        <UTooltip text="Next change (F7)">
-          <UButton
-            icon="i-lucide-chevron-down"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="chunkState.total === 0"
-            @click="goToNext"
-          />
-        </UTooltip>
+        <IconButton
+          label="Previous change (Shift+F7)"
+          icon="i-lucide-chevron-up"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="chunkState.total === 0"
+          @click="goToPrev"
+        />
+        <IconButton
+          label="Next change (F7)"
+          icon="i-lucide-chevron-down"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="chunkState.total === 0"
+          @click="goToNext"
+        />
 
         <template v-if="!tab.readOnly">
           <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
 
-          <UTooltip text="Accept this change — keep the modified side">
-            <UButton
-              icon="i-lucide-check"
-              size="xs"
-              variant="ghost"
-              color="success"
-              :disabled="chunkState.total === 0"
-              @click="accept"
-            />
-          </UTooltip>
-          <UTooltip text="Revert this change — restore the original">
-            <UButton
-              icon="i-lucide-undo-2"
-              size="xs"
-              variant="ghost"
-              color="error"
-              :disabled="chunkState.total === 0"
-              @click="revert"
-            />
-          </UTooltip>
+          <IconButton
+            label="Accept this change — keep the modified side"
+            icon="i-lucide-check"
+            size="xs"
+            variant="ghost"
+            color="success"
+            :disabled="chunkState.total === 0"
+            @click="accept"
+          />
+          <IconButton
+            label="Revert this change — restore the original"
+            icon="i-lucide-undo-2"
+            size="xs"
+            variant="ghost"
+            color="error"
+            :disabled="chunkState.total === 0"
+            @click="revert"
+          />
 
           <UDropdownMenu :items="bulkItems">
-            <UButton
+            <IconButton
+              label="Accept or revert all changes"
               icon="i-lucide-ellipsis"
               size="xs"
               variant="ghost"
@@ -110,6 +106,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import {
   computed,
   getCurrentInstance,

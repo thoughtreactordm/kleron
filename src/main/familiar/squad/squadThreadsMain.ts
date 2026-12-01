@@ -4,7 +4,7 @@
 // squad, posts job lines to the window, and serves the renderer's thread store
 // (`stores/squadThreads.ts`), which owns the threads' messages.
 
-import { app, ipcMain } from 'electron'
+import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -46,6 +46,7 @@ import type { SquadRoster } from './SquadRoster'
 import type { SquadConnector } from './squadConnector'
 import type { SquadRouting } from './SquadRouting'
 import { askNote, hubSquadSteer, setSquadThreadsBackend, threadSteer } from './squadThreads'
+import { handleIpc, onIpcMessage } from '../../ipc/typedIpc'
 
 export interface ThreadDeps {
   roster: SquadRoster
@@ -236,7 +237,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
     if (!deps) throw new Error('The squad is off: turn on Familiar first.')
     return deps
   }
-  ipcMain.handle('squad:roster', (): SquadRosterEntry[] =>
+  handleIpc('squad:roster', (): SquadRosterEntry[] =>
     (get()?.roster.squad.familiars ?? []).map((f) => ({
       id: f.id,
       name: f.name,
@@ -247,33 +248,33 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
     }))
   )
   // The strip's tiles and peeks (R24, U1), and the peek's Pause.
-  ipcMain.handle('squad:status', (): SquadFamiliarStatus[] => {
+  handleIpc('squad:status', (): SquadFamiliarStatus[] => {
     const deps = get()
     return deps ? deps.host.statuses(deps.roster.squad.familiars) : []
   })
   // Needs you's squad rows (R23, U2): the open asks the tiles count.
-  ipcMain.handle('squad:asks', (): SquadAskView[] => {
+  handleIpc('squad:asks', (): SquadAskView[] => {
     const deps = get()
     return deps ? deps.host.askViews(deps.roster.squad.familiars) : []
   })
   // The Hub's Squad box (U3, U18).
-  ipcMain.handle('squad:summary', async (): Promise<SquadSummary | null> => {
+  handleIpc('squad:summary', async (): Promise<SquadSummary | null> => {
     const deps = get()
     return deps ? deps.host.summary(deps.roster.squad.familiars) : null
   })
   // No `familiar`: the whole squad (U18).
-  ipcMain.handle('squad:pause', (_e, input: { familiar?: FamiliarId; paused: boolean }) => {
+  handleIpc('squad:pause', (_e, input: { familiar?: FamiliarId; paused: boolean }) => {
     const { host } = need()
     if (input.paused) host.pause(input.familiar)
     else host.resume(input.familiar)
   })
   // Switching on and off and the domain file are the squad list's, in squadMain (U7).
   // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
-  ipcMain.handle('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
-  ipcMain.handle('squad:route-message', (_e, text: string): Promise<SquadMessageRoute> =>
+  handleIpc('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
+  handleIpc('squad:route-message', (_e, text: string): Promise<SquadMessageRoute> =>
     need().routing.routeMessage(text)
   )
-  ipcMain.handle(
+  handleIpc(
     'squad:summarize-thread',
     async (_e, input: { name: string; transcript: string }): Promise<string | null> => {
       const scratch = path.join(app.getPath('userData'), 'familiar', 'squad-scratch')
@@ -288,7 +289,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       return done?.text.trim() || null
     }
   )
-  ipcMain.handle(
+  handleIpc(
     'squad:compact-thread',
     (
       _e,
@@ -308,10 +309,10 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       )
     }
   )
-  ipcMain.on(SQUAD_DELIVER_CHANNEL + '-reply', (_e, reply: SquadDeliverReply) => {
+  onIpcMessage('squad:deliver-reply', (_e, reply: SquadDeliverReply) => {
     pending.get(reply.requestId)?.(reply.outcome)
   })
-  ipcMain.on(SQUAD_MIRROR_CHANNEL, (_e, reply: SquadMirrorReply) => {
+  onIpcMessage(SQUAD_MIRROR_CHANNEL, (_e, reply: SquadMirrorReply) => {
     if (typeof reply?.familiar !== 'string' || typeof reply.text !== 'string') return
     get()
       ?.chatApp?.mirror(reply.familiar, reply.text)

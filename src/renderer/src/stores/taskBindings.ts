@@ -48,7 +48,8 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
   async function load(): Promise<void> {
     try {
       bindings.value = await window.api.taskListBindings()
-    } catch {
+    } catch (err) {
+      console.warn('[task-bindings] could not list task worktree bindings', err)
       bindings.value = []
     }
   }
