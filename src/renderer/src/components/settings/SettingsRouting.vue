@@ -1,26 +1,35 @@
 <template>
-  <SettingsSection section="routing">
-    <UAlert
-      v-if="!delegatorEnabled"
-      class="mb-6"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-triangle-alert"
-      title="The Delegator is off"
-      description="Smart routing picks models for kleron_delegate calls, so it does nothing until the Delegator is on."
-      :actions="[
-        {
-          label: 'Open Delegation',
-          color: 'warning',
-          variant: 'outline',
-          onClick: () => settingsNavigation.requestSection('delegation')
-        }
-      ]"
-    />
+  <!-- Smart Routing (spec-settings-routing): the switch, then the profile list; a profile
+       opens in place through the drill shell (RS3, RS6). -->
+  <SettingsDrill
+    v-model="openId"
+    section="routing"
+    :item-label="openProfile?.profile.name"
+    fallback-label="Untitled profile"
+    :filter="filter"
+  >
+    <template #list="{ glowId, open }">
+      <UAlert
+        v-if="!delegatorEnabled"
+        class="mb-6"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        title="The Delegator is off"
+        description="Smart routing picks models for kleron_delegate calls, so it does nothing until the Delegator is on."
+        :actions="[
+          {
+            label: 'Open Delegation',
+            color: 'warning',
+            variant: 'outline',
+            onClick: () => settingsNavigation.requestSection('delegation')
+          }
+        ]"
+      />
 
-    <div class="space-y-6">
       <UFormField
         v-show="vis('agents.delegator.router.enabled')"
+        :id="settingRowId('agents.delegator.router.enabled')"
         :label="label('agents.delegator.router.enabled')"
         :description="desc('agents.delegator.router.enabled')"
       >
@@ -29,91 +38,177 @@
           :disabled="!delegatorEnabled"
         />
       </UFormField>
-      <UFormField
-        v-show="vis('agents.delegator.router.activeProfile')"
-        :label="label('agents.delegator.router.activeProfile')"
-        :description="desc('agents.delegator.router.activeProfile')"
-      >
-        <USelect
-          v-model="activeProfile"
-          :items="profileItems"
-          value-key="value"
-          :disabled="!active"
-          class="w-64"
-        />
-      </UFormField>
-    </div>
 
-    <div
-      v-show="vis('agents.delegator.router.profiles')"
-      :class="{ 'opacity-40 pointer-events-none': !active }"
-      class="mt-8 space-y-3"
-    >
-      <p class="type-section-label text-muted">Profiles</p>
-      <p class="text-sm text-muted">
-        Each profile is a tier ladder and the knobs that tune it, e.g. an "Offline" profile with
-        only local models, or a "Quality" profile that starts higher up.
-      </p>
-
-      <UTabs
-        v-model="selectedId"
-        :items="profileTabs"
-        :content="false"
-        variant="link"
-        size="sm"
+      <InventoryList
+        v-show="rows.length"
+        class="mt-8"
+        title="Profiles"
+        description="Each profile is a tier ladder plus the rules that walk it. Agents can name one; everything else uses the default."
+        :groups="[{ id: 'profiles', items: rows }]"
+        :columns="columns"
+        drill
+        :glow="glowId"
+        :search-text="(r) => `${r.profile.name} ${r.profile.description}`"
+        :empty="{ icon: 'i-lucide-route', title: 'No profiles' }"
+        @open="(r) => openRow(r, open)"
       >
-        <template #list-trailing>
-          <div class="ms-auto flex gap-1">
+        <template #toolbar>
+          <UButton
+            icon="i-lucide-plus"
+            label="New profile"
+            size="sm"
+            variant="subtle"
+            @click="createProfile()"
+          />
+        </template>
+
+        <!-- Profiles stay editable with routing off, so a ladder can be built first (RS15). -->
+        <template
+          v-if="delegatorEnabled && !routerEnabled"
+          #notices
+        >
+          <UAlert
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Profiles have no effect while Smart Routing is off. You can still set them up."
+          />
+        </template>
+
+        <template #star-cell="{ row }">
+          <UTooltip :text="isDefault(row.original.id) ? 'Default profile' : 'Make default'">
             <UButton
-              icon="i-lucide-plus"
-              label="New"
-              size="xs"
-              color="neutral"
+              icon="i-lucide-star"
               variant="ghost"
-              @click="createProfile()"
+              size="sm"
+              :color="isDefault(row.original.id) ? 'warning' : 'neutral'"
+              :class="
+                isDefault(row.original.id)
+                  ? '[&_svg_*]:fill-current'
+                  : 'text-muted hover:text-default'
+              "
+              :aria-label="
+                isDefault(row.original.id)
+                  ? `${displayName(row.original.profile)} is the default profile`
+                  : `Make ${displayName(row.original.profile)} the default profile`
+              "
+              @click.stop="activeProfile = row.original.id"
             />
-            <UButton
-              icon="i-lucide-copy"
-              label="Duplicate"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              @click="createProfile(current.profile)"
-            />
+          </UTooltip>
+        </template>
+
+        <template #name-cell="{ row }">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="type-item-title truncate">{{ displayName(row.original.profile) }}</span>
+              <UBadge
+                v-if="isDefault(row.original.id)"
+                label="Default"
+                size="sm"
+                variant="subtle"
+              />
+            </div>
+            <p class="text-xs text-muted truncate max-w-sm">
+              {{ row.original.profile.description || 'No description' }}
+            </p>
+            <p
+              v-if="row.original.notes.length"
+              class="text-xs text-highlighted truncate max-w-sm"
+            >
+              {{ row.original.notes.join(' · ') }}
+            </p>
           </div>
         </template>
-      </UTabs>
 
-      <UCard :ui="{ body: 'space-y-6' }">
-        <div class="flex items-start gap-4">
-          <UFormField
-            label="Name"
-            :error="nameError"
-            class="flex-1"
+        <template #ladder-cell="{ row }">
+          <div class="flex items-center justify-end gap-1">
+            <UTooltip
+              v-for="t in TIERS"
+              :key="t"
+              :text="`${row.original.profile.ladder[t].length} ${TIER_LABEL[t]}`"
+            >
+              <UBadge
+                :color="row.original.profile.ladder[t].length ? TIER_COLOR[t] : 'neutral'"
+                :variant="row.original.profile.ladder[t].length ? 'subtle' : 'outline'"
+                size="sm"
+                class="tabular-nums justify-center min-w-6"
+                :class="!row.original.profile.ladder[t].length && 'text-dimmed'"
+                :label="String(row.original.profile.ladder[t].length)"
+              />
+            </UTooltip>
+          </div>
+        </template>
+
+        <template #issues-cell="{ row }">
+          <UTooltip
+            v-if="row.original.problems.length"
+            :text="row.original.problems.join(' ')"
           >
-            <UInput
-              :model-value="current.profile.name"
-              class="w-full"
-              @update:model-value="(v) => update({ name: String(v) })"
+            <UBadge
+              color="warning"
+              variant="subtle"
+              size="sm"
+              icon="i-lucide-triangle-alert"
+              :label="String(row.original.problems.length)"
             />
-          </UFormField>
+          </UTooltip>
+        </template>
+      </InventoryList>
+    </template>
+
+    <template #actions>
+      <template v-if="openProfile">
+        <UBadge
+          v-if="isDefault(openProfile.id)"
+          label="Default"
+          icon="i-lucide-star"
+          variant="subtle"
+          class="[&_svg_*]:fill-current"
+        />
+        <UButton
+          v-else
+          label="Make default"
+          icon="i-lucide-star"
+          variant="ghost"
+          color="neutral"
+          size="sm"
+          @click="activeProfile = openProfile.id"
+        />
+        <UDropdownMenu
+          :items="profileMenu"
+          :content="{ align: 'end' }"
+        >
           <UButton
-            icon="i-lucide-trash-2"
-            label="Delete"
-            size="sm"
-            color="error"
+            icon="i-lucide-ellipsis"
             variant="ghost"
-            class="mt-6"
-            :disabled="profiles.length === 1"
-            @click="deleteOpen = true"
+            color="neutral"
+            aria-label="Profile actions"
           />
-        </div>
+        </UDropdownMenu>
+      </template>
+    </template>
+
+    <template #detail>
+      <div v-if="openProfile">
+        <!-- Identity as ordinary settings rows, so validation has a home (RS6). -->
+        <UFormField
+          label="Name"
+          description="Agents pick a profile by this name."
+          :error="nameError"
+        >
+          <UInput
+            ref="nameInput"
+            :model-value="openProfile.profile.name"
+            class="w-64"
+            @update:model-value="(v) => update({ name: String(v) })"
+          />
+        </UFormField>
         <UFormField
           label="Description"
-          description="Tell agents when to pick this profile. Agents only see descriptions when there is more than one profile."
+          description="Tell agents when to pick this profile. They only see it when there is more than one."
         >
           <UTextarea
-            :model-value="current.profile.description"
+            :model-value="openProfile.profile.description"
             :rows="2"
             autoresize
             placeholder="e.g. Private code: local models only, nothing leaves the machine."
@@ -122,92 +217,32 @@
           />
         </UFormField>
 
-        <UFormField
-          label="Confidence Threshold"
-          :description="`When the task profile is less sure than this (${current.profile.confidenceThreshold.toFixed(2)}), the router moves the task up one tier to be safe.`"
+        <!-- Ladder first: it is what a profile is (RS7). WS45-13 replaces this editor. -->
+        <div
+          :id="settingRowId(profileFieldKey('ladder'))"
+          class="mt-8 space-y-3"
         >
-          <USlider
-            :model-value="current.profile.confidenceThreshold"
-            :min="0"
-            :max="1"
-            :step="0.05"
-            class="w-64"
-            @update:model-value="(v) => update({ confidenceThreshold: Number(v) })"
-          />
-        </UFormField>
-        <UFormField
-          label="Prefer Local Models"
-          description="Send local- or cheap-tier tasks to a local (Ollama) model whenever one in the ladder can take them."
-        >
-          <USwitch
-            :model-value="current.profile.preferLocal"
-            @update:model-value="(v) => update({ preferLocal: v })"
-          />
-        </UFormField>
-        <UFormField
-          label="Peer Cap"
-          description="Keep auto-routed delegates at least one tier below the calling agent. A maxTier hint lifts it."
-        >
-          <USwitch
-            :model-value="current.profile.peerCap"
-            @update:model-value="(v) => update({ peerCap: v })"
-          />
-        </UFormField>
-        <UFormField
-          label="Escalate on Failure"
-          description="Rerun a failed or timed-out delegate once on the next model up the ladder."
-        >
-          <USwitch
-            :model-value="current.profile.escalateOnFailure"
-            @update:model-value="(v) => update({ escalateOnFailure: v })"
-          />
-        </UFormField>
-        <UFormField
-          label="Local Models for Familiar Runs"
-          description="Let Familiar runs on this profile use local-tier models. Off, they skip the local tier."
-        >
-          <USwitch
-            :model-value="current.profile.familiarLocal"
-            @update:model-value="(v) => update({ familiarLocal: v })"
-          />
-        </UFormField>
-        <UFormField
-          label="Delegate Floor"
-          description="The cheapest tier a delegate on this profile may use, Familiar runs included."
-        >
-          <USelect
-            :model-value="current.profile.minTier"
-            :items="floorItems"
-            value-key="value"
-            class="w-48"
-            @update:model-value="(v) => update({ minTier: v as Tier })"
-          />
-        </UFormField>
-
-        <div class="space-y-3">
-          <div class="flex items-start justify-between gap-4">
+          <div class="flex items-end justify-between gap-4">
             <div>
-              <p class="text-sm font-medium text-highlighted">Tier Ladder</p>
-              <p class="text-sm text-muted">
-                Ordered models per tier. The router takes the first runnable model that can do the
-                task, and escalates up the ladder on failure.
-              </p>
+              <p class="type-section-label">{{ field('ladder').label }}</p>
+              <p class="text-xs text-muted">{{ field('ladder').description }}</p>
             </div>
-            <div class="flex shrink-0 gap-2">
-              <UButton
-                icon="i-lucide-refresh-cw"
-                size="sm"
-                color="neutral"
-                variant="ghost"
-                :loading="statusLoading"
-                aria-label="Recheck which models can run"
-                @click="loadStatus"
-              />
+            <div class="flex shrink-0 items-center gap-1">
+              <UTooltip text="Recheck which models can run">
+                <UButton
+                  icon="i-lucide-refresh-cw"
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  :loading="statusLoading"
+                  aria-label="Recheck which models can run"
+                  @click="recheck"
+                />
+              </UTooltip>
               <UButton
                 icon="i-lucide-sparkles"
                 label="Suggest from catalog"
                 size="sm"
-                color="neutral"
                 variant="subtle"
                 :loading="suggesting"
                 @click="suggest"
@@ -216,7 +251,7 @@
           </div>
 
           <UAlert
-            v-if="status?.issues.length"
+            v-if="openStatus?.issues.length"
             color="warning"
             variant="subtle"
             icon="i-lucide-triangle-alert"
@@ -225,7 +260,7 @@
             <template #description>
               <ul class="list-disc pl-4">
                 <li
-                  v-for="issue in status.issues"
+                  v-for="issue in openStatus.issues"
                   :key="`${issue.tier}:${issue.id}`"
                 >
                   {{ issue.message }}
@@ -312,203 +347,188 @@
             />
           </div>
         </div>
-      </UCard>
-    </div>
 
-    <div
-      v-show="
-        anyVis(
-          'agents.delegator.router.sessionBudgetUsd',
-          'agents.delegator.router.dailyBudgetUsd',
-          'agents.delegator.router.exposePreviewTool'
-        )
-      "
-      class="mt-8 space-y-6"
-    >
-      <p class="type-section-label text-muted">All Profiles</p>
-      <UFormField
-        v-show="vis('agents.delegator.router.sessionBudgetUsd')"
-        :label="label('agents.delegator.router.sessionBudgetUsd')"
-        :description="desc('agents.delegator.router.sessionBudgetUsd')"
-      >
-        <UInput
-          v-model.number="sessionBudgetUsd"
-          type="number"
-          :min="0"
-          :step="0.5"
-          :disabled="!active"
-          class="w-32"
-        />
-      </UFormField>
-      <UFormField
-        v-show="vis('agents.delegator.router.dailyBudgetUsd')"
-        :label="label('agents.delegator.router.dailyBudgetUsd')"
-        :description="desc('agents.delegator.router.dailyBudgetUsd')"
-      >
-        <UInput
-          v-model.number="dailyBudgetUsd"
-          type="number"
-          :min="0"
-          :step="0.5"
-          :disabled="!active"
-          class="w-32"
-        />
-      </UFormField>
-      <UFormField
-        v-show="vis('agents.delegator.router.exposePreviewTool')"
-        :label="label('agents.delegator.router.exposePreviewTool')"
-        :description="desc('agents.delegator.router.exposePreviewTool')"
-      >
-        <USwitch
-          v-model="exposePreviewTool"
-          :disabled="!active"
-        />
-      </UFormField>
-    </div>
+        <!-- Try a route (RS7) goes here: WS45-14. -->
 
-    <div
-      v-show="vis('agents.delegator.router.enabled')"
-      class="mt-8 space-y-2"
-    >
-      <p class="text-sm font-medium text-highlighted">Routing Policy</p>
-      <p class="text-sm text-muted">
-        Task class × complexity (1 = trivial, 5 = expert) → starting tier, before the confidence
-        bump, the tier limits and prefer-local. Shared by every profile. Read-only.
-      </p>
-      <p
-        v-for="(tier, cls) in CLASS_FLOOR"
-        :key="cls"
-        class="text-sm text-muted"
-      >
-        <span class="font-medium text-default">{{ cls }}</span> never routes below
-        <UBadge
-          :color="TIER_COLOR[tier!]"
-          variant="subtle"
-          size="sm"
-          :label="TIER_LABEL[tier!]"
-        />
-        when a model at that tier or above can run — small local models miss results when they
-        search the repo themselves.
-      </p>
-      <UTable
-        :data="policyRows"
-        :columns="policyColumns"
-        :ui="{ root: 'rounded-md ring ring-default', td: 'py-1.5', th: 'py-1.5' }"
-      >
-        <template
-          v-for="n in 5"
-          :key="n"
-          #[`c${n}-cell`]="{ row }"
+        <p class="type-section-label mt-8 mb-1">Escalation</p>
+        <UFormField
+          :id="settingRowId(profileFieldKey('confidenceThreshold'))"
+          :label="field('confidenceThreshold').label"
+          :description="field('confidenceThreshold').description"
+          :hint="openProfile.profile.confidenceThreshold.toFixed(2)"
+        >
+          <USlider
+            :model-value="openProfile.profile.confidenceThreshold"
+            :min="0"
+            :max="1"
+            :step="0.05"
+            class="w-64"
+            @update:model-value="(v) => update({ confidenceThreshold: Number(v) })"
+          />
+        </UFormField>
+        <UFormField
+          :id="settingRowId(profileFieldKey('escalateOnFailure'))"
+          :label="field('escalateOnFailure').label"
+          :description="field('escalateOnFailure').description"
+        >
+          <USwitch
+            :model-value="openProfile.profile.escalateOnFailure"
+            @update:model-value="(v) => update({ escalateOnFailure: v })"
+          />
+        </UFormField>
+        <UFormField
+          :id="settingRowId(profileFieldKey('minTier'))"
+          :label="field('minTier').label"
+          :description="field('minTier').description"
+        >
+          <USelect
+            :model-value="openProfile.profile.minTier"
+            :items="floorItems"
+            value-key="value"
+            class="w-48"
+            @update:model-value="(v) => update({ minTier: v as Tier })"
+          />
+        </UFormField>
+
+        <p class="type-section-label mt-8 mb-1">Locality and cost</p>
+        <UFormField
+          :id="settingRowId(profileFieldKey('preferLocal'))"
+          :label="field('preferLocal').label"
+          :description="field('preferLocal').description"
+        >
+          <USwitch
+            :model-value="openProfile.profile.preferLocal"
+            @update:model-value="(v) => update({ preferLocal: v })"
+          />
+        </UFormField>
+        <UFormField
+          :id="settingRowId(profileFieldKey('familiarLocal'))"
+          :label="field('familiarLocal').label"
+          :description="field('familiarLocal').description"
+        >
+          <USwitch
+            :model-value="openProfile.profile.familiarLocal"
+            @update:model-value="(v) => update({ familiarLocal: v })"
+          />
+        </UFormField>
+        <UFormField
+          :id="settingRowId(profileFieldKey('peerCap'))"
+          :label="field('peerCap').label"
+          :description="field('peerCap').description"
+        >
+          <USwitch
+            :model-value="openProfile.profile.peerCap"
+            @update:model-value="(v) => update({ peerCap: v })"
+          />
+        </UFormField>
+      </div>
+    </template>
+  </SettingsDrill>
+
+  <UModal
+    v-model:open="confirmOpen"
+    :title="`Replace the ${displayName(openProfile?.profile)} ladder?`"
+    description="Suggest from catalog replaces every tier with a fresh starting point."
+  >
+    <template #body>
+      <div class="space-y-2 text-sm">
+        <p
+          v-for="tier in TIERS"
+          :key="tier"
         >
           <UBadge
-            :color="TIER_COLOR[row.original[`c${n}`]]"
+            :color="TIER_COLOR[tier]"
             variant="subtle"
             size="sm"
-            :label="TIER_LABEL[row.original[`c${n}`]]"
+            :label="TIER_LABEL[tier]"
           />
-        </template>
-      </UTable>
-    </div>
+          <span class="font-mono text-xs text-muted ml-2">{{
+            pending?.[tier].join(', ') || '—'
+          }}</span>
+        </p>
+      </div>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton
+          label="Cancel"
+          color="neutral"
+          variant="ghost"
+          @click="confirmOpen = false"
+        />
+        <UButton
+          label="Replace"
+          color="primary"
+          @click="applyPending"
+        />
+      </div>
+    </template>
+  </UModal>
 
-    <UModal
-      v-model:open="confirmOpen"
-      :title="`Replace the ${current.profile.name} ladder?`"
-      description="Suggest from catalog replaces every tier with a fresh starting point."
-    >
-      <template #body>
-        <div class="space-y-2 text-sm">
-          <p
-            v-for="tier in TIERS"
-            :key="tier"
-          >
-            <UBadge
-              :color="TIER_COLOR[tier]"
-              variant="subtle"
-              size="sm"
-              :label="TIER_LABEL[tier]"
-            />
-            <span class="font-mono text-xs text-muted ml-2">{{
-              pending?.[tier].join(', ') || '—'
-            }}</span>
-          </p>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton
-            label="Cancel"
-            color="neutral"
-            variant="ghost"
-            @click="confirmOpen = false"
-          />
-          <UButton
-            label="Replace"
-            color="primary"
-            @click="applyPending"
-          />
-        </div>
-      </template>
-    </UModal>
-
-    <UModal
-      v-model:open="deleteOpen"
-      :title="`Delete the ${current.profile.name} profile?`"
-      description="Its ladder and settings are removed. Agents that name it get an error listing the remaining profiles."
-    >
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton
-            label="Cancel"
-            color="neutral"
-            variant="ghost"
-            @click="deleteOpen = false"
-          />
-          <UButton
-            label="Delete"
-            color="error"
-            @click="deleteCurrent"
-          />
-        </div>
-      </template>
-    </UModal>
-  </SettingsSection>
+  <UModal
+    v-model:open="deleteOpen"
+    :title="`Delete the ${displayName(openProfile?.profile)} profile?`"
+    description="Its ladder and settings are removed. Agents that name it get an error listing the remaining profiles."
+  >
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton
+          label="Cancel"
+          color="neutral"
+          variant="ghost"
+          @click="deleteOpen = false"
+        />
+        <UButton
+          label="Delete"
+          color="error"
+          @click="deleteOpenProfile"
+        />
+      </div>
+    </template>
+  </UModal>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch, type WritableComputedRef } from 'vue'
-import type { TableColumn } from '@nuxt/ui'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import type { SettingsSchema } from '@shared/settings/types'
+import { swallowTransient } from '@shared/errorStrategy'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { TIER_COLOR, TIER_LABEL, type TierColor } from '@renderer/utils/delegateTier'
 import {
-  CLASS_FLOOR,
+  PROFILE_FIELDS,
+  profileFieldKey,
+  type ProfileField
+} from '@renderer/utils/routingProfileFields'
+import {
   DELEGATE_BRAND_OF_AGENT,
-  ROUTING_POLICY,
-  TASK_CLASSES,
   TIERS,
+  emptyLadder,
   listRoutingProfiles,
   newRoutingProfile,
   type LadderStatus,
   type RoutingProfile,
   type RoutingProfiles,
-  type TaskClass,
   type Tier,
   type TierLadder
 } from '@shared/delegate/route'
-import SettingsSection from './SettingsSection.vue'
+import SettingsDrill from './SettingsDrill.vue'
+import InventoryList from './InventoryList.vue'
 import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
+const toast = useToast()
 
 function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<SettingsSchema[K]> {
   return computed({
@@ -519,11 +539,6 @@ function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<Se
 
 const delegatorEnabled = computed(() => settingsStore.get('agents.delegator.enabled') === true)
 const routerEnabled = setting('agents.delegator.router.enabled')
-const sessionBudgetUsd = setting('agents.delegator.router.sessionBudgetUsd')
-const dailyBudgetUsd = setting('agents.delegator.router.dailyBudgetUsd')
-const exposePreviewTool = setting('agents.delegator.router.exposePreviewTool')
-
-const active = computed(() => delegatorEnabled.value && routerEnabled.value)
 
 const TIER_HINT: Record<Tier, string> = {
   local: 'Ollama only — free, private, small tasks',
@@ -532,12 +547,33 @@ const TIER_HINT: Record<Tier, string> = {
   strong: 'Frontier models for the hardest work'
 }
 
+const FIELD_BY_NAME = new Map(PROFILE_FIELDS.map((f) => [f.field, f]))
+const field = (name: ProfileField['field']): ProfileField => FIELD_BY_NAME.get(name)!
+
+const floorItems = TIERS.map((t) => ({
+  label: t === 'local' ? 'Local (no floor)' : TIER_LABEL[t],
+  value: t
+}))
+
 // ── Profiles ──────────────────────────────────────────────────────────────
 
-/** Stored profiles, normalized (hand-edited JSON may omit fields). Never empty. */
-const profiles = computed(() =>
-  listRoutingProfiles(settingsStore.get('agents.delegator.router.profiles'))
-)
+type ProfileEntry = { id: string; profile: RoutingProfile }
+
+/**
+ * Stored profiles, normalized (hand-edited JSON may omit fields). Never empty. The name
+ * stays as typed: normalizing swaps an empty one for the id, which is right for agents
+ * but would refill the Name field while you clear it and hide its error.
+ */
+const profiles = computed<ProfileEntry[]>(() => {
+  const raw = settingsStore.get('agents.delegator.router.profiles') as Record<
+    string,
+    { name?: unknown } | undefined
+  >
+  return listRoutingProfiles(raw).map((e) => {
+    const name = raw?.[e.id]?.name
+    return typeof name === 'string' ? { id: e.id, profile: { ...e.profile, name } } : e
+  })
+})
 
 /** The default profile's id, falling back to the first when the stored one is stale. */
 const activeProfile = computed({
@@ -548,55 +584,60 @@ const activeProfile = computed({
   set: (id: string) => void settingsStore.set('agents.delegator.router.activeProfile', id)
 })
 
-const profileItems = computed(() =>
-  profiles.value.map((e) => ({ label: e.profile.name, value: e.id }))
-)
+const isDefault = (id: string): boolean => id === activeProfile.value
+const displayName = (p: RoutingProfile | undefined): string => p?.name.trim() || 'Untitled profile'
 
-const floorItems = TIERS.map((t) => ({
-  label: t === 'local' ? 'Local (no floor)' : TIER_LABEL[t],
-  value: t
-}))
-
-const profileTabs = computed(() =>
-  profiles.value.map((e) => ({
-    label: e.profile.name,
-    value: e.id,
-    ...(e.id === activeProfile.value && { badge: { label: 'Default', variant: 'subtle' as const } })
-  }))
-)
-
-/** The profile open in the editor (not necessarily the default). */
-const selectedId = ref(activeProfile.value)
-const current = computed(
-  () => profiles.value.find((e) => e.id === selectedId.value) ?? profiles.value[0]
-)
-
-function saveProfiles(list: Array<{ id: string; profile: RoutingProfile }>): void {
+function saveProfiles(list: ProfileEntry[]): void {
   const next: RoutingProfiles = Object.fromEntries(list.map((e) => [e.id, e.profile]))
   // Plain clone: the store's values are reactive proxies.
   void settingsStore.set('agents.delegator.router.profiles', JSON.parse(JSON.stringify(next)))
 }
 
+/** Empty or clashing names still save (instant save), but the row and the Name field say so. */
+function nameProblem(e: ProfileEntry): string | false {
+  const name = e.profile.name.trim().toLowerCase()
+  if (!name) return 'A profile needs a name.'
+  const clash = profiles.value.some(
+    (o) => o.id !== e.id && o.profile.name.trim().toLowerCase() === name
+  )
+  return clash ? 'Another profile has this name, so agents cannot pick this one by name.' : false
+}
+
+// ── The open profile ──────────────────────────────────────────────────────
+
+/** The profile drilled into; null shows the list. */
+const openId = ref<string | null>(null)
+const openProfile = computed(() => profiles.value.find((e) => e.id === openId.value) ?? null)
+
+// A profile removed under us (hand-edited settings, another window) closes its page.
+watch(openProfile, (p) => {
+  if (!p && openId.value != null) openId.value = null
+})
+
+const nameError = computed(() => (openProfile.value ? nameProblem(openProfile.value) : false))
+
 function update(patch: Partial<RoutingProfile>): void {
-  const id = current.value.id
+  const id = openId.value
+  if (!id) return
   saveProfiles(
     profiles.value.map((e) => (e.id === id ? { id, profile: { ...e.profile, ...patch } } : e))
   )
 }
 
-const nameError = computed(() => {
-  const name = current.value.profile.name.trim().toLowerCase()
-  if (!name) return 'A profile needs a name.'
-  const clash = profiles.value.some(
-    (e) => e.id !== current.value.id && e.profile.name.trim().toLowerCase() === name
-  )
-  return clash ? 'Another profile has this name, so agents cannot pick this one by name.' : false
+// New profile: focus its Name with the text selected once the page slides in.
+const nameInput = ref<{ inputRef?: HTMLInputElement } | null>(null)
+let focusName = false
+watch(nameInput, (c) => {
+  if (!c?.inputRef || !focusName) return
+  focusName = false
+  c.inputRef.focus()
+  c.inputRef.select()
 })
 
-/** A new profile: blank, or a copy of `from`. Opens it in the editor. */
+/** A new profile: blank, or a copy of `from`. Drills into it. */
 function createProfile(from?: RoutingProfile): void {
-  const taken = new Set(profiles.value.map((e) => e.profile.name.toLowerCase()))
-  const base = from ? `${from.name} copy` : 'New profile'
+  const taken = new Set(profiles.value.map((e) => e.profile.name.trim().toLowerCase()))
+  const base = from ? `${displayName(from)} copy` : 'New profile'
   let name = base
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`
   const profile: RoutingProfile = from
@@ -604,64 +645,153 @@ function createProfile(from?: RoutingProfile): void {
     : newRoutingProfile(name)
   const id = `profile-${Date.now().toString(36)}`
   saveProfiles([...profiles.value, { id, profile }])
-  selectedId.value = id
+  focusName = !from
+  openId.value = id
 }
 
 const deleteOpen = ref(false)
 
-function deleteCurrent(): void {
-  const id = current.value.id
+const profileMenu = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Duplicate',
+      icon: 'i-lucide-copy',
+      onSelect: () => openProfile.value && createProfile(openProfile.value.profile)
+    }
+  ],
+  [
+    {
+      label: 'Delete',
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      disabled: profiles.value.length === 1,
+      onSelect: () => (deleteOpen.value = true)
+    }
+  ]
+])
+
+/** Back to the list; a deleted default hands the star to the first remaining profile. */
+function deleteOpenProfile(): void {
+  const id = openId.value
   const rest = profiles.value.filter((e) => e.id !== id)
-  if (!rest.length) return
-  if (activeProfile.value === id) activeProfile.value = rest[0].id
-  saveProfiles(rest)
-  selectedId.value = activeProfile.value
   deleteOpen.value = false
+  if (!id || !rest.length) return
+  const wasDefault = isDefault(id)
+  if (wasDefault) activeProfile.value = rest[0].id
+  saveProfiles(rest)
+  openId.value = null
+  if (wasDefault) {
+    toast.add({
+      title: `${displayName(rest[0].profile)} is now the default profile`,
+      icon: 'i-lucide-star',
+      color: 'neutral'
+    })
+  }
 }
 
-// ── Ladder (of the profile being edited) ──────────────────────────────────
+// ── List rows and search (RS4, RS14) ──────────────────────────────────────
 
-const ladder = computed<TierLadder>(() => current.value.profile.ladder)
+type ProfileRow = ProfileEntry & { notes: string[]; problems: string[] }
 
-function saveLadder(next: TierLadder): void {
-  update({ ladder: next })
+const matchedFields = computed(() =>
+  props.filter ? PROFILE_FIELDS.filter((f) => props.filter!.has(profileFieldKey(f.field))) : []
+)
+
+const rows = computed<ProfileRow[]>(() => {
+  const filter = props.filter
+  // A name match lists that profile; a field or list-level match lists them all.
+  const named = itemsMatching(filter, 'routing')
+  const all =
+    !filter ||
+    matchedFields.value.length > 0 ||
+    filter.has('agents.delegator.router.profiles') ||
+    filter.has('agents.delegator.router.activeProfile')
+  // A section-wide match hits every field: notes then say nothing, so leave them off.
+  const noted = matchedFields.value.length < PROFILE_FIELDS.length ? matchedFields.value : []
+  return profiles.value
+    .filter((e) => all || named?.has(e.id))
+    .map((e) => {
+      const name = nameProblem(e)
+      return {
+        ...e,
+        notes: noted.map((f) => `${f.label}: ${f.note(e.profile)}`),
+        problems: [
+          ...(name ? [name] : []),
+          ...(statuses.value[e.id]?.issues.map((i) => i.message) ?? [])
+        ]
+      }
+    })
+})
+
+const columns: TableColumn<ProfileRow>[] = [
+  { id: 'star', meta: { class: { td: 'w-10 pr-0' } } },
+  { id: 'name' },
+  { id: 'ladder', meta: { class: { td: 'w-36' } } },
+  { id: 'issues', meta: { class: { td: 'w-14 px-0' } } }
+]
+
+/**
+ * In search, a row drills in right there and scrolls to the matched field (RS14), so the
+ * view you searched in is the one that opens it.
+ */
+async function openRow(row: ProfileRow, open: (id: string) => Promise<void>): Promise<void> {
+  const matched = props.filter ? matchedFields.value[0] : undefined
+  await open(row.id)
+  if (!matched) return
+  document
+    .getElementById(settingRowId(profileFieldKey(matched.field)))
+    ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
-function add(tier: Tier, id: string): void {
-  saveLadder({ ...ladder.value, [tier]: [...ladder.value[tier], id] })
-}
+// ── Ladder status (runnable + capabilities, from main), per profile ───────
 
-function remove(tier: Tier, index: number): void {
-  saveLadder({ ...ladder.value, [tier]: ladder.value[tier].filter((_, i) => i !== index) })
-}
-
-function move(tier: Tier, index: number, delta: -1 | 1): void {
-  const ids = [...ladder.value[tier]]
-  const [id] = ids.splice(index, 1)
-  ids.splice(index + delta, 0, id)
-  saveLadder({ ...ladder.value, [tier]: ids })
-}
-
-// ── Row status (runnable + capabilities, from main) ───────────────────────
-
-const status = ref<LadderStatus | null>(null)
+const statuses = ref<Record<string, LadderStatus>>({})
 const statusLoading = ref(false)
+/** The ladder each status was read for, so an edit only rechecks its own profile. */
+const checkedLadder = new Map<string, string>()
 
-async function loadStatus(): Promise<void> {
+async function loadStatus(id: string, ladder: TierLadder): Promise<void> {
+  // Plain clone: IPC can't carry the store's reactive proxy.
+  const plain = JSON.parse(JSON.stringify(ladder)) as TierLadder
+  checkedLadder.set(id, JSON.stringify(plain))
+  const status = await window.api.delegatorLadderStatus(plain)
+  statuses.value = { ...statuses.value, [id]: status }
+}
+
+// Background checks: a failure just leaves the badges off until the next edit or recheck.
+watch(
+  profiles,
+  (list) => {
+    for (const { id, profile } of list) {
+      if (checkedLadder.get(id) === JSON.stringify(profile.ladder)) continue
+      void loadStatus(id, profile.ladder).catch(
+        swallowTransient(undefined, 'routing settings: ladder status')
+      )
+    }
+  },
+  { immediate: true, deep: true }
+)
+
+/** The refresh button: the user asked, so a failure says so. */
+async function recheck(): Promise<void> {
+  const p = openProfile.value
+  if (!p) return
   statusLoading.value = true
   try {
-    // Plain clone: IPC can't carry the store's reactive proxy.
-    status.value = await window.api.delegatorLadderStatus(JSON.parse(JSON.stringify(ladder.value)))
-  } catch {
-    status.value = null
+    await loadStatus(p.id, p.profile.ladder)
+  } catch (error) {
+    notifyError({
+      title: "Couldn't check which models can run",
+      error,
+      actions: [{ label: 'Retry', onClick: recheck }]
+    })
   } finally {
     statusLoading.value = false
   }
 }
 
-watch(ladder, () => void loadStatus(), { immediate: true, deep: true })
-
-const statusById = computed(() => new Map(status.value?.entries.map((e) => [e.id, e]) ?? []))
+const openStatus = computed(() => (openId.value ? statuses.value[openId.value] : undefined))
+const statusById = computed(() => new Map(openStatus.value?.entries.map((e) => [e.id, e]) ?? []))
 
 function formatPrice(n: number): string {
   return n < 1 ? n.toFixed(2).replace(/0$/, '') : String(Math.round(n * 100) / 100)
@@ -685,6 +815,29 @@ function badgesFor(id: string): Array<{ label: string; color: TierColor | 'neutr
     })
   }
   return badges
+}
+
+// ── Ladder (of the open profile) ──────────────────────────────────────────
+
+const ladder = computed<TierLadder>(() => openProfile.value?.profile.ladder ?? emptyLadder())
+
+function saveLadder(next: TierLadder): void {
+  update({ ladder: next })
+}
+
+function add(tier: Tier, id: string): void {
+  saveLadder({ ...ladder.value, [tier]: [...ladder.value[tier], id] })
+}
+
+function remove(tier: Tier, index: number): void {
+  saveLadder({ ...ladder.value, [tier]: ladder.value[tier].filter((_, i) => i !== index) })
+}
+
+function move(tier: Tier, index: number, delta: -1 | 1): void {
+  const ids = [...ladder.value[tier]]
+  const [id] = ids.splice(index, 1)
+  ids.splice(index + delta, 0, id)
+  saveLadder({ ...ladder.value, [tier]: ids })
 }
 
 // ── Model pickers ─────────────────────────────────────────────────────────
@@ -806,20 +959,4 @@ function applyPending(): void {
   pending.value = null
   confirmOpen.value = false
 }
-
-// ── Policy table (read-only, code-owned) ──────────────────────────────────
-
-type PolicyRow = { taskClass: TaskClass } & Record<`c${1 | 2 | 3 | 4 | 5}`, Tier>
-
-const policyRows = computed<PolicyRow[]>(() =>
-  TASK_CLASSES.map((taskClass) => {
-    const tiers = ROUTING_POLICY[taskClass]
-    return { taskClass, c1: tiers[0], c2: tiers[1], c3: tiers[2], c4: tiers[3], c5: tiers[4] }
-  })
-)
-
-const policyColumns: TableColumn<PolicyRow>[] = [
-  { accessorKey: 'taskClass', header: 'Task class' },
-  ...([1, 2, 3, 4, 5] as const).map((n) => ({ accessorKey: `c${n}` as const, header: String(n) }))
-]
 </script>

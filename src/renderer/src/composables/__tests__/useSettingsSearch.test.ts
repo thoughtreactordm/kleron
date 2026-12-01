@@ -24,8 +24,11 @@ const tabs = readdirSync(settingsDirectory)
   .filter((name) => name.endsWith('.vue'))
   .map((file) => {
     const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
+    // A drill page (SettingsDrill) names its section the same way.
     const section =
-      /<SettingsSection\s+section="([^"]+)"/.exec(source)?.[1] ?? EMBEDDED_SECTION[file] ?? null
+      /<(?:SettingsSection|SettingsDrill)\b[^>]*?\ssection="([^"]+)"/.exec(source)?.[1] ??
+      EMBEDDED_SECTION[file] ??
+      null
     return { file, source, section }
   })
 
@@ -56,7 +59,10 @@ describe('settings search registry', () => {
       const rendered = tabs.some(
         (t) =>
           t.section === entry.section &&
-          (WHOLE_SECTION_FILES.has(t.file) || t.source.includes(`'${entry.id}'`))
+          (WHOLE_SECTION_FILES.has(t.file) ||
+            t.source.includes(`'${entry.id}'`) ||
+            // Routing profile fields anchor their rows through profileFieldKey (RS14).
+            t.source.includes(`profileFieldKey('${entry.id.replace(/^routing\.profile\./, '')}')`))
       )
       if (!rendered) missing.push(`${entry.section}: ${entry.id}`)
     }

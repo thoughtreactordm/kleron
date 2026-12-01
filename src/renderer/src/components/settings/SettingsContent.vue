@@ -103,7 +103,8 @@ import {
   SETTINGS_SECTION_CATEGORIES,
   type SettingsSectionId
 } from '@shared/settings'
-import { setSettingsFilePath } from '@renderer/stores/settings'
+import { setSettingsFilePath, useSettingsStore } from '@renderer/stores/settings'
+import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
@@ -221,9 +222,18 @@ const mcpSearchEntries = (): SearchableEntry[] =>
     label: e.name,
     description: `MCP server · ${e.client === 'claude' ? 'Claude Code' : 'Codex'} · ${e.source}`
   }))
+// And routing profiles, which share one record key (WS45-12).
+const settingsStore = useSettingsStore()
+const routingProfileSearchEntries = (): SearchableEntry[] =>
+  listRoutingProfiles(settingsStore.get('agents.delegator.router.profiles')).map((e) => ({
+    id: itemEntryId('routing', e.id),
+    section: 'routing' as const,
+    label: e.profile.name,
+    description: e.profile.description || 'Routing profile'
+  }))
 const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
   searchQuery,
-  () => [...widgetSearchEntries(), ...mcpSearchEntries()]
+  () => [...widgetSearchEntries(), ...mcpSearchEntries(), ...routingProfileSearchEntries()]
 )
 watch(hasQuery, (searching) => {
   if (searching) void mcpLibrary.ensureLoaded()

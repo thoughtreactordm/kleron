@@ -11,7 +11,10 @@
           'agents.delegator.timeoutMinutes',
           'agents.delegator.idleTimeoutSeconds',
           'agents.delegator.maxIterations',
-          'agents.delegator.onStop'
+          'agents.delegator.onStop',
+          'agents.delegator.router.sessionBudgetUsd',
+          'agents.delegator.router.dailyBudgetUsd',
+          'agents.delegator.router.exposePreviewTool'
         )
       "
       class="space-y-6"
@@ -148,6 +151,45 @@
           value-key="value"
           :disabled="!delegatorEnabled"
           class="w-64"
+        />
+      </UFormField>
+      <!-- Budgets and the route preview belong to the Delegator, not one profile (RS2). -->
+      <UFormField
+        v-show="vis('agents.delegator.router.sessionBudgetUsd')"
+        :label="label('agents.delegator.router.sessionBudgetUsd')"
+        :description="desc('agents.delegator.router.sessionBudgetUsd')"
+      >
+        <UInput
+          v-model.number="sessionBudgetUsd"
+          type="number"
+          :min="0"
+          :step="0.5"
+          :disabled="!delegatorEnabled"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.router.dailyBudgetUsd')"
+        :label="label('agents.delegator.router.dailyBudgetUsd')"
+        :description="desc('agents.delegator.router.dailyBudgetUsd')"
+      >
+        <UInput
+          v-model.number="dailyBudgetUsd"
+          type="number"
+          :min="0"
+          :step="0.5"
+          :disabled="!delegatorEnabled"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.router.exposePreviewTool')"
+        :label="label('agents.delegator.router.exposePreviewTool')"
+        :description="desc('agents.delegator.router.exposePreviewTool')"
+      >
+        <USwitch
+          v-model="exposePreviewTool"
+          :disabled="!delegatorEnabled"
         />
       </UFormField>
     </div>
@@ -409,6 +451,19 @@ const delegatorOnStop = computed({
   get: () => settingsStore.get('agents.delegator.onStop') as DelegateStopPolicy,
   set: (v: DelegateStopPolicy) => settingsStore.set('agents.delegator.onStop', v)
 })
+const sessionBudgetUsd = computed({
+  get: () => settingsStore.get('agents.delegator.router.sessionBudgetUsd'),
+  set: (v: number) => settingsStore.set('agents.delegator.router.sessionBudgetUsd', v)
+})
+const dailyBudgetUsd = computed({
+  get: () => settingsStore.get('agents.delegator.router.dailyBudgetUsd'),
+  set: (v: number) => settingsStore.set('agents.delegator.router.dailyBudgetUsd', v)
+})
+const exposePreviewTool = computed({
+  get: () => settingsStore.get('agents.delegator.router.exposePreviewTool'),
+  set: (v: boolean) => settingsStore.set('agents.delegator.router.exposePreviewTool', v)
+})
+
 const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
   { label: 'Cancel all — running and queued', value: 'cancel-all' },
   { label: 'Cancel queued — let running jobs finish', value: 'cancel-queued' },
