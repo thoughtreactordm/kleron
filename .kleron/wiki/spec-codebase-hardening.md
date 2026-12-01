@@ -5,7 +5,7 @@ updated: '2026-12-01T03:16:50.746Z'
 ---
 # Spec: Codebase Hardening (Modularity, Performance, Accessibility & Hygiene)
 
-**Status:** locked, 2026-11-30 (decisions `D1`–`D10` aligned in interview; ready for final review before creating the 4 workstreams and cutting cards).
+**Status:** carded, 2026-12-01. Decisions `D1`–`D10` were locked 2026-11-30. Workstreams **WS46** (Hygiene), **WS47** (Modularity & Typed IPC), **WS48** (Performance) and **WS49** (Accessibility) hold 26 cards. Each stream lands on `ws4N/integration`, cut from `0-28-4/integration`. §5 maps each placeholder to its card id.
 **Source:** full read-only audit of the 273K-LOC codebase across Golden Rules #1–#3, modularity, performance, and accessibility, reconciled against all 96 non-done board cards and 63 wiki docs (notably [[accessibility-audit-2026-11]], [[spec-settings-collections]], [[spec-wiki-absorbs-prose]], [[spec-familiar-squad]], and `WS25-22`).
 
 ---
@@ -182,7 +182,16 @@ Unifies all 15 findings from [[accessibility-audit-2026-11]] with the 2026-11-30
 
 ## 5. Proposed Workstreams, Card Breakdown & Serialization
 
-Ready to cut once reviewed (26 cards across 4 workstreams):
+Cut 2026-12-01: 26 cards across 4 workstreams. The placeholder ids below are kept in the card bodies. Card ids:
+
+| Stream | Workstream | Cards |
+|---|---|---|
+| 1 Hygiene | WS46 | `HYG-1..5` → `WS46-1..5` |
+| 2 Modularity | WS47 | `MOD-1..9` → `WS47-1..9` |
+| 3 Performance | WS48 | `PRF-1..6` → `WS48-1..6` |
+| 4 Accessibility | WS49 | `A11Y-1..6` → `WS49-1..6` |
+
+Card-level `dependsOn` edges encode the serialization below. `WS47-5` and `WS48-4` carry a WS43 workstream dependency, and `WS47-9` and `WS49-3` a WS45 one. While cutting, the Kiro shims and cloud executors moved from `MOD-4` into `MOD-3`, which owns the adapters.
 
 ### Workstream 1 — Hygiene & Dead-Code Cut (Wave 1, no upstream deps)
 | Placeholder | Card Title | Spec Refs | Contention / Notes |
