@@ -27,6 +27,7 @@
  * own right-click semantics (CodeMirror, xterm) are excluded here.
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
 import type { EditContextMenuParams } from '@shared/contextMenu'
@@ -55,7 +56,6 @@ const open = ref(false)
 let pending: Pending | null = null
 let nextId = 0
 let acted = false
-let unsubscribe: (() => void) | undefined
 
 function onDomContextMenu(event: MouseEvent): void {
   const target = event.target instanceof Element ? event.target : null
@@ -208,11 +208,11 @@ const items = computed<DropdownMenuItem[][]>(() => {
 onMounted(() => {
   // Capture phase: record the DOM state before any handler moves focus.
   window.addEventListener('contextmenu', onDomContextMenu, true)
-  unsubscribe = window.api.onContextMenu(onShow)
 })
+
+useIpcListener(window.api.onContextMenu, onShow)
 
 onUnmounted(() => {
   window.removeEventListener('contextmenu', onDomContextMenu, true)
-  unsubscribe?.()
 })
 </script>

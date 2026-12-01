@@ -11,6 +11,7 @@
 import { ref, type Ref } from 'vue'
 import { CATALOG_BRANDS, type CatalogModelInfo } from '@shared/httpAgentic'
 import type { AgentBrand } from '@shared/adapters/types'
+import { createModelCatalogStore } from './createModelCatalogStore'
 
 interface CatalogState {
   models: Ref<CatalogModelInfo[]>
@@ -41,37 +42,30 @@ function ensureSecretsSubscription(): void {
 
 function createState(brand: AgentBrand): CatalogState {
   const models = ref<CatalogModelInfo[]>([])
-  const loading = ref(false)
   const error = ref<string | null>(null)
-  let inFlight: Promise<void> | null = null
 
-  async function listModels(force = false): Promise<void> {
-    ensureSecretsSubscription()
-    if (inFlight && !force) return inFlight
-    loading.value = true
-    error.value = null
-    const run = (async () => {
-      try {
-        const res = await window.api.httpAgenticListModels(brand, force)
-        if (res.ok) {
-          models.value = res.result
-        } else {
-          models.value = []
-          if (res.error.type !== 'NOT_CONFIGURED') error.value = res.error.message
-        }
-      } catch (err) {
+  const { loading, load } = createModelCatalogStore({
+    name: `${brand} model catalog`,
+    before: ensureSecretsSubscription,
+    fetch: (force) => {
+      error.value = null
+      return window.api.httpAgenticListModels(brand, force)
+    },
+    apply: (res) => {
+      if (res.ok) {
+        models.value = res.result
+      } else {
         models.value = []
-        error.value = err instanceof Error ? err.message : String(err)
-      } finally {
-        loading.value = false
-        inFlight = null
+        if (res.error.type !== 'NOT_CONFIGURED') error.value = res.error.message
       }
-    })()
-    inFlight = run
-    return run
-  }
+    },
+    fail: (message) => {
+      models.value = []
+      error.value = message
+    }
+  })
 
-  return { models, loading, error, listModels }
+  return { models, loading, error, listModels: load }
 }
 
 export function useCatalogModels(brand: AgentBrand): CatalogState {

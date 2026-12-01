@@ -1,4 +1,5 @@
 import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useProseStore } from '../stores/prose'
 import { useSettingsStore } from '../stores/settings'
@@ -61,7 +62,7 @@ export function useProseSync(preserveView: (tabId: string) => () => void): {
   }
 
   // The watcher reports changed folders; check the open docs in each one.
-  const unsubscribe = window.api.onFsChanged(({ dir }) => {
+  useIpcListener(window.api.onFsChanged, ({ dir }) => {
     const changed = dir.replace(/\\/g, '/')
     reloadAll((filepath) => parentOf(filepath) === changed)
   })
@@ -70,7 +71,6 @@ export function useProseSync(preserveView: (tabId: string) => () => void): {
   onMounted(() => reloadAll(() => true))
 
   onUnmounted(() => {
-    unsubscribe()
     void flush()
   })
 

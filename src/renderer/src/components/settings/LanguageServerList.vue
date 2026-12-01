@@ -181,7 +181,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type {
   LspRegistryEntry,
@@ -284,18 +285,9 @@ async function reread(): Promise<void> {
 
 // A rebuild (watcher-triggered or after a write) and any session state change
 // both move the table — re-read on either rather than reopening settings.
-let disposers: Array<() => void> = []
-onMounted(() => {
-  void refresh()
-  disposers = [
-    window.api.onLspRegistryChanged(() => void refresh()),
-    window.api.onLspServerStatus(() => void refresh())
-  ]
-})
-onUnmounted(() => {
-  for (const dispose of disposers) dispose()
-  disposers = []
-})
+useIpcListener(window.api.onLspRegistryChanged, () => void refresh())
+useIpcListener(window.api.onLspServerStatus, () => void refresh())
+onMounted(() => void refresh())
 
 // ── Row actions ─────────────────────────────────────────────────────────────
 

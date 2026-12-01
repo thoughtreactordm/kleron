@@ -1,4 +1,5 @@
-import { onUnmounted, reactive } from 'vue'
+import { reactive } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 
 /** A file or a folder, as a file tree lists it. */
 export interface DirEntry {
@@ -77,13 +78,12 @@ export function useDirListings(options: DirListingsOptions = {}): {
     return entries.length === found.entries.length ? found : { state: 'loaded', entries }
   }
 
-  const unsubscribe = window.api.onFsChanged(({ dir }) => {
+  useIpcListener(window.api.onFsChanged, ({ dir }) => {
     const changed = toPosixDir(dir)
     for (const key of listings.keys()) {
       if (key === changed || parentOf(key) === changed) void load(key)
     }
   })
-  onUnmounted(unsubscribe)
 
   return { listing, ensure, refresh }
 }

@@ -26,9 +26,7 @@ import PanelActions from './PanelActions.vue'
 import PanelTabAdd from './PanelTabAdd.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
-import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
-import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
-import GitPanel from '../panels/GitPanel.vue'
+import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import ProsePanel from '../panels/ProsePanel.vue'
@@ -48,7 +46,7 @@ export default {
     explorerPanel: FileExplorerPanel,
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
-    agentsPanel: AgentsPanelWrapper,
+    agentsPanel: AgentsPanel,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,
     prosePanel: ProsePanel,

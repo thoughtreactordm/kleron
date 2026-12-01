@@ -15,12 +15,9 @@
 // MCP tools.
 // ---------------------------------------------------------------------------
 
-import MarkdownIt from 'markdown-it'
-import { fromHighlighter } from '@shikijs/markdown-it'
-import taskLists from 'markdown-it-task-lists'
+import type MarkdownIt from 'markdown-it'
 import { WIKILINK_PATTERN } from '@shared/wiki'
 import type { WikiNodeKind } from '@shared/wiki'
-import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
 /** Styling state for a wikilink span at render time. */
 export type WikilinkStyle = WikiNodeKind | 'broken' | 'unknown'
@@ -138,88 +135,4 @@ export function wikilinkPlugin(md: MarkdownIt): void {
       `${label}</span>`
     )
   }
-}
-
-// ---------------------------------------------------------------------------
-// Obsidian callouts: `> [!note] Title` blockquotes → styled callout blocks.
-// ---------------------------------------------------------------------------
-// markdown-it-container isn't a dependency, and callouts ride on blockquote
-// syntax anyway, so we post-process the rendered HTML: a leading
-// `[!type] optional title` inside a <blockquote> becomes a <div class="wiki-callout">.
-// The `[!type] title` marker opens the first <p>; markdown-it joins the title
-// line and any following body lines into that one paragraph (soft `\n` breaks).
-// We capture the whole paragraph, peel the marker + title off the first line,
-// and keep the remaining body text inside the callout.
-const CALLOUT_RE = /<blockquote>\s*<p>\[!([a-zA-Z-]+)\]([+-]?)[ \t]*([\s\S]*?)<\/p>/
-
-function transformCallouts(html: string): string {
-  let out = html
-  let guard = 0
-  while (CALLOUT_RE.test(out) && guard++ < 200) {
-    out = out.replace(CALLOUT_RE, (_full, rawType: string, _fold: string, body: string) => {
-      const type = rawType.toLowerCase()
-      const nl = body.indexOf('\n')
-      const title = (nl === -1 ? body : body.slice(0, nl)).trim()
-      const rest = nl === -1 ? '' : body.slice(nl + 1).trim()
-      const heading = title ? `<p class="wiki-callout__title">${title}</p>` : ''
-      const lead = rest ? `<p>${rest}</p>` : ''
-      // Re-open the blockquote as a div; the matching </blockquote> is swapped
-      // by the close pass below. We tag the open div so the close pass can find it.
-      return `<div class="wiki-callout wiki-callout--${type}" data-callout="${type}">${heading}<div class="wiki-callout__body">${lead}`
-    })
-    // Close the nearest blockquote that followed an opened callout div. Because
-    // callouts don't nest in practice, a single forward replacement is enough.
-    out = out.replace('</blockquote>', '</div></div>')
-  }
-  return out
-}
-
-// ---------------------------------------------------------------------------
-// Wiki markdown instance — mirrors utils/markdown.ts (shiki + task lists) but
-// layers the wikilink plugin and keeps a separate instance so the chat-oriented
-// file-ref plugin doesn't bleed into wiki docs and vice versa.
-// ---------------------------------------------------------------------------
-
-const wikiMd = new MarkdownIt({
-  html: false,
-  linkify: true,
-  typographer: false,
-  breaks: false
-})
-  .use(taskLists, { enabled: false, label: false })
-  .use(wikilinkPlugin)
-
-let shikiApplied = false
-
-/**
- * (Re)apply the current Shiki theme to the wiki markdown instance. Safe to call
- * repeatedly (e.g. on theme change). The highlighter is a shared singleton, so
- * this never double-loads grammars.
- */
-export async function syncWikiMarkdownTheme(): Promise<void> {
-  const highlighter = await getHighlighter()
-  wikiMd.use(
-    fromHighlighter(highlighter, { theme: currentTheme.value, ...MARKDOWN_HIGHLIGHT_OPTIONS })
-  )
-  shikiApplied = true
-}
-
-/**
- * Render wiki markdown to HTML with the supplied synchronous styling resolver.
- * Falls back to escaped plaintext on parse failure (never blanks the view).
- */
-export function renderWikiMarkdown(text: string, resolve?: WikilinkResolver): string {
-  try {
-    const env: WikilinkEnv = { wikiResolve: resolve }
-    return transformCallouts(wikiMd.render(text, env))
-  } catch (err) {
-    console.error('[renderWikiMarkdown] render failed, falling back to plaintext:', err)
-    const escaped = wikiMd.utils.escapeHtml(text)
-    return `<p style="white-space: pre-wrap">${escaped}</p>`
-  }
-}
-
-/** True once Shiki highlighting has been wired into the wiki instance. */
-export function isWikiMarkdownHighlighted(): boolean {
-  return shikiApplied
 }

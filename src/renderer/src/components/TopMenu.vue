@@ -334,7 +334,8 @@ import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, markRaw, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
+import { computed, markRaw, ref, shallowRef, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
@@ -468,23 +469,15 @@ const openSourcePackages = [
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
 ]
 
-let unsubscribeMenuAction: (() => void) | null = null
-
 /** App-UI zoom = the `appearance.uiScale` setting, stepped along UI_SCALE_STEPS. */
 async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
   const current = settingsStore.get('appearance.uiScale') as number
   await settingsStore.set('appearance.uiScale', stepUiScale(current, direction))
 }
 
-onMounted(() => {
-  unsubscribeMenuAction = window.api.onMenuAction((action) => {
-    if (isSpacesMenuAction(action)) spacesStrip.runMenuAction(action)
-    else runMenuAction(action as MenuActionId)
-  })
-})
-
-onUnmounted(() => {
-  unsubscribeMenuAction?.()
+useIpcListener(window.api.onMenuAction, (action) => {
+  if (isSpacesMenuAction(action)) spacesStrip.runMenuAction(action)
+  else runMenuAction(action as MenuActionId)
 })
 
 async function handleOpenFolder(): Promise<void> {

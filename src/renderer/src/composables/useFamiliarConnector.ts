@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { FamiliarConnectorStatus } from '@shared/familiar/connectors'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import type { StatusDotState } from '@renderer/composables/statusDot'
@@ -101,18 +102,16 @@ export function useFamiliarConnector(): FamiliarConnector {
     if (expired || ++ticks % 3 === 0) void refresh()
   }
 
-  let unsubscribe: (() => void) | null = null
+  useIpcListener(window.api.onFamiliarChanged, (change) => {
+    if (change.topic === 'connector') void refresh()
+  })
 
   onMounted(() => {
     void refresh()
     timer = setInterval(tick, 1000)
-    unsubscribe = window.api.onFamiliarChanged((change) => {
-      if (change.topic === 'connector') void refresh()
-    })
   })
 
   onBeforeUnmount(() => {
-    unsubscribe?.()
     if (timer) clearInterval(timer)
   })
 
