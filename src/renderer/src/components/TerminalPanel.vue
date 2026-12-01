@@ -3,30 +3,38 @@
     id="terminal-panel"
     class="flex flex-col h-full overflow-hidden bg-elevated dark:bg-neutral-950/40 font-mono text-sm"
   >
-    <!--
-      `activation-mode="manual"`: Reka selects a tab on focus by default, which
-      lets a stray focus on the strip switch the running terminal out from under
-      the user — and `add_tab` is a trigger like any other, so it would spawn a
-      terminal too. Click and enter/space select regardless of the mode.
-    -->
-    <UTabs
+    <!-- The strip draws the line; the tablist inside holds terminal tabs only.
+         New terminal, the active tab's remote control, the group tools and
+         Close pane sit beside it, not in it: a tablist may only own tabs, and
+         nothing focusable may sit inside a tab. -->
+    <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- drop zone only -->
+    <div
       v-if="pane && pane.tabs.length > 0"
-      :items="tabItems"
-      :model-value="pane.activeTabId ?? undefined"
-      :content="false"
-      activation-mode="manual"
-      color="neutral"
-      variant="link"
-      size="xs"
-      class="shrink-0"
-      :ui="PANEL_TABS_UI_UNSHADED"
-      @update:model-value="onTabSelect"
+      class="flex shrink-0 items-stretch border-b border-default"
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop"
-      @keydown.f2.prevent="pane.activeTabId && startRename(pane.activeTabId)"
     >
-      <template #leading="{ item }">
-        <template v-if="item.value !== 'add_tab'">
+      <!--
+        `activation-mode="manual"`: Reka selects a tab on focus by default, which
+        lets a stray focus on the strip switch the running terminal out from under
+        the user. Click and enter/space select regardless of the mode. F2 renames
+        and Delete closes the focused tab.
+      -->
+      <UTabs
+        :items="tabItems"
+        :model-value="pane.activeTabId ?? undefined"
+        :content="false"
+        activation-mode="manual"
+        color="neutral"
+        variant="link"
+        size="xs"
+        class="min-w-0"
+        :ui="PANEL_TABS_UI_IN_STRIP"
+        @update:model-value="onTabSelect"
+        @keydown.f2="onTabF2"
+        @keydown.delete="onTabDeleteKey"
+      >
+        <template #leading="{ item }">
           <UTooltip
             v-if="getTab(item.value)?.status === 'pending'"
             text="Not started — pick a folder, then start"
@@ -58,56 +66,52 @@
             >{{ getTab(item.value)?.title ?? item.label }}</span
           >
         </template>
-      </template>
-
-      <template #trailing="{ item }">
+        <template #trailing="{ item }">
+          <UBadge
+            v-if="getTab(item.value)?.status === 'exited' && getTab(item.value)?.exitCode != null"
+            :label="String(getTab(item.value)?.exitCode)"
+            color="neutral"
+            variant="soft"
+            size="xs"
+          />
+          <TabCloseGlyph
+            title="Close terminal (Delete)"
+            @close="handleCloseTab(String(item.value))"
+          />
+        </template>
+      </UTabs>
+      <IconButton
+        label="New terminal"
+        icon="i-lucide-plus"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        class="self-center ml-0.5"
+        @click="handleNewTerminal"
+      />
+      <!-- Group tools (new panel, split) from TerminalPaneGroup share the
+           strip, so tabs and tools sit in one bar. -->
+      <div class="ml-auto flex items-center gap-1 self-center pe-1">
         <IconButton
-          v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
+          v-if="activeTab?.remoteControlUrl"
           label="Show remote control QR code"
           icon="i-lucide-globe"
-          size="2xs"
+          size="xs"
           variant="ghost"
           color="primary"
-          @click.stop="showRemoteControl(String(item.value))"
+          @click="showRemoteControl(activeTab.id)"
         />
-        <UBadge
-          v-if="
-            item.value !== 'add_tab' &&
-            getTab(item.value)?.status === 'exited' &&
-            getTab(item.value)?.exitCode != null
-          "
-          :label="String(getTab(item.value)?.exitCode)"
-          color="neutral"
-          variant="soft"
-          size="xs"
-        />
+        <slot name="tools" />
         <IconButton
-          v-if="item.value !== 'add_tab'"
-          label="Close terminal"
+          label="Close pane"
           icon="i-lucide-x"
-          size="2xs"
+          size="xs"
           variant="ghost"
           color="neutral"
-          @click.stop="handleCloseTab(String(item.value))"
+          @click="emit('close-pane')"
         />
-      </template>
-
-      <template #list-trailing>
-        <!-- Group tools (new panel, split) from TerminalPaneGroup share the
-             strip, so tabs and tools sit in one bar. -->
-        <div class="ml-auto flex items-center gap-1 self-center">
-          <slot name="tools" />
-          <IconButton
-            label="Close pane"
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="emit('close-pane')"
-          />
-        </div>
-      </template>
-    </UTabs>
+      </div>
+    </div>
 
     <!-- Persistent terminal containers — rendered OUTSIDE UTabs (content=false)
          so each xterm container is always a normal element in this component's
@@ -171,7 +175,8 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
 import PanelHeader from './panels/_shared/PanelHeader.vue'
-import { PANEL_TABS_UI_UNSHADED } from './panels/_shared/panelTabs'
+import { PANEL_TABS_UI_IN_STRIP, tabIdFromTrigger } from './panels/_shared/panelTabs'
+import TabCloseGlyph from './panels/_shared/TabCloseGlyph.vue'
 
 const props = defineProps<{
   groupId: string
@@ -206,15 +211,34 @@ function getTab(id: string | number | undefined): TerminalTabType | undefined {
   return pane.value?.tabs.find((t) => t.id === String(id))
 }
 
-const tabItems = computed<TabsItem[]>(() => [
-  ...(pane.value?.tabs ?? []).map((tab) => ({
-    value: tab.id,
-    label: '',
-    slot: tab.id
-  })),
-  // Icon-only, so the label is for screen readers alone.
-  { value: 'add_tab', icon: 'i-lucide-plus', label: 'New terminal', ui: { label: 'sr-only' } }
-])
+const tabItems = computed<TabsItem[]>(() =>
+  (pane.value?.tabs ?? []).map((tab) => ({ value: tab.id, label: '', slot: tab.id }))
+)
+
+const activeTab = computed(() => getTab(pane.value?.activeTabId ?? undefined))
+
+/** The focused tab's id, for keys pressed on the strip. */
+function focusedTabId(e: KeyboardEvent): string | null {
+  return tabIdFromTrigger(
+    e.target,
+    (pane.value?.tabs ?? []).map((t) => t.id)
+  )
+}
+
+function onTabF2(e: KeyboardEvent): void {
+  if (renamingTabId.value) return
+  const id = focusedTabId(e) ?? pane.value?.activeTabId
+  if (!id) return
+  e.preventDefault()
+  startRename(id)
+}
+
+function onTabDeleteKey(e: KeyboardEvent): void {
+  const id = focusedTabId(e)
+  if (!id) return
+  e.preventDefault()
+  handleCloseTab(id)
+}
 
 function handleNewTerminal(): void {
   // Opens in the active repo (per terminal.defaultCwd) and stays pending so the
@@ -259,10 +283,6 @@ function showRemoteControl(tabId: string): void {
 }
 
 function onTabSelect(value: string | number): void {
-  if (value === 'add_tab') {
-    handleNewTerminal()
-    return
-  }
   terminalStore.setActive(String(value))
 }
 

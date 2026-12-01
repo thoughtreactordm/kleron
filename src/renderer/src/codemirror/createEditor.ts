@@ -199,8 +199,14 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
     EditorState.readOnly.of(options.readOnly ?? false),
     EditorView.editable.of(!options.readOnly),
     // `.cm-content` is a role="textbox"; without a name a screen reader
-    // announces only "edit text".
-    EditorView.contentAttributes.of({ 'aria-label': options.label ?? 'Code editor' }),
+    // announces only "edit text". The explicit tabindex keeps a read-only
+    // editor (contenteditable=false) reachable for keyboard scrolling, and lets
+    // axe see the scroller has focusable content (scrollable-region-focusable);
+    // an editable one is a tab stop either way.
+    EditorView.contentAttributes.of({
+      'aria-label': options.label ?? 'Code editor',
+      tabindex: '0'
+    }),
 
     // ── Settings clusters ──────────────────────────────────────────────────
     displayCompartment.of(displayExtensions(initial)),

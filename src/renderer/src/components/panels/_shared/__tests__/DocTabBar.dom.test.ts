@@ -56,7 +56,7 @@ describe('DocTabBar', () => {
 
   it('closes a tab from its close glyph', async () => {
     const bar = await mountBar()
-    document.querySelector<HTMLElement>('[role="tab"] [title="Close tab"]')!.click()
+    document.querySelector<HTMLElement>('[role="tab"] [title^="Close tab"]')!.click()
     expect(bar.emitted('close')).toEqual([['a']])
     expect(bar.emitted('select')).toBeUndefined()
   })

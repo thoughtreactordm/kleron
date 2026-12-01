@@ -28,7 +28,7 @@
       variant="link"
       size="xs"
       class="min-w-0"
-      :ui="DOC_TABS_UI"
+      :ui="PANEL_TABS_UI_IN_STRIP"
       @update:model-value="(v: string | number) => emit('select', String(v))"
       @keydown.delete="onDeleteKey"
     >
@@ -49,22 +49,9 @@
         </span>
       </template>
 
-      <!-- Close: always visible (fixes the old hide-on-unfocused flaw). It sits
-           inside the tab's own button, where a second control is invalid and
-           unreachable, so it is a mouse target only: Delete on a focused tab is
-           the keyboard path. -->
+      <!-- Always visible (fixes the old hide-on-unfocused flaw). -->
       <template #trailing="{ item }">
-        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- Delete on the focused tab is the keyboard path -->
-        <span
-          class="inline-flex size-4 items-center justify-center rounded-sm text-muted hover:bg-accented hover:text-default"
-          title="Close tab"
-          @click.stop="emit('close', String(item.value))"
-        >
-          <UIcon
-            name="i-lucide-x"
-            class="size-3"
-          />
-        </span>
+        <TabCloseGlyph @close="emit('close', String(item.value))" />
       </template>
     </UTabs>
     <UTooltip
@@ -94,7 +81,8 @@
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
 import { computed } from 'vue'
-import { PANEL_TABS_UI_UNSHADED } from './panelTabs'
+import { PANEL_TABS_UI_IN_STRIP, tabIdFromTrigger } from './panelTabs'
+import TabCloseGlyph from './TabCloseGlyph.vue'
 
 export interface DocTab {
   id: string
@@ -125,26 +113,21 @@ const emit = defineEmits<{
 
 // Labels are rendered in the `#leading` slot (alongside the icon, under one
 // middle-click handler), so each item carries an empty `label`.
-// The strip around the tablist paints the shade and the bottom line, so the
-// list itself draws neither (the active tab still covers the strip's line).
-const DOC_TABS_UI = {
-  ...PANEL_TABS_UI_UNSHADED,
-  list: `${PANEL_TABS_UI_UNSHADED.list} border-b-0`
-}
-
 const tabItems = computed<TabsItem[]>(() => props.tabs.map((tab) => ({ value: tab.id, label: '' })))
 
 function tabOf(id: string | number | undefined): DocTab | undefined {
   return props.tabs.find((t) => t.id === String(id))
 }
 
-/** Delete on a focused tab closes it (Reka ids each trigger `…-trigger-<value>`). */
+/** Delete on a focused tab closes it. */
 function onDeleteKey(e: KeyboardEvent): void {
-  const id = (e.target as HTMLElement | null)?.id ?? ''
-  const tab = props.tabs.find((t) => id.endsWith(`-trigger-${t.id}`))
-  if (!tab) return
+  const id = tabIdFromTrigger(
+    e.target,
+    props.tabs.map((t) => t.id)
+  )
+  if (!id) return
   e.preventDefault()
-  emit('close', tab.id)
+  emit('close', id)
 }
 
 function titleOf(id: string | number | undefined): string {
