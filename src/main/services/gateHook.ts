@@ -26,7 +26,7 @@ import {
   shellHookRefusal,
   shellHookScriptSource
 } from './delegate/shellGate'
-import type { ShellHookSpawn } from './delegate/runners'
+import type { ShellHookSpawn } from './delegate/cliRunner'
 
 /** A gate hook attached for one spawn (or one session's spawns). */
 export interface OpenGateHook extends ShellHookSpawn {

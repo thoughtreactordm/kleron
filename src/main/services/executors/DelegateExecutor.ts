@@ -20,7 +20,7 @@ import type {
   DelegateJobService,
   DelegateJobSnapshot
 } from '../delegate/DelegateJobService'
-import type { DelegateRunResult } from '../delegate/runners'
+import type { DelegateRunResult } from '../delegate/runnerCore'
 import type { DelegateEscalation } from '../delegate/router/resolveDelegate'
 import type { RouteDecision } from '../../../shared/delegate/route'
 
