@@ -117,7 +117,8 @@ async function loadDoc(): Promise<void> {
     const raw = await window.api.fsReadFile(path)
     docBody.value = stripFrontmatter(raw)
     frontmatter.value = parseFrontmatter(raw)
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:read] could not read the document', err)
     docBody.value = '_Could not read this document._'
     frontmatter.value = []
   }

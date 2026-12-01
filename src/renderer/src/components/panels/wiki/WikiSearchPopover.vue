@@ -139,7 +139,8 @@ async function runSearch(q: string): Promise<void> {
     if (token !== queryToken) return // a newer query superseded this one
     results.value = hits
     selected.value = 0
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:search] search failed', err)
     if (token === queryToken) results.value = []
   } finally {
     if (token === queryToken) searching.value = false

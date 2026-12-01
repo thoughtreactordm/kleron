@@ -697,7 +697,14 @@ export const useChatStore = defineStore('chat', () => {
    */
   function rememberFocus(convId: string | null): void {
     if (atHub.value) return
-    window.api.storeSet('chat.lastConversationId', convId).catch(() => {})
+    persistLastConversationId(convId)
+  }
+
+  /** Write the restore hint. Fire-and-forget (errorStrategy bucket 4). */
+  function persistLastConversationId(convId: string | null): void {
+    window.api.storeSet('chat.lastConversationId', convId).catch(() => {
+      // A lost write only means a restore opens a different chat; nothing to report.
+    })
   }
 
   /** Drop a conversation from whichever focus holds it (it was deleted or cleared). */
@@ -762,7 +769,7 @@ export const useChatStore = defineStore('chat', () => {
     if (convId === _spaceConvId.value) return
     ensureConvState(convId)
     _spaceConvId.value = convId
-    window.api.storeSet('chat.lastConversationId', convId).catch(() => {})
+    persistLastConversationId(convId)
   }
 
   // ── Foreground projections of the focused conversation's state ──────────
@@ -1470,7 +1477,15 @@ export const useChatStore = defineStore('chat', () => {
     const adapter = convAgent ? adapterOf(convAgent) : undefined
     if (adapter && adapter.capabilities.multiTurn === 'resume-exec' && !isHttpAgenticConv(convKey))
       return
-    void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
+    const mode = CLI_MODE[getPermissionMode(convKey)]
+    window.api.claudeStreamSetPermissionMode(convKey, mode).catch((error: unknown) => {
+      notifyError({
+        title: "Couldn't change the running agent's permission mode",
+        description:
+          'The session may still use its previous mode. Stop the turn and send again to apply it.',
+        error
+      })
+    })
   }
 
   /** Read a specific conversation's permission mode (spawned panels address by convId). */
@@ -2965,7 +2980,14 @@ export const useChatStore = defineStore('chat', () => {
     if (!state?.backgroundWaitTasks.length) return
     if (state.messageQueue.length > 0) state.queuePaused = true
     state.backgroundWaitTasks = []
-    void window.api.claudeStreamInterrupt(convId, { endCommands: true })
+    window.api.claudeStreamInterrupt(convId, { endCommands: true }).catch((error: unknown) => {
+      notifyError({
+        title: "Couldn't stop the background commands",
+        description:
+          'They may still be running. Try Stop again, or close the chat to end its session.',
+        error
+      })
+    })
   }
 
   // ── Slash commands (persists across ChatPanel remounts) ─────────────────
@@ -2975,7 +2997,8 @@ export const useChatStore = defineStore('chat', () => {
     const appStore = useAppStore()
     try {
       slashCommands.value = await window.api.listSlashCommands(appStore.currentProject?.path)
-    } catch {
+    } catch (err) {
+      console.warn('[chat:slash-commands] could not list slash commands', err)
       slashCommands.value = []
     }
   }
@@ -3135,7 +3158,7 @@ export const useChatStore = defineStore('chat', () => {
     permissionModes.delete(DRAFT_KEY)
     focus.value = id
 
-    if (scope === 'space') window.api.storeSet('chat.lastConversationId', id).catch(() => {})
+    if (scope === 'space') persistLastConversationId(id)
     await loadConversations()
     return id
   }
@@ -3575,7 +3598,7 @@ export const useChatStore = defineStore('chat', () => {
 
     if (conversationId === _currentConvId.value) resetViewState(null)
     if (conversationId === _spaceConvId.value) {
-      window.api.storeSet('chat.lastConversationId', null).catch(() => {})
+      persistLastConversationId(null)
     }
     unfocus(conversationId)
     hubConvIds.delete(conversationId)
@@ -3608,7 +3631,9 @@ export const useChatStore = defineStore('chat', () => {
     const id = chatPanelId(conversationId)
     const layout = useLayoutStore()
     if (layout.isPoppedOut(id)) {
-      void window.api.popoutClose(id)
+      window.api.popoutClose(id).catch((err: unknown) => {
+        console.warn('[chat:delete] could not close the popped-out chat window', err, { id })
+      })
       layout.handlePopoutClosed(id)
     }
     const panel = dockviewApi.value?.getPanel(id)

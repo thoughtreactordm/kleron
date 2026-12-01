@@ -97,6 +97,7 @@ export const useCodeStore = defineStore('code', () => {
       const parsed: unknown = raw ? JSON.parse(raw) : []
       recents.value = Array.isArray(parsed) ? parsed.filter((p) => typeof p === 'string') : []
     } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
       recents.value = []
     }
   }

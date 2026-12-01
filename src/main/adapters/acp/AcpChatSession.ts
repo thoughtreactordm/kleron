@@ -1344,7 +1344,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     turn.cancelRequested = true
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done // runTurn checks the flag once connected
-    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+      // the agent transport may already be down; cancel is advisory
+    })
     // ACP: a cancelled turn's pending permission requests are answered `cancelled`.
     entry.permissions.cancelAll('interrupted')
     // Kiro neither kills nor releases its terminals on cancel, and leaves

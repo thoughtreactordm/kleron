@@ -688,7 +688,14 @@ export function useKickoff() {
     // Late-bind the MCP session to the spawned terminal so synthetic events
     // (questions, task updates) route to this conversation's chat.
     if (mcpEndpoint) {
-      window.api.kleronMcpBindTerminal(mcpEndpoint.sessionToken, tabId).catch(() => {})
+      window.api.kleronMcpBindTerminal(mcpEndpoint.sessionToken, tabId).catch((error: unknown) => {
+        notifyError({
+          title: "The agent's questions won't reach this chat",
+          description:
+            'Kleron could not link its tools to the new session. Restart the task to retry.',
+          error
+        })
+      })
     }
 
     // Update the worktree's terminalId to match the actual tab ID

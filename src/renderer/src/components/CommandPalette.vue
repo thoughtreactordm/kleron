@@ -733,7 +733,8 @@ watch(
       isLoadingFiles.value = true
       try {
         allFiles.value = await window.api.fsListAllFiles(store.currentProject.path)
-      } catch {
+      } catch (err) {
+        console.warn('[palette] could not list project files', err)
         allFiles.value = []
       } finally {
         isLoadingFiles.value = false

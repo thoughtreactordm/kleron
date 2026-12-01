@@ -72,6 +72,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
 import { ACCOUNT_BRANDS, useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { usageTextClass } from '@renderer/utils/usageText'
+import { swallowTransient } from '@shared/errorStrategy'
 import ProviderUsageDetails from '@renderer/components/chat/ProviderUsageDetails.vue'
 
 const settingsStore = useSettingsStore()
@@ -117,7 +118,7 @@ watch(
 
 onUnmounted(() => {
   if (tickHandle) clearInterval(tickHandle)
-  void window.api.usageSetBackground([]).catch(() => {})
+  void window.api.usageSetBackground([]).catch(swallowTransient(undefined, 'usage background stop'))
 })
 
 /** One figure on the chip: a window's percent, or a credit balance. */
@@ -220,7 +221,9 @@ watch(
       const updatedAt = usageStore.providerByBrand[brand]?.updatedAt
       if (updatedAt == null || refreshedFor.get(brand) === updatedAt) continue
       refreshedFor.set(brand, updatedAt)
-      void usageStore.refreshProvider(brand).catch(() => {})
+      void usageStore
+        .refreshProvider(brand)
+        .catch(swallowTransient(undefined, 'usage refresh after reset'))
     }
   }
 )

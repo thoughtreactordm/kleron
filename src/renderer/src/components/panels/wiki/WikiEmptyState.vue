@@ -99,7 +99,8 @@ const recentDocs = computed<WikiDoc[]>(() => {
 async function loadDocs(): Promise<void> {
   try {
     docs.value = await window.api.wikiList()
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:empty-state] could not list wiki docs', err)
     docs.value = []
   }
 }

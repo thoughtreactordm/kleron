@@ -144,7 +144,8 @@ async function loadModified(): Promise<void> {
         relativePath: f.path,
         modified: f.modified
       }))
-  } catch {
+  } catch (err) {
+    console.warn('[media:empty-state] could not list recent files', err)
     modifiedFiles.value = []
   }
 }

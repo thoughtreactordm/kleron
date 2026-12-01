@@ -277,7 +277,10 @@ export function useThemeSync(): void {
     (preference) => {
       vueUseColorMode.store.value = preferenceToVueUseStore(preference)
       cacheColorModePreference(preference)
-      void window.api.setNativeColorMode(preference)
+      window.api.setNativeColorMode(preference).catch((err: unknown) => {
+        // Native menus and dialogs keep the old mode; the app itself already switched.
+        console.warn('[theme] could not set the native color mode', err, { preference })
+      })
     },
     { immediate: true }
   )

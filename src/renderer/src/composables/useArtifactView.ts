@@ -125,7 +125,7 @@ export function useArtifactView(options: {
     ([id, v], previous) => {
       // `previous` is undefined on the immediate run.
       const prevId = previous?.[0]
-      if (prevId && prevId !== id) void window.api.artifactsCloseView(prevId)
+      if (prevId && prevId !== id) closeView(prevId)
       if (!id) {
         session.value = null
         return
@@ -184,7 +184,7 @@ export function useArtifactView(options: {
     // dev server to keep warm, and a stranded overlay would paint over whatever
     // takes the panel's place.
     const id = artifactId.value
-    if (id) void window.api.artifactsCloseView(id)
+    if (id) closeView(id)
   })
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -235,4 +235,11 @@ export function useArtifactView(options: {
 function unwrapIpcError(err: unknown): string {
   if (!(err instanceof Error)) return 'Failed to open the artifact view'
   return errorMessage(err)
+}
+
+/** Tear down an artifact's native view; a stranded one would paint over the panel's replacement. */
+function closeView(id: string): void {
+  window.api.artifactsCloseView(id).catch((err: unknown) => {
+    console.warn('[artifacts:view] could not close the artifact view', err, { id })
+  })
 }

@@ -588,8 +588,9 @@ async function refreshBindings(): Promise<void> {
     const result = await window.api.taskListBindings()
     if (seq !== bindingsSeq) return
     bindings.value = result
-  } catch {
+  } catch (err) {
     if (seq !== bindingsSeq) return
+    console.warn('[task-bindings] could not list task worktree bindings', err)
     bindings.value = []
   }
 }

@@ -14,6 +14,7 @@
 import { watch, onScopeDispose, type Ref } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import type { InsightBatchItem } from '@shared/preview/insights'
+import { swallowTransient } from '@shared/errorStrategy'
 
 export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   const store = useInsightsFeedStore()
@@ -67,7 +68,7 @@ export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   onScopeDispose(() => {
     unsubBatch()
     if (enabledSessionId) {
-      api.insightsDisable(enabledSessionId).catch(() => {})
+      api.insightsDisable(enabledSessionId).catch(swallowTransient(undefined, 'insights disable'))
       enabledSessionId = null
     }
   })

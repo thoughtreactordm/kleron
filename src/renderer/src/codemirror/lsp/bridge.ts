@@ -285,16 +285,27 @@ export function startLspBridge(): void {
 
   // A renderer reload leaves servers running from the previous window; seed
   // from their current state rather than waiting for the next status change.
-  void window.api.lspStatuses?.().then((current) => {
-    for (const status of current) statuses.set(statusKey(status), status)
-  })
+  window.api
+    .lspStatuses?.()
+    .then((current) => {
+      for (const status of current) statuses.set(statusKey(status), status)
+    })
+    .catch((err: unknown) => {
+      // The next status push fills the map in.
+      console.warn('[lsp] could not seed server statuses', err)
+    })
 
   // Which languages have a server at all. One fetch: the set is static for the
   // life of the window until a source changes (WS15-13/14), which will push.
-  void window.api.lspLanguages?.().then((languages) => {
-    capableLanguages.clear()
-    for (const language of languages) capableLanguages.add(language)
-  })
+  window.api
+    .lspLanguages?.()
+    .then((languages) => {
+      capableLanguages.clear()
+      for (const language of languages) capableLanguages.add(language)
+    })
+    .catch((err: unknown) => {
+      console.warn('[lsp] could not list languages with a server; IntelliSense stays off', err)
+    })
 }
 
 /**

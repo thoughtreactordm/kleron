@@ -946,7 +946,8 @@ async function loadProjectFiles(): Promise<void> {
   }
   try {
     projectFiles.value = await window.api.fsListAllFiles(path)
-  } catch {
+  } catch (err) {
+    console.warn('[chat] could not list project files for mentions', err)
     projectFiles.value = []
   }
 }

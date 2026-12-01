@@ -82,7 +82,8 @@ async function load(): Promise<void> {
   loading.value = true
   try {
     backlinks.value = await window.api.wikiGetBacklinks(target)
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:backlinks] could not load backlinks', err)
     backlinks.value = []
   } finally {
     loading.value = false

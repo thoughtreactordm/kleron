@@ -112,8 +112,11 @@ function schedule(): void {
   clearTimeout(debounceTimer)
   queryToken++
   // A blank query stops main's walk now rather than when the debounce fires.
-  // Nothing waits on the answer, so a failed cancel has no one to tell.
-  if (inFlight) window.api.proseSearch('').catch(() => {})
+  if (inFlight) {
+    window.api.proseSearch('').catch(() => {
+      // Nothing waits on the answer, so a failed cancel has no one to tell.
+    })
+  }
   const q = query.value.trim()
   if (!q || proseStore.pins.length === 0) {
     results.value = []

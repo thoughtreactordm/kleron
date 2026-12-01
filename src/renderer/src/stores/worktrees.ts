@@ -293,7 +293,10 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
 
       this.worktrees = reconciled
-      await window.api.storeSet(WT_STORE_KEY, all).catch(() => {})
+      await window.api.storeSet(WT_STORE_KEY, all).catch((err: unknown) => {
+        // The next load reconciles again, so stale entries only linger until then.
+        console.warn('[worktrees] could not persist reconciled worktrees', err)
+      })
       // Chats kept for later show a pending badge in the sidebar (WS24-13).
       void this.refreshAllConversationChanges()
     },

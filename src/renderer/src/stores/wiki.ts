@@ -132,6 +132,7 @@ export const useWikiStore = defineStore('wiki', () => {
       const parsed = raw ? JSON.parse(raw) : []
       recents.value = Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'string') : []
     } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
       recents.value = []
     }
   }

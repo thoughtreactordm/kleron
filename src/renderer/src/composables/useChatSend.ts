@@ -45,7 +45,9 @@ export function waitForParserEvent(
 export async function endStreamSession(convId: string): Promise<void> {
   const killDone = waitForParserEvent(`stream:${convId}`, ['agent:complete', 'agent:error'], 5_000)
   await window.api.claudeStreamEnd(convId)
-  await killDone.catch(() => {})
+  await killDone.catch(() => {
+    // No closing event within 5 s: the session was already gone, so there is nothing to wait for.
+  })
 }
 
 /**
@@ -284,7 +286,9 @@ export function useChatSend() {
             : null
         // Awaited below, but not if start() throws first: without a handler
         // its 30 s timeout would then reject with nobody listening.
-        initPromise?.catch(() => {})
+        initPromise?.catch(() => {
+          // Handled where it is awaited below.
+        })
 
         // Codex wants the normalized reasoning-effort token (`-c
         // model_reasoning_effort`); Claude takes the raw `--effort` level.

@@ -112,7 +112,8 @@ function typeIcon(type: ArtifactType): string {
 async function loadArtifacts(): Promise<void> {
   try {
     artifacts.value = await window.api.artifactsList()
-  } catch {
+  } catch (err) {
+    console.warn('[artifacts:empty-state] could not list artifacts', err)
     artifacts.value = []
   }
 }

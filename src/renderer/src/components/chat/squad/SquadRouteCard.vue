@@ -154,7 +154,11 @@ const threadId = computed(() => {
 watch(
   threadId,
   (id) => {
-    if (id) chat.hydrateConversation(id).catch(() => {})
+    if (id) {
+      chat.hydrateConversation(id).catch((err: unknown) => {
+        console.warn('[squad:route-card] could not load the thread reply', err, { threadId: id })
+      })
+    }
   },
   { immediate: true }
 )

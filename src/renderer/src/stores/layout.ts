@@ -2196,7 +2196,9 @@ export const useLayoutStore = defineStore('layout', () => {
       dockBackPanel(id, params)
     }
     poppedOutPanels.value.clear()
-    await window.api.popoutCloseAll().catch(() => {})
+    await window.api.popoutCloseAll().catch((err: unknown) => {
+      console.warn('[layout:popout] could not close popped-out windows after docking back', err)
+    })
   }
 
   /**

@@ -229,6 +229,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { usageTextClass } from '@renderer/utils/usageText'
 import ProviderUsageDetails from './ProviderUsageDetails.vue'
 import { agentBrandLabel } from '@shared/agentBrands'
+import { swallowTransient } from '@shared/errorStrategy'
 import {
   formatCredit,
   formatResetCountdown,
@@ -449,7 +450,9 @@ watch(
     const p = provider.value
     if (!passed || !p || !brand.value || refreshedFor === p.updatedAt) return
     refreshedFor = p.updatedAt
-    void usageStore.refreshProvider(brand.value).catch(() => {})
+    void usageStore
+      .refreshProvider(brand.value)
+      .catch(swallowTransient(undefined, 'usage refresh after reset'))
   }
 )
 
