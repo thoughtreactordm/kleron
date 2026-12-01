@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import type { ClaudePermissionMode } from '../services/ClaudeStreamSession'
 import type { PermissionDecision } from '@shared/permissions'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -7,6 +6,7 @@ import {
   KleronMcpInteractionBroker,
   kleronMcpInteractionBroker
 } from '../services/KleronMcpInteractionBroker'
+import { handleIpc } from './typedIpc'
 
 // The `claudeStream:*` channels are retained as stable aliases — they now
 // delegate to the brand-agnostic AgentSessionService facade (which routes
@@ -14,36 +14,36 @@ import {
 export function registerClaudeStreamHandlers(): void {
   agentSessionService.ensureTapped()
 
-  ipcMain.handle('claudeStream:start', (_event, opts: AgentSessionStartOpts) => {
+  handleIpc('claudeStream:start', (_event, opts: AgentSessionStartOpts) => {
     return agentSessionService.start(opts)
   })
 
-  ipcMain.handle(
+  handleIpc(
     'claudeStream:sendUser',
     (_event, conversationId: string, text: string, images?: AgentImageBlock[]) => {
       return agentSessionService.sendUser(conversationId, text, images)
     }
   )
 
-  ipcMain.handle('claudeStream:lostResume', (_event, conversationId: string) => {
+  handleIpc('claudeStream:lostResume', (_event, conversationId: string) => {
     return agentSessionService.lostResume(conversationId)
   })
 
-  ipcMain.handle(
+  handleIpc(
     'claudeStream:interrupt',
     (_event, conversationId: string, opts?: { endCommands?: boolean }) => {
       agentSessionService.interrupt(conversationId, { endCommands: opts?.endCommands === true })
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'claudeStream:setPermissionMode',
     (_event, conversationId: string, mode: ClaudePermissionMode) => {
       return agentSessionService.setPermissionMode(conversationId, mode)
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'claudeStream:respondToPermission',
     (_event, conversationId: string, decision: PermissionDecision) => {
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
@@ -62,23 +62,23 @@ export function registerClaudeStreamHandlers(): void {
     }
   )
 
-  ipcMain.handle('claudeStream:end', (_event, conversationId: string) => {
+  handleIpc('claudeStream:end', (_event, conversationId: string) => {
     agentSessionService.stop(conversationId)
   })
 
-  ipcMain.handle('claudeStream:isAlive', (_event, conversationId: string) => {
+  handleIpc('claudeStream:isAlive', (_event, conversationId: string) => {
     return agentSessionService.isAlive(conversationId)
   })
 
   // The brand and model a conversation's LIVE session runs, or null when it has
   // none. The renderer compares it with the composer's agent before reusing the
   // session, so a model change always reaches the next turn.
-  ipcMain.handle('claudeStream:getAgent', (_event, conversationId: string) => {
+  handleIpc('claudeStream:getAgent', (_event, conversationId: string) => {
     if (!agentSessionService.isAlive(conversationId)) return null
     return agentSessionService.getAgent(conversationId) ?? null
   })
 
-  ipcMain.handle('claudeStream:getActiveTurn', (_event, conversationId: string) => {
+  handleIpc('claudeStream:getActiveTurn', (_event, conversationId: string) => {
     return agentSessionService.getActiveTurn(conversationId)
   })
 }

@@ -1,4 +1,5 @@
 import { invokeIpc, onIpc } from '../ipc'
+import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type {
   ChatCreateTarget,
@@ -84,7 +85,7 @@ export const chatApi = {
     resumeSessionId?: string
     /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
     forkSession?: boolean
-    brand?: string
+    brand?: AgentBrand
     agentLabel?: string
   }) => invokeIpc('claudeStream:start', opts),
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>

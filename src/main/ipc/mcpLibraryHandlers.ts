@@ -1,10 +1,10 @@
-import { ipcMain } from 'electron'
 import { getCurrentProjectPath } from '../services/projectState'
 import { mcpLibraryService } from '../services/McpLibraryService'
 import type { McpLibraryResult } from '@shared/mcpRegistry'
+import { handleIpc } from './typedIpc'
 
 export function registerMcpLibraryHandlers(): void {
-  ipcMain.handle('mcpLibrary:list', async (): Promise<McpLibraryResult> => {
+  handleIpc('mcpLibrary:list', async (): Promise<McpLibraryResult> => {
     try {
       const result = await mcpLibraryService.list(getCurrentProjectPath())
       return { ok: true, ...result }

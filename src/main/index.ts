@@ -283,7 +283,7 @@ app.whenReady().then(async () => {
   // Hub chats dispatch into spaces through the main window (WS35-24).
   registerHubDispatchHandlers()
   registerTerminalHandlers()
-  registerFilesystemHandlers(fileWatcherService, fileOps)
+  registerFilesystemHandlers(fileOps)
   registerSearchHandlers()
   // Staged deletes left by a quit that didn't finish flushing, or a crash.
   void fileOps.flushAll('orphaned')

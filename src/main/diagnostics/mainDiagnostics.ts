@@ -17,6 +17,7 @@
 // =============================================================================
 
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
+import { handleSyncIpc } from '../ipc/typedIpc'
 import path from 'path'
 import util from 'util'
 import {
@@ -118,11 +119,8 @@ export function installMainDiagnostics(): void {
   // The renderer can't read `app.isPackaged`; hand it the resolved flag over a
   // synchronous channel at preload init — same pattern as the pre-existing
   // `platform:windowsBuild` query (see src/main/ipc/windowHandlers.ts and
-  // src/preload/index.ts), including the bare channel-name string on both
-  // sides rather than a shared constant (preload cannot import main modules).
-  ipcMain.on('diagnostics:enabled', (event) => {
-    event.returnValue = diagConfig.enabled
-  })
+  // src/preload/index.ts), typed by src/shared/ipc/contract.ts.
+  handleSyncIpc('diagnostics:enabled', () => diagConfig.enabled)
 
   process.on('uncaughtException', (err) => {
     diag.record({

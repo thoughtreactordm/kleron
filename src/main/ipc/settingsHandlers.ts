@@ -1,22 +1,23 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { BrowserWindow } from 'electron'
 import { settingsService } from '../services/SettingsService'
 import { getSecretsService } from '../services/secretsHost'
 import { broadcast } from '../services/windowBroadcast'
 import { isSecretSettingKey, redactSecrets, type SettingsSchema } from '@shared/settings'
+import { handleIpc } from './typedIpc'
 
 export function registerSettingsHandlers(getWindow: () => BrowserWindow | null): void {
   // ── Request/response handlers ────────────────────────────────────────────
 
-  ipcMain.handle('settings:get', (_event, key: keyof SettingsSchema) => {
+  handleIpc('settings:get', (_event, key: keyof SettingsSchema) => {
     if (typeof key === 'string' && isSecretSettingKey(key)) return ''
     return settingsService.get(key)
   })
 
-  ipcMain.handle('settings:getAll', () => {
+  handleIpc('settings:getAll', () => {
     return redactSecrets(settingsService.getAll() as unknown as Record<string, unknown>)
   })
 
-  ipcMain.handle(
+  handleIpc(
     'settings:set',
     (_event, key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => {
       if (typeof key === 'string' && isSecretSettingKey(key)) {
@@ -26,13 +27,13 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
     }
   )
 
-  ipcMain.handle('settings:reset', (_event, key: keyof SettingsSchema) => {
+  handleIpc('settings:reset', (_event, key: keyof SettingsSchema) => {
     settingsService.reset(key)
   })
 
-  ipcMain.handle('settings:getOverrideKeys', () => settingsService.getOverrideKeys())
+  handleIpc('settings:getOverrideKeys', () => settingsService.getOverrideKeys())
 
-  ipcMain.handle('settings:switchMode', (_event, mode: unknown, resetCustomizations: boolean) => {
+  handleIpc('settings:switchMode', (_event, mode: unknown, resetCustomizations: boolean) => {
     settingsService.switchMode(mode, resetCustomizations === true)
   })
 
@@ -59,20 +60,20 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
 
   // ── settings:openFile invoke (renderer can trigger editor open) ──────────
 
-  ipcMain.handle('settings:openFile', () => {
+  handleIpc('settings:openFile', () => {
     settingsService.openInEditor()
   })
 
   // ── settings:getFilePath (renderer keys JSON-schema validation off it) ───
 
-  ipcMain.handle('settings:getFilePath', () => {
+  handleIpc('settings:getFilePath', () => {
     return settingsService.getFilePath()
   })
 
   // ── settings:writeFile invoke (save from the editor) ─────────────────────
   // Blank secrets keep their stored values; changing one throws (see writeFileContent).
 
-  ipcMain.handle('settings:writeFile', (_event, content: string) => {
+  handleIpc('settings:writeFile', (_event, content: string) => {
     settingsService.writeFileContent(content)
   })
 }

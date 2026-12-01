@@ -11,8 +11,13 @@
  * args are what crosses the wire (not the `window.api` method's own params).
  * The `window.api` surface is derived from the preload domain modules
  * (`src/preload/domains/*`), which call the wrappers below, so a channel's types
- * live here and nowhere else. The preview family (`window.kleron.preview`)
- * keeps its own envelope contract in `src/shared/preview/`.
+ * live here and nowhere else. Two families stay outside this map on purpose:
+ * preview (`window.kleron.preview`) keeps its own envelope contract in
+ * `src/shared/preview/`, and the renderer diagnostics reporter talks
+ * `DIAG_CHANNELS` over `window.electron.ipcRenderer`.
+ *
+ * src/preload/__tests__/contract.test.ts checks that main registers every
+ * channel here exactly once and that `window.api` reaches each of them.
  *
  * This module stays free of `electron` imports so both processes (and tests)
  * can load it: the wrappers take the Electron object structurally.
@@ -154,6 +159,7 @@ import type {
 } from '../prose'
 import type { ProviderUsageSnapshot } from '../providerUsage'
 import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '../search'
+import type { SettingsSchema } from '../settings'
 import type { SecretSettingKey, SecretsStatus } from '../settings/secrets'
 import type {
   ClaimHolder,
@@ -382,10 +388,10 @@ export interface IpcInvokeMap {
   // settings
   'store:get': (payload: { key: string }) => unknown
   'store:set': (payload: { key: string; value: unknown }) => void
-  'settings:get': (key: string) => unknown
+  'settings:get': (key: keyof SettingsSchema) => unknown
   'settings:getAll': () => Record<string, unknown>
-  'settings:set': (key: string, value: unknown) => void
-  'settings:reset': (key: string) => void
+  'settings:set': (key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => void
+  'settings:reset': (key: keyof SettingsSchema) => void
   'settings:getOverrideKeys': () => string[]
   'settings:switchMode': (mode: string, resetCustomizations: boolean) => void
   'settings:openFile': () => void
@@ -690,7 +696,7 @@ export interface IpcInvokeMap {
     resumeSessionId?: string
     /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
     forkSession?: boolean
-    brand?: string
+    brand?: AgentBrand
     agentLabel?: string
   }) => string
   'claudeStream:sendUser': (
@@ -1064,9 +1070,9 @@ export interface IpcRendererLike {
 }
 
 /** The slice of Electron's `ipcMain` the host needs. */
-export interface IpcMainLike<E> {
-  handle(channel: string, listener: (event: E, ...args: any[]) => unknown): void
-  on(channel: string, listener: (event: E, ...args: any[]) => void): unknown
+export interface IpcMainLike<InvokeEvent, MessageEvent> {
+  handle(channel: string, listener: (event: InvokeEvent, ...args: any[]) => unknown): void
+  on(channel: string, listener: (event: MessageEvent, ...args: any[]) => void): unknown
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -1102,27 +1108,47 @@ export function createIpcClient(ipc: IpcRendererLike): {
   }
 }
 
-/** Typed main-side wrappers over an `ipcMain`. */
-export function createIpcHost<E>(ipc: IpcMainLike<E>): {
+/**
+ * Typed main-side wrappers over an `ipcMain`. The handler types are wrapped in
+ * `NoInfer` so the channel alone picks the contract entry, and a handler's
+ * object literals are checked against it (`ok: true` stays a literal).
+ */
+export function createIpcHost<InvokeEvent, MessageEvent>(
+  ipc: IpcMainLike<InvokeEvent, MessageEvent>
+): {
   /** `ipcMain.handle` checked against `IpcInvokeMap`. */
   handleIpc<C extends IpcInvokeChannel>(
     channel: C,
-    handler: (
-      event: E,
-      ...args: IpcInvokeArgs<C>
-    ) => IpcInvokeResult<C> | Promise<IpcInvokeResult<C>>
+    handler: NoInfer<
+      (
+        event: InvokeEvent,
+        ...args: IpcInvokeArgs<C>
+      ) => IpcInvokeResult<C> | Promise<IpcInvokeResult<C>>
+    >
   ): void
   /** `ipcMain.on` checked against `IpcSendMap`. */
   onIpc<C extends IpcSendChannel>(
     channel: C,
-    listener: (event: E, ...args: IpcSendArgs<C>) => void
+    listener: NoInfer<(event: MessageEvent, ...args: IpcSendArgs<C>) => void>
+  ): void
+  /** An `IpcSendSyncMap` channel: the handler's return becomes `event.returnValue`. */
+  handleSyncIpc<C extends IpcSendSyncChannel>(
+    channel: C,
+    handler: NoInfer<(event: MessageEvent, ...args: IpcSendSyncArgs<C>) => IpcSendSyncResult<C>>
   ): void
 } {
   return {
     handleIpc: (channel, handler) =>
-      ipc.handle(channel, handler as (event: E, ...args: unknown[]) => unknown),
+      ipc.handle(channel, handler as (event: InvokeEvent, ...args: unknown[]) => unknown),
     onIpc: (channel, listener) => {
-      ipc.on(channel, listener as (event: E, ...args: unknown[]) => void)
+      ipc.on(channel, listener as (event: MessageEvent, ...args: unknown[]) => void)
+    },
+    handleSyncIpc: (channel, handler) => {
+      ipc.on(channel, (event, ...args) => {
+        ;(event as { returnValue: unknown }).returnValue = (
+          handler as (event: MessageEvent, ...args: unknown[]) => unknown
+        )(event, ...args)
+      })
     }
   }
 }
