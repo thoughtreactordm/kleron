@@ -6,6 +6,7 @@ import {
   type Complexity,
   type ModelCapabilities,
   type RouteProfile,
+  type RouteStep,
   type RouteState,
   type TaskClass,
   type TierLadder
@@ -31,7 +32,7 @@ function state(
 ): RouteState {
   const { ladder = LADDER, runnable = () => true, ...rest } = over
   return {
-    candidates: routeCandidates(ladder, [], runnable, []),
+    candidates: routeCandidates(ladder, [], runnable, { reasons: [] }),
     capabilities: (id) => CAPS[id],
     confidenceThreshold: 0.6,
     preferLocal: false,
@@ -152,21 +153,39 @@ describe('decideRoute', () => {
     })
 
     it('reports skipped entries from ladder issues and runnability', () => {
-      const reasons: string[] = []
+      const trail = { reasons: [] as string[], steps: [] as RouteStep[] }
       const candidates = routeCandidates(
         LADDER,
         [{ tier: 'cheap', id: 'claude:haiku', message: 'bad', note: 'excluded' }],
         (id) => id !== 'claude:opus',
-        reasons
+        trail
       )
       expect(candidates.map((c) => c.id)).toEqual([
         'ollama:qwen3:8b',
         'openrouter:no-tools',
         'claude:sonnet'
       ])
-      expect(reasons).toEqual([
+      expect(trail.reasons).toEqual([
         'skipped ladder entries: claude:haiku (excluded), claude:opus (not runnable)'
       ])
+      expect(trail.steps.map((st) => st.label)).toEqual([
+        'Skipped claude:haiku: excluded',
+        'Skipped claude:opus: not runnable'
+      ])
     })
+  })
+
+  it('records a step for each reason that changed the route, ending in the pick', () => {
+    const steps: RouteStep[] = []
+    decideRoute(state({ preferLocal: true }), profile('writing', 1, { confidence: 0 }), {
+      reasons: [],
+      steps
+    })
+    expect(steps.map((st) => [st.kind, st.tier])).toEqual([
+      ['policy', 'cheap'],
+      ['bump', 'standard'],
+      ['pick', 'standard']
+    ])
+    expect(steps.at(-1)?.model).toBe('claude:sonnet')
   })
 })

@@ -116,11 +116,12 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
   const hints = input.hints ?? {}
 
   // 2. Eligible roster.
+  const trail = { reasons }
   const candidates = routeCandidates(
     config.ladder,
     validateLadder(config.ladder),
     deps.isRunnable,
-    reasons
+    trail
   )
 
   // 3. Deterministic facts.
@@ -148,7 +149,7 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
   }
 
   // 4. Short-circuit on the hard constraints alone.
-  const plan = planRoute(state, reasons)
+  const plan = planRoute(state, trail)
   if ('decision' in plan) return plan.decision
 
   // 5. Profile, then let measured facts and hints override it.
@@ -157,7 +158,7 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
 
   // 6–7. Policy, clamp, prefer-local, select.
   return {
-    ...selectRoute(state, plan.bounds, profile, reasons),
+    ...selectRoute(state, plan.bounds, profile, trail),
     source: profiled.source,
     ...(profiled.decision && { decision: profiled.decision })
   }

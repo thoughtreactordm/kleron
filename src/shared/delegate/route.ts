@@ -217,6 +217,42 @@ export interface RouteCandidate {
   tier: Tier
 }
 
+/** What one step of the decision did, for Try a route's step list. */
+export type RouteStepKind =
+  | 'skip'
+  | 'ceiling'
+  | 'floor'
+  | 'policy'
+  | 'bump'
+  | 'clamp'
+  | 'local'
+  | 'climb'
+  | 'pick'
+  | 'none'
+
+/** A step as the settings page shows it: a sentence, then the tier (badge) or model it lands on. */
+export interface RouteStep {
+  kind: RouteStepKind
+  label: string
+  tier?: Tier
+  model?: string
+}
+
+/**
+ * Where the decision records itself. `reasons` is the terse trail agents, logs
+ * and the route badge read; `steps`, when given, gets the same steps phrased
+ * for the settings page.
+ */
+export interface RouteTrail {
+  reasons: string[]
+  steps?: RouteStep[]
+}
+
+function note(trail: RouteTrail, reason: string, step?: RouteStep): void {
+  trail.reasons.push(reason)
+  if (step) trail.steps?.push(step)
+}
+
 /** No ladder model can take the task within the clamp. `reasons` says why. */
 export class RouteError extends Error {
   constructor(
@@ -255,6 +291,16 @@ function describeFlags(req: RouteRequirements): string {
   return flags.length ? flags.join(', ') : 'no capability flags'
 }
 
+/** The same flags, as the settings page says them; empty when there are none. */
+function flagsPhrase(req: RouteRequirements): string {
+  const flags = [
+    req.write && 'tools',
+    req.vision && 'vision',
+    req.longCtx && `a ${req.tokenEstimate}-token context`
+  ].filter(Boolean)
+  return flags.length ? ` with ${flags.join(' and ')}` : ''
+}
+
 /**
  * Runnable, structurally valid ladder entries, in ladder order. `issues` is
  * `validateLadder`'s output (main computes it; the settings page has it from
@@ -264,28 +310,32 @@ export function routeCandidates(
   ladder: TierLadder,
   issues: readonly LadderIssue[],
   isRunnable: (id: string) => boolean,
-  reasons: string[]
+  trail: RouteTrail
 ): RouteCandidate[] {
   const invalid = new Map(issues.map((i) => [`${i.tier}\0${i.id}`, i]))
   const seen = new Set<string>()
   const out: RouteCandidate[] = []
   const skipped: string[] = []
+  const skip = (id: string, tier: Tier, why: string): void => {
+    skipped.push(`${id} (${why})`)
+    trail.steps?.push({ kind: 'skip', label: `Skipped ${id}: ${why}`, tier })
+  }
   for (const tier of TIERS) {
     for (const id of ladder[tier] ?? []) {
       const issue = invalid.get(`${tier}\0${id}`)
       if (issue || seen.has(id)) {
-        skipped.push(`${id} (${issue?.note ?? `invalid in ${tier}`})`)
+        skip(id, tier, issue?.note ?? `invalid in ${tier}`)
         continue
       }
       seen.add(id)
       if (!isRunnable(id)) {
-        skipped.push(`${id} (not runnable)`)
+        skip(id, tier, 'not runnable')
         continue
       }
       out.push({ id, tier })
     }
   }
-  if (skipped.length) reasons.push(`skipped ladder entries: ${skipped.join(', ')}`)
+  if (skipped.length) trail.reasons.push(`skipped ladder entries: ${skipped.join(', ')}`)
   return out
 }
 
@@ -313,7 +363,7 @@ export interface RouteBounds {
 }
 
 /** The tier bounds from hints, peer cap and budget, independent of the profile. */
-function routeBounds(state: RouteState, reasons: string[]): RouteBounds {
+function routeBounds(state: RouteState, trail: RouteTrail): RouteBounds {
   const hints = state.hints ?? {}
   // The profile's floor (SK8) holds whatever the hint, the peer cap or the budget say.
   const profileFloor: Tier = state.minTier ?? 'local'
@@ -321,15 +371,26 @@ function routeBounds(state: RouteState, reasons: string[]): RouteBounds {
   let ceiling: Tier = 'strong'
   if (hints.maxTier) {
     ceiling = hints.maxTier
-    reasons.push(`maxTier hint → ceiling ${ceiling}`)
+    note(trail, `maxTier hint → ceiling ${ceiling}`, {
+      kind: 'ceiling',
+      label: 'A maxTier hint caps it at',
+      tier: ceiling
+    })
   } else if (state.peer) {
     ceiling = tierDown(state.peer.tier)
-    reasons.push(
-      `peer cap: orchestrator ${state.peer.orchestrator ?? '(unknown)'} is ${state.peer.tier} → ceiling ${ceiling}`
-    )
+    const orch = state.peer.orchestrator ?? '(unknown)'
+    note(trail, `peer cap: orchestrator ${orch} is ${state.peer.tier} → ceiling ${ceiling}`, {
+      kind: 'ceiling',
+      label: `Peer cap: ${orch} is ${state.peer.tier}, so it caps at`,
+      tier: ceiling
+    })
   }
   if (tierIndex(floor) > tierIndex(ceiling)) {
-    reasons.push(`minTier ${floor} lifts the ceiling from ${ceiling}`)
+    note(trail, `minTier ${floor} lifts the ceiling from ${ceiling}`, {
+      kind: 'ceiling',
+      label: 'The floor lifts the cap to',
+      tier: floor
+    })
     ceiling = floor
   }
   if (state.overBudget) {
@@ -337,10 +398,20 @@ function routeBounds(state: RouteState, reasons: string[]): RouteBounds {
       ceiling = 'cheap'
       floor = higherTier(lowerTier(floor, ceiling), profileFloor)
     }
-    reasons.push(`over budget: ${state.overBudget} → ceiling ${ceiling}`)
+    note(trail, `over budget: ${state.overBudget} → ceiling ${ceiling}`, {
+      kind: 'ceiling',
+      label: 'Over the delegate budget, so it caps at',
+      tier: ceiling
+    })
   }
-  if (profileFloor !== 'local') reasons.push(`profile floor ${profileFloor}`)
-  if (hints.minTier || profileFloor !== 'local') reasons.push(`floor ${floor}`)
+  if (profileFloor !== 'local') note(trail, `profile floor ${profileFloor}`)
+  if (hints.minTier || profileFloor !== 'local') {
+    note(trail, `floor ${floor}`, {
+      kind: 'floor',
+      label: hints.minTier ? 'A minTier hint keeps it at or above' : 'Profile floor: never below',
+      tier: floor
+    })
+  }
   return { floor, ceiling }
 }
 
@@ -351,9 +422,9 @@ function routeBounds(state: RouteState, reasons: string[]): RouteBounds {
  */
 export function planRoute(
   state: RouteState,
-  reasons: string[]
+  trail: RouteTrail
 ): { bounds: RouteBounds } | { decision: RouteDecision } {
-  const bounds = routeBounds(state, reasons)
+  const bounds = routeBounds(state, trail)
   const { floor, ceiling } = bounds
   const viable = state.candidates.filter(
     (c) =>
@@ -362,21 +433,31 @@ export function planRoute(
       qualifies(state.capabilities(c.id), state.hard)
   )
   if (viable.length === 0) {
-    reasons.push(
-      `no runnable ladder model in ${floor}–${ceiling} with ${describeFlags(state.hard)}`
+    note(
+      trail,
+      `no runnable ladder model in ${floor}–${ceiling} with ${describeFlags(state.hard)}`,
+      {
+        kind: 'none',
+        label: `No runnable model from ${floor} to ${ceiling}${flagsPhrase(state.hard)}`
+      }
     )
-    throw new RouteError('No delegate model satisfies the routing constraints.', reasons)
+    throw new RouteError('No delegate model satisfies the routing constraints.', trail.reasons)
   }
   if (viable.length > 1) return { bounds }
   const only = viable[0]
-  reasons.push(`only ${only.id} satisfies the hard constraints → short-circuit`)
+  note(trail, `only ${only.id} satisfies the hard constraints → short-circuit`, {
+    kind: 'pick',
+    label: 'The only model that can run here, so no profiling',
+    model: only.id,
+    tier: only.tier
+  })
   return {
     decision: {
       model: only.id,
       tier: only.tier,
       baseTier: only.tier,
       source: 'short-circuit',
-      reasons,
+      reasons: trail.reasons,
       escalationPath: []
     }
   }
@@ -394,7 +475,7 @@ export function selectRoute(
   state: RouteState,
   bounds: RouteBounds,
   profile: RouteProfile,
-  reasons: string[]
+  trail: RouteTrail
 ): RouteSelection {
   const { ceiling } = bounds
   let floor = bounds.floor
@@ -420,20 +501,36 @@ export function selectRoute(
     )
   ) {
     floor = classFloor
-    reasons.push(`${profile.taskClass} floor → ${floor}`)
+    note(trail, `${profile.taskClass} floor → ${floor}`, {
+      kind: 'floor',
+      label: `${profile.taskClass} never routes below`,
+      tier: floor
+    })
   }
 
   const baseTier = policyTier(profile.taskClass, profile.complexity)
-  reasons.push(`policy ${profile.taskClass} × ${profile.complexity} → ${baseTier}`)
+  note(trail, `policy ${profile.taskClass} × ${profile.complexity} → ${baseTier}`, {
+    kind: 'policy',
+    label: `Policy: ${profile.taskClass} at complexity ${profile.complexity} starts at`,
+    tier: baseTier
+  })
   let tier = baseTier
   const threshold = state.confidenceThreshold
   if (profile.confidence < threshold) {
     tier = tierUp(tier)
-    reasons.push(`confidence ${profile.confidence.toFixed(2)} < ${threshold} → +1 tier (${tier})`)
+    note(trail, `confidence ${profile.confidence.toFixed(2)} < ${threshold} → +1 tier (${tier})`, {
+      kind: 'bump',
+      label: `Profiler below the ${threshold.toFixed(2)} confidence threshold, up one tier to`,
+      tier
+    })
   }
   const clamped = clampTier(tier, floor, ceiling)
   if (clamped !== tier) {
-    reasons.push(`clamped ${tier} → ${clamped} (${floor}–${ceiling})`)
+    note(trail, `clamped ${tier} → ${clamped} (${floor}–${ceiling})`, {
+      kind: 'clamp',
+      label: `Held within ${floor}–${ceiling}, so it moves to`,
+      tier: clamped
+    })
     tier = clamped
   }
 
@@ -448,21 +545,41 @@ export function selectRoute(
     qualifyingIn('local').length > 0
   ) {
     tier = 'local'
-    reasons.push('prefer-local: a local model qualifies → local')
+    note(trail, 'prefer-local: a local model qualifies → local', {
+      kind: 'local',
+      label: 'Prefer local: a local model can take it',
+      tier
+    })
   }
 
   const walk = tierRange(tier, higherTier(tier, ceiling))
   for (const [i, t] of walk.entries()) {
     const found = qualifyingIn(t)
     if (found.length === 0) {
-      reasons.push(`no ${t} model with ${describeFlags(req)}`)
+      note(trail, `no ${t} model with ${describeFlags(req)}`, {
+        kind: 'climb',
+        label: `Nothing runnable${flagsPhrase(req)} in`,
+        tier: t
+      })
       continue
     }
     const escalationPath = walk.slice(i + 1).flatMap((up) => qualifyingIn(up).map((c) => c.id))
-    reasons.push(`selected ${found[0].id} (${t})`)
-    return { model: found[0].id, tier: t, baseTier, profile, reasons, escalationPath }
+    note(trail, `selected ${found[0].id} (${t})`, {
+      kind: 'pick',
+      label: 'Picked the first usable model in',
+      model: found[0].id,
+      tier: t
+    })
+    return {
+      model: found[0].id,
+      tier: t,
+      baseTier,
+      profile,
+      reasons: trail.reasons,
+      escalationPath
+    }
   }
-  throw new RouteError('No delegate model satisfies the routing constraints.', reasons)
+  throw new RouteError('No delegate model satisfies the routing constraints.', trail.reasons)
 }
 
 /**
@@ -472,20 +589,15 @@ export function selectRoute(
 export function decideRoute(
   state: RouteState,
   profile: RouteProfile,
-  reasons: string[] = []
+  trail: RouteTrail = { reasons: [] }
 ): Omit<RouteDecision, 'source' | 'decision' | 'profile'> & { shortCircuit: boolean } {
-  const plan = planRoute(state, reasons)
+  const plan = planRoute(state, trail)
   if ('decision' in plan) {
     const { model, tier, baseTier, escalationPath } = plan.decision
-    return { model, tier, baseTier, reasons, escalationPath, shortCircuit: true }
+    return { model, tier, baseTier, reasons: trail.reasons, escalationPath, shortCircuit: true }
   }
-  const { model, tier, baseTier, escalationPath } = selectRoute(
-    state,
-    plan.bounds,
-    profile,
-    reasons
-  )
-  return { model, tier, baseTier, reasons, escalationPath, shortCircuit: false }
+  const { model, tier, baseTier, escalationPath } = selectRoute(state, plan.bounds, profile, trail)
+  return { model, tier, baseTier, reasons: trail.reasons, escalationPath, shortCircuit: false }
 }
 
 // ── Routing profiles ─────────────────────────────────────────────────────────

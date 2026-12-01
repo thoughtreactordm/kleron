@@ -36,17 +36,31 @@
       Checking which models can run…
     </p>
     <template v-else>
-      <ol class="space-y-1.5">
+      <ol class="space-y-2">
         <li
-          v-for="(step, i) in result.reasons"
+          v-for="(step, i) in result.steps"
           :key="i"
-          class="flex items-start gap-2 text-sm text-muted"
+          class="flex items-center gap-2.5 text-sm"
         >
-          <UIcon
-            name="i-lucide-chevron-right"
-            class="size-4 shrink-0 mt-0.5 text-dimmed"
+          <span
+            class="flex size-6 shrink-0 items-center justify-center rounded-full"
+            :class="STEP_LOOK[step.kind].chip"
+          >
+            <UIcon
+              :name="STEP_LOOK[step.kind].icon"
+              class="size-3.5"
+            />
+          </span>
+          <span :class="step.kind === 'skip' ? 'text-muted' : 'text-default'">{{
+            step.label
+          }}</span>
+          <UBadge
+            v-if="step.tier && step.kind !== 'skip'"
+            :color="TIER_COLOR[step.tier]"
+            variant="subtle"
+            size="sm"
+            :label="TIER_LABEL[step.tier]"
           />
-          <span>{{ step }}</span>
         </li>
       </ol>
 
@@ -102,6 +116,8 @@ import {
   routeCandidates,
   type Complexity,
   type LadderStatus,
+  type RouteStep,
+  type RouteStepKind,
   type RoutingProfile,
   type TaskClass,
   type Tier
@@ -128,8 +144,23 @@ const taskClass = ref<TaskClass>('codegen')
 const complexity = ref<Complexity>(3)
 const unsure = ref(false)
 
+/** Icon and chip tint per step: the starting policy is neutral, rules that move the route are primary. */
+const STEP_LOOK: Record<RouteStepKind, { icon: string; chip: string }> = {
+  policy: { icon: 'i-lucide-table-2', chip: 'bg-elevated text-muted' },
+  skip: { icon: 'i-lucide-circle-slash', chip: 'bg-elevated/60 text-dimmed' },
+  ceiling: { icon: 'i-lucide-arrow-down-to-line', chip: 'bg-primary/10 text-primary' },
+  floor: { icon: 'i-lucide-arrow-up-from-line', chip: 'bg-primary/10 text-primary' },
+  bump: { icon: 'i-lucide-gauge', chip: 'bg-primary/10 text-primary' },
+  clamp: { icon: 'i-lucide-fold-vertical', chip: 'bg-primary/10 text-primary' },
+  local: { icon: 'i-lucide-hard-drive', chip: 'bg-primary/10 text-primary' },
+  climb: { icon: 'i-lucide-chevrons-up', chip: 'bg-primary/10 text-primary' },
+  pick: { icon: 'i-lucide-check', chip: 'bg-primary/10 text-primary' },
+  none: { icon: 'i-lucide-circle-x', chip: 'bg-error/10 text-error' }
+}
+
 interface TryResult {
-  reasons: string[]
+  /** The steps taken; a normal pick is left to the result row. */
+  steps: RouteStep[]
   pick?: { model: string; tier: Tier }
   fallback?: string
 }
@@ -137,7 +168,10 @@ interface TryResult {
 const result = computed<TryResult>(() => {
   const p = props.profile
   const entries = new Map(props.status?.entries.map((e) => [e.id, e]) ?? [])
-  const reasons: string[] = []
+  const trail = { reasons: [] as string[], steps: [] as RouteStep[] }
+  // A normal pick shows in the result row; a short-circuit keeps its step, which says why.
+  const steps = (keepPick = false): RouteStep[] =>
+    trail.steps.filter((st) => keepPick || st.kind !== 'pick')
   try {
     const decision = decideRoute(
       {
@@ -145,7 +179,7 @@ const result = computed<TryResult>(() => {
           p.ladder,
           props.status?.issues ?? [],
           (id) => entries.get(id)?.runnable === true,
-          reasons
+          trail
         ),
         capabilities: (id) => {
           const e = entries.get(id)
@@ -166,15 +200,15 @@ const result = computed<TryResult>(() => {
         needsLongCtx: false,
         confidence: unsure.value ? 0 : 1
       },
-      reasons
+      trail
     )
     return {
-      reasons: decision.reasons,
+      steps: steps(decision.shortCircuit),
       pick: { model: decision.model, tier: decision.tier },
       fallback: p.escalateOnFailure ? decision.escalationPath[0] : undefined
     }
   } catch (err) {
-    if (err instanceof RouteError) return { reasons: err.reasons }
+    if (err instanceof RouteError) return { steps: steps() }
     throw err
   }
 })

@@ -705,7 +705,7 @@ describe('Try a route parity (RS10)', () => {
                   LADDER,
                   validateLadder(LADDER),
                   (id) => id !== 'claude:haiku',
-                  []
+                  { reasons: [] }
                 ),
                 capabilities: (id) => CAPS[id],
                 confidenceThreshold: 0.6,
