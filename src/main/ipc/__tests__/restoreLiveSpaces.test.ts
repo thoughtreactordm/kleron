@@ -68,7 +68,7 @@ vi.mock('../kanbanHandlers', () => ({ maybeAutoInitKanban: vi.fn() }))
 vi.mock('../wikiHandlers', () => ({ maybeAutoInitWiki: vi.fn() }))
 vi.mock('../../services/TaskWorktreeService', () => ({ pruneStaleBindings: vi.fn() }))
 vi.mock('../lspHandlers', () => ({ syncUserServerProjectRoot: h.syncUserServerProjectRoot }))
-vi.mock('../../services/LanguageServerService', () => ({
+vi.mock('../../services/LanguageServerManager', () => ({
   languageServerManager: { setVisibleSpace: h.setVisibleSpace }
 }))
 vi.mock('../../window/WindowManager', () => ({ getMainWindow: () => null }))

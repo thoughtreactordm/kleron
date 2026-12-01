@@ -79,7 +79,7 @@ import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
-import { languageServerManager } from './services/LanguageServerService'
+import { languageServerManager } from './services/LanguageServerManager'
 import {
   createWindow,
   getMainWindow,

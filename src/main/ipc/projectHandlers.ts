@@ -87,7 +87,7 @@ import { maybeAutoInitKanban } from './kanbanHandlers'
 import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
-import { languageServerManager } from '../services/LanguageServerService'
+import { languageServerManager } from '../services/LanguageServerManager'
 import type { FileWatcherService } from '../services/FileWatcherService'
 import { handleIpc } from './typedIpc'
 

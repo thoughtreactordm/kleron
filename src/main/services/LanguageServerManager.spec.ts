@@ -11,7 +11,7 @@ import type {
   LspServerStatus,
   LspTextDocument
 } from '@shared/lsp'
-import { LanguageServerManager } from './LanguageServerService'
+import { LanguageServerManager } from './LanguageServerManager'
 import type { LanguageServerConfig } from './lsp/serverRegistry'
 
 /**
