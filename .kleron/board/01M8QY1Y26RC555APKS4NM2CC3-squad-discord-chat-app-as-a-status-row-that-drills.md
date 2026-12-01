@@ -1,7 +1,7 @@
 ---
 taskId: 01M8QY1Y26RC555APKS4NM2CC3
 title: 'Squad: Discord chat app as a status row that drills into its own page'
-status: backlog
+status: in-review
 priority: medium
 labels:
   - settings
@@ -11,9 +11,9 @@ workstream: WS45
 workstreamId: WS45-25
 dependsOn:
   - 01M8QY1K5R203JSMBA8BG83TG5
-order: 64
+order: 10
 created: '2026-12-01T04:33:22.500Z'
-updated: '2026-12-01T04:36:05.939Z'
+updated: '2026-12-01T05:05:17.803Z'
 ---
 Implements [[spec-settings-squad]] **SQ6**, plus SQ9 for the Discord page.
 
