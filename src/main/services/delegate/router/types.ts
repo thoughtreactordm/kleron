@@ -3,19 +3,19 @@
 // capabilities, budget) is injected so the router stays pure and electron-free.
 
 import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
-import type { RouteHints, Tier, TierLadder } from '../../../../shared/delegate/route'
+import type {
+  ModelCapabilities,
+  RouteHints,
+  Tier,
+  TierLadder
+} from '../../../../shared/delegate/route'
+
+export type { ModelCapabilities }
 
 /** Names and sizes of what the delegate will be preloaded with — never contents. */
 export interface PreloadManifest {
   files: Array<{ path: string; bytes: number }>
   wikiDocs: Array<{ name: string; bytes: number }>
-}
-
-/** Catalog-derived capabilities; any field undefined = unknown. */
-export interface ModelCapabilities {
-  tools?: boolean
-  vision?: boolean
-  contextLength?: number
 }
 
 export interface RouterConfig {

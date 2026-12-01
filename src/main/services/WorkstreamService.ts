@@ -12,10 +12,12 @@
 //  - Intentionally free of Electron imports so it is unit-testable in node. The
 //    chokidar watcher + `workstreams:changed` broadcast live in WorkstreamWatcher.
 //
-// Effective-config resolution: the project `config` wins when the global
-// `allowProjectOverride` is true AND the file carries a `config`; otherwise the
-// global settings defaults apply. The global config is injected (defaults to the
-// built-in spec defaults) so this module never imports the settings layer.
+// Effective-config resolution: when global `allowProjectOverride` is true, any
+// fields set in the project's partial `config` override the global defaults.
+// Legacy v1 files with a full 4-field `config` migrate on read by dropping any
+// field equal to the current global value. The global config is injected
+// (defaults to the built-in spec defaults) so this module never imports the
+// settings layer.
 // =============================================================================
 
 import fs from 'fs'
@@ -31,17 +33,16 @@ import {
   type Workstream,
   type WorkstreamConfig,
   type WorkstreamCreate,
-  type WorkstreamNumberingModel,
   type WorkstreamSnapshot,
   type WorkstreamStore,
   type WorkstreamUpdate
 } from '../../shared/kanban'
-
-const VALID_NUMBERING_MODELS: ReadonlySet<WorkstreamNumberingModel> = new Set([
-  'alpha',
-  'integer',
-  'decimal'
-])
+import {
+  hasProjectWorkstreamOverride,
+  mergeWorkstreamConfig,
+  normalizePartialWorkstreamConfig,
+  stripMatchingGlobalWorkstreamConfig
+} from '../../shared/workstreamConfig'
 
 /**
  * The narrow slice of {@link WorkstreamService} that KanbanService depends on to
@@ -54,6 +55,9 @@ export interface WorkstreamAllocator {
 }
 
 export class WorkstreamService {
+  /** Roots whose v1 → v2 config migration couldn't be written, so readStore warns once. */
+  private readonly migrateWarned = new Set<string>()
+
   constructor(
     private readonly resolveRoot: () => string | null = getPmRoot,
     private resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
@@ -131,13 +135,39 @@ export class WorkstreamService {
           : {})
       }))
       .sort((a, b) => a.order - b.order)
+    const rawVersion = typeof obj.version === 'number' ? obj.version : 1
+    const rawConfig = normalizePartialWorkstreamConfig(obj.config)
     const store: WorkstreamStore = {
-      version: typeof obj.version === 'number' ? obj.version : WORKSTREAM_STORE_VERSION,
+      version: rawVersion,
       workstreams: normalized
     }
-    const config = this.normalizeConfig(obj.config)
-    if (config) store.config = config
+
+    // Migrate legacy v1 files that carried a full `config` block by dropping any
+    // field equal to the current global value (spec-settings-overrides Storage).
+    if (rawVersion < WORKSTREAM_STORE_VERSION && obj.config !== undefined) {
+      const reduced = stripMatchingGlobalWorkstreamConfig(rawConfig, this.resolveGlobalConfig())
+      store.version = WORKSTREAM_STORE_VERSION
+      if (reduced) store.config = reduced
+      this.persistMigration(store)
+      return store
+    }
+
+    if (rawConfig) store.config = rawConfig
     return store
+  }
+
+  private persistMigration(store: WorkstreamStore): void {
+    try {
+      this.writeStore(store)
+    } catch (err) {
+      const root = this.resolveRoot() ?? ''
+      if (this.migrateWarned.has(root)) return
+      this.migrateWarned.add(root)
+      console.warn('[workstream:migrate] could not save migrated project config', {
+        root,
+        error: String(err)
+      })
+    }
   }
 
   private writeStore(store: WorkstreamStore): void {
@@ -148,9 +178,8 @@ export class WorkstreamService {
   // ── Config resolution ────────────────────────────────────────────────────
 
   /**
-   * The effective config: the project `config` override when the global
-   * `allowProjectOverride` is true AND the file carries a `config`; otherwise
-   * the global settings defaults.
+   * The effective config: global defaults overlaid with any fields set in the
+   * project's partial `config` when `allowProjectOverride` is true.
    */
   resolveConfig(): WorkstreamConfig {
     return this.resolveConfigFor(this.readStore())
@@ -158,22 +187,27 @@ export class WorkstreamService {
 
   private resolveConfigFor(store: WorkstreamStore): WorkstreamConfig {
     const { allowProjectOverride, ...globalConfig } = this.resolveGlobalConfig()
-    if (allowProjectOverride && store.config) return store.config
+    if (allowProjectOverride && hasProjectWorkstreamOverride(store.config)) {
+      return mergeWorkstreamConfig(globalConfig, store.config)
+    }
     return globalConfig
   }
 
   private projectOverrideActive(store: WorkstreamStore): boolean {
-    return this.resolveGlobalConfig().allowProjectOverride && !!store.config
+    return (
+      this.resolveGlobalConfig().allowProjectOverride && hasProjectWorkstreamOverride(store.config)
+    )
   }
 
   // ── Snapshot / queries ─────────────────────────────────────────────────────
 
-  /** The effective registry: resolved config + workstreams. */
+  /** The effective registry: resolved config, raw project overrides, and workstreams. */
   getSnapshot(): WorkstreamSnapshot {
     const store = this.readStore()
     return {
       version: store.version,
       config: this.resolveConfigFor(store),
+      ...(hasProjectWorkstreamOverride(store.config) ? { projectConfig: store.config } : {}),
       workstreams: store.workstreams,
       projectOverrideActive: this.projectOverrideActive(store)
     }
@@ -293,19 +327,27 @@ export class WorkstreamService {
   }
 
   /**
-   * Set or clear the per-project `config` override. Passing `null` removes the
-   * override so the global defaults apply. Gating (whether the project is
-   * permitted to override) is enforced by the caller (settings/MCP layer).
+   * Set or clear the per-project partial `config` override. Passing `null` (or
+   * a partial whose fields all match global / are empty) removes the override
+   * so global defaults apply. Gating (whether the project is permitted to
+   * override) is enforced by the caller (settings/MCP layer).
    */
-  setProjectConfig(config: WorkstreamConfig | null): void {
+  setProjectConfig(config: Partial<WorkstreamConfig> | null): void {
     const store = this.readStore()
-    if (config) {
-      const normalized = this.normalizeConfig(config)
-      if (!normalized) throw new Error('Invalid workstream config.')
-      store.config = normalized
-    } else {
-      delete store.config
+    let reduced: Partial<WorkstreamConfig> | undefined
+    if (config !== null) {
+      const normalized = normalizePartialWorkstreamConfig(config, { strict: true })
+      reduced = stripMatchingGlobalWorkstreamConfig(normalized, this.resolveGlobalConfig())
     }
+
+    // Avoid creating `.kleron/workstreams.json` lazily when clearing an override that isn't set.
+    if (!reduced && !store.config && !fs.existsSync(this.storeFilePath())) {
+      return
+    }
+
+    store.version = WORKSTREAM_STORE_VERSION
+    if (reduced) store.config = reduced
+    else delete store.config
     this.writeStore(store)
   }
 
@@ -324,28 +366,6 @@ export class WorkstreamService {
     ws.cardCounter += 1
     this.writeStore(store)
     return `${ws.tag}-${ws.cardCounter}`
-  }
-
-  // ── Internals ──────────────────────────────────────────────────────────────
-
-  private normalizeConfig(config: unknown): WorkstreamConfig | undefined {
-    if (!config || typeof config !== 'object') return undefined
-    const c = config as Partial<WorkstreamConfig>
-    if (
-      typeof c.typeName !== 'string' ||
-      typeof c.typeInitial !== 'string' ||
-      typeof c.numberingModel !== 'string' ||
-      !VALID_NUMBERING_MODELS.has(c.numberingModel) ||
-      typeof c.forceAssignment !== 'boolean'
-    ) {
-      return undefined
-    }
-    return {
-      typeName: c.typeName,
-      typeInitial: c.typeInitial,
-      numberingModel: c.numberingModel,
-      forceAssignment: c.forceAssignment
-    }
   }
 }
 

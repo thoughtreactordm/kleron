@@ -103,11 +103,17 @@ import {
   SETTINGS_SECTION_CATEGORIES,
   type SettingsSectionId
 } from '@shared/settings'
-import { setSettingsFilePath } from '@renderer/stores/settings'
+import { setSettingsFilePath, useSettingsStore } from '@renderer/stores/settings'
+import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
+import { useSettingsSearch, type SearchableEntry } from '@renderer/composables/useSettingsSearch'
+import { itemEntryId } from '@renderer/composables/useSettingsItems'
+import { useWidgetStore } from '@renderer/stores/widgets'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
+import { PROVIDER_BRANDS } from '@renderer/utils/providerBrands'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
@@ -119,15 +125,12 @@ import SettingsWidgets from './SettingsWidgets.vue'
 import SettingsChat from './SettingsChat.vue'
 import SettingsVoice from './SettingsVoice.vue'
 import SettingsArtifacts from './SettingsArtifacts.vue'
-import SettingsAgentRuntimes from './SettingsAgentRuntimes.vue'
 import SettingsAgentBridge from './SettingsAgentBridge.vue'
 import SettingsDelegation from './SettingsDelegation.vue'
 import SettingsRouting from './SettingsRouting.vue'
-import SettingsFamiliar from './SettingsFamiliar.vue'
 import SettingsSquad from './SettingsSquad.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
-import SettingsAccounts from './SettingsAccounts.vue'
 import SettingsEditor from './SettingsEditor.vue'
 import SettingsLanguageServers from './SettingsLanguageServers.vue'
 import SettingsTerminal from './SettingsTerminal.vue'
@@ -152,13 +155,10 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   chat: SettingsChat,
   voice: SettingsVoice,
   artifacts: SettingsArtifacts,
-  agents: SettingsAgentRuntimes,
   bridge: SettingsAgentBridge,
   delegation: SettingsDelegation,
   routing: SettingsRouting,
-  familiar: SettingsFamiliar,
   squad: SettingsSquad,
-  accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,
   editor: SettingsEditor,
@@ -193,7 +193,79 @@ const activeSection = ref<SettingsSectionId>('general')
 
 const searchQuery = ref('')
 const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
-const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(searchQuery)
+const widgetStore = useWidgetStore()
+// Widgets are discovered at run time, so search learns their names here (WS45-6).
+const widgetSearchEntries = (): SearchableEntry[] => [
+  ...widgetStore.allWidgets.map((w) => ({
+    id: itemEntryId('widgets', w.manifest.id),
+    section: 'widgets' as const,
+    label: w.manifest.name,
+    description: `by ${w.manifest.author}`
+  })),
+  ...widgetStore.skipped.map((s) => ({
+    id: itemEntryId('widgets', `skipped:${s.id}`),
+    section: 'widgets' as const,
+    label: s.name,
+    description: s.id
+  }))
+]
+// So are external MCP servers (WS45-7). Their list loads the first time search is used.
+const mcpLibrary = useMcpLibrary()
+const mcpSearchEntries = (): SearchableEntry[] =>
+  mcpLibrary.entries.value.map((e) => ({
+    id: itemEntryId('bridge', e.id),
+    section: 'bridge' as const,
+    label: e.name,
+    description: `MCP server · ${e.client === 'claude' ? 'Claude Code' : 'Codex'} · ${e.source}`
+  }))
+// And routing profiles, which share one record key (WS45-12).
+const settingsStore = useSettingsStore()
+const routingProfileSearchEntries = (): SearchableEntry[] =>
+  listRoutingProfiles(settingsStore.get('agents.delegator.router.profiles')).map((e) => ({
+    id: itemEntryId('routing', e.id),
+    section: 'routing' as const,
+    label: e.profile.name,
+    description: e.profile.description || 'Routing profile'
+  }))
+// And each provider brand's page by name (spec-settings-providers PR3).
+const providerSearchEntries = (): SearchableEntry[] =>
+  PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => ({
+    id: itemEntryId('providers', b.brand),
+    section: 'providers' as const,
+    label: b.name,
+    description: `${b.access}: sign-in status, re-check and its settings`
+  }))
+// And each Familiar's page by name, broken files by file name (spec-settings-squad SQ9).
+const squad = useSquadStatusStore()
+const squadSearchEntries = (): SearchableEntry[] => [
+  ...(squad.list?.familiars ?? []).map((f) => ({
+    id: itemEntryId('squad', f.id),
+    section: 'squad' as const,
+    label: f.name,
+    description: f.outcome
+  })),
+  ...(squad.list?.broken ?? []).map((b) => ({
+    id: itemEntryId('squad', b.id),
+    section: 'squad' as const,
+    label: `${b.id}.md`,
+    description: b.error
+  }))
+]
+const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
+  searchQuery,
+  () => [
+    ...widgetSearchEntries(),
+    ...mcpSearchEntries(),
+    ...routingProfileSearchEntries(),
+    ...providerSearchEntries(),
+    ...squadSearchEntries()
+  ]
+)
+watch(hasQuery, (searching) => {
+  if (!searching) return
+  void mcpLibrary.ensureLoaded()
+  squad.ensureLoaded()
+})
 
 const noResultsTitle = computed(() => `No settings found for "${searchQuery.value}"`)
 

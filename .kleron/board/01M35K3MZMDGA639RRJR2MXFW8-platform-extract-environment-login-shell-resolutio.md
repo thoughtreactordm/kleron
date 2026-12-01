@@ -1,7 +1,7 @@
 ---
 taskId: 01M35K3MZMDGA639RRJR2MXFW8
 title: 'platform: extract environment & login shell resolution (environment.ts)'
-status: in-review
+status: done
 priority: high
 labels:
   - platform
@@ -10,9 +10,9 @@ labels:
 workstream: WS22
 workstreamId: WS22-2
 effort: medium
-order: 0
+order: 3
 created: '2026-09-22T22:17:15.500Z'
-updated: '2026-11-29T19:29:04.304Z'
+updated: '2026-11-30T22:32:01.874Z'
 ---
 ## Status (2026-11-29 re-scope)
 

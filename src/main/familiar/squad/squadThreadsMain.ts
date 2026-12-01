@@ -8,6 +8,7 @@ import { app, ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import {
+  OPEN_JOB_STATES,
   isHubJob,
   type Familiar,
   type FamiliarId,
@@ -125,6 +126,24 @@ export function askWindow(
 }
 
 export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
+  /**
+   * The Familiar a Hub job's chat starts a job for. Only once the brief's own
+   * turn is over: what follows is the owner talking in that chat, so the
+   * unattended run never starts work by itself (U34).
+   */
+  const hubJobStarter = (conversationId: string): Familiar => {
+    const familiar = hubJobFamiliar(roster, conversationId)
+    if (!familiar) throw new Error("This chat isn't a Familiar's thread or Hub job.")
+    const job = host.jobFor({ chatId: conversationId })
+    if (job && OPEN_JOB_STATES.includes(job.state)) {
+      throw new Error(
+        'The brief is still running, and it only reads. Propose the work in your last ' +
+          'message: once the owner asks for it in this chat, start the job.'
+      )
+    }
+    return familiar
+  }
+
   setSquadThreadsBackend({
     familiarOf: (conversationId) => threadFamiliar(roster, conversationId),
     hubJobOf: (conversationId) => hubJobFamiliar(roster, conversationId),
@@ -147,8 +166,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
   })
   setSquadThreadToolsBackend({
     startThreadJob: ({ conversationId, space, message, cardId }) => {
-      const familiar = threadFamiliar(roster, conversationId)
-      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
+      const familiar = threadFamiliar(roster, conversationId) ?? hubJobStarter(conversationId)
       const resolved = resolveHubSpace(space, 'read')
       if ('error' in resolved) throw new Error(resolved.error)
       return host.startJob({

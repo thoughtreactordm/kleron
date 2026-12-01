@@ -3,7 +3,7 @@ taskId: 01M3CFTKRE52MJC2KBXW82YBRQ
 title: >-
   upstream: permission log volume, stale MCP bindings, agentRuns eviction,
   login-shell PATH retries
-status: in-review
+status: done
 priority: low
 labels:
   - upstream
@@ -13,9 +13,9 @@ labels:
 workstream: WS25
 workstreamId: WS25-16
 effort: medium
-order: 5
+order: 8
 created: '2026-09-25T14:34:34.624Z'
-updated: '2026-11-29T19:51:33.857Z'
+updated: '2026-11-30T22:29:05.504Z'
 ---
 ## Upstream (2026-11-29, branch `ws25/upstream-hygiene` off `0-28-2/integration`)
 

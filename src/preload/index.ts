@@ -38,7 +38,9 @@ import type {
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
-  LspAddServerResult
+  LspUserServerScope,
+  LspAddServerResult,
+  LspRemoveServerResult
 } from '@shared/lsp'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
@@ -1386,8 +1388,15 @@ const api = {
   lspStatuses: () => ipcRenderer.invoke('lsp:status') as Promise<LspServerStatus[]>,
   lspLanguages: () => ipcRenderer.invoke('lsp:languages') as Promise<string[]>,
   lspRegistry: () => ipcRenderer.invoke('lsp:registry') as Promise<LspRegistrySnapshot>,
-  lspAddUserServer: (input: LspUserServerInput) =>
-    ipcRenderer.invoke('lsp:addUserServer', input) as Promise<LspAddServerResult>,
+  // Your own servers in lsp.json: `at.index` puts a removed server back where it was (Undo).
+  lspAddUserServer: (
+    input: LspUserServerInput,
+    at?: { scope?: LspUserServerScope; index?: number }
+  ) => ipcRenderer.invoke('lsp:addUserServer', input, at) as Promise<LspAddServerResult>,
+  lspUpdateUserServer: (scope: LspUserServerScope, id: string, input: LspUserServerInput) =>
+    ipcRenderer.invoke('lsp:updateUserServer', scope, id, input) as Promise<LspAddServerResult>,
+  lspRemoveUserServer: (scope: LspUserServerScope, id: string) =>
+    ipcRenderer.invoke('lsp:removeUserServer', scope, id) as Promise<LspRemoveServerResult>,
   onLspRegistryChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('lsp:registryChanged', handler)
@@ -1519,8 +1528,8 @@ const api = {
     configs: import('../shared/previewConfig').PreviewBuildConfig[],
     projectPath?: string
   ) => ipcRenderer.invoke('preview-config:setConfigs', configs, projectPath) as Promise<void>,
-  previewConfigSetActive: (name: string, projectPath?: string) =>
-    ipcRenderer.invoke('preview-config:setActive', name, projectPath) as Promise<void>,
+  previewConfigSetActive: (id: string, projectPath?: string) =>
+    ipcRenderer.invoke('preview-config:setActive', id, projectPath) as Promise<void>,
   onPreviewConfigChanged: (
     callback: (payload: {
       projectPath: string
@@ -1545,6 +1554,7 @@ const api = {
   widgetsReload: () => ipcRenderer.invoke('widgets:reload') as Promise<WidgetDiscoveryResult[]>,
   widgetsOpenExternal: (url: string) =>
     ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>,
+  widgetsOpenFolder: (id?: string) => ipcRenderer.invoke('widgets:openFolder', id) as Promise<void>,
   // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
   // calls here; main authorizes (deny-by-default) and executes.
   widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>
@@ -1777,8 +1787,9 @@ const api = {
     >,
   workstreamDelete: (tag: string) =>
     ipcRenderer.invoke('workstream:delete', tag) as Promise<boolean>,
-  workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
-    ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
+  workstreamSetProjectConfig: (
+    config: Partial<import('../shared/kanban').WorkstreamConfig> | null
+  ) => ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
   onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) => {
     const handler = (_: unknown, tag?: SpaceTag): void => callback(tag)
     ipcRenderer.on('workstreams:changed', handler)

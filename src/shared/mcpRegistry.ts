@@ -12,6 +12,8 @@ export interface McpLibraryEntry {
   url?: string
   environmentNames: string[]
   enabled?: boolean
+  /** The config file that defines it, `~`-relative for display (`.mcp.json`, `~/.claude.json`). */
+  source: string
 }
 
 export type McpLibraryResult =

@@ -887,14 +887,18 @@ export class SquadHost {
   /**
    * A job's memory write (`kleron_squad_remember`). Its own and its space's
    * entries land at once, its own under the cap; an "about you" write becomes
-   * a `memory` ask, and lands when you accept it. Throws with what to do instead.
+   * a `memory` ask, and lands when you accept it. A Hub job has no space, so,
+   * as a thread does, it names the space a space note is about (`spaceId`); any
+   * other job's notes are about its own. Throws with what to do instead.
    */
   async remember(
     jobId: string,
-    input: MemoryWrite
+    input: MemoryWrite,
+    spaceId?: string
   ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
     const job = this.jobOf(jobId)
-    return this.rememberAs(job.familiar, memorySpaceOf(job), input, job)
+    const space = isHubJob(job) && spaceId ? spaceId : memorySpaceOf(job)
+    return this.rememberAs(job.familiar, space, input, job)
   }
 
   /**

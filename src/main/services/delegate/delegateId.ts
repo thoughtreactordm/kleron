@@ -62,15 +62,16 @@ export class DelegateIdError extends Error {
 }
 
 /** Short form of the Antigravity refusal, for a ladder row badge or a route trail. */
-export const ANTIGRAVITY_DELEGATE_NOTE = 'delegates need a Gemini API key or Vertex'
+export const ANTIGRAVITY_DELEGATE_NOTE =
+  'delegates need Antigravity on and a Gemini API key or Vertex'
 
 function antigravityExcluded(id: string): DelegateIdError {
   return new DelegateIdError(
     'excluded',
-    `"${id}" can't run as a delegate yet. Antigravity's terms don't allow an agent to drive a ` +
-      'Google subscription, so Gemini delegates need a Gemini API key or Vertex: set one up ' +
-      'in Settings → Agent runtimes → Antigravity, pick a model from another brand, or remove ' +
-      'this one from the routing profile in Settings → Routing.',
+    `"${id}" can't run as a delegate. Gemini delegates need Antigravity turned on and a ` +
+      "Gemini API key or Vertex sign-in (Antigravity's terms don't allow an agent to drive a " +
+      'Google subscription): set both up in Settings → Agent runtimes → Antigravity, pick a ' +
+      'model from another brand, or remove this one from the routing profile in Settings → Routing.',
     ANTIGRAVITY_DELEGATE_NOTE
   )
 }

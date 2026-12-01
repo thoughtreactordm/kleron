@@ -428,55 +428,43 @@ export function getUserServersProjectRoot(): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Writing — the "Add server" flow
+// Writing — the settings list's add, edit and remove
 // ---------------------------------------------------------------------------
+// Every write round-trips through `validateEntry`, so the settings UI cannot
+// write a file the loader would reject. A file that does not already parse as a
+// JSON array is left alone: clobbering a hand-edited config to change one row
+// would be worse than failing.
 
-/**
- * Validate `raw` against the same schema the loader uses, then append it to the
- * global `lsp.json` (`~/.config/kleron/lsp.json`). Round-tripping through
- * `validateEntry` is the point: the dialog cannot write a file the loader would
- * reject.
- *
- * Refuses to touch a global file that does not already parse as a JSON array —
- * clobbering a user's hand-edited config to append one row would be worse than
- * failing — and rejects a duplicate id rather than silently shadowing an entry.
- */
-export function appendGlobalUserServer(
-  raw: unknown
-): { ok: true } | { ok: false; errors: string[] } {
-  const { errors } = validateEntry(raw)
-  if (errors.length > 0) return { ok: false, errors }
-  const entry = raw as UserServerEntry
+export type WriteResult = { ok: true } | { ok: false; errors: string[] }
 
-  const filePath = globalLspJsonPath()
+/** The fields the settings editor owns. Anything else in an entry is kept as written. */
+const EDITOR_FIELDS = ['id', 'command', 'args', 'extensions', 'languageIds', 'rootMarkers'] as const
 
-  let existing: UserServerEntry[] = []
-  if (fs.existsSync(filePath)) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    } catch (err) {
-      // surfaced: returned as ok:false with the parse error
-      return {
-        ok: false,
-        errors: [
-          `${filePath} is not valid JSON (${err instanceof Error ? err.message : String(err)}); fix it before adding a server`
-        ]
-      }
-    }
-    if (!Array.isArray(parsed)) {
-      return { ok: false, errors: [`${filePath}: expected a JSON array of server entries`] }
-    }
-    existing = parsed as UserServerEntry[]
-    if (existing.some((e) => isObject(e) && e.id === entry.id)) {
-      return { ok: false, errors: [`a server with id "${entry.id}" already exists in ${filePath}`] }
+/** The raw entries of an lsp.json (empty while it doesn't exist), or why it can't be edited. */
+function readEntries(filePath: string): { entries: unknown[] } | { errors: string[] } {
+  if (!fs.existsSync(filePath)) return { entries: [] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+  } catch (err) {
+    // surfaced: returned as ok:false with the parse error
+    return {
+      errors: [
+        `${filePath} is not valid JSON (${err instanceof Error ? err.message : String(err)}); fix it first`
+      ]
     }
   }
+  if (!Array.isArray(parsed)) {
+    return { errors: [`${filePath}: expected a JSON array of server entries`] }
+  }
+  return { entries: parsed }
+}
 
-  const next = [...existing, entry]
+function writeEntries(filePath: string, entries: unknown[]): WriteResult {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, 'utf-8')
+    fs.writeFileSync(filePath, `${JSON.stringify(entries, null, 2)}\n`, 'utf-8')
+    return { ok: true }
   } catch (err) {
     // surfaced: returned as ok:false with the error text
     return {
@@ -484,6 +472,85 @@ export function appendGlobalUserServer(
       errors: [`failed to write ${filePath}: ${err instanceof Error ? err.message : String(err)}`]
     }
   }
+}
 
-  return { ok: true }
+const indexOfId = (entries: unknown[], id: string): number =>
+  entries.findIndex((e) => isObject(e) && e.id === id)
+
+/**
+ * The entries of an lsp.json as written, by id, for the settings editor. Entries
+ * with no string id are skipped; an unreadable file reads as empty.
+ */
+export function readUserServerEntries(filePath: string): Map<string, Record<string, unknown>> {
+  const read = readEntries(filePath)
+  const byId = new Map<string, Record<string, unknown>>()
+  if (!('entries' in read)) return byId
+  for (const e of read.entries) {
+    if (isObject(e) && typeof e.id === 'string') byId.set(e.id, e)
+  }
+  return byId
+}
+
+/**
+ * Add `raw` to the lsp.json at `filePath`: appended, or put back at `index` (Undo
+ * after a remove). A duplicate id is rejected rather than silently shadowing an entry.
+ */
+export function addUserServer(filePath: string, raw: unknown, index?: number): WriteResult {
+  const { errors } = validateEntry(raw)
+  if (errors.length > 0) return { ok: false, errors }
+  const entry = raw as UserServerEntry
+
+  const read = readEntries(filePath)
+  if ('errors' in read) return { ok: false, ...read }
+  if (indexOfId(read.entries, entry.id) >= 0) {
+    return { ok: false, errors: [`a server with id "${entry.id}" already exists in ${filePath}`] }
+  }
+  const next = [...read.entries]
+  next.splice(index ?? next.length, 0, entry)
+  return writeEntries(filePath, next)
+}
+
+/**
+ * Replace the editor's fields of server `id` with `patch`, keeping every other key
+ * the user wrote (transport, env, initializationOptions…). An editor field left
+ * out of `patch`, or empty, is removed from the entry.
+ */
+export function updateUserServer(filePath: string, id: string, patch: unknown): WriteResult {
+  if (!isObject(patch)) return { ok: false, errors: ['must be an object'] }
+  const read = readEntries(filePath)
+  if ('errors' in read) return { ok: false, ...read }
+  const at = indexOfId(read.entries, id)
+  if (at < 0) return { ok: false, errors: [`no server with id "${id}" in ${filePath}`] }
+
+  const next: Record<string, unknown> = { ...(read.entries[at] as Record<string, unknown>) }
+  for (const field of EDITOR_FIELDS) {
+    const value = patch[field]
+    const empty = value === undefined || value === '' || (Array.isArray(value) && !value.length)
+    if (empty) delete next[field]
+    else next[field] = value
+  }
+
+  const { errors } = validateEntry(next)
+  if (errors.length > 0) return { ok: false, errors }
+  if (next.id !== id && indexOfId(read.entries, next.id as string) >= 0) {
+    return { ok: false, errors: [`a server with id "${next.id}" already exists in ${filePath}`] }
+  }
+  const entries = [...read.entries]
+  entries[at] = next
+  return writeEntries(filePath, entries)
+}
+
+/** Remove server `id`, returning it as written and where it sat so Undo can put it back. */
+export function removeUserServer(
+  filePath: string,
+  id: string
+): { ok: true; entry: Record<string, unknown>; index: number } | { ok: false; errors: string[] } {
+  const read = readEntries(filePath)
+  if ('errors' in read) return { ok: false, ...read }
+  const index = indexOfId(read.entries, id)
+  if (index < 0) return { ok: false, errors: [`no server with id "${id}" in ${filePath}`] }
+  const entries = [...read.entries]
+  const [entry] = entries.splice(index, 1)
+  const written = writeEntries(filePath, entries)
+  return written.ok ? { ok: true, entry: entry as Record<string, unknown>, index } : written
 }

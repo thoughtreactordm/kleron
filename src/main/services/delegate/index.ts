@@ -42,7 +42,7 @@ import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 // functions, never at module load.
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
-import { agyApiSignIn } from '../../adapters/antigravity/agyApiAuth'
+import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
@@ -474,11 +474,13 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
 
   if (target.brand === 'antigravity') {
-    // The gate in `parseDelegateId` passed, but the sign-in may have changed since.
-    const signIn = agyApiSignIn()
+    // The gate in `parseDelegateId` passed, but the opt-in or sign-in may have changed since.
+    const signIn = agyDelegateSignIn()
     if (!signIn) {
       return fail(
-        'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Agent runtimes → Antigravity.'
+        readAntigravityEnabled()
+          ? 'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Agent runtimes → Antigravity.'
+          : 'Antigravity is turned off, so Gemini delegates are too. Turn on Settings → Agent runtimes → Use Antigravity to use them.'
       )
     }
     return requireAnswer(await runAgyDelegate({ ...oneShot, signIn }))

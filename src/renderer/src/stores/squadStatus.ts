@@ -10,7 +10,7 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import type { FamiliarId, SquadAvatar, SquadList } from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
-import { swallowTransient } from '@shared/errorStrategy'
+import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import { rasterizeAvatar } from '@renderer/components/panels/familiar/avatar/rasterizeAvatar'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSettingsStore } from './settings'
@@ -56,6 +56,11 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const summary = ref<SquadSummary | null>(null)
   /** The squad list: every domain file, on or off; null until first read. */
   const list = ref<SquadList | null>(null)
+  /**
+   * Why the last list read failed; null once one works. The roster shows it with a
+   * Retry (spec-settings-squad SQ3) instead of loading forever, and keeps the old list.
+   */
+  const listError = ref<string | null>(null)
   let started = false
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -66,7 +71,16 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
       window.api.squadStatus().catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status')),
       window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks')),
       window.api.squadSummary().catch(swallowTransient(null, 'squad summary')),
-      window.api.squadList().catch(swallowTransient(list.value, 'squad list'))
+      window.api.squadList().then(
+        (read): SquadList | null => {
+          listError.value = null
+          return read
+        },
+        (err: unknown) => {
+          listError.value = errorMessage(err)
+          return list.value
+        }
+      )
     ])
     if (n !== seq) return
     statuses.value = new Map(all.map((s) => [s.familiar, s]))
@@ -213,6 +227,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     asks,
     summary,
     list,
+    listError,
     ensureLoaded,
     statusFor,
     setPaused,

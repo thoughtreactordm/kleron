@@ -80,9 +80,9 @@ export function usePreviewCommands(): void {
 
     const configs = configStore.configs
     if (configs.length < 2) return
-    const currentIdx = configs.findIndex((c) => c.name === configStore.activeConfig)
+    const currentIdx = configs.findIndex((c) => c.id === configStore.activeId)
     const next = configs[(currentIdx + 1) % configs.length]
-    await configStore.setActive(next.name)
+    await configStore.setActive(next.id)
 
     if (projectRoot) {
       const session = previewStore.sessionForProject(projectRoot)

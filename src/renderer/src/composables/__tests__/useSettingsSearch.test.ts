@@ -10,13 +10,19 @@ const settingsDirectory = resolve(__dirname, '../../components/settings')
 /** Components embedded inside a tab rather than heading one themselves. */
 const EMBEDDED_SECTION: Record<string, string> = {
   'LanguageServerList.vue': 'languageServers',
+  'ProviderBrandSettings.vue': 'providers',
+  'RoutingDecisionTransports.vue': 'routing',
   'SettingsOllamaModels.vue': 'ollama',
   'SettingsMcpLibrary.vue': 'bridge',
-  'SquadChatApp.vue': 'squad'
+  'SquadChatApp.vue': 'squad',
+  'SquadAppSettings.vue': 'squad',
+  'SquadFamiliarPage.vue': 'squad',
+  'SquadFamiliarMenu.vue': 'squad',
+  'SquadMemoryList.vue': 'squad'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
-const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue', 'SettingsWidgets.vue'])
+const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue'])
 
 const registryIds = new Set(SEARCH_REGISTRY.map((e) => e.id))
 
@@ -24,8 +30,11 @@ const tabs = readdirSync(settingsDirectory)
   .filter((name) => name.endsWith('.vue'))
   .map((file) => {
     const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
+    // A drill page (SettingsDrill) names its section the same way.
     const section =
-      /<SettingsSection\s+section="([^"]+)"/.exec(source)?.[1] ?? EMBEDDED_SECTION[file] ?? null
+      /<(?:SettingsSection|SettingsDrill)\b[^>]*?\ssection="([^"]+)"/.exec(source)?.[1] ??
+      EMBEDDED_SECTION[file] ??
+      null
     return { file, source, section }
   })
 
@@ -56,7 +65,16 @@ describe('settings search registry', () => {
       const rendered = tabs.some(
         (t) =>
           t.section === entry.section &&
-          (WHOLE_SECTION_FILES.has(t.file) || t.source.includes(`'${entry.id}'`))
+          (WHOLE_SECTION_FILES.has(t.file) ||
+            t.source.includes(`'${entry.id}'`) ||
+            // Routing profile fields anchor their rows through profileFieldKey (RS14).
+            t.source.includes(
+              `profileFieldKey('${entry.id.replace(/^routing\.profile\./, '')}')`
+            ) ||
+            // Rows generated from the metadata group by key prefix (Squad's caps and pings, SQ7).
+            [...t.source.matchAll(/key\.startsWith\('([^']+)'\)/g)].some((m) =>
+              entry.id.startsWith(m[1])
+            ))
       )
       if (!rendered) missing.push(`${entry.section}: ${entry.id}`)
     }
@@ -94,5 +112,35 @@ describe('settings search registry', () => {
     const { matchCount } = useSettingsSearch(query)
 
     expect(matchCount.value).toBe(0)
+  })
+
+  it('finds the moved loop settings individually in ollama (WS45-18 PR9)', () => {
+    const cases: Array<[string, string]> = [
+      ['temperature', 'agents.httpAgentic.temperature'],
+      ['num_ctx', 'ollama.numCtx'],
+      ['keep_alive', 'ollama.keepAlive']
+    ]
+    for (const [term, key] of cases) {
+      const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
+      expect(matchedEntries.value).toEqual(new Set([key]))
+      expect(matchedSections.value).toEqual(new Set(['ollama']))
+    }
+  })
+
+  it('finds the Discord page by its pairing and token (WS45-25)', () => {
+    for (const [term, id] of [
+      ['pair', 'squad.discord.pairing'],
+      ['token', 'familiar.connector.discord.token']
+    ]) {
+      const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
+      expect(matchedEntries.value?.has(id)).toBe(true)
+      expect(matchedSections.value?.has('squad')).toBe(true)
+    }
+  })
+
+  it('finds the TypeSafe API key in routing (WS45-18 PR10)', () => {
+    const { matchedEntries, matchedSections } = useSettingsSearch(ref('typesafe'))
+    expect(matchedEntries.value).toEqual(new Set(['typesafe.apiKey']))
+    expect(matchedSections.value).toEqual(new Set(['routing']))
   })
 })

@@ -25,18 +25,24 @@ import type {
   LspAddServerResult,
   LspNotification,
   LspRegistrySnapshot,
+  LspRemoveServerResult,
   LspRequestEnvelope,
   LspServerStatus,
-  LspUserServerInput
+  LspUserServerInput,
+  LspUserServerScope
 } from '@shared/lsp'
 import { languageServerManager } from '../services/LanguageServerService'
 import { settingsService } from '../services/SettingsService'
 import {
-  appendGlobalUserServer,
+  addUserServer,
   globalLspJsonPath,
   loadUserServers,
   projectLspJsonPath,
-  setUserServersProjectRoot
+  readUserServerEntries,
+  removeUserServer,
+  setUserServersProjectRoot,
+  updateUserServer,
+  type WriteResult
 } from '../services/lsp/userServers'
 import { defaultLanguageServers } from '../services/lsp/serverRegistry'
 import { buildRegistrySnapshot } from '../services/lsp/registrySnapshot'
@@ -170,10 +176,11 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
   )
 
   // The Language Servers settings table (WS15-15): every known server, whether
-  // it was found, how it got here, and any `lsp.json` load errors.
+  // it was found, how it got here, and any `lsp.json` load errors. Your own
+  // servers carry their fields as written, for the inline editor (WS45-10).
   ipcMain.handle('lsp:registry', async (): Promise<LspRegistrySnapshot> => {
     const projectRoot = getCurrentProjectPath()
-    return buildRegistrySnapshot({
+    const snapshot = buildRegistrySnapshot({
       registry: defaultLanguageServers(),
       disabledIds: settingsService.get('editor.lsp.disabled'),
       statuses: languageServerManager.statuses(),
@@ -181,19 +188,68 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
       globalConfigPath: globalLspJsonPath(),
       projectConfigPath: projectRoot ? projectLspJsonPath(projectRoot) : null
     })
+    const written = new Map<string, Map<string, Record<string, unknown>>>()
+    for (const entry of snapshot.entries) {
+      if (!entry.editable || !entry.configPath) continue
+      let byId = written.get(entry.configPath)
+      if (!byId) written.set(entry.configPath, (byId = readUserServerEntries(entry.configPath)))
+      const raw = byId.get(entry.id)
+      if (raw) entry.spec = raw as unknown as LspUserServerInput
+    }
+    return snapshot
   })
 
-  // "Add server" dialog: validate against the loader's own schema, append to the
-  // global lsp.json, then rebuild so the new server attaches without a restart.
+  // Add / edit / remove your own servers. Each write is validated against the
+  // loader's own schema, then the registry rebuilds: a changed server's session is
+  // disposed and its open files reattach, so the editor picks it up without a restart.
+  const lspJsonFor = (scope: LspUserServerScope | undefined): string | null => {
+    if (scope !== 'project') return globalLspJsonPath()
+    const root = getCurrentProjectPath()
+    return root ? projectLspJsonPath(root) : null
+  }
+  const NO_PROJECT = { ok: false as const, errors: ['Open a project to use its .kleron/lsp.json.'] }
+  const afterWrite = <R extends WriteResult>(result: R): R => {
+    if (result.ok) {
+      languageServerManager.rebuildRegistry()
+      push('lsp:registryChanged', null)
+    }
+    return result
+  }
+
   ipcMain.handle(
     'lsp:addUserServer',
-    async (_event, input: LspUserServerInput): Promise<LspAddServerResult> => {
-      const result = appendGlobalUserServer(input)
-      if (result.ok) {
-        languageServerManager.rebuildRegistry()
-        push('lsp:registryChanged', null)
-      }
-      return result
+    async (
+      _event,
+      input: LspUserServerInput,
+      at?: { scope?: LspUserServerScope; index?: number }
+    ): Promise<LspAddServerResult> => {
+      const file = lspJsonFor(at?.scope)
+      return file ? afterWrite(addUserServer(file, input, at?.index)) : NO_PROJECT
+    }
+  )
+
+  ipcMain.handle(
+    'lsp:updateUserServer',
+    async (
+      _event,
+      scope: LspUserServerScope,
+      id: string,
+      input: LspUserServerInput
+    ): Promise<LspAddServerResult> => {
+      const file = lspJsonFor(scope)
+      return file ? afterWrite(updateUserServer(file, id, input)) : NO_PROJECT
+    }
+  )
+
+  ipcMain.handle(
+    'lsp:removeUserServer',
+    async (_event, scope: LspUserServerScope, id: string): Promise<LspRemoveServerResult> => {
+      const file = lspJsonFor(scope)
+      if (!file) return NO_PROJECT
+      const result = afterWrite(removeUserServer(file, id))
+      return result.ok
+        ? { ok: true, entry: result.entry as unknown as LspUserServerInput, index: result.index }
+        : result
     }
   )
 

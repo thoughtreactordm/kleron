@@ -330,7 +330,7 @@ export interface DirectiveSchedule {
 /**
  * How a project access's Claude runs are billed (D9, WS31-25). `subscription` waits
  * past the quota reserve, `api` bills the Anthropic API key in Settings →
- * Providers & Keys, and `overflow` uses the subscription until a window passes
+ * Providers → Claude, and `overflow` uses the subscription until a window passes
  * the reserve, then the key.
  */
 export type ClaudeBilling = 'subscription' | 'api' | 'overflow'

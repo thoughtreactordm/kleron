@@ -122,15 +122,6 @@ export const SETTINGS_SECTIONS = [
 
   // ── Agents ───────────────────────────────────────────────────────────────
   {
-    id: 'agents',
-    label: 'Agent Runtimes',
-    icon: 'i-lucide-bot',
-    category: 'Agents',
-    description:
-      'Per-agent behavior for Claude, Codex, Cursor, Antigravity and the local agent loop.',
-    keywords: 'claude codex cursor antigravity gemini ollama agent'
-  },
-  {
     id: 'bridge',
     label: 'Agent Bridge (MCP)',
     icon: 'i-lucide-plug-zap',
@@ -145,8 +136,8 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-split',
     category: 'Agents',
     description:
-      'Offload bounded subtasks to cheaper models, and the decision model behind routing.',
-    keywords: 'delegator delegate jev decisions'
+      'Offload bounded subtasks to cheaper models: shell access, the allowlist, time limits and budgets.',
+    keywords: 'delegator delegate'
   },
   {
     id: 'routing',
@@ -154,18 +145,10 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-route',
     category: 'Agents',
     description:
-      'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile.',
-    keywords:
-      'router routing delegate profiles ladder tiers confidence threshold prefer local peer cap escalate budget'
-  },
-  {
-    id: 'familiar',
-    label: 'Familiar',
-    icon: 'i-lucide-cat',
-    category: 'Agents',
-    description:
-      'Run the Familiar squad, and how Kleron keeps it working: the tray, start at login, and its GitHub token.',
-    keywords: 'familiar familiars squad autonomous background agent tray login github token'
+      'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile, plus the decision transports that answer routing questions.',
+    // Profile fields are search entries of their own (RS14): naming them here would match
+    // every Routing entry and put a note on every profile for every field.
+    keywords: 'router routing delegate profiles jev decisions'
   },
   {
     id: 'squad',
@@ -173,37 +156,30 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-paw-print',
     category: 'Agents',
     description:
-      'Your Familiars, each working its own domain: switch them on and off, change their looks and domain files, and set the caps the squad works within.',
+      'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, set the caps it works within, and keep it running from the tray.',
     keywords:
-      'familiar familiars squad domain domains vivi cid cap caps allowance quota jobs built in'
+      'familiar familiars squad autonomous background agent domain domains vivi cid cap caps allowance quota jobs built in tray login'
   },
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {
-    id: 'accounts',
-    label: 'Accounts',
-    icon: 'i-lucide-user-round-check',
+    id: 'providers',
+    label: 'Providers',
+    icon: 'i-lucide-bot',
     category: 'Models & Providers',
     description:
-      'Which agent CLIs and providers you are signed in to, with a shortcut to sign back in. Kleron never stores CLI logins; each CLI keeps its own.',
-    keywords: 'login sign in signed out auth authentication claude codex kiro antigravity'
+      "The agent CLIs, API gateways and local models Kleron can use: sign-in, API keys and each one's settings. Kleron never stores CLI logins; each CLI keeps its own.",
+    keywords:
+      'accounts login sign in signed out auth agents runtimes api keys secrets claude anthropic codex openai cursor antigravity gemini google kiro openrouter vercel gateway ollama'
   },
   {
     id: 'ollama',
     label: 'Local Models',
     icon: 'simple-icons:ollama',
     category: 'Models & Providers',
-    description: 'Your local Ollama server, installed models, and which model each feature uses.',
-    keywords: 'ollama local models'
-  },
-  {
-    id: 'providers',
-    label: 'Providers & Keys',
-    icon: 'i-lucide-key-round',
-    category: 'Models & Providers',
     description:
-      'API keys and endpoints for hosted model providers. Keys are stored encrypted via the OS keyring when available.',
-    keywords: 'api keys openrouter vercel gateway typesafe secrets'
+      'Your local Ollama server, installed models, which model each feature uses, and the local agent loop.',
+    keywords: 'ollama local models'
   },
 
   // ── Workspace ────────────────────────────────────────────────────────────

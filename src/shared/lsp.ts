@@ -350,6 +350,8 @@ export interface LspRegistryEntry {
   editable: boolean
   /** Absolute path of the `lsp.json` a `user` entry was read from. */
   configPath?: string
+  /** A `user` entry's editable fields as written in its lsp.json, for the settings editor. */
+  spec?: LspUserServerInput
 }
 
 /** A parse or validation failure in one of the `lsp.json` files. */
@@ -369,7 +371,13 @@ export interface LspRegistrySnapshot {
   projectConfigPath: string | null
 }
 
-/** The `{ id, command, … }` payload the "Add server" dialog sends to main. */
+/** Which lsp.json a user server lives in: `~/.config/kleron/lsp.json` or `.kleron/lsp.json`. */
+export type LspUserServerScope = 'global' | 'project'
+
+/**
+ * The `{ id, command, … }` fields the settings editor sends to main. A tcp server has
+ * no command; an empty one is dropped from the entry.
+ */
 export interface LspUserServerInput {
   id: string
   command: string
@@ -379,4 +387,12 @@ export interface LspUserServerInput {
   rootMarkers?: string[]
 }
 
+/** The result of adding or updating a user server; `errors` are the validator's messages. */
 export type LspAddServerResult = { ok: true } | { ok: false; errors: string[] }
+
+/**
+ * A removed user server as it was written (every key, not just the editor's) and its
+ * position, which is what Undo hands back to `lspAddUserServer`.
+ */
+export type LspRemoveServerResult =
+  { ok: true; entry: LspUserServerInput; index: number } | { ok: false; errors: string[] }

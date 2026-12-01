@@ -84,6 +84,11 @@ export interface KleronToolGateInput {
    * `kleron_squad_start_job`, and not `kleron_squad_message`.
    */
   squadThread?: boolean
+  /**
+   * The session is a Familiar's Hub job (the brief, U34). Also a `squadJob`;
+   * like a thread, it can start a job in a space once the owner replies.
+   */
+  squadHubJob?: boolean
 }
 
 export function safeBool(
@@ -120,10 +125,12 @@ export function kleronToolGateInput(opts: {
   conversationId?: string
 }): KleronToolGateInput {
   const { cwd, conversationId, ...rest } = opts
+  const squadHubJob = !!squadHubJobOf(conversationId)
   return {
     ...rest,
-    squadJob: !!squadWorktreeOf(cwd) || !!squadHubJobOf(conversationId),
+    squadJob: !!squadWorktreeOf(cwd) || squadHubJob,
     squadThread: !!squadThreadOf(conversationId),
+    squadHubJob,
     modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
     kanbanEnabled: safeBool('kanban.enabled', true),
@@ -236,8 +243,12 @@ export const gateHubDispatch = (g: KleronToolGateInput): boolean =>
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** Squad memory (`kleron_squad_remember`, `kleron_squad_recall`): a job, or a Familiar's thread (U28). */
 export const gateSquadMemory = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
-/** A thread's own tool (`kleron_squad_start_job`): a Familiar's Hub thread only. */
-export const gateSquadThread = (g: KleronToolGateInput): boolean => !!g.squadThread
+/**
+ * Starting a job in a space (`kleron_squad_start_job`): a Familiar's Hub thread,
+ * or its Hub job, whose chat can't change code itself either (U34).
+ */
+export const gateSquadThread = (g: KleronToolGateInput): boolean =>
+  !!g.squadThread || !!g.squadHubJob
 /** Passing a message to the squad (`kleron_squad_message`): a plain Hub chat, while Familiar is on. */
 export const gateSquadMessage = (g: KleronToolGateInput): boolean =>
   gateHub(g) && !g.squadThread && !g.squadJob && !!g.familiarEnabled

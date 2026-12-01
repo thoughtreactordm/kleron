@@ -30,7 +30,8 @@ export function registerWorkstreamHandlers(): void {
     workstreamService.deleteWorkstream(tag)
   )
 
-  ipcMain.handle('workstream:setProjectConfig', (_event, config: WorkstreamConfig | null) =>
-    workstreamService.setProjectConfig(config)
+  ipcMain.handle(
+    'workstream:setProjectConfig',
+    (_event, config: Partial<WorkstreamConfig> | null) => workstreamService.setProjectConfig(config)
   )
 }

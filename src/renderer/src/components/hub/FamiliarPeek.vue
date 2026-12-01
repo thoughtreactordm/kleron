@@ -170,6 +170,7 @@ const tally = computed(() => {
 const actions = computed(() => [
   ...(controls.pause.value ? [controls.pause.value] : []),
   controls.domainFile.value,
-  controls.switchOnOff.value
+  controls.switchOnOff.value,
+  controls.settings.value
 ])
 </script>

@@ -3,7 +3,7 @@ taskId: 01M3D2WHQSSW4K9TN2541QN9SV
 title: >-
   subagent detail: build the step list incrementally instead of rebuilding it
   per appended step
-status: in-review
+status: done
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
   - subagents
 workstream: WS25
 workstreamId: WS25-19
-order: 4
+order: 5
 created: '2026-09-25T20:07:41.035Z'
-updated: '2026-11-29T19:58:21.331Z'
+updated: '2026-11-30T22:29:05.464Z'
 ---
 **A running subagent's Activity list is rebuilt and re-grouped from scratch every time a step arrives, which is quadratic over the subagent's life.**
 
