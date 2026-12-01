@@ -124,23 +124,22 @@
         :content="{ align: 'end' }"
         :ui="{ content: 'w-48' }"
       >
-        <UTooltip text="Show or hide columns">
-          <UButton
-            size="xs"
-            variant="ghost"
+        <IconButton
+          label="Show or hide columns"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-columns-3"
+          trailing-icon="i-lucide-chevron-down"
+        >
+          <UBadge
+            v-if="hiddenColumnIds.length"
+            :label="String(hiddenColumnIds.length)"
+            variant="soft"
             color="neutral"
-            icon="i-lucide-columns-3"
-            trailing-icon="i-lucide-chevron-down"
-          >
-            <UBadge
-              v-if="hiddenColumnIds.length"
-              :label="String(hiddenColumnIds.length)"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-          </UButton>
-        </UTooltip>
+            size="sm"
+          />
+        </IconButton>
       </UDropdownMenu>
       <IconButton
         label="Refresh board"
