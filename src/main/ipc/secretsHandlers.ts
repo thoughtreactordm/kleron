@@ -1,6 +1,6 @@
 import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
-import { getSecretsService, notifySecretChanged } from '../services/secretsHost'
+import { getSecretsService, notifySecretChanged, secretsReady } from '../services/secretsHost'
 import { invalidateAllCatalogs } from '../adapters/http-agentic/providers/catalogCache'
 import { getDecisionService } from '../services/decision'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
@@ -33,18 +33,24 @@ function refetchAccount(key: SecretSettingKey): void {
 }
 
 export function registerSecretsHandlers(): void {
-  handleIpc('secrets:status', () => getSecretsService().status())
+  // Each waits for the boot decrypt: before it, encryption reads as unavailable.
+  handleIpc('secrets:status', async () => {
+    await secretsReady()
+    return getSecretsService().status()
+  })
 
   handleIpc('secrets:set', async (_event, key: string, plaintext: string) => {
     if (typeof plaintext !== 'string') throw new Error('plaintext must be a string')
     const secretKey = assertSecretKey(key)
+    await secretsReady()
     await getSecretsService().set(secretKey, plaintext)
     invalidateAllCatalogs()
     pushStatus(secretKey)
   })
 
-  handleIpc('secrets:clear', (_event, key: string) => {
+  handleIpc('secrets:clear', async (_event, key: string) => {
     const secretKey = assertSecretKey(key)
+    await secretsReady()
     getSecretsService().clear(secretKey)
     invalidateAllCatalogs()
     pushStatus(secretKey)
