@@ -7,9 +7,11 @@
     label=""
     description=""
   >
+    <!-- Clip the slide sideways, but pad the clip edge out past rings and focus outlines
+         (drawn outside their boxes) and pull the layout back with the negative margin. -->
     <div
       ref="root"
-      class="overflow-x-clip"
+      class="overflow-x-clip -mx-1 px-1"
     >
       <Transition
         mode="out-in"
