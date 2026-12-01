@@ -356,7 +356,7 @@
       "description": "Rebuild every settings tab that manages a collection on a few shared pieces, from the 2026-11-30 audit of all 28 tabs (six kinds of \"has many\" configuration, built six different ways). Shared: the RS0 row-selector fix in SettingsSection, InventoryList (groups, add row, filter, loading/empty/error states, expand in place or drill down), StatusDot (real run-time status only), the drill-down shell (breadcrumb title + slide), OverrideField (Default/Global hint + reset), and settings navigation to an item inside a section. Rules: one visible control per row, Undo for a restorable single item, confirm for anything else and for bulk actions, instant save (lsp.json entries excepted). Build order: RS0 → shared components + item navigation → Wellbeing + Preview → inventories → Routing (+ Delegation moves) → Providers merge → override rows. Card branches ws45/<slug>, cut from and merged locally into ws45/integration (cut from 0-28-3/integration). Spec: [[spec-settings-collections]].",
       "color": "cyan",
       "order": 42,
-      "cardCounter": 20,
+      "cardCounter": 26,
       "integrationBranch": "ws45/integration"
     }
   ],
