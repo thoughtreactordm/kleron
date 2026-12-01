@@ -16,8 +16,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
-import { currentTheme } from '@renderer/utils/shiki'
-import { renderWikiMarkdown, syncWikiMarkdownTheme } from '@renderer/utils/markdownWikilink'
+import { renderWikiMarkdown } from '@renderer/utils/markdown'
 
 const props = withDefaults(
   defineProps<{
@@ -40,6 +39,7 @@ const emit = defineEmits<{
 const scrollEl = ref<HTMLElement | null>(null)
 const contentEl = ref<HTMLElement | null>(null)
 
+// Highlighting follows the theme through useThemeSync's syncMarkdownTheme.
 const html = computed(() => renderWikiMarkdown(props.content, props.wikilinkResolver))
 
 const rebuildKey = ref(0)
@@ -48,12 +48,6 @@ defineExpose({
   contentEl,
   scrollEl,
   rebuildKey
-})
-
-void syncWikiMarkdownTheme()
-
-watch(currentTheme, () => {
-  void syncWikiMarkdownTheme()
 })
 
 watch(html, () => {

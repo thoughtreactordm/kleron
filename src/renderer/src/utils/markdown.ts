@@ -2,7 +2,7 @@ import MarkdownIt from 'markdown-it'
 import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
-import { wikilinkPlugin } from './markdownWikilink'
+import { wikilinkPlugin, type WikilinkEnv, type WikilinkResolver } from './markdownWikilink'
 import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
 import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
@@ -49,7 +49,21 @@ const mdFamiliar: MarkdownIt = createRenderer(true, {
   .use(wikilinkPlugin)
   .use(objectRefPlugin)
 
-const renderers = [md, mdDocs, mdFamiliar]
+/**
+ * The wiki's renderer (MarkdownViewer): wikilinks and callouts, without the
+ * chat file-ref chips, so neither syntax bleeds into the other surface.
+ */
+const wikiMd = new MarkdownIt({
+  html: false,
+  linkify: true,
+  typographer: false,
+  breaks: false
+})
+  .use(taskLists, { enabled: false, label: false })
+  .use(wikilinkPlugin)
+
+/** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
+const renderers = [md, mdDocs, mdFamiliar, wikiMd]
 
 function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
   for (const renderer of renderers) {
@@ -133,6 +147,55 @@ export function renderMarkdown(text: string): string {
     // though all the content is present. Fall back to escaped plaintext.
     console.error('[renderMarkdown] markdown render failed, falling back to plaintext:', err)
     const escaped = md.utils.escapeHtml(text)
+    return `<p style="white-space: pre-wrap">${escaped}</p>`
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Obsidian callouts: `> [!note] Title` blockquotes → styled callout blocks.
+// ---------------------------------------------------------------------------
+// markdown-it-container isn't a dependency, and callouts ride on blockquote
+// syntax anyway, so we post-process the rendered HTML: a leading
+// `[!type] optional title` inside a <blockquote> becomes a <div class="wiki-callout">.
+// The `[!type] title` marker opens the first <p>; markdown-it joins the title
+// line and any following body lines into that one paragraph (soft `\n` breaks).
+// We capture the whole paragraph, peel the marker + title off the first line,
+// and keep the remaining body text inside the callout.
+const CALLOUT_RE = /<blockquote>\s*<p>\[!([a-zA-Z-]+)\]([+-]?)[ \t]*([\s\S]*?)<\/p>/
+
+function transformCallouts(html: string): string {
+  let out = html
+  let guard = 0
+  while (CALLOUT_RE.test(out) && guard++ < 200) {
+    out = out.replace(CALLOUT_RE, (_full, rawType: string, _fold: string, body: string) => {
+      const type = rawType.toLowerCase()
+      const nl = body.indexOf('\n')
+      const title = (nl === -1 ? body : body.slice(0, nl)).trim()
+      const rest = nl === -1 ? '' : body.slice(nl + 1).trim()
+      const heading = title ? `<p class="wiki-callout__title">${title}</p>` : ''
+      const lead = rest ? `<p>${rest}</p>` : ''
+      // Re-open the blockquote as a div; the matching </blockquote> is swapped
+      // by the close pass below. We tag the open div so the close pass can find it.
+      return `<div class="wiki-callout wiki-callout--${type}" data-callout="${type}">${heading}<div class="wiki-callout__body">${lead}`
+    })
+    // Close the nearest blockquote that followed an opened callout div. Because
+    // callouts don't nest in practice, a single forward replacement is enough.
+    out = out.replace('</blockquote>', '</div></div>')
+  }
+  return out
+}
+
+/**
+ * Render wiki markdown to HTML with the supplied synchronous styling resolver.
+ * Falls back to escaped plaintext on parse failure (never blanks the view).
+ */
+export function renderWikiMarkdown(text: string, resolve?: WikilinkResolver): string {
+  try {
+    const env: WikilinkEnv = { wikiResolve: resolve }
+    return transformCallouts(wikiMd.render(text, env))
+  } catch (err) {
+    console.error('[renderWikiMarkdown] render failed, falling back to plaintext:', err)
+    const escaped = wikiMd.utils.escapeHtml(text)
     return `<p style="white-space: pre-wrap">${escaped}</p>`
   }
 }
