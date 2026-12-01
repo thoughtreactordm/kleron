@@ -148,19 +148,28 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     where: 'help text under a setting'
   },
   /*
-   * `text.dimmed` on a surface is deliberately absent.
-   *
-   * It sits at 2.55:1 in light mode and we ship it anyway. The token is
-   * overwhelmingly disabled and inactive state, which WCAG 1.4.3 exempts
-   * outright, and raising it forces the whole five-step ladder up — the four
-   * weights above it already pass with room, so the only way to fix `dimmed`
-   * was to make body text nearly black. That trade was not worth it.
-   *
-   * The honest cost: placeholder text uses this token too, and placeholders are
-   * *not* exempt. A theme that pushes `dimmed` lighter still will not be warned
-   * about it. If placeholders ever get their own token, this pair should come
-   * back against that one.
+   * `text.dimmed` is held to body-text AA, not the large-text or exempt bar a
+   * disabled state would allow, because placeholder text uses it and
+   * placeholders are not exempt (WS49-3). Checked on both surfaces it lands on.
    */
+  {
+    foreground: 'text.dimmed',
+    background: 'surface.base',
+    demand: 'normal',
+    where: 'placeholder text and hints'
+  },
+  {
+    foreground: 'text.dimmed',
+    background: 'surface.elevated',
+    demand: 'normal',
+    where: 'placeholder text in a popover or the chat composer'
+  },
+  {
+    foreground: 'text.muted',
+    background: 'surface.elevated',
+    demand: 'normal',
+    where: 'secondary text on a raised panel'
+  },
   {
     foreground: 'text.base',
     background: 'surface.elevated',
@@ -181,14 +190,20 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   /*
    * The canvas carries the tab strip in both modes, and in spaced mode the
-   * titlebar and bottom bar as well. `text.muted` on the canvas is in the
-   * strict set below, not here.
+   * titlebar and bottom bar as well. `text.muted` on it was below AA until the
+   * WS49-3 half step lifted it.
    */
   {
     foreground: 'text.base',
     background: 'surface.canvas',
     demand: 'normal',
     where: 'the titlebar and bottom bar when panels are spaced'
+  },
+  {
+    foreground: 'text.muted',
+    background: 'surface.canvas',
+    demand: 'normal',
+    where: 'inactive tab labels on the strip'
   },
   {
     foreground: 'text.inverted',
@@ -247,14 +262,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 ]
 
 /**
- * The pairs the shipped defaults deliberately do not meet.
- *
- * `text.muted` on the canvas is the inactive tab label on the strip. In light
- * mode it measures 4.28–4.41:1 on most built-ins, because neutral-500 on
- * neutral-100 sits just under AA. It is not new: the strip was already that
- * colour as a 97% mix before the canvas token existed, and the token made the
- * pair measurable. Moving the canvas to 50 would pass, but the canvas would
- * barely separate from white cards in spaced mode.
+ * The pairs the shipped defaults deliberately do not meet — `border.accented`,
+ * for the reason given above `CONTRAST_PAIRS`' accent entries.
  *
  * Kept as data rather than deleted, because a dropped check that leaves no
  * trace is indistinguishable from a check nobody thought of. The High Contrast
@@ -264,21 +273,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
  */
 export const STRICT_CONTRAST_PAIRS: readonly ContrastPair[] = [
   {
-    foreground: 'text.dimmed',
-    background: 'surface.base',
-    demand: 'large',
-    where: 'placeholder and disabled text'
-  },
-  {
     foreground: 'border.accented',
     background: 'surface.base',
     demand: 'nonText',
     where: 'input outlines and the hovered scrollbar thumb'
-  },
-  {
-    foreground: 'text.muted',
-    background: 'surface.canvas',
-    demand: 'normal',
-    where: 'inactive tab labels on the strip'
   }
 ]

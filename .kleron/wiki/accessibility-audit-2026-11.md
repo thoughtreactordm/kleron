@@ -203,8 +203,10 @@ axe's `region` rule placed 384 nodes outside any landmark; the source has only 1
 
 ## Re-running
 
-The audit scripts live outside the repo, in `/tmp/a11y-audit/`:
-- `scan.mjs` and `scan2.mjs`: the static heuristics
-- `run.cjs` and `multi.cjs`: Playwright `_electron` plus axe
+The runtime scan is now `npm run audit:a11y` (`scripts/audit-a11y.mjs`, WS49-6). It builds the app into `node_modules/.cache/kleron-a11y`, launches it under Playwright `_electron` with an isolated profile (HOME and XDG_CONFIG_HOME in a temp dir, onboarding pre-completed) and a scratch git project seeded from this repo's board and wiki. It runs axe-core with the WCAG 2.2 AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`) on the Hub, Space, Explorer, Chat, Kanban, Wiki (with a doc open), Command Palette, Settings, Editor (a file open) and Terminal, and exits 1 on any critical or serious violation. On Linux it runs under `xvfb-run` when that is installed.
 
-They launch `out/main/index.js` with `--user-data-dir=/tmp/a11y-audit/profile`. Unpackaged builds resolve this to `…/profile-dev`, so the user's real profile is never touched. Consider moving them into `scripts/` as `npm run audit:a11y`.
+Flags: `--no-build` (reuse the last build), `--only=hub,kanban`, `--json=out.json`, `--screenshots=dir`, `--verbose`, `--headed`, `--keep` (keep the temp profile).
+
+Static checks run in `npm run lint`: `eslint-plugin-vuejs-accessibility` at `error`, plus the local `kleron-a11y/icon-button-name` and `kleron-a11y/no-static-element-interactions` rules (`scripts/eslint/kleron-a11y.mjs`). Mounted keyboard/a11y tests live in `*.dom.test.ts` files (Vitest `dom` project, happy-dom).
+
+The static heuristics (`scan.mjs`, `scan2.mjs`) were not promoted; the lint rules replace them.

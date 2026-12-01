@@ -43,6 +43,7 @@
         <div class="flex min-w-0 flex-1 flex-col gap-1">
           <USlider
             v-model="tuning.ctxIndex.value"
+            aria-label="Context window"
             :min="0"
             :max="OLLAMA_CTX_STEPS.length - 1"
             :step="1"

@@ -41,7 +41,7 @@
     />
     <button
       v-if="cardIdFor(part)"
-      class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+      class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-highlighted transition-colors"
       @click.stop="openCard(cardIdFor(part)!)"
     >
       <UIcon
@@ -52,7 +52,7 @@
     </button>
     <button
       v-if="docRefFor(part)"
-      class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+      class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-highlighted transition-colors"
       @click.stop="openDoc(docRefFor(part)!)"
     >
       <UIcon

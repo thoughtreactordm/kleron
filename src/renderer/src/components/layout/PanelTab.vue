@@ -52,12 +52,12 @@
             v-if="closeable"
             class="panel-tab-close"
           >
-            <UButton
+            <IconButton
+              label="Close tab"
               icon="i-lucide-x"
               size="xs"
               variant="ghost"
               color="neutral"
-              aria-label="Close tab"
               :ui="{
                 base: 'p-0.5 text-muted hover:text-highlighted hover:bg-transparent active:bg-transparent focus-visible:bg-transparent',
                 leadingIcon: 'size-3'
@@ -73,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, onUnmounted } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'

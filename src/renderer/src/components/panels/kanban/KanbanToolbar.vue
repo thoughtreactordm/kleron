@@ -4,6 +4,7 @@
       <UInput
         ref="filterInput"
         v-model="text"
+        aria-label="Filter cards"
         size="sm"
         icon="i-lucide-search"
         placeholder="Filter by title, ID, label…"
@@ -45,8 +46,10 @@
       </UDropdownMenu>
       <!-- Labels are an open-ended list, so they get a typeahead like the card
          editor's label picker rather than a submenu. -->
+      <!-- The name starts with the visible text (WCAG 2.5.3 label in name). -->
       <USelectMenu
         v-if="labelOptions.length"
+        :aria-label="`${labelsText} — filter by label`"
         :model-value="kanban.boardFilter.labels"
         :items="labelOptions"
         multiple
@@ -58,7 +61,7 @@
         :ui="{ base: 'w-auto', content: 'min-w-52' }"
         @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
       >
-        {{ selectedLabels.length ? `Labels · ${selectedLabels.length}` : 'Labels' }}
+        {{ labelsText }}
       </USelectMenu>
       <UFieldGroup
         v-if="workstreamsEnabled"
@@ -108,54 +111,52 @@
         :items="densityItems"
         :content="{ align: 'end' }"
       >
-        <UTooltip text="Card density">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :icon="activeDensity.icon"
-            trailing-icon="i-lucide-chevron-down"
-          />
-        </UTooltip>
+        <IconButton
+          label="Card density"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :icon="activeDensity.icon"
+          trailing-icon="i-lucide-chevron-down"
+        />
       </UDropdownMenu>
       <UDropdownMenu
         :items="columnItems"
         :content="{ align: 'end' }"
         :ui="{ content: 'w-48' }"
       >
-        <UTooltip text="Show or hide columns">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-columns-3"
-            trailing-icon="i-lucide-chevron-down"
-          >
-            <UBadge
-              v-if="hiddenColumnIds.length"
-              :label="String(hiddenColumnIds.length)"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-          </UButton>
-        </UTooltip>
-      </UDropdownMenu>
-      <UTooltip text="Refresh board">
-        <UButton
+        <IconButton
+          label="Show or hide columns"
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-refresh-cw"
-          :loading="refreshing"
-          @click="emit('refresh')"
-        />
-      </UTooltip>
+          icon="i-lucide-columns-3"
+          trailing-icon="i-lucide-chevron-down"
+        >
+          <UBadge
+            v-if="hiddenColumnIds.length"
+            :label="String(hiddenColumnIds.length)"
+            variant="soft"
+            color="neutral"
+            size="sm"
+          />
+        </IconButton>
+      </UDropdownMenu>
+      <IconButton
+        label="Refresh board"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        icon="i-lucide-refresh-cw"
+        :loading="refreshing"
+        @click="emit('refresh')"
+      />
     </template>
   </PanelHeader>
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -293,6 +294,9 @@ function facetMenu(
 const PRIORITY_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
 
 const selectedLabels = computed(() => kanban.boardFilter.labels)
+const labelsText = computed(() =>
+  selectedLabels.value.length ? `Labels · ${selectedLabels.value.length}` : 'Labels'
+)
 /** Facets picked in the Filter menu; labels count on their own control. */
 const menuFacetCount = computed(() => kanban.boardFacetCount - selectedLabels.value.length)
 

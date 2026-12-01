@@ -9,6 +9,8 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from '../useKickoff'
 import { useKanbanSidePanel } from '../useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { useKanbanCardMoves, type KanbanMoveDirection } from '../useKanbanCardMoves'
+import type { KanbanCard } from '@shared/kanban'
 
 export function useKanbanCommands(): void {
   const appStore = useAppStore()
@@ -22,6 +24,7 @@ export function useKanbanCommands(): void {
   const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
+  const { moveCardBy } = useKanbanCardMoves()
 
   /** True (and warns) when no project is open — callers should bail. */
   function noProject(): boolean {
@@ -177,6 +180,42 @@ export function useKanbanCommands(): void {
     }
     sidePanel.openWorkstreams({ create })
   }
+
+  /** The one card selected on the board, or a warning when there isn't exactly one. */
+  function selectedCard(): KanbanCard | null {
+    const cards = kanbanStore.selectedCards
+    if (cards.length === 1) return cards[0]
+    toast.add({
+      title: cards.length ? 'Several cards selected' : 'No card selected',
+      description: 'Select one card on the board first.',
+      color: 'warning',
+      icon: 'i-lucide-square-kanban'
+    })
+    return null
+  }
+
+  const MOVES: [string, KanbanMoveDirection][] = [
+    ['kanban:move-card-up', 'up'],
+    ['kanban:move-card-down', 'down'],
+    ['kanban:move-card-left', 'left'],
+    ['kanban:move-card-right', 'right']
+  ]
+  // These put focus on the board (the moved card, the rename input). The palette
+  // closes right after the action returns, so wait a task for its focus trap to
+  // let go; the seeds' `handsOffFocus` stops it handing focus back on close.
+  for (const [id, direction] of MOVES) {
+    registerAction(id, () => {
+      if (noProject()) return
+      const card = selectedCard()
+      if (card) setTimeout(() => void moveCardBy(card, direction))
+    })
+  }
+
+  registerAction('kanban:rename-card', () => {
+    if (noProject()) return
+    const card = selectedCard()
+    if (card) setTimeout(() => kanbanStore.setRenamingCard(card.taskId))
+  })
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))

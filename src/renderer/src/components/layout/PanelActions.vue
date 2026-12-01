@@ -5,32 +5,31 @@
       class="flex items-center h-full gap-0.5 px-1"
     >
       <template v-if="!isEdgeGroup">
-        <UTooltip :text="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'">
-          <UButton
-            :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
-            size="xs"
-            variant="ghost"
-            :color="isSizeLocked ? 'primary' : 'secondary'"
-            square
-            @click="toggleSizeLock"
-          />
-        </UTooltip>
-        <UTooltip :text="isMaximized ? 'Restore panel size' : 'Maximize panel'">
-          <UButton
-            :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
-            size="xs"
-            variant="ghost"
-            color="secondary"
-            square
-            @click="toggleMaximize"
-          />
-        </UTooltip>
+        <IconButton
+          :label="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
+          :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
+          size="xs"
+          variant="ghost"
+          :color="isSizeLocked ? 'primary' : 'secondary'"
+          square
+          @click="toggleSizeLock"
+        />
+        <IconButton
+          :label="isMaximized ? 'Restore panel size' : 'Maximize panel'"
+          :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+          size="xs"
+          variant="ghost"
+          color="secondary"
+          square
+          @click="toggleMaximize"
+        />
       </template>
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useLayoutStore } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'

@@ -54,7 +54,8 @@
                so it reads as part of the tab above it. -->
           <PanelHeader v-if="entry.kind === 'image'">
             <div class="flex items-center gap-1">
-              <UButton
+              <IconButton
+                label="Zoom out"
                 icon="i-lucide-zoom-out"
                 size="xs"
                 variant="ghost"
@@ -65,7 +66,8 @@
               <span class="min-w-11 text-center text-xs text-muted tabular-nums"
                 >{{ Math.round(imageZoom * 100) }}%</span
               >
-              <UButton
+              <IconButton
+                label="Zoom in"
                 icon="i-lucide-zoom-in"
                 size="xs"
                 variant="ghost"
@@ -107,6 +109,7 @@
             />
 
             <!-- raw-colour-ok: video letterbox -->
+            <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
             <video
               v-else-if="entry.kind === 'video'"
               ref="mediaEl"
@@ -130,6 +133,7 @@
                 @pointerdown="onWaveformPointer"
                 @pointermove="onWaveformPointer"
               />
+              <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
               <audio
                 ref="mediaEl"
                 :src="entry.url"
@@ -149,7 +153,8 @@
             v-if="entry.kind !== 'image'"
             class="flex items-center gap-2 border-t border-default bg-elevated px-2.5 py-1.5"
           >
-            <UButton
+            <IconButton
+              :label="isPlaying ? 'Pause' : 'Play'"
               :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
               size="xs"
               variant="ghost"
@@ -184,6 +189,7 @@
 
             <USelect
               v-model="playbackRate"
+              aria-label="Playback speed"
               :items="PLAYBACK_SPEED_ITEMS"
               value-key="value"
               size="xs"
@@ -191,8 +197,9 @@
               :ui="{ content: 'z-[1001]' }"
             />
 
-            <UButton
+            <IconButton
               v-if="entry.kind === 'video'"
+              :label="isFullscreen ? 'Exit full screen' : 'Full screen'"
               :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
               size="xs"
               variant="ghost"
@@ -226,6 +233,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'

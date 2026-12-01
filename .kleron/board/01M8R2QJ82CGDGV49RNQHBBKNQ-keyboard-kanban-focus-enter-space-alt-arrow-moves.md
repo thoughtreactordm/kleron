@@ -3,7 +3,7 @@ taskId: 01M8R2QJ82CGDGV49RNQHBBKNQ
 title: >-
   Keyboard Kanban (focus, Enter/Space, Alt+Arrow moves, live announcements) +
   keyboard resizers, expanders & chips
-status: backlog
+status: done
 priority: high
 labels:
   - hardening
@@ -11,9 +11,9 @@ labels:
   - kanban
 workstream: WS49
 workstreamId: WS49-4
-order: 83
+order: 8
 created: '2026-12-01T05:55:05.600Z'
-updated: '2026-12-01T05:55:05.600Z'
+updated: '2026-12-01T23:35:34.782Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream D → D3, bullets 1–2 (placeholder `A11Y-4`, D8). Folds in [[accessibility-audit-2026-11]] #1 and #9.
 

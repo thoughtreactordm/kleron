@@ -334,7 +334,8 @@ const { pinToChat, requestDelete } = useKanbanCardActions()
 const cardMenu = useKanbanCardMenu({
   onEdit: (card) => openCardEditor(card.taskId),
   onPinToChat: pinToChat,
-  onDelete: (card) => void requestDelete(card)
+  onDelete: (card) => void requestDelete(card),
+  onRename: (card) => kanban.setRenamingCard(card.taskId)
 })
 provide(KANBAN_CARD_MENU, cardMenu)
 const toast = useToast()

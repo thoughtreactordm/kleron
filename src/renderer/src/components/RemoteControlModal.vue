@@ -15,28 +15,27 @@
         />
         <div class="flex items-center gap-2 w-full">
           <UInput
+            aria-label="Remote control URL"
             :model-value="url"
             readonly
             class="flex-1 font-mono text-xs"
           />
-          <UTooltip text="Copy URL">
-            <UButton
-              icon="i-lucide-copy"
-              size="sm"
-              variant="soft"
-              color="neutral"
-              @click="copyUrl"
-            />
-          </UTooltip>
-          <UTooltip text="Open in browser">
-            <UButton
-              icon="i-lucide-external-link"
-              size="sm"
-              variant="soft"
-              color="neutral"
-              @click="openUrl"
-            />
-          </UTooltip>
+          <IconButton
+            label="Copy URL"
+            icon="i-lucide-copy"
+            size="sm"
+            variant="soft"
+            color="neutral"
+            @click="copyUrl"
+          />
+          <IconButton
+            label="Open in browser"
+            icon="i-lucide-external-link"
+            size="sm"
+            variant="soft"
+            color="neutral"
+            @click="openUrl"
+          />
         </div>
       </div>
     </template>
@@ -52,6 +51,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import { isLightColorMode } from '@renderer/codemirror/theme/selection'

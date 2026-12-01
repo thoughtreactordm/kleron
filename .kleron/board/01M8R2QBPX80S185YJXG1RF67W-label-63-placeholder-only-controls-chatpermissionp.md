@@ -3,7 +3,7 @@ taskId: 01M8R2QBPX80S185YJXG1RF67W
 title: >-
   Label ~63 placeholder-only controls, ChatPermissionPrompt aria-pressed, raise
   --ui-text-dimmed ≥ 4.5:1 + token contrast check
-status: backlog
+status: done
 priority: high
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS49
 workstreamId: WS49-3
 workstreamDependsOn:
   - WS45
-order: 82
+order: 7
 created: '2026-12-01T05:54:58.907Z'
-updated: '2026-12-01T05:54:58.907Z'
+updated: '2026-12-01T23:35:34.739Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream D → D2, bullets 2–3 (placeholder `A11Y-3`, D8). Folds in [[accessibility-audit-2026-11]] #4 and #5.
 

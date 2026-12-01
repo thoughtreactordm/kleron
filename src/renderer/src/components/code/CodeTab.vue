@@ -43,7 +43,8 @@
       <UTooltip text="Pin selection to chat">
         <button
           type="button"
-          class="flex size-5 cursor-pointer items-center justify-center rounded-r bg-primary text-inverted opacity-85 transition-opacity hover:opacity-100"
+          aria-label="Pin selection to chat"
+          class="relative flex size-5 cursor-pointer items-center justify-center rounded-r bg-primary text-inverted opacity-85 transition-opacity hover:opacity-100 hit-target"
           @mousedown.prevent
           @click="pinSelectionToChat"
         >

@@ -3,6 +3,7 @@
     <!-- Message: full width, nothing overlaying it -->
     <UTextarea
       v-model="model"
+      aria-label="Commit message"
       placeholder="feat: describe your change"
       :rows="2"
       :ui="{ root: 'w-full', base: 'text-sm' }"
@@ -49,12 +50,14 @@
 
     <p
       v-if="errors.commit"
+      role="alert"
       class="text-xs text-error"
     >
       {{ errors.commit }}
     </p>
     <p
       v-if="errors.push"
+      role="alert"
       class="text-xs text-error"
     >
       {{ errors.push }}

@@ -1,6 +1,9 @@
 <template>
+  <!-- The title is rendered visually hidden (the #content slot replaces the
+       header) and names the dialog for assistive tech. -->
   <UModal
     :open="modelValue"
+    title="Command palette"
     :content="{ onCloseAutoFocus }"
     @update:open="$emit('update:modelValue', $event)"
   >

@@ -58,7 +58,10 @@
           label="Diff"
           @click.stop="openInEditor(primaryFile)"
         />
-        <UButton
+        <IconButton
+          :label="expanded ? 'Collapse diff' : 'Expand diff'"
+          :tooltip="false"
+          :aria-expanded="expanded"
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
           variant="ghost"
@@ -147,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { DiffCardFile, DiffOmitted } from '@shared/diffCard'

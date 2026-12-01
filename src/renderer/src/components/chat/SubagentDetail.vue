@@ -10,8 +10,9 @@
           <UIcon name="i-lucide-message-square" />
         </span>
         <span class="chat-card-section-text">Prompt</span>
-        <UButton
+        <IconButton
           v-if="prompt"
+          :label="isCopied ? 'Copied!' : 'Copy prompt'"
           :icon="isCopied ? 'i-lucide-check' : 'i-lucide-copy'"
           size="xs"
           variant="ghost"
@@ -128,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { copyToClipboard } from '@renderer/utils/clipboard'

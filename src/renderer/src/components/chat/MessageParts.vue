@@ -4,7 +4,7 @@
     :key="idx"
   >
     <!-- Text (markdown) -->
-    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
     <div
       v-if="seg.kind === 'text'"
       class="chat-markdown chat-entrance text-base leading-relaxed"

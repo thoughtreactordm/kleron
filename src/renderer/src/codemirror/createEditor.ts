@@ -124,6 +124,8 @@ export interface EditorFoundationOptions {
    * keeps the two sides vertically aligned.
    */
   fill?: boolean
+  /** Accessible name of the editable content (WS49-3); defaults to "Code editor". */
+  label?: string
   /** Extra extensions from the calling surface. */
   extensions?: Extension
 }
@@ -196,6 +198,15 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
     editorCommandKeymap(),
     EditorState.readOnly.of(options.readOnly ?? false),
     EditorView.editable.of(!options.readOnly),
+    // `.cm-content` is a role="textbox"; without a name a screen reader
+    // announces only "edit text". The explicit tabindex keeps a read-only
+    // editor (contenteditable=false) reachable for keyboard scrolling, and lets
+    // axe see the scroller has focusable content (scrollable-region-focusable);
+    // an editable one is a tab stop either way.
+    EditorView.contentAttributes.of({
+      'aria-label': options.label ?? 'Code editor',
+      tabindex: '0'
+    }),
 
     // ── Settings clusters ──────────────────────────────────────────────────
     displayCompartment.of(displayExtensions(initial)),
@@ -337,6 +348,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   const foundation = editorFoundation({
     languageId,
     readOnly: options.readOnly,
+    label: path ? `Editor: ${path.split(/[\\/]/).pop()}` : undefined,
     extensions: [
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return

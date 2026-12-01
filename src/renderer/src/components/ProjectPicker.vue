@@ -9,7 +9,7 @@
     <button
       type="button"
       class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted hover:bg-elevated hover:text-default transition-colors cursor-pointer max-w-[480px]"
-      aria-label="Project picker"
+      :aria-label="triggerLabel"
     >
       <UIcon
         name="i-lucide-columns-2"
@@ -34,7 +34,7 @@
         <span
           v-if="isDirty"
           class="text-warning shrink-0"
-          aria-label="Uncommitted changes"
+          aria-hidden="true"
           >●</span
         >
       </template>
@@ -95,5 +95,16 @@ const branchLabel = computed<string | null>(() => {
   if (!branch.value) return null
   if (branch.value === 'HEAD') return detachedSha.value ?? 'detached'
   return branch.value
+})
+
+// Starts with the visible text (name, folder badge, branch) so voice control
+// users can say what they see; the dirty dot is spelled out after it.
+const triggerLabel = computed(() => {
+  const parts = [workspaceName.value]
+  if (activeFolderName.value && activeFolderName.value !== workspaceName.value)
+    parts.push(activeFolderName.value)
+  if (branchLabel.value) parts.push(branchLabel.value)
+  const dirty = branchLabel.value && isDirty.value ? ', uncommitted changes' : ''
+  return `${parts.join(' ')}${dirty} — project picker`
 })
 </script>

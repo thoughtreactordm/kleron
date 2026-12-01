@@ -22,6 +22,7 @@
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
         <ChatSidebar
+          :width="sidebarWidth"
           @select="onConversationSelect"
           @new-chat="onNewChat"
           @resize="onSidebarResize"
@@ -37,6 +38,12 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
+      <!-- Turn boundaries for screen readers: says when a reply starts and ends. -->
+      <span
+        class="sr-only"
+        role="status"
+        >{{ turnAnnouncement }}</span
+      >
       <!-- File drop overlay (pointer-events: none — purely visual) -->
       <div
         class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none transition-opacity duration-200"
@@ -290,6 +297,7 @@
                 "
                 @mousedown.prevent="slashMenu.select(idx)"
                 @mouseenter="slashMenu.selectedIndex.value = idx"
+                @focus="slashMenu.selectedIndex.value = idx"
               >
                 <UIcon
                   :name="commandIcon(cmd)"
@@ -300,7 +308,7 @@
                     <span class="font-medium">/{{ cmd.name }}</span>
                     <span
                       v-if="cmd.argumentHint"
-                      class="text-xs text-muted/60"
+                      class="text-xs text-dimmed"
                       >{{ cmd.argumentHint }}</span
                     >
                   </div>
@@ -348,6 +356,7 @@
                 "
                 @mousedown.prevent="mentionMenu.select(idx)"
                 @mouseenter="mentionMenu.selectedIndex.value = idx"
+                @focus="mentionMenu.selectedIndex.value = idx"
               >
                 <template v-if="item.kind === 'familiar'">
                   <FamiliarAvatar
@@ -358,9 +367,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-2">
                       <span class="font-medium">{{ item.familiar.name }}</span>
-                      <span class="text-xs text-muted/60 truncate">{{
-                        item.familiar.outcome
-                      }}</span>
+                      <span class="text-xs text-dimmed truncate">{{ item.familiar.outcome }}</span>
                     </div>
                   </div>
                 </template>
@@ -372,7 +379,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-2">
                       <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
-                      <span class="text-xs text-muted/60 truncate">{{
+                      <span class="text-xs text-dimmed truncate">{{
                         fileDisplayDir(item.path)
                       }}</span>
                     </div>
@@ -464,6 +471,7 @@
           :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
           :autoresize="composerAutoresize"
           :placeholder="promptPlaceholder"
+          aria-label="Message"
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
@@ -716,6 +724,14 @@ const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
+// The polite live text above the thread. Switching to another conversation
+// resets it quietly, so only a real turn start or end is spoken.
+const turnAnnouncement = ref('')
+watch([convIsStreaming, effectiveConvId], ([streaming, conv], [wasStreaming, prevConv]) => {
+  if (conv !== prevConv) turnAnnouncement.value = ''
+  else if (streaming !== wasStreaming)
+    turnAnnouncement.value = streaming ? 'Agent is responding' : 'Agent finished responding'
+})
 // WS20-3: cold-hydrate loading state for THIS panel's conversation (per-conv
 // projection — a background panel's load must not skeleton this one).
 const convIsHydrating = computed(() => chatStore.isHydratingFor(effectiveConvId.value))

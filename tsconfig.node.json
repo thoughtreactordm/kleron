@@ -5,6 +5,7 @@
     "scripts/viteJsonSchemaMarkdownShim.ts",
     "scripts/viteBundleReport.ts",
     "scripts/viteIconSubset.ts",
+    "scripts/nuxtUiOptions.ts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"

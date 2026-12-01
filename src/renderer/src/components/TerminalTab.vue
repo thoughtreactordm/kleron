@@ -18,6 +18,7 @@
       />
       <!-- Pending overlay (WS19-14): the PTY hasn't spawned, so the cwd is still
            retargetable. Clicking anywhere here starts the shell, pinning it. -->
+      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut; the Start terminal button is the keyboard control -->
       <div
         v-if="isPending"
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-default/95 cursor-pointer"

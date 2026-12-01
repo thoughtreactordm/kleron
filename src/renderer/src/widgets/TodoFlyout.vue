@@ -26,6 +26,7 @@
       <UFieldGroup size="sm">
         <UInput
           v-model="draft"
+          aria-label="New task"
           class="flex-1"
           placeholder="Add a task"
         />
@@ -59,17 +60,15 @@
           :key="task.id"
           class="flex items-start gap-2 rounded-md border border-default bg-default px-3 py-2"
         >
-          <UTooltip :text="task.done ? 'Mark incomplete' : 'Mark complete'">
-            <UButton
-              :icon="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
-              size="xs"
-              color="neutral"
-              variant="link"
-              class="mt-0.5 p-0 text-muted hover:text-default"
-              :aria-label="task.done ? 'Mark incomplete' : 'Mark complete'"
-              @click="todoStore.toggleTask(task.id)"
-            />
-          </UTooltip>
+          <IconButton
+            :label="task.done ? 'Mark incomplete' : 'Mark complete'"
+            :icon="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+            size="xs"
+            color="neutral"
+            variant="link"
+            class="mt-0.5 p-0 text-muted hover:text-default"
+            @click="todoStore.toggleTask(task.id)"
+          />
           <p
             class="min-w-0 flex-1 text-sm leading-relaxed"
             :class="task.done ? 'text-muted line-through' : 'text-default'"
@@ -113,6 +112,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref } from 'vue'
 import { useTodoWidgetStore } from '@renderer/stores/todoWidget'
 

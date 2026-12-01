@@ -33,7 +33,7 @@
           class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="spaceStyle"
         >
-          <div
+          <main
             class="relative h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
             :class="
               spacesStrip.atHub.value
@@ -42,6 +42,9 @@
             "
             :inert="spacesStrip.atHub.value"
           >
+            <!-- The space's page title for screen readers; the Hub has its own
+                 <main> and <h1>, and this one is hidden and inert while home. -->
+            <h1 class="sr-only">{{ store.currentProject?.name ?? 'Space' }}</h1>
             <PanelHost
               v-for="id in warmGrids"
               :key="id"
@@ -52,7 +55,7 @@
               "
               :inert="id !== shownSpaceId"
             />
-          </div>
+          </main>
         </div>
 
         <!-- The Hub. Mounted only while home, so its chat never runs beside
@@ -107,8 +110,11 @@
             leave-to-class="-translate-x-1.5 opacity-0"
             @after-leave="onColumnLeft"
           >
+            <!-- Both fills of this slot take the id the logo button's
+                 aria-controls names; only one is ever mounted. -->
             <HubSpacesColumn
               v-if="columnContent === 'list'"
+              id="spaces-strip"
               key="list"
               class="absolute inset-y-0 left-0"
               @enter="spacesStrip.enterSpace"

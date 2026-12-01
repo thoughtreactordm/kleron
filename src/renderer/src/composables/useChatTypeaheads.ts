@@ -129,21 +129,26 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
 
   const isAnyMenuOpen = computed(() => slashMenu.isOpen.value || mentionMenu.isOpen.value)
 
+  // A key a menu handles stops *immediately*: the composer's own UChatPrompt
+  // keydown sits on the same textarea and would otherwise still run after this
+  // one, submitting on Enter (the picked `/cmd ` went straight out) and blurring
+  // on Escape (focus fell to <body>). Pinned in Chat.dom.test.ts.
   function onTypeaheadKeydown(e: KeyboardEvent): boolean {
     if (e.key === 'Escape' && mentionMenu.isOpen.value) {
       e.preventDefault()
+      e.stopImmediatePropagation()
       input.value = input.value.replace(/[@!]\S*$/, '')
       return true
     }
 
     if (slashMenu.onKeydown(e)) {
       e.preventDefault()
-      e.stopPropagation()
+      e.stopImmediatePropagation()
       return true
     }
     if (mentionMenu.onKeydown(e)) {
       e.preventDefault()
-      e.stopPropagation()
+      e.stopImmediatePropagation()
       return true
     }
 

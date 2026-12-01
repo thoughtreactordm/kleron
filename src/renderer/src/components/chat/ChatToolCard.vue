@@ -27,12 +27,16 @@
             :class="{ 'motion-safe:animate-pulse': running }"
           />
         </span>
+        <!-- Without a body the summary itself opens the file, so it takes focus and
+             Enter/Space; with one, the header row is the control. -->
         <span
           class="text-sm text-muted truncate"
-          :class="{
-            'cursor-pointer hover:text-default transition-colors': !!toolUse.filePath && !hasBody
-          }"
+          :class="{ 'cursor-pointer hover:text-default transition-colors': opensFile }"
+          :role="opensFile ? 'button' : undefined"
+          :tabindex="opensFile ? 0 : undefined"
           @click.stop="toolUse.filePath && openFile(toolUse.filePath)"
+          @keydown.enter.stop.prevent="opensFile && openFile(toolUse.filePath!)"
+          @keydown.space.stop.prevent="opensFile && openFile(toolUse.filePath!)"
         >
           {{ toolUse.summary }}
         </span>
@@ -83,7 +87,7 @@
       <div class="flex items-center gap-1 shrink-0">
         <button
           v-if="cardId"
-          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-secondary/80 transition-colors px-1"
+          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
           @click.stop="openCard(cardId)"
         >
           <UIcon
@@ -95,7 +99,7 @@
         <!-- The doc widget carries its own Open. -->
         <button
           v-if="docRef && widget?.kind !== 'doc'"
-          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-secondary/80 transition-colors px-1"
+          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
           @click.stop="openDoc(docRef)"
         >
           <UIcon
@@ -119,8 +123,11 @@
           :aria-pressed="expanded"
           @click.stop="toggleExpanded"
         />
-        <UButton
+        <IconButton
           v-else-if="hasBody"
+          :label="expanded ? 'Collapse result' : 'Expand result'"
+          :tooltip="false"
+          :aria-expanded="expanded"
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
           variant="ghost"
@@ -188,6 +195,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -272,6 +280,7 @@ const widget = computed(() =>
 const hasBody = computed(
   () => thinking.value.length > 0 || !!(props.result?.content && props.result.content.length > 0)
 )
+const opensFile = computed(() => !!props.toolUse.filePath && !hasBody.value)
 
 /**
  * Governed by `chat.tools.autoExpandMode`:

@@ -6,9 +6,13 @@
       :disabled="expanded || editingHint"
     >
       <div class="relative">
+        <!-- The remove ✕ sits inside this button, out of the tab order; Delete or
+             Backspace on the chip removes it from the keyboard. -->
         <UButton
           variant="subtle"
           size="sm"
+          aria-keyshortcuts="Delete Backspace"
+          @keydown.delete.prevent="$emit('remove', card.id)"
         >
           <img
             v-if="thumbnailUrl"
@@ -23,11 +27,13 @@
           />
           <span class="max-w-[120px] truncate">{{ card.title }}</span>
           <span
-            class="ml-0.5 inline-flex rounded-full p-0.5 text-muted/60 transition-colors hover:text-error hover:bg-error/10"
+            class="ml-0.5 inline-flex rounded-full p-0.5 text-dimmed transition-colors hover:text-error hover:bg-error/10"
             role="button"
             tabindex="-1"
             aria-label="Remove card"
             @click.stop="$emit('remove', card.id)"
+            @keydown.enter.stop.prevent="$emit('remove', card.id)"
+            @keydown.space.stop.prevent="$emit('remove', card.id)"
           >
             <UIcon
               name="i-lucide-x"
@@ -38,7 +44,7 @@
 
         <!-- Quick action buttons on hover -->
         <div
-          class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto"
+          class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
         >
           <UTooltip
             v-for="action in QUICK_ACTIONS"
@@ -46,7 +52,7 @@
             :text="action.label"
           >
             <button
-              class="rounded p-0.5 text-muted hover:text-default hover:bg-elevated transition-colors"
+              class="relative hit-target rounded p-0.5 text-muted hover:text-default hover:bg-elevated transition-colors"
               :aria-label="action.label"
               @click.stop="$emit('action', action.verb, card)"
             >
@@ -71,7 +77,7 @@
         ref="hintInputEl"
         v-model="draftHint"
         type="text"
-        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted outline-none focus:border-primary"
+        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
         aria-label="Edit pin intent"
         @keydown.enter.prevent="commitHint"
         @keydown.escape.prevent="cancelHint"
@@ -85,9 +91,9 @@
         :class="
           hasHint
             ? isCustom
-              ? 'text-primary/80 hover:bg-primary/10'
-              : 'text-muted/50 hover:bg-elevated hover:text-muted'
-            : 'text-muted/35 italic hover:bg-elevated hover:text-muted/60'
+              ? 'text-primary hover:bg-primary/10'
+              : 'text-dimmed hover:bg-elevated hover:text-muted'
+            : 'text-dimmed italic hover:bg-elevated hover:text-muted'
         "
         :aria-label="hasHint ? `Edit intent: ${displayHint}` : 'Add pin intent'"
         @click.stop="startEditHint"
@@ -97,7 +103,7 @@
       <button
         v-if="hasHint && !editingHint"
         type="button"
-        class="shrink-0 rounded p-0.5 text-muted/40 opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
+        class="relative hit-target shrink-0 rounded p-0.5 text-dimmed opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100 focus-visible:opacity-100"
         aria-label="Clear pin intent"
         @click.stop="clearHint"
       >

@@ -142,7 +142,7 @@
             :variant="workspaceMode === 'editor' ? 'soft' : 'ghost'"
             :color="workspaceMode === 'editor' ? 'primary' : 'neutral'"
             size="sm"
-            aria-label="Toggle workspace mode"
+            :aria-label="`${workspaceMode === 'editor' ? 'Editor' : 'Chat'} — toggle workspace mode`"
             @click="layoutStore.toggleWorkspaceMode()"
           />
         </UTooltip>
@@ -179,14 +179,13 @@
             aria-label="Color mode"
           />
         </UDropdownMenu>
-        <UTooltip text="Settings (Ctrl+,)">
-          <UButton
-            icon="i-lucide-settings"
-            :variant="isSettingsOpen() ? 'soft' : 'ghost'"
-            size="sm"
-            @click="toggleSettings()"
-          />
-        </UTooltip>
+        <IconButton
+          label="Settings (Ctrl+,)"
+          icon="i-lucide-settings"
+          :variant="isSettingsOpen() ? 'soft' : 'ghost'"
+          size="sm"
+          @click="toggleSettings()"
+        />
         <!-- <UButton
           icon="i-lucide-git-branch"
           :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
@@ -322,6 +321,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { isMac } from '@shared/platform'
 import Logo from './layout/Logo.vue'
 import HubLogoButton from './hub/HubLogoButton.vue'

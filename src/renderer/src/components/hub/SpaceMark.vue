@@ -21,12 +21,15 @@
     class="shrink-0 object-contain"
     :class="[sizeClass, !space.live && 'opacity-50 grayscale']"
   />
+  <!-- The monogram stands in for an icon, so it is drawn as generated content:
+       with a text node it would count as the tile's visible label, which the
+       space's full name (the button's aria-label) never starts with. -->
   <span
     v-else
-    class="shrink-0 text-center font-semibold tracking-wide"
+    class="shrink-0 text-center font-semibold tracking-wide before:content-[attr(data-monogram)]"
+    :data-monogram="monogram(space.name)"
     aria-hidden="true"
-    >{{ monogram(space.name) }}</span
-  >
+  />
 </template>
 
 <script setup lang="ts">

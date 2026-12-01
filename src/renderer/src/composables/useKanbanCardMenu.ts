@@ -35,6 +35,8 @@ export interface KanbanCardMenuHandlers {
   onEdit: (card: KanbanCard) => void
   onPinToChat: (card: KanbanCard) => void
   onDelete: (card: KanbanCard) => void
+  /** Start the inline title edit. Only the board, which renders the edit, passes it. */
+  onRename?: (card: KanbanCard) => void
 }
 
 export interface KanbanCardKickoffOptions {
@@ -557,6 +559,16 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   function standardActions(card: KanbanCard): ContextMenuItem[] {
     const items: ContextMenuItem[] = [
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(card) },
+      ...(handlers.onRename
+        ? [
+            {
+              label: 'Rename',
+              icon: 'i-lucide-text-cursor-input',
+              kbds: ['F2'],
+              onSelect: () => handlers.onRename?.(card)
+            }
+          ]
+        : []),
       {
         label: 'Open in Wiki',
         icon: 'i-lucide-book-open-text',
@@ -578,7 +590,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     }
     items.push(
       {
-        label: 'Set status',
+        label: 'Move to…',
         icon: 'i-lucide-columns-3',
         children: statusMenuItems(card)
       },

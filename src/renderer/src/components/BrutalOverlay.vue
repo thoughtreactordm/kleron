@@ -1,46 +1,54 @@
 <template>
-  <Transition
-    enter-active-class="transition duration-300"
-    enter-from-class="opacity-0"
-    enter-to-class="opacity-100"
-    leave-active-class="transition duration-200"
-    leave-from-class="opacity-100"
-    leave-to-class="opacity-0"
+  <!-- A UModal for the focus trap, focus restoration and aria-modal. Not
+       dismissible: the only way out is the acknowledge button. -->
+  <UModal
+    :open="wellbeingStore.brutalActive"
+    title="Take a Break"
+    :description="wellbeingStore.brutalSource || undefined"
+    :dismissible="false"
+    :close="false"
+    :transition="!reducedMotion"
+    :ui="{
+      // raw-colour-ok: the break scrim dims the app in every theme
+      overlay: 'z-[9999] bg-black/50 dark:bg-black/70 backdrop-blur-sm',
+      content: 'z-[9999] max-w-md',
+      header: 'flex-col items-center px-8 pt-8 pb-0 sm:px-8 border-none text-center',
+      wrapper: 'flex flex-col items-center gap-2',
+      title: 'flex flex-col items-center gap-4 text-xl font-bold',
+      description: 'text-sm text-muted',
+      body: 'px-8 sm:px-8 text-center text-toned',
+      footer: 'px-8 pb-8 sm:px-8 border-none'
+    }"
   >
-    <!-- raw-colour-ok: the break scrim dims the app in every theme -->
-    <div
-      v-if="wellbeingStore.brutalActive"
-      class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-sm"
-    >
-      <div
-        class="max-w-md w-full mx-4 p-8 rounded-xl bg-elevated border border-default text-center"
-      >
-        <UIcon
-          name="i-lucide-shield-alert"
-          class="size-16 mx-auto mb-4 text-warning"
-        />
-        <h2 class="text-xl font-bold text-highlighted mb-2">Take a Break</h2>
-        <p class="text-sm text-muted mb-4">
-          {{ wellbeingStore.brutalSource }}
-        </p>
-        <p class="text-toned mb-8">
-          {{ wellbeingStore.brutalMessage }}
-        </p>
-        <UButton
-          label="I acknowledge"
-          color="warning"
-          variant="solid"
-          size="lg"
-          block
-          @click="wellbeingStore.acknowledgeBrutal()"
-        />
-      </div>
-    </div>
-  </Transition>
+    <template #title>
+      <UIcon
+        name="i-lucide-shield-alert"
+        class="size-16 text-warning"
+      />
+      Take a Break
+    </template>
+
+    <template #body>
+      <p>{{ wellbeingStore.brutalMessage }}</p>
+    </template>
+
+    <template #footer>
+      <UButton
+        label="I acknowledge"
+        color="warning"
+        variant="solid"
+        size="lg"
+        block
+        @click="wellbeingStore.acknowledgeBrutal()"
+      />
+    </template>
+  </UModal>
 </template>
 
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 
 const wellbeingStore = useWellbeingStore()
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 </script>

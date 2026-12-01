@@ -3,16 +3,16 @@ taskId: 01M8R2QTDAHD1TNDQ2B55TPMEB
 title: >-
   Focus visibility, Space landmarks, chat/permission live regions,
   reduced-motion + forced-colors, status-dot labels
-status: backlog
+status: done
 priority: medium
 labels:
   - hardening
   - a11y
 workstream: WS49
 workstreamId: WS49-5
-order: 84
+order: 9
 created: '2026-12-01T05:55:13.960Z'
-updated: '2026-12-01T05:55:13.960Z'
+updated: '2026-12-01T23:35:34.824Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream D → D3, bullets 3–5 (placeholder `A11Y-5`, D8). Folds in [[accessibility-audit-2026-11]] #10, #11, #13, #15.
 
