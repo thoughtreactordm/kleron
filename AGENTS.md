@@ -116,7 +116,8 @@ Panel metadata (ids, titles, default slots, tiers) lives in `src/shared/panels.t
 
 **Current release line** (update as releases ship, along with the `NIGHTLY_BRANCH` repo variable):
 
-- **0.28.x**: shipped (0.28.2 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
+- **0.28.x**: shipped (0.28.3 is on `main`): the Hub and Spaces (WS35) on the UI 2.0 base. Further patches branch from `main` and are merged forward into the 0.29.0 integration branch.
+- **0.28.4**: codebase hardening (WS46–WS49, `spec-codebase-hardening`). Integration branch `0-28-4/integration`; each stream lands on `ws4N/integration` cut from it.
 - **0.29.x**: spec-to-ship kanban (WS43). Integration branch `ws43/integration`.
 - **Toward 1.0**: menu and keyboard-shortcut polish; release builds and in-app updates (WS16).
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
