@@ -739,13 +739,20 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     for (const run of runs.value) persistRun(run)
   }
 
-  /** Debounced persist of all current runs — coalesces rapid metric updates. */
-  function schedulePersist(): void {
+  /** Runs changed since the last debounced write, latest snapshot per key. */
+  const dirtyRuns = new Map<string, AgentRun>()
+
+  /** Debounced persist of the changed runs — coalesces rapid metric updates. */
+  function schedulePersist(changed: readonly AgentRun[]): void {
     if (loading) return
+    for (const run of changed) dirtyRuns.set(runKey(run.conversationId, run.model), run)
+    if (dirtyRuns.size === 0) return
     if (persistTimer) clearTimeout(persistTimer)
     persistTimer = setTimeout(() => {
       persistTimer = null
-      flushPersist()
+      const batch = [...dirtyRuns.values()]
+      dirtyRuns.clear()
+      for (const run of batch) persistRun(run)
     }, PERSIST_DEBOUNCE_MS)
   }
 
@@ -815,8 +822,14 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     unsubs.push(window.api.onParserCost(ingestCost))
     unsubs.push(window.api.onParserHandoff(ingestHandoff))
     // Persist whenever a run's derived snapshot changes (cost/turn/handoff/status).
+    // `runs` is shared structurally — an unchanged run keeps its object and an
+    // unchanged ledger its array — so a shallow watch sees every change, and the
+    // runs that aren't the previous objects are exactly the ones to write.
     if (!stopWatch) {
-      stopWatch = watch(runs, () => schedulePersist(), { deep: true })
+      stopWatch = watch(runs, (next, prev) => {
+        const before = new Set(prev)
+        schedulePersist(next.filter((run) => !before.has(run)))
+      })
     }
     if (!stopWaitWatch) {
       stopWaitWatch = watch(needsInputIds, trackWaits, { immediate: true })
