@@ -16,7 +16,7 @@
       <button
         type="button"
         class="flex items-center gap-1.5 rounded px-1.5 text-warning hover:bg-warning/10 transition-colors cursor-pointer"
-        aria-label="Conversations waiting for your response"
+        :aria-label="`${needsInputCount} waiting — conversations waiting for your response`"
         @click="focusNeedsInput"
       >
         <span class="relative flex size-2 shrink-0">
@@ -35,7 +35,7 @@
         <button
           type="button"
           class="flex items-center gap-1.5 rounded px-1.5 text-warning hover:bg-warning/10 transition-colors cursor-pointer"
-          aria-label="Signed-out agent accounts"
+          :aria-label="`${signedOutLabel} — signed-out agent accounts`"
         >
           <UIcon
             name="i-lucide-log-in"

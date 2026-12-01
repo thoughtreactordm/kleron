@@ -5,7 +5,12 @@
       :ui="{ content: 'max-h-48 overflow-y-auto' }"
     >
       <template #default="{ open: isOpen }">
-        <div class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none">
+        <!-- A real button: UCollapsible's trigger is as-child, so this element
+             gets aria-expanded and needs to be focusable and keyboard-operable. -->
+        <button
+          type="button"
+          class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        >
           <UIcon
             :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
             class="size-3.5 text-muted"
@@ -17,7 +22,7 @@
             color="warning"
             size="sm"
           />
-        </div>
+        </button>
       </template>
 
       <template #content>

@@ -239,7 +239,7 @@ Write a root `index.html` only when the widget needs ES modules. `/__kleron.js` 
 
 ```html
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <script src="/__kleron.js"></script>
