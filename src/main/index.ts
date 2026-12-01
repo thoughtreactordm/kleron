@@ -347,7 +347,7 @@ app.whenReady().then(() => {
   // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
   // It starts once secrets are decrypted (the chat app token).
   installSquad()
-  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
+  // Delegate route log (WS23-9): drop rows past storage.historyRetentionDays.
   pruneRouteLog()
 
   refreshTray()

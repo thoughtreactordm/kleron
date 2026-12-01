@@ -33,9 +33,6 @@ import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
 import { cachedStatement as stmt } from '../../util/sqlStatements'
 
-/** How long finished squad history is kept: the route log's 90 days. */
-export const SQUAD_HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
-
 /** The slice of better-sqlite3 squad.db uses (node:sqlite matches it). */
 export interface FamiliarDb {
   prepare(sql: string): {

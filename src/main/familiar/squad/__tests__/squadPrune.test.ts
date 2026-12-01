@@ -3,9 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
-import { SQUAD_HISTORY_RETENTION_MS, SquadStore, type FamiliarDb } from '../SquadStore'
+import { SquadStore, type FamiliarDb } from '../SquadStore'
 
-// squad.db keeps 90 days of finished history (WS48-5): what nothing acts on
+// squad.db keeps `storage.historyRetentionDays` of finished history (WS48-5): what nothing acts on
 // again goes, and anything that still waits on you or feeds routing stays.
 
 const squadSql = import.meta.glob('../sql/*.sql', {
@@ -15,6 +15,8 @@ const squadSql = import.meta.glob('../sql/*.sql', {
 }) as Record<string, string>
 
 const NOW = 1_800_000_000_000
+/** The default `storage.historyRetentionDays`: 90. */
+const SQUAD_HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 const OLD = NOW - SQUAD_HISTORY_RETENTION_MS - 1
 const RECENT = NOW - 1000
 
