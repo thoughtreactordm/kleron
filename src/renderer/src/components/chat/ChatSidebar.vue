@@ -95,6 +95,7 @@
                     v-if="editingId === conv.id"
                     :ref="(el) => setEditRef(el as HTMLInputElement | null)"
                     v-model="editTitle"
+                    aria-label="Chat title"
                     class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
                     @keydown.enter.prevent="commitEdit"
                     @keydown.escape.prevent="cancelEdit"

@@ -82,6 +82,7 @@
       >
         <UInput
           v-model="explorerFilter"
+          aria-label="Filter files"
           size="xs"
           icon="i-lucide-list-filter"
           :placeholder="`Filter ${workspaceName || 'files'}…`"

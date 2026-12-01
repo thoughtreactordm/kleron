@@ -7,6 +7,7 @@
         <UInput
           ref="searchInputRef"
           v-model="searchQuery"
+          aria-label="Search settings"
           icon="i-lucide-search"
           placeholder="Search settings..."
           size="sm"

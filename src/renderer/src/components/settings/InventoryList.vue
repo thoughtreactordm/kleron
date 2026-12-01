@@ -60,6 +60,7 @@
     <UInput
       v-if="list.filterable.value"
       v-model="list.query.value"
+      aria-label="Filter"
       icon="i-lucide-search"
       placeholder="Filter…"
       size="sm"

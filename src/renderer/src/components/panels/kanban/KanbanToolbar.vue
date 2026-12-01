@@ -4,6 +4,7 @@
       <UInput
         ref="filterInput"
         v-model="text"
+        aria-label="Filter cards"
         size="sm"
         icon="i-lucide-search"
         placeholder="Filter by title, ID, label…"
@@ -47,6 +48,7 @@
          editor's label picker rather than a submenu. -->
       <USelectMenu
         v-if="labelOptions.length"
+        aria-label="Filter by label"
         :model-value="kanban.boardFilter.labels"
         :items="labelOptions"
         multiple

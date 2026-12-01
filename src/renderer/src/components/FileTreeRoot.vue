@@ -116,6 +116,7 @@
         <template #edit>
           <UInput
             v-model="editDraft"
+            aria-label="Name"
             size="xs"
             class="w-full"
             placeholder="Name…"

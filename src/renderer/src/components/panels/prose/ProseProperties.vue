@@ -70,6 +70,7 @@
             </template>
             <UInputTags
               v-else-if="entry.kind === 'list'"
+              :aria-label="entry.key || 'Property value'"
               :model-value="entry.items ?? []"
               size="xs"
               variant="ghost"
@@ -82,6 +83,7 @@
             />
             <USwitch
               v-else-if="entry.kind === 'boolean'"
+              :aria-label="entry.key || 'Property value'"
               :model-value="entry.value === 'true'"
               size="sm"
               class="px-2"
@@ -89,6 +91,7 @@
             />
             <UInputNumber
               v-else-if="entry.kind === 'number'"
+              :aria-label="entry.key || 'Property value'"
               :model-value="Number(entry.value)"
               size="xs"
               variant="ghost"
@@ -102,6 +105,7 @@
             />
             <UInput
               v-else-if="entry.kind === 'date'"
+              :aria-label="entry.key || 'Property value'"
               type="date"
               :model-value="entry.value"
               size="xs"
@@ -110,6 +114,7 @@
             />
             <UInput
               v-else
+              :aria-label="entry.key || 'Property value'"
               :model-value="entry.value"
               size="xs"
               variant="ghost"

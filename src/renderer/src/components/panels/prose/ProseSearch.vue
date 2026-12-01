@@ -3,6 +3,7 @@
     <UInput
       ref="inputRef"
       v-model="query"
+      aria-label="Search pins"
       icon="i-lucide-search"
       placeholder="Search pins"
       size="xs"

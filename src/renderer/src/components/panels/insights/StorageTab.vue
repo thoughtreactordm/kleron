@@ -74,6 +74,7 @@
     >
       <UInput
         v-model="newKey"
+        aria-label="Key"
         placeholder="Key"
         size="sm"
         class="w-full"
@@ -82,6 +83,7 @@
       />
       <UTextarea
         v-model="newValue"
+        aria-label="Value"
         placeholder="Value"
         :rows="3"
         size="sm"
@@ -184,6 +186,7 @@
       </template>
       <UTextarea
         v-model="editValue"
+        aria-label="Value"
         :rows="6"
         size="sm"
         autoresize

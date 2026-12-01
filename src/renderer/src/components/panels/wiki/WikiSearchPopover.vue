@@ -10,6 +10,7 @@
         <UInput
           ref="inputRef"
           v-model="query"
+          aria-label="Search wiki docs and board cards"
           icon="i-lucide-search"
           placeholder="Search wiki docs and board cards…"
           size="lg"

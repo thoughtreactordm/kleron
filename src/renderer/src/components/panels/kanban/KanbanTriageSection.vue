@@ -55,6 +55,7 @@
             </UButton>
             <div class="flex items-center gap-1 shrink-0">
               <USelect
+                aria-label="Accept into column"
                 :model-value="''"
                 :items="acceptItems"
                 value-key="value"

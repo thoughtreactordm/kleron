@@ -26,6 +26,7 @@
       <UFieldGroup size="sm">
         <UInput
           v-model="draft"
+          aria-label="New task"
           class="flex-1"
           placeholder="Add a task"
         />
