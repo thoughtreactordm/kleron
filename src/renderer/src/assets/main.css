@@ -419,3 +419,42 @@ html:not(.dark) {
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--ui-border-accented) 70%, transparent);
 }
+
+/*
+ * Reduced motion (WCAG 2.3.3). Every CSS animation (Tailwind's
+ * spin/ping/pulse, Nuxt UI's popover and modal keyframes, the chat entrance
+ * keyframes, CodeMirror's cursor blink) runs once, near-instantly, and rests
+ * on its last frame: a spinner holds still, a ping halo ends transparent, a
+ * pulse ends opaque. Transitions are left to each site, which already guards
+ * movement with `motion-reduce:` and keeps opacity fades on purpose.
+ * The Familiar avatar sets its own resting pose in avatar.css.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Forced colours (Windows High Contrast). The OS replaces every colour with
+ * its system palette and drops box-shadows, so Tailwind `ring-*` focus
+ * indicators and selection washes vanish. Put back an outline in system
+ * colours for focus and for selected or current items. Colour-only status dots
+ * opt out with `forced-color-adjust-none` and also carry a text label.
+ */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
+  [aria-selected='true'],
+  [aria-current]:not([aria-current='false']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
