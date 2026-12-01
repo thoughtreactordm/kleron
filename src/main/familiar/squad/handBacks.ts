@@ -18,7 +18,7 @@ import { AGENT_TODO_STATUS } from '../../../shared/kanban'
 import { isWithinProjectRoot } from '../../util/pathConfinement'
 import { classifyConnector, connectorOf } from '../policy/connectors'
 import { classifyGh, gitSubcommand } from '../policy/git'
-import { clip } from '../policy/classify'
+import { clip } from '../policy/toolCall'
 import type { HardLines } from './hardLines'
 
 /** `~` and `$HOME` spelled out, so a path can be compared. */

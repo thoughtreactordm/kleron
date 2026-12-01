@@ -31,7 +31,7 @@ import {
   programName,
   shellCommand,
   stripPrefixes
-} from '../policy/classify'
+} from '../policy/toolCall'
 import { isReader } from './hardLines'
 import { memoryLines, rememberRules } from './jobBrief'
 
