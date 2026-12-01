@@ -15,6 +15,7 @@
     "audit:colours": "vite-node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
     "audit:cycles": "node scripts/audit-cycles.mjs",
+    "audit:a11y": "node scripts/audit-a11y.mjs",
     "format": "prettier --write .",
     "lint": "eslint --cache . && npm run audit:colours && npm run audit:typography && npm run audit:cycles",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
