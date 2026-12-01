@@ -160,6 +160,7 @@
         >
           <UInput
             v-model="newCardTitle"
+            aria-label="New card title"
             autofocus
             size="sm"
             placeholder="Card title…"

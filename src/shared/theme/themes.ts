@@ -17,8 +17,17 @@
 import type { RampSpec } from './ramp'
 import { FONT_STACKS, type ColorRoleId } from './tokens'
 
-/** A semantic colour is a step of a ramp, or a literal when it is neither. */
-export type SemanticSource = { readonly role: ColorRoleId; readonly step: string } | string
+/**
+ * A semantic colour is a step of a ramp, a point part-way from one step toward
+ * another (`toward`, `amount` 0–1), or a literal when it is neither.
+ */
+export type SemanticSource =
+  | {
+      readonly role: ColorRoleId
+      readonly step: string
+      readonly toward?: { readonly step: string; readonly amount: number }
+    }
+  | string
 
 const WHITE = 'oklch(100% 0 0)'
 const BLACK = 'oklch(0% 0 0)'
@@ -27,6 +36,11 @@ const fontStack = (id: (typeof FONT_STACKS)[number]['id']): string =>
   FONT_STACKS.find((stack) => stack.id === id)!.value
 
 const step = (role: ColorRoleId, s: string): SemanticSource => ({ role, step: s })
+const between = (role: ColorRoleId, s: string, to: string, amount: number): SemanticSource => ({
+  role,
+  step: s,
+  toward: { step: to, amount }
+})
 
 /**
  * Light. Mirrors what Nuxt UI generates, so moving onto the token layer is a
@@ -46,21 +60,19 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'surface.inverted': step('neutral', '900'),
 
   /*
-   * Nuxt UI's ladder, deliberately unchanged.
+   * Nuxt UI's ladder, with the two lowest weights lifted to half steps.
    *
-   * Only `dimmed` fails a threshold here — 400 is 2.55:1 against white, under
-   * the 3:1 asked of large text. The other four pass comfortably at these steps
-   * (4.95, 7.89, 10.63, 17.59), so moving them would have been a knock-on from
-   * fixing `dimmed` rather than a measured requirement, and it made light mode
-   * markedly heavier for no contrast anyone had asked for.
-   *
-   * `dimmed` stays at 400 as a considered position: it is overwhelmingly
-   * disabled and inactive state, which WCAG 1.4.3 exempts outright. Placeholder
-   * text is the case that is genuinely not exempt and genuinely sits below
-   * threshold — see the note on the dropped pair in `contrast.ts`.
+   * Both `dimmed` and `muted` must clear WCAG AA (4.5:1) on the window *and* on
+   * a raised panel (WS49-3): placeholder text uses `dimmed` and is not exempt,
+   * and on `surface.elevated` (neutral-100) the stock 500 `muted` only reached
+   * 4.28–4.54. Whole steps could not do it without either inverting the ladder
+   * or shifting every weight a step darker, so the two move part-way toward 600
+   * instead and nothing above them changes. Worst case across the built-ins:
+   * dimmed 4.70, muted 5.40 — `src/shared/theme/__tests__/contrast.test.ts`
+   * holds that line.
    */
-  'text.dimmed': step('neutral', '400'),
-  'text.muted': step('neutral', '500'),
+  'text.dimmed': between('neutral', '500', '600', 0.2),
+  'text.muted': between('neutral', '500', '600', 0.5),
   'text.toned': step('neutral', '600'),
   'text.base': step('neutral', '700'),
   'text.highlighted': step('neutral', '900'),
@@ -106,7 +118,8 @@ const DARK_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'surface.accented': step('neutral', '700'),
   'surface.inverted': WHITE,
 
-  'text.dimmed': step('neutral', '500'),
+  /* 500 measured 3.04–3.16 on a raised panel; 30% of the way to it from 400 clears 4.5 (worst 4.76). */
+  'text.dimmed': between('neutral', '400', '500', 0.3),
   'text.muted': step('neutral', '400'),
   'text.toned': step('neutral', '300'),
   'text.base': step('neutral', '200'),
@@ -342,7 +355,8 @@ const HIGH_CONTRAST: BuiltInTheme = {
        * shared mapping occupies 400 through 900, so the extra step at the
        * bottom is what stops two weights colliding once everything shifts.
        */
-      'text.dimmed': step('neutral', '500'),
+      /* 500 alone is 4.35:1 on a raised panel, under AA. */
+      'text.dimmed': between('neutral', '500', '600', 0.5),
       'text.muted': step('neutral', '600'),
       'text.toned': step('neutral', '700'),
       'text.base': step('neutral', '800'),

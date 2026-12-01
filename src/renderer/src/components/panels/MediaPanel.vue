@@ -187,6 +187,7 @@
 
             <USelect
               v-model="playbackRate"
+              aria-label="Playback speed"
               :items="PLAYBACK_SPEED_ITEMS"
               value-key="value"
               size="xs"

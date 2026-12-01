@@ -83,7 +83,7 @@
       <div class="flex items-center gap-1 shrink-0">
         <button
           v-if="cardId"
-          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-secondary/80 transition-colors px-1"
+          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
           @click.stop="openCard(cardId)"
         >
           <UIcon
@@ -95,7 +95,7 @@
         <!-- The doc widget carries its own Open. -->
         <button
           v-if="docRef && widget?.kind !== 'doc'"
-          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-secondary/80 transition-colors px-1"
+          class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
           @click.stop="openDoc(docRef)"
         >
           <UIcon

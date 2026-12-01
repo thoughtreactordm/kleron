@@ -4,6 +4,7 @@
     <div class="shrink-0 max-h-[55%] overflow-y-auto p-3 space-y-3">
       <UInput
         v-model="form.title"
+        aria-label="Card title"
         placeholder="Card title"
         size="lg"
         autofocus

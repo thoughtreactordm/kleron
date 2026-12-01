@@ -96,6 +96,7 @@
           <UInput
             v-if="renamingPinId === view.pin.id"
             v-model="renameDraft"
+            aria-label="Pin name"
             size="xs"
             autofocus
             @click.stop
@@ -149,6 +150,7 @@
           <template #edit>
             <UInput
               v-model="editDraft"
+              :aria-label="editPlaceholder"
               size="xs"
               class="w-full"
               :placeholder="editPlaceholder"

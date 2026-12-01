@@ -12,7 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "audit:colours": "node scripts/audit-colours.mjs",
+    "audit:colours": "vite-node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
     "audit:cycles": "node scripts/audit-cycles.mjs",
     "format": "prettier --write .",

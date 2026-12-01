@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_THEME_ID, selectTheme } from '../index'
 import { parseColor } from '../color'
-import { AA_LARGE, AA_NORMAL, contrastRatio } from '../contrast'
+import { AA_NORMAL, contrastRatio } from '../contrast'
 import {
   NOCTALIA_ROLES,
   noctaliaTemplate,
@@ -99,7 +99,7 @@ describe('Noctalia palette boundary', () => {
         AA_NORMAL
       )
       expect(contrastRatio(parseColor(o['text.dimmed'] as string)!, bg)).toBeGreaterThanOrEqual(
-        AA_LARGE
+        AA_NORMAL
       )
     }
   )

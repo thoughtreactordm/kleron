@@ -8,6 +8,7 @@
     <PanelHeader>
       <UInput
         v-model="query"
+        aria-label="Search agents"
         icon="i-lucide-search"
         placeholder="Search agents..."
         size="sm"

@@ -23,7 +23,7 @@
           />
           <span class="max-w-[120px] truncate">{{ card.title }}</span>
           <span
-            class="ml-0.5 inline-flex rounded-full p-0.5 text-muted/60 transition-colors hover:text-error hover:bg-error/10"
+            class="ml-0.5 inline-flex rounded-full p-0.5 text-dimmed transition-colors hover:text-error hover:bg-error/10"
             role="button"
             tabindex="-1"
             aria-label="Remove card"
@@ -85,9 +85,9 @@
         :class="
           hasHint
             ? isCustom
-              ? 'text-primary/80 hover:bg-primary/10'
-              : 'text-muted/50 hover:bg-elevated hover:text-muted'
-            : 'text-muted/35 italic hover:bg-elevated hover:text-muted/60'
+              ? 'text-primary hover:bg-primary/10'
+              : 'text-dimmed hover:bg-elevated hover:text-muted'
+            : 'text-dimmed italic hover:bg-elevated hover:text-muted'
         "
         :aria-label="hasHint ? `Edit intent: ${displayHint}` : 'Add pin intent'"
         @click.stop="startEditHint"
@@ -97,7 +97,7 @@
       <button
         v-if="hasHint && !editingHint"
         type="button"
-        class="relative hit-target shrink-0 rounded p-0.5 text-muted/40 opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
+        class="relative hit-target shrink-0 rounded p-0.5 text-dimmed opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
         aria-label="Clear pin intent"
         @click.stop="clearHint"
       >

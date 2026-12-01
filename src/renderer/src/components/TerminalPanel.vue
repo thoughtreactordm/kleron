@@ -39,6 +39,7 @@
             v-if="renamingTabId === item.value"
             ref="renameInputRef"
             v-model="renameValue"
+            aria-label="Terminal name"
             class="bg-transparent outline-none border-b border-primary/50 text-sm font-mono w-20"
             @keydown.enter.stop="commitRename"
             @keydown.escape.stop="renamingTabId = null"

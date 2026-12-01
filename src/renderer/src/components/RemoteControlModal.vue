@@ -15,6 +15,7 @@
         />
         <div class="flex items-center gap-2 w-full">
           <UInput
+            aria-label="Remote control URL"
             :model-value="url"
             readonly
             class="flex-1 font-mono text-xs"

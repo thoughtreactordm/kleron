@@ -38,6 +38,7 @@
           <UInput
             ref="urlBarRef"
             v-model="urlInput"
+            aria-label="Preview URL"
             size="sm"
             variant="outline"
             color="neutral"
@@ -51,6 +52,7 @@
           <!-- Build config dropdown -->
           <USelect
             v-model="selectedConfigId"
+            aria-label="Run configuration"
             :items="configItems"
             value-key="value"
             size="sm"

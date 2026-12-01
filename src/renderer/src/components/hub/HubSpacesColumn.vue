@@ -243,6 +243,7 @@
         <UInput
           v-if="inactive.length"
           v-model="filter"
+          aria-label="Filter spaces"
           icon="i-lucide-search"
           placeholder="Filter"
           size="xs"

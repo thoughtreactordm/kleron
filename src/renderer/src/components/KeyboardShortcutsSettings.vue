@@ -3,6 +3,7 @@
     <!-- Search -->
     <UInput
       v-model="search"
+      aria-label="Search shortcuts"
       placeholder="Search by action or binding..."
       icon="i-lucide-search"
       class="w-full"

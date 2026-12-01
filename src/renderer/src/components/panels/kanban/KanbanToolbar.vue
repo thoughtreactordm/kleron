@@ -4,6 +4,7 @@
       <UInput
         ref="filterInput"
         v-model="text"
+        aria-label="Filter cards"
         size="sm"
         icon="i-lucide-search"
         placeholder="Filter by title, ID, label…"
@@ -47,6 +48,7 @@
          editor's label picker rather than a submenu. -->
       <USelectMenu
         v-if="labelOptions.length"
+        aria-label="Filter by label"
         :model-value="kanban.boardFilter.labels"
         :items="labelOptions"
         multiple
@@ -122,23 +124,22 @@
         :content="{ align: 'end' }"
         :ui="{ content: 'w-48' }"
       >
-        <UTooltip text="Show or hide columns">
-          <UButton
-            size="xs"
-            variant="ghost"
+        <IconButton
+          label="Show or hide columns"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-columns-3"
+          trailing-icon="i-lucide-chevron-down"
+        >
+          <UBadge
+            v-if="hiddenColumnIds.length"
+            :label="String(hiddenColumnIds.length)"
+            variant="soft"
             color="neutral"
-            icon="i-lucide-columns-3"
-            trailing-icon="i-lucide-chevron-down"
-          >
-            <UBadge
-              v-if="hiddenColumnIds.length"
-              :label="String(hiddenColumnIds.length)"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-          </UButton>
-        </UTooltip>
+            size="sm"
+          />
+        </IconButton>
       </UDropdownMenu>
       <IconButton
         label="Refresh board"

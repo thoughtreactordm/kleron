@@ -208,6 +208,7 @@
     <div class="shrink-0 border-t border-default px-2 py-1">
       <UInput
         v-model="inputValue"
+        aria-label="Evaluate in console"
         :disabled="!props.activeSessionId"
         variant="none"
         size="sm"

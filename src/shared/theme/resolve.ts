@@ -8,6 +8,7 @@
  * for the DOM.
  */
 
+import { clampToGamut, formatOklch, oklch, parseColor } from './color'
 import { resolveRamp, RAMP_STEPS, type RampSpec, type RampSteps } from './ramp'
 import { normalizeLength } from './spacing'
 import {
@@ -80,7 +81,23 @@ function isRampSpec(value: unknown): value is RampSpec {
 /** Resolve a `SemanticSource` against the already-expanded ramp steps. */
 function readSource(source: SemanticSource, tokens: Map<string, string>): string | null {
   if (typeof source === 'string') return source
-  return tokens.get(rampTokenId(source.role, source.step)) ?? null
+  const at = tokens.get(rampTokenId(source.role, source.step)) ?? null
+  if (!source.toward || at === null) return at
+  const end = tokens.get(rampTokenId(source.role, source.toward.step))
+  const from = parseColor(at)
+  const to = end === undefined ? null : parseColor(end)
+  if (!from || !to) return at
+  // A half step between two steps of one ramp, interpolated in OKLCH. An
+  // achromatic end has no meaningful hue, so it borrows the other end's.
+  const t = source.toward.amount
+  const fromHue = from.c < 0.002 ? to.h : from.h
+  const toHue = to.c < 0.002 ? fromHue : to.h
+  const turn = ((toHue - fromHue + 540) % 360) - 180
+  return formatOklch(
+    clampToGamut(
+      oklch(from.l + (to.l - from.l) * t, from.c + (to.c - from.c) * t, fromHue + turn * t)
+    )
+  )
 }
 
 export function resolveTheme(options: ResolveOptions): ResolvedTheme {

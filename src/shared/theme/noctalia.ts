@@ -1,5 +1,5 @@
 import { clampToGamut, oklch, parseColor, toHex } from './color'
-import { AA_LARGE, AA_NORMAL, contrastRatio } from './contrast'
+import { AA_NORMAL, contrastRatio } from './contrast'
 import type { ThemeOverrides } from './resolve'
 import type { ThemeMode } from './themes'
 
@@ -102,29 +102,32 @@ function canvasFrom(surface: string, mode: ThemeMode): string {
 }
 
 /**
- * Step `text` toward `surface` by `amount`, backing off until it still clears
- * `minContrast` against every background it is read on.
+ * Step `text` toward `surface` by up to `amount`, backing off until the mix
+ * still clears AA against every background it is read on. Returns the mix and
+ * how far it got (0 when even a small step fails), so a weight above it can sit
+ * part-way back.
  */
 function towardSurface(
   text: string,
   surface: string,
   amount: number,
-  minContrast: number,
   backgrounds: string[]
-): string {
+): { color: string; t: number } {
   const from = parseColor(text)
   const to = parseColor(surface)
   const grounds = backgrounds.map(parseColor)
-  if (!from || !to || grounds.some((g) => !g)) return text
+  if (!from || !to || grounds.some((g) => !g)) return { color: text, t: 0 }
   // A near-grey text has no hue worth keeping; borrow the surface's tint.
   const hue = from.c < 0.02 ? to.h : from.h
-  for (let t = amount; t > 0; t -= 0.05) {
+  for (let t = amount; t > 0.001; t -= 0.025) {
     const mixed = clampToGamut(
       oklch(from.l + (to.l - from.l) * t, from.c + (to.c - from.c) * t, hue)
     )
-    if (grounds.every((g) => contrastRatio(mixed, g!) >= minContrast)) return toHex(mixed)
+    if (grounds.every((g) => contrastRatio(mixed, g!) >= AA_NORMAL)) {
+      return { color: toHex(mixed), t }
+    }
   }
-  return text
+  return { color: text, t: 0 }
 }
 
 /** External colors win while syncing; saved typography/shape/motion still apply. */
@@ -135,6 +138,17 @@ export function withNoctaliaColors(
 ): ThemeOverrides {
   if (!palette) return overrides
   const c = palette[mode]
+  // Dimmed goes as far toward the surface as AA allows on the window and a
+  // raised panel; muted sits no more than halfway back from it, so the two
+  // stay apart when the budget between toned and AA is small.
+  const grounds = [c.surface, c.surface_container_low, c.surface_container]
+  const dimmed = towardSurface(c.on_surface_variant, c.surface, DIMMED_STEP, grounds)
+  const muted = towardSurface(
+    c.on_surface_variant,
+    c.surface,
+    Math.min(MUTED_STEP, dimmed.t / 2),
+    grounds
+  )
   return {
     ...overrides,
     'color.primary': { mode: 'seed', seed: c.primary },
@@ -154,16 +168,11 @@ export function withNoctaliaColors(
     'text.highlighted': c.on_surface,
     // Material has two text roles for Kleron's five tiers. Mapping all three
     // lower tiers to on_surface_variant left sub-labels as bright as their
-    // labels, so muted and dimmed step down toward the surface. Muted keeps
-    // AA for body text and dimmed AA-large (contrast.ts pairs).
+    // labels, so muted and dimmed step down toward the surface, each backing
+    // off until it keeps AA on the window and on a raised panel (contrast.ts).
     'text.toned': c.on_surface_variant,
-    'text.muted': towardSurface(c.on_surface_variant, c.surface, MUTED_STEP, AA_NORMAL, [
-      c.surface,
-      c.surface_container_low
-    ]),
-    'text.dimmed': towardSurface(c.on_surface_variant, c.surface, DIMMED_STEP, AA_LARGE, [
-      c.surface
-    ]),
+    'text.muted': muted.color,
+    'text.dimmed': dimmed.color,
     'text.inverted': c.inverse_on_surface,
     // Desktop outlines are too prominent across a dense panel layout. Use
     // surface steps for separators and the softer outline for control edges.
