@@ -30,7 +30,7 @@ import type {
   LspUserServerInput,
   LspUserServerScope
 } from '@shared/lsp'
-import { languageServerManager } from '../services/LanguageServerService'
+import { languageServerManager } from '../services/LanguageServerManager'
 import { settingsService } from '../services/SettingsService'
 import {
   addUserServer,

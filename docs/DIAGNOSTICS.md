@@ -69,7 +69,7 @@ The rules for adding log lines, structured records and tags. AGENTS.md points he
 
 | Level | Meaning | Example |
 | --- | --- | --- |
-| `debug` | Expected noise only, never a failure. Never reaches the file. | Language-server chatter (`LanguageServerService.ts`, `lsp/transport.ts`) |
+| `debug` | Expected noise only, never a failure. Never reaches the file. | Language-server chatter (`LanguageServerSession.ts`, `lsp/transport.ts`) |
 | `info` | A state change a tester would want to line up against | `space:open`/`show`/`hide`/`suspend`/`close`, window reload, process spawns |
 | `warn` | Degraded but recoverable, or data at risk | A `space:restore` failure, a refused `space:open` |
 | `error` | A user action failed | A save, send or checkout the user asked for fails; uncaught exceptions |

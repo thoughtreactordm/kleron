@@ -8,7 +8,7 @@
 // before the turn runs, so the tool returns at once (MCP calls die at 60s).
 import { randomUUID } from 'crypto'
 import { getMainWindow } from '../window/WindowManager'
-import { openSpaceInMain } from './projectHandlers'
+import { openSpaceInMain } from './spaceLifecycle'
 import { getSpaceEntry } from './spaceHandlers'
 import {
   getLivePmRoots,

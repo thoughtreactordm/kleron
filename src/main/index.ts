@@ -46,6 +46,8 @@ import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
 import { registerDelegateAgentLookup } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
+import { registerReviewCheckoutRelease } from './services/KanbanService'
+import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
@@ -59,7 +61,8 @@ import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
-import { registerProjectHandlers, restoreLiveSpacesInMain } from './ipc/projectHandlers'
+import { registerProjectHandlers } from './ipc/projectHandlers'
+import { restoreLiveSpacesInMain } from './ipc/spaceLifecycle'
 import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
@@ -79,7 +82,7 @@ import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
-import { languageServerManager } from './services/LanguageServerService'
+import { languageServerManager } from './services/LanguageServerManager'
 import {
   createWindow,
   getMainWindow,
@@ -169,6 +172,7 @@ registerBroadcastTarget(function* () {
 })
 registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
+registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
 
 const fileWatcherService = new FileWatcherService()
 const fileOps = new FileOpsService({
