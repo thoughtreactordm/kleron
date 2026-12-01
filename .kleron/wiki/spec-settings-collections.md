@@ -113,6 +113,7 @@ Rules to settle at the same time: one save model (instant, except secrets), alwa
 | 5. Discovered inventories | [[spec-settings-inventories]] (IN1–IN6) | locked |
 | 1. Fixed sets of named things | [[spec-settings-providers]] (PR1–PR12) | locked |
 | 6. Global default + per-item override | [[spec-settings-overrides]] (OV1–OV7) | locked |
+| 1, 2 and 5 on one tab: the Squad tab (missed above) | [[spec-settings-squad]] (SQ1–SQ9) | decided, mock pending |
 | 4. Plain lists of strings | already consistent (`UInputTags`); only the clear verb and icon need unifying | n/a |
 
 ## Shared building blocks that came out of it

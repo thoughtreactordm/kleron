@@ -1002,7 +1002,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-runtime-adapter',
-    label: 'Settings: Open Agent Runtimes',
+    label: 'Settings: Open Providers',
     category: 'Panels',
     icon: 'i-lucide-bot'
   },
@@ -1014,9 +1014,9 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-familiar',
-    label: 'Settings: Open Familiar',
+    label: 'Settings: Open Squad',
     category: 'Panels',
-    icon: 'i-lucide-cat'
+    icon: 'i-lucide-paw-print'
   },
   {
     id: 'settings:open-project-management',
@@ -1068,7 +1068,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-provider-keys',
-    label: 'Settings: Open Providers & Keys',
+    label: 'Settings: Open Provider API Keys',
     category: 'Panels',
     icon: 'i-lucide-key-round'
   },
@@ -1104,6 +1104,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
     icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'widgets:open-folder',
+    label: 'Widgets: Open Widgets Folder',
+    category: 'General',
+    icon: 'i-lucide-folder-open'
   }
 ]
 
@@ -1293,6 +1299,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
+  'widgets:open-folder': 'widgets.openFolder',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:filter': 'kanban.filter',

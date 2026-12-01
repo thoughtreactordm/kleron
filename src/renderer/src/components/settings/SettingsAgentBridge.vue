@@ -133,11 +133,11 @@
     </div>
 
     <div
-      v-show="vis('mcp.library')"
+      v-show="vis('mcp.library') || mcpServerMatched"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">External MCP Servers</p>
-      <SettingsMcpLibrary />
+      <SettingsMcpLibrary :filter="filter" />
     </div>
   </SettingsSection>
 </template>
@@ -146,6 +146,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { itemsMatching } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
@@ -155,6 +156,8 @@ const props = defineProps<{
 }>()
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
+// A search hit on one server's name shows the list with just that server.
+const mcpServerMatched = computed(() => !!itemsMatching(props.filter, 'bridge')?.size)
 
 const settingsStore = useSettingsStore()
 

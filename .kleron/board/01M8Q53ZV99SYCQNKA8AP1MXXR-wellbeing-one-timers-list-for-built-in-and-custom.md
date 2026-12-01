@@ -1,7 +1,7 @@
 ---
 taskId: 01M8Q53ZV99SYCQNKA8AP1MXXR
 title: 'Wellbeing: one Timers list for built-in and custom timers'
-status: backlog
+status: done
 priority: medium
 labels:
   - settings
@@ -11,9 +11,9 @@ workstreamId: WS45-4
 dependsOn:
   - 01M8Q53CQE36KESQF8BSK5XE02
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
-order: 63
+order: 7
 created: '2026-11-30T21:17:35.464Z'
-updated: '2026-11-30T21:17:35.464Z'
+updated: '2026-11-30T22:29:05.488Z'
 ---
 Spec: [[spec-settings-small-collections]] WB1–WB8, plus SC1–SC6.
 

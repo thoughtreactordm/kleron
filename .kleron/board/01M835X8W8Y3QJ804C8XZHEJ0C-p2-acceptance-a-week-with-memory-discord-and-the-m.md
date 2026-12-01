@@ -1,7 +1,7 @@
 ---
 taskId: 01M835X8W8Y3QJ804C8XZHEJ0C
 title: 'P2 acceptance: a week with memory, Discord and the morning brief'
-status: in-progress
+status: done
 priority: medium
 labels:
   - familiar
@@ -20,9 +20,9 @@ dependsOn:
   - 01M835WT0EP922BC3PSTMA86XQ
   - 01M835WZDG575368K52DX5M2VN
 effort: medium
-order: 2
+order: 10
 created: '2026-11-23T03:06:35.270Z'
-updated: '2026-11-29T04:17:11.517Z'
+updated: '2026-11-30T22:29:05.528Z'
 ---
 [[spec-familiar-squad]] §12 P2 (U22 to U39). Run this on `ws37/p2-integration` after every P2 card lands.
 

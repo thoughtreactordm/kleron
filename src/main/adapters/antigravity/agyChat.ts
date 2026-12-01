@@ -228,7 +228,7 @@ function describeAgyExit(exit: AcpExit | null, stderr: string[], proc: AgyProces
 
 /** Why a chat didn't start: the WS40-2 opt-in is off. */
 export const AGY_DISABLED_MESSAGE =
-  'Antigravity is turned off. To chat with Gemini through Google’s Antigravity CLI (`agy`), turn on Settings → Agent Runtimes → Use Antigravity (Google).'
+  'Antigravity is turned off. To chat with Gemini through Google’s Antigravity CLI (`agy`), turn on Settings → Providers → Antigravity → Use Antigravity.'
 
 export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
   /** The sign-in to spawn with, read fresh for each process. */

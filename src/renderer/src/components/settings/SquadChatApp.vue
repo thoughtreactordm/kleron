@@ -1,198 +1,212 @@
 <template>
-  <!-- The squad's chat app (spec-familiar-squad §8, U30, U31): the bot, the
-       pairing, and whether its buttons answer asks. -->
-  <div
-    v-show="anyVis(...CHAT_KEYS)"
-    class="space-y-6"
-  >
-    <div>
-      <p class="type-section-label text-muted">Chat app</p>
-      <p class="type-supporting text-muted">
-        Each Familiar posts in a private Discord channel under its own name and avatar, and its asks
-        come with buttons. Discord can read what's posted there: bot chats aren't end-to-end
-        encrypted.
-      </p>
-    </div>
-
+  <!-- The Discord page (spec-settings-squad SQ6, spec-familiar-squad §8 U30/U31): the
+       switch, then, only while it's on, the bot, the pairing, and whether its buttons
+       answer asks. Every row shows under a search: the Squad list already narrowed it. -->
+  <div class="space-y-2">
     <UFormField
-      v-show="vis('familiar.connector.enabled')"
+      :id="settingRowId('familiar.connector.enabled')"
       :label="label('familiar.connector.enabled')"
-      :description="META['familiar.connector.enabled']"
+      :description="desc('familiar.connector.enabled')"
     >
       <USwitch v-model="enabled" />
     </UFormField>
 
-    <UFormField
-      v-show="vis('familiar.connector.discord.token')"
-      :label="label('familiar.connector.discord.token')"
-      description="From the Discord Developer Portal: New Application, then Bot → Reset Token. Turn on the Message Content intent on the same page. A new token unpairs. Never shown back after save."
-    >
-      <SecretInput
-        secret-key="familiar.connector.discord.token"
-        placeholder="Paste bot token"
-      />
-    </UFormField>
+    <template v-if="enabled">
+      <UFormField
+        :id="settingRowId('familiar.connector.discord.token')"
+        :label="label('familiar.connector.discord.token')"
+        :description="desc('familiar.connector.discord.token')"
+      >
+        <SecretInput
+          secret-key="familiar.connector.discord.token"
+          placeholder="Paste bot token"
+        />
+      </UFormField>
 
-    <UFormField
-      v-show="!filter"
-      label="Connection"
-      description="Invite the bot to a server only you are in, and give it a channel. The invite asks for Manage Webhooks, so each Familiar can post as itself."
-    >
-      <div class="flex flex-wrap items-center gap-2">
-        <UBadge
-          :label="badge.label"
-          :color="badge.color"
-          :icon="badge.icon"
-          variant="subtle"
-        />
-        <span
-          v-if="chat?.bot"
-          class="text-sm text-muted"
-        >
-          as {{ chat.bot.name }}
-        </span>
-        <UButton
-          v-if="chat?.bot"
-          label="Invite bot"
-          icon="i-lucide-user-plus"
-          color="neutral"
-          variant="subtle"
-          size="sm"
-          @click="openInvite"
-        />
-      </div>
-      <p
-        v-if="problem"
-        class="mt-1 text-xs text-error"
+      <UFormField
+        :id="settingRowId('squad.discord.connection')"
+        :label="searchEntry('squad.discord.connection')?.label"
+        :description="searchEntry('squad.discord.connection')?.description"
       >
-        {{ problem }}
-      </p>
-    </UFormField>
-
-    <UFormField
-      v-show="!filter"
-      label="Pairing"
-      :description="
-        chat?.paired
-          ? 'Only you, in the paired channel, can answer. Everyone and everywhere else is ignored.'
-          : 'Press Pair, then run the command it shows in the channel the squad should use.'
-      "
-    >
-      <div
-        v-if="chat?.paired"
-        class="flex flex-wrap items-center gap-2"
-      >
-        <UBadge
-          label="Paired"
-          color="success"
-          variant="subtle"
-          icon="i-lucide-link"
-        />
-        <span class="text-sm text-muted">since {{ pairedSince }}</span>
-        <UButton
-          label="Send test"
-          icon="i-lucide-send"
-          color="neutral"
-          variant="subtle"
-          size="sm"
-          :loading="busy === 'test'"
-          @click="sendTest"
-        />
-        <UButton
-          label="Unpair"
-          icon="i-lucide-unlink"
-          color="error"
-          variant="ghost"
-          size="sm"
-          :loading="busy === 'unpair'"
-          @click="unpair"
-        />
-      </div>
-      <div
-        v-else-if="chat?.pending"
-        class="space-y-2"
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          <UInput
-            :model-value="pairCommand"
-            readonly
-            class="w-64 font-mono"
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <StatusDot
+            :status="status.dot"
+            :label="status.text"
           />
+          <span class="text-sm whitespace-nowrap">
+            {{ status.text
+            }}<span
+              v-if="chat?.bot"
+              class="text-muted"
+            >
+              · {{ chat.bot.name }}</span
+            >
+          </span>
           <UButton
-            label="Copy"
-            icon="i-lucide-copy"
+            v-if="chat?.bot"
+            label="Invite bot"
+            icon="i-lucide-user-plus"
             color="neutral"
             variant="subtle"
             size="sm"
-            @click="copyPairCommand"
-          />
-          <UButton
-            label="New code"
-            icon="i-lucide-refresh-cw"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :loading="busy === 'pair'"
-            @click="pair"
+            @click="openInvite"
           />
         </div>
-        <p class="text-xs text-muted">
-          Run it in the squad's channel. The code works once, for {{ pendingLeft }}.
-        </p>
-      </div>
-      <UButton
-        v-else
-        label="Pair"
-        icon="i-lucide-link"
-        color="neutral"
+      </UFormField>
+      <UAlert
+        v-if="problem"
+        color="error"
         variant="subtle"
-        :loading="busy === 'pair'"
-        :disabled="chat?.state !== 'connected'"
-        @click="pair"
+        icon="i-lucide-circle-alert"
+        title="The chat app can't connect"
+        :description="problem"
+        :actions="[
+          {
+            label: 'Retry',
+            icon: 'i-lucide-refresh-cw',
+            color: 'neutral',
+            variant: 'subtle',
+            loading: busy === 'retry',
+            onClick: retry
+          }
+        ]"
       />
-    </UFormField>
 
-    <UFormField
-      v-show="vis('familiar.connector.answerAsks')"
-      :label="label('familiar.connector.answerAsks')"
-      :description="META['familiar.connector.answerAsks']"
+      <UFormField
+        :id="settingRowId('squad.discord.pairing')"
+        :label="searchEntry('squad.discord.pairing')?.label"
+        :description="searchEntry('squad.discord.pairing')?.description"
+      >
+        <div
+          v-if="chat?.paired"
+          class="flex flex-wrap items-center justify-end gap-2"
+        >
+          <UBadge
+            label="Paired"
+            color="success"
+            variant="subtle"
+            icon="i-lucide-link"
+          />
+          <span class="text-sm text-muted">since {{ pairedSince }}</span>
+          <UButton
+            label="Send test"
+            icon="i-lucide-send"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+            :loading="busy === 'test'"
+            @click="sendTest"
+          />
+          <UButton
+            label="Unpair"
+            icon="i-lucide-unlink"
+            color="error"
+            variant="ghost"
+            size="sm"
+            :loading="busy === 'unpair'"
+            @click="unpairOpen = true"
+          />
+        </div>
+        <div
+          v-else-if="chat?.pending"
+          class="space-y-2"
+        >
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <UInput
+              :model-value="pairCommand"
+              readonly
+              class="w-64 font-mono"
+            />
+            <UButton
+              label="Copy"
+              icon="i-lucide-copy"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              @click="copyPairCommand"
+            />
+            <UButton
+              label="New code"
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :loading="busy === 'pair'"
+              @click="pair"
+            />
+          </div>
+          <p class="text-xs text-muted text-right">
+            Run it in the squad's channel. The code works once, for {{ pendingLeft }}.
+          </p>
+        </div>
+        <UButton
+          v-else
+          label="Pair"
+          icon="i-lucide-link"
+          color="neutral"
+          variant="subtle"
+          :loading="busy === 'pair'"
+          :disabled="chat?.state !== 'connected'"
+          @click="pair"
+        />
+      </UFormField>
+
+      <UFormField
+        :id="settingRowId('familiar.connector.answerAsks')"
+        :label="label('familiar.connector.answerAsks')"
+        :description="desc('familiar.connector.answerAsks')"
+      >
+        <USwitch v-model="answerAsks" />
+      </UFormField>
+    </template>
+
+    <UModal
+      v-model:open="unpairOpen"
+      title="Unpair the chat app?"
+      description="The squad stops posting to the paired channel, and its buttons stop answering, until you pair again."
     >
-      <USwitch v-model="answerAsks" />
-    </UFormField>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            label="Cancel"
+            color="neutral"
+            variant="ghost"
+            @click="unpairOpen = false"
+          />
+          <UButton
+            label="Unpair"
+            color="error"
+            @click="unpair"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { SETTINGS_METADATA } from '@shared/settings'
-import type { FamiliarConnectorStatus } from '@shared/familiar/types'
+import { computed, ref } from 'vue'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
-import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
+import { searchEntry } from '@renderer/composables/useSettingsSearch'
+import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useBusyAction } from '@renderer/composables/useBusyAction'
+import { connectorStatus, type FamiliarConnector } from '@renderer/composables/useFamiliarConnector'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import SecretInput from './SecretInput.vue'
 import { openExternal } from '@renderer/utils/openExternal'
+import SecretInput from './SecretInput.vue'
+import StatusDot from './StatusDot.vue'
 
 const props = defineProps<{
-  filter?: Set<string> | null
+  /** The Squad tab's one status reader, shared with the Discord row. */
+  connector: FamiliarConnector
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { label, desc } = useSettingsFields({})
 const settingsStore = useSettingsStore()
 const toast = useToast()
-
-/** The group's rows, so its heading hides with them under a search. */
-const CHAT_KEYS = [
-  'familiar.connector.enabled',
-  'familiar.connector.discord.token',
-  'familiar.connector.answerAsks'
-] as const
-
-const META = Object.fromEntries(
-  CHAT_KEYS.map((key) => [key, SETTINGS_METADATA.find((s) => s.key === key)?.description])
-) as Record<(typeof CHAT_KEYS)[number], string | undefined>
+const { chat, clock, refresh } = props.connector
 
 const enabled = computed({
   get: () => settingsStore.get('familiar.connector.enabled') as boolean,
@@ -206,25 +220,18 @@ const enabled = computed({
 const answerAsks = computed({
   get: () => settingsStore.get('familiar.connector.answerAsks') as boolean,
   set: (on: boolean) => {
-    void settingsStore.set('familiar.connector.answerAsks', on)
+    void settingsStore.set('familiar.connector.answerAsks', on).then((saved) => {
+      if (saved) void refresh()
+    })
   }
 })
 
-const chat = ref<FamiliarConnectorStatus | null>(null)
-const clock = ref(Date.now())
 const { busy, run } = useBusyAction()
+const unpairOpen = ref(false)
 
-const BADGES: Record<
-  FamiliarConnectorStatus['state'],
-  { label: string; color: 'neutral' | 'warning' | 'success' | 'error'; icon: string }
-> = {
-  off: { label: 'Off', color: 'neutral', icon: 'i-lucide-circle-off' },
-  connecting: { label: 'Connecting', color: 'warning', icon: 'i-lucide-loader' },
-  connected: { label: 'Connected', color: 'success', icon: 'i-lucide-circle-check' },
-  error: { label: 'Error', color: 'error', icon: 'i-lucide-circle-alert' }
-}
-
-const badge = computed(() => BADGES[chat.value?.state ?? 'off'])
+const status = computed(() =>
+  connectorStatus(chat.value, enabled.value, !!settingsStore.get('familiar.enabled'))
+)
 
 const problem = computed(
   () => chat.value?.tokenError ?? (chat.value?.state === 'error' ? chat.value.message : undefined)
@@ -242,26 +249,8 @@ const pairedSince = computed(() =>
   chat.value?.paired ? new Date(chat.value.paired.pairedAt).toLocaleString() : ''
 )
 
-/** Read the chat app's state. Quiet on failure: it's a poll, and the squad may be off. */
-async function refresh(): Promise<void> {
-  if (!settingsStore.get('familiar.enabled')) {
-    chat.value = null
-    return
-  }
-  const before = chat.value?.pending ?? null
-  try {
-    chat.value = await window.api.familiarConnectorStatus()
-  } catch {
-    chat.value = null
-    return
-  }
-  const after = chat.value
-  if (before && !after.pending && !after.paired && Date.now() >= before.expiresAt) {
-    notifyError({
-      title: 'The pairing code ran out',
-      description: 'Press Pair for a new code, then run /pair in the channel within 10 minutes.'
-    })
-  }
+function retry(): Promise<boolean> {
+  return run('retry', "Couldn't read the chat app's state", refresh)
 }
 
 function pair(): Promise<boolean> {
@@ -285,6 +274,7 @@ function sendTest(): Promise<boolean> {
 }
 
 function unpair(): Promise<boolean> {
+  unpairOpen.value = false
   return run('unpair', "Couldn't unpair the chat app", async () => {
     await window.api.familiarConnectorUnpair()
     await refresh()
@@ -305,41 +295,4 @@ async function openInvite(): Promise<void> {
   if (!url) return
   await openExternal(url)
 }
-
-// A new token reconnects in main; read the state again once it's saved.
-const secrets = useSecretsStatus()
-watch(
-  () => secrets.value?.configured['familiar.connector.discord.token'],
-  () => void refresh()
-)
-watch(
-  () => settingsStore.get('familiar.enabled'),
-  () => void refresh()
-)
-
-// Connecting, and an open code, change without a broadcast: poll while either lasts.
-let timer: ReturnType<typeof setInterval> | null = null
-let ticks = 0
-function tick(): void {
-  clock.value = Date.now()
-  const c = chat.value
-  if (!c || (c.state !== 'connecting' && !c.pending)) return
-  const expired = !!c.pending && clock.value >= c.pending.expiresAt
-  if (expired || ++ticks % 3 === 0) void refresh()
-}
-
-let unsubscribe: (() => void) | null = null
-
-onMounted(() => {
-  void refresh()
-  timer = setInterval(tick, 1000)
-  unsubscribe = window.api.onFamiliarChanged((change) => {
-    if (change.topic === 'connector') void refresh()
-  })
-})
-
-onBeforeUnmount(() => {
-  unsubscribe?.()
-  if (timer) clearInterval(timer)
-})
 </script>

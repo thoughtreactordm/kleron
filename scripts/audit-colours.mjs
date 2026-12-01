@@ -33,7 +33,7 @@ const CHECKS = [
   ['palette utility', new RegExp(`\\b(?:${UTILITIES})-(?:${PALETTES})-\\d{2,3}\\b`, 'g')],
   ['palette utility', new RegExp(`\\b(?:${UTILITIES})-(?:white|black)\\b`, 'g')],
   ['palette variable', new RegExp(`--color-(?:${PALETTES}|white|black)\\b`, 'g')],
-  ['hex colour', /(?<![\w&#-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/g],
+  ['hex colour', /(?<![\w&#-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g],
   ['colour function', /\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(\s*[\d.]/g],
   [
     'colour keyword',

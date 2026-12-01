@@ -178,7 +178,7 @@ const ALL_STEPS: OnboardingStep[] = [
     title: 'Agents & Models',
     description: 'Connect at least one coding agent',
     icon: 'i-lucide-bot',
-    body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Agent Runtimes.)',
+    body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Providers.)',
     blockedHint: 'Connect at least one agent to continue'
   },
   {

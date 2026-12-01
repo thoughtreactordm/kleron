@@ -5,6 +5,7 @@ import { computed, type ComputedRef } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import { useEditorPanel } from './useEditorPanel'
 import { useSpacesStrip } from './useSpacesStrip'
+import { openSettingsAt } from './openSettingsAt'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
 
@@ -25,6 +26,8 @@ export interface FamiliarControls {
   pause: ComputedRef<FamiliarAction | null>
   domainFile: ComputedRef<FamiliarAction>
   switchOnOff: ComputedRef<FamiliarAction>
+  /** Its page in Settings → Squad (spec-settings-squad SQ9). */
+  settings: ComputedRef<FamiliarAction>
 }
 
 /**
@@ -127,5 +130,11 @@ export function useFamiliarControls(
     )
   })
 
-  return { badge, pause, domainFile, switchOnOff }
+  const settings = computed(() =>
+    action('open the settings of', 'Settings', 'i-lucide-settings', async () => {
+      openSettingsAt({ section: 'squad', item: familiar().id })
+    })
+  )
+
+  return { badge, pause, domainFile, switchOnOff, settings }
 }

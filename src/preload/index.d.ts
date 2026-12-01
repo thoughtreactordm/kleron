@@ -44,7 +44,9 @@ import type {
   LspServerStatus,
   LspRegistrySnapshot,
   LspUserServerInput,
-  LspAddServerResult
+  LspUserServerScope,
+  LspAddServerResult,
+  LspRemoveServerResult
 } from '../shared/lsp'
 
 declare global {
@@ -827,7 +829,16 @@ declare global {
       lspStatuses: () => Promise<LspServerStatus[]>
       lspLanguages: () => Promise<string[]>
       lspRegistry: () => Promise<LspRegistrySnapshot>
-      lspAddUserServer: (input: LspUserServerInput) => Promise<LspAddServerResult>
+      lspAddUserServer: (
+        input: LspUserServerInput,
+        at?: { scope?: LspUserServerScope; index?: number }
+      ) => Promise<LspAddServerResult>
+      lspUpdateUserServer: (
+        scope: LspUserServerScope,
+        id: string,
+        input: LspUserServerInput
+      ) => Promise<LspAddServerResult>
+      lspRemoveUserServer: (scope: LspUserServerScope, id: string) => Promise<LspRemoveServerResult>
       onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
@@ -882,7 +893,7 @@ declare global {
         configs: import('../shared/previewConfig').PreviewBuildConfig[],
         projectPath?: string
       ) => Promise<void>
-      previewConfigSetActive: (name: string, projectPath?: string) => Promise<void>
+      previewConfigSetActive: (id: string, projectPath?: string) => Promise<void>
       onPreviewConfigChanged: (
         callback: (payload: {
           projectPath: string
@@ -893,6 +904,8 @@ declare global {
       widgetsDiscover: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
       widgetsReload: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
       widgetsOpenExternal: (url: string) => Promise<void>
+      /** Open `~/.kleron/widgets/`, or reveal one widget's folder in it. */
+      widgetsOpenFolder: (id?: string) => Promise<void>
       widgetsCall: (req: {
         widgetId: string
         name: string
@@ -1072,7 +1085,7 @@ declare global {
       ) => Promise<import('../shared/kanban').Workstream>
       workstreamDelete: (tag: string) => Promise<boolean>
       workstreamSetProjectConfig: (
-        config: import('../shared/kanban').WorkstreamConfig | null
+        config: Partial<import('../shared/kanban').WorkstreamConfig> | null
       ) => Promise<void>
       onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)

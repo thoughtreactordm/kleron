@@ -1,7 +1,7 @@
 ---
 taskId: 01M8Q53MYA7VTBZC8TDF8VHZSC
 title: Settings navigation can target an item inside a section
-status: backlog
+status: done
 priority: medium
 labels:
   - settings
@@ -11,9 +11,9 @@ workstream: WS45
 workstreamId: WS45-3
 dependsOn:
   - 01M8Q53CQE36KESQF8BSK5XE02
-order: 62
+order: 0
 created: '2026-11-30T21:17:24.296Z'
-updated: '2026-11-30T21:17:24.296Z'
+updated: '2026-11-30T22:29:05.403Z'
 ---
 Spec: [[spec-settings-collections]] § Shared building blocks (Navigation), [[spec-settings-routing]] RS14, [[spec-settings-small-collections]] § Before this ships, [[spec-settings-providers]] § Before this ships.
 

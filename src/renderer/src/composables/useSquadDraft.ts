@@ -6,6 +6,7 @@ import { computed, ref, type ComputedRef } from 'vue'
 import type { FamiliarId, SquadListEntry } from '@shared/familiar/squad'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { ALLOWANCE_KEY, useSquadAllowance } from './useSquadAllowance'
 
 export interface SquadDraft {
   /** The squad's domain files, on or off; empty until the list loads. */
@@ -27,6 +28,7 @@ export function useSquadDraft(): SquadDraft {
 
   const picks = ref<Record<FamiliarId, boolean>>({})
   const pickedAllowance = ref<number | null>(null)
+  const allowanceEditor = useSquadAllowance()
 
   const familiars = computed(() => squad.list?.familiars ?? [])
   const loaded = computed(() => squad.list !== null)
@@ -36,9 +38,7 @@ export function useSquadDraft(): SquadDraft {
 
   const onCount = computed(() => familiars.value.filter((f) => isOn(f.id)).length)
 
-  const allowance = computed(
-    () => pickedAllowance.value ?? settings.get('familiar.squad.allowanceUsdPerWeek')
-  )
+  const allowance = computed(() => pickedAllowance.value ?? settings.get(ALLOWANCE_KEY))
 
   async function start(): Promise<void> {
     // Offs first, so the ons fit under the cap.
@@ -48,8 +48,8 @@ export function useSquadDraft(): SquadDraft {
       .sort((a, b) => Number(a.on) - Number(b.on))
     for (const c of changes) await squad.setOn(c.id, c.on)
     const usd = pickedAllowance.value
-    if (usd !== null && usd !== settings.get('familiar.squad.allowanceUsdPerWeek')) {
-      await settings.set('familiar.squad.allowanceUsdPerWeek', usd)
+    if (usd !== null && usd !== settings.get(ALLOWANCE_KEY)) {
+      if (!(await allowanceEditor.set(usd))) throw new Error("The weekly allowance didn't save.")
     }
     await settings.set('familiar.enabled', true)
   }

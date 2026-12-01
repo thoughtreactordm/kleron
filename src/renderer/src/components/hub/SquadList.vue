@@ -1,403 +1,255 @@
 <template>
-  <!-- The squad list (spec-familiar-squad U7, U9, R11): add a Familiar, switch
-       each on and off, open its thread or domain file, change its look, reset or remove it.
-       It reads the familiars folder even while the squad is off. -->
-  <UCard
-    variant="outline"
-    :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-0 sm:p-0' }"
-  >
-    <template #header>
-      <div class="flex items-center gap-2">
-        <UIcon
-          name="i-lucide-paw-print"
-          class="size-4 text-muted"
-        />
-        <h2 class="type-item-title flex-1 text-highlighted">Your squad</h2>
-        <span
-          v-if="list"
-          class="type-micro text-dimmed"
-          >{{ onCount }} of {{ cap }} on</span
-        >
+  <!-- The squad roster (spec-settings-squad SQ3, spec-familiar-squad U7, U9, R11): every
+       domain file as a drill row, Built in then Yours, with what each is doing and its
+       on/off switch. A row opens the Familiar's page (or a broken file's). It reads the
+       familiars folder even while the squad is off, so you can pick who starts. -->
+  <div v-if="!filter || rows.length">
+    <InventoryList
+      title="Squad"
+      :description="
+        list ? `${onCount} of ${cap} switched on. Each Familiar owns one domain.` : undefined
+      "
+      :groups="groups"
+      :columns="columns"
+      drill
+      :glow="glow"
+      :filterable="false"
+      :loading="!list && !squad.listError"
+      :error="
+        squad.listError ? { title: `Couldn't read the squad`, description: squad.listError } : null
+      "
+      :empty="{
+        icon: 'i-lucide-paw-print',
+        title: 'No Familiars in the squad',
+        description: list?.removedBuiltIns.length
+          ? 'Add one with New Familiar, or restore the built-ins from the ⋯ menu.'
+          : 'Add one with New Familiar.'
+      }"
+      @open="(r) => emit('open', r.id)"
+      @refresh="retry"
+    >
+      <template #toolbar>
         <UButton
-          label="New Familiar"
           icon="i-lucide-plus"
-          size="xs"
-          color="neutral"
-          variant="soft"
+          label="New Familiar"
+          size="sm"
+          variant="subtle"
           @click="newOpen = true"
         />
         <UDropdownMenu :items="headerMenu">
           <UButton
             icon="i-lucide-ellipsis"
-            size="xs"
+            size="sm"
             color="neutral"
             variant="ghost"
             aria-label="Squad menu"
           />
         </UDropdownMenu>
-      </div>
-    </template>
+      </template>
 
-    <div
-      v-if="!list"
-      class="flex flex-col gap-2 p-4"
-    >
-      <USkeleton
-        v-for="n in 2"
-        :key="n"
-        class="h-10"
-      />
-    </div>
-    <p
-      v-else-if="!list.familiars.length && !list.broken.length"
-      class="type-supporting px-4 py-3 text-muted"
-    >
-      No Familiars in the squad.
-      {{
-        list.removedBuiltIns.length
-          ? 'Add one with New Familiar, or restore the built-ins from the menu.'
-          : 'Add one with New Familiar.'
-      }}
-    </p>
-    <ul
-      v-else
-      class="divide-y divide-default"
-    >
-      <li
-        v-for="f in list.familiars"
-        :key="f.id"
-        class="flex items-center gap-3 px-4 py-2.5"
-      >
+      <template #avatar-cell="{ row }">
         <FamiliarAvatar
-          :look="squadLook(f)"
-          :expression="f.on ? 'idle' : 'asleep'"
-          :size="32"
-          :badge="false"
-          :class="!f.on && 'opacity-70'"
+          v-if="row.original.familiar"
+          :look="squadLook(row.original.familiar)"
+          :expression="faceOf(row.original)"
+          :size="28"
+          :class="row.original.status.dot === 'off' && 'opacity-60'"
         />
-        <div
-          class="min-w-0 flex-1"
-          :class="!f.on && 'opacity-70'"
-        >
-          <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold text-highlighted">{{ f.name }}</span>
-            <UBadge
-              v-if="f.builtIn"
-              label="Built in"
-              color="neutral"
-              variant="soft"
-              size="sm"
-            />
-          </div>
-          <p class="type-supporting truncate text-muted">{{ f.outcome }}</p>
+        <UIcon
+          v-else
+          name="i-lucide-file-warning"
+          class="size-7 p-0.5 text-error block"
+        />
+      </template>
+
+      <template #name-cell="{ row }">
+        <div class="min-w-0">
+          <p
+            class="type-item-title truncate"
+            :class="!row.original.familiar && 'font-mono'"
+          >
+            {{ row.original.name }}
+          </p>
+          <p class="text-xs text-muted truncate max-w-md">{{ row.original.line }}</p>
+          <p
+            v-if="row.original.notes.length"
+            class="text-xs text-highlighted truncate max-w-sm"
+          >
+            {{ row.original.notes.join(' · ') }}
+          </p>
         </div>
+      </template>
+
+      <!-- Justify the block right, not just its text, so the detail sits under the status. -->
+      <template #status-cell="{ row }">
+        <div class="flex justify-end">
+          <div class="min-w-0 text-right">
+            <div class="flex items-center justify-end gap-2">
+              <StatusDot
+                :status="row.original.status.dot"
+                :label="row.original.status.text"
+              />
+              <span class="text-sm whitespace-nowrap">{{ row.original.status.text }}</span>
+            </div>
+            <p
+              v-if="row.original.status.detail"
+              class="text-xs text-muted truncate max-w-48"
+            >
+              {{ row.original.status.detail }}
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <template #switch-cell="{ row }">
         <UTooltip
-          :text="atCap(f) ? DOMAIN_CAP_HINT : undefined"
-          :disabled="!atCap(f)"
+          v-if="row.original.familiar"
+          :text="atCap(row.original.familiar) ? DOMAIN_CAP_HINT : undefined"
+          :disabled="!atCap(row.original.familiar)"
         >
           <USwitch
-            :model-value="f.on"
-            :disabled="atCap(f) || busy.has(f.id)"
-            :loading="busy.has(f.id)"
-            :aria-label="`${f.name} on`"
-            @update:model-value="switchOn(f, $event)"
+            :model-value="row.original.familiar.on"
+            :disabled="atCap(row.original.familiar) || busy.has(row.original.id)"
+            :loading="busy.has(row.original.id)"
+            :aria-label="`${row.original.name} on`"
+            @update:model-value="switchOn(row.original.familiar, $event)"
           />
         </UTooltip>
-        <UDropdownMenu :items="rowMenu(f)">
-          <UButton
-            icon="i-lucide-ellipsis"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            :aria-label="`${f.name} menu`"
-          />
-        </UDropdownMenu>
-      </li>
-      <li
-        v-for="b in list.broken"
-        :key="b.id"
-        class="flex items-center gap-3 px-4 py-2.5"
-      >
-        <UIcon
-          name="i-lucide-file-warning"
-          class="size-8 shrink-0 p-1 text-error"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <span class="font-mono text-sm text-highlighted">{{ b.id }}.md</span>
-            <UBadge
-              label="Won't load"
-              color="error"
-              variant="soft"
-              size="sm"
-            />
-          </div>
-          <p class="type-supporting truncate text-muted">{{ b.error }}</p>
-        </div>
-        <UDropdownMenu :items="brokenMenu(b)">
-          <UButton
-            icon="i-lucide-ellipsis"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            :aria-label="`${b.id} menu`"
-          />
-        </UDropdownMenu>
-      </li>
-    </ul>
+      </template>
+    </InventoryList>
 
     <SquadNewFamiliarModal v-model:open="newOpen" />
-
-    <UModal
-      v-model:open="lookOpen"
-      :title="lookFor ? `Change ${lookFor.name}'s look` : 'Change look'"
-      :ui="{ content: 'sm:max-w-xl' }"
-    >
-      <template #body>
-        <FamiliarAvatarPicker
-          v-if="lookFor"
-          :look="squadLook(lookFor)"
-          :save="saveLook"
-          :name="lookFor.name"
-          :tones="false"
-          @saved="lookOpen = false"
-        />
-      </template>
-    </UModal>
-
-    <UModal
-      v-model:open="confirmOpen"
-      :title="confirming?.title"
-      :description="confirming?.description"
-    >
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton
-            label="Cancel"
-            color="neutral"
-            variant="ghost"
-            @click="confirmOpen = false"
-          />
-          <UButton
-            :label="confirming?.label"
-            color="error"
-            :loading="confirmRunning"
-            @click="runConfirm"
-          />
-        </div>
-      </template>
-    </UModal>
-  </UCard>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
-import { DOMAIN_CAP_HINT, type SquadList, type SquadListEntry } from '@shared/familiar/squad'
-import type { FamiliarAvatar as FamiliarLook } from '@shared/familiar/types'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import { DOMAIN_CAP_HINT, type SquadListEntry } from '@shared/familiar/squad'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
-import FamiliarAvatarPicker from '@renderer/components/panels/familiar/avatar/FamiliarAvatarPicker.vue'
-import { useOpenDomainFile } from '@renderer/composables/useFamiliarControls'
-import { squadLook } from '@renderer/composables/useSquadCard'
-import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import InventoryList from '@renderer/components/settings/InventoryList.vue'
+import StatusDot from '@renderer/components/settings/StatusDot.vue'
+import type { InventoryGroup } from '@renderer/composables/useInventoryList'
+import { itemsMatching } from '@renderer/composables/useSettingsItems'
+import { searchEntry } from '@renderer/composables/useSettingsSearch'
+import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import {
+  FAMILIAR_PAGE_FIELDS,
+  squadRunStatus,
+  useSquadRoster,
+  type SquadRunStatus
+} from '@renderer/composables/useSquadRoster'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
-import { notifyError } from '@renderer/utils/notifyError'
 import SquadNewFamiliarModal from './SquadNewFamiliarModal.vue'
 
+const props = withDefaults(
+  defineProps<{
+    /** The Settings search filter (RS14): a match on a page's field notes every row. */
+    filter?: Set<string> | null
+    /** The row a Familiar's page just came back to (SettingsDrill). */
+    glow?: string | null
+  }>(),
+  { filter: null, glow: null }
+)
+const emit = defineEmits<{ open: [id: string] }>()
+
 const squad = useSquadStatusStore()
-const settings = useSettingsStore()
-const settingsNavigation = useSettingsNavigationStore()
-const threads = useSquadThreads()
-const openDomainFile = useOpenDomainFile()
+const { list, squadOn, cap, onCount, atCap, busy, switchOn, act } = useSquadRoster()
 
 onMounted(() => {
   squad.ensureLoaded()
   void squad.refresh()
 })
 
-const list = computed(() => squad.list)
-const squadOn = computed(() => !!settings.get('familiar.enabled'))
-const cap = computed(() => settings.get('familiar.squad.maxDomains'))
-const onCount = computed(() => list.value?.familiars.filter((f) => f.on).length ?? 0)
-const atCap = (f: SquadListEntry): boolean => !f.on && onCount.value >= cap.value
-
-/** Familiars whose switch is mid-write. */
-const busy = ref(new Set<string>())
-
-/** Run a list action, toasting what failed. */
-async function act(what: string, run: () => Promise<void>): Promise<void> {
-  try {
-    await run()
-  } catch (error) {
-    notifyError({ title: `Couldn't ${what}`, error })
-  }
+function retry(): void {
+  // refresh() keeps its failure on listError, which the list shows.
+  void squad.refresh()
 }
 
-async function switchOn(f: SquadListEntry, on: boolean): Promise<void> {
-  busy.value = new Set(busy.value).add(f.id)
-  await act(`switch ${f.name} ${on ? 'on' : 'off'}`, () => squad.setOn(f.id, on))
-  const next = new Set(busy.value)
-  next.delete(f.id)
-  busy.value = next
+interface RosterRow {
+  id: string
+  name: string
+  /** The outcome, or why a file won't load. */
+  line: string
+  /** In search: the matched fields on this row's page. */
+  notes: string[]
+  status: SquadRunStatus
+  builtIn: boolean
+  familiar?: SquadListEntry
 }
 
-/** The thread and the editor show behind Settings: get it out of the way. */
-function leaveSettings(): void {
-  settingsNavigation.close()
+const matchedFields = computed(() =>
+  props.filter ? FAMILIAR_PAGE_FIELDS.filter((id) => props.filter!.has(id)) : []
+)
+
+const rows = computed<RosterRow[]>(() => {
+  const l = list.value
+  if (!l) return []
+  const filter = props.filter
+  // A name match lists that Familiar; a match on a page field lists them all.
+  const named = itemsMatching(filter, 'squad')
+  const all = !filter || matchedFields.value.length > 0
+  // A section-wide match hits every field: notes then say nothing, so leave them off.
+  const notes =
+    matchedFields.value.length < FAMILIAR_PAGE_FIELDS.length
+      ? matchedFields.value.map((id) => searchEntry(id)?.label ?? id)
+      : []
+  const familiars = l.familiars.map(
+    (f): RosterRow => ({
+      id: f.id,
+      name: f.name,
+      line: f.outcome,
+      notes,
+      status: squadRunStatus(f, squad.statusFor(f.id), squadOn.value),
+      builtIn: f.builtIn,
+      familiar: f
+    })
+  )
+  const broken = l.broken.map(
+    (b): RosterRow => ({
+      id: b.id,
+      name: `${b.id}.md`,
+      line: b.error,
+      notes: [],
+      status: { dot: 'failed', text: "Won't load" },
+      builtIn: b.builtIn
+    })
+  )
+  // A broken file has no page fields, so only its name finds it.
+  return [
+    ...familiars.filter((r) => all || named?.has(r.id)),
+    ...broken.filter((r) => !filter || named?.has(r.id))
+  ]
+})
+
+const groups = computed<InventoryGroup<RosterRow>[]>(() =>
+  [
+    { id: 'built-in', label: 'Built in', items: rows.value.filter((r) => r.builtIn) },
+    { id: 'yours', label: 'Yours', items: rows.value.filter((r) => !r.builtIn) }
+  ].filter((g) => g.items.length)
+)
+
+const columns: TableColumn<RosterRow>[] = [
+  { id: 'avatar', meta: { class: { td: 'w-12 pr-0' } } },
+  { id: 'name' },
+  { id: 'status' },
+  { id: 'switch', meta: { class: { td: 'w-14 pl-0' } } }
+]
+
+function faceOf(r: RosterRow): FamiliarExpression {
+  if (r.status.dot === 'off') return 'asleep'
+  return squadExpression(squad.statusFor(r.id)?.state ?? 'idle')
 }
 
 const newOpen = ref(false)
 
-const lookOpen = ref(false)
-const lookFor = ref<SquadListEntry | null>(null)
-function changeLook(f: SquadListEntry): void {
-  lookFor.value = f
-  lookOpen.value = true
-}
-function saveLook(look: FamiliarLook): Promise<void> {
-  const f = lookFor.value
-  if (!f) return Promise.resolve()
-  // The picker keeps the look's tone (R29, U20): the file keeps the animal, fur, accent and tone.
-  return squad.setLook(f.id, {
-    species: look.species,
-    color: look.color,
-    accent: look.eye,
-    tone: look.tone
-  })
-}
-
-interface Confirming {
-  title: string
-  description: string
-  label: string
-  run: () => Promise<void>
-}
-const confirmOpen = ref(false)
-const confirming = ref<Confirming | null>(null)
-const confirmRunning = ref(false)
-function confirm(c: Confirming): void {
-  confirming.value = c
-  confirmOpen.value = true
-}
-async function runConfirm(): Promise<void> {
-  const c = confirming.value
-  if (!c) return
-  confirmRunning.value = true
-  try {
-    await c.run()
-  } finally {
-    confirmRunning.value = false
-    confirmOpen.value = false
+const headerMenu = computed((): DropdownMenuItem[] => [
+  {
+    label: 'Restore removed built-ins',
+    icon: 'i-lucide-rotate-ccw',
+    disabled: !list.value?.removedBuiltIns.length,
+    onSelect: () => void act('restore the built-in Familiars', () => squad.restoreBuiltIns())
   }
-}
-
-function confirmReset(id: string, name: string): void {
-  confirm({
-    title: `Reset ${name} to built-in?`,
-    description: `${id}.md goes back to the file Kleron ships. Your edits to it are lost. Its switch stays as it is.`,
-    label: 'Reset',
-    run: () => act(`reset ${name}`, () => squad.resetBuiltIn(id))
-  })
-}
-
-function confirmRemove(id: string, name: string, builtIn: boolean): void {
-  confirm({
-    title: `Remove ${name}?`,
-    description: builtIn
-      ? `${id}.md is deleted. You can bring the shipped file back from the squad menu's Restore removed built-ins.`
-      : `${id}.md is deleted, and this can't be undone.`,
-    label: 'Remove',
-    run: () => act(`remove ${name}`, () => squad.remove(id))
-  })
-}
-
-function rowMenu(f: SquadListEntry): DropdownMenuItem[][] {
-  return [
-    [
-      {
-        label: 'Open thread',
-        icon: 'i-lucide-message-circle',
-        disabled: !squadOn.value,
-        // openThread reports its own failures.
-        onSelect: () => {
-          leaveSettings()
-          void threads.openThread(f.id)
-        }
-      },
-      {
-        label: 'Edit domain file',
-        icon: 'i-lucide-file-pen',
-        onSelect: () => {
-          leaveSettings()
-          void act(`open ${f.name}'s domain file`, () => openDomainFile(f.id))
-        }
-      },
-      { label: 'Change look', icon: 'i-lucide-palette', onSelect: () => changeLook(f) }
-    ],
-    [
-      ...(f.builtIn
-        ? [
-            {
-              label: 'Reset to built-in',
-              icon: 'i-lucide-rotate-ccw',
-              onSelect: () => confirmReset(f.id, f.name)
-            }
-          ]
-        : []),
-      {
-        label: 'Remove',
-        icon: 'i-lucide-trash-2',
-        color: 'error' as const,
-        onSelect: () => confirmRemove(f.id, f.name, f.builtIn)
-      }
-    ]
-  ]
-}
-
-function brokenMenu(b: SquadList['broken'][number]): DropdownMenuItem[][] {
-  return [
-    [
-      {
-        label: 'Edit domain file',
-        icon: 'i-lucide-file-pen',
-        onSelect: () => {
-          leaveSettings()
-          void act(`open ${b.id}.md`, () => openDomainFile(b.id))
-        }
-      }
-    ],
-    [
-      ...(b.builtIn
-        ? [
-            {
-              label: 'Reset to built-in',
-              icon: 'i-lucide-rotate-ccw',
-              onSelect: () => confirmReset(b.id, `${b.id}.md`)
-            }
-          ]
-        : []),
-      {
-        label: 'Remove',
-        icon: 'i-lucide-trash-2',
-        color: 'error' as const,
-        onSelect: () => confirmRemove(b.id, `${b.id}.md`, b.builtIn)
-      }
-    ]
-  ]
-}
-
-const headerMenu = computed((): DropdownMenuItem[] => {
-  const removed = list.value?.removedBuiltIns ?? []
-  return [
-    { label: 'New Familiar…', icon: 'i-lucide-plus', onSelect: () => (newOpen.value = true) },
-    {
-      label: 'Restore removed built-ins',
-      icon: 'i-lucide-rotate-ccw',
-      disabled: !removed.length,
-      onSelect: () => void act('restore the built-in Familiars', () => squad.restoreBuiltIns())
-    }
-  ]
-})
+])
 </script>

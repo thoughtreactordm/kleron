@@ -37,11 +37,9 @@ describe('settings descriptions', () => {
     // A tab that labels a field with label('key') reads its text with desc('key'),
     // so the tab and settings search cannot drift apart. Tabs that phrase a
     // setting for a narrower context (the per-project workstream override) opt out.
-    const OPT_OUT = new Set(['SettingsWorkstreamProjectOverride.vue'])
     const ALLOWED_KEYS = new Set(['familiar.connector.discord.token']) // setup steps
     const offenders: string[] = []
     for (const file of readdirSync(SETTINGS_DIR).filter((f) => f.endsWith('.vue'))) {
-      if (OPT_OUT.has(file)) continue
       const source = readFileSync(join(SETTINGS_DIR, file), 'utf8')
       for (const [tag] of source.matchAll(/<UFormField\b[^>]*?>/gs)) {
         const key = tag.match(/:label="label\('([^']+)'\)"/)?.[1]

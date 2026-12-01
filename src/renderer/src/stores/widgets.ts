@@ -340,7 +340,7 @@ export const useWidgetStore = defineStore('widgets', () => {
           {
             label: 'Open Settings',
             icon: 'i-lucide-settings',
-            onClick: () => openSettingsAt({ section: 'widgets' })
+            onClick: () => openSettingsAt({ section: 'widgets', item: id })
           }
         ]
       })
@@ -488,6 +488,18 @@ export const useWidgetStore = defineStore('widgets', () => {
     applyDiscovery(results)
   }
 
+  /** Open `~/.kleron/widgets/`, or reveal one widget's folder. Reports its own failure. */
+  async function openWidgetsFolder(id?: string): Promise<void> {
+    try {
+      await window.api.widgetsOpenFolder(id)
+    } catch (error) {
+      notifyError({
+        title: id ? 'Could not show the widget folder' : 'Could not open the widgets folder',
+        error
+      })
+    }
+  }
+
   function unregister(widgetId: string): void {
     stop(widgetId)
     _builtinSetups.delete(widgetId)
@@ -517,6 +529,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   return {
     widgets,
     skipped,
+    openWidgetsFolder,
     allWidgets,
     activeWidgets,
     register,

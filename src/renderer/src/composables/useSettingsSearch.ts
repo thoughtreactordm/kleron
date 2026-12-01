@@ -1,12 +1,15 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { SETTINGS_METADATA, SETTINGS_SECTIONS, type SettingsSectionId } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { PROFILE_FIELDS, profileFieldKey } from '@renderer/utils/routingProfileFields'
 
 export interface SearchableEntry {
   id: string
   section: SettingsSectionId
   label: string
   description: string
+  /** The collection row it's edited in (`SettingMetadata.item`), when it has one. */
+  item?: string
 }
 
 /**
@@ -42,25 +45,11 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       'Sizes of caches, speech models, delegate leftovers, chat history per space, backups and logs, with actions to clear them'
   },
   {
-    id: 'accounts.list',
-    section: 'accounts',
-    label: 'Agent Accounts',
+    id: 'providers.list',
+    section: 'providers',
+    label: 'Agents and models',
     description:
-      'Sign-in state for Claude, Codex, Kiro, Antigravity, OpenRouter and Vercel AI Gateway, with sign-in and re-check shortcuts'
-  },
-  {
-    id: 'antigravity.status',
-    section: 'agents',
-    label: 'Antigravity CLI Status',
-    description:
-      'Whether agy is installed and signed in, the Google plan or API key it runs on, and the sign-in remedies'
-  },
-  {
-    id: 'kiro.status',
-    section: 'agents',
-    label: 'Kiro CLI Status',
-    description:
-      'Detected kiro-cli version, whether it is new enough for ACP, and the login and doctor remedies'
+      'Sign-in and status for Claude, Codex, Cursor, Antigravity, Kiro, OpenRouter, Vercel AI Gateway and Ollama'
   },
   {
     id: 'preview.buildConfigs',
@@ -68,7 +57,51 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     label: 'Build Configurations',
     description:
       'Named dev-server commands for each project folder, and which one the Preview panel runs'
-  }
+  },
+  // The Discord page's controls that aren't settings keys (spec-settings-squad SQ6, SQ9).
+  {
+    id: 'squad.discord.connection',
+    section: 'squad',
+    item: 'discord',
+    label: 'Connection',
+    description:
+      'Invite the bot to a server only you are in, and give it a channel. The invite asks for Manage Webhooks, so each Familiar can post as itself.'
+  },
+  {
+    id: 'squad.discord.pairing',
+    section: 'squad',
+    item: 'discord',
+    label: 'Pairing',
+    description:
+      'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
+  },
+  // A Familiar's page (spec-settings-squad SQ4, SQ9): a match lists every Familiar.
+  {
+    id: 'squad.familiar.look',
+    section: 'squad',
+    label: 'Look',
+    description:
+      "A Familiar's animal, fur and accent: how it shows on the Hub, in its thread and as its chat app avatar."
+  },
+  {
+    id: 'squad.familiar.domain',
+    section: 'squad',
+    label: 'Domain file',
+    description: "A Familiar's outcome, triggers, agent and playbook, in a markdown file you edit."
+  },
+  {
+    id: 'squad.memory',
+    section: 'squad',
+    label: 'Memory',
+    description: 'What the squad remembers between jobs: about you, each Familiar, and each space.'
+  },
+  // Routing profile fields (RS14): a match lists every profile with its value.
+  ...PROFILE_FIELDS.map((f) => ({
+    id: profileFieldKey(f.field),
+    section: 'routing' as const,
+    label: f.label,
+    description: f.description
+  }))
 ]
 
 /** Every searchable setting: all visible metadata entries plus the extras above. */
@@ -77,7 +110,8 @@ export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
     id: m.key as string,
     section: m.group,
     label: m.label,
-    description: m.description
+    description: m.description,
+    item: m.item
   })),
   ...EXTRA_ENTRIES
 ]
@@ -95,7 +129,14 @@ const SECTION_SEARCH_TEXT = new Map<SettingsSectionId, string>(
   ])
 )
 
-export function useSettingsSearch(query: Ref<string>): {
+/**
+ * `items` adds entries known only at run time (rows like widgets, ids from
+ * `itemEntryId`), so a search for a row's name finds it.
+ */
+export function useSettingsSearch(
+  query: Ref<string>,
+  items: () => readonly SearchableEntry[] = () => []
+): {
   hasQuery: ComputedRef<boolean>
   matchedEntries: ComputedRef<Set<string> | null>
   matchedSections: ComputedRef<Set<string> | null>
@@ -103,6 +144,8 @@ export function useSettingsSearch(query: Ref<string>): {
 } {
   const normalizedQuery = computed(() => query.value.trim().toLowerCase())
   const hasQuery = computed(() => normalizedQuery.value.length > 0)
+
+  const registry = computed(() => [...SEARCH_REGISTRY, ...items()])
 
   const matchedEntries = computed<Set<string> | null>(() => {
     if (!hasQuery.value) return null
@@ -113,7 +156,7 @@ export function useSettingsSearch(query: Ref<string>): {
     }
     const matched = new Set<string>()
 
-    for (const entry of SEARCH_REGISTRY) {
+    for (const entry of registry.value) {
       const sectionText = SECTION_SEARCH_TEXT.get(entry.section) ?? ''
       const searchText = `${entry.id} ${entry.label} ${entry.description}`.toLowerCase()
       if (sectionText.includes(q) || searchText.includes(q)) {
@@ -126,7 +169,7 @@ export function useSettingsSearch(query: Ref<string>): {
   const matchedSections = computed<Set<string> | null>(() => {
     if (!matchedEntries.value) return null
     const sections = new Set<string>()
-    for (const entry of SEARCH_REGISTRY) {
+    for (const entry of registry.value) {
       if (matchedEntries.value.has(entry.id)) {
         sections.add(entry.section)
       }
@@ -137,4 +180,9 @@ export function useSettingsSearch(query: Ref<string>): {
   const matchCount = computed(() => matchedEntries.value?.size ?? 0)
 
   return { hasQuery, matchedEntries, matchedSections, matchCount }
+}
+
+/** A searchable entry's label and description, for UI that isn't backed by a settings key. */
+export function searchEntry(id: string): SearchableEntry | undefined {
+  return SEARCH_REGISTRY.find((e) => e.id === id)
 }

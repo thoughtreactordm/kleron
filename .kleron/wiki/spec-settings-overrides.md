@@ -24,7 +24,7 @@ Related: [[spec-settings-collections]] (kind 6: global default + per-X override)
 ## Storage change (needed by OV6)
 
 - `.kleron/workstreams.json` stores a **partial** config: only the fields that are overridden. `workstreamSetProjectConfig` takes a `Partial<WorkstreamConfig> | null`. Main merges the partial over the global values for the effective config, and `projectOverrideActive` becomes "at least one field set".
-- **Migration:** an existing full override is reduced by dropping the fields equal to the current global values. Note that a value pinned on purpose to match the global would then start following global changes; it is an acceptable edge case, but call it out in the changelog.
+- **Migration:** an existing full override is reduced by dropping the fields equal to the current global values. Note that a value pinned on purpose to match the global would then start following global changes; it is an acceptable edge case.
 - Reset all writes `null`, which removes the file's override (after the confirmation).
 
 ## Other kind-6 cases (audit)

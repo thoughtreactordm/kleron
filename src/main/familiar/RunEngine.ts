@@ -449,7 +449,7 @@ export interface RunEngineDeps {
     get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null>
     brands?(): AgentBrand[]
   }
-  /** Whether Settings → Providers & Keys holds an Anthropic API key; absent → none. */
+  /** Whether Settings → Providers → Claude holds an Anthropic API key; absent → none. */
   anthropicKeySet?(): boolean
   /** The main-process broadcast tap (`windowBroadcast.onBroadcast`). */
   onBroadcast(listener: (channel: string, args: unknown[]) => void): () => void
@@ -659,7 +659,7 @@ const CLAIM_REASON =
 /** WS31-25: an `api` project access with no key to bill. */
 export const API_KEY_MISSING_REASON =
   'This project access bills Claude to API credits, and no key is set. ' +
-  'Add an Anthropic API key in Settings → Providers & Keys, then resume the run.'
+  'Add an Anthropic API key in Settings → Providers → Claude, then resume the run.'
 
 /** What admission decided for the run, as its recovery record keeps it. */
 function admittedOf(

@@ -191,6 +191,6 @@ describe('claudeSessionEnv (WS31-25)', () => {
   })
 
   it('refuses an API-billed session with no key', () => {
-    expect(() => claudeSessionEnv(base, 'api', () => '  ')).toThrow(/Providers & Keys/)
+    expect(() => claudeSessionEnv(base, 'api', () => '  ')).toThrow(/Settings → Providers → Claude/)
   })
 })

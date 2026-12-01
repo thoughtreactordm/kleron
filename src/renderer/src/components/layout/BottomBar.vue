@@ -71,7 +71,7 @@
               variant="link"
               color="neutral"
               trailing-icon="i-lucide-arrow-right"
-              @click="openSettingsAt({ section: 'accounts' })"
+              @click="openSettingsAt({ section: 'providers' })"
             />
           </div>
         </div>

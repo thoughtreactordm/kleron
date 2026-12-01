@@ -111,7 +111,7 @@ describe('createOpenRouterUsageFetcher', () => {
     expect(snapshot.signedOut).toBe(true)
     expect(snapshot.available).toBe(false)
     expect(snapshot.source).toBe('api-key')
-    expect(snapshot.error).toBe('No OpenRouter API key set (Settings → Providers & Keys).')
+    expect(snapshot.error).toBe('No OpenRouter API key set (Settings → Providers).')
   })
 
   it('merges key and credits when both endpoints succeed and sends Authorization header', async () => {

@@ -1,7 +1,7 @@
 ---
 taskId: 01M8Q5486TDXWDG3XZZW5Q672J
 title: 'Preview: build configs as a list with an id-based active config and env editor'
-status: backlog
+status: done
 priority: medium
 labels:
   - settings
@@ -12,9 +12,9 @@ workstreamId: WS45-5
 dependsOn:
   - 01M8Q53CQE36KESQF8BSK5XE02
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
-order: 64
+order: 12
 created: '2026-11-30T21:17:44.024Z'
-updated: '2026-11-30T21:17:44.024Z'
+updated: '2026-11-30T22:29:05.551Z'
 ---
 Spec: [[spec-settings-small-collections]] PV1–PV7, plus SC1–SC6.
 

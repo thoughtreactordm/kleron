@@ -1,398 +1,475 @@
 <template>
   <SettingsSection section="wellbeing">
     <div class="space-y-8">
-      <!-- Master toggle -->
-      <UFormField
+      <!-- Master switch (WB7): stays on top; the list below stays editable while it's off. -->
+      <div
         v-show="vis('wellbeing.enabled')"
-        :label="label('wellbeing.enabled')"
-        :description="desc('wellbeing.enabled')"
+        class="space-y-3"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="wellbeing.enabled" />
+        <UFormField
+          :id="settingRowId('wellbeing.enabled')"
+          :label="label('wellbeing.enabled')"
+          :description="desc('wellbeing.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="wellbeing.enabled" />
+          </template>
+          <USwitch v-model="wbEnabled" />
+        </UFormField>
+        <UAlert
+          v-if="!wbEnabled"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-bell-off"
+          title="Reminders are off — timers keep their settings but won't fire."
+        />
+      </div>
+
+      <InventoryList
+        v-show="rows.length"
+        ref="listRef"
+        title="Timers"
+        :groups="[{ id: 'timers', items: rows }]"
+        :columns="columns"
+        :expandable="() => true"
+        :search-text="(r) => r.name"
+        :empty="{ icon: 'i-lucide-timer', title: 'No timers' }"
+      >
+        <template #toolbar>
+          <UTooltip
+            :text="`Up to ${MAX_DYNAMIC_TIMERS} custom timers`"
+            :disabled="!atLimit"
+          >
+            <UButton
+              v-show="vis('wellbeing.dynamicTimers')"
+              icon="i-lucide-plus"
+              label="Add timer"
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              :disabled="atLimit"
+              @click="addTimer"
+            />
+          </UTooltip>
         </template>
-        <USwitch v-model="wbEnabled" />
-      </UFormField>
 
-      <!-- Preset Timers -->
-      <div :class="{ 'opacity-40 pointer-events-none': !wbEnabled }">
-        <!-- Hydration -->
-        <div v-show="groupVis('hydration')">
-          <p class="type-section-label text-muted mb-4">Hydration Reminder</p>
-          <div class="space-y-4">
-            <UFormField
-              label="Enabled"
-              description="Periodic reminder to drink water."
+        <template #enabled-cell="{ row }">
+          <USwitch
+            :model-value="row.original.enabled"
+            size="sm"
+            :aria-label="`${row.original.name} on`"
+            @click.stop
+            @update:model-value="setEnabled(row.original, $event)"
+          />
+        </template>
+
+        <template #name-cell="{ row }">
+          <div class="flex items-center gap-2 min-w-0">
+            <span
+              v-if="row.original.color"
+              class="size-2 shrink-0 rounded-full"
+              :class="ALERT_DOT_CLASS[row.original.color]"
+            />
+            <span
+              class="truncate font-medium"
+              :class="!row.original.enabled && 'text-muted'"
+              >{{ row.original.name || 'Untitled timer' }}</span
             >
-              <USwitch v-model="wbHydrationEnabled" />
-            </UFormField>
-            <UFormField
-              label="Interval"
-              :description="`Remind every ${wbHydrationInterval} minutes (10–90)`"
+            <UBadge
+              v-if="row.original.builtIn"
+              label="Built-in"
+              variant="subtle"
+              color="neutral"
+              size="sm"
+            />
+            <UTooltip
+              v-if="row.original.locks"
+              text="Locks the app until you dismiss it"
             >
-              <USlider
-                v-model="wbHydrationInterval"
-                :min="10"
-                :max="90"
-                :step="5"
+              <UIcon
+                name="i-lucide-lock"
+                class="size-3.5 shrink-0 text-muted"
+              />
+            </UTooltip>
+          </div>
+        </template>
+
+        <template #summary-cell="{ row }">
+          <span class="block text-right text-sm text-muted tabular-nums whitespace-nowrap">
+            {{ row.original.summary }}
+          </span>
+        </template>
+
+        <template #panel="{ item }">
+          <!-- Built-in panel (WB3) -->
+          <div
+            v-if="presetOf(item.id)"
+            class="space-y-1"
+          >
+            <p class="text-sm text-muted px-4 pt-1 pb-2">{{ presetOf(item.id)!.about }}</p>
+            <UFormField
+              :id="settingRowId(presetOf(item.id)!.valueKey)"
+              :label="presetOf(item.id)!.valueLabel"
+              :description="rangeText(presetOf(item.id)!)"
+            >
+              <UInputNumber
+                :model-value="settingsStore.get(presetOf(item.id)!.valueKey)"
+                v-bind="bounds(presetOf(item.id)!.valueKey)"
+                class="w-36"
+                @update:model-value="setPresetValue(presetOf(item.id)!, $event)"
               />
             </UFormField>
             <UFormField
-              label="Lock App Until Dismissed"
-              description="Soft-lock the app instead of showing a toast."
+              :id="settingRowId(presetOf(item.id)!.lockKey)"
+              label="Lock the app"
+              description="Soft-lock the app until you dismiss the reminder, instead of a toast."
             >
-              <USwitch v-model="wbHydrationBrutal" />
+              <USwitch
+                :model-value="settingsStore.get(presetOf(item.id)!.lockKey)"
+                @update:model-value="settingsStore.set(presetOf(item.id)!.lockKey, $event)"
+              />
             </UFormField>
           </div>
-        </div>
 
-        <USeparator
-          v-show="groupVis('hydration') && groupVis('posture')"
-          class="my-6"
-        />
-
-        <!-- Posture -->
-        <div v-show="groupVis('posture')">
-          <p class="type-section-label text-muted mb-4">Posture Check</p>
-          <div class="space-y-4">
-            <UFormField
-              label="Enabled"
-              description="Periodic reminder to straighten up and stretch."
-            >
-              <USwitch v-model="wbPostureEnabled" />
-            </UFormField>
-            <UFormField
-              label="Interval"
-              :description="`Remind every ${wbPostureInterval} minutes (5–120)`"
-            >
-              <USlider
-                v-model="wbPostureInterval"
-                :min="5"
-                :max="120"
-                :step="5"
+          <!-- Custom panel (WB4) -->
+          <div
+            v-else-if="timers[item.id]"
+            class="space-y-1"
+          >
+            <UFormField label="Name">
+              <UInput
+                :model-value="timers[item.id].name"
+                placeholder="Timer name"
+                class="w-56"
+                @update:model-value="updateTimer(item.id, { name: String($event) })"
               />
             </UFormField>
             <UFormField
-              label="Lock App Until Dismissed"
-              description="Soft-lock the app instead of showing a toast."
+              label="Message"
+              description="What the reminder says."
+              class="settings-row-stacked"
             >
-              <USwitch v-model="wbPostureBrutal" />
-            </UFormField>
-          </div>
-        </div>
-
-        <USeparator
-          v-show="groupVis('posture') && groupVis('getUp')"
-          class="my-6"
-        />
-
-        <!-- Get Up -->
-        <div v-show="groupVis('getUp')">
-          <p class="type-section-label text-muted mb-4">Get Up Timer</p>
-          <div class="space-y-4">
-            <UFormField
-              label="Enabled"
-              description="Permanent reminder to get up and move. Must be manually dismissed."
-            >
-              <USwitch v-model="wbGetUpEnabled" />
-            </UFormField>
-            <UFormField
-              label="Interval"
-              :description="`Remind every ${wbGetUpInterval} minutes (15–240)`"
-            >
-              <USlider
-                v-model="wbGetUpInterval"
-                :min="15"
-                :max="240"
-                :step="15"
+              <UInput
+                :model-value="timers[item.id].message"
+                placeholder="Reminder message"
+                class="w-full"
+                @update:model-value="updateTimer(item.id, { message: String($event) })"
               />
             </UFormField>
-            <UFormField
-              label="Lock App Until Dismissed"
-              description="Soft-lock the app instead of showing a toast."
-            >
-              <USwitch v-model="wbGetUpBrutal" />
-            </UFormField>
-          </div>
-        </div>
-
-        <USeparator
-          v-show="groupVis('getUp') && groupVis('extremeUsage')"
-          class="my-6"
-        />
-
-        <!-- Extreme Usage -->
-        <div v-show="groupVis('extremeUsage')">
-          <p class="type-section-label text-muted mb-4">Extreme Usage Alert</p>
-          <div class="space-y-4">
-            <UFormField
-              label="Enabled"
-              description="Alert after cumulative hours of daily usage across sessions."
-            >
-              <USwitch v-model="wbExtremeEnabled" />
-            </UFormField>
-            <UFormField
-              label="Max Hours"
-              :description="`Alert after ${wbExtremeMaxHours} hours (2–16)`"
-            >
-              <USlider
-                v-model="wbExtremeMaxHours"
-                :min="2"
-                :max="16"
-                :step="1"
-              />
-            </UFormField>
-            <UFormField
-              label="Lock App Until Dismissed"
-              description="Soft-lock the app instead of showing a toast."
-            >
-              <USwitch v-model="wbExtremeBrutal" />
-            </UFormField>
-          </div>
-        </div>
-
-        <USeparator
-          v-show="groupVis('extremeUsage') && vis('wellbeing.dynamicTimers')"
-          class="my-6"
-        />
-
-        <!-- Dynamic Timers -->
-        <div v-show="vis('wellbeing.dynamicTimers')">
-          <p class="type-section-label text-muted mb-4">Custom Timers</p>
-          <p class="text-xs text-muted mb-4">
-            Up to 5 custom timers with configurable names, messages, intervals, and alert colors.
-          </p>
-
-          <div class="space-y-3">
-            <div
-              v-for="timer in dynamicTimerList"
-              :key="timer.id"
-              class="rounded-lg border border-default p-4 space-y-3"
-            >
-              <div class="flex items-center justify-between">
-                <USwitch
-                  :model-value="timer.enabled"
-                  @update:model-value="updateDynamicTimer(timer.id, { enabled: $event })"
-                />
-                <UButton
-                  icon="i-lucide-trash-2"
-                  size="xs"
-                  variant="ghost"
-                  color="error"
-                  @click="removeDynamicTimer(timer.id)"
-                />
-              </div>
-              <UFormField label="Name">
-                <UInput
-                  :model-value="timer.name"
-                  placeholder="Timer name"
-                  class="w-full"
-                  @update:model-value="updateDynamicTimer(timer.id, { name: $event as string })"
-                />
-              </UFormField>
-              <UFormField label="Message">
-                <UInput
-                  :model-value="timer.message"
-                  placeholder="Reminder message"
-                  class="w-full"
-                  @update:model-value="updateDynamicTimer(timer.id, { message: $event as string })"
-                />
-              </UFormField>
-              <UFormField
-                label="Interval"
-                :description="`Every ${timer.intervalMinutes} minutes (1–480)`"
+            <UFormField label="Colour">
+              <USelect
+                :model-value="timers[item.id].color"
+                :items="COLOUR_ITEMS"
+                value-key="value"
+                class="w-40"
+                @update:model-value="updateTimer(item.id, { color: $event as AlertColor })"
               >
-                <USlider
-                  :model-value="timer.intervalMinutes"
-                  :min="1"
-                  :max="480"
-                  :step="1"
-                  @update:model-value="
-                    updateDynamicTimer(timer.id, { intervalMinutes: $event as number })
-                  "
-                />
-              </UFormField>
-              <UFormField label="Alert Color">
-                <USelect
-                  :model-value="timer.color"
-                  :items="ALERT_COLOR_ITEMS"
-                  value-key="value"
-                  class="w-40"
-                  @update:model-value="updateDynamicTimer(timer.id, { color: $event })"
-                />
-              </UFormField>
-              <UFormField
-                label="Lock App Until Dismissed"
-                description="Soft-lock the app when this timer fires."
-              >
-                <USwitch
-                  :model-value="timer.brutalMode"
-                  @update:model-value="updateDynamicTimer(timer.id, { brutalMode: $event })"
-                />
-              </UFormField>
+                <template #leading="{ modelValue }">
+                  <span
+                    v-if="modelValue"
+                    class="size-2 rounded-full"
+                    :class="ALERT_DOT_CLASS[modelValue as AlertColor]"
+                  />
+                </template>
+                <template #item-leading="{ item: colour }">
+                  <span
+                    class="size-2 rounded-full"
+                    :class="ALERT_DOT_CLASS[colour.value]"
+                  />
+                </template>
+              </USelect>
+            </UFormField>
+            <UFormField
+              label="Every"
+              :description="`Minutes between reminders (${DYNAMIC_TIMER_INTERVAL.min}–${DYNAMIC_TIMER_INTERVAL.max}).`"
+            >
+              <UInputNumber
+                :model-value="timers[item.id].intervalMinutes"
+                v-bind="DYNAMIC_TIMER_INTERVAL"
+                class="w-36"
+                @update:model-value="setCustomInterval(item.id, $event)"
+              />
+            </UFormField>
+            <UFormField
+              label="Lock the app"
+              description="Soft-lock the app until you dismiss the reminder, instead of a toast."
+            >
+              <USwitch
+                :model-value="timers[item.id].brutalMode"
+                @update:model-value="updateTimer(item.id, { brutalMode: $event })"
+              />
+            </UFormField>
+            <div class="flex justify-end gap-2 px-4 pt-2">
+              <UButton
+                label="Preview reminder"
+                icon="i-lucide-bell-ring"
+                variant="outline"
+                color="neutral"
+                size="sm"
+                @click="wellbeing.previewTimer(item.id)"
+              />
+              <UButton
+                label="Delete"
+                icon="i-lucide-trash-2"
+                variant="ghost"
+                color="error"
+                size="sm"
+                @click="deleteTimer(item.id)"
+              />
             </div>
           </div>
-
-          <UButton
-            v-if="dynamicTimerList.length < 5"
-            icon="i-lucide-plus"
-            label="Add Timer"
-            variant="outline"
-            color="neutral"
-            class="mt-3"
-            @click="addDynamicTimer"
-          />
-        </div>
-      </div>
+        </template>
+      </InventoryList>
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
-import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
+import { useWellbeingStore } from '@renderer/stores/wellbeing'
+import {
+  ALERT_COLORS,
+  DYNAMIC_TIMER_INTERVAL,
+  MAX_DYNAMIC_TIMERS,
+  PRESET_TIMERS,
+  type AlertColor,
+  type DynamicTimerConfig,
+  type PresetTimerId
+} from '@shared/wellbeing'
+import { SETTINGS_METADATA } from '@shared/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import {
+  itemsMatching,
+  settingRowId,
+  useSettingsItemTarget
+} from '@renderer/composables/useSettingsItems'
+import {
+  ALERT_DOT_CLASS,
+  insertTimerAt,
+  timerSummary,
+  type TimerRow
+} from '@renderer/composables/wellbeingTimers'
+import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import InventoryList from './InventoryList.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
-
-const PRESET_TIMER_KEYS = {
-  hydration: [
-    'wellbeing.hydration.enabled',
-    'wellbeing.hydration.intervalMinutes',
-    'wellbeing.hydration.brutalMode'
-  ],
-  posture: [
-    'wellbeing.posture.enabled',
-    'wellbeing.posture.intervalMinutes',
-    'wellbeing.posture.brutalMode'
-  ],
-  getUp: [
-    'wellbeing.getUp.enabled',
-    'wellbeing.getUp.intervalMinutes',
-    'wellbeing.getUp.brutalMode'
-  ],
-  extremeUsage: [
-    'wellbeing.extremeUsage.enabled',
-    'wellbeing.extremeUsage.maxHours',
-    'wellbeing.extremeUsage.brutalMode'
-  ]
-} as const
-
-const groupVis = (group: keyof typeof PRESET_TIMER_KEYS): boolean =>
-  anyVis(...PRESET_TIMER_KEYS[group])
-
+const { vis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
+const wellbeing = useWellbeingStore()
+const toast = useToast()
+
+/** The built-in timers (WB3). Storage stays `wellbeing.<preset>.*` (WB8). */
+interface Preset {
+  id: PresetTimerId
+  about: string
+  enabledKey:
+    | 'wellbeing.hydration.enabled'
+    | 'wellbeing.posture.enabled'
+    | 'wellbeing.getUp.enabled'
+    | 'wellbeing.extremeUsage.enabled'
+  valueKey:
+    | 'wellbeing.hydration.intervalMinutes'
+    | 'wellbeing.posture.intervalMinutes'
+    | 'wellbeing.getUp.intervalMinutes'
+    | 'wellbeing.extremeUsage.maxHours'
+  lockKey:
+    | 'wellbeing.hydration.brutalMode'
+    | 'wellbeing.posture.brutalMode'
+    | 'wellbeing.getUp.brutalMode'
+    | 'wellbeing.extremeUsage.brutalMode'
+  valueLabel: 'Every' | 'After'
+  unit: string
+}
+
+const PRESETS: Preset[] = [
+  {
+    id: 'hydration',
+    about: 'A periodic reminder to drink some water.',
+    enabledKey: 'wellbeing.hydration.enabled',
+    valueKey: 'wellbeing.hydration.intervalMinutes',
+    lockKey: 'wellbeing.hydration.brutalMode',
+    valueLabel: 'Every',
+    unit: 'Minutes between reminders'
+  },
+  {
+    id: 'posture',
+    about: 'A periodic reminder to straighten up and stretch.',
+    enabledKey: 'wellbeing.posture.enabled',
+    valueKey: 'wellbeing.posture.intervalMinutes',
+    lockKey: 'wellbeing.posture.brutalMode',
+    valueLabel: 'Every',
+    unit: 'Minutes between reminders'
+  },
+  {
+    id: 'getUp',
+    about: 'A reminder to get up and move. It stays until you dismiss it.',
+    enabledKey: 'wellbeing.getUp.enabled',
+    valueKey: 'wellbeing.getUp.intervalMinutes',
+    lockKey: 'wellbeing.getUp.brutalMode',
+    valueLabel: 'Every',
+    unit: 'Minutes between reminders'
+  },
+  {
+    id: 'extremeUsage',
+    about: "An alert, once a day, after you've been active in Kleron for this many hours.",
+    enabledKey: 'wellbeing.extremeUsage.enabled',
+    valueKey: 'wellbeing.extremeUsage.maxHours',
+    lockKey: 'wellbeing.extremeUsage.brutalMode',
+    valueLabel: 'After',
+    unit: 'Hours of use today'
+  }
+]
+const PRESET_BY_ID = new Map(PRESETS.map((p) => [p.id as string, p]))
+const presetOf = (id: string): Preset | undefined => PRESET_BY_ID.get(id)
+
+const META = new Map(SETTINGS_METADATA.map((m) => [m.key as string, m]))
+function bounds(key: string): { min?: number; max?: number; step?: number } {
+  const m = META.get(key)
+  return { min: m?.min, max: m?.max, step: m?.step }
+}
+function rangeText(p: Preset): string {
+  const { min, max } = bounds(p.valueKey)
+  return `${p.unit} (${min}–${max}).`
+}
+
+const COLOUR_ITEMS = ALERT_COLORS.map((c) => ({
+  label: c.charAt(0).toUpperCase() + c.slice(1),
+  value: c
+}))
 
 const wbEnabled = computed({
   get: () => settingsStore.get('wellbeing.enabled'),
   set: (v: boolean) => settingsStore.set('wellbeing.enabled', v)
 })
 
-const wbHydrationEnabled = computed({
-  get: () => settingsStore.get('wellbeing.hydration.enabled'),
-  set: (v: boolean) => settingsStore.set('wellbeing.hydration.enabled', v)
-})
-const wbHydrationInterval = computed({
-  get: () => settingsStore.get('wellbeing.hydration.intervalMinutes'),
-  set: (v: number | number[]) =>
-    settingsStore.set('wellbeing.hydration.intervalMinutes', Array.isArray(v) ? v[0] : v)
-})
-const wbHydrationBrutal = computed({
-  get: () => settingsStore.get('wellbeing.hydration.brutalMode'),
-  set: (v: boolean) => settingsStore.set('wellbeing.hydration.brutalMode', v)
+const timers = computed(
+  () => settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>
+)
+const atLimit = computed(() => Object.keys(timers.value).length >= MAX_DYNAMIC_TIMERS)
+
+// Search (WS45-3): a match on a preset key lists that row; custom timers share one key.
+const matchedPresets = computed(() => itemsMatching(props.filter, 'wellbeing'))
+
+const rows = computed<TimerRow[]>(() => {
+  const presets = PRESETS.filter(
+    (p) => !matchedPresets.value || matchedPresets.value.has(p.id)
+  ).map(
+    (p): TimerRow => ({
+      id: p.id,
+      builtIn: true,
+      name: PRESET_TIMERS[p.id].label,
+      enabled: settingsStore.get(p.enabledKey),
+      locks: settingsStore.get(p.lockKey),
+      summary: timerSummary(p.id, settingsStore.get(p.valueKey))
+    })
+  )
+  const custom = vis('wellbeing.dynamicTimers')
+    ? Object.values(timers.value).map(
+        (t): TimerRow => ({
+          id: t.id,
+          builtIn: false,
+          name: t.name,
+          enabled: t.enabled,
+          locks: t.brutalMode,
+          summary: timerSummary(t.id, t.intervalMinutes),
+          color: t.color
+        })
+      )
+    : []
+  return [...presets, ...custom]
 })
 
-const wbPostureEnabled = computed({
-  get: () => settingsStore.get('wellbeing.posture.enabled'),
-  set: (v: boolean) => settingsStore.set('wellbeing.posture.enabled', v)
-})
-const wbPostureInterval = computed({
-  get: () => settingsStore.get('wellbeing.posture.intervalMinutes'),
-  set: (v: number | number[]) =>
-    settingsStore.set('wellbeing.posture.intervalMinutes', Array.isArray(v) ? v[0] : v)
-})
-const wbPostureBrutal = computed({
-  get: () => settingsStore.get('wellbeing.posture.brutalMode'),
-  set: (v: boolean) => settingsStore.set('wellbeing.posture.brutalMode', v)
+const columns: TableColumn<TimerRow>[] = [
+  { id: 'enabled', meta: { class: { td: 'w-12 pr-0' } } },
+  { id: 'name' },
+  { id: 'summary', meta: { class: { td: 'text-right' } } }
+]
+
+const listRef = ref<{ open: (id: string) => void } | null>(null)
+useSettingsItemTarget('wellbeing', {
+  filter: () => props.filter,
+  open: (id) => listRef.value?.open(id)
 })
 
-const wbGetUpEnabled = computed({
-  get: () => settingsStore.get('wellbeing.getUp.enabled'),
-  set: (v: boolean) => settingsStore.set('wellbeing.getUp.enabled', v)
-})
-const wbGetUpInterval = computed({
-  get: () => settingsStore.get('wellbeing.getUp.intervalMinutes'),
-  set: (v: number | number[]) =>
-    settingsStore.set('wellbeing.getUp.intervalMinutes', Array.isArray(v) ? v[0] : v)
-})
-const wbGetUpBrutal = computed({
-  get: () => settingsStore.get('wellbeing.getUp.brutalMode'),
-  set: (v: boolean) => settingsStore.set('wellbeing.getUp.brutalMode', v)
-})
+function setEnabled(row: TimerRow, on: boolean): void {
+  const preset = presetOf(row.id)
+  if (preset) settingsStore.set(preset.enabledKey, on)
+  else updateTimer(row.id, { enabled: on })
+}
 
-const wbExtremeEnabled = computed({
-  get: () => settingsStore.get('wellbeing.extremeUsage.enabled'),
-  set: (v: boolean) => settingsStore.set('wellbeing.extremeUsage.enabled', v)
-})
-const wbExtremeMaxHours = computed({
-  get: () => settingsStore.get('wellbeing.extremeUsage.maxHours'),
-  set: (v: number | number[]) =>
-    settingsStore.set('wellbeing.extremeUsage.maxHours', Array.isArray(v) ? v[0] : v)
-})
-const wbExtremeBrutal = computed({
-  get: () => settingsStore.get('wellbeing.extremeUsage.brutalMode'),
-  set: (v: boolean) => settingsStore.set('wellbeing.extremeUsage.brutalMode', v)
-})
+function setPresetValue(p: Preset, v: number | null | undefined): void {
+  if (typeof v === 'number') settingsStore.set(p.valueKey, v)
+}
 
-const ALERT_COLOR_ITEMS = ALERT_COLORS.map((c) => ({
-  label: c.charAt(0).toUpperCase() + c.slice(1),
-  value: c
-}))
+function setCustomInterval(id: string, v: number | null | undefined): void {
+  if (typeof v === 'number') updateTimer(id, { intervalMinutes: v })
+}
 
-const dynamicTimerList = computed(() => {
-  const timers = settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>
-  return Object.values(timers)
-})
+function updateTimer(id: string, patch: Partial<DynamicTimerConfig>): void {
+  const current = timers.value[id]
+  if (!current) return
+  settingsStore.set('wellbeing.dynamicTimers', {
+    ...timers.value,
+    [id]: { ...current, ...patch }
+  })
+}
 
-function addDynamicTimer(): void {
-  const timers = {
-    ...(settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>)
-  }
-  if (Object.keys(timers).length >= MAX_DYNAMIC_TIMERS) return
+// Add (SC5): append and expand, so the new timer is edited straight away.
+async function addTimer(): Promise<void> {
+  if (atLimit.value) return
   const id = crypto.randomUUID()
-  timers[id] = {
-    id,
-    name: 'New Timer',
-    message: 'Time for a break!',
-    color: 'info' as AlertColor,
-    intervalMinutes: 30,
-    brutalMode: false,
-    enabled: false
-  }
-  settingsStore.set('wellbeing.dynamicTimers', timers)
+  settingsStore.set('wellbeing.dynamicTimers', {
+    ...timers.value,
+    [id]: {
+      id,
+      name: 'New timer',
+      message: 'Time for a break!',
+      color: 'info',
+      intervalMinutes: 30,
+      brutalMode: false,
+      enabled: false
+    }
+  })
+  await nextTick()
+  listRef.value?.open(id)
 }
 
-function removeDynamicTimer(id: string): void {
-  const timers = {
-    ...(settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>)
-  }
-  delete timers[id]
-  settingsStore.set('wellbeing.dynamicTimers', timers)
-}
-
-function updateDynamicTimer(id: string, patch: Partial<DynamicTimerConfig>): void {
-  const timers = {
-    ...(settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>)
-  }
-  if (!timers[id]) return
-  timers[id] = { ...timers[id], ...patch }
-  settingsStore.set('wellbeing.dynamicTimers', timers)
+// Delete (SC4): straight away, with Undo restoring the timer at the same position.
+function deleteTimer(id: string): void {
+  const timer = timers.value[id]
+  if (!timer) return
+  const index = Object.keys(timers.value).indexOf(id)
+  const rest = { ...timers.value }
+  delete rest[id]
+  settingsStore.set('wellbeing.dynamicTimers', rest)
+  toast.add({
+    title: `Deleted ${timer.name || 'timer'}`,
+    icon: 'i-lucide-trash-2',
+    color: 'neutral',
+    actions: [
+      {
+        label: 'Undo',
+        color: 'neutral',
+        variant: 'outline',
+        onClick: () => {
+          if (atLimit.value) {
+            notifyError({
+              title: `Couldn't restore ${timer.name || 'the timer'}`,
+              description: `You already have ${MAX_DYNAMIC_TIMERS} custom timers. Delete one, then add it again.`
+            })
+            return
+          }
+          settingsStore.set('wellbeing.dynamicTimers', insertTimerAt(timers.value, timer, index))
+        }
+      }
+    ]
+  })
 }
 </script>

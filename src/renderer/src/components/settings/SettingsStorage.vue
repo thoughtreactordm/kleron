@@ -1,119 +1,135 @@
 <template>
   <SettingsSection section="storage">
-    <div
-      v-show="anyVis('storage.usage')"
-      class="space-y-3"
-    >
-      <div class="flex items-start gap-2">
-        <div class="min-w-0 flex-1">
+    <div v-show="anyVis('storage.usage')">
+      <!-- Total + a stacked bar; each row's swatch is its legend. -->
+      <div class="mb-6">
+        <div class="flex items-center justify-between gap-4">
           <p class="type-item-title">
-            <template v-if="usage">Kleron uses {{ formatDiskSize(usage.total) }}</template>
+            <template v-if="usage">
+              Kleron uses <span class="tabular-nums">{{ formatDiskSize(usage.total) }}</span>
+            </template>
             <template v-else>Measuring…</template>
           </p>
-          <p
-            v-if="usage"
-            class="text-xs text-muted break-all font-mono"
-          >
-            {{ usage.root }}
-          </p>
-        </div>
-        <UTooltip text="Measure again">
-          <UButton
-            icon="i-lucide-refresh-cw"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Measure again"
-            :loading="loading"
-            @click="refresh"
-          />
-        </UTooltip>
-      </div>
-
-      <UTable
-        v-model:expanded="expanded"
-        :data="rows"
-        :columns="columns"
-        :loading="loading && !usage"
-        :get-row-id="(row: CategoryRow) => row.id"
-        :ui="{
-          root: 'rounded-md ring ring-default',
-          thead: 'hidden',
-          td: 'py-2 px-2 align-top whitespace-normal'
-        }"
-      >
-        <template #category-cell="{ row }">
-          <div class="flex min-w-0 items-start gap-1.5">
+          <UTooltip text="Measure again">
             <UButton
-              v-if="canExpand(row.original.id)"
-              icon="i-lucide-chevron-right"
-              size="xs"
-              color="neutral"
+              icon="i-lucide-refresh-cw"
               variant="ghost"
-              square
-              :aria-label="`Show ${row.original.info.label} breakdown`"
-              :ui="{
-                leadingIcon: ['transition-transform', row.getIsExpanded() ? 'rotate-90' : '']
-              }"
-              @click="row.toggleExpanded()"
+              color="neutral"
+              size="sm"
+              aria-label="Measure again"
+              :loading="loading"
+              @click="refresh"
             />
-            <UIcon
-              v-else
-              :name="row.original.info.icon"
-              class="size-4 shrink-0 text-muted m-1.5"
-            />
-            <div class="min-w-0 flex-1">
-              <p class="flex flex-wrap items-baseline gap-x-2">
-                <span class="type-item-title">{{ row.original.info.label }}</span>
-                <span class="text-xs tabular-nums text-muted">
-                  {{ formatDiskSize(row.original.bytes) }}
-                </span>
-              </p>
-              <p class="text-xs text-dimmed">
-                {{ row.original.info.description }}
-              </p>
-              <UButton
-                v-if="row.original.info.action"
-                :label="row.original.info.actionLabel"
-                size="xs"
-                color="neutral"
-                variant="subtle"
-                class="mt-1.5"
-                :disabled="row.original.reclaimableBytes === 0"
-                :loading="busy.has(row.original.info.action)"
-                @click="requestAction(row.original.id)"
-              />
-            </div>
-          </div>
-        </template>
-
-        <template #expanded="{ row }">
-          <StorageChatList
-            v-if="row.original.id === 'chat'"
-            :chats="usage?.chats ?? []"
-          />
-          <div
-            v-else-if="row.original.id === 'speech'"
-            class="divide-y divide-default pl-8"
+          </UTooltip>
+        </div>
+        <p
+          v-if="usage"
+          class="text-xs text-muted font-mono break-all mb-2"
+        >
+          {{ usage.root }}
+        </p>
+        <div
+          v-if="usage"
+          class="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-elevated"
+          role="img"
+          :aria-label="`Storage breakdown, ${formatDiskSize(usage.total)} total`"
+        >
+          <UTooltip
+            v-for="seg in segments"
+            :key="seg.id"
+            :text="`${seg.info.label} · ${formatDiskSize(seg.bytes)}`"
           >
             <div
-              v-for="model in usage?.speechModels ?? []"
-              :key="model.file"
-              class="flex items-center gap-2 py-1.5 text-sm"
-            >
-              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ model.file }}</span>
-              <UBadge
-                v-if="model.file === voiceModelFile"
-                label="Used by Voice"
-                size="sm"
-                color="primary"
-                variant="subtle"
-              />
-              <span class="tabular-nums text-muted">{{ formatDiskSize(model.bytes) }}</span>
-            </div>
+              class="h-full"
+              :class="seg.info.swatch"
+              :style="{ width: `${(seg.bytes / usage.total) * 100}%` }"
+            />
+          </UTooltip>
+        </div>
+        <USkeleton
+          v-else
+          class="h-2.5 w-full rounded-full mt-2"
+        />
+      </div>
+
+      <InventoryList
+        :groups="[{ id: 'categories', items: rows }]"
+        :columns="columns"
+        :expandable="canExpand"
+        :filterable="false"
+        :loading="loading && !usage"
+        :empty="{ icon: 'i-lucide-hard-drive', title: 'Nothing measured yet' }"
+      >
+        <template #swatch-cell="{ row }">
+          <span
+            class="block size-2.5 rounded-sm"
+            :class="row.original.info.swatch"
+          />
+        </template>
+
+        <template #name-cell="{ row }">
+          <div class="min-w-0 whitespace-normal">
+            <p class="type-item-title">{{ row.original.info.label }}</p>
+            <p class="text-xs text-muted">{{ row.original.info.description }}</p>
           </div>
         </template>
-      </UTable>
+
+        <template #size-cell="{ row }">
+          <div class="text-right">
+            <p class="text-sm tabular-nums">{{ formatDiskSize(row.original.bytes) }}</p>
+            <p
+              v-if="row.original.reclaimableBytes"
+              class="text-xs text-muted tabular-nums"
+            >
+              {{ formatDiskSize(row.original.reclaimableBytes) }} to free
+            </p>
+          </div>
+        </template>
+
+        <template #control-cell="{ row }">
+          <UButton
+            v-if="row.original.info.action"
+            :label="row.original.info.actionLabel"
+            variant="subtle"
+            color="neutral"
+            size="xs"
+            :disabled="row.original.reclaimableBytes === 0"
+            :loading="busy.has(row.original.info.action)"
+            @click.stop="requestAction(row.original.id)"
+          />
+        </template>
+
+        <template #panel="{ item }">
+          <StorageChatList
+            v-if="item.id === 'chat'"
+            :chats="usage?.chats ?? []"
+          />
+          <InventoryList
+            v-else-if="item.id === 'speech'"
+            :groups="[{ id: 'models', items: speechRows }]"
+            :columns="speechColumns"
+            :empty="{ icon: 'i-lucide-mic', title: 'No speech models' }"
+          >
+            <template #name-cell="{ row: model }">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="truncate font-mono text-xs">{{ model.original.id }}</span>
+                <UBadge
+                  v-if="model.original.id === voiceModelFile"
+                  label="Used by Voice"
+                  size="sm"
+                  color="primary"
+                  variant="subtle"
+                />
+              </div>
+            </template>
+            <template #size-cell="{ row: model }">
+              <p class="text-right text-sm tabular-nums">
+                {{ formatDiskSize(model.original.bytes) }}
+              </p>
+            </template>
+          </InventoryList>
+        </template>
+      </InventoryList>
     </div>
 
     <UModal
@@ -142,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import type { StorageCategoryId, StorageCategoryUsage } from '@shared/storage'
 import { formatDiskSize } from '@shared/storage'
@@ -150,6 +166,7 @@ import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { CATEGORY_INFO, useStorage } from '@renderer/composables/useStorage'
 import SettingsSection from './SettingsSection.vue'
+import InventoryList from './InventoryList.vue'
 import StorageChatList from './StorageChatList.vue'
 
 const props = defineProps<{
@@ -166,16 +183,30 @@ const rows = computed<CategoryRow[]>(() =>
   (usage.value?.categories ?? []).map((c) => ({ ...c, info: CATEGORY_INFO[c.id] }))
 )
 
-// One column, no header: the Settings pane is narrow, so size and action stack under the label.
-const columns: TableColumn<CategoryRow>[] = [{ id: 'category' }]
+/** Bar segments: every category with bytes, so their widths add up to the total. */
+const segments = computed(() => rows.value.filter((r) => r.bytes > 0))
 
-const expanded = ref<Record<string, boolean>>({})
+const columns: TableColumn<CategoryRow>[] = [
+  { id: 'swatch', meta: { class: { td: 'w-8 pr-0' } } },
+  { id: 'name' },
+  { id: 'size', meta: { class: { td: 'w-28' } } },
+  { id: 'control', meta: { class: { td: 'w-36 text-right' } } }
+]
 
-function canExpand(id: StorageCategoryId): boolean {
-  if (id === 'chat') return (usage.value?.chats.length ?? 0) > 0
-  if (id === 'speech') return (usage.value?.speechModels.length ?? 0) > 0
+function canExpand(row: CategoryRow): boolean {
+  if (row.id === 'chat') return (usage.value?.chats.length ?? 0) > 0
+  if (row.id === 'speech') return (usage.value?.speechModels.length ?? 0) > 0
   return false
 }
+
+const speechRows = computed(() =>
+  (usage.value?.speechModels ?? []).map((m) => ({ id: m.file, bytes: m.bytes }))
+)
+
+const speechColumns: TableColumn<{ id: string; bytes: number }>[] = [
+  { id: 'name' },
+  { id: 'size', meta: { class: { td: 'w-28' } } }
+]
 
 /** The model file Voice dictates with (`whisperModels.ts`: `ggml-<id>.bin`). */
 const voiceModelFile = computed(() => `ggml-${settingsStore.get('chat.speech.stt.model')}.bin`)

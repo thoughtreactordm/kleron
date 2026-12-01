@@ -82,6 +82,7 @@ const controls = useFamiliarControls(
 const actions = computed((): FamiliarAction[] => [
   ...(controls.pause.value ? [controls.pause.value] : []),
   controls.domainFile.value,
+  controls.settings.value,
   {
     label: 'Open thread in the Hub',
     icon: 'i-lucide-maximize-2',

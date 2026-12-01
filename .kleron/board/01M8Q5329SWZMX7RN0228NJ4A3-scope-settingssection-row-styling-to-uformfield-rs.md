@@ -1,16 +1,16 @@
 ---
 taskId: 01M8Q5329SWZMX7RN0228NJ4A3
 title: Scope SettingsSection row styling to UFormField (RS0)
-status: backlog
+status: done
 priority: high
 labels:
   - settings
   - css
 workstream: WS45
 workstreamId: WS45-1
-order: 60
+order: 13
 created: '2026-11-30T21:17:05.208Z'
-updated: '2026-11-30T21:17:05.208Z'
+updated: '2026-11-30T22:29:05.564Z'
 ---
 Spec: [[spec-settings-routing]] RS0 (with the amendment) and [[spec-settings-inventories]] § RS0 correction.
 

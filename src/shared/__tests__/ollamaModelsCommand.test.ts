@@ -23,7 +23,7 @@ describe('Ollama models commands', () => {
   it('exposes the Open Provider API Keys command in the palette', () => {
     expect(COMMAND_SEED).toContainEqual({
       id: 'settings:open-provider-keys',
-      label: 'Settings: Open Providers & Keys',
+      label: 'Settings: Open Provider API Keys',
       category: 'Panels',
       icon: 'i-lucide-key-round'
     })
