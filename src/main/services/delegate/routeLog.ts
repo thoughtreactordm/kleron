@@ -41,9 +41,6 @@ export interface RouteLogRow {
   promptHead: string
 }
 
-/** Keep this long; older rows are pruned on startup. */
-export const ROUTE_LOG_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
-
 // ── Cost ─────────────────────────────────────────────────────────────────────
 
 /**

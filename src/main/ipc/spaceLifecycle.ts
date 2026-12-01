@@ -284,6 +284,8 @@ function showSpaceUnlogged(id: SpaceId): SpaceLifecycleResult {
   // own project's lsp.json.
   if (lspSpaceId !== id) pointLspAtVisible()
   languageServerManager.setVisibleSpace(id)
+  // Its roots' git poll paused while it was hidden (WS48-5).
+  fileWatcher?.catchUpGitPoll()
   broadcastLiveSpaces()
   return { ok: true }
 }

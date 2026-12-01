@@ -4,7 +4,7 @@ import path from 'path'
 import chokidar from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { createProjectIgnore } from '../util/projectIgnore'
-import { spacesOwningRoot } from './projectState'
+import { getVisibleSpaceId, spacesOwningRoot } from './projectState'
 import type { SpaceId } from '../../shared/spaces'
 
 // `.git/index` is deliberately NOT matched. The renderer's gitStore.refresh runs
@@ -124,6 +124,17 @@ interface RootWatch {
   // Coalesced flags for this root's next debounced git:changed emission.
   pendingRefs: boolean
   pendingStatus: boolean
+  /** A poll tick skipped this root (app unfocused or space not visible): catch up later. */
+  pollMissed: boolean
+}
+
+export interface FileWatcherOptions {
+  /**
+   * Whether a Kleron window has focus. The backup git poll only ticks while
+   * one does (WS48-5): nobody reads a git panel behind another app, and each
+   * tick costs every window a `git status` per root. Defaults to always.
+   */
+  appFocused?: () => boolean
 }
 
 function logWatcherError(kind: 'File' | 'Git', err: Error): void {
@@ -139,6 +150,11 @@ export class FileWatcherService {
   // Deliberately ONE poll timer for the whole service, not one per root — it just
   // fans a synthetic tick out to every entry. N timers would be pure waste.
   private gitPollTimer: ReturnType<typeof setInterval> | null = null
+  private readonly appFocused: () => boolean
+
+  constructor(opts: FileWatcherOptions = {}) {
+    this.appFocused = opts.appFocused ?? (() => true)
+  }
 
   /**
    * Reconcile the watched set to exactly `roots`, which is every live space's
@@ -176,7 +192,8 @@ export class FileWatcherService {
       fsDebounceTimer: null,
       gitDebounceTimer: null,
       pendingRefs: false,
-      pendingStatus: false
+      pendingStatus: false,
+      pollMissed: false
     }
     this.roots.set(root, entry)
     this.startFileWatcher(entry)
@@ -199,6 +216,7 @@ export class FileWatcherService {
     entry.fsPendingDirs.clear()
     entry.pendingRefs = false
     entry.pendingStatus = false
+    entry.pollMissed = false
   }
 
   private startFileWatcher(entry: RootWatch): void {
@@ -222,10 +240,10 @@ export class FileWatcherService {
         entry.fsPendingDirs.add(path.dirname(filePath))
         if (entry.fsDebounceTimer) clearTimeout(entry.fsDebounceTimer)
         entry.fsDebounceTimer = setTimeout(() => {
+          // One message per debounce window: an agent's write burst across a
+          // hundred folders is one IPC send, not a hundred (WS48-5).
           const { spaceIds } = spacesOwningRoot(entry.root)
-          for (const dir of entry.fsPendingDirs) {
-            broadcast('fs:changed', { dir, root: entry.root, spaceIds })
-          }
+          broadcast('fs:changed', { dirs: [...entry.fsPendingDirs], root: entry.root, spaceIds })
           entry.fsPendingDirs.clear()
           entry.fsDebounceTimer = null
           // Working-tree edits change git status, never the commit graph.
@@ -260,11 +278,33 @@ export class FileWatcherService {
     // out to every root. Each tick makes every window run `git status` per root
     // plus the git panel's commands, which is heavy in a multi-folder workspace
     // of large repos. So the interval is long: the watchers carry live updates.
+    // A tick only reaches the visible space's roots while a Kleron window has
+    // focus; every root it skips is caught up by `catchUpGitPoll` when the app
+    // regains focus or the space is shown (WS48-5).
     this.gitPollTimer = setInterval(() => {
       for (const entry of this.roots.values()) {
-        this.emitGitChanged(entry, { refs: true, status: true })
+        if (this.pollWanted(entry)) this.emitGitChanged(entry, { refs: true, status: true })
+        else entry.pollMissed = true
       }
     }, GIT_POLL_INTERVAL_MS)
+  }
+
+  private pollWanted(entry: RootWatch): boolean {
+    if (!this.appFocused()) return false
+    const visible = getVisibleSpaceId()
+    return visible !== null && spacesOwningRoot(entry.root).spaceIds.includes(visible)
+  }
+
+  /**
+   * Run the poll ticks that were skipped for roots now wanted: call it when a
+   * Kleron window gains focus or a space is shown.
+   */
+  catchUpGitPoll(): void {
+    for (const entry of this.roots.values()) {
+      if (!entry.pollMissed || !this.pollWanted(entry)) continue
+      entry.pollMissed = false
+      this.emitGitChanged(entry, { refs: true, status: true })
+    }
   }
 
   private stopGitPolling(): void {

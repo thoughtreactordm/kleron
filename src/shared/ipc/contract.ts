@@ -963,7 +963,7 @@ export interface IpcEventMap {
   'terminal:exit': (payload: { id: string; exitCode: number }) => void
   'terminal:remote-control-url': (payload: { id: string; url: string }) => void
   // fs
-  'fs:changed': (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+  'fs:changed': (payload: { dirs: string[]; root?: string } & Partial<SpaceTag>) => void
   'search:results': (event: SearchResultsEvent) => void
   'search:done': (event: SearchDoneEvent) => void
   // git

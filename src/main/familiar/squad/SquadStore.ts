@@ -31,6 +31,7 @@ import {
 import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
+import { cachedStatement as stmt } from '../../util/sqlStatements'
 
 /** The slice of better-sqlite3 squad.db uses (node:sqlite matches it). */
 export interface FamiliarDb {
@@ -342,12 +343,11 @@ export class SquadStore {
       ...connectorWebhookTable(db, webhookTokens),
       unsettledAskRefs: (provider) =>
         (
-          db
-            .prepare(
-              `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
+          stmt(
+            db,
+            `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
                ORDER BY created_at, id`
-            )
-            .all(provider) as Record<string, unknown>[]
+          ).all(provider) as Record<string, unknown>[]
         ).map((r) => ({
           provider: String(r.provider) as ConnectorProvider,
           kind: 'ask' as const,
@@ -358,7 +358,8 @@ export class SquadStore {
           createdAt: Number(r.created_at)
         })),
       settleAskRefs: (provider, askId, at) => {
-        db.prepare(
+        stmt(
+          db,
           `UPDATE connector_refs SET settled_at = ? WHERE provider = ? AND kind = 'ask' AND item_id = ?
            AND settled_at IS NULL`
         ).run(at, provider, askId)
@@ -369,16 +370,14 @@ export class SquadStore {
   insertJob(job: Job): void {
     const keys = Object.keys(COLUMNS) as (keyof Omit<Job, 'id'>)[]
     const cols = ['id', ...keys.map((k) => COLUMNS[k])]
-    this.db
-      .prepare(
-        `INSERT INTO squad_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
-      )
-      .run(job.id, ...keys.map((k) => toColumn(k, job[k])))
+    stmt(
+      this.db,
+      `INSERT INTO squad_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+    ).run(job.id, ...keys.map((k) => toColumn(k, job[k])))
   }
 
   getJob(id: string): Job | null {
-    const row = this.db.prepare('SELECT * FROM squad_jobs WHERE id = ?').get(id) as
-      JobRow | undefined
+    const row = stmt(this.db, 'SELECT * FROM squad_jobs WHERE id = ?').get(id) as JobRow | undefined
     return row ? rowToJob(row) : null
   }
 
@@ -399,51 +398,47 @@ export class SquadStore {
   listJobs(states?: readonly JobState[]): Job[] {
     const rows = (
       states
-        ? this.db
-            .prepare(
-              `SELECT * FROM squad_jobs WHERE state IN (${states.map(() => '?').join(', ')}) ORDER BY created_at, id`
-            )
-            .all(...states)
-        : this.db.prepare('SELECT * FROM squad_jobs ORDER BY created_at, id').all()
+        ? stmt(
+            this.db,
+            `SELECT * FROM squad_jobs WHERE state IN (${states.map(() => '?').join(', ')}) ORDER BY created_at, id`
+          ).all(...states)
+        : stmt(this.db, 'SELECT * FROM squad_jobs ORDER BY created_at, id').all()
     ) as JobRow[]
     return rows.map(rowToJob)
   }
 
   /** Paid spend by jobs created since `since` (epoch ms): what the allowance has drawn. */
   paidSpendSince(since: number): number {
-    const row = this.db
-      .prepare(
-        'SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM squad_jobs WHERE paid = 1 AND created_at >= ?'
-      )
-      .get(since) as { spent: number } | undefined
+    const row = stmt(
+      this.db,
+      'SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM squad_jobs WHERE paid = 1 AND created_at >= ?'
+    ).get(since) as { spent: number } | undefined
     return row?.spent ?? 0
   }
 
   // ── Asks (§6.2, R14) ──────────────────────────────────────────────────────
 
   insertAsk(rec: SquadAskRecord): void {
-    this.db
-      .prepare(
-        `INSERT INTO squad_asks (id, job_id, familiar, kind, ask, raised_by, state, error, created_at, resolved_at)
+    stmt(
+      this.db,
+      `INSERT INTO squad_asks (id, job_id, familiar, kind, ask, raised_by, state, error, created_at, resolved_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        rec.id,
-        'jobId' in rec.ask ? rec.ask.jobId : null,
-        rec.familiar,
-        rec.ask.kind,
-        JSON.stringify(rec.ask),
-        rec.raisedBy,
-        rec.state,
-        rec.error ?? null,
-        rec.createdAt,
-        rec.resolvedAt ?? null
-      )
+    ).run(
+      rec.id,
+      'jobId' in rec.ask ? rec.ask.jobId : null,
+      rec.familiar,
+      rec.ask.kind,
+      JSON.stringify(rec.ask),
+      rec.raisedBy,
+      rec.state,
+      rec.error ?? null,
+      rec.createdAt,
+      rec.resolvedAt ?? null
+    )
   }
 
   getAsk(id: string): SquadAskRecord | null {
-    const row = this.db.prepare('SELECT * FROM squad_asks WHERE id = ?').get(id) as
-      AskRow | undefined
+    const row = stmt(this.db, 'SELECT * FROM squad_asks WHERE id = ?').get(id) as AskRow | undefined
     return row ? rowToAsk(row) : null
   }
 
@@ -451,12 +446,11 @@ export class SquadStore {
   listAsks(states?: readonly SquadAskState[]): SquadAskRecord[] {
     const rows = (
       states
-        ? this.db
-            .prepare(
-              `SELECT * FROM squad_asks WHERE state IN (${states.map(() => '?').join(', ')}) ORDER BY created_at, id`
-            )
-            .all(...states)
-        : this.db.prepare('SELECT * FROM squad_asks ORDER BY created_at, id').all()
+        ? stmt(
+            this.db,
+            `SELECT * FROM squad_asks WHERE state IN (${states.map(() => '?').join(', ')}) ORDER BY created_at, id`
+          ).all(...states)
+        : stmt(this.db, 'SELECT * FROM squad_asks ORDER BY created_at, id').all()
     ) as AskRow[]
     return rows.flatMap((row) => {
       const rec = rowToAsk(row)
@@ -466,23 +460,35 @@ export class SquadStore {
 
   /** Whether `jobId` ever had an ask of `kind` raised by `by`, whatever came of it. */
   hasAsk(jobId: string, kind: SquadAsk['kind'], by: SquadAskRecord['raisedBy']): boolean {
-    return !!this.db
-      .prepare('SELECT 1 FROM squad_asks WHERE job_id = ? AND kind = ? AND raised_by = ? LIMIT 1')
-      .get(jobId, kind, by)
+    return !!stmt(
+      this.db,
+      'SELECT 1 FROM squad_asks WHERE job_id = ? AND kind = ? AND raised_by = ? LIMIT 1'
+    ).get(jobId, kind, by)
   }
 
   /** The open asks of `kind` that `jobId` has, whoever raised them, oldest first. */
   openAsksFor(jobId: string, kind: SquadAsk['kind']): SquadAskRecord[] {
-    return this.listAsks(['open']).filter(
-      (a) => 'jobId' in a.ask && a.ask.jobId === jobId && a.ask.kind === kind
-    )
+    // `job_id` and `kind` mirror the ask's own fields (insertAsk), so this
+    // reads squad_asks_job instead of parsing every open ask (WS48-5).
+    const rows = stmt(
+      this.db,
+      `SELECT * FROM squad_asks WHERE job_id = ? AND kind = ? AND state = 'open'
+       ORDER BY created_at, id`
+    ).all(jobId, kind) as AskRow[]
+    return rows.flatMap((row) => {
+      const rec = rowToAsk(row)
+      return rec ? [rec] : []
+    })
   }
 
   /** Close an ask, or record why acting on it failed (it stays open). */
   setAskState(id: string, state: SquadAskState, at: number, error?: string): SquadAskRecord | null {
-    this.db
-      .prepare('UPDATE squad_asks SET state = ?, error = ?, resolved_at = ? WHERE id = ?')
-      .run(state, error ?? null, state === 'open' ? null : at, id)
+    stmt(this.db, 'UPDATE squad_asks SET state = ?, error = ?, resolved_at = ? WHERE id = ?').run(
+      state,
+      error ?? null,
+      state === 'open' ? null : at,
+      id
+    )
     return this.getAsk(id)
   }
 
@@ -491,15 +497,14 @@ export class SquadStore {
   insertRoute(route: CardRoute): void {
     const cols = ['id', ...Object.values(ROUTE_COLUMNS)]
     const keys = Object.keys(ROUTE_COLUMNS) as (keyof RouteFields)[]
-    this.db
-      .prepare(
-        `INSERT INTO squad_routes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
-      )
-      .run(route.id, ...keys.map((k) => routeColumn(k, route[k])))
+    stmt(
+      this.db,
+      `INSERT INTO squad_routes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+    ).run(route.id, ...keys.map((k) => routeColumn(k, route[k])))
   }
 
   getRoute(id: string): CardRoute | null {
-    const row = this.db.prepare('SELECT * FROM squad_routes WHERE id = ?').get(id) as
+    const row = stmt(this.db, 'SELECT * FROM squad_routes WHERE id = ?').get(id) as
       RouteRow | undefined
     return row ? rowToRoute(row) : null
   }
@@ -542,57 +547,94 @@ export class SquadStore {
    * Familiar for, newest first, at most `limit`.
    */
   answeredRoutes(limit: number): CardRoute[] {
-    const rows = this.db
-      .prepare(
-        "SELECT * FROM squad_routes WHERE by = 'you' AND familiar IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?"
-      )
-      .all(limit) as RouteRow[]
+    const rows = stmt(
+      this.db,
+      "SELECT * FROM squad_routes WHERE by = 'you' AND familiar IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?"
+    ).all(limit) as RouteRow[]
     return rows.map(rowToRoute)
   }
 
   /** Drop a job that never started (its card left Agent To Do while it waited). */
   deleteJob(id: string): void {
-    this.db.prepare('DELETE FROM squad_jobs WHERE id = ?').run(id)
+    stmt(this.db, 'DELETE FROM squad_jobs WHERE id = ?').run(id)
+  }
+
+  // ── Retention (WS48-5) ────────────────────────────────────────────────────
+
+  /**
+   * Drop finished history older than `before` (epoch ms), so squad.db stops
+   * growing for good. Only what nothing acts on again goes:
+   * - jobs that are done or taken over, with no open PR (parked, stuck and
+   *   in-review jobs wait on you, however old);
+   * - closed asks;
+   * - closed routes whose job is gone, except your own answers (routing memory);
+   * - hand-offs whose filing job is gone;
+   * - briefs, all but the newest (the Hub pins it);
+   * - chat-app refs, except an ask ref not yet settled.
+   * Jobs go first, so the later checks see them gone. Chats, worktrees and
+   * branches are never touched. Returns the rows removed.
+   */
+  prune(before: number): number {
+    const steps = [
+      `DELETE FROM squad_jobs
+       WHERE state IN ('done', 'taken-over')
+         AND COALESCE(ended_at, created_at) < @before
+         AND (pr_state IS NULL OR pr_state <> 'open')`,
+      `DELETE FROM squad_asks WHERE state <> 'open' AND COALESCE(resolved_at, created_at) < @before`,
+      `DELETE FROM squad_routes
+       WHERE state IN ('picked', 'cancelled') AND updated_at < @before
+         AND by IS NOT 'you'
+         AND (job_id IS NULL OR job_id NOT IN (SELECT id FROM squad_jobs))`,
+      `DELETE FROM squad_handoffs
+       WHERE created_at < @before AND from_job_id NOT IN (SELECT id FROM squad_jobs)`,
+      `DELETE FROM squad_briefs
+       WHERE at < @before
+         AND job_id <> (SELECT job_id FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1)`,
+      `DELETE FROM connector_refs
+       WHERE created_at < @before AND NOT (kind = 'ask' AND settled_at IS NULL)`
+    ]
+    let removed = 0
+    for (const sql of steps) removed += Number(stmt(this.db, sql).run({ before }).changes)
+    return removed
   }
 
   // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────
 
   insertHandoff(h: CardHandoff): void {
-    this.db
-      .prepare(
-        `INSERT INTO squad_handoffs (id, space_id, card_id, familiar, from_job_id, from_card_id, from_label, chat_id, summary, depth, created_at)
+    stmt(
+      this.db,
+      `INSERT INTO squad_handoffs (id, space_id, card_id, familiar, from_job_id, from_card_id, from_label, chat_id, summary, depth, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        h.id,
-        h.spaceId,
-        h.cardId,
-        h.familiar,
-        h.fromJobId,
-        h.fromCardId ?? null,
-        h.from,
-        h.chatId ?? null,
-        h.summary ?? null,
-        h.depth,
-        h.createdAt
-      )
+    ).run(
+      h.id,
+      h.spaceId,
+      h.cardId,
+      h.familiar,
+      h.fromJobId,
+      h.fromCardId ?? null,
+      h.from,
+      h.chatId ?? null,
+      h.summary ?? null,
+      h.depth,
+      h.createdAt
+    )
   }
 
   /** The hand-off that filed `cardId`, or null when no job filed it. */
   handoffForCard(spaceId: string, cardId: string): CardHandoff | null {
-    const row = this.db
-      .prepare(
-        'SELECT * FROM squad_handoffs WHERE space_id = ? AND card_id = ? ORDER BY created_at DESC, id DESC LIMIT 1'
-      )
-      .get(spaceId, cardId) as HandoffRow | undefined
+    const row = stmt(
+      this.db,
+      'SELECT * FROM squad_handoffs WHERE space_id = ? AND card_id = ? ORDER BY created_at DESC, id DESC LIMIT 1'
+    ).get(spaceId, cardId) as HandoffRow | undefined
     return row ? rowToHandoff(row) : null
   }
 
   /** One space's hand-offs, oldest first. */
   listHandoffs(spaceId: string): CardHandoff[] {
-    const rows = this.db
-      .prepare('SELECT * FROM squad_handoffs WHERE space_id = ? ORDER BY created_at, id')
-      .all(spaceId) as HandoffRow[]
+    const rows = stmt(
+      this.db,
+      'SELECT * FROM squad_handoffs WHERE space_id = ? ORDER BY created_at, id'
+    ).all(spaceId) as HandoffRow[]
     return rows.map(rowToHandoff)
   }
 
@@ -600,25 +642,25 @@ export class SquadStore {
 
   /** Keep a brief job's reply whole. A retry's later reply replaces it. */
   saveBrief(brief: SquadBrief): void {
-    this.db
-      .prepare(
-        `INSERT INTO squad_briefs (job_id, familiar, chat_id, body, at) VALUES (?, ?, ?, ?, ?)
+    stmt(
+      this.db,
+      `INSERT INTO squad_briefs (job_id, familiar, chat_id, body, at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(job_id) DO UPDATE SET chat_id = excluded.chat_id, body = excluded.body, at = excluded.at`
-      )
-      .run(brief.jobId, brief.familiar, brief.chatId ?? null, brief.body, brief.at)
+    ).run(brief.jobId, brief.familiar, brief.chatId ?? null, brief.body, brief.at)
   }
 
   /** The newest brief, or null before the first. */
   latestBrief(): SquadBrief | null {
-    const row = this.db
-      .prepare('SELECT * FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1')
-      .get() as BriefRow | undefined
+    const row = stmt(
+      this.db,
+      'SELECT * FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1'
+    ).get() as BriefRow | undefined
     return row ? rowToBrief(row) : null
   }
 
   /** A brief job's kept reply, or null. */
   briefFor(jobId: string): SquadBrief | null {
-    const row = this.db.prepare('SELECT * FROM squad_briefs WHERE job_id = ?').get(jobId) as
+    const row = stmt(this.db, 'SELECT * FROM squad_briefs WHERE job_id = ?').get(jobId) as
       BriefRow | undefined
     return row ? rowToBrief(row) : null
   }
@@ -627,7 +669,7 @@ export class SquadStore {
 
   pauses(): { squad: boolean; familiars: Set<FamiliarId> } {
     const targets = (
-      this.db.prepare('SELECT target FROM squad_pauses').all() as {
+      stmt(this.db, 'SELECT target FROM squad_pauses').all() as {
         target: string
       }[]
     ).map((r) => r.target)
@@ -639,9 +681,9 @@ export class SquadStore {
 
   /** When the squad (`familiar` omitted) or one Familiar was paused; null when it isn't. */
   pausedAt(familiar?: FamiliarId): number | null {
-    const row = this.db
-      .prepare('SELECT at FROM squad_pauses WHERE target = ?')
-      .get(familiar ?? SQUAD) as { at: number } | undefined
+    const row = stmt(this.db, 'SELECT at FROM squad_pauses WHERE target = ?').get(
+      familiar ?? SQUAD
+    ) as { at: number } | undefined
     return row?.at ?? null
   }
 
@@ -649,11 +691,9 @@ export class SquadStore {
   setPaused(on: boolean, familiar?: FamiliarId, at = Date.now()): void {
     const target = familiar ?? SQUAD
     if (on) {
-      this.db
-        .prepare('INSERT OR IGNORE INTO squad_pauses (target, at) VALUES (?, ?)')
-        .run(target, at)
+      stmt(this.db, 'INSERT OR IGNORE INTO squad_pauses (target, at) VALUES (?, ?)').run(target, at)
     } else {
-      this.db.prepare('DELETE FROM squad_pauses WHERE target = ?').run(target)
+      stmt(this.db, 'DELETE FROM squad_pauses WHERE target = ?').run(target)
     }
   }
 }

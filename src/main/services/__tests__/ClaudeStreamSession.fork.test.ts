@@ -44,6 +44,8 @@ vi.mock('child_process', async (importOriginal) => ({
 }))
 vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
+  queueBroadcast: () => {},
+  queueBroadcastText: () => {},
   onBroadcast: () => () => {}
 }))
 const settingOverrides: Record<string, unknown> = {}

@@ -12,7 +12,7 @@ import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { secretsReady } from '../../services/secretsHost'
-import { broadcast } from '../../services/windowBroadcast'
+import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { agyChatSignIn, readAntigravityEnabled } from './agyApiAuth'
 import { recordAgyTier } from './agyCatalog'
@@ -29,7 +29,7 @@ export const agyAcpChat = new AgyAcpChat({
   },
   enabled: readAntigravityEnabled,
   onTier: recordAgyTier,
-  emit: (event) => broadcast('parser:event', [event]),
+  emit: (event) => queueBroadcast('parser:event', event),
   broadcast,
   turnTimeoutMs: () => {
     try {

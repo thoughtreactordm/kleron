@@ -19,7 +19,7 @@ import { settingsService } from '../../services/SettingsService'
 import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
-import { broadcast } from '../../services/windowBroadcast'
+import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
 import {
   gatedRunDecision,
@@ -942,7 +942,7 @@ export class HttpAgenticSession {
       agentLabel: partial.agentLabel ?? entry.agentLabel,
       timestamp: Date.now()
     }
-    broadcast('parser:event', [event])
+    queueBroadcast('parser:event', event)
   }
 
   // ── Idle timer — sole expiry mechanism; mirrors Codex (same setting) ────────

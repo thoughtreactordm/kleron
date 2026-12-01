@@ -1,5 +1,5 @@
 import { isMac } from '@shared/platform'
-import { app, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -174,7 +174,11 @@ registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
 
-const fileWatcherService = new FileWatcherService()
+const fileWatcherService = new FileWatcherService({
+  appFocused: () => BrowserWindow.getFocusedWindow() !== null
+})
+// Ticks the backup git poll skipped while the app sat behind another one.
+app.on('browser-window-focus', () => fileWatcherService.catchUpGitPoll())
 const fileOps = new FileOpsService({
   roots: getWorkspaceRoots,
   trashDir: path.join(app.getPath('userData'), 'explorer-trash'),
@@ -343,7 +347,7 @@ app.whenReady().then(() => {
   // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
   // It starts once secrets are decrypted (the chat app token).
   installSquad()
-  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
+  // Delegate route log (WS23-9): drop rows past storage.historyRetentionDays.
   pruneRouteLog()
 
   refreshTray()
