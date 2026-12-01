@@ -102,6 +102,7 @@
                     @blur="commitEdit"
                     @click.stop
                   />
+                  <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- mouse shortcut; Rename in the row's context menu is the keyboard path -->
                   <span
                     v-else
                     class="type-item-title text-default truncate min-w-0"

@@ -3,6 +3,7 @@
     ref="scrollEl"
     class="min-w-0 flex-1 overflow-auto"
   >
+    <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
     <article
       ref="contentEl"
       class="wiki-prose mx-auto max-w-3xl px-6 py-6"

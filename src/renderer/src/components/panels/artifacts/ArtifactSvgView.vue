@@ -17,6 +17,7 @@
       title="Nothing to draw"
       description="Nothing survived sanitization — the source may not be valid SVG."
     />
+    <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- pan/zoom viewport: double-click fits, and so does F/0 from @keydown -->
     <div
       v-else
       ref="viewportEl"

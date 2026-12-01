@@ -110,8 +110,11 @@
             leave-to-class="-translate-x-1.5 opacity-0"
             @after-leave="onColumnLeft"
           >
+            <!-- Both fills of this slot take the id the logo button's
+                 aria-controls names; only one is ever mounted. -->
             <HubSpacesColumn
               v-if="columnContent === 'list'"
+              id="spaces-strip"
               key="list"
               class="absolute inset-y-0 left-0"
               @enter="spacesStrip.enterSpace"

@@ -109,6 +109,7 @@
             />
 
             <!-- raw-colour-ok: video letterbox -->
+            <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
             <video
               v-else-if="entry.kind === 'video'"
               ref="mediaEl"
@@ -132,6 +133,7 @@
                 @pointerdown="onWaveformPointer"
                 @pointermove="onWaveformPointer"
               />
+              <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- plays the user's own files, which carry no caption track to attach -->
               <audio
                 ref="mediaEl"
                 :src="entry.url"

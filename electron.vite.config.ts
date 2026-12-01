@@ -2,8 +2,8 @@ import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
+import { nuxtUiOptions } from './scripts/nuxtUiOptions'
 import { version } from './package.json'
-import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
 import {
   jsonSchemaMarkdownShim,
   jsonSchemaMarkdownShimDeps
@@ -87,29 +87,7 @@ export default defineConfig(({ mode }) => {
         // Opt-in: `KLERON_BUNDLE_REPORT=1 npx electron-vite build`.
         ...(process.env.KLERON_BUNDLE_REPORT ? [bundleReport()] : []),
         vue(),
-        ui({
-          // No vue-router: the renderer is one view (the Hub over the space's
-          // grid), so ULink renders plain anchors.
-          router: false,
-          // Register the full chromatic Tailwind palette as theme colors so every
-          // color-aware component (UBadge variants, etc.) accepts them via `color`.
-          theme: {
-            colors: THEME_COLORS
-          },
-          ui: {
-            colors: {
-              primary: 'amber',
-              neutral: 'stone',
-              // Each palette maps to itself → emits --ui-<name> / --ui-color-<name>-*
-              ...PALETTE_COLOR_MAP
-            },
-            header: {
-              slots: {
-                title: 'text-md font-bold font-mono'
-              }
-            }
-          }
-        })
+        ui(nuxtUiOptions)
       ]
     }
   }

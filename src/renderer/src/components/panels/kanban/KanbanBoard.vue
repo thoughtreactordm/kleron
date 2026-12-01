@@ -1,4 +1,5 @@
 <template>
+  <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- click on the empty board clears the selection; Escape does the same from the keyboard -->
   <div
     ref="boardEl"
     tabindex="0"
