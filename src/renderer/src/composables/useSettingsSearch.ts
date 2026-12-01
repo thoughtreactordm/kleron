@@ -75,6 +75,26 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
   },
+  // A Familiar's page (spec-settings-squad SQ4, SQ9): a match lists every Familiar.
+  {
+    id: 'squad.familiar.look',
+    section: 'squad',
+    label: 'Look',
+    description:
+      "A Familiar's animal, fur and accent: how it shows on the Hub, in its thread and as its chat app avatar."
+  },
+  {
+    id: 'squad.familiar.domain',
+    section: 'squad',
+    label: 'Domain file',
+    description: "A Familiar's outcome, triggers, agent and playbook, in a markdown file you edit."
+  },
+  {
+    id: 'squad.memory',
+    section: 'squad',
+    label: 'Memory',
+    description: 'What the squad remembers between jobs: about you, each Familiar, and each space.'
+  },
   // Routing profile fields (RS14): a match lists every profile with its value.
   ...PROFILE_FIELDS.map((f) => ({
     id: profileFieldKey(f.field),

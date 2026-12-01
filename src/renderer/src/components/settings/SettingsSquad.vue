@@ -1,11 +1,11 @@
 <template>
-  <!-- The Squad tab (spec-settings-squad). The Discord chat app is one row that drills into
-       its own page (SQ6) through the shared shell. -->
+  <!-- The Squad tab (spec-settings-squad). Each Familiar (SQ4) and the Discord chat app
+       (SQ6) is a row that drills into its own page through the shared shell. -->
   <SettingsDrill
     v-model="openId"
     section="squad"
-    :item-label="openId === 'discord' ? 'Discord' : undefined"
-    fallback-label="Discord"
+    :item-label="itemLabel"
+    fallback-label="Familiar"
     :filter="filter"
   >
     <template #list="{ glowId, open }">
@@ -46,9 +46,11 @@
         </section>
 
         <!-- The roster stays live while the squad is off: you pick who starts. -->
-        <div v-show="!filter">
-          <SquadList />
-        </div>
+        <SquadList
+          :filter="filter"
+          :glow="glowId"
+          @open="(id) => openAt(id, FAMILIAR_PAGE_FIELDS, open)"
+        />
 
         <!-- Everything below follows the tab's one off rule (SQ2): disabled, still readable. -->
         <fieldset
@@ -121,7 +123,7 @@
             :glow="glowId"
             :filterable="false"
             :empty="{ icon: 'i-lucide-message-circle', title: 'No chat apps' }"
-            @open="(r) => openChatApp(r, open)"
+            @open="(r) => openAt(r.id, DISCORD_ENTRIES, open)"
           >
             <template #glyph-cell="{ row }">
               <UIcon
@@ -165,7 +167,7 @@
             </template>
           </InventoryList>
 
-          <SquadMemoryList v-show="!filter" />
+          <SquadMemoryList v-show="vis('squad.memory')" />
 
           <SquadAppSettings :filter="filter" />
         </fieldset>
@@ -173,24 +175,53 @@
       <SquadActivateModal v-model:open="activateOpen" />
     </template>
 
-    <template #crumb>
+    <template #crumb="{ id }">
       <span class="flex items-center gap-2 min-w-0">
         <UIcon
+          v-if="id === 'discord'"
           name="simple-icons:discord"
           class="size-5 shrink-0 text-muted"
         />
-        <span class="truncate">Discord</span>
+        <FamiliarAvatar
+          v-else-if="openFamiliar"
+          :look="squadLook(openFamiliar)"
+          expression="idle"
+          :size="28"
+          class="shrink-0"
+        />
+        <UIcon
+          v-else
+          name="i-lucide-file-warning"
+          class="size-6 shrink-0 text-error"
+        />
+        <span
+          class="truncate"
+          :class="id !== 'discord' && !openFamiliar && 'font-mono'"
+          >{{ itemLabel }}</span
+        >
       </span>
     </template>
 
-    <template #detail>
+    <template #actions="{ id }">
+      <SquadFamiliarMenu
+        v-if="id !== 'discord'"
+        :id="id"
+      />
+    </template>
+
+    <template #detail="{ id }">
       <fieldset
+        v-if="id === 'discord'"
         :disabled="!squadOn"
         class="min-w-0 transition-opacity"
         :class="!squadOn && 'opacity-50'"
       >
         <SquadChatApp :connector="connector" />
       </fieldset>
+      <SquadFamiliarPage
+        v-else
+        :id="id"
+      />
     </template>
   </SettingsDrill>
 </template>
@@ -213,9 +244,13 @@ import {
   type ConnectorStatusView
 } from '@renderer/composables/useFamiliarConnector'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { FAMILIAR_PAGE_FIELDS } from '@renderer/composables/useSquadRoster'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
+import FamiliarAvatar from '../panels/familiar/avatar/FamiliarAvatar.vue'
 import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
@@ -223,6 +258,8 @@ import SquadChatApp from './SquadChatApp.vue'
 import SquadMemoryList from './SquadMemoryList.vue'
 import SquadAppSettings from './SquadAppSettings.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
+import SquadFamiliarPage from './SquadFamiliarPage.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -267,13 +304,47 @@ const squadOn = computed({
   }
 })
 
-// ── The chat app (SQ6, SQ9) ─────────────────────────────────────────────────
+// ── Pages: a Familiar (SQ4) or the chat app (SQ6) ───────────────────────────
 
-/** The page drilled into; null shows the list. Only `discord` exists for now. */
+const squad = useSquadStatusStore()
+
+/** The page drilled into: `discord`, a Familiar's id or a broken file's stem; null shows the list. */
 const openId = ref<string | null>(null)
-watch(openId, (id) => {
-  if (id != null && id !== 'discord') openId.value = null
+const openFamiliar = computed(() => squad.list?.familiars.find((f) => f.id === openId.value))
+
+const itemLabel = computed(() => {
+  const id = openId.value
+  if (id === 'discord') return 'Discord'
+  if (openFamiliar.value) return openFamiliar.value.name
+  return id ? `${id}.md` : undefined
 })
+
+// A deep link can land before the list loads; once it has, an id it doesn't hold (or a
+// Familiar just removed from its page) goes back to the list.
+watch([openId, () => squad.list], ([id, list]) => {
+  if (id == null || id === 'discord' || !list) return
+  if (!list.familiars.some((f) => f.id === id) && !list.broken.some((b) => b.id === id)) {
+    openId.value = null
+  }
+})
+
+/** In search, a page opens at its first matched field (RS14). */
+async function openAt(
+  id: string,
+  entries: readonly string[],
+  open: (id: string) => Promise<void>
+): Promise<void> {
+  const filter = props.filter
+  const matched = filter ? entries.find((e) => filter.has(e)) : undefined
+  await open(id)
+  if (matched) {
+    document
+      .getElementById(settingRowId(matched))
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+}
+
+// ── The chat app (SQ6, SQ9) ─────────────────────────────────────────────────
 
 const connector = useFamiliarConnector()
 
@@ -323,16 +394,4 @@ const chatAppColumns: TableColumn<ChatAppRow>[] = [
   { id: 'name' },
   { id: 'status' }
 ]
-
-/** In search, the page opens at the first matched field. */
-async function openChatApp(row: ChatAppRow, open: (id: string) => Promise<void>): Promise<void> {
-  const filter = props.filter
-  const matched = filter ? DISCORD_ENTRIES.find((id) => filter.has(id)) : undefined
-  await open(row.id)
-  if (matched) {
-    document
-      .getElementById(settingRowId(matched))
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }
-}
 </script>
