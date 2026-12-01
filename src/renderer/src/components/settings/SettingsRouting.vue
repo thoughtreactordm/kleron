@@ -1,6 +1,6 @@
 <template>
-  <!-- Smart Routing (spec-settings-routing): the switch, then the profile list; a profile
-       opens in place through the drill shell (RS3, RS6). -->
+  <!-- Smart Routing (spec-settings-routing): the switch, the profile list, then the decision
+       transports (RS12); a profile opens in place through the drill shell (RS3, RS6). -->
   <SettingsDrill
     v-model="openId"
     section="routing"
@@ -154,6 +154,8 @@
           </UTooltip>
         </template>
       </InventoryList>
+
+      <RoutingDecisionTransports :filter="filter" />
     </template>
 
     <template #actions>
@@ -554,6 +556,7 @@ import {
 import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import RoutingTryRoute from './RoutingTryRoute.vue'
+import RoutingDecisionTransports from './RoutingDecisionTransports.vue'
 import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{

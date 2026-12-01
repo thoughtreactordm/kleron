@@ -145,8 +145,8 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-split',
     category: 'Agents',
     description:
-      'Offload bounded subtasks to cheaper models, and the decision model behind routing.',
-    keywords: 'delegator delegate jev decisions'
+      'Offload bounded subtasks to cheaper models: shell access, the allowlist, time limits and budgets.',
+    keywords: 'delegator delegate'
   },
   {
     id: 'routing',
@@ -154,10 +154,10 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-route',
     category: 'Agents',
     description:
-      'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile.',
+      'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile, plus the decision transports that answer routing questions.',
     // Profile fields are search entries of their own (RS14): naming them here would match
     // every Routing entry and put a note on every profile for every field.
-    keywords: 'router routing delegate profiles'
+    keywords: 'router routing delegate profiles jev decisions'
   },
   {
     id: 'familiar',
