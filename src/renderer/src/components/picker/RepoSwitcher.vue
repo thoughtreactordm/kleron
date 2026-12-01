@@ -109,7 +109,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -798,15 +799,10 @@ const groups = computed<CommandPaletteGroup[]>(() => {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-let unsubBindings: (() => void) | null = null
+useIpcListener(window.api.onTaskBindingsChanged, () => void refreshBindings())
 
 onMounted(() => {
   if (props.workspace) void refreshFolderGit()
   void refreshBindings()
-  unsubBindings = window.api.onTaskBindingsChanged(() => void refreshBindings())
-})
-
-onUnmounted(() => {
-  unsubBindings?.()
 })
 </script>

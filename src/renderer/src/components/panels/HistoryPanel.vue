@@ -92,7 +92,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { GraphScope, LaidOutCommit, RawGraphCommit } from '@shared/gitGraph'
 import { useAppStore } from '@renderer/stores/app'
@@ -290,18 +291,13 @@ watch(
   }
 )
 
-let unsubGitChanged: (() => void) | null = null
+// Status-only churn (edits, staging) cannot change the graph.
+useIpcListener(window.api.onGitChanged, (payload) => {
+  if (payload.refs && isShown(payload)) void load()
+})
 
 onMounted(() => {
   void load()
   void loadGithubBase()
-  // Status-only churn (edits, staging) cannot change the graph.
-  unsubGitChanged = window.api.onGitChanged((payload) => {
-    if (payload.refs && isShown(payload)) void load()
-  })
-})
-
-onUnmounted(() => {
-  unsubGitChanged?.()
 })
 </script>
