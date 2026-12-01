@@ -528,7 +528,20 @@ function onReady(event: DockviewReadyEvent): void {
     if (newId) terminalStore.moveTab(payload.tabId, newId, null)
   })
 
+  // Each dock group is a named region (a11y landmark), called after the panel
+  // it shows, so a screen reader can jump between groups by landmark. The
+  // layout event covers adds, removes, moves and tab switches inside a group.
+  const labelGroups = (): void => {
+    for (const group of event.api.groups) {
+      group.element.setAttribute('role', 'region')
+      group.element.setAttribute('aria-label', group.activePanel?.title ?? 'Empty panel group')
+    }
+  }
+  labelGroups()
+  event.api.onDidActivePanelChange(labelGroups)
+
   event.api.onDidLayoutChange(() => {
+    labelGroups()
     if (!isShownGrid()) return
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))

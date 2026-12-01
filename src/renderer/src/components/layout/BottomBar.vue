@@ -1,5 +1,7 @@
 <template>
-  <div
+  <!-- The window's footer landmark (role contentinfo): plan usage, waiting
+       chats and the widget triggers. -->
+  <footer
     class="fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-elevated/50 px-3 spaced:border-t-0 spaced:bg-canvas text-xs text-muted"
   >
     <!-- Left: always-visible plan usage per signed-in provider. (Branch info
@@ -78,7 +80,7 @@
       </template>
     </UPopover>
     <WidgetHost />
-  </div>
+  </footer>
 </template>
 
 <script setup lang="ts">

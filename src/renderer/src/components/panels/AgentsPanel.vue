@@ -86,7 +86,7 @@
           class="flex flex-col gap-0.5"
         >
           <div class="flex items-center justify-between gap-2 px-1 min-h-6">
-            <h3 class="flex items-center">
+            <h2 class="flex items-center">
               <!-- D9: History collapses to this header alone -->
               <UButton
                 v-if="section.key === 'history'"
@@ -108,7 +108,7 @@
                 {{ section.label }}
                 <span class="text-muted tabular-nums">{{ section.count }}</span>
               </span>
-            </h3>
+            </h2>
             <UButton
               v-if="section.key === 'history'"
               size="xs"
@@ -122,12 +122,12 @@
             v-for="block in section.blocks"
             :key="block.key"
           >
-            <h4
+            <h3
               v-if="block.label"
               class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
             >
               {{ block.label }}
-            </h4>
+            </h3>
             <AgentRunRow
               v-for="group in block.groups"
               :key="group.conversationId"
@@ -154,10 +154,10 @@
         :key="group.owner"
         class="flex flex-col gap-1 px-1"
       >
-        <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
+        <h2 class="type-section-label text-dimmed flex items-center gap-1.5">
           {{ group.label }}
           <span class="text-muted tabular-nums">{{ group.tasks.length }}</span>
-        </h3>
+        </h2>
         <SubagentRow
           v-for="task in group.tasks"
           :key="task.id"

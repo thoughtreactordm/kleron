@@ -17,7 +17,7 @@
         <!-- Active Timers section -->
         <section>
           <div class="flex items-center gap-2 mb-2">
-            <h3 class="type-section-label text-muted">Active Timers</h3>
+            <h2 class="type-section-label text-muted">Active Timers</h2>
             <span
               v-if="wellbeingStore.activeTimerCount > 0"
               class="type-micro bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
@@ -66,7 +66,7 @@
         <!-- Today's Stats section -->
         <UContextMenu :items="statsContextItems">
           <section>
-            <h3 class="type-section-label text-muted mb-2">Today's Stats</h3>
+            <h2 class="type-section-label text-muted mb-2">Today's Stats</h2>
 
             <div class="grid grid-cols-2 gap-2">
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">

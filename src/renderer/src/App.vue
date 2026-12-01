@@ -33,7 +33,7 @@
           class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="spaceStyle"
         >
-          <div
+          <main
             class="relative h-full origin-center transition-[opacity,scale,visibility] motion-reduce:scale-100"
             :class="
               spacesStrip.atHub.value
@@ -42,6 +42,9 @@
             "
             :inert="spacesStrip.atHub.value"
           >
+            <!-- The space's page title for screen readers; the Hub has its own
+                 <main> and <h1>, and this one is hidden and inert while home. -->
+            <h1 class="sr-only">{{ store.currentProject?.name ?? 'Space' }}</h1>
             <PanelHost
               v-for="id in warmGrids"
               :key="id"
@@ -52,7 +55,7 @@
               "
               :inert="id !== shownSpaceId"
             />
-          </div>
+          </main>
         </div>
 
         <!-- The Hub. Mounted only while home, so its chat never runs beside
