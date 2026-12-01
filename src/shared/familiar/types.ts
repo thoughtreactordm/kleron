@@ -849,13 +849,7 @@ export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | '
  * recovery record's `stopReason` says which.
  */
 export type RunState =
-  | 'queued'
-  | 'running'
-  | 'waiting-approval'
-  | 'parked'
-  | 'done'
-  | 'failed'
-  | 'interrupted'
+  'queued' | 'running' | 'waiting-approval' | 'parked' | 'done' | 'failed' | 'interrupted'
 
 /** What a run leaves behind to resume from (§3, as in Krew). */
 export interface RecoveryRecord {
@@ -1108,11 +1102,7 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
  * turn: the personal set with only the chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
  */
 export type KleronToolProfile =
-  | 'familiar'
-  | 'personal'
-  | 'supervisor'
-  | 'personal-supervisor'
-  | 'coordinator'
+  'familiar' | 'personal' | 'supervisor' | 'personal-supervisor' | 'coordinator'
 
 /** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
 export const FAMILIAR_REQUEST_ACTIONS = [
@@ -1409,13 +1399,7 @@ export interface StepChecks {
  * mid-step (`restart`: a clean tree retries, a dirty one parks, D20).
  */
 export type ChainFailureKind =
-  | 'checks'
-  | 'run'
-  | 'restart'
-  | 'blocked'
-  | 'no-commits'
-  | 'uncommitted'
-  | 'branch'
+  'checks' | 'run' | 'restart' | 'blocked' | 'no-commits' | 'uncommitted' | 'branch'
 
 export interface ChainFailure {
   kind: ChainFailureKind
@@ -1576,8 +1560,7 @@ export interface ChainPlan {
 
 /** Plan an ownership's chain, or the Assign form's choices before there is one. */
 export type ChainPlanQuery =
-  | { ownershipId: string }
-  | Pick<WorkstreamOwnershipInput, 'accessId' | 'workstream' | 'filter'>
+  { ownershipId: string } | Pick<WorkstreamOwnershipInput, 'accessId' | 'workstream' | 'filter'>
 
 /** Spend and quota draw for one project access (or directive, or host key) on one local day. */
 export interface LedgerEntry {
@@ -1727,13 +1710,7 @@ export type InboxItem =
  * nested under it.
  */
 export type FamiliarCardKind =
-  | 'run'
-  | 'action'
-  | 'digest'
-  | 'request'
-  | 'steer'
-  | 'proposal'
-  | 'chain'
+  'run' | 'action' | 'digest' | 'request' | 'steer' | 'proposal' | 'chain'
 
 /**
  * Who wrote an update: the run's agent, the host from what it knows, a
@@ -2127,8 +2104,7 @@ export type FamiliarTopic =
  * newest seq). Main coalesces `events` per run to about four a second (S2).
  */
 export type FamiliarChange =
-  | { topic: FamiliarTopic }
-  | { topic: 'events'; runId: string; seq: number }
+  { topic: FamiliarTopic } | { topic: 'events'; runId: string; seq: number }
 
 /** Read a run's timeline from scratch, or only rows written (`rev`) after `afterSeq`. */
 export interface RunEventQuery {

@@ -37,8 +37,7 @@
     <pre
       v-if="part.excerpt"
       class="mt-1.5 max-h-32 overflow-hidden whitespace-pre-wrap break-words rounded-md bg-elevated px-2 py-1 font-mono type-supporting text-muted"
-      >{{ part.excerpt }}</pre
-    >
+      >{{ part.excerpt }}</pre>
   </component>
 </template>
 

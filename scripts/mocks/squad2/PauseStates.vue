@@ -79,8 +79,9 @@
             </div>
             <div class="flex flex-col gap-1 text-sm">
               <div class="flex justify-between">
-                <span class="text-muted">{{ c.box.meter.label }}</span
-                ><span class="text-default">{{ c.box.meter.value }}</span>
+                <span class="text-muted">{{ c.box.meter.label }}</span><span class="text-default">{{
+                  c.box.meter.value
+                }}</span>
               </div>
               <UProgress
                 :model-value="c.box.meter.pct"

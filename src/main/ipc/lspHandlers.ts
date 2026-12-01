@@ -167,14 +167,12 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     languageServerManager.request(envelope)
   )
 
-  ipcMain.handle(
-    'lsp:status',
-    async (): Promise<LspServerStatus[]> => languageServerManager.statuses()
+  ipcMain.handle('lsp:status', async (): Promise<LspServerStatus[]> =>
+    languageServerManager.statuses()
   )
 
-  ipcMain.handle(
-    'lsp:languages',
-    async (): Promise<string[]> => languageServerManager.capableLanguageIds()
+  ipcMain.handle('lsp:languages', async (): Promise<string[]> =>
+    languageServerManager.capableLanguageIds()
   )
 
   // The Language Servers settings table (WS15-15): every known server, whether

@@ -1144,30 +1144,24 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: 'i-lucide-sun-moon'
   },
-  ...BUILT_IN_THEMES.map(
-    (theme): CommandSeed => ({
-      id: themeCommandId(theme.id),
-      label: `Theme: ${theme.label}`,
-      category: 'General',
-      icon: 'i-lucide-palette'
-    })
-  ),
-  ...DARK_SURFACES.map(
-    (surface): CommandSeed => ({
-      id: darkSurfaceCommandId(surface),
-      label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
-      category: 'General',
-      icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
-    })
-  ),
-  ...PANEL_SPACINGS.map(
-    (spacing): CommandSeed => ({
-      id: panelSpacingCommandId(spacing.id),
-      label: `Panel Spacing: ${spacing.label}`,
-      category: 'General',
-      icon: 'i-lucide-space'
-    })
-  )
+  ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
+    id: themeCommandId(theme.id),
+    label: `Theme: ${theme.label}`,
+    category: 'General',
+    icon: 'i-lucide-palette'
+  })),
+  ...DARK_SURFACES.map((surface): CommandSeed => ({
+    id: darkSurfaceCommandId(surface),
+    label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
+    category: 'General',
+    icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
+  })),
+  ...PANEL_SPACINGS.map((spacing): CommandSeed => ({
+    id: panelSpacingCommandId(spacing.id),
+    label: `Panel Spacing: ${spacing.label}`,
+    category: 'General',
+    icon: 'i-lucide-space'
+  }))
 ]
 
 /** Palette command selecting a built-in theme. */
@@ -1214,14 +1208,12 @@ export function modeCommandId(mode: ExperienceMode): string {
 }
 
 const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
-  ...MODE_ORDER.map(
-    (mode): CommandSeed => ({
-      id: modeCommandId(mode),
-      label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
-      category: 'General',
-      icon: EXPERIENCE_MODE_COPY[mode].icon
-    })
-  ),
+  ...MODE_ORDER.map((mode): CommandSeed => ({
+    id: modeCommandId(mode),
+    label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
+    category: 'General',
+    icon: EXPERIENCE_MODE_COPY[mode].icon
+  })),
   {
     id: 'experience:show-customized',
     label: 'Show Customized Settings',

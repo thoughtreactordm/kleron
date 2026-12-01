@@ -60,9 +60,7 @@ export interface DelegateModelRequest {
 
 /** A bare id, or a router pick carrying its route (see `resolveDelegateModel`). */
 export type DelegateModelResolution =
-  | string
-  | null
-  | { id: string; route?: RouteDecision; escalation?: DelegateEscalation }
+  string | null | { id: string; route?: RouteDecision; escalation?: DelegateEscalation }
 
 export type DelegateModelResolver = (
   explicit: string | undefined,

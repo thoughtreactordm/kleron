@@ -188,8 +188,7 @@ export interface ConnectorRef {
  * answered it in the window, or it was withdrawn before it started.
  */
 export type RequestNote =
-  | { kind: 'replied'; text: string }
-  | { kind: 'withdrawn'; headline: string }
+  { kind: 'replied'; text: string } | { kind: 'withdrawn'; headline: string }
 
 /** The `familiar.connector.*` settings the hub reads, per call so an edit applies at once. */
 export interface ConnectorConfig {

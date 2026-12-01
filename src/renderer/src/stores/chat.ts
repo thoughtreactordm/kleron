@@ -2209,8 +2209,7 @@ export const useChatStore = defineStore('chat', () => {
         const filePath =
           event.type === 'agent:file-edit' && input
             ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as
-                | string
-                | undefined)
+                string | undefined)
             : undefined
         appendPart(terminalId, {
           type: 'tool-use',

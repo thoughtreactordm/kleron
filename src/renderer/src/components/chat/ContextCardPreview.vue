@@ -62,8 +62,7 @@
       <pre
         v-else
         class="whitespace-pre-wrap break-words p-2 text-xs text-default font-mono bg-elevated"
-        >{{ contentText }}</pre
-      >
+        >{{ contentText }}</pre>
     </div>
   </div>
 </template>

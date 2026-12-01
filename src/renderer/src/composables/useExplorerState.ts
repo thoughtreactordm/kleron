@@ -53,12 +53,7 @@ export function basenameOf(path: string): string {
  * Rename and delete act on the selection; the rest name the root they're for.
  */
 export type ExplorerRequestAction =
-  | 'rename'
-  | 'delete'
-  | 'new-file'
-  | 'new-folder'
-  | 'refresh'
-  | 'collapse-all'
+  'rename' | 'delete' | 'new-file' | 'new-folder' | 'refresh' | 'collapse-all'
 
 export interface ExplorerRequest {
   action: ExplorerRequestAction

@@ -164,8 +164,7 @@ export function useArtifactView(options: {
     // `changed` carries the session itself; the failure events wrap it.
     const wrapped = event.payload as { session?: PreviewSession; failure?: { message: string } }
     const updated = (event.type === 'changed' ? event.payload : wrapped.session) as
-      | PreviewSession
-      | undefined
+      PreviewSession | undefined
     if (!updated || updated.id !== session.value?.id) return
 
     session.value = updated

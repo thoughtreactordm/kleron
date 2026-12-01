@@ -5,16 +5,14 @@
         v-if="archive"
         class="text-sm text-default"
       >
-        Delete <strong>{{ title }}</strong
-        >? The card file moves to <code>.kleron/board/.arch/</code>, so you can restore it from
-        there.
+        Delete <strong>{{ title }}</strong>? The card file moves to
+        <code>.kleron/board/.arch/</code>, so you can restore it from there.
       </p>
       <p
         v-else
         class="text-sm text-default"
       >
-        Permanently delete <strong>{{ title }}</strong
-        >? This cannot be undone.
+        Permanently delete <strong>{{ title }}</strong>? This cannot be undone.
       </p>
     </template>
     <template #footer>

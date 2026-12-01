@@ -363,16 +363,14 @@ const STREAM_COLUMN_META: {
 ]
 
 const tableColumns = computed<TableColumn<KanbanCard>[]>(() => [
-  ...STREAM_COLUMN_META.map(
-    (c): TableColumn<KanbanCard> => ({
-      id: c.id,
-      accessorFn: c.accessor,
-      enableSorting: true,
-      size: c.size,
-      header: ({ column }) => columnHeader(column, c.label),
-      meta: { class: { th: c.width, td: c.width } }
-    })
-  ),
+  ...STREAM_COLUMN_META.map((c): TableColumn<KanbanCard> => ({
+    id: c.id,
+    accessorFn: c.accessor,
+    enableSorting: true,
+    size: c.size,
+    header: ({ column }) => columnHeader(column, c.label),
+    meta: { class: { th: c.width, td: c.width } }
+  })),
   {
     id: 'actions',
     header: '',
@@ -508,15 +506,13 @@ function setColumnVisible(id: string, visible: boolean): void {
 // several columns can be flipped in one pass.
 const columnMenuItems = computed<DropdownMenuItem[]>(() => [
   { label: 'Table columns', type: 'label' },
-  ...STREAM_COLUMN_META.map(
-    (c): DropdownMenuItem => ({
-      label: c.label,
-      type: 'checkbox',
-      checked: isColumnVisible(c.id),
-      onUpdateChecked: (checked: boolean) => setColumnVisible(c.id, checked),
-      onSelect: (e: Event) => e.preventDefault()
-    })
-  )
+  ...STREAM_COLUMN_META.map((c): DropdownMenuItem => ({
+    label: c.label,
+    type: 'checkbox',
+    checked: isColumnVisible(c.id),
+    onUpdateChecked: (checked: boolean) => setColumnVisible(c.id, checked),
+    onSelect: (e: Event) => e.preventDefault()
+  }))
 ])
 
 // ── grouping ──────────────────────────────────────────────────────────────────

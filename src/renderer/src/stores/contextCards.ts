@@ -150,7 +150,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     // card makes room for the new one.
     const maxPinned = Math.max(1, useSettingsStore().get('contextCards.maxPinned') as number)
     let overflow = bucket.filter((c) => c.pinned).length - maxPinned + 1
-    for (let i = 0; overflow > 0 && i < bucket.length; ) {
+    for (let i = 0; overflow > 0 && i < bucket.length;) {
       if (bucket[i].pinned) {
         bucket.splice(i, 1)
         overflow--

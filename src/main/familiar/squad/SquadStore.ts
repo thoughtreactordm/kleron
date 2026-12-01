@@ -370,8 +370,7 @@ export class SquadStore {
 
   getJob(id: string): Job | null {
     const row = this.db.prepare('SELECT * FROM squad_jobs WHERE id = ?').get(id) as
-      | JobRow
-      | undefined
+      JobRow | undefined
     return row ? rowToJob(row) : null
   }
 
@@ -436,8 +435,7 @@ export class SquadStore {
 
   getAsk(id: string): SquadAskRecord | null {
     const row = this.db.prepare('SELECT * FROM squad_asks WHERE id = ?').get(id) as
-      | AskRow
-      | undefined
+      AskRow | undefined
     return row ? rowToAsk(row) : null
   }
 
@@ -494,8 +492,7 @@ export class SquadStore {
 
   getRoute(id: string): CardRoute | null {
     const row = this.db.prepare('SELECT * FROM squad_routes WHERE id = ?').get(id) as
-      | RouteRow
-      | undefined
+      RouteRow | undefined
     return row ? rowToRoute(row) : null
   }
 
@@ -614,8 +611,7 @@ export class SquadStore {
   /** A brief job's kept reply, or null. */
   briefFor(jobId: string): SquadBrief | null {
     const row = this.db.prepare('SELECT * FROM squad_briefs WHERE job_id = ?').get(jobId) as
-      | BriefRow
-      | undefined
+      BriefRow | undefined
     return row ? rowToBrief(row) : null
   }
 

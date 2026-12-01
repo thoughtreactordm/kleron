@@ -162,15 +162,17 @@
                 >{{ formatBinding(pendingBinding?.binding ?? '') }}</span
               >
               is already assigned to
-              <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
-              >.
+              <strong>{{
+                pendingBinding ? actionLabel(pendingBinding.conflictAction) : ''
+              }}</strong>.
             </p>
             <p class="text-muted">
               Assign it to
               <strong>{{ pendingBinding ? actionLabel(pendingBinding.action) : '' }}</strong> and
               unbind
-              <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
-              >?
+              <strong>{{
+                pendingBinding ? actionLabel(pendingBinding.conflictAction) : ''
+              }}</strong>?
             </p>
           </div>
         </div>

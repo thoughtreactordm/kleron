@@ -392,28 +392,24 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
     setOn: (v: boolean, brand?: AgentBrand) => void
   } {
     const on: Partial<Record<AgentBrand, boolean>> = { claude: initiallyOn, openai: initiallyOn }
-    const claudeRun = vi.fn(
-      async (argv: readonly string[]): Promise<CliCommandOutcome> => ({
-        ok: true,
-        stdout: JSON.stringify(
-          argv[0] === 'auth'
-            ? { loggedIn: true, subscriptionType: 'max', planTier: 'max_5x' }
-            : {
-                local_command: 'usage',
-                num_turns: 0,
-                result: 'Current session: 5% used · resets Nov 27, 7:49pm (America/New_York)'
-              }
-        ),
-        stderr: ''
-      })
-    )
-    const codexRun = vi.fn(
-      async (): Promise<CliCommandOutcome> => ({
-        ok: true,
-        stdout: 'Logged in using ChatGPT\n',
-        stderr: ''
-      })
-    )
+    const claudeRun = vi.fn(async (argv: readonly string[]): Promise<CliCommandOutcome> => ({
+      ok: true,
+      stdout: JSON.stringify(
+        argv[0] === 'auth'
+          ? { loggedIn: true, subscriptionType: 'max', planTier: 'max_5x' }
+          : {
+              local_command: 'usage',
+              num_turns: 0,
+              result: 'Current session: 5% used · resets Nov 27, 7:49pm (America/New_York)'
+            }
+      ),
+      stderr: ''
+    }))
+    const codexRun = vi.fn(async (): Promise<CliCommandOutcome> => ({
+      ok: true,
+      stdout: 'Logged in using ChatGPT\n',
+      stderr: ''
+    }))
     const readFile = vi.fn(async (path: string): Promise<string> => {
       throw new Error(`ENOENT ${path}`)
     })

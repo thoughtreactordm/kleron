@@ -51,8 +51,9 @@
             class="min-w-0 flex-1 truncate"
             :title="row.url"
           >
-            <span class="text-dimmed">{{ row.host }}</span
-            ><span :class="TONES[row.tone].text">{{ row.path }}</span>
+            <span class="text-dimmed">{{ row.host }}</span><span :class="TONES[row.tone].text">{{
+              row.path
+            }}</span>
           </span>
           <span
             v-if="row.durationMs !== undefined"

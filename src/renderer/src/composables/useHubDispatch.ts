@@ -148,13 +148,11 @@ export function useHubDispatch(): void {
 
   function reply(requestId: string, started: Promise<HubDispatchReply>): void {
     started
-      .catch(
-        (err): HubDispatchReply => ({
-          requestId,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err)
-        })
-      )
+      .catch((err): HubDispatchReply => ({
+        requestId,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      }))
       .then((r) => window.api.hubDispatchReply(r))
   }
 

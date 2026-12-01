@@ -627,8 +627,7 @@ export class FamiliarStore {
 
   getAccess(id: string): ProjectAccess | null {
     const r = this.db.prepare('SELECT * FROM project_access WHERE id = ?').get(id) as
-      | Row
-      | undefined
+      Row | undefined
     return r ? toAccess(r) : null
   }
 
@@ -1390,8 +1389,7 @@ export class FamiliarStore {
 
   getCard(id: string): FamiliarCard | null {
     const r = this.db.prepare('SELECT * FROM familiar_cards WHERE id = ?').get(id) as
-      | Row
-      | undefined
+      Row | undefined
     return r ? toCard(r) : null
   }
 
@@ -1581,8 +1579,7 @@ export class FamiliarStore {
 
   getDeferred(id: string): DeferredRequest | null {
     const r = this.db.prepare('SELECT * FROM deferred_requests WHERE id = ?').get(id) as
-      | Row
-      | undefined
+      Row | undefined
     return r ? toDeferred(r) : null
   }
 

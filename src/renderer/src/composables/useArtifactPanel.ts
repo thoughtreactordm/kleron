@@ -23,9 +23,7 @@ import type { ArtifactMeta, ArtifactOpenPayload } from '@shared/artifacts'
  * both optional hints — the store read fills in whatever is missing.
  */
 export type ArtifactOpenRequest =
-  | ArtifactOpenPayload
-  | string
-  | { id: string; title?: string; version?: number | null }
+  ArtifactOpenPayload | string | { id: string; title?: string; version?: number | null }
 
 export interface ArtifactEntry {
   /** `<ulid>-<slug>` id of the bound artifact. */

@@ -52,11 +52,7 @@ export interface DelegateTarget {
 export class DelegateIdError extends Error {
   constructor(
     public readonly kind:
-      | 'malformed'
-      | 'unknown-brand'
-      | 'empty-model'
-      | 'unavailable'
-      | 'excluded',
+      'malformed' | 'unknown-brand' | 'empty-model' | 'unavailable' | 'excluded',
     message: string,
     public readonly note?: string
   ) {
