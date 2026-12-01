@@ -46,6 +46,8 @@ import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
 import { registerDelegateAgentLookup } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
+import { registerReviewCheckoutRelease } from './services/KanbanService'
+import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
@@ -170,6 +172,7 @@ registerBroadcastTarget(function* () {
 })
 registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
+registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
 
 const fileWatcherService = new FileWatcherService()
 const fileOps = new FileOpsService({

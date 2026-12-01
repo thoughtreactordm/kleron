@@ -619,3 +619,32 @@ export const kanbanService = new KanbanService()
 export function kanbanServiceFor(root: string | undefined): KanbanService {
   return root ? new KanbanService(() => root, workstreamService.forRoot(root)) : kanbanService
 }
+
+/** Releases a card's chat-only checkout in `projectPath` (TaskWorktreeService). */
+type ReviewCheckoutRelease = (projectPath: string, taskId: string) => void
+
+let reviewCheckoutRelease: ReviewCheckoutRelease | null = null
+
+/**
+ * Registered at wiring time in `src/main/index.ts` with
+ * `releaseChatAssignmentOnReview`. Injected rather than imported because
+ * TaskWorktreeService imports this module (WS47-2).
+ */
+export function registerReviewCheckoutRelease(fn: ReviewCheckoutRelease): void {
+  reviewCheckoutRelease = fn
+}
+
+/**
+ * When a card lands in `in-review`, release any chat-only checkout so the
+ * agent hands the card back to the user (WS1-15). Every card write path calls
+ * it after the write (IPC drag/drop and edits, the MCP task and card tools).
+ * `projectPath` is the repo whose bindings to release in; nothing happens
+ * without one. Best-effort: the release logs its own failures. Returns `card`.
+ */
+export function releaseCheckoutOnReview(
+  card: KanbanCard,
+  projectPath: string | null | undefined
+): KanbanCard {
+  if (card.status === 'in-review' && projectPath) reviewCheckoutRelease?.(projectPath, card.taskId)
+  return card
+}
