@@ -33,6 +33,9 @@ import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
 import { cachedStatement as stmt } from '../../util/sqlStatements'
 
+/** How long finished squad history is kept: the route log's 90 days. */
+export const SQUAD_HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+
 /** The slice of better-sqlite3 squad.db uses (node:sqlite matches it). */
 export interface FamiliarDb {
   prepare(sql: string): {
@@ -557,6 +560,45 @@ export class SquadStore {
   /** Drop a job that never started (its card left Agent To Do while it waited). */
   deleteJob(id: string): void {
     stmt(this.db, 'DELETE FROM squad_jobs WHERE id = ?').run(id)
+  }
+
+  // ── Retention (WS48-5) ────────────────────────────────────────────────────
+
+  /**
+   * Drop finished history older than `before` (epoch ms), so squad.db stops
+   * growing for good. Only what nothing acts on again goes:
+   * - jobs that are done or taken over, with no open PR (parked, stuck and
+   *   in-review jobs wait on you, however old);
+   * - closed asks;
+   * - closed routes whose job is gone, except your own answers (routing memory);
+   * - hand-offs whose filing job is gone;
+   * - briefs, all but the newest (the Hub pins it);
+   * - chat-app refs, except an ask ref not yet settled.
+   * Jobs go first, so the later checks see them gone. Chats, worktrees and
+   * branches are never touched. Returns the rows removed.
+   */
+  prune(before: number): number {
+    const steps = [
+      `DELETE FROM squad_jobs
+       WHERE state IN ('done', 'taken-over')
+         AND COALESCE(ended_at, created_at) < @before
+         AND (pr_state IS NULL OR pr_state <> 'open')`,
+      `DELETE FROM squad_asks WHERE state <> 'open' AND COALESCE(resolved_at, created_at) < @before`,
+      `DELETE FROM squad_routes
+       WHERE state IN ('picked', 'cancelled') AND updated_at < @before
+         AND by IS NOT 'you'
+         AND (job_id IS NULL OR job_id NOT IN (SELECT id FROM squad_jobs))`,
+      `DELETE FROM squad_handoffs
+       WHERE created_at < @before AND from_job_id NOT IN (SELECT id FROM squad_jobs)`,
+      `DELETE FROM squad_briefs
+       WHERE at < @before
+         AND job_id <> (SELECT job_id FROM squad_briefs ORDER BY at DESC, job_id DESC LIMIT 1)`,
+      `DELETE FROM connector_refs
+       WHERE created_at < @before AND NOT (kind = 'ask' AND settled_at IS NULL)`
+    ]
+    let removed = 0
+    for (const sql of steps) removed += Number(stmt(this.db, sql).run({ before }).changes)
+    return removed
   }
 
   // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────

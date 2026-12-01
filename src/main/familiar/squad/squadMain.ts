@@ -82,7 +82,7 @@ import { SquadMemory } from './SquadMemory'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
-import { SquadStore, type FamiliarDb } from './SquadStore'
+import { SQUAD_HISTORY_RETENTION_MS, SquadStore, type FamiliarDb } from './SquadStore'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { landOnBase } from './landJob'
@@ -456,6 +456,13 @@ function startSquad(): Running {
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb, getSecretsService())
+  // Finished history past the retention window goes, as the route log's does (WS48-5).
+  try {
+    const removed = store.prune(Date.now() - SQUAD_HISTORY_RETENTION_MS)
+    if (removed) console.log('[squad] pruned old history', { removed })
+  } catch (err) {
+    console.warn('[squad] history prune failed:', err)
+  }
 
   // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
