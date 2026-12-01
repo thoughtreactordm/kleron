@@ -18,6 +18,7 @@
         <UTooltip :text="tooltipText">
           <button
             class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+            :aria-label="triggerAriaLabel"
           >
             <UIcon
               :name="widget.manifest.icon"
@@ -38,7 +39,8 @@
             </span>
             <span
               v-if="shouldPulse"
-              class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+              class="absolute right-0 top-0 size-1.5 rounded-full bg-primary forced-color-adjust-none motion-safe:animate-ping"
+              aria-hidden="true"
             />
           </button>
         </UTooltip>
@@ -69,6 +71,7 @@
       >
         <button
           class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default"
+          :aria-label="triggerAriaLabel"
           :class="{ 'cursor-pointer': widget.manifest.action }"
           @click="handleAction"
         >
@@ -91,7 +94,8 @@
           </span>
           <span
             v-if="shouldPulse"
-            class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+            class="absolute right-0 top-0 size-1.5 rounded-full bg-primary forced-color-adjust-none motion-safe:animate-ping"
+            aria-hidden="true"
           />
         </button>
       </UTooltip>
@@ -249,6 +253,19 @@ const shouldPulse = computed(() => {
   if (!pulse) return false
   return !!props.widget.data[pulse.bind]
 })
+
+// The trigger's accessible name: the tooltip text, any visible label and badge,
+// and the pulse dot, which otherwise says "new" by colour and motion alone.
+const triggerAriaLabel = computed(() =>
+  [
+    tooltipText.value,
+    triggerLabel.value !== tooltipText.value ? triggerLabel.value : null,
+    showBadge.value ? String(badgeValue.value) : null,
+    shouldPulse.value ? 'has updates' : null
+  ]
+    .filter(Boolean)
+    .join(', ')
+)
 
 // An explicit `flyout.height` is honored; an automatic one stops at 400px.
 const flyoutStyle = computed(() => {
