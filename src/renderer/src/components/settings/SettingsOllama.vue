@@ -68,31 +68,39 @@
 
       <SettingsOllamaModels v-show="vis('ollama.model')" />
 
-      <UCard v-show="vis('ollama.models')">
-        <p class="type-section-label text-muted">{{ label('ollama.models') }}</p>
-        <p class="text-xs text-muted mt-1">
-          The model each background feature runs on. Blank uses the default model starred above.
+      <div
+        v-show="vis('ollama.models')"
+        :id="settingRowId('ollama.models')"
+      >
+        <p class="type-section-label mb-1">{{ label('ollama.models') }}</p>
+        <p class="text-xs text-muted mb-2">
+          The model each background feature runs on. Unless you pick one, it uses the starred
+          default ({{ starredModel }}).
         </p>
-        <div class="space-y-4 mt-4">
-          <div
-            v-for="feature in OVERRIDE_FEATURES"
-            :key="feature.id"
-          >
-            <label class="block type-item-title mb-1">{{ feature.label }}</label>
-            <USelectMenu
-              :model-value="modelOverrides[feature.id] ?? ''"
-              :items="ollamaOverrideItems"
-              value-key="value"
-              size="sm"
-              placeholder="Uses default model"
-              :loading="installedLoading"
-              create-item
-              class="w-full"
-              @update:model-value="updateModelOverride(feature.id, $event as string)"
-            />
-          </div>
-        </div>
-      </UCard>
+        <OverrideField
+          v-for="feature in OVERRIDE_FEATURES"
+          :key="feature.id"
+          v-slot="{ inherited }"
+          :label="feature.label"
+          source="Default"
+          source-hint="Uses the model starred above. Pick another to set your own."
+          :inherited="starredModel"
+          :overridden="feature.id in modelOverrides"
+          @revert="setModelOverride(feature.id, undefined)"
+        >
+          <USelectMenu
+            :model-value="modelOverrides[feature.id] ?? starredModel"
+            :items="modelItems"
+            size="sm"
+            :loading="installedLoading"
+            create-item
+            :ui="{ value: inherited ? 'text-muted' : undefined }"
+            class="w-64"
+            @update:model-value="setModelOverride(feature.id, $event)"
+            @create="setModelOverride(feature.id, $event)"
+          />
+        </OverrideField>
+      </div>
 
       <!-- Moved from Agent Runtimes (spec-settings-providers PR9). -->
       <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
@@ -161,6 +169,8 @@ import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
+import OverrideField from './OverrideField.vue'
+import { withOverride } from '@renderer/utils/overrideValue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -264,27 +274,34 @@ async function installOllama(): Promise<void> {
   }
 }
 
+// ── Model per feature (spec-settings-overrides OV4) ───────────────────────────
+
 const OVERRIDE_FEATURES = [
-  { id: 'tabNaming', label: 'Tab Naming Model' },
-  { id: 'commitDraft', label: 'Commit Draft Model' }
+  { id: 'tabNaming', label: 'Tab naming' },
+  { id: 'commitDraft', label: 'Commit drafts' }
 ]
+
+const starredModel = computed(() => (settingsStore.get('ollama.model') as string) || '')
 
 const modelOverrides = computed(
   () => (settingsStore.get('ollama.models') as Record<string, string>) ?? {}
 )
 
-const ollamaOverrideItems = computed(() => [
-  { label: 'Uses default model', value: '' },
-  ...installed.value.map((m) => ({ label: m.name, value: m.name }))
-])
-
-function updateModelOverride(feature: string, value: string): void {
-  const updated = { ...modelOverrides.value }
-  if (value.trim()) {
-    updated[feature] = value.trim()
-  } else {
-    delete updated[feature]
+// Installed models, plus the starred and any stored override that aren't
+// installed (yet), so the select can always show its current value.
+const modelItems = computed(() => {
+  const names = new Set(installed.value.map((m) => m.name))
+  for (const extra of [starredModel.value, ...Object.values(modelOverrides.value)]) {
+    if (extra) names.add(extra)
   }
-  settingsStore.set('ollama.models', updated)
+  return [...names].sort((a, b) => a.localeCompare(b))
+})
+
+/** OV2: picking the starred model drops the override; `undefined` reverts. */
+function setModelOverride(feature: string, value: string | undefined): void {
+  const next = withOverride(modelOverrides.value, feature, value, starredModel.value)
+  settingsStore.set('ollama.models', next).catch((error: unknown) => {
+    notifyError({ title: "Couldn't save the feature model", error })
+  })
 }
 </script>
