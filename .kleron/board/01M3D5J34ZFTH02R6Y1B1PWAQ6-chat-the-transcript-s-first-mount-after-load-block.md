@@ -3,7 +3,7 @@ taskId: 01M3D5J34ZFTH02R6Y1B1PWAQ6
 title: >-
   chat: the transcript's first mount after load blocks for ~800 ms (~30 ms per
   message)
-status: in-review
+status: done
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
   - chat
 workstream: WS25
 workstreamId: WS25-21
-order: 3
+order: 2
 created: '2026-09-25T20:54:24.143Z'
-updated: '2026-11-29T20:30:04.257Z'
+updated: '2026-11-30T22:29:05.432Z'
 ---
 **A few seconds after the window loads, mounting the focused conversation's transcript blocks the renderer for about 800 ms. Anything typed or clicked in that window waits.**
 

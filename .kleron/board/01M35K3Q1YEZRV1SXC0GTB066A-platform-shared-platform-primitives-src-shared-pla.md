@@ -1,7 +1,7 @@
 ---
 taskId: 01M35K3Q1YEZRV1SXC0GTB066A
 title: 'platform: shared platform primitives (src/shared/platform.ts)'
-status: in-review
+status: done
 priority: medium
 labels:
   - platform
@@ -10,9 +10,9 @@ labels:
 workstream: WS22
 workstreamId: WS22-1
 effort: medium
-order: 1
+order: 4
 created: '2026-09-22T22:17:17.621Z'
-updated: '2026-11-29T19:35:49.228Z'
+updated: '2026-11-30T22:32:01.908Z'
 ---
 ## Status (2026-11-29 re-scope)
 

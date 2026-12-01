@@ -3,7 +3,7 @@ taskId: 01M3CFSG1S6QRZY0KA4P5M2NCE
 title: >-
   subagent UI: merge the drawer/modal body and the duplicated capping and status
   helpers
-status: in-review
+status: done
 priority: low
 labels:
   - chat-ui
@@ -14,7 +14,7 @@ workstreamId: WS25-12
 effort: medium
 order: 4
 created: '2026-09-25T14:33:58.060Z'
-updated: '2026-11-29T19:47:14.295Z'
+updated: '2026-11-30T22:29:05.454Z'
 ---
 ## Status (2026-11-27 hygiene pass)
 
