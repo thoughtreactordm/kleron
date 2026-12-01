@@ -297,6 +297,7 @@
                 "
                 @mousedown.prevent="slashMenu.select(idx)"
                 @mouseenter="slashMenu.selectedIndex.value = idx"
+                @focus="slashMenu.selectedIndex.value = idx"
               >
                 <UIcon
                   :name="commandIcon(cmd)"
@@ -355,6 +356,7 @@
                 "
                 @mousedown.prevent="mentionMenu.select(idx)"
                 @mouseenter="mentionMenu.selectedIndex.value = idx"
+                @focus="mentionMenu.selectedIndex.value = idx"
               >
                 <template v-if="item.kind === 'familiar'">
                   <FamiliarAvatar
@@ -469,6 +471,7 @@
           :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
           :autoresize="composerAutoresize"
           :placeholder="promptPlaceholder"
+          aria-label="Message"
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
