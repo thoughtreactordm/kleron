@@ -2037,10 +2037,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ollama.models',
-    label: 'Per-Feature Model Overrides',
+    label: 'Model per feature',
     valueType: 'record',
     default: {},
-    description: 'Per-feature Ollama model overrides (tabNaming, commitDraft, chatTitle).',
+    description:
+      'The Ollama model each background feature runs on. A feature without one uses the starred default.',
     group: 'ollama'
   },
   {
