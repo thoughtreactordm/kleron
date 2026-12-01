@@ -21,6 +21,7 @@ import type {
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
+import { createModelCatalogStore } from './createModelCatalogStore'
 
 export type { AntigravityAccount, AntigravityCatalogHealth, AntigravityModelVendor }
 
@@ -36,7 +37,6 @@ const health = ref<AntigravityCatalogHealth>({ state: 'ok' })
 const account = ref<AntigravityAccount | null>(null)
 /** The session's `mode` values, which decide whether Plan is offered. */
 const modes = ref<string[]>([])
-const loading = ref(false)
 /**
  * Whether Antigravity is installed, known before discovery ever runs, so a
  * picker can reserve its brand slot on first paint instead of snapping one in
@@ -44,7 +44,6 @@ const loading = ref(false)
  */
 const installed = ref(false)
 
-let inFlight: Promise<void> | null = null
 let installProbe: Promise<void> | null = null
 /** When the last discovery came back degraded (0: not since the last reset). */
 let failedAt = 0
@@ -124,56 +123,53 @@ function cachedCatalogIsAuthoritative(): boolean {
   return health.value.state === 'ok' || health.value.retryable === false
 }
 
+/** An unforced load leaves the cached catalog alone (see the two checks it combines). */
+function catalogIsFresh(): boolean {
+  if (models.value.length > 0 && cachedCatalogIsAuthoritative()) return true
+  return (
+    health.value.state === 'degraded' &&
+    (health.value.retryable === false || Date.now() - failedAt < RETRY_GAP_MS)
+  )
+}
+
+const store = createModelCatalogStore({
+  name: 'antigravity catalog',
+  before: () => {
+    watchOptIn()
+    return isEnabled()
+  },
+  fresh: catalogIsFresh,
+  fetch: async (force) => {
+    const key = catalogKey()
+    return { key, res: await window.api.antigravityListModels(force) }
+  },
+  apply: ({ key, res }) => {
+    // Turned off or re-signed while the call was in flight: keep the reset catalog.
+    if (!isEnabled() || catalogKey() !== key) return
+    models.value = res.models
+    health.value = res.health
+    account.value = res.account ?? null
+    modes.value = res.modes ?? []
+    installed.value = res.health.reason !== 'not-installed'
+    if (res.health.state === 'degraded') failedAt = Date.now()
+  },
+  fail: (detail) => {
+    models.value = []
+    health.value = { state: 'degraded', reason: 'not-running', detail }
+    failedAt = Date.now()
+  }
+})
+const loading = store.loading
+
 /**
  * Fetch the Antigravity model catalog. A catalog already in memory is left
  * alone (no re-fetch) unless `force` is passed, or the cached result came
- * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`) —
- * mirrors useCatalogModels.ts's `listModels(force = false)` shape — so
- * opening several pickers in one session doesn't start a short `agy acp`
+ * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`),
+ * so opening several pickers in one session doesn't start a short `agy acp`
  * session on every open for a catalog that essentially never changes
- * mid-session.
+ * mid-session. A degraded result also stands for `RETRY_GAP_MS`.
  */
-async function listModels(force = false): Promise<void> {
-  watchOptIn()
-  if (!isEnabled()) return
-  if (inFlight) return inFlight
-  if (!force && models.value.length > 0 && cachedCatalogIsAuthoritative()) return
-  if (
-    !force &&
-    health.value.state === 'degraded' &&
-    (health.value.retryable === false || Date.now() - failedAt < RETRY_GAP_MS)
-  ) {
-    return
-  }
-  loading.value = true
-  const run = (async () => {
-    try {
-      const key = catalogKey()
-      const res = await window.api.antigravityListModels(force)
-      // Turned off or re-signed while the call was in flight: keep the reset catalog.
-      if (!isEnabled() || catalogKey() !== key) return
-      models.value = res.models
-      health.value = res.health
-      account.value = res.account ?? null
-      modes.value = res.modes ?? []
-      installed.value = res.health.reason !== 'not-installed'
-      if (res.health.state === 'degraded') failedAt = Date.now()
-    } catch (err) {
-      models.value = []
-      health.value = {
-        state: 'degraded',
-        reason: 'not-running',
-        detail: err instanceof Error ? err.message : String(err)
-      }
-      failedAt = Date.now()
-    } finally {
-      loading.value = false
-      inFlight = null
-    }
-  })()
-  inFlight = run
-  return run
-}
+const listModels = store.load
 
 /**
  * The lazy-discovery trigger every picker (AgentSelector,

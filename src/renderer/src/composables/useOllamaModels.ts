@@ -15,6 +15,7 @@
 import { reactive, ref } from 'vue'
 import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
 import { notifyError } from '@renderer/utils/notifyError'
+import { createModelCatalogStore } from './createModelCatalogStore'
 
 export interface InstalledModel {
   name: string
@@ -33,7 +34,6 @@ const pulls = reactive<Record<string, PullState>>({})
 
 const installed = ref<InstalledModel[]>([])
 const installedLoaded = ref(false)
-const installedLoading = ref(false)
 const installedError = ref(false)
 const status = ref<OllamaStatus | null>(null)
 
@@ -69,22 +69,29 @@ function ensureProgressSubscription(): void {
   })
 }
 
-async function listInstalled(): Promise<void> {
-  installedLoading.value = true
-  installedError.value = false
-  try {
-    const res = await window.api.ollamaListModels()
+const installedStore = createModelCatalogStore({
+  name: 'ollama installed models',
+  fetch: () => {
+    installedError.value = false
+    return window.api.ollamaListModels()
+  },
+  apply: (res) => {
     if (res.ok) {
       installed.value = [...res.result].sort((a, b) => a.name.localeCompare(b.name))
       installedLoaded.value = true
     } else {
       installedError.value = true
     }
-  } catch {
+  },
+  fail: () => {
     installedError.value = true
-  } finally {
-    installedLoading.value = false
   }
+})
+const installedLoading = installedStore.loading
+
+/** Re-read the daemon's installed list (after a pull or delete, or on demand). */
+function listInstalled(): Promise<void> {
+  return installedStore.load(true)
 }
 
 async function detect(): Promise<OllamaStatus> {
