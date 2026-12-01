@@ -372,7 +372,17 @@
           </UCard>
         </div>
 
-        <!-- Try a route (RS7) goes here: WS45-14. -->
+        <div class="mt-8 mb-3">
+          <p class="type-section-label">Try a route</p>
+          <p class="text-xs text-muted">
+            See which model this profile picks for a task, and why. Follows your edits to the
+            profile as you make them.
+          </p>
+        </div>
+        <RoutingTryRoute
+          :profile="openProfile.profile"
+          :status="openStatus"
+        />
 
         <p class="type-section-label mt-8 mb-1">Escalation</p>
         <UFormField
@@ -543,6 +553,7 @@ import {
 } from '@shared/delegate/route'
 import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
+import RoutingTryRoute from './RoutingTryRoute.vue'
 import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
