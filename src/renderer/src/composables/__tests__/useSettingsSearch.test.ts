@@ -117,6 +117,17 @@ describe('settings search registry', () => {
     }
   })
 
+  it('finds the Discord page by its pairing and token (WS45-25)', () => {
+    for (const [term, id] of [
+      ['pair', 'squad.discord.pairing'],
+      ['token', 'familiar.connector.discord.token']
+    ]) {
+      const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
+      expect(matchedEntries.value?.has(id)).toBe(true)
+      expect(matchedSections.value?.has('squad')).toBe(true)
+    }
+  })
+
   it('finds the TypeSafe API key in routing (WS45-18 PR10)', () => {
     const { matchedEntries, matchedSections } = useSettingsSearch(ref('typesafe'))
     expect(matchedEntries.value).toEqual(new Set(['typesafe.apiKey']))

@@ -8,6 +8,8 @@ export interface SearchableEntry {
   section: SettingsSectionId
   label: string
   description: string
+  /** The collection row it's edited in (`SettingMetadata.item`), when it has one. */
+  item?: string
 }
 
 /**
@@ -56,6 +58,23 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       'Named dev-server commands for each project folder, and which one the Preview panel runs'
   },
+  // The Discord page's controls that aren't settings keys (spec-settings-squad SQ6, SQ9).
+  {
+    id: 'squad.discord.connection',
+    section: 'squad',
+    item: 'discord',
+    label: 'Connection',
+    description:
+      'Invite the bot to a server only you are in, and give it a channel. The invite asks for Manage Webhooks, so each Familiar can post as itself.'
+  },
+  {
+    id: 'squad.discord.pairing',
+    section: 'squad',
+    item: 'discord',
+    label: 'Pairing',
+    description:
+      'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
+  },
   // Routing profile fields (RS14): a match lists every profile with its value.
   ...PROFILE_FIELDS.map((f) => ({
     id: profileFieldKey(f.field),
@@ -71,7 +90,8 @@ export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
     id: m.key as string,
     section: m.group,
     label: m.label,
-    description: m.description
+    description: m.description,
+    item: m.item
   })),
   ...EXTRA_ENTRIES
 ]
@@ -140,4 +160,9 @@ export function useSettingsSearch(
   const matchCount = computed(() => matchedEntries.value?.size ?? 0)
 
   return { hasQuery, matchedEntries, matchedSections, matchCount }
+}
+
+/** A searchable entry's label and description, for UI that isn't backed by a settings key. */
+export function searchEntry(id: string): SearchableEntry | undefined {
+  return SEARCH_REGISTRY.find((e) => e.id === id)
 }

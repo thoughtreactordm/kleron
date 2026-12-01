@@ -1,14 +1,23 @@
 import { nextTick, watch } from 'vue'
-import { SETTINGS_METADATA, type SettingsSectionId } from '@shared/settings'
+import type { SettingsSectionId } from '@shared/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { SEARCH_REGISTRY } from './useSettingsSearch'
 
-/** Setting key → the collection row it lives in (`SettingMetadata.item`), per section. */
+/**
+ * Searchable entry → the collection row it lives in, per section: a setting's
+ * `SettingMetadata.item`, or an extra entry's `item` (a page's non-setting control).
+ */
 const ITEM_OF_KEY = new Map<string, { section: SettingsSectionId; item: string }>(
-  SETTINGS_METADATA.filter((m) => m.item).map((m) => [
-    m.key as string,
-    { section: m.group, item: m.item as string }
+  SEARCH_REGISTRY.filter((e) => e.item).map((e) => [
+    e.id,
+    { section: e.section, item: e.item as string }
   ])
 )
+
+/** The searchable entries on `section`'s `item` page, in registry order. */
+export function itemEntries(section: SettingsSectionId, item: string): string[] {
+  return SEARCH_REGISTRY.filter((e) => e.section === section && e.item === item).map((e) => e.id)
+}
 
 /**
  * The search-entry id of a row discovered at run time (a widget, say), which has no
