@@ -222,7 +222,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGrids'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -258,13 +259,13 @@ const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 
 // Tick once per second so the countdown updates without waiting for new events.
+// A chat in a hidden or veiled grid stops ticking and catches up when shown;
+// outside a grid (the Hub, a popout) it always ticks.
 const now = ref(Date.now())
-let tickHandle: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  tickHandle = setInterval(() => (now.value = Date.now()), 1000)
-})
-onUnmounted(() => {
-  if (tickHandle) clearInterval(tickHandle)
+const veiled = useSpaceGrid()?.veiled ?? ref(false)
+useUnveiledInterval(veiled, () => (now.value = Date.now()), 1000)
+watch(veiled, (v) => {
+  if (!v) now.value = Date.now()
 })
 
 const conversationId = computed(() => props.conversationId ?? null)

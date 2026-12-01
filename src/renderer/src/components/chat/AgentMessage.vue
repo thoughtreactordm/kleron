@@ -20,6 +20,8 @@
             ref="bodyRef"
             class="group/msg"
             :class="contentSpacingClass"
+            @pointerenter="armed = true"
+            @focusin="armed = true"
           >
             <UBadge
               v-if="msg.agentLabel"
@@ -82,7 +84,10 @@
               v-if="!msg.streaming"
               class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
             >
-              <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
+              <LazyTooltip
+                :active="armed"
+                :text="isMsgCopied ? 'Copied!' : 'Copy'"
+              >
                 <UButton
                   :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
                   size="xs"
@@ -90,9 +95,10 @@
                   color="neutral"
                   @click="copyMessage"
                 />
-              </UTooltip>
-              <UTooltip
+              </LazyTooltip>
+              <LazyTooltip
                 v-if="speechEnabled"
+                :active="armed"
                 :text="isThisSpeaking ? 'Stop' : 'Speak'"
               >
                 <UButton
@@ -103,9 +109,10 @@
                   :color="isThisSpeaking ? 'primary' : 'neutral'"
                   @click="toggleSpeak"
                 />
-              </UTooltip>
-              <UTooltip
+              </LazyTooltip>
+              <LazyTooltip
                 v-if="isLastAssistantMessage"
+                :active="armed"
                 text="Retry"
               >
                 <UButton
@@ -116,7 +123,7 @@
                   :disabled="convIsStreaming"
                   @click="emit('retry')"
                 />
-              </UTooltip>
+              </LazyTooltip>
             </div>
           </div>
         </div>
@@ -126,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { useChatStore } from '@renderer/stores/chat'
@@ -143,6 +150,7 @@ import {
   type PlanPart
 } from '@renderer/composables/useMessageSegments'
 import MessageParts from './MessageParts.vue'
+import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import type { ChatMessage } from '../../types'
 
@@ -191,6 +199,12 @@ const {
   roundSummary
 } = useMessageSegments(toRef(props, 'msg'))
 
+/**
+ * The action bar's tooltips mount on the first hover or focus, not with every
+ * message in a long thread (see LazyTooltip).
+ */
+const armed = ref(false)
+
 // ── Message copy ──────────────────────────────────────────────────────────────
 
 const isMsgCopied = ref(false)
@@ -205,6 +219,9 @@ async function copyMessage(): Promise<void> {
     isMsgCopied.value = false
   }, 2000)
 }
+onBeforeUnmount(() => {
+  if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
+})
 
 // ── Right-click menu ──────────────────────────────────────────────────────────
 // It takes the right-click from the global edit menu, so it copies too: the

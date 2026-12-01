@@ -216,15 +216,6 @@ function labelParts(label: string): { text: string; hit: boolean }[] {
   return parts
 }
 
-function find(items: T[], key: string): T | undefined {
-  for (const item of items) {
-    if (item.key === key) return item
-    const hit = item.children && find(item.children as T[], key)
-    if (hit) return hit
-  }
-  return undefined
-}
-
 // `decorate` rides on UTree's per-item `ui`, so rows render from decorated
 // copies. Everything handed back to the caller is the caller's own item.
 function decorateAll(items: T[]): T[] {
@@ -237,18 +228,30 @@ function decorateAll(items: T[]): T[] {
 
 const treeItems = computed(() => (props.decorate ? decorateAll(props.items) : props.items))
 
+/** Every item by key, at any depth: rows look their item up once per render. */
+function indexByKey(items: T[], into = new Map<string, T>()): Map<string, T> {
+  for (const item of items) {
+    if (!into.has(item.key)) into.set(item.key, item)
+    if (item.children) indexByKey(item.children as T[], into)
+  }
+  return into
+}
+
+const itemByKey = computed(() => indexByKey(props.items))
+const treeByKey = computed(() => (props.decorate ? indexByKey(treeItems.value) : itemByKey.value))
+
 function original(item: T): T {
-  return props.decorate ? (find(props.items, item.key) ?? item) : item
+  return props.decorate ? (itemByKey.value.get(item.key) ?? item) : item
 }
 
 // Without `multiple`, highlighting follows the active key only: clicks never set selection.
 const treeValue = computed(() => {
   if (props.multiple) {
     return (props.modelValue ?? [])
-      .map((key) => find(treeItems.value, key))
+      .map((key) => treeByKey.value.get(key))
       .filter((item): item is T => item !== undefined)
   }
-  return props.activeKey ? find(treeItems.value, props.activeKey) : undefined
+  return props.activeKey ? treeByKey.value.get(props.activeKey) : undefined
 })
 
 function onUpdateValue(value: T | T[] | undefined): void {
@@ -361,7 +364,7 @@ const menuItems = computed(() => {
 function rowOf(e: Event): { row: HTMLElement; item: T } | null {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-slot="link"]')
   const key = row?.querySelector<HTMLElement>('[data-file-key]')?.dataset.fileKey
-  const item = key ? find(props.items, key) : undefined
+  const item = key ? itemByKey.value.get(key) : undefined
   return row && item ? { row, item } : null
 }
 

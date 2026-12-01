@@ -149,10 +149,15 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
   }
 }
 
-export function renderMarkdown(text: string): string {
+/**
+ * `opts.chunk` renders one piece of a longer message as-is: a piece that is a
+ * single fenced block must stay a code block, not be unwrapped as the whole
+ * message's markdown.
+ */
+export function renderMarkdown(text: string, opts?: { chunk?: boolean }): string {
   trackGrammars()
   try {
-    return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))
+    return injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text)))
   } catch (err) {
     // A markdown-it parse failure must never blank the message bubble. Vue
     // aborts a component's render if its render function throws, so an
