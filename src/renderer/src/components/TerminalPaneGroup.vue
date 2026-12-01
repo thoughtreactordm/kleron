@@ -45,6 +45,7 @@
         />
         <!-- Pane. Focus landing anywhere inside (Tab into the terminal) makes it
              the active pane, as a click does. -->
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- @focusin is the keyboard path -->
         <div
           class="min-w-[200px] overflow-hidden"
           :style="{ width: paneWidths[index] + '%' }"

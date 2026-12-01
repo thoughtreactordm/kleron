@@ -23,6 +23,7 @@
       @update:model-value="onTabSelect"
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop"
+      @keydown.f2.prevent="pane.activeTabId && startRename(pane.activeTabId)"
     >
       <template #leading="{ item }">
         <template v-if="item.value !== 'add_tab'">
@@ -47,6 +48,7 @@
             @click.stop
             @dblclick.stop
           />
+          <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- mouse shortcut; F2 on the tab strip is the keyboard path -->
           <span
             v-else
             class="cursor-text select-none truncate min-w-0"

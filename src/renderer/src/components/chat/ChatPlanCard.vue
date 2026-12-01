@@ -32,11 +32,11 @@
     </div>
 
     <!-- Collapsible markdown preview -->
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut; the Show more button below is the keyboard control -->
     <div
       class="relative cursor-pointer px-3 pb-2"
       @click="expanded = !expanded"
     >
-      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
       <div
         class="chat-markdown text-sm leading-relaxed"
         :class="{ 'plan-card-collapsed': !expanded }"

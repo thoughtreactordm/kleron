@@ -96,6 +96,7 @@
       </UTooltip>
     </div>
 
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
       v-if="!collapsed"
       class="flex flex-col min-h-0 flex-1 rounded-lg ring-2 transition-colors"

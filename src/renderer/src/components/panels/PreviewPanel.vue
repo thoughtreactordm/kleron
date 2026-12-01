@@ -297,6 +297,7 @@
         <img
           v-if="screenshotUri"
           :src="screenshotUri"
+          alt=""
           class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
         />
       </div>
