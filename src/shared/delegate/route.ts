@@ -152,6 +152,342 @@ export const CLASS_FLOOR: Readonly<Partial<Record<TaskClass, Tier>>> = Object.fr
 
 export const DEFAULT_ROUTER_CONFIDENCE_THRESHOLD = 0.6
 
+// ── Tier arithmetic ──────────────────────────────────────────────────────────
+
+export function policyTier(taskClass: TaskClass, complexity: Complexity): Tier {
+  return ROUTING_POLICY[taskClass][complexity - 1]
+}
+
+export function tierIndex(tier: Tier): number {
+  return TIERS.indexOf(tier)
+}
+
+/** One tier up, saturating at `strong`. */
+export function tierUp(tier: Tier): Tier {
+  return TIERS[Math.min(tierIndex(tier) + 1, TIERS.length - 1)]
+}
+
+/** One tier down, saturating at `local`. */
+export function tierDown(tier: Tier): Tier {
+  return TIERS[Math.max(tierIndex(tier) - 1, 0)]
+}
+
+export function lowerTier(a: Tier, b: Tier): Tier {
+  return tierIndex(a) <= tierIndex(b) ? a : b
+}
+
+export function higherTier(a: Tier, b: Tier): Tier {
+  return tierIndex(a) >= tierIndex(b) ? a : b
+}
+
+export function clampTier(tier: Tier, floor: Tier, ceiling: Tier): Tier {
+  return lowerTier(higherTier(tier, floor), ceiling)
+}
+
+/** Tiers from `from` to `to` inclusive, cheapest first (empty when from > to). */
+export function tierRange(from: Tier, to: Tier): Tier[] {
+  return TIERS.slice(tierIndex(from), tierIndex(to) + 1)
+}
+
+// ── The route decision (RS10) ────────────────────────────────────────────────
+//
+// Steps 2, 4, 6 and 7 of the router (roster, short-circuit, policy, select),
+// pure and synchronous. Main's `routeDelegate` runs them around its async
+// profiling; Settings → Routing's "Try a route" runs them on a profile it
+// builds from its inputs. Both get the environment (ladder problems,
+// runnability, capabilities) passed in, so the preview can't drift from the router.
+
+/** Catalog-derived capabilities; any field undefined = unknown. */
+export interface ModelCapabilities {
+  tools?: boolean
+  vision?: boolean
+  contextLength?: number
+}
+
+/** The flags a model must satisfy. */
+export interface RouteRequirements {
+  write: boolean
+  vision: boolean
+  longCtx: boolean
+  tokenEstimate: number
+}
+
+export interface RouteCandidate {
+  id: string
+  tier: Tier
+}
+
+/** No ladder model can take the task within the clamp. `reasons` says why. */
+export class RouteError extends Error {
+  constructor(
+    message: string,
+    readonly reasons: string[]
+  ) {
+    super(message)
+    this.name = 'RouteError'
+  }
+}
+
+/**
+ * Whether a model meets the flags. Write needs tool calling, but only an
+ * explicit `tools: false` disqualifies, because gateway tool flags are
+ * unreliable. Vision must be advertised. Long context needs a KNOWN
+ * `contextLength` ≥ the estimate: unknown never qualifies.
+ */
+export function qualifies(caps: ModelCapabilities | undefined, req: RouteRequirements): boolean {
+  if (req.write && caps?.tools === false) return false
+  if (req.vision && caps?.vision !== true) return false
+  if (
+    req.longCtx &&
+    !(caps?.contextLength !== undefined && caps.contextLength >= req.tokenEstimate)
+  ) {
+    return false
+  }
+  return true
+}
+
+function describeFlags(req: RouteRequirements): string {
+  const flags = [
+    req.write && 'write',
+    req.vision && 'vision',
+    req.longCtx && `long-context ≥${req.tokenEstimate} tokens`
+  ].filter(Boolean)
+  return flags.length ? flags.join(', ') : 'no capability flags'
+}
+
+/**
+ * Runnable, structurally valid ladder entries, in ladder order. `issues` is
+ * `validateLadder`'s output (main computes it; the settings page has it from
+ * the ladder status).
+ */
+export function routeCandidates(
+  ladder: TierLadder,
+  issues: readonly LadderIssue[],
+  isRunnable: (id: string) => boolean,
+  reasons: string[]
+): RouteCandidate[] {
+  const invalid = new Map(issues.map((i) => [`${i.tier}\0${i.id}`, i]))
+  const seen = new Set<string>()
+  const out: RouteCandidate[] = []
+  const skipped: string[] = []
+  for (const tier of TIERS) {
+    for (const id of ladder[tier] ?? []) {
+      const issue = invalid.get(`${tier}\0${id}`)
+      if (issue || seen.has(id)) {
+        skipped.push(`${id} (${issue?.note ?? `invalid in ${tier}`})`)
+        continue
+      }
+      seen.add(id)
+      if (!isRunnable(id)) {
+        skipped.push(`${id} (not runnable)`)
+        continue
+      }
+      out.push({ id, tier })
+    }
+  }
+  if (skipped.length) reasons.push(`skipped ladder entries: ${skipped.join(', ')}`)
+  return out
+}
+
+/** Everything the decision reads besides the task profile. */
+export interface RouteState {
+  /** `routeCandidates` output. */
+  candidates: RouteCandidate[]
+  capabilities: (id: string) => ModelCapabilities | undefined
+  hints?: RouteHints
+  /** The profile's delegate floor (`RoutingProfile.minTier`); absent is `local`. */
+  minTier?: Tier
+  /** Set when the profile's peer cap applies: the calling agent and its resolved tier. */
+  peer?: { orchestrator?: string; tier: Tier }
+  /** Session/daily delegate budget spent → clamp to ≤ cheap. The value is the reason. */
+  overBudget?: string
+  confidenceThreshold: number
+  preferLocal: boolean
+  /** Measured flags (size → long context, images → vision, `needs` hints). */
+  hard: RouteRequirements
+}
+
+export interface RouteBounds {
+  floor: Tier
+  ceiling: Tier
+}
+
+/** The tier bounds from hints, peer cap and budget, independent of the profile. */
+function routeBounds(state: RouteState, reasons: string[]): RouteBounds {
+  const hints = state.hints ?? {}
+  // The profile's floor (SK8) holds whatever the hint, the peer cap or the budget say.
+  const profileFloor: Tier = state.minTier ?? 'local'
+  let floor: Tier = higherTier(hints.minTier ?? 'local', profileFloor)
+  let ceiling: Tier = 'strong'
+  if (hints.maxTier) {
+    ceiling = hints.maxTier
+    reasons.push(`maxTier hint → ceiling ${ceiling}`)
+  } else if (state.peer) {
+    ceiling = tierDown(state.peer.tier)
+    reasons.push(
+      `peer cap: orchestrator ${state.peer.orchestrator ?? '(unknown)'} is ${state.peer.tier} → ceiling ${ceiling}`
+    )
+  }
+  if (tierIndex(floor) > tierIndex(ceiling)) {
+    reasons.push(`minTier ${floor} lifts the ceiling from ${ceiling}`)
+    ceiling = floor
+  }
+  if (state.overBudget) {
+    if (tierIndex(ceiling) > tierIndex('cheap')) {
+      ceiling = 'cheap'
+      floor = higherTier(lowerTier(floor, ceiling), profileFloor)
+    }
+    reasons.push(`over budget: ${state.overBudget} → ceiling ${ceiling}`)
+  }
+  if (profileFloor !== 'local') reasons.push(`profile floor ${profileFloor}`)
+  if (hints.minTier || profileFloor !== 'local') reasons.push(`floor ${floor}`)
+  return { floor, ceiling }
+}
+
+/**
+ * Bounds, then the short-circuit on the hard constraints alone: when exactly
+ * one candidate satisfies them it is the pick and no profile is needed. Throws
+ * `RouteError` when none does.
+ */
+export function planRoute(
+  state: RouteState,
+  reasons: string[]
+): { bounds: RouteBounds } | { decision: RouteDecision } {
+  const bounds = routeBounds(state, reasons)
+  const { floor, ceiling } = bounds
+  const viable = state.candidates.filter(
+    (c) =>
+      tierIndex(c.tier) >= tierIndex(floor) &&
+      tierIndex(c.tier) <= tierIndex(ceiling) &&
+      qualifies(state.capabilities(c.id), state.hard)
+  )
+  if (viable.length === 0) {
+    reasons.push(
+      `no runnable ladder model in ${floor}–${ceiling} with ${describeFlags(state.hard)}`
+    )
+    throw new RouteError('No delegate model satisfies the routing constraints.', reasons)
+  }
+  if (viable.length > 1) return { bounds }
+  const only = viable[0]
+  reasons.push(`only ${only.id} satisfies the hard constraints → short-circuit`)
+  return {
+    decision: {
+      model: only.id,
+      tier: only.tier,
+      baseTier: only.tier,
+      source: 'short-circuit',
+      reasons,
+      escalationPath: []
+    }
+  }
+}
+
+/** A selected route, before main stamps where its profile came from. */
+export type RouteSelection = Omit<RouteDecision, 'source' | 'decision'> & { profile: RouteProfile }
+
+/**
+ * Class floor, policy tier, confidence bump, clamp, prefer-local, then the
+ * first qualifying model walking up to the ceiling. `profile` already carries
+ * the measured facts. Throws `RouteError` when the walk finds nothing.
+ */
+export function selectRoute(
+  state: RouteState,
+  bounds: RouteBounds,
+  profile: RouteProfile,
+  reasons: string[]
+): RouteSelection {
+  const { ceiling } = bounds
+  let floor = bounds.floor
+  const req: RouteRequirements = {
+    write: profile.needsWrite,
+    vision: profile.needsVision,
+    longCtx: profile.needsLongCtx,
+    tokenEstimate: state.hard.tokenEstimate
+  }
+  const fits = (c: RouteCandidate): boolean => qualifies(state.capabilities(c.id), req)
+
+  // Class floor: lifts the clamp (and so disables prefer-local), but only when
+  // a qualifying model sits at or above it — never strands the task.
+  const classFloor = CLASS_FLOOR[profile.taskClass]
+  if (
+    classFloor &&
+    tierIndex(classFloor) > tierIndex(floor) &&
+    state.candidates.some(
+      (c) =>
+        tierIndex(c.tier) >= tierIndex(classFloor) &&
+        tierIndex(c.tier) <= tierIndex(ceiling) &&
+        fits(c)
+    )
+  ) {
+    floor = classFloor
+    reasons.push(`${profile.taskClass} floor → ${floor}`)
+  }
+
+  const baseTier = policyTier(profile.taskClass, profile.complexity)
+  reasons.push(`policy ${profile.taskClass} × ${profile.complexity} → ${baseTier}`)
+  let tier = baseTier
+  const threshold = state.confidenceThreshold
+  if (profile.confidence < threshold) {
+    tier = tierUp(tier)
+    reasons.push(`confidence ${profile.confidence.toFixed(2)} < ${threshold} → +1 tier (${tier})`)
+  }
+  const clamped = clampTier(tier, floor, ceiling)
+  if (clamped !== tier) {
+    reasons.push(`clamped ${tier} → ${clamped} (${floor}–${ceiling})`)
+    tier = clamped
+  }
+
+  const qualifyingIn = (t: Tier): RouteCandidate[] =>
+    state.candidates.filter((c) => c.tier === t && fits(c))
+
+  if (
+    state.preferLocal &&
+    tier !== 'local' &&
+    tierIndex(tier) <= tierIndex('cheap') &&
+    floor === 'local' &&
+    qualifyingIn('local').length > 0
+  ) {
+    tier = 'local'
+    reasons.push('prefer-local: a local model qualifies → local')
+  }
+
+  const walk = tierRange(tier, higherTier(tier, ceiling))
+  for (const [i, t] of walk.entries()) {
+    const found = qualifyingIn(t)
+    if (found.length === 0) {
+      reasons.push(`no ${t} model with ${describeFlags(req)}`)
+      continue
+    }
+    const escalationPath = walk.slice(i + 1).flatMap((up) => qualifyingIn(up).map((c) => c.id))
+    reasons.push(`selected ${found[0].id} (${t})`)
+    return { model: found[0].id, tier: t, baseTier, profile, reasons, escalationPath }
+  }
+  throw new RouteError('No delegate model satisfies the routing constraints.', reasons)
+}
+
+/**
+ * The whole decision for a known profile (Try a route): `planRoute`, then
+ * `selectRoute` unless the hard constraints short-circuit. Throws `RouteError`.
+ */
+export function decideRoute(
+  state: RouteState,
+  profile: RouteProfile,
+  reasons: string[] = []
+): Omit<RouteDecision, 'source' | 'decision' | 'profile'> & { shortCircuit: boolean } {
+  const plan = planRoute(state, reasons)
+  if ('decision' in plan) {
+    const { model, tier, baseTier, escalationPath } = plan.decision
+    return { model, tier, baseTier, reasons, escalationPath, shortCircuit: true }
+  }
+  const { model, tier, baseTier, escalationPath } = selectRoute(
+    state,
+    plan.bounds,
+    profile,
+    reasons
+  )
+  return { model, tier, baseTier, reasons, escalationPath, shortCircuit: false }
+}
+
 // ── Routing profiles ─────────────────────────────────────────────────────────
 
 /**
