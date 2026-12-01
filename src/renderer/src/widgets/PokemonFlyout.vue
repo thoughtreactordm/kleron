@@ -8,6 +8,8 @@
           size="xs"
           color="neutral"
           variant="ghost"
+          class="text-muted"
+          :ui="{ leadingIcon: 'size-3.5' }"
           aria-label="Close"
           @click="$emit('close')"
         />

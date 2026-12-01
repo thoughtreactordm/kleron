@@ -1,7 +1,7 @@
 <template>
   <!-- Overlay card shown when a file reference is expanded from chat -->
   <div
-    class="flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border border-default bg-elevated shadow-lg"
+    class="flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border border-default bg-elevated dark:shadow-lg"
   >
     <!-- Header row -->
     <div class="flex items-center justify-between gap-2 border-b border-muted bg-default px-3 py-2">

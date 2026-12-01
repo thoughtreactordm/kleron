@@ -11,6 +11,8 @@
           size="xs"
           color="neutral"
           variant="ghost"
+          class="text-muted"
+          :ui="{ leadingIcon: 'size-3.5' }"
           aria-label="Close"
           @click="$emit('close')"
         />
@@ -63,7 +65,7 @@
               size="xs"
               color="neutral"
               variant="link"
-              class="mt-0.5 p-0"
+              class="mt-0.5 p-0 text-muted hover:text-default"
               :aria-label="task.done ? 'Mark incomplete' : 'Mark complete'"
               @click="todoStore.toggleTask(task.id)"
             />
@@ -80,7 +82,8 @@
               size="xs"
               color="neutral"
               variant="ghost"
-              class="hover:text-error"
+              class="text-muted hover:text-error"
+              :ui="{ leadingIcon: 'size-3.5' }"
               aria-label="Delete task"
               @click="todoStore.removeTask(task.id)"
             />
