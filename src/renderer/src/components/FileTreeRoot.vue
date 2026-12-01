@@ -22,13 +22,13 @@
           :name="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
           class="size-3.5 shrink-0 text-dimmed"
         />
-        <span class="text-xs font-semibold uppercase tracking-wide truncate">
+        <span class="type-section-label truncate">
           {{ folder.name }}
         </span>
         <!-- The branch truncates, then gives way entirely below 16rem. -->
         <span
           v-if="branch"
-          class="text-[11px] font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
+          class="type-micro font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
             name="i-lucide-git-branch"

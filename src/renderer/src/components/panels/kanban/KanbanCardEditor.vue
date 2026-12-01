@@ -24,7 +24,7 @@
           <UTooltip :text="row.value">
             <dd
               class="min-w-0 flex-1 truncate text-default"
-              :class="row.mono ? 'font-mono text-[11px]' : ''"
+              :class="row.mono ? 'font-mono type-micro' : ''"
             >
               {{ row.value }}
             </dd>

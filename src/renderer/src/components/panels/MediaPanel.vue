@@ -156,7 +156,7 @@
               color="neutral"
               @click="togglePlay"
             />
-            <span class="min-w-9 text-center text-[11px] text-muted tabular-nums">{{
+            <span class="min-w-9 text-center type-micro text-muted tabular-nums">{{
               fmtTime(currentTime)
             }}</span>
 
@@ -178,7 +178,7 @@
               class="flex-1"
             />
 
-            <span class="min-w-9 text-center text-[11px] text-muted tabular-nums">{{
+            <span class="min-w-9 text-center type-micro text-muted tabular-nums">{{
               fmtTime(duration)
             }}</span>
 

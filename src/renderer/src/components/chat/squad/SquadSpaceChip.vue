@@ -9,7 +9,7 @@
         v-if="space"
         :space="space"
         size="sm"
-        class="text-[10px] text-dimmed"
+        class="text-dimmed"
       />
       <UIcon
         v-else

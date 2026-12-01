@@ -57,7 +57,7 @@
           variant="soft"
           @click.stop="startTerminal"
         />
-        <p class="text-[11px] text-muted">Click anywhere to start</p>
+        <p class="type-micro text-muted">Click anywhere to start</p>
       </div>
       <!-- Drag-to-chat handle: appears when terminal text is selected -->
       <div

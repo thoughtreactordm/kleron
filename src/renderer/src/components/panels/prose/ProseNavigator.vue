@@ -110,7 +110,7 @@
             :content="{ onCloseAutoFocus: keepEditFocus }"
           >
             <span
-              class="text-sm font-medium text-default"
+              class="type-item-title text-default"
               :draggable="!!pinTarget(view)"
               @pointerdown="onPinPointerDown(view)"
               @dragstart="onPinDragStart($event, view)"

@@ -79,7 +79,7 @@
       </template>
 
       <template #footer>
-        <div class="flex items-center gap-3 px-1 text-[11px] text-dimmed leading-none">
+        <div class="flex items-center gap-3 px-1 type-micro text-dimmed leading-none">
           <template v-if="prompt">
             <span class="flex items-center gap-1">
               <UKbd value="enter" />

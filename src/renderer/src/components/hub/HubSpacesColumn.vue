@@ -7,7 +7,7 @@
     class="flex w-75 flex-col gap-4 px-1 py-3"
   >
     <header class="flex items-center gap-2 px-2">
-      <h2 class="flex-1 text-sm font-semibold text-highlighted">Spaces</h2>
+      <h2 class="flex-1 type-panel-title text-highlighted">Spaces</h2>
       <UFieldGroup size="xs">
         <UButton
           label="New"
@@ -108,7 +108,7 @@
                       v-else
                       class="flex min-w-0 flex-1 items-center gap-2"
                     >
-                      <span class="truncate text-sm font-semibold text-highlighted">
+                      <span class="truncate type-item-title text-highlighted">
                         {{ row.entry.name }}
                       </span>
                       <span

@@ -14,7 +14,7 @@
         name="i-lucide-paw-print"
         class="size-4 shrink-0 text-muted"
       />
-      <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
+      <h2 class="flex-1 type-panel-title text-highlighted">Squad</h2>
       <UTooltip text="Your squad">
         <UButton
           icon="i-lucide-settings"

@@ -187,7 +187,7 @@
                 :color="scope.active ? 'primary' : 'neutral'"
                 :variant="scope.active ? 'soft' : 'ghost'"
                 size="xs"
-                class="text-[11px] gap-1"
+                class="gap-1"
                 @click="enterScope(scope.mode)"
               >
                 <UKbd
@@ -211,7 +211,7 @@
               </UButton>
               <span
                 v-if="currentMode !== 'file'"
-                class="flex items-center gap-1 px-1 text-[11px] text-dimmed"
+                class="flex items-center gap-1 px-1 type-micro text-dimmed"
               >
                 <UKbd
                   value="backspace"

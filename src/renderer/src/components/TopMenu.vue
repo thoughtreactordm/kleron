@@ -82,7 +82,7 @@
                     color="neutral"
                     variant="solid"
                     size="sm"
-                    class="min-w-4 justify-center rounded-full px-1 py-0 text-[10px] leading-4"
+                    class="min-w-4 justify-center rounded-full px-1 py-0 leading-4"
                   />
                 </template>
               </UButton>

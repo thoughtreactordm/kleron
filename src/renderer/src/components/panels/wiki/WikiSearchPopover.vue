@@ -57,7 +57,7 @@
                     :name="iconFor(result)"
                     class="size-4 shrink-0 text-dimmed"
                   />
-                  <span class="truncate text-sm font-medium text-default">{{ result.title }}</span>
+                  <span class="truncate type-item-title text-default">{{ result.title }}</span>
                   <span class="truncate type-supporting text-dimmed">{{ result.name }}</span>
                 </span>
                 <span

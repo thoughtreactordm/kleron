@@ -14,7 +14,7 @@
     <SpaceMark
       :space="row.space"
       size="sm"
-      class="text-[10px] text-dimmed"
+      class="text-dimmed"
     />
     <UInput
       v-if="renaming"

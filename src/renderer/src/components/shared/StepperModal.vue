@@ -34,7 +34,7 @@
               separator: '-bottom-[14px]',
               wrapper: 'mt-1',
               title:
-                'text-sm font-medium text-muted group-data-[state=active]:text-highlighted group-data-[state=completed]:text-default',
+                'text-sm text-muted group-data-[state=active]:text-highlighted group-data-[state=completed]:text-default',
               description: 'type-supporting'
             }"
             @update:model-value="emit('select', Number($event))"

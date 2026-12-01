@@ -113,7 +113,7 @@
               </template>
 
               <template #footer>
-                <div class="flex items-center gap-3 px-1 text-[11px] text-dimmed leading-none">
+                <div class="flex items-center gap-3 px-1 type-micro text-dimmed leading-none">
                   <span class="flex items-center gap-1">
                     <UKbd value="1" />–<UKbd value="9" />
                     <span>quick pick</span>
