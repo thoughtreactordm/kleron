@@ -203,7 +203,7 @@ axe's `region` rule placed 384 nodes outside any landmark; the source has only 1
 
 ## Re-running
 
-The runtime scan is now `npm run audit:a11y` (`scripts/audit-a11y.mjs`, WS49-6). It builds the app into `node_modules/.cache/kleron-a11y`, launches it under Playwright `_electron` with an isolated profile (HOME and XDG_CONFIG_HOME in a temp dir, onboarding pre-completed) and a scratch git project seeded from this repo's board and wiki. It runs axe-core with the WCAG 2.2 AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`) on the Hub, Space, Explorer, Chat, Kanban, Wiki (with a doc open), Command Palette and Settings, and exits 1 on any critical or serious violation. On Linux it runs under `xvfb-run` when that is installed.
+The runtime scan is now `npm run audit:a11y` (`scripts/audit-a11y.mjs`, WS49-6). It builds the app into `node_modules/.cache/kleron-a11y`, launches it under Playwright `_electron` with an isolated profile (HOME and XDG_CONFIG_HOME in a temp dir, onboarding pre-completed) and a scratch git project seeded from this repo's board and wiki. It runs axe-core with the WCAG 2.2 AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`) on the Hub, Space, Explorer, Chat, Kanban, Wiki (with a doc open), Command Palette, Settings, Editor (a file open) and Terminal, and exits 1 on any critical or serious violation. On Linux it runs under `xvfb-run` when that is installed.
 
 Flags: `--no-build` (reuse the last build), `--only=hub,kanban`, `--json=out.json`, `--screenshots=dir`, `--verbose`, `--headed`, `--keep` (keep the temp profile).
 

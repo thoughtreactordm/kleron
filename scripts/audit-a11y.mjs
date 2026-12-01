@@ -236,6 +236,37 @@ const SURFACES = [
       await inStores(page, (s) => s.layout.ensurePanel('settings'))
       await settle(page, 1500)
     }
+  },
+  {
+    id: 'editor',
+    label: 'Editor',
+    async enter(page) {
+      // Opened the way a user does: a click on a file in the Explorer.
+      await page
+        .getByRole('treeitem', { name: /package\.json/ })
+        .first()
+        .click()
+      await page.locator('.cm-editor').first().waitFor({ timeout: 15_000 })
+      await settle(page, 1000)
+    }
+  },
+  {
+    id: 'terminal',
+    label: 'Terminal',
+    async enter(page) {
+      await inStores(page, (s) => s.layout.ensurePanel('terminal'))
+      // A fresh panel may open empty; start a (pending) terminal so the strip shows.
+      const strip = page.locator('#terminal-panel [role="tab"]').first()
+      await settle(page, 1000)
+      if (!(await strip.isVisible())) {
+        await page
+          .getByRole('button', { name: 'New terminal', exact: true })
+          .first()
+          .click({ timeout: 15_000 })
+      }
+      await strip.waitFor({ timeout: 15_000 })
+      await settle(page, 1000)
+    }
   }
 ]
 
@@ -285,8 +316,9 @@ async function main() {
 
     for (const surface of SURFACES) {
       if (only && !only.has(surface.id)) {
-        // Still enter skipped surfaces that later ones depend on.
-        if (surface.id === 'space') await surface.enter(page, box)
+        // Still enter skipped surfaces that later ones depend on: the Hub waits
+        // for the app to boot, the Space opens the project.
+        if (surface.id === 'hub' || surface.id === 'space') await surface.enter(page, box)
         continue
       }
       await surface.enter(page, box)
