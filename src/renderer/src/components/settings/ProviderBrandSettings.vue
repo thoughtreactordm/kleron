@@ -1,9 +1,22 @@
 <template>
-  <!-- One brand's page in Settings → Providers (spec-settings-providers PR7, PR8): the
-       Account row, then the brand's own settings, moved here as they were from the old
-       Accounts, Providers & Keys and Agent Runtimes tabs. WS45-17 redesigns the pages. -->
+  <!-- One brand's page in Settings → Providers (spec-settings-providers PR7, PR8, PR11,
+       PR12): the Account row first, then the brand's own settings, then its note. -->
   <div class="space-y-1">
-    <UFormField label="Account">
+    <!-- Antigravity is opt-in: its switch comes before everything else, and the rest of
+         the page only shows while it is on. -->
+    <UFormField
+      v-if="brand === 'antigravity'"
+      :id="settingRowId('antigravity.enabled')"
+      :label="label('antigravity.enabled')"
+      :description="desc('antigravity.enabled')"
+    >
+      <USwitch v-model="antigravityEnabled" />
+    </UFormField>
+
+    <UFormField
+      v-if="brand !== 'antigravity' || antigravityEnabled"
+      label="Account"
+    >
       <template #description>
         <span
           v-if="status.detail"
@@ -128,27 +141,38 @@
       </UFormField>
     </template>
 
-    <!-- ── Antigravity ────────────────────────────────────────────────────── -->
-    <template v-else-if="brand === 'antigravity'">
+    <!-- ── Cursor ─────────────────────────────────────────────────────────── -->
+    <template v-else-if="brand === 'cursor'">
       <UFormField
-        :id="settingRowId('antigravity.enabled')"
-        :label="label('antigravity.enabled')"
-        :description="desc('antigravity.enabled')"
+        v-if="cursorMissing"
+        label="Install"
+        description="Installs the Cursor `agent` CLI. Run it in a terminal, then Re-check."
       >
-        <USwitch v-model="antigravityEnabled" />
+        <div class="flex items-center justify-end gap-1">
+          <code class="text-xs text-muted bg-elevated rounded px-2 py-1 truncate max-w-72">{{
+            CURSOR_INSTALL
+          }}</code>
+          <UTooltip text="Copy">
+            <UButton
+              icon="i-lucide-copy"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              aria-label="Copy the install command"
+              @click="copyCursorInstall"
+            />
+          </UTooltip>
+        </div>
       </UFormField>
-      <UAlert
-        color="info"
-        variant="subtle"
-        icon="i-lucide-info"
-        title="Subscription chat isn't in Google's published docs yet"
-        description="Google documents ACP clients like Kleron, and a Gemini API key is the documented way to use one. Chat on your Google subscription works through agy, but Google's docs don't yet say it's allowed for third-party clients. Google may also have humans review your Interactions and use them to train its models."
-        class="my-2"
-      />
+    </template>
+
+    <!-- ── Antigravity ────────────────────────────────────────────────────── -->
+    <template v-else-if="brand === 'antigravity' && antigravityEnabled">
+      <!-- Sign in with sits beside Account (PR7): it decides what agy can reach. -->
       <UFormField
         :id="settingRowId('antigravity.apiAuth')"
         :label="label('antigravity.apiAuth')"
-        :description="desc('antigravity.apiAuth')"
+        :description="API_AUTH_REACH[antigravityApiAuth]"
       >
         <USelect
           v-model="antigravityApiAuth"
@@ -165,35 +189,42 @@
       >
         <SecretInput secret-key="antigravity.geminiApiKey" />
       </UFormField>
+      <UAlert
+        v-if="antigravityApiAuth === 'google'"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-info"
+        title="Subscription chat isn't in Google's published docs yet"
+        description="Google documents ACP clients like Kleron, and a Gemini API key is the documented way to use one. Chat on your Google subscription works through agy, but Google's docs don't yet say it's allowed for third-party clients, so Familiars and delegates need a Gemini API key or Vertex. Google may also have humans review your Interactions and use them to train its models."
+        class="my-2"
+      />
+
+      <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
       <UFormField
-        v-if="antigravityEnabled"
         :id="settingRowId('antigravity.turnTimeoutMs')"
         :label="label('antigravity.turnTimeoutMs')"
         :description="desc('antigravity.turnTimeoutMs')"
       >
         <UInputNumber
-          v-model="antigravityTurnTimeoutMs"
-          :min="30000"
-          :max="600000"
-          :step="10000"
-          class="w-40"
+          v-model="antigravityTurnTimeoutSec"
+          v-bind="TURN_TIMEOUT_SECONDS"
+          class="w-32"
         />
       </UFormField>
     </template>
 
     <!-- ── Kiro ───────────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'kiro'">
+      <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
       <UFormField
         :id="settingRowId('kiro.turnTimeoutMs')"
         :label="label('kiro.turnTimeoutMs')"
         :description="desc('kiro.turnTimeoutMs')"
       >
         <UInputNumber
-          v-model="kiroTurnTimeoutMs"
-          :min="30000"
-          :max="600000"
-          :step="10000"
-          class="w-40"
+          v-model="kiroTurnTimeoutSec"
+          v-bind="TURN_TIMEOUT_SECONDS"
+          class="w-32"
         />
       </UFormField>
       <UFormField
@@ -240,28 +271,31 @@
           class="w-64"
         />
       </UFormField>
+      <!-- Referer and title are one attribution, so one row with the two fields stacked. -->
       <UFormField
         :id="settingRowId('openrouter.referer')"
-        :label="label('openrouter.referer')"
-        :description="desc('openrouter.referer')"
+        label="App Attribution"
+        description="Optional. Sent with OpenRouter requests so your app shows in its rankings."
       >
-        <UInput
-          v-model="openrouterReferer"
-          type="url"
-          :placeholder="PLACEHOLDERS.openrouterReferer"
-          class="w-64"
-        />
-      </UFormField>
-      <UFormField
-        :id="settingRowId('openrouter.title')"
-        :label="label('openrouter.title')"
-        :description="desc('openrouter.title')"
-      >
-        <UInput
-          v-model="openrouterTitle"
-          placeholder="Kleron"
-          class="w-64"
-        />
+        <div class="flex flex-col gap-1 w-64">
+          <span class="text-xs text-muted">{{ label('openrouter.referer') }}</span>
+          <UInput
+            v-model="openrouterReferer"
+            type="url"
+            :placeholder="PLACEHOLDERS.openrouterReferer"
+            :aria-label="label('openrouter.referer')"
+          />
+          <span
+            :id="settingRowId('openrouter.title')"
+            class="text-xs text-muted pt-1"
+            >{{ label('openrouter.title') }}</span
+          >
+          <UInput
+            v-model="openrouterTitle"
+            placeholder="Kleron"
+            :aria-label="label('openrouter.title')"
+          />
+        </div>
       </UFormField>
     </template>
 
@@ -323,6 +357,8 @@ import { useAntigravityModels } from '@renderer/composables/useAntigravityModels
 import { providerBrandDef } from '@renderer/utils/providerBrands'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openExternal } from '@renderer/utils/openExternal'
+import { copyToClipboard } from '@renderer/utils/clipboard'
+import { isWindows } from '@shared/platform'
 import SecretInput from './SecretInput.vue'
 import StatusDot from './StatusDot.vue'
 
@@ -335,6 +371,7 @@ const capStore = useCapabilitiesStore()
 const { signIn, recheck } = useProviderAccounts()
 const { statusFor } = useProviderStatus()
 const antigravityModels = useAntigravityModels()
+const toast = useToast()
 
 const def = computed(() => providerBrandDef(props.brand))
 const status = computed(() => statusFor(props.brand))
@@ -343,6 +380,22 @@ function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<Se
   return computed({
     get: () => settingsStore.get(key),
     set: (v) => void settingsStore.set(key, v)
+  })
+}
+
+type MsKey = 'antigravity.turnTimeoutMs' | 'kiro.turnTimeoutMs'
+
+/** PR11: turn timeouts are stored in ms but shown and edited in seconds. */
+const TURN_TIMEOUT_SECONDS = { min: 30, max: 600, step: 10 } as const
+
+function secondsOf(key: MsKey): WritableComputedRef<number> {
+  return computed({
+    get: () => Math.round(settingsStore.get(key) / 1000),
+    set: (s) => {
+      // A cleared field emits null; keep the stored value rather than writing NaN.
+      if (typeof s !== 'number' || !Number.isFinite(s)) return
+      void settingsStore.set(key, s * 1000)
+    }
   })
 }
 
@@ -438,19 +491,47 @@ const codexSandbox = setting('chat.codexSandbox')
 // ── Antigravity ─────────────────────────────────────────────────────────────
 
 const antigravityEnabled = setting('antigravity.enabled')
-const antigravityTurnTimeoutMs = setting('antigravity.turnTimeoutMs')
+const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
 const antigravityApiAuth = setting('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [
-  { label: 'Google (chat only)', value: 'google', icon: 'simple-icons:google' },
+  { label: 'Google account', value: 'google', icon: 'simple-icons:google' },
   { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
-  { label: 'Vertex (ADC)', value: 'vertex', icon: 'i-lucide-cloud' }
+  { label: 'Vertex', value: 'vertex', icon: 'i-lucide-cloud' }
 ]
+
+/** What each sign-in method can reach (spec-settings-providers, `antigravity.apiAuth`). */
+const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
+  google: 'Your Google subscription, through agy. Chat only: Familiars and delegates need a key.',
+  'api-key':
+    'A Gemini API key from AI Studio. Runs chat, Familiars and Gemini delegates on API billing.',
+  vertex:
+    'Vertex AI with your gcloud application-default credentials. Runs chat, Familiars and Gemini delegates.'
+}
 
 // ── Kiro ────────────────────────────────────────────────────────────────────
 
-const kiroTurnTimeoutMs = setting('kiro.turnTimeoutMs')
+const kiroTurnTimeoutSec = secondsOf('kiro.turnTimeoutMs')
 const kiroIdleMinutes = setting('kiro.idleTimeoutMinutes')
+
+// ── Cursor ──────────────────────────────────────────────────────────────────
+
+/** Cursor's documented installer for its `agent` CLI. */
+const CURSOR_INSTALL = isWindows()
+  ? "irm 'https://cursor.com/install?win32=true' | iex"
+  : 'curl https://cursor.com/install -fsS | bash'
+
+const cursorMissing = computed(
+  () => !!capStore.result('cli.cursor') && !capStore.isAvailable('cli.cursor')
+)
+
+async function copyCursorInstall(): Promise<void> {
+  if (await copyToClipboard(CURSOR_INSTALL)) {
+    toast.add({ title: 'Install command copied', icon: 'i-lucide-check', color: 'neutral' })
+  } else {
+    notifyError({ title: "Couldn't copy the install command", description: CURSOR_INSTALL })
+  }
+}
 
 // ── Gateways ────────────────────────────────────────────────────────────────
 
