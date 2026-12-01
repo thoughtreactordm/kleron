@@ -3,7 +3,7 @@ taskId: 01M8QD1HZ4BFVQ7Y8DGG2DW6BK
 title: >-
   Providers: brand pages with an Account row first, timeouts in seconds, notes
   as one muted line
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -12,9 +12,9 @@ workstream: WS45
 workstreamId: WS45-17
 dependsOn:
   - 01M8QD1B5VV37MVA1NNTCYF12G
-order: 9
+order: 13
 created: '2026-11-30T23:36:04.323Z'
-updated: '2026-12-01T03:42:14.446Z'
+updated: '2026-12-01T05:35:21.259Z'
 ---
 Implements `spec-settings-providers` **PR7, PR8, PR11, PR12**, with the per-brand contents taken from § 3 of the spec.
 

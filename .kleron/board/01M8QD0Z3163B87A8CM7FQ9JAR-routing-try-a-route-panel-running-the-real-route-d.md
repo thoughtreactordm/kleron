@@ -1,7 +1,7 @@
 ---
 taskId: 01M8QD0Z3163B87A8CM7FQ9JAR
 title: 'Routing: "Try a route" panel running the real route decision live'
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -11,9 +11,9 @@ workstream: WS45
 workstreamId: WS45-14
 dependsOn:
   - 01M8QD0MPQW9CA9NE71QHEKTRV
-order: 7
+order: 9
 created: '2026-11-30T23:35:44.991Z'
-updated: '2026-12-01T02:19:25.351Z'
+updated: '2026-12-01T05:35:21.144Z'
 ---
 Implements `spec-settings-routing` **RS10** (and the "Before this ships" item about using the real router).
 

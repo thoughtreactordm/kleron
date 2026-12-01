@@ -3,7 +3,7 @@ taskId: 01M8Q98ARJHWVEVARFKHP5VFJ8
 title: >-
   Storage: usage bar header and one inventory, chats expand in place (no
   UTable+UCollapsible)
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -16,7 +16,7 @@ dependsOn:
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
 order: 1
 created: '2026-11-30T22:29:52.016Z'
-updated: '2026-11-30T23:07:02.736Z'
+updated: '2026-12-01T05:35:20.908Z'
 ---
 Spec: [[spec-settings-inventories]] IN1–IN6, § Storage. Branch `ws45/storage-inventory` off `ws45/integration`.
 

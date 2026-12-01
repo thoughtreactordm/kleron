@@ -3,7 +3,7 @@ taskId: 01M8QD0TENDPEADV0T1Z3CQ576
 title: >-
   Routing: tier ladder as one grouped, draggable card that shows only problems;
   Strong tier turns red
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -12,9 +12,9 @@ workstream: WS45
 workstreamId: WS45-13
 dependsOn:
   - 01M8QD0MPQW9CA9NE71QHEKTRV
-order: 6
+order: 7
 created: '2026-11-30T23:35:40.243Z'
-updated: '2026-12-01T01:28:00.226Z'
+updated: '2026-12-01T05:35:21.087Z'
 ---
 Implements `spec-settings-routing` **RS8, RS9, RS11, RS13, RS16**.
 

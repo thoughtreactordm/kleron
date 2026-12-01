@@ -3,7 +3,7 @@ taskId: 01M8QD1B5VV37MVA1NNTCYF12G
 title: >-
   Providers: merge Accounts, Providers and Agent runtimes into one tab with an
   "Agents and models" drill list
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -13,9 +13,9 @@ workstream: WS45
 workstreamId: WS45-16
 dependsOn:
   - 01M8QD0DGRPEM024TMWW6Z7FQ7
-order: 6
+order: 8
 created: '2026-11-30T23:35:57.369Z'
-updated: '2026-12-01T03:28:27.138Z'
+updated: '2026-12-01T05:35:21.115Z'
 ---
 Implements `spec-settings-providers` **PR1–PR5** and the Settled-at-lock naming. This is the shell only; the brand pages are WS45-17.
 

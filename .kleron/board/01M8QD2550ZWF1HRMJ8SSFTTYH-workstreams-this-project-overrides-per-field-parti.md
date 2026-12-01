@@ -3,7 +3,7 @@ taskId: 01M8QD2550ZWF1HRMJ8SSFTTYH
 title: >-
   Workstreams "This project" overrides: per-field partial config, no Save, Reset
   all confirms
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -14,9 +14,9 @@ workstream: WS45
 workstreamId: WS45-20
 dependsOn:
   - 01M8QD1VECMC74PHZ6B3N7E8DN
-order: 7
+order: 10
 created: '2026-11-30T23:36:23.966Z'
-updated: '2026-12-01T04:15:59.014Z'
+updated: '2026-12-01T05:35:21.175Z'
 ---
 Implements `spec-settings-overrides` **OV5–OV7** and the spec's Storage change. This is the riskiest card in the phase because it changes what is written to `.kleron/workstreams.json`.
 

@@ -3,7 +3,7 @@ taskId: 01M8QD13DF60SVGRG28XJZZVFS
 title: >-
   Routing: decision transports move from Delegation, as an ordered list under
   Profiles
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -13,9 +13,9 @@ workstream: WS45
 workstreamId: WS45-15
 dependsOn:
   - 01M8QD0TENDPEADV0T1Z3CQ576
-order: 8
+order: 11
 created: '2026-11-30T23:35:49.422Z'
-updated: '2026-12-01T02:25:23.527Z'
+updated: '2026-12-01T05:35:21.204Z'
 ---
 Implements `spec-settings-routing` **RS12**.
 

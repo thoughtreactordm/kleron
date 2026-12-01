@@ -3,7 +3,7 @@ taskId: 01M8Q98TFJHQQT4Q1SCEF58ZCQ
 title: >-
   Language servers: inventory with status dots, inline editor for your own
   servers (edit/remove IPC)
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -17,7 +17,7 @@ dependsOn:
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
 order: 3
 created: '2026-11-30T22:30:08.113Z'
-updated: '2026-11-30T23:27:33.458Z'
+updated: '2026-12-01T05:35:20.969Z'
 ---
 Spec: [[spec-settings-inventories]] IN1–IN6, § Language servers. Branch `ws45/lsp-inventory` off `ws45/integration`. Last of the inventories: it is the largest and adds IPC.
 

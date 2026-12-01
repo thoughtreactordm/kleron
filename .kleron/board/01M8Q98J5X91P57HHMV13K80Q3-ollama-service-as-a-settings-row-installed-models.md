@@ -3,7 +3,7 @@ taskId: 01M8Q98J5X91P57HHMV13K80Q3
 title: >-
   Ollama: service as a settings row, installed models inventory with an inline
   pull row
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -16,7 +16,7 @@ dependsOn:
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
 order: 2
 created: '2026-11-30T22:29:59.611Z'
-updated: '2026-11-30T23:16:01.669Z'
+updated: '2026-12-01T05:35:20.939Z'
 ---
 Spec: [[spec-settings-inventories]] IN1–IN6, § Ollama. Branch `ws45/ollama-inventory` off `ws45/integration`.
 

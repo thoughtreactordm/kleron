@@ -1,7 +1,7 @@
 ---
 taskId: 01M8Q983E72PDD3RB969FTACBY
 title: 'MCP servers: read-only InventoryList grouped by scope, details on expand'
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -14,7 +14,7 @@ dependsOn:
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
 order: 0
 created: '2026-11-30T22:29:44.518Z'
-updated: '2026-11-30T22:56:02.928Z'
+updated: '2026-12-01T05:35:20.870Z'
 ---
 Spec: [[spec-settings-inventories]] IN1–IN5, § MCP servers. Branch `ws45/mcp-inventory` off `ws45/integration`.
 

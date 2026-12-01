@@ -3,7 +3,7 @@ taskId: 01M8QD0DGRPEM024TMWW6Z7FQ7
 title: >-
   Settings drill shell: breadcrumb header, direction-aware transition, return
   glow
-status: in-review
+status: done
 priority: high
 labels:
   - settings
@@ -15,7 +15,7 @@ dependsOn:
   - 01M8Q53MYA7VTBZC8TDF8VHZSC
 order: 4
 created: '2026-11-30T23:35:26.998Z'
-updated: '2026-11-30T23:43:35.930Z'
+updated: '2026-12-01T05:35:21.001Z'
 ---
 Step 2 leftover from `spec-settings-collections`: Routing profiles (RS3, RS6, RS6a, RS6b) and Providers brand pages (PR6) both drill from a list into a detail page. Build the shell once so neither tab rolls its own.
 

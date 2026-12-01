@@ -1,7 +1,7 @@
 ---
 taskId: 01M8QY1K5R203JSMBA8BG83TG5
 title: 'Squad: roster as a drill list with a page per Familiar (mock first)'
-status: in-review
+status: done
 priority: high
 labels:
   - settings
@@ -11,9 +11,9 @@ workstream: WS45
 workstreamId: WS45-23
 dependsOn:
   - 01M8QY18HB84MATQTWQ64PVGH6
-order: 12
+order: 16
 created: '2026-12-01T04:33:11.350Z'
-updated: '2026-12-01T05:22:06.825Z'
+updated: '2026-12-01T05:35:21.345Z'
 ---
 Implements [[spec-settings-squad]] **SQ3, SQ4, SQ5**, plus SQ9 for the roster and Familiar pages.
 

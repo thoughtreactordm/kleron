@@ -3,7 +3,7 @@ taskId: 01M8QD1PD38V26GQXYQMT2WB32
 title: >-
   Providers: Ollama row links out to the Ollama tab, loop settings move there,
   TypeSafe key moves to its transport row
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -15,9 +15,9 @@ workstreamId: WS45-18
 dependsOn:
   - 01M8QD1B5VV37MVA1NNTCYF12G
   - 01M8QD13DF60SVGRG28XJZZVFS
-order: 4
+order: 5
 created: '2026-11-30T23:36:08.866Z'
-updated: '2026-12-01T03:52:30.337Z'
+updated: '2026-12-01T05:35:21.032Z'
 ---
 Implements `spec-settings-providers` **PR9, PR10**.
 

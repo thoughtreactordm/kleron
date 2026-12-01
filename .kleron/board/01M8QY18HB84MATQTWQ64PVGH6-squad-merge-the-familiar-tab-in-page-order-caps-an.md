@@ -1,7 +1,7 @@
 ---
 taskId: 01M8QY18HB84MATQTWQ64PVGH6
 title: 'Squad: merge the Familiar tab in, page order, caps and pings from metadata'
-status: in-review
+status: done
 priority: high
 labels:
   - settings
@@ -9,9 +9,9 @@ labels:
   - navigation
 workstream: WS45
 workstreamId: WS45-21
-order: 11
+order: 15
 created: '2026-12-01T04:33:00.457Z'
-updated: '2026-12-01T05:22:05.983Z'
+updated: '2026-12-01T05:35:21.318Z'
 ---
 Implements [[spec-settings-squad]] **SQ1, SQ2, SQ7, SQ8**, plus SQ9's search rule for the groups this card touches.
 

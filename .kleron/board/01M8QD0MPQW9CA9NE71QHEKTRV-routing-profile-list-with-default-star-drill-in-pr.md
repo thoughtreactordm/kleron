@@ -3,7 +3,7 @@ taskId: 01M8QD0MPQW9CA9NE71QHEKTRV
 title: >-
   Routing: profile list with default star, drill-in profile page, budgets move
   to Delegation
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -12,9 +12,9 @@ workstream: WS45
 workstreamId: WS45-12
 dependsOn:
   - 01M8QD0DGRPEM024TMWW6Z7FQ7
-order: 5
+order: 6
 created: '2026-11-30T23:35:34.358Z'
-updated: '2026-12-01T01:19:45.532Z'
+updated: '2026-12-01T05:35:21.061Z'
 ---
 Implements `spec-settings-routing` **RS1–RS7, RS14, RS15** and the unnumbered defaults in that spec.
 

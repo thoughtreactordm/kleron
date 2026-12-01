@@ -3,7 +3,7 @@ taskId: 01M8QD1VECMC74PHZ6B3N7E8DN
 title: >-
   OverrideField + Ollama "Model per feature" overrides inheriting the starred
   model
-status: in-review
+status: done
 priority: medium
 labels:
   - settings
@@ -14,9 +14,9 @@ workstream: WS45
 workstreamId: WS45-19
 dependsOn:
   - 01M8QD1PD38V26GQXYQMT2WB32
-order: 8
+order: 12
 created: '2026-11-30T23:36:14.026Z'
-updated: '2026-12-01T03:58:42.132Z'
+updated: '2026-12-01T05:35:21.231Z'
 ---
 Implements `spec-settings-overrides` **OV1–OV4**.
 
