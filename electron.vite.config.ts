@@ -5,6 +5,8 @@ import ui from '@nuxt/ui/vite'
 import { version } from './package.json'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
 import { jsonSchemaMarkdownShim } from './scripts/viteJsonSchemaMarkdownShim'
+import { bundleReport } from './scripts/viteBundleReport'
+import { iconSubset } from './scripts/viteIconSubset'
 
 export default defineConfig(({ mode }) => {
   // `electron-vite dev` resolves mode 'development'; `electron-vite build`
@@ -75,6 +77,10 @@ export default defineConfig(({ mode }) => {
       },
       plugins: [
         jsonSchemaMarkdownShim(),
+        // Production: simple-icons + devicon-plain trimmed to the names the source uses.
+        iconSubset(),
+        // Opt-in: `KLERON_BUNDLE_REPORT=1 npx electron-vite build`.
+        ...(process.env.KLERON_BUNDLE_REPORT ? [bundleReport()] : []),
         vue(),
         ui({
           // No vue-router: the renderer is one view (the Hub over the space's

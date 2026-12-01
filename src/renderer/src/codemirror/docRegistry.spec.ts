@@ -1,11 +1,11 @@
 import { Text } from '@codemirror/state'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { normalizePath } from '@renderer/utils/samePath'
 import {
   _resetDocRegistry,
   acquireDoc,
   getDocForPath,
   hasDocForPath,
-  normalizePath,
   pathForDoc,
   registeredPaths,
   releaseDoc,

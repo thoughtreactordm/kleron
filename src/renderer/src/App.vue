@@ -158,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -171,13 +171,6 @@ import { useToastPlacement } from '@renderer/composables/useToastPlacement'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
-import CommandPalette from './components/CommandPalette.vue'
-import SettingsSlideover from './components/settings/SettingsSlideover.vue'
-import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
-import GitInitModal from './components/GitInitModal.vue'
-import LeaveChatModal from './components/chat/LeaveChatModal.vue'
-import UnsavedEditorsModal from './components/code/UnsavedEditorsModal.vue'
-import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
@@ -186,10 +179,26 @@ import Hub from './views/Hub.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import SpaceVeil from './components/hub/SpaceVeil.vue'
 import BottomBar from './components/layout/BottomBar.vue'
-import RemoteControlModal from './components/RemoteControlModal.vue'
-import BrutalOverlay from './components/BrutalOverlay.vue'
 import GlobalContextMenu from './components/GlobalContextMenu.vue'
 import GlobalTooltip from './components/GlobalTooltip.vue'
+
+// Shell overlays: each keeps its open state in a store, so it can load right
+// after first paint instead of riding in the boot chunk.
+const CommandPalette = defineAsyncComponent(() => import('./components/CommandPalette.vue'))
+const SettingsSlideover = defineAsyncComponent(
+  () => import('./components/settings/SettingsSlideover.vue')
+)
+const OnboardingWizard = defineAsyncComponent(
+  () => import('./components/onboarding/OnboardingWizard.vue')
+)
+const GitInitModal = defineAsyncComponent(() => import('./components/GitInitModal.vue'))
+const LeaveChatModal = defineAsyncComponent(() => import('./components/chat/LeaveChatModal.vue'))
+const UnsavedEditorsModal = defineAsyncComponent(
+  () => import('./components/code/UnsavedEditorsModal.vue')
+)
+const FeatureTour = defineAsyncComponent(() => import('./components/onboarding/FeatureTour.vue'))
+const RemoteControlModal = defineAsyncComponent(() => import('./components/RemoteControlModal.vue'))
+const BrutalOverlay = defineAsyncComponent(() => import('./components/BrutalOverlay.vue'))
 
 const store = useAppStore()
 const terminalStore = useTerminalStore()

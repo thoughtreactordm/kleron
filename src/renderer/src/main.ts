@@ -1,6 +1,5 @@
 import './assets/main.css'
 import './assets/chat-markdown.css'
-import { initSettingsJsonSchema } from './codemirror/settingsJson'
 import { initFormatterCoordinator } from './formatting'
 import { initMarkdown } from './utils/markdown'
 
@@ -8,6 +7,7 @@ import { createApp } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import { createPinia } from 'pinia'
 import { installBundledIcons } from './icons'
+import { initSettingsFilePath } from './stores/settings'
 import { installRendererDiagnostics } from './diagnostics/install'
 import { openExternal } from './utils/openExternal'
 
@@ -59,7 +59,7 @@ if (popoutPanelId) {
   import('./App.vue').then(({ default: App }) => {
     // Resolves the settings.json path so an editor tab on it gets schema
     // completion, hover and lint the moment it opens.
-    void initSettingsJsonSchema()
+    void initSettingsFilePath()
 
     const app = createApp(App)
     installRendererDiagnostics(app, { kind: 'app' })
