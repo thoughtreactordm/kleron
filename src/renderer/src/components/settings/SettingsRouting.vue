@@ -438,16 +438,6 @@
           />
         </UFormField>
         <UFormField
-          :id="settingRowId(profileFieldKey('familiarLocal'))"
-          :label="field('familiarLocal').label"
-          :description="field('familiarLocal').description"
-        >
-          <USwitch
-            :model-value="openProfile.profile.familiarLocal"
-            @update:model-value="(v) => update({ familiarLocal: v })"
-          />
-        </UFormField>
-        <UFormField
           :id="settingRowId(profileFieldKey('peerCap'))"
           :label="field('peerCap').label"
           :description="field('peerCap').description"

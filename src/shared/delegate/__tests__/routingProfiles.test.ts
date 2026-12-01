@@ -29,9 +29,15 @@ describe('normalizeRoutingProfile', () => {
       preferLocal: true,
       peerCap: true,
       escalateOnFailure: true,
-      familiarLocal: false,
       minTier: 'local'
     })
+  })
+
+  it('drops keys a profile no longer has, such as the retired familiarLocal', () => {
+    const stored = { name: 'Old', preferLocal: false, familiarLocal: true }
+    const profile = normalizeRoutingProfile(stored, 'x')
+    expect(profile).not.toHaveProperty('familiarLocal')
+    expect(profile.preferLocal).toBe(false)
   })
 
   it('clamps the confidence threshold to 0–1', () => {

@@ -55,13 +55,6 @@ export const PROFILE_FIELDS: readonly ProfileField[] = [
     note: (p) => onOff(p.preferLocal)
   },
   {
-    field: 'familiarLocal',
-    label: 'Local Models for Familiar Runs',
-    description:
-      'Let Familiar runs on this profile use local-tier models. Off, they skip the local tier.',
-    note: (p) => onOff(p.familiarLocal)
-  },
-  {
     field: 'peerCap',
     label: 'Peer Cap',
     description:
