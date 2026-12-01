@@ -646,7 +646,12 @@ const compactWorkstreamActive = computed(
 )
 
 const cardClass = computed(() => [
-  'group shrink-0 cursor-pointer select-none transition outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+  // The keyboard's active card: an outer outline in the highlighted text colour,
+  // so it reads apart from the selection's inset primary ring. No `outline-none`
+  // here: in Tailwind 4 it sets `--tw-outline-style: none`, which the
+  // focus-visible width utility then inherits, and the outline never draws. The
+  // colour needs `!` to beat PanelHost's unlayered `.panel-host :focus-visible`.
+  'group shrink-0 cursor-pointer select-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ui-text-highlighted)!',
   !compactWorkstreamActive.value && 'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
