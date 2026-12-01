@@ -117,7 +117,10 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
-import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  openWorkspaceAt,
+  workspacesEnabled
+} from '@renderer/composables/commands/useWorkspaceCommands'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'

@@ -1,6 +1,6 @@
 import { watch } from 'vue'
-import { useCommandRegistry } from './useCommandRegistry'
-import { useSpacesStrip } from './useSpacesStrip'
+import { useCommandRegistry } from '../useCommandRegistry'
+import { useSpacesStrip } from '../useSpacesStrip'
 import {
   spacesPaletteCommands,
   type SpacesMenuItemKind,

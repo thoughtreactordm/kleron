@@ -1,8 +1,8 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
 import { setNavigationHost } from '@renderer/codemirror'
-import { useCommandRegistry } from './useCommandRegistry'
-import { useEditorPanel } from './useEditorPanel'
+import { useCommandRegistry } from '../useCommandRegistry'
+import { useEditorPanel } from '../useEditorPanel'
 
 /**
  * Bridge the CodeMirror command registry into the app command palette.

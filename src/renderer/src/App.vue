@@ -159,97 +159,45 @@
 
 <script setup lang="ts">
 import { isLinux, isPrimaryModifier } from '@shared/platform'
-import {
-  ref,
-  computed,
-  watch,
-  nextTick,
-  onMounted,
-  onUnmounted,
-  getCurrentInstance,
-  getCurrentScope
-} from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
-import { useAgentRunsStore } from '@renderer/stores/agentRuns'
-import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
-import { useUsageStore } from '@renderer/stores/usage'
-import { useSignInAlerts } from '@renderer/composables/useProviderAccounts'
-import { useGitStore } from '@renderer/stores/git'
-import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
-import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
-import { useWikiPanel } from '@renderer/composables/useWikiPanel'
-import { useProseFiles } from '@renderer/composables/useProseFiles'
-import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
-import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
-import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
-import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
-import { isShown, shownSpaceId } from '@renderer/composables/spaceScope'
-import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { projectFolderName, useAppBootstrap } from '@renderer/composables/useAppBootstrap'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
-import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { useKickoff } from '@renderer/composables/useKickoff'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
-import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
-import { useWellbeingStore } from '@renderer/stores/wellbeing'
-import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
-import { useQueueDrain } from '@renderer/composables/useChatSend'
-import { useHubDispatch } from '@renderer/composables/useHubDispatch'
-import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
-import { useContextCommands } from '@renderer/composables/useContextCommands'
-import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
-import { useAgentCommands } from '@renderer/composables/useAgentCommands'
-import { useGitCommands } from '@renderer/composables/useGitCommands'
-import {
-  useWorkspaceCommands,
-  addFolderToWorkspace
-} from '@renderer/composables/useWorkspaceCommands'
+import { addFolderToWorkspace } from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   openFindInFiles,
   revealActiveInExplorer,
   runExplorerCommand
 } from '@renderer/composables/useExplorerState'
-import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
-import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
-import { useWikiCommands } from '@renderer/composables/useWikiCommands'
-import { useProseCommands } from '@renderer/composables/useProseCommands'
-import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
-import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
-import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
-import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
-import { useEditorCommands, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
-import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
+import { EDITOR_NAV_COMMANDS } from '@renderer/composables/commands/useEditorCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
-import type { PopoutDispatch } from '@shared/popout'
-import { join } from 'path-browserify'
-import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
 import GitInitModal from './components/GitInitModal.vue'
 import LeaveChatModal from './components/chat/LeaveChatModal.vue'
-import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
 import UnsavedEditorsModal from './components/code/UnsavedEditorsModal.vue'
-import { confirmLeaveDirtyEditors } from '@renderer/composables/useUnsavedEditorsGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
@@ -266,63 +214,28 @@ import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
 import GlobalContextMenu from './components/GlobalContextMenu.vue'
 import GlobalTooltip from './components/GlobalTooltip.vue'
-import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
-import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
-import { useSpacesCommands } from '@renderer/composables/useSpacesCommands'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
 import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
-import type { ToastProps } from '@nuxt/ui'
-
-const appReady = ref(false)
-
-/**
- * Fade out and remove the boot splash baked into index.html (shown from the
- * window's first frame so the app never looks blank during startup). Idempotent,
- * so both the `appReady` path and the safety fallback below can call it. Removes
- * the node after the CSS fade so it never eats pointer events.
- */
-let splashDismissed = false
-function dismissSplash(): void {
-  if (splashDismissed) return
-  splashDismissed = true
-  const el = document.getElementById('splash')
-  if (!el) return
-  el.classList.add('splash--hide')
-  window.setTimeout(() => el.remove(), 450)
-}
 
 const store = useAppStore()
 const chatStore = useChatStore()
-const gitStore = useGitStore()
-const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
-const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
-const { openWiki } = useWikiPanel()
-const { flushAutosave: flushProseAutosave } = useProseFiles()
-const { openArtifact } = useArtifactPanel()
-const kanbanSidePanel = useKanbanSidePanel()
 const onboardingStore = useOnboardingStore()
 const speech = useSpeech()
 const dictation = useSpeechToText()
-const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const codeStore = useCodeStore()
 const toast = useToast()
 const { openFolder } = useDialog()
-const { commands: registryCommands } = useCommandRegistry()
-const { openFile } = useFileOpen()
-const { kickoff } = useKickoff()
-const { agents } = useAgentConfig()
 
 const spacesStrip = useSpacesStrip()
-const squadThreads = useSquadThreads()
 
 // The Hub follows the real project: none means home, one opened from outside
 // the Hub (startup, File > Open) means its space.
@@ -427,19 +340,33 @@ async function handleOpenFolder(): Promise<void> {
   }
 }
 
-function getProjectFolderName(path: string): string {
-  const segments = path.split(/[/\\]/).filter(Boolean)
-  return segments.pop() ?? path
-}
-
 watch(
   () => store.currentProject,
   (project) => {
-    const title = project ? getProjectFolderName(project.path) : 'Kleron'
+    const title = project ? projectFolderName(project.path) : 'Kleron'
     window.api.setWindowTitle(title)
   },
   { immediate: true }
 )
+
+const rcModalOpen = ref(false)
+const rcModalUrl = ref('')
+
+const { appReady } = useAppBootstrap({
+  onCaptureKeydown: handleCaptureKeydown,
+  onBubbleKeydown: handleBubbleKeydown,
+  onCloseTab: handleCloseTabShortcut,
+  onRemoteControlUrl: (url) => {
+    rcModalUrl.value = url
+    rcModalOpen.value = true
+  },
+  // Feature tour fires on first project open. If a project was already restored
+  // on startup, that counts — the currentProject watch won't have fired the tour
+  // yet because appReady was still false. Re-launch via palette anytime.
+  onReady: () => {
+    if (store.currentProject) maybeStartFeatureTour()
+  }
+})
 
 /**
  * Feature tour trigger: fires once, the first time a project is opened or
@@ -455,16 +382,13 @@ function maybeStartFeatureTour(): void {
 }
 
 // Subsequent (mid-session) project opens — the startup-restored case is handled
-// explicitly at the end of onMounted, once appReady flips true.
+// by the bootstrap's onReady, once appReady flips true.
 watch(
   () => store.currentProject,
   (project) => {
     if (project) maybeStartFeatureTour()
   }
 )
-
-const rcModalOpen = ref(false)
-const rcModalUrl = ref('')
 
 watch(
   () => terminalStore._pendingRemoteControlUrl,
@@ -476,284 +400,6 @@ watch(
     }
   }
 )
-
-let unsubscribeProjectReopen: (() => void) | null = null
-let unsubscribeGitChanged: (() => void) | null = null
-let unsubscribeRemoteControlUrl: (() => void) | null = null
-let unsubscribePopoutClosed: (() => void) | null = null
-let unsubscribePopoutDockBack: (() => void) | null = null
-let unsubscribePopoutDispatch: (() => void) | null = null
-let unsubscribeCloseTab: (() => void) | null = null
-let unsubscribeRequestClose: (() => void) | null = null
-let unsubscribeNotificationActivate: (() => void) | null = null
-let unsubscribeNotificationToast: (() => void) | null = null
-
-// Quit / window close (WS24-13): unsaved editor tabs, then chats with unapplied
-// worktree changes, get their prompts first. Any failure lets the close go
-// ahead, so a bug here can never trap the window. The ack goes out only when a prompt will wait on
-// the user: until then main's no-answer timeout stands, so a check that stalls
-// lets the close go ahead instead of swallowing it.
-async function handleRequestClose(): Promise<void> {
-  let proceed = true
-  try {
-    // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
-    await flushProseAutosave()
-    const onPrompt = (): void => window.api.ackClose()
-    proceed =
-      (await confirmLeaveDirtyEditors({ onPrompt })) && (await confirmLeaveAllChats({ onPrompt }))
-  } catch (err) {
-    console.error('[App] unsaved-work check before close failed:', err)
-  }
-  window.api.respondClose(proceed)
-}
-function handleBeforeUnload(): void {
-  wellbeingStore.flushPersist()
-}
-
-// A pop-out's command palette forwards actions it can't run locally to the main
-// window (see PopoutDispatch). Run them here in the fully-wired context — the
-// main-process handler has already surfaced this window.
-async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
-  if (payload.kind === 'command') {
-    registryCommands.value.find((c) => c.id === payload.commandId)?.action()
-    return
-  }
-  const projectPath = store.currentProject?.path
-  if (payload.kind === 'file') {
-    if (!projectPath) return
-    try {
-      await openFile(join(projectPath, payload.relPath), { focus: true })
-    } catch {
-      // file unreadable — ignore
-    }
-    return
-  }
-  if (payload.kind === 'terminal') {
-    // New terminals default to the active repo (WS19-13).
-    terminalStore.openTab({
-      cwd: workspaceStore.activeRepoPath ?? projectPath ?? '',
-      command: payload.command
-    })
-    layoutStore.ensurePanel('terminal')
-    return
-  }
-  if (payload.kind === 'chat') {
-    const agent = agents.value.find((a) => a.id === payload.agentId)
-    if (!agent) return
-    try {
-      await kickoff({
-        agent,
-        prompt: payload.prompt,
-        effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
-        fafo: chatStore.fafoMode
-      })
-    } catch (error) {
-      notifyError({ title: `Couldn't start ${agent.label}`, error })
-      return
-    }
-    layoutStore.ensurePanel('terminal')
-    return
-  }
-  // PM-layer opens (wiki doc / kanban card / artifact) need the main window's
-  // dock — a pop-out has no dockview, so the palette forwards them here.
-  if (payload.kind === 'wiki') {
-    openWiki(payload.path)
-    return
-  }
-  if (payload.kind === 'kanban') {
-    layoutStore.ensurePanel('kanban')
-    kanbanSidePanel.openCard(payload.taskId)
-    return
-  }
-  if (payload.kind === 'artifact') {
-    void openArtifact({ id: payload.id, title: payload.title })
-  }
-}
-
-onMounted(async () => {
-  // The composables wired up after the awaits below call inject() and
-  // onScopeDispose(), and an `await` drops the component's instance and effect
-  // scope. Capture both now and re-enter them, so injections resolve against the
-  // app and scope cleanups actually run when App unmounts.
-  const mountScope = getCurrentScope()
-  const app = getCurrentInstance()?.appContext.app
-  const inAppContext = (fn: () => void): void => {
-    const run = (): void => (app ? app.runWithContext(fn) : fn())
-    if (mountScope) mountScope.run(run)
-    else run()
-  }
-
-  // Safety net: if any hydrate step below throws or hangs, never trap the user
-  // behind the splash forever — reveal whatever rendered after a hard timeout.
-  const splashFallback = window.setTimeout(dismissSplash, 12000)
-  document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
-  document.addEventListener('keydown', handleBubbleKeydown)
-  window.addEventListener('beforeunload', handleBeforeUnload)
-
-  unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
-    if (store.currentProject?.path === path) return
-    const name = getProjectFolderName(path)
-    void store.openProject({ path, name }).then((opened) => {
-      if (!opened.ok) notifyClaimRefused(name, opened.holder)
-    })
-  })
-  // No fs:changed subscription here: the main-process watcher already follows
-  // every working-tree change with a root-tagged git:changed.
-  // A hidden space's git changes are dropped: showing it reloads (WS35-11).
-  unsubscribeGitChanged = window.api.onGitChanged((change) => {
-    if (isShown(change)) void gitStore.refresh(change)
-  })
-  unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
-    terminalStore.setRemoteControlUrl(id, url)
-    rcModalUrl.value = url
-    rcModalOpen.value = true
-  })
-  unsubscribePopoutClosed = window.api.onPopoutClosed((panelId) => {
-    layoutStore.handlePopoutClosed(panelId)
-  })
-  unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId, params) => {
-    layoutStore.dockBackPanel(panelId, params)
-  })
-  unsubscribePopoutDispatch = window.api.onPopoutDispatch((payload) => {
-    void handlePopoutDispatch(payload)
-  })
-  // Main intercepts Ctrl+W (before-input-event) so Chromium can't hard-close the
-  // window, forwarding it here instead. The raw key never reaches the DOM, so a
-  // `ctrl_k`-family chord whose second key is `ctrl_w` (e.g. Open Project Picker)
-  // has to be resolved from this IPC rather than the keydown path.
-  unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
-  unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
-  // The notifications layer (spec-notifications §3.1): main has already brought
-  // the window up on a click; this opens what the notification points at.
-  unsubscribeNotificationActivate = window.api.onNotificationActivate((target) => {
-    // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7), and
-    // a finished job lands in its Familiar's thread. openThread reports its own failures.
-    if (target.kind === 'familiar') {
-      if (target.open === 'thread' && target.familiar) {
-        void squadThreads.openThread(target.familiar)
-      } else spacesStrip.goHub()
-      return
-    }
-    layoutStore
-      .openConversationPanel(target.conversationId)
-      .catch((err) => notifyError({ title: "Couldn't open the conversation", error: err }))
-  })
-  // The OS refused a notification (N9), so it shows here instead.
-  unsubscribeNotificationToast = window.api.onNotificationToast(
-    ({ title, description, color, icon }) => {
-      toast.add({
-        title,
-        description,
-        color: (color ?? 'info') as ToastProps['color'],
-        icon: icon ?? 'i-lucide-bell'
-      })
-    }
-  )
-  // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
-  // kanban card badges/popovers, reloads per-project, and surfaces the optional
-  // toast main attaches (e.g. a discard that left a card's status as-is). The
-  // board itself reconciles separately via the kanban watcher.
-  taskBindingsStore.init()
-
-  // Forced isolation (WS24-12): offer `git init` when a non-git project opens
-  // while FAFO is disallowed.
-  useProjectGitStore().init()
-
-  // Settings first: the startup project open below goes through the experience
-  // mode gate (WS24-5), which reads `experience.mode`.
-  await settingsStore.hydrate()
-
-  // The spaces main brought back from the last quit (WS35-18, H26). On a
-  // failure the app boots to the Hub with whatever did come back.
-  try {
-    await store.restoreLiveSpaces()
-  } catch (err) {
-    notifyError({ title: "Couldn't reopen your spaces", error: err })
-  }
-
-  initStdoutParser()
-  await wellbeingStore.hydrate()
-  await layoutStore.hydrate()
-  // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
-  // Consumers read availability reactively and settle once the map resolves.
-  useCapabilitiesStore().hydrate()
-  inAppContext(() => {
-    initSettingsListener()
-    initPreviewConfigListener()
-    useThemeSync()
-    chatStore.init()
-    useQueueDrain()
-    // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
-    useHubDispatch()
-    // Familiar threads: job lines, routed messages, compaction (WS37-8).
-    squadThreads.install()
-    useAgentRunsStore().init()
-    useBackgroundTasksStore().init()
-    useUsageStore().init()
-    useSignInAlerts()
-    registerBuiltinWidgets()
-    useWidgetStore().loadExternalWidgets()
-    useWidgetCommands()
-    usePanelCommands()
-    useContextCommands()
-    usePreviewCommands()
-    useAgentCommands()
-    useGitCommands()
-    useWorkspaceCommands()
-    useSpacesCommands()
-    useKanbanCommands()
-    useOnboardingCommands()
-    useWikiCommands()
-    useProseCommands()
-    useWikiOpenHandlers()
-    useArtifactCommands()
-    useArtifactOpenHandlers()
-    useProjectOpenHandler()
-    useEditorCommands()
-    initWikiKickoffResolver()
-    previewSessionsStore.subscribeEvents()
-  })
-
-  // First-launch onboarding — settings are hydrated above, so the flag is
-  // authoritative here. Re-launch is available via palette + Settings. A missing
-  // experience mode reopens it too: dismissing without one doesn't complete it.
-  if (!settingsStore.get('onboarding.completed') || settingsStore.mode === 'unset') {
-    onboardingStore.open()
-  }
-
-  appReady.value = true
-
-  // Startup done — let the gated UI paint one frame, then fade the splash out.
-  window.clearTimeout(splashFallback)
-  await nextTick()
-  dismissSplash()
-
-  // Feature tour fires on first project open. If a project was already restored
-  // on startup (above), that counts — the currentProject watch won't have fired
-  // the tour yet because appReady was still false. Re-launch via palette anytime.
-  if (store.currentProject) maybeStartFeatureTour()
-})
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', handleCaptureKeydown, { capture: true })
-  document.removeEventListener('keydown', handleBubbleKeydown)
-  window.removeEventListener('beforeunload', handleBeforeUnload)
-  destroyStdoutParser()
-  useAgentRunsStore().destroy()
-  useBackgroundTasksStore().destroy()
-  wellbeingStore.dispose()
-  unsubscribeProjectReopen?.()
-  unsubscribeGitChanged?.()
-  unsubscribeRemoteControlUrl?.()
-  unsubscribePopoutClosed?.()
-  unsubscribePopoutDockBack?.()
-  unsubscribePopoutDispatch?.()
-  unsubscribeCloseTab?.()
-  unsubscribeRequestClose?.()
-  unsubscribeNotificationActivate?.()
-  unsubscribeNotificationToast?.()
-  taskBindingsStore.teardown()
-})
 
 const { resolve } = useShortcuts()
 

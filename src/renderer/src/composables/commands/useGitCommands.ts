@@ -1,8 +1,8 @@
-import { useCommandRegistry } from './useCommandRegistry'
+import { useCommandRegistry } from '../useCommandRegistry'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
 import { notifyError } from '@renderer/utils/notifyError'
-import { notifyGitSyncFailure, type GitSyncOp } from './gitSyncFailure'
+import { notifyGitSyncFailure, type GitSyncOp } from '../gitSyncFailure'
 
 /**
  * Git command palette wiring.

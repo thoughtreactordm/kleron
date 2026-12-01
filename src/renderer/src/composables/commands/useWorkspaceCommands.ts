@@ -1,9 +1,9 @@
-import { useCommandRegistry } from './useCommandRegistry'
-import { useProjectPicker } from './useProjectPicker'
+import { useCommandRegistry } from '../useCommandRegistry'
+import { useProjectPicker } from '../useProjectPicker'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { openSettingsAt } from './openSettingsAt'
+import { openSettingsAt } from '../openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**

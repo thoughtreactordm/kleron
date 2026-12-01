@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import { useCommandRegistry } from './useCommandRegistry'
+import { useCommandRegistry } from '../useCommandRegistry'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { WIDGET_PANEL_COMMAND_PREFIX } from '@shared/commands'

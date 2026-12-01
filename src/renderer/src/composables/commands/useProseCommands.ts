@@ -1,13 +1,13 @@
-import { useCommandRegistry } from './useCommandRegistry'
-import { useProsePanel } from './useProsePanel'
-import { useProsePins } from './useProsePins'
-import { useProsePromote } from './useProsePromote'
+import { useCommandRegistry } from '../useCommandRegistry'
+import { useProsePanel } from '../useProsePanel'
+import { useProsePins } from '../useProsePins'
+import { useProsePromote } from '../useProsePromote'
 import { useProseStore } from '@renderer/stores/prose'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { PROSE_AI_ACTIONS } from '@shared/prose'
-import { proseAiEditor, startProseAi } from './useProseAi'
+import { proseAiEditor, startProseAi } from '../useProseAi'
 
 /**
  * Wire the palette-only Prose commands. The source-mode toggle also has a

@@ -9,7 +9,7 @@ import {
   runCreateBranch,
   runCommit,
   runDiscardAll
-} from '@renderer/composables/useGitCommands'
+} from '@renderer/composables/commands/useGitCommands'
 import type { PaletteContext, PaletteGroup } from './types'
 
 // Reached only from command mode: selecting an input/confirm git command enters

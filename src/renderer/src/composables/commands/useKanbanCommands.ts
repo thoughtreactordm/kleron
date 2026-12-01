@@ -1,13 +1,13 @@
 import { notifyError } from '@renderer/utils/notifyError'
-import { useCommandRegistry } from './useCommandRegistry'
+import { useCommandRegistry } from '../useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useKickoff } from './useKickoff'
-import { useKanbanSidePanel } from './useKanbanSidePanel'
+import { useKickoff } from '../useKickoff'
+import { useKanbanSidePanel } from '../useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 export function useKanbanCommands(): void {

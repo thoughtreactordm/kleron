@@ -1,8 +1,8 @@
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { getTerminalInstance } from './useThemeSync'
-import { useCommandRegistry } from './useCommandRegistry'
+import { getTerminalInstance } from '../useThemeSync'
+import { useCommandRegistry } from '../useCommandRegistry'
 import type { ContextCard } from '@shared/contextCards'
 
 export function useContextCommands(): void {

@@ -368,13 +368,16 @@ import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
-import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
+import {
+  EDITOR_EDIT_COMMANDS,
+  EDITOR_NAV_COMMANDS
+} from '@renderer/composables/commands/useEditorCommands'
 import {
   saveWorkspaceAs,
   openWorkspaceFromDialog,
   openWorkspaceAt,
   workspacesEnabled
-} from '@renderer/composables/useWorkspaceCommands'
+} from '@renderer/composables/commands/useWorkspaceCommands'
 
 const appStore = useAppStore()
 const chatStore = useChatStore()

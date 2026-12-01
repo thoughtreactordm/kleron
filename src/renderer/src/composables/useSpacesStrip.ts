@@ -56,7 +56,10 @@ import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
 import { recentlyShown } from '@renderer/composables/spaceGrids'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useNeedsYouBySpace } from '@renderer/composables/useNeedsYou'
-import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  openWorkspaceAt,
+  workspacesEnabled
+} from '@renderer/composables/commands/useWorkspaceCommands'
 
 export { countBoard, type BoardCounts, type SpaceStatus } from '@shared/spaces'
 

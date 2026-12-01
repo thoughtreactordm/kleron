@@ -315,7 +315,7 @@ import { useDialog } from '@renderer/composables/useDialog'
 import {
   openWorkspaceFromDialog,
   workspacesEnabled
-} from '@renderer/composables/useWorkspaceCommands'
+} from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   orderStrip,
   spaceStatus,
