@@ -125,8 +125,8 @@ const chars = computed(() => phrase.value.split(''))
 
 .generating-char {
   display: inline-block;
+  /* No will-change: it promoted every char to its own layer (~25 per phrase). */
   animation: generating-wave 2.4s linear infinite;
-  will-change: transform, filter, opacity;
 }
 
 /*
