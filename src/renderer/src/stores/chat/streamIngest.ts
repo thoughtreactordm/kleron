@@ -36,7 +36,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     convStates,
     conversationTasks,
     ensureConvState,
-    isReplayingHistory,
+    isReplayTerminal,
     keyFor,
     maybeAutoTitle,
     modelLabel,
@@ -46,7 +46,6 @@ export function createStreamIngest(c: StreamIngestContext) {
     ownerKeyOf,
     pendingPermissions,
     persistentStreamConvIds,
-    replayTerminalId,
     reportPersistFailure,
     syncConversationIcon,
     terminalOwner,
@@ -320,7 +319,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     // During history replay (D2 retry), suppress content events so replayed
     // turns don't appear in the chat UI. Lifecycle events still flow through
     // for session-ID capture and turn-completion detection.
-    if (isReplayingHistory.value && terminalId === replayTerminalId.value) {
+    if (isReplayTerminal(terminalId)) {
       if (event.type === 'agent:started' || event.type === 'turn:start') {
         if (event.sessionId) c.setClaudeSessionId(event.sessionId, terminalId)
       }

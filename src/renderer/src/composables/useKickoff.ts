@@ -497,7 +497,7 @@ export function useKickoff() {
         session.agentId = agent.id
         session.brand = agent.brand
 
-        chatStore.persistentStreamConvIds.add(convId)
+        chatStore.markPersistentStream(convId)
         chatStore.clearSessionEndState(convId)
       }
 
@@ -805,7 +805,7 @@ export function useKickoff() {
           model: agent.model,
           effort: effort ?? undefined
         })
-        chatStore.persistentStreamConvIds.add(conversationId)
+        chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
 
         const userMsg: ChatMessage = {

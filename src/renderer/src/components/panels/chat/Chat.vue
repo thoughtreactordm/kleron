@@ -1518,8 +1518,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   // Mark the replay before the process starts: its init and first usage events
   // arrive as soon as it spawns, and must not stamp the live usage snapshot.
   if (userMsgs.length > 0) {
-    chatStore.isReplayingHistory = true
-    chatStore.replayTerminalId = terminalId
+    chatStore.beginReplay(terminalId)
   }
   try {
     await window.api.claudeStreamStart({
@@ -1531,14 +1530,13 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
       agentLabel: agent.label
     })
   } catch (err) {
-    chatStore.isReplayingHistory = false
-    chatStore.replayTerminalId = null
+    chatStore.endReplay()
     // The turn is already gone from the thread: keep the prompt to send again.
     restorePromptToInput()
     throw err
   }
 
-  chatStore.persistentStreamConvIds.add(convId)
+  chatStore.markPersistentStream(convId)
   chatStore.clearSessionEndState(convId)
   chatStore.syncPermissionMode(convId)
 
@@ -1547,8 +1545,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   //    its own and processes buffered stdin; waiting creates a deadlock when
   //    the CLI expects input before emitting init (observed in practice).
   if (userMsgs.length > 0) {
-    chatStore.isReplayingHistory = true
-    chatStore.replayTerminalId = terminalId
+    chatStore.beginReplay(terminalId)
 
     try {
       for (const msg of userMsgs) {
@@ -1565,8 +1562,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
         }
       }
     } catch (err) {
-      chatStore.isReplayingHistory = false
-      chatStore.replayTerminalId = null
+      chatStore.endReplay()
       restorePromptToInput()
       notifyError({
         title: 'Replay failed',
@@ -1577,8 +1573,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
       return
     }
 
-    chatStore.isReplayingHistory = false
-    chatStore.replayTerminalId = null
+    chatStore.endReplay()
   }
 
   // 6. Send the retry prompt

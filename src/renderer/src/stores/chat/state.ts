@@ -465,11 +465,37 @@ export function createChatState() {
   /** Conversation IDs with active persistent stream-session processes. */
   const persistentStreamConvIds = reactive(new Set<string>())
 
+  function hasPersistentStream(convId: string): boolean {
+    return persistentStreamConvIds.has(convId)
+  }
+  /** Record that a persistent stream session is running for this conversation. */
+  function markPersistentStream(convId: string): void {
+    persistentStreamConvIds.add(convId)
+  }
+  function clearPersistentStream(convId: string): void {
+    persistentStreamConvIds.delete(convId)
+  }
+
   // ── Retry-replay state (D2) ──────────────────────────────────────────
+  const replaying = ref(false)
+  /** Terminal ID of the session being replayed — its content and usage events are suppressed. */
+  const replayTerminal = ref<string | null>(null)
   /** True while replaying prior user turns into a fresh CLI session during retry. */
-  const isReplayingHistory = ref(false)
-  /** Terminal ID of the session being replayed — used by stdoutParser to suppress content events. */
-  const replayTerminalId = ref<string | null>(null)
+  const isReplayingHistory = computed(() => replaying.value)
+
+  /** Start suppressing `terminalId`'s content and usage events while history replays. */
+  function beginReplay(terminalId: string): void {
+    replaying.value = true
+    replayTerminal.value = terminalId
+  }
+  function endReplay(): void {
+    replaying.value = false
+    replayTerminal.value = null
+  }
+  /** True when `terminalId` is the session currently replaying history. */
+  function isReplayTerminal(terminalId: string): boolean {
+    return replaying.value && terminalId === replayTerminal.value
+  }
 
   // ── Permission requests (can_use_tool control protocol) ────────────────
   //
@@ -816,7 +842,12 @@ export function createChatState() {
     isStreaming,
     persistentStreamConvIds,
     isReplayingHistory,
-    replayTerminalId,
+    hasPersistentStream,
+    markPersistentStream,
+    clearPersistentStream,
+    beginReplay,
+    endReplay,
+    isReplayTerminal,
     pendingPermissions,
     focusedPermissions,
     conversationTasks,

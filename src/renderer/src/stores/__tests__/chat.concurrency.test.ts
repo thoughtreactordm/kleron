@@ -124,7 +124,7 @@ describe('per-conversation idle-timeout finalization', () => {
     const b = streamTerminal('conv-B')
     chat.currentConversationId = 'conv-A' // a different conversation is focused
     chat.startAgentMessage(b, 'Claude')
-    chat.persistentStreamConvIds.add('conv-B')
+    chat.markPersistentStream('conv-B')
 
     h.emitStreamIdleEnd({ conversationId: 'conv-B', terminalId: b })
 
@@ -133,6 +133,6 @@ describe('per-conversation idle-timeout finalization', () => {
     const bMsg = chat.messages.find((m) => m.role === 'agent')!
     expect(bMsg.streaming).toBe(false)
     expect(chat.getSessionStatus('conv-B')).toBe('timed-out')
-    expect(chat.persistentStreamConvIds.has('conv-B')).toBe(false)
+    expect(chat.hasPersistentStream('conv-B')).toBe(false)
   })
 })

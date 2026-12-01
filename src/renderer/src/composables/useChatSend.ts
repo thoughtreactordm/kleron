@@ -222,7 +222,7 @@ export function useChatSend() {
         live.model !== (agent.model?.trim() || undefined))
     ) {
       await endStreamSession(convId)
-      chatStore.persistentStreamConvIds.delete(convId)
+      chatStore.clearPersistentStream(convId)
     }
 
     // Show the agent's generating placeholder up front so the UI reflects activity
@@ -334,7 +334,7 @@ export function useChatSend() {
         session.agentId = agent.id
         session.brand = agent.brand
 
-        chatStore.persistentStreamConvIds.add(convId)
+        chatStore.markPersistentStream(convId)
         chatStore.clearSessionEndState(convId)
         // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
         // session before its first turn. Written to stdin ahead of the user message
