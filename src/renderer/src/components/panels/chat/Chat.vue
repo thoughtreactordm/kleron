@@ -300,7 +300,7 @@
                     <span class="font-medium">/{{ cmd.name }}</span>
                     <span
                       v-if="cmd.argumentHint"
-                      class="text-xs text-muted/60"
+                      class="text-xs text-dimmed"
                       >{{ cmd.argumentHint }}</span
                     >
                   </div>
@@ -358,9 +358,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-2">
                       <span class="font-medium">{{ item.familiar.name }}</span>
-                      <span class="text-xs text-muted/60 truncate">{{
-                        item.familiar.outcome
-                      }}</span>
+                      <span class="text-xs text-dimmed truncate">{{ item.familiar.outcome }}</span>
                     </div>
                   </div>
                 </template>
@@ -372,7 +370,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-2">
                       <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
-                      <span class="text-xs text-muted/60 truncate">{{
+                      <span class="text-xs text-dimmed truncate">{{
                         fileDisplayDir(item.path)
                       }}</span>
                     </div>

@@ -48,7 +48,7 @@
             class="size-8 text-muted mb-2"
           />
           <p class="text-xs text-muted">No conversations yet</p>
-          <p class="text-xs text-muted/60 mt-1">Start chatting to create one.</p>
+          <p class="text-xs text-dimmed mt-1">Start chatting to create one.</p>
         </div>
 
         <!-- Conversation list -->
@@ -167,10 +167,10 @@
                     class="size-3.5 shrink-0 text-muted"
                   />
                 </div>
-                <p class="text-xs text-muted/60 truncate mt-0.5">
+                <p class="text-xs text-dimmed truncate mt-0.5">
                   {{ conv.lastMessagePreview || 'No messages' }}
                 </p>
-                <span class="text-xs text-muted/40 mt-0.5 block">{{
+                <span class="text-xs text-dimmed mt-0.5 block">{{
                   relativeTime(conv.updatedAt)
                 }}</span>
               </div>
