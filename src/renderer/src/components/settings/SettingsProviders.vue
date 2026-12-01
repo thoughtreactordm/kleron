@@ -137,7 +137,9 @@
     </template>
 
     <template #crumb>
-      <span class="inline-flex items-center gap-2 min-w-0">
+      <!-- Block flex, not inline-flex: an inline box takes the icon's (missing) baseline
+           and rides higher than the section crumb beside it. -->
+      <span class="flex items-center gap-2 min-w-0">
         <UIcon
           :name="agentBrandIcon(openId ?? '') ?? 'i-lucide-bot'"
           class="size-5 shrink-0 text-muted"
