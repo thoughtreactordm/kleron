@@ -288,7 +288,7 @@ describe('delegate roots', () => {
   })
 })
 
-describe('tool profiles', () => {
+describe('tool exposure', () => {
   const base: KleronToolGateInput = {
     modeSelected: true,
     nativeInteractionTools: false,
@@ -310,54 +310,6 @@ describe('tool profiles', () => {
   }
   const exposed = (g: KleronToolGateInput): Set<string> =>
     new Set(KLERON_TOOLS.filter((t) => exposesKleronTool(t, g)).map((t) => t.name))
-  const windowTools = (names: Set<string>): string[] =>
-    [...names].filter(
-      (n) =>
-        n.startsWith('kleron_preview_') ||
-        n.startsWith('kleron_open_') ||
-        [
-          'kleron_create_project',
-          'kleron_change_settings',
-          'kleron_workspace_info',
-          'kleron_screenshot_artifact'
-        ].includes(n)
-    )
-  const projectTools = (names: Set<string>): string[] =>
-    [...names].filter(
-      (n) =>
-        /^kleron_(kanban|wiki|workstream)_/.test(n) ||
-        /^kleron_task_(status|in_review|blocked)$/.test(n) ||
-        [
-          'kleron_create_artifact',
-          'kleron_screenshot_artifact',
-          'kleron_chat_search',
-          // Upkeep findings file project triage cards (WS31-20).
-          'kleron_familiar_findings'
-        ].includes(n)
-    )
-
-  it('familiar drops exactly the window tools', () => {
-    const all = exposed(base)
-    const familiar = exposed({ ...base, familiar: true })
-
-    const dropped = [...all].filter((n) => !familiar.has(n)).sort()
-    expect(dropped).toEqual(windowTools(all).sort())
-    expect(dropped).toContain('kleron_open_project')
-    expect(dropped).toContain('kleron_preview_navigate')
-    expect(familiar.has('kleron_kanban_create_card')).toBe(true)
-    expect(familiar.has('kleron_delegate')).toBe(true)
-  })
-
-  it('personal also drops the project tools', () => {
-    const familiar = exposed({ ...base, familiar: true })
-    const personal = exposed({ ...base, personal: true })
-
-    const dropped = [...familiar].filter((n) => !personal.has(n)).sort()
-    expect(dropped).toEqual(projectTools(familiar).sort())
-    expect(personal.has('kleron_delegate')).toBe(true)
-    expect(personal.has('kleron_report_progress')).toBe(true)
-  })
-
   it('never gives a chat the old Familiar hand-off tools: the squad replaced them (WS37-15)', () => {
     const bridge = ['kleron_familiar_handoff', 'kleron_familiar_result']
     const on = { ...base, familiarEnabled: true }
@@ -367,8 +319,7 @@ describe('tool profiles', () => {
     expect(has(on)).toEqual([])
   })
 
-  it('gives a familiar session nothing before a mode is picked', () => {
-    expect(exposed({ ...base, modeSelected: false, familiar: true }).size).toBe(0)
+  it('gives a chat only the pre-mode tools before a mode is picked', () => {
     expect(exposed({ ...base, modeSelected: false })).toEqual(
       new Set(['kleron_change_settings', 'kleron_workspace_info'])
     )

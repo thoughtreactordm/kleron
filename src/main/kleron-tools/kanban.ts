@@ -28,7 +28,7 @@ import {
   workstreamsFor,
   type KleronToolContext
 } from './core'
-import { gateBoundCard, gateKanban, gateOpenCard, gateWorkstreams } from './gate'
+import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
@@ -524,7 +524,7 @@ export const openCard = defineTool({
     taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
   },
   hubScope: 'refuse',
-  gate: gateOpenCard,
+  gate: gateKanban,
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
     try {
@@ -567,7 +567,7 @@ export const taskStatus = defineTool({
     'to a card.',
   inputSchema: {},
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler(_args, ctx) {
     const card = boundCard(ctx)
     if (!card) {
@@ -591,7 +591,7 @@ export const taskInReview = defineTool({
     'Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
@@ -626,7 +626,7 @@ export const taskBlocked = defineTool({
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler({ reason }, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)

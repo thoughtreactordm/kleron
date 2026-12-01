@@ -30,7 +30,7 @@ import { getAdapter } from '../../shared/adapters'
 import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision'
+import { requestKleronDecision } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
@@ -39,13 +39,11 @@ import {
   kleronToolGateInput,
   exposesKleronTool,
   nudgeBlocks,
-  toolProfileGate,
   toolDescription,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
-import type { KleronToolProfile } from '../../shared/familiar/helpers'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**
@@ -132,8 +130,6 @@ export interface McpSessionBinding {
   hub: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
-  /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
-  toolProfile?: KleronToolProfile
   /**
    * Kanban card this chat is working, resolved from the D1 card↔worktree binding
    * (keyed by conversationId) and cached once found — the mapping is stable for
@@ -170,8 +166,6 @@ export interface IssueSessionOpts {
   projectRoot?: string
   /** The session's working directory. */
   cwd?: string
-  /** The Kleron tool set to expose (a Familiar run, WS31-10); unset → the chat's. */
-  toolProfile?: KleronToolProfile
 }
 
 function slog(event: string, meta?: Record<string, unknown>): void {
@@ -265,13 +259,8 @@ export class KleronMcpService {
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
       // Every brand's chat session comes through here, so this is the one pin.
-      ...chatToolScope({
-        conversationId: opts.conversationId,
-        projectRoot: opts.projectRoot,
-        familiar: !!opts.toolProfile
-      }),
+      ...chatToolScope({ conversationId: opts.conversationId, projectRoot: opts.projectRoot }),
       cwd: opts.cwd,
-      toolProfile: opts.toolProfile,
       buffer: [],
       createdAt: Date.now()
     }
@@ -596,8 +585,7 @@ export class KleronMcpService {
       taskSource: adapter.capabilities.taskSource,
       hub: binding.hub,
       cwd: binding.cwd,
-      conversationId: binding.conversationId,
-      ...toolProfileGate(binding.toolProfile)
+      conversationId: binding.conversationId
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
@@ -629,18 +617,15 @@ export class KleronMcpService {
       hub: binding.hub,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
-      // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).
       // Detachable: the agent's MCP client abandons a tool call at ~60s.
-      requestDecision: binding.toolProfile
-        ? gatedRunDecision
-        : (request) =>
-            requestKleronDecision({
-              conversationId: binding.conversationId,
-              sessionToken: binding.sessionToken,
-              emit: (partial) => this.emit(binding, partial),
-              request,
-              detachable: true
-            })
+      requestDecision: (request) =>
+        requestKleronDecision({
+          conversationId: binding.conversationId,
+          sessionToken: binding.sessionToken,
+          emit: (partial) => this.emit(binding, partial),
+          request,
+          detachable: true
+        })
     }
   }
 }

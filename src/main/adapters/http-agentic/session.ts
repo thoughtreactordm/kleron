@@ -25,10 +25,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
-import {
-  FAMILIAR_MIN_CONTEXT_TOKENS,
-  type KleronToolProfile
-} from '../../../shared/familiar/helpers'
+import { FAMILIAR_MIN_CONTEXT_TOKENS } from '../../../shared/familiar/helpers'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
   AdapterCapabilities,
@@ -55,7 +52,6 @@ import {
   getKleronTool,
   isKleronTool,
   kleronToolGateInput,
-  toolProfileGate,
   type KleronToolContext,
   type KleronToolGateInput
 } from '../../kleron-tools'
@@ -85,8 +81,6 @@ interface HttpSessionEntry {
   kleronGate: KleronToolGateInput | null
   /** Decides every tool call before it runs (a Familiar run, WS31-9). Replaces the permission card. */
   toolGate: ToolGate | undefined
-  /** The Kleron tool set the session gets (WS31-10); unset → the chat's. */
-  toolProfile: KleronToolProfile | undefined
   /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
@@ -196,18 +190,8 @@ export class HttpAgenticSession {
     const reasoningEffort = efforts?.find((e) => e === opts.effort)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const scope = chatToolScope({
-      conversationId,
-      projectRoot: opts.projectRoot,
-      familiar: !!opts.toolProfile
-    })
-    const kleronGate = this.kleronGateFor(
-      capabilities,
-      opts.toolProfile,
-      scope.hub,
-      cwd,
-      conversationId
-    )
+    const scope = chatToolScope({ conversationId, projectRoot: opts.projectRoot })
+    const kleronGate = this.kleronGateFor(capabilities, scope.hub, cwd, conversationId)
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -229,7 +213,6 @@ export class HttpAgenticSession {
       capabilities,
       kleronGate,
       toolGate: opts.toolGate,
-      toolProfile: opts.toolProfile,
       history: kept ?? [],
       abort: null,
       dead: false,
@@ -291,7 +274,6 @@ export class HttpAgenticSession {
 
   private kleronGateFor(
     capabilities: AdapterCapabilities,
-    profile: KleronToolProfile | undefined,
     hub: boolean,
     cwd: string,
     conversationId: string
@@ -304,8 +286,7 @@ export class HttpAgenticSession {
           taskSource: capabilities.taskSource,
           hub,
           cwd,
-          conversationId,
-          ...toolProfileGate(profile)
+          conversationId
         })
       : null
   }
@@ -630,7 +611,6 @@ export class HttpAgenticSession {
   private refreshKleronGate(entry: HttpSessionEntry): void {
     entry.kleronGate = this.kleronGateFor(
       entry.capabilities,
-      entry.toolProfile,
       entry.hub,
       entry.cwd,
       entry.conversationId

@@ -26,7 +26,7 @@ import {
   boundRoot
 } from './core'
 import { getCurrentProjectPath } from '../services/projectState'
-import { gateArtifacts, gateArtifactScreenshot } from './gate'
+import { gateArtifacts } from './gate'
 
 export const KLERON_OPEN_ARTIFACT_CHANNEL = ARTIFACT_OPEN_CHANNEL
 
@@ -110,7 +110,7 @@ export const screenshotArtifact = defineTool({
   name: 'kleron_screenshot_artifact',
   description: SCREENSHOT_ARTIFACT_DESCRIPTION,
   inputSchema: screenshotArtifactShape,
-  gate: gateArtifactScreenshot,
+  gate: gateArtifacts,
   async handler({ id, version }, ctx) {
     // The capture mounts through the window's artifact protocol, which serves
     // the open project only.

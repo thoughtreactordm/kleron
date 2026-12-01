@@ -43,7 +43,7 @@ export const agyAcpChat = new AgyAcpChat({
   // Declared per process as an ACP HTTP server (confirmed working in the
   // probe); agy names its tools `mcp_kleron_<tool>`, which the dialect maps
   // onto the `mcp__kleron__<tool>` names the chat already renders.
-  attachMcp: async ({ conversationId, terminalId, agentLabel, cwd, projectRoot, toolProfile }) => {
+  attachMcp: async ({ conversationId, terminalId, agentLabel, cwd, projectRoot }) => {
     if (!settingsService.get('agents.mcp.enabled')) return null
     const endpoint = await kleronMcpService.issueSession({
       conversationId,
@@ -52,8 +52,7 @@ export const agyAcpChat = new AgyAcpChat({
       transport: 'stream-session',
       terminalId,
       projectRoot,
-      cwd,
-      toolProfile
+      cwd
     })
     return {
       server: { type: 'http', name: 'kleron', url: endpoint.url, headers: [] },

@@ -6,8 +6,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
-import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
-import { getSecretsService } from './secretsHost'
+import { buildAgentSpawnEnv } from '../platform/environment'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
@@ -30,7 +29,6 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
-import type { KleronToolProfile, RunBilling } from '../../shared/familiar/helpers'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -92,13 +90,6 @@ export interface StreamSessionStartOpts {
    * backup. A gate that cannot be attached fails `start`.
    */
   toolGate?: ToolGate
-  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10); unset → the chat's. */
-  toolProfile?: KleronToolProfile
-  /**
-   * `api` bills the session to the Anthropic API key (an API-billed Familiar
-   * run, WS31-25); `start` throws when none is set. Unset → the subscription.
-   */
-  billing?: RunBilling
 }
 
 /** Why a turn failed when its CLI exited before the turn's `result`. */
@@ -230,10 +221,7 @@ export class ClaudeStreamSessionService {
     const { conversationId, model, effort, resumeSessionId, projectRoot } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
-    // First, so an API-billed run with no key fails before anything is spawned.
-    const baseEnv = claudeSessionEnv(buildAgentSpawnEnv(), opts.billing, () =>
-      getSecretsService().get('anthropic.apiKey')
-    )
+    const baseEnv = buildAgentSpawnEnv()
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
@@ -276,8 +264,7 @@ export class ClaudeStreamSessionService {
           transport: 'stream-session',
           terminalId,
           projectRoot,
-          cwd,
-          toolProfile: opts.toolProfile
+          cwd
         })
         mcpToken = endpoint.sessionToken
         args.push(...adapter.mcpInjection.buildArgs(endpoint))

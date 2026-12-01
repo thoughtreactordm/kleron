@@ -202,23 +202,6 @@ function matchAgent(raw: string, ctxModel: string, ctxLabel: string): ResolvedAg
   return null
 }
 
-/** Claude's init `apiKeySource` when it runs on the env key Kleron set. */
-export const API_KEY_SOURCE = 'ANTHROPIC_API_KEY'
-
-/** Why an API-billed run was stopped: its CLI isn't on the key. */
-function apiBillingMismatch(source: string | undefined): string {
-  const on =
-    source === 'none'
-      ? 'your Claude subscription login'
-      : source
-        ? `credentials from "${source}"`
-        : 'credentials it never reported'
-  return (
-    `Stopped: this run bills Claude to API credits, but the CLI started on ${on}, ` +
-    'not the Anthropic API key. The run was killed rather than bill anything else.'
-  )
-}
-
 function terminalIdFor(conversationId: string): string {
   return `stream:${conversationId}`
 }
@@ -265,12 +248,6 @@ export class LocalAgentExecutor implements Executor {
     if (toolGate && !TOOL_GATE_BRANDS.has(agent.brand)) {
       throw new Error(`${agent.label} can't run a gated run: no gate can hold its tool calls`)
     }
-    // WS31-25: only Claude bills API credits, and only once its init proves it.
-    const billsApi = execution.billing === 'api'
-    if (billsApi && agent.brand !== 'claude') {
-      throw new Error(`${agent.label} can't bill Anthropic API credits; only Claude runs can`)
-    }
-    let billingConfirmed = !billsApi
 
     const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
     const conversationId = `${EXECUTOR_SESSION_PREFIX}${handleId}`
@@ -348,18 +325,6 @@ export class LocalAgentExecutor implements Executor {
           status.sessionId = event.sessionId
         }
 
-        if (billsApi && (event.type === 'agent:started' || event.type === 'turn:start')) {
-          if (event.apiKeySource === API_KEY_SOURCE) {
-            billingConfirmed = true
-          } else {
-            // Never let an API-billed run draw on the subscription unannounced.
-            this.sessions.stop(conversationId)
-            finish('failed', apiBillingMismatch(event.apiKeySource))
-            settle()
-            continue
-          }
-        }
-
         if (event.type === 'agent:reasoning' || event.type === 'agent:thinking') {
           const chunk = event.content ?? event.message
           if (chunk) outputChunks.push(chunk)
@@ -413,12 +378,11 @@ export class LocalAgentExecutor implements Executor {
           usage.doneTokens += usage.turnTokens
           usage.doneCost += usage.turnCost
           usage.turnTokens = usage.turnCost = 0
-          if (billingConfirmed && steers.length) {
+          if (steers.length) {
             // The run isn't over: the owner's instructions are its next turn.
             if (this.sessions.sendUser(conversationId, steers.splice(0).join('\n\n'))) continue
             finish('failed', "Session rejected the owner's instruction (dead or turn in flight)")
-          } else if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
-          else if (event.message === 'interrupted') finish('cancelled')
+          } else if (event.message === 'interrupted') finish('cancelled')
           else finish('done')
           settle()
         } else if (event.type === 'agent:error') {
@@ -426,8 +390,7 @@ export class LocalAgentExecutor implements Executor {
           finish('failed', turnError)
           settle()
         } else if (event.type === 'agent:complete') {
-          if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
-          else finish('done')
+          finish('done')
           settle()
         }
       }
@@ -468,9 +431,7 @@ export class LocalAgentExecutor implements Executor {
           agentLabel: agent.label,
           ...(resumeSessionId && { resumeSessionId }),
           ...(permissionHandler && { permissionHandler }),
-          ...(toolGate && { toolGate }),
-          ...(execution.toolProfile && { toolProfile: execution.toolProfile }),
-          ...(billsApi && { billing: 'api' as const })
+          ...(toolGate && { toolGate })
         })
         this.sessions.setPermissionMode?.(conversationId, permissionMode)
       }

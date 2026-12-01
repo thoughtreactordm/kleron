@@ -287,10 +287,9 @@ describe('chatToolScope', () => {
     expect(chatToolScope({ conversationId: 'beta-conv' })).toEqual({ spaceRoot: B, hub: false })
   })
 
-  it('never gives a Familiar session or a bound run Hub scope', () => {
-    chatDbRouter.pin(SCRATCH_PROJECT_KEY, ['familiar-conv'])
-    expect(chatToolScope({ conversationId: 'familiar-conv', familiar: true }).hub).toBe(false)
-    expect(chatToolScope({ conversationId: 'familiar-conv', projectRoot: B })).toEqual({
+  it('never gives a bound run Hub scope', () => {
+    chatDbRouter.pin(SCRATCH_PROJECT_KEY, ['run-conv'])
+    expect(chatToolScope({ conversationId: 'run-conv', projectRoot: B })).toEqual({
       hub: false
     })
   })
@@ -321,12 +320,6 @@ describe('gateHub (H31)', () => {
   it('is true only for a Hub-scope chat', () => {
     expect(gateHub(g({ hub: true }))).toBe(true)
     expect(gateHub(g({}))).toBe(false)
-  })
-
-  it('is never true for Familiar', () => {
-    expect(gateHub(g({ hub: true, familiar: true }))).toBe(false)
-    expect(gateHub(g({ hub: true, familiar: true, personal: true }))).toBe(false)
-    expect(gateHub(g({ hub: true, familiar: true, supervisor: true }))).toBe(false)
   })
 
   it('ignores the feature toggles, so it ships in every mode (H14)', () => {

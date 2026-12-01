@@ -4,7 +4,6 @@ import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
 import { isExecutableFile } from './executable'
-import type { RunBilling } from '../../shared/familiar/helpers'
 
 let _cachedLoginPATH: string | null = null
 
@@ -161,28 +160,4 @@ export function buildAgentSpawnEnv(): Record<string, string> {
       loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
   }
   return env
-}
-
-/**
- * A Claude session's spawn env for its billing (WS31-25). An `api` session
- * gets the Anthropic API key, minus any `ANTHROPIC_AUTH_TOKEN` that would
- * outrank it, and throws when no key is set. Anything else, every chat
- * included, gets `base` untouched and never reads the key.
- */
-export function claudeSessionEnv(
-  base: Record<string, string>,
-  billing: RunBilling | undefined,
-  readApiKey: () => string
-): Record<string, string> {
-  if (billing !== 'api') return base
-  const apiKey = readApiKey().trim()
-  if (!apiKey) {
-    throw new Error(
-      'This run bills Claude to API credits, and no key is set. ' +
-        'Add an Anthropic API key in Settings → Providers → Claude.'
-    )
-  }
-  const { ANTHROPIC_AUTH_TOKEN: _token, ...env } = base
-  void _token
-  return { ...env, ANTHROPIC_API_KEY: apiKey }
 }

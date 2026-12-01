@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
 import { slog, textResult, errMessage, declined, gateOr, defineTool, wikiFor } from './core'
-import { gateOpenDoc, gateWiki } from './gate'
+import { gateWiki } from './gate'
 
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 
@@ -135,7 +135,7 @@ export const openDoc = defineTool({
     path: z.string().describe('Vault-relative document name to open in the UI')
   },
   hubScope: 'refuse',
-  gate: gateOpenDoc,
+  gate: gateWiki,
   async handler({ path: docPath }, ctx) {
     const gate = await gateOr(
       ctx,

@@ -62,12 +62,7 @@ import {
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 
 export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
-export {
-  kleronToolGateInput,
-  exposesKleronTool,
-  toolProfileGate,
-  type KleronToolGateInput
-} from './gate'
+export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 export { revokeAgentPreviewControl } from './preview'
 

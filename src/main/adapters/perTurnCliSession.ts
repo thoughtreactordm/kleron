@@ -194,8 +194,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
           transport: 'stream-session',
           terminalId,
           projectRoot: opts.projectRoot,
-          cwd: entry.cwd,
-          toolProfile: opts.toolProfile
+          cwd: entry.cwd
         })
         entry.mcpToken = endpoint.sessionToken
         entry.mcpArgs = adapter.mcpInjection.buildArgs(endpoint)
