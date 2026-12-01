@@ -187,7 +187,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
-import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import { workspacesEnabled } from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   basenameOf,
   explorerKindOf,

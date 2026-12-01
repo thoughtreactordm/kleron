@@ -1,4 +1,4 @@
-import { useCommandRegistry } from './useCommandRegistry'
+import { useCommandRegistry } from '../useCommandRegistry'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -7,11 +7,11 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { CHAT_DENSITY_MODES, type ChatDensityMode } from '@shared/settings/schema'
 import { listRoutingProfiles } from '@shared/delegate/route'
-import { useSpeech, speakableText } from './useSpeech'
-import { useKiroModels } from './useKiroModels'
+import { useSpeech, speakableText } from '../useSpeech'
+import { useKiroModels } from '../useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
-import { useSpeechToText } from './useSpeechToText'
-import { useClearRunHistory } from './useClearRunHistory'
+import { useSpeechToText } from '../useSpeechToText'
+import { useClearRunHistory } from '../useClearRunHistory'
 
 const DENSITY_CYCLE = CHAT_DENSITY_MODES
 const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {

@@ -6,7 +6,7 @@ import { useChatStore } from '@renderer/stores/chat'
 // prompt back to the composer and marks the cancelled turn.
 
 const actions = new Map<string, () => void>()
-vi.mock('../useCommandRegistry', () => ({
+vi.mock('../../useCommandRegistry', () => ({
   useCommandRegistry: () => ({
     registerAction: (id: string, fn: () => void) => actions.set(id, fn)
   })
@@ -23,9 +23,9 @@ vi.mock('@renderer/stores/layout', async (importOriginal) => {
   }
 })
 vi.mock('@renderer/stores/backgroundTasks', () => ({ useBackgroundTasksStore: () => ({}) }))
-vi.mock('../useSpeech', () => ({ useSpeech: () => ({}), speakableText: (t: string) => t }))
-vi.mock('../useSpeechToText', () => ({ useSpeechToText: () => ({}) }))
-vi.mock('../useClearRunHistory', () => ({ useClearRunHistory: () => ({}) }))
+vi.mock('../../useSpeech', () => ({ useSpeech: () => ({}), speakableText: (t: string) => t }))
+vi.mock('../../useSpeechToText', () => ({ useSpeechToText: () => ({}) }))
+vi.mock('../../useClearRunHistory', () => ({ useClearRunHistory: () => ({}) }))
 
 import { useAgentCommands } from '../useAgentCommands'
 

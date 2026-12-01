@@ -7,12 +7,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
-import { useCommandRegistry } from './useCommandRegistry'
-import { openSettingsAt } from './openSettingsAt'
-import { useStorage } from './useStorage'
-import { useProjectPicker } from './useProjectPicker'
-import { useModeSwitch } from './useModeSwitch'
-import { CUSTOMIZED_QUERY } from './useSettingsSearch'
+import { useCommandRegistry } from '../useCommandRegistry'
+import { openSettingsAt } from '../openSettingsAt'
+import { useStorage } from '../useStorage'
+import { useProjectPicker } from '../useProjectPicker'
+import { useModeSwitch } from '../useModeSwitch'
+import { CUSTOMIZED_QUERY } from '../useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import {
   darkSurfaceCommandId,
@@ -30,7 +30,7 @@ import {
   requestExplorerAction,
   revealActiveInExplorer,
   runExplorerCommand
-} from './useExplorerState'
+} from '../useExplorerState'
 
 export function usePanelCommands(): void {
   const layoutStore = useLayoutStore()

@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const openWiki = vi.fn()
 const openDoc = vi.fn()
 
-vi.mock('../useWikiPanel', () => ({
+vi.mock('../../useWikiPanel', () => ({
   useWikiPanel: () => ({ openWiki, openDoc, ensureVisible: vi.fn() })
 }))
 
-vi.mock('../useWikiIndex', () => ({
+vi.mock('../../useWikiIndex', () => ({
   useWikiIndex: () => ({ entryFor: vi.fn(), pathForEntry: vi.fn() })
 }))
 
-import { useWikiOpenHandlers } from '../useWikiOpenHandlers'
+import { useWikiOpenHandlers } from '../openHandlers'
 
 let emitOpenDoc: (payload: { path: string }) => void
 

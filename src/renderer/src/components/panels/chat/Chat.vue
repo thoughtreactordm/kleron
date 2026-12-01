@@ -589,11 +589,9 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
-import {
-  endStreamSession,
-  useChatSend,
-  waitForParserEvent
-} from '@renderer/composables/useChatSend'
+import { useChatSend } from '@renderer/composables/useChatSend'
+import { useChatRetry } from '@renderer/composables/useChatRetry'
+import { useChatScroll } from '@renderer/composables/useChatScroll'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -631,7 +629,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
-import type { AgentConfig, ChatMessage, ChatMessagePart } from '../../../types'
+import type { ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
@@ -807,6 +805,13 @@ const input = computed({
   get: () => chatStore.draftFor(effectiveConvId.value),
   set: (v: string) => chatStore.setDraftFor(effectiveConvId.value, v)
 })
+const { retryPayload, retryLastMessage } = useChatRetry({
+  convId: effectiveConvId,
+  composerKey,
+  composerAgent,
+  input,
+  submit: () => onSubmit()
+})
 /**
  * Nuxt UI's textarea autoresize lays out the whole draft twice per keystroke
  * (reset rows, read scrollHeight), so typing lags in proportion to draft
@@ -821,7 +826,6 @@ const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
-const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
@@ -1005,227 +1009,23 @@ function onPromptKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Auto-scroll ─────────────────────────────────────────────────────────
-// Two signals drive sticky-bottom, because "a part landed" is not the same
-// event as "the thread got taller":
-//
-//   1. `chatStore.scrollGeneration` — a message or part was appended.
-//   2. A ResizeObserver on the thread wrapper — parts that mount short and grow
-//      a few frames later. Diff/tool cards are the worst offenders: CodePreview
-//      awaits Shiki before it can emit any markup, so a card first occupies its
-//      header only and then jumps by up to ~280px. Scrolling on signal 1 alone
-//      pins to the pre-growth height, which is why a long run of edits walks
-//      the viewport further and further off the bottom.
-//
-// Only the user unsticks the thread. Layout shifts fire scroll events too:
-// scroll anchoring, `content-visibility` placeholders (chat-markdown.css)
-// resolving to real heights, Shiki cards growing. Judging stickiness by
-// distance alone let those strand the view mid-thread. So leaving the bottom
-// counts only when the thread moves up right after wheel, touch, key or
-// pointer input on it. Returning within the threshold re-sticks it however it
-// got there.
-//
-// Following glides rather than snaps (`glideToBottom`): an eased approach
-// that each frame re-reads the bottom, so a stream that keeps growing is
-// chased smoothly. Opening a chat and panel resizes still jump instantly.
-const STICKY_THRESHOLD = 200
-/** Distance from the bottom at which the jump-to-latest button shows. */
-const JUMP_THRESHOLD = 100
-/** How long after an input event a scroll still counts as the user's. */
-const USER_SCROLL_WINDOW_MS = 300
-const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
-let stickToBottom = true
-let pinFrame: number | null = null
-let contentObserver: ResizeObserver | null = null
-let userInputAt = 0
-let pointerHeld = false
-let lastScrollTop = 0
-let glideFrame: number | null = null
-let glideAt = 0
-/** Glide time constant: about 95% of the way there after 3×. */
-const GLIDE_TAU_MS = 90
-/** A gap longer than this many viewports jumps most of the way first. */
-const GLIDE_MAX_VIEWPORTS = 1.5
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const showJumpToLatest = ref(false)
-/** Thread has content past its top / bottom edge, so that edge fades instead of cutting hard. */
-const scrolledFromTop = ref(false)
-const scrolledFromBottom = ref(false)
-
-function noteUserInput(): void {
-  userInputAt = performance.now()
-}
-
-function onScrollKeydown(e: KeyboardEvent): void {
-  if (SCROLL_KEYS.has(e.key)) noteUserInput()
-}
-
-function onPointerDown(): void {
-  pointerHeld = true
-}
-
-function onPointerUp(): void {
-  pointerHeld = false
-}
-
-function distanceFromBottom(el: HTMLElement): number {
-  return el.scrollHeight - el.scrollTop - el.clientHeight
-}
-
-function onScroll(): void {
-  const el = scrollContainerRef.value
-  if (!el) return
-  const distance = distanceFromBottom(el)
-  // Only upward movement can be the user leaving: a glide only ever moves
-  // down, so one that starts right after a wheel to the bottom can't unstick.
-  const movedUp = el.scrollTop < lastScrollTop
-  lastScrollTop = el.scrollTop
-  scrolledFromTop.value = el.scrollTop > 0
-  scrolledFromBottom.value = distance > 4
-  if (distance <= STICKY_THRESHOLD) stickToBottom = true
-  else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
-    stickToBottom = false
-    stopGlide()
-  }
-  showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
-}
-
-function scrollToBottom(): void {
-  const el = scrollContainerRef.value
-  if (!el) return
-  stopGlide()
-  el.scrollTop = el.scrollHeight
-}
-
-function stopGlide(): void {
-  if (glideFrame !== null) cancelAnimationFrame(glideFrame)
-  glideFrame = null
-}
-
-/**
- * Ease toward the bottom, re-reading it every frame so growth mid-glide is
- * chased rather than overshot. Stops when the user unsticks the thread.
- */
-function glideToBottom(): void {
-  const el = scrollContainerRef.value
-  if (!el) return
-  if (reducedMotion.matches) {
-    scrollToBottom()
-    return
-  }
-  // A long way up: skip to a viewport-and-a-half short, then glide that.
-  const maxGap = el.clientHeight * GLIDE_MAX_VIEWPORTS
-  if (distanceFromBottom(el) > maxGap) el.scrollTop = el.scrollHeight - el.clientHeight - maxGap
-  if (glideFrame !== null) return
-  glideAt = performance.now()
-  const step = (now: number): void => {
-    const target = scrollContainerRef.value
-    if (!target || !stickToBottom) {
-      glideFrame = null
-      return
-    }
-    const gap = distanceFromBottom(target)
-    if (gap < 1) {
-      glideFrame = null
-      return
-    }
-    const ease = 1 - Math.exp(-(now - glideAt) / GLIDE_TAU_MS)
-    glideAt = now
-    target.scrollTop += Math.max(1, gap * ease)
-    glideFrame = requestAnimationFrame(step)
-  }
-  glideFrame = requestAnimationFrame(step)
-}
-
-/** Stick to the bottom and go there: opening a chat, sending, the jump button. */
-function followThread({ smooth = false } = {}): void {
-  stickToBottom = true
-  showJumpToLatest.value = false
-  if (smooth) glideToBottom()
-  else {
-    scrollToBottom()
-    pinToBottom()
-  }
-}
-
-/**
- * Reveal the next older page of messages (WS20-9), keeping the currently
- * visible content pinned in place. The absolute scroll target is computed from
- * pre-load metrics, so it's correct regardless of any native scroll-anchoring
- * that fires while the prepended nodes lay out. Applied in a rAF so the read of
- * `scrollHeight` happens after the browser has laid the new nodes out.
- */
-async function showEarlierMessages(): Promise<void> {
-  const convId = effectiveConvId.value
-  if (!convId) return
-  const el = scrollContainerRef.value
-  const prevHeight = el?.scrollHeight ?? 0
-  const prevTop = el?.scrollTop ?? 0
-  await chatStore.loadOlderMessages(convId)
-  await nextTick()
-  requestAnimationFrame(() => {
-    const target = scrollContainerRef.value
-    if (target) target.scrollTop = prevTop + (target.scrollHeight - prevHeight)
-  })
-}
-
-/**
- * Older messages were mounted above the visible ones (WS25-21). Chromium does
- * not anchor a scroller sitting at offset 0, so a short first tail would slide
- * down as they land; jumping back before paint keeps the bottom still.
- */
-function onTranscriptBackfill(): void {
-  if (stickToBottom) scrollToBottom()
-}
-
-/**
- * Re-pin to the bottom after layout settles. Coalesced into a single rAF so a
- * burst of streaming deltas costs one scroll, and so the read of `scrollHeight`
- * happens after Vue has flushed its DOM patches (microtasks run before rAF).
- */
-function pinToBottom(): void {
-  if (pinFrame !== null) return
-  pinFrame = requestAnimationFrame(() => {
-    pinFrame = null
-    if (!stickToBottom) return
-    glideToBottom()
-  })
-}
-
-/**
- * ResizeObserver callback. The thread growing (streaming, an expanded tool
- * card's body landing at once) glides down to follow it. The scroller itself
- * resizing (a dockview tab re-shown, a panel or the composer resized) jumps,
- * since there is no motion there worth showing.
- */
-function onThreadResize(entries: ResizeObserverEntry[]): void {
-  const el = scrollContainerRef.value
-  if (!el) return
-  if (!stickToBottom) {
-    showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
-    return
-  }
-  if (entries.some((e) => e.target === el)) scrollToBottom()
-  else glideToBottom()
-}
+// ── Thread scrolling ────────────────────────────────────────────────────
+const {
+  showJumpToLatest,
+  scrolledFromTop,
+  scrolledFromBottom,
+  followThread,
+  showEarlierMessages,
+  onTranscriptBackfill
+} = useChatScroll({
+  container: scrollContainerRef,
+  content: scrollContentRef,
+  messageList: messageListRef,
+  convId: effectiveConvId,
+  hasMessages: computed(() => convMessages.value.length > 0)
+})
 
 onMounted(() => {
-  const scroller = scrollContainerRef.value
-  if (scroller) {
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    scroller.addEventListener('wheel', noteUserInput, { passive: true })
-    scroller.addEventListener('touchmove', noteUserInput, { passive: true })
-    scroller.addEventListener('keydown', onScrollKeydown)
-    scroller.addEventListener('pointerdown', onPointerDown)
-  }
-  window.addEventListener('pointerup', onPointerUp)
-  window.addEventListener('pointercancel', onPointerUp)
-  nextTick(scrollToBottom)
-  contentObserver = new ResizeObserver(onThreadResize)
-  // The thread growing (streaming, late-sizing cards) and the scroller itself
-  // resizing: a dockview tab re-shown or a panel resized keeps its bottom.
-  if (scrollContentRef.value) contentObserver.observe(scrollContentRef.value)
-  if (scroller) contentObserver.observe(scroller)
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {
@@ -1234,20 +1034,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  const scroller = scrollContainerRef.value
-  if (scroller) {
-    scroller.removeEventListener('scroll', onScroll)
-    scroller.removeEventListener('wheel', noteUserInput)
-    scroller.removeEventListener('touchmove', noteUserInput)
-    scroller.removeEventListener('keydown', onScrollKeydown)
-    scroller.removeEventListener('pointerdown', onPointerDown)
-  }
-  window.removeEventListener('pointerup', onPointerUp)
-  window.removeEventListener('pointercancel', onPointerUp)
-  contentObserver?.disconnect()
-  contentObserver = null
-  if (pinFrame !== null) cancelAnimationFrame(pinFrame)
-  stopGlide()
   unregisterDictation?.()
 })
 
@@ -1255,77 +1041,6 @@ watch(
   () => appStore.currentProject?.path,
   () => loadProjectFiles()
 )
-
-watch(() => chatStore.scrollGeneration, pinToBottom)
-
-// A chat opens at its latest message. Panels bound to one conversation remount
-// on a switch, but the welcome embed follows the store's focused chat in
-// place, and a cold hydrate fills an empty thread after mount; either way the
-// previous scroll state must not decide where the new thread lands.
-watch(effectiveConvId, () => nextTick(() => followThread()))
-watch(
-  () => convMessages.value.length > 0,
-  (hasMessages) => {
-    if (hasMessages) nextTick(() => followThread())
-  }
-)
-
-// WS20-9: the command palette can't run this panel's anchored scroll itself, so
-// it bumps a store signal; the panel bound to that conversation responds here.
-watch(
-  () => chatStore.showEarlierSignal,
-  (sig) => {
-    if (sig && sig.convId === effectiveConvId.value) void showEarlierMessages()
-  }
-)
-
-/** Older pages to fetch looking for a revealed message before giving up. */
-const REVEAL_MAX_PAGES = 20
-const REVEAL_FLASH = ['ring-2', 'ring-primary/50', 'rounded-lg']
-
-// A `chat_search` hit parks its target in the store, because this panel may
-// only now be mounting or swapping to that conversation; `immediate` lets a
-// freshly mounted panel take it.
-watch(
-  () => [chatStore.revealMessageRequest, effectiveConvId.value] as const,
-  ([req, convId]) => {
-    if (!req || !convId || req.convId !== convId) return
-    const messageId = chatStore.takeRevealMessage(convId)
-    if (messageId) void revealMessage(convId, messageId)
-  },
-  { immediate: true }
-)
-
-/** Page older history in until `messageId` is loaded, then centre and flash it. */
-async function revealMessage(convId: string, messageId: string): Promise<void> {
-  await chatStore.hydrateConversation(convId)
-  const loaded = (): boolean => chatStore.getMessagesFor(convId).some((m) => m.id === messageId)
-  for (let page = 0; !loaded() && chatStore.hasMoreOlderFor(convId); page++) {
-    if (page === REVEAL_MAX_PAGES) break
-    await chatStore.loadOlderMessages(convId)
-  }
-  if (!loaded()) {
-    notifyError({
-      title: 'Message not found',
-      description:
-        'That chat no longer has the message. It may have been cleared or deleted. Search again for a fresh result.'
-    })
-    return
-  }
-  // Leave the reader at the message rather than re-pinning to the bottom.
-  stickToBottom = false
-  messageListRef.value?.ensureMounted(messageId)
-  await nextTick()
-  requestAnimationFrame(() => {
-    const el = scrollContainerRef.value?.querySelector<HTMLElement>(
-      `[data-message-id="${CSS.escape(messageId)}"]`
-    )
-    if (!el) return
-    el.scrollIntoView({ block: 'center' })
-    el.classList.add(...REVEAL_FLASH)
-    setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
-  })
-}
 
 // ── Agent selection and submission ──────────────────────────────────────
 
@@ -1440,172 +1155,6 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   await useProsePanel().openPlan(part.content, part.filePath)
-}
-
-async function retryLastMessage(): Promise<void> {
-  if (convIsStreaming.value) return
-
-  const agent = composerAgent.value
-  const convId = effectiveConvId.value
-  const useStreamSession = agent ? usesStreamSession(agent, settingsStore) : false
-
-  if (useStreamSession && convId && agent) {
-    await retryStreamSession(agent, convId)
-    return
-  }
-
-  // Non-stream retry path. Acts on this panel's conversation, which need not be
-  // the focused one (a toast's Retry is clicked outside the panel). A saved
-  // turn is deleted from SQLite too; a null id is the welcome draft, no rows.
-  const { userMsg } = chatStore.removeLastTurn(convId)
-  if (!userMsg) return
-  input.value = userMsg.displayContent ?? userMsg.content
-  if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {
-    retryPayload.value = { content: userMsg.content, displayContent: userMsg.displayContent }
-  }
-  await onSubmit()
-}
-
-// ── D2: Stream-session retry with kill → respawn → replay ─────────────
-
-async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
-  if (chatStore.isReadOnlyFor(convId)) {
-    notifyError({
-      title: 'Chat is read-only',
-      description:
-        'This conversation belongs to a closed project. Reopen that project or start a new chat here.'
-    })
-    return
-  }
-  const terminalId = `stream:${convId}`
-
-  // 1. Kill existing process and drain its terminal events.
-  if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId)
-
-  // 2. Remove last turn from in-memory + SQLite
-  const { userMsg } = chatStore.removeLastTurn(convId)
-  if (!userMsg) return
-
-  const retryContent = userMsg.content
-  const retryDisplay = userMsg.displayContent
-
-  function restorePromptToInput(): void {
-    input.value = retryDisplay ?? retryContent
-  }
-
-  // 3. Start a fresh session (never --resume for retry — the backend session
-  //    still holds the turn we just removed, so resuming creates a context
-  //    mismatch; a fresh session + replay gives correct semantics)
-  // Empty when no project is open (welcome chat) — main resolves to home dir.
-  const cwd = appStore.currentProject?.path ?? ''
-
-  const session = convChatSession.value
-  let streamCwd = cwd
-  if (session.worktreePath) streamCwd = session.worktreePath
-
-  const sendEffort = chatStore.effectiveEffortFor(composerKey.value)
-  const retryEffort =
-    agent.brand === 'openai' && agent.capability && sendEffort
-      ? normalizeReasoningEffort(agent.capability, sendEffort)
-      : sendEffort
-
-  // WS20-9: replay needs EVERY prior user turn, but `convMessages` is only the
-  // loaded tail window — read the full thread from the DB (fall back to the
-  // window if that fails) so the reconstructed session isn't missing old turns.
-  const replayHistory: Pick<ChatMessage, 'role' | 'content'>[] = await window.api
-    .chatGetMessages(convId)
-    .catch(() => convMessages.value)
-  const userMsgs = replayHistory.filter((m) => m.role === 'user')
-
-  // Mark the replay before the process starts: its init and first usage events
-  // arrive as soon as it spawns, and must not stamp the live usage snapshot.
-  if (userMsgs.length > 0) {
-    chatStore.beginReplay(terminalId)
-  }
-  try {
-    await window.api.claudeStreamStart({
-      conversationId: convId,
-      cwd: streamCwd,
-      model: agent.model,
-      effort: retryEffort ?? undefined,
-      brand: agent.brand,
-      agentLabel: agent.label
-    })
-  } catch (err) {
-    chatStore.endReplay()
-    // The turn is already gone from the thread: keep the prompt to send again.
-    restorePromptToInput()
-    throw err
-  }
-
-  chatStore.markPersistentStream(convId)
-  chatStore.clearSessionEndState(convId)
-  chatStore.syncPermissionMode(convId)
-
-  // 4. Replay all prior user turns so the fresh CLI has context.
-  //    Send immediately — don't wait for system/init. The CLI emits init on
-  //    its own and processes buffered stdin; waiting creates a deadlock when
-  //    the CLI expects input before emitting init (observed in practice).
-  if (userMsgs.length > 0) {
-    chatStore.beginReplay(terminalId)
-
-    try {
-      for (const msg of userMsgs) {
-        const turnDone = waitForParserEvent(
-          terminalId,
-          ['turn:end', 'agent:complete', 'agent:error'],
-          120_000
-        )
-        const sent = await window.api.claudeStreamSendUser(convId, msg.content)
-        if (!sent) throw new Error('Session died before replay message could be sent')
-        const result = await turnDone
-        if (result.type === 'agent:error' || result.type === 'agent:complete') {
-          throw new Error('Session ended during replay')
-        }
-      }
-    } catch (err) {
-      chatStore.endReplay()
-      restorePromptToInput()
-      notifyError({
-        title: 'Replay failed',
-        error: err,
-        description:
-          err instanceof Error ? undefined : 'Could not reconstruct conversation history.'
-      })
-      return
-    }
-
-    chatStore.endReplay()
-  }
-
-  // 6. Send the retry prompt
-  const newUserMsg: import('../../../types').ChatMessage = {
-    id: crypto.randomUUID(),
-    role: 'user',
-    content: retryContent,
-    displayContent: retryDisplay,
-    timestamp: new Date().toISOString()
-  }
-  chatStore.addMessageTo(convId, newUserMsg)
-  const persisted = await chatStore.persistMessage(convId, newUserMsg).catch((err: unknown) => {
-    chatStore.reportPersistFailure('saving retry message')(err)
-    return false
-  })
-  if (persisted === false) {
-    restorePromptToInput()
-    return
-  }
-
-  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-  const sent = await window.api.claudeStreamSendUser(convId, retryContent)
-  if (!sent) {
-    chatStore.completeAgentMessage(terminalId, true, 'error')
-    restorePromptToInput()
-    notifyError({
-      title: 'Retry failed',
-      description: 'Session died before the message could be sent. Send the message again.'
-    })
-  }
 }
 
 async function onConversationSelect(conversationId: string): Promise<void> {

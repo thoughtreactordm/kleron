@@ -1,4 +1,4 @@
-import { useCommandRegistry } from './useCommandRegistry'
+import { useCommandRegistry } from '../useCommandRegistry'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 
 // ---------------------------------------------------------------------------
