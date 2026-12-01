@@ -694,6 +694,14 @@ onBeforeUnmount(() => {
 .panel-host :focus-visible {
   outline-color: var(--ui-text-highlighted);
 }
+/* Nuxt UI draws a tree row's focus as a 25% primary outline on its ::before,
+   too faint to find. Draw a full outline on the row itself (FileNavTree and
+   every other UTree in a panel). */
+.panel-host [role='treeitem']:focus-visible {
+  outline: 2px solid var(--ui-text-highlighted);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
+}
 
 /* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */
 /* Maps every --dv-* variable dockview's stylesheet consumes onto Nuxt UI */

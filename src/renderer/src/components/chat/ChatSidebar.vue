@@ -96,7 +96,7 @@
                     :ref="(el) => setEditRef(el as HTMLInputElement | null)"
                     v-model="editTitle"
                     aria-label="Chat title"
-                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
+                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full text-default focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     @keydown.enter.prevent="commitEdit"
                     @keydown.escape.prevent="cancelEdit"
                     @blur="commitEdit"
@@ -179,7 +179,11 @@
               <!-- Actions (visible on hover, or always if confirming delete) -->
               <div
                 class="flex items-center shrink-0 transition-opacity"
-                :class="confirmDeleteId === conv.id ? '' : 'opacity-0 group-hover:opacity-100'"
+                :class="
+                  confirmDeleteId === conv.id
+                    ? ''
+                    : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                "
               >
                 <template v-if="confirmDeleteId === conv.id">
                   <UButton

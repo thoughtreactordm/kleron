@@ -2,7 +2,7 @@
   <div
     ref="boardEl"
     tabindex="0"
-    class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none"
+    class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
     @keydown="onKeydown"
     @click.self="kanban.clearSelection()"
   >
