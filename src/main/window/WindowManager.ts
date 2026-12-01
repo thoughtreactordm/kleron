@@ -25,6 +25,7 @@ import { ptyRegistry } from '../services/ptyRegistry'
 import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
+import { setMainWindow } from './mainWindowRef'
 import { shouldReloadAppAfterFailedLoad } from './failedLoad'
 import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
@@ -65,9 +66,7 @@ export function installWindowLifecycle(next: WindowLifecycleHooks): void {
   })
 }
 
-export function getMainWindow(): BrowserWindow | null {
-  return mainWindow
-}
+export { getMainWindow } from './mainWindowRef'
 
 /** Bring the main window up, creating it if there is none. */
 export function showMainWindow(): BrowserWindow {
@@ -258,6 +257,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       nodeIntegration: false
     }
   })
+  setMainWindow(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     if (!isMac()) {

@@ -41,6 +41,10 @@ import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
+import { agentSessionService } from './services/AgentSessionService'
+import { registerBroadcastTarget } from './services/windowBroadcast'
+import { registerGateRouteOpener } from './services/gateHook'
+import { registerDelegateAgentLookup } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
@@ -93,7 +97,11 @@ import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
-import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
+import {
+  registerPopoutHandlers,
+  closeAllPopoutWindows,
+  getPopoutWindows
+} from './window/PopoutWindowManager'
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
@@ -152,6 +160,15 @@ registerArtifactScheme()
 // External widgets load from the privileged `kleron-widget://` origin (WS3-3);
 // its scheme must likewise be declared before app-ready.
 registerWidgetScheme()
+
+// Late-bound seams that would otherwise be runtime import cycles (WS47-2;
+// `npm run lint` runs audit:cycles). Wired before any window or session exists.
+registerBroadcastTarget(function* () {
+  yield getMainWindow()
+  for (const [, entry] of getPopoutWindows()) yield entry.win
+})
+registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
+registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 
 const fileWatcherService = new FileWatcherService()
 const fileOps = new FileOpsService({

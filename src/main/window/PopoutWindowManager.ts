@@ -1,7 +1,7 @@
 import { BrowserWindow, shell } from 'electron'
 import path from 'path'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
-import { getMainWindow } from './WindowManager'
+import { getMainWindow } from './mainWindowRef'
 import { settingsService } from '../services/SettingsService'
 import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'

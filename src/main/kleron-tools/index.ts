@@ -64,7 +64,6 @@ import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute 
 export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
-export { revokeAgentPreviewControl } from './preview'
 
 /**
  * The registry. Order mirrors the former `buildServerFor` registration order so

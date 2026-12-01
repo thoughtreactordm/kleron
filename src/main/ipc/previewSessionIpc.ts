@@ -9,7 +9,7 @@
 
 import { BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
-import { revokeAgentPreviewControl } from '../kleron-tools'
+import { revokeAgentPreviewControl } from '../preview/previewAgentControl'
 import type {
   CreatePreviewSessionOptions,
   PreviewFailure,
