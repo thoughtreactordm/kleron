@@ -19,7 +19,7 @@ import {
   settleKiroTurn,
   type KiroEvent,
   type KiroUpdate
-} from '../../adapters/kiro/events'
+} from '../../adapters/kiro/__tests__/kiroAcp'
 import { kiroMeta, type KiroUpdateMeta } from '../../adapters/kiro/types'
 import { loadFixture, wireMessages } from '../../adapters/kiro/__tests__/fixtures'
 
