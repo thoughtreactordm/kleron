@@ -1,6 +1,6 @@
 import { computed, toRaw, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
-import { currentTheme } from '@renderer/utils/shiki'
+import { currentTheme, grammarEpoch } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
 import {
@@ -437,10 +437,12 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
    * `currentTheme.value` is read as a reactive dependency: a theme switch
    * (which `syncMarkdownTheme` re-registers under, updating this ref) forces a
    * recompute, and the per-entry theme check invalidates stale HTML so cached
-   * code blocks re-highlight under the new palette.
+   * code blocks re-highlight under the new palette. `grammarEpoch` joins the
+   * key the same way, so a fence drawn plain while its grammar loaded
+   * re-highlights once it lands.
    */
   const renderedTextHtml = computed(() => {
-    const theme = currentTheme.value
+    const theme = `${currentTheme.value}#${grammarEpoch.value}`
     const map = new Map<TextPart, string>()
     for (const seg of segments.value) {
       if (seg.kind !== 'text') continue

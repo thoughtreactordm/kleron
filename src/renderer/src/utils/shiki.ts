@@ -5,6 +5,11 @@ import { buildShikiTheme } from '@renderer/codemirror/theme/shikiTheme'
 import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 import type { ResolvedTokens } from '@shared/theme'
 
+/**
+ * The grammars Kleron highlights. None is loaded up front: each loads the first
+ * time something asks for it ({@link loadShikiLanguage}), so boot pays for the
+ * highlighter core and no grammars (spec-codebase-hardening C1).
+ */
 export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'typescript',
   'javascript',
@@ -42,6 +47,8 @@ export const SHIKI_LANGUAGES: BundledLanguage[] = [
 ]
 
 const LANG_ALIASES: Record<string, BundledLanguage> = {
+  jsonc: 'json',
+  json5: 'json',
   ts: 'typescript',
   js: 'javascript',
   mjs: 'javascript',
@@ -81,21 +88,6 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
   import: 'gdresource'
 }
 
-/**
- * Options handed to `@shikijs/markdown-it`'s `fromHighlighter` at every call
- * site. Without these, a fence whose language isn't in {@link SHIKI_LANGUAGES}
- * makes Shiki throw mid-render, which the doc renderers' try/catch swallows into
- * a full-document plaintext dump. `langAlias` maps near-misses onto loaded
- * grammars; `fallbackLanguage` renders any remaining unknown lang as plain
- * (uncolored) code instead of poisoning the whole document.
- */
-export const MARKDOWN_HIGHLIGHT_OPTIONS = {
-  langAlias: { jsonc: 'json', json5: 'json', dockerfile: 'docker' },
-  // `text` is Shiki's built-in no-highlight grammar (always available without
-  // loading); it isn't in the `BundledLanguage` union, hence the cast.
-  fallbackLanguage: 'text' as BundledLanguage
-}
-
 // Shiki renders every code preview *outside* the editor — chat blocks, file
 // references, the explorer preview. It used to map the editor's theme id onto the
 // nearest bundled Shiki theme, which is why a snippet in chat never quite
@@ -114,7 +106,7 @@ export function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
     highlighterPromise = getSingletonHighlighter({
       themes: [FALLBACK_THEME],
-      langs: SHIKI_LANGUAGES
+      langs: []
     })
   }
   return highlighterPromise
@@ -162,4 +154,60 @@ export function knownShikiLanguage(lang: string): BundledLanguage | null {
 
 export function resolveLanguage(lang: string): BundledLanguage {
   return knownShikiLanguage(lang) ?? 'bash'
+}
+
+const loadedLanguages = new Set<BundledLanguage>()
+const failedLanguages = new Set<BundledLanguage>()
+const pendingLanguages = new Map<BundledLanguage, Promise<boolean>>()
+
+const _grammarEpoch = ref(0)
+/**
+ * Bumps each time a grammar finishes loading. Synchronous renders (markdown)
+ * draw a not-yet-loaded language as plain text; reading this ref makes them
+ * re-run, highlighted, once the grammar arrives.
+ */
+export const grammarEpoch = readonly(_grammarEpoch)
+
+/**
+ * Load the grammar for `lang` (an id, alias or extension) once and cache it.
+ * Resolves to the canonical language when it is ready to highlight, or null
+ * when Kleron has no grammar for it or the grammar failed to load (logged; the
+ * code stays plain). Never rejects.
+ */
+export function loadShikiLanguage(lang: string): Promise<BundledLanguage | null> {
+  const known = knownShikiLanguage(lang)
+  if (!known || failedLanguages.has(known)) return Promise.resolve(null)
+  if (loadedLanguages.has(known)) return Promise.resolve(known)
+  let pending = pendingLanguages.get(known)
+  if (!pending) {
+    pending = getHighlighter()
+      .then((highlighter) => highlighter.loadLanguage(known))
+      .then(() => {
+        loadedLanguages.add(known)
+        _grammarEpoch.value++
+        return true
+      })
+      .catch((err: unknown) => {
+        failedLanguages.add(known)
+        console.warn('[shiki] grammar failed to load, its code stays plain', { lang: known, err })
+        return false
+      })
+      .finally(() => pendingLanguages.delete(known))
+    pendingLanguages.set(known, pending)
+  }
+  return pending.then((ok) => (ok ? known : null))
+}
+
+/**
+ * The language a synchronous renderer should highlight `lang` as right now:
+ * its grammar when loaded, else `text` (Shiki's built-in plain grammar) while
+ * the grammar loads in the background — {@link grammarEpoch} then re-runs the
+ * render.
+ */
+export function highlightLanguageNow(lang: string): string {
+  const known = knownShikiLanguage(lang)
+  if (!known) return 'text'
+  if (loadedLanguages.has(known)) return known
+  void loadShikiLanguage(known)
+  return 'text'
 }

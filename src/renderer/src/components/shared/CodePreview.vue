@@ -31,7 +31,12 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
-import { getHighlighter, resolveLanguage, currentTheme } from '@renderer/utils/shiki'
+import {
+  getHighlighter,
+  loadShikiLanguage,
+  resolveLanguage,
+  currentTheme
+} from '@renderer/utils/shiki'
 
 const props = withDefaults(
   defineProps<{
@@ -92,7 +97,9 @@ async function highlight(): Promise<void> {
 
   try {
     const highlighter = await getHighlighter()
-    const lang = resolveLanguage(props.language)
+    // Unsupported languages highlight as bash (resolveLanguage); a grammar that
+    // fails to load leaves the code plain.
+    const lang = (await loadShikiLanguage(resolveLanguage(props.language))) ?? 'text'
     const range = applyLineRange(props.code, props.startLine, props.endLine)
     const { slicedCode } = range
     const lineOffset =
