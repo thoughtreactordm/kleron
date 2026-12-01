@@ -1014,9 +1014,9 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-familiar',
-    label: 'Settings: Open Familiar',
+    label: 'Settings: Open Squad',
     category: 'Panels',
-    icon: 'i-lucide-cat'
+    icon: 'i-lucide-paw-print'
   },
   {
     id: 'settings:open-project-management',
