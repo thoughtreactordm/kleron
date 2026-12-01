@@ -88,7 +88,13 @@ export async function injectDiffCard(
   try {
     // Files already dirty before the agent ran are excluded in main, before the
     // card's size caps apply, so only changes the agent made are shown.
-    const result = await window.api.gitDiffPatch(baselineSha, cwd, untrackedBaseline)
+    // `untrackedBaseline` comes off a reactive message, and IPC's structured
+    // clone rejects Proxies ("An object could not be cloned"): send a plain copy.
+    const result = await window.api.gitDiffPatch(
+      baselineSha,
+      cwd,
+      untrackedBaseline ? [...untrackedBaseline] : undefined
+    )
     if (result.baseMissing) {
       if (!msg.parts) msg.parts = []
       // The baseline commit is gone (deleted worktree, rewritten history), so
