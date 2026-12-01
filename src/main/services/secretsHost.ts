@@ -14,9 +14,11 @@ import type { SecretSettingKey } from '../../shared/settings/secrets'
 
 let singleton: SecretsService | undefined
 
+let ready: Promise<void> | undefined
+
 /**
  * Main-process singleton — constructed after SettingsService is in the bundle.
- * `initSecretsService()` must resolve before anything reads a secret.
+ * A reader that can run at boot awaits {@link secretsReady} before `get()`.
  */
 export function getSecretsService(): SecretsService {
   singleton ??= new SecretsService({ settings: settingsService, strict: !app.isPackaged })
@@ -24,15 +26,32 @@ export function getSecretsService(): SecretsService {
 }
 
 /**
- * Decrypt every stored secret into SecretsService's cache, then keep it in
- * step with settings.json edits. Await in app.whenReady() before any reader.
+ * Start decrypting every stored secret into SecretsService's cache (once),
+ * then keep it in step with settings.json edits. Boot does not await this:
+ * a slow Linux keyring must never hold up first paint (WS48-2, D7).
  */
-export async function initSecretsService(): Promise<void> {
-  const secrets = getSecretsService()
-  await secrets.init()
-  settingsService.onChange(() => {
-    void secrets.refresh()
-  })
+export function initSecretsService(): Promise<void> {
+  ready ??= (async () => {
+    const secrets = getSecretsService()
+    try {
+      await secrets.init()
+    } catch (err) {
+      // Readers still go ahead: a key that won't decrypt reads as unset, which they report.
+      console.error('[secrets] decrypting stored secrets failed:', err)
+    }
+    settingsService.onChange(() => {
+      void secrets.refresh()
+    })
+  })()
+  return ready
+}
+
+/**
+ * Resolves once stored secrets are decrypted. Every secret reader that can run
+ * before that (an IPC handler, a chat or delegate start, the squad) awaits it.
+ */
+export function secretsReady(): Promise<void> {
+  return initSecretsService()
 }
 
 type SecretChangeListener = (key: SecretSettingKey) => void

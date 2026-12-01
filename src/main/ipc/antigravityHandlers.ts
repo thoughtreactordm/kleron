@@ -16,6 +16,7 @@ import {
 } from '../adapters/antigravity/agyApiAuth'
 import { cachedAgyCatalog, loadAgyCatalog } from '../adapters/antigravity/agyCatalog'
 import { AGY_DISABLED_MESSAGE } from '../adapters/antigravity/agyChat'
+import { secretsReady } from '../services/secretsHost'
 import { handleIpc } from './typedIpc'
 
 export interface AntigravityModelInfo {
@@ -40,6 +41,7 @@ async function listAgyModels(force: boolean): Promise<AntigravityModelList> {
     return degraded('not-installed', `\`agy\` was not found. ${AGY_NOT_INSTALLED_REMEDY}`, false)
   }
   let signIn: AgySignIn
+  await secretsReady()
   try {
     signIn = agyChatSignIn()
   } catch (err) {

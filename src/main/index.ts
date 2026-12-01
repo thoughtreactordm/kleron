@@ -188,7 +188,7 @@ const fileOps = new FileOpsService({
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.kleron.app')
 
@@ -204,9 +204,6 @@ app.whenReady().then(async () => {
   // (userData/professor/professor.db). Best-effort; safe to run every launch.
   const professorDir = path.join(app.getPath('userData'), 'professor')
   fs.rm(professorDir, { recursive: true, force: true }, () => {})
-
-  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
-  pruneRouteLog()
 
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
@@ -244,11 +241,11 @@ app.whenReady().then(async () => {
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
-  // safeStorage is async-only from Electron 46: decrypt every secret into
-  // SecretsService's cache before anything below can read one.
-  await initSecretsService()
-  // Keys saved as plaintext before a keyring was reachable move to ciphertext.
-  void getSecretsService().encryptPlaintextSecrets()
+  // safeStorage is async-only from Electron 46, and a Linux keyring can take
+  // seconds to answer, so boot doesn't wait: secret readers await secretsReady()
+  // (WS48-2). Keys saved as plaintext before a keyring was reachable then move
+  // to ciphertext.
+  void initSecretsService().then(() => getSecretsService().encryptPlaintextSecrets())
   registerDecisionHandlers()
   registerDelegatorHandlers()
   registerOllamaHandlers()
@@ -256,8 +253,6 @@ app.whenReady().then(async () => {
   registerNotificationHandlers()
   // The old Familiar (WS31) no longer starts; its data goes (WS37-15, U11).
   dropRetiredFamiliarData()
-  // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
-  installSquad()
   // Close to tray, start hidden, tray items and the login item.
   installFamiliarUptime()
   registerHttpAgenticHandlers()
@@ -331,15 +326,25 @@ app.whenReady().then(async () => {
     is.dev ? 'dev' : 'packaged'
   )
 
-  // Startup: bring back the spaces that were live at the last quit (WS35-18,
-  // H26) when the setting allows it. Read from settings.json — the old
-  // electron-store key was migrated there on first launch and is no longer written.
-  restoreLiveSpacesInMain(settingsService.get('startup.reopenLastProject') ?? true)
-
   setupApplicationMenu()
   // A login start boots with no window on screen; the host and tray start as usual.
   createWindow({ hidden: shouldStartHidden() })
   const mainWindow = getMainWindow()
+
+  // Work the first paint doesn't need runs once the renderer is loading in its
+  // own process (WS48-2). It stays in this tick, so every IPC handler below is
+  // registered, and every restored space is open, before the renderer's first
+  // invoke is handled.
+  //
+  // Bring back the spaces that were live at the last quit (WS35-18, H26) when
+  // the setting allows it. Read from settings.json — the old electron-store
+  // key was migrated there on first launch and is no longer written.
+  restoreLiveSpacesInMain(settingsService.get('startup.reopenLastProject') ?? true)
+  // Familiar squad (WS37): the roster and the job host, while `familiar.enabled`.
+  // It starts once secrets are decrypted (the chat app token).
+  installSquad()
+  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
+  pruneRouteLog()
 
   refreshTray()
 

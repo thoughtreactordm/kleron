@@ -16,6 +16,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { settingsService } from '../../services/SettingsService'
+import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import { broadcast } from '../../services/windowBroadcast'
@@ -176,6 +177,7 @@ export class HttpAgenticSession {
     if (!model) {
       throw new Error(`[http-agentic] no model specified for brand '${brand}'`)
     }
+    await secretsReady()
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.

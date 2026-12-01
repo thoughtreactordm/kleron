@@ -25,6 +25,7 @@ import {
 } from '../../../shared/delegate/route'
 import { cachedCapabilities, detectCapabilities } from '../CapabilityService'
 import { getDecisionService } from '../decision'
+import { secretsReady } from '../secretsHost'
 import { ollamaService } from '../OllamaService'
 import {
   DELEGATE_BRANDS,
@@ -75,6 +76,7 @@ function isHttpCatalogBrand(brand: DelegateBrand): brand is HttpCatalogBrand {
  * set but the catalog failed to load (models then count as runnable, unknown caps).
  */
 async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] | null | 'no-key'> {
+  await secretsReady()
   let provider: ReturnType<typeof resolveProvider>
   try {
     provider = resolveProvider(brand) // throws without a key
@@ -100,6 +102,7 @@ const AGY_CATALOG_WAIT_MS = 10_000
  * runnable; the strict runner fails a miss at start, naming the real ids).
  */
 async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { error: string }> {
+  await secretsReady()
   const signIn = agyDelegateSignIn()
   if (!signIn) {
     return {

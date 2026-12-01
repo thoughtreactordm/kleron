@@ -60,7 +60,7 @@ import { DiscordConnector } from '../connectors/discord'
 import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
 import { discordPairing } from '../connectors/pairing'
 import type { ConnectorConfig, SpeakerAvatar } from '../connectors/types'
-import { getSecretsService, onSecretChanged } from '../../services/secretsHost'
+import { getSecretsService, onSecretChanged, secretsReady } from '../../services/secretsHost'
 import { SquadConnector } from './squadConnector'
 import { SquadPings } from './squadPings'
 import { appUnfocused, notify } from '../../services/notifications'
@@ -162,6 +162,9 @@ function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
 
 let running: Running | null = null
 let unsubscribe: (() => void) | null = null
+let installed = false
+/** Quit came first: the squad must not start after {@link disposeSquad}. */
+let disposed = false
 /** The weekly allowance as last seen, to spot a raise. */
 let allowance: number | null = null
 
@@ -899,16 +902,22 @@ async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Pro
 }
 
 export function installSquad(): void {
-  if (unsubscribe) return
+  if (installed) return
+  installed = true
   // The domain files live outside every repo (R21), and Kleron's editor opens them.
   allowAppRoot(familiarsDir())
-  unsubscribe = settingsService.onChange(apply)
   // The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect.
   onSecretChanged((key) => {
     if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
   })
-  apply()
-  if (!running) void carryBriefSchedule(listRoster())
+  // The squad starts once secrets are decrypted (the chat app reads its token at
+  // start); boot doesn't wait for that (WS48-2). The IPC below answers "off" until then.
+  void secretsReady().then(() => {
+    if (disposed) return
+    unsubscribe = settingsService.onChange(apply)
+    apply()
+    if (!running) void carryBriefSchedule(listRoster())
+  })
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
   handleIpc('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   handleIpc(
@@ -1026,6 +1035,7 @@ function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): voi
 
 /** Park running jobs and stop (call on app quit). They resume on the next launch. */
 export function disposeSquad(): void {
+  disposed = true
   unsubscribe?.()
   unsubscribe = null
   stopSquad('quit')

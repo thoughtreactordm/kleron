@@ -11,6 +11,7 @@ import { openGateHook } from '../../services/gateHook'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
+import { secretsReady } from '../../services/secretsHost'
 import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { agyChatSignIn, readAntigravityEnabled } from './agyApiAuth'
@@ -21,7 +22,11 @@ import { AgyAcpChat } from './agyChat'
 const IDLE_TIMEOUT_MS = 30 * 60_000
 
 export const agyAcpChat = new AgyAcpChat({
-  signIn: agyChatSignIn,
+  // A key sign-in reads the Gemini key, which boot decrypts without waiting (WS48-2).
+  signIn: async () => {
+    await secretsReady()
+    return agyChatSignIn()
+  },
   enabled: readAntigravityEnabled,
   onTier: recordAgyTier,
   emit: (event) => broadcast('parser:event', [event]),

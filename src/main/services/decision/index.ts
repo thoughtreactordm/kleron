@@ -11,7 +11,7 @@ import type {
   DecisionTransportId
 } from '../../../shared/decision/types'
 import { settingsService } from '../SettingsService'
-import { getSecretsService } from '../secretsHost'
+import { getSecretsService, secretsReady } from '../secretsHost'
 import { DecisionService } from './DecisionService'
 import { OpenRouterTransport } from './transports/openrouter'
 import { TypesafeTransport } from './transports/typesafe'
@@ -67,6 +67,7 @@ const SINGLE_TRANSPORT_TEST_TIMEOUT_MS = 20_000
  * first — an explicit test should always reach the wire.
  */
 export async function testDecision(transport?: DecisionTransportId): Promise<DecisionTestOutcome> {
+  await secretsReady()
   const svc = getDecisionService()
   svc.resetBreakers()
   const started = Date.now()
