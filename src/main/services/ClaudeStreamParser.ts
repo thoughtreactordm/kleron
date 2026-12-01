@@ -136,6 +136,23 @@ function blockPreview(kind: StreamedKind, text: string): string {
     : `Thinking: ${preview}${text.length > PREVIEW_CHARS[kind] ? '…' : ''}`
 }
 
+/** The input usage on an `assistant` line (`output_tokens` is a placeholder until `result`). */
+interface AssistantUsage {
+  input_tokens?: number
+  output_tokens?: number
+  cache_creation_input_tokens?: number
+  cache_read_input_tokens?: number
+  cache_miss_reason?: string
+}
+
+/** The `message` of an `assistant` line. */
+interface AssistantMessage {
+  id?: string
+  model?: string
+  content?: unknown[]
+  usage?: AssistantUsage
+}
+
 /** Handles one top-level stream-json event. */
 export type StreamHandler = (obj: Record<string, unknown>) => StreamEvent[]
 
@@ -790,20 +807,7 @@ export class ClaudeStreamParser {
   }
 
   private onAssistant(obj: Record<string, unknown>): StreamEvent[] {
-    const msg = obj.message as
-      | {
-          id?: string
-          model?: string
-          content?: unknown[]
-          usage?: {
-            input_tokens?: number
-            output_tokens?: number
-            cache_creation_input_tokens?: number
-            cache_read_input_tokens?: number
-            cache_miss_reason?: string
-          }
-        }
-      | undefined
+    const msg = obj.message as AssistantMessage | undefined
     if (!msg) return []
 
     // Messages produced INSIDE a subagent carry a non-null
@@ -813,51 +817,7 @@ export class ClaudeStreamParser {
     // becomes a `subagentStep` on the spawning background task. See
     // `routeSubagentStep` for the task-lookup/synthesis rule.
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
-    if (parentToolUseId) {
-      if (!msg.content) return []
-      const taskDescription = obj.task_description as string | undefined
-      const subagentType = obj.subagent_type as string | undefined
-      const events: StreamEvent[] = []
-      for (const block of msg.content) {
-        const b = block as {
-          type: string
-          text?: string
-          name?: string
-          input?: Record<string, unknown>
-          id?: string
-        }
-        if (b.type === 'text' && b.text?.trim()) {
-          events.push(
-            ...this.tasks.routeSubagentStep(
-              parentToolUseId,
-              { kind: 'text', timestamp: Date.now(), text: b.text.trim() },
-              taskDescription,
-              subagentType,
-              msg.model
-            )
-          )
-        } else if (b.type === 'tool_use' && b.name) {
-          events.push(
-            ...this.tasks.routeSubagentStep(
-              parentToolUseId,
-              {
-                kind: 'tool-use',
-                timestamp: Date.now(),
-                toolName: b.name,
-                toolInput: b.input,
-                callId: b.id
-              },
-              taskDescription,
-              subagentType,
-              msg.model
-            )
-          )
-        }
-        // `thinking` blocks have no SubagentStep representation — dropped,
-        // same as they would be if the model chose not to think aloud.
-      }
-      return events
-    }
+    if (parentToolUseId) return this.routeSubagentMessage(obj, msg, parentToolUseId)
 
     // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
     if (msg.model && msg.model !== SYNTHETIC_MODEL) {
@@ -866,53 +826,7 @@ export class ClaudeStreamParser {
         this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)
     }
 
-    const results: StreamEvent[] = []
-
-    if (msg.usage) {
-      const messageId = msg.id
-      const inTok = msg.usage.input_tokens ?? 0
-      const cacheCreate = msg.usage.cache_creation_input_tokens ?? 0
-      const cacheRead = msg.usage.cache_read_input_tokens ?? 0
-
-      let deltaIn = inTok
-      let deltaCacheCreate = cacheCreate
-      let deltaCacheRead = cacheRead
-
-      if (messageId) {
-        const prev = this.messageUsage.get(messageId) ?? {
-          inTok: 0,
-          cacheCreate: 0,
-          cacheRead: 0
-        }
-        deltaIn = inTok - prev.inTok
-        deltaCacheCreate = cacheCreate - prev.cacheCreate
-        deltaCacheRead = cacheRead - prev.cacheRead
-        this.messageUsage.set(messageId, { inTok, cacheCreate, cacheRead })
-      }
-
-      this.turn.inputTokens += deltaIn
-      this.turn.cacheCreateTokens += deltaCacheCreate
-      this.turn.cacheReadTokens += deltaCacheRead
-
-      this.cost.inputTokens += deltaIn
-      this.cost.cacheCreateTokens += deltaCacheCreate
-      this.cost.cacheReadTokens += deltaCacheRead
-      this.emitCostFn(this.buildCostData())
-
-      if (msg.usage.cache_miss_reason) {
-        this.cacheMissReason = msg.usage.cache_miss_reason
-      }
-
-      // Context occupancy is as of the last request input (fresh input plus
-      // both cache buckets). assistant.usage.output_tokens is a placeholder
-      // (authoritative output arrives on the result event), so output
-      // tokens are excluded from totals and context occupancy mid-turn.
-      const used = inTok + cacheCreate + cacheRead
-      if (used > 0) {
-        this.contextUsedTokens = used
-        results.push(this.makeUsageEvent())
-      }
-    }
+    const results: StreamEvent[] = msg.usage ? this.countUsage(msg.id, msg.usage) : []
 
     if (!msg.content) return results
 
@@ -964,6 +878,108 @@ export class ClaudeStreamParser {
       }
     }
     return results
+  }
+
+  /** Each text / tool_use block of a subagent's message, as a step on its task. */
+  private routeSubagentMessage(
+    obj: Record<string, unknown>,
+    msg: AssistantMessage,
+    parentToolUseId: string
+  ): StreamEvent[] {
+    if (!msg.content) return []
+    const taskDescription = obj.task_description as string | undefined
+    const subagentType = obj.subagent_type as string | undefined
+    const events: StreamEvent[] = []
+    for (const block of msg.content) {
+      const b = block as {
+        type: string
+        text?: string
+        name?: string
+        input?: Record<string, unknown>
+        id?: string
+      }
+      if (b.type === 'text' && b.text?.trim()) {
+        events.push(
+          ...this.tasks.routeSubagentStep(
+            parentToolUseId,
+            { kind: 'text', timestamp: Date.now(), text: b.text.trim() },
+            taskDescription,
+            subagentType,
+            msg.model
+          )
+        )
+      } else if (b.type === 'tool_use' && b.name) {
+        events.push(
+          ...this.tasks.routeSubagentStep(
+            parentToolUseId,
+            {
+              kind: 'tool-use',
+              timestamp: Date.now(),
+              toolName: b.name,
+              toolInput: b.input,
+              callId: b.id
+            },
+            taskDescription,
+            subagentType,
+            msg.model
+          )
+        )
+      }
+      // `thinking` blocks have no SubagentStep representation — dropped,
+      // same as they would be if the model chose not to think aloud.
+    }
+    return events
+  }
+
+  /**
+   * Add an assistant message's input usage to the turn and the session. Claude
+   * repeats the same usage on every content block's line of one message, so
+   * only the growth since the message's last line counts.
+   */
+  private countUsage(messageId: string | undefined, usage: AssistantUsage): StreamEvent[] {
+    const inTok = usage.input_tokens ?? 0
+    const cacheCreate = usage.cache_creation_input_tokens ?? 0
+    const cacheRead = usage.cache_read_input_tokens ?? 0
+
+    let deltaIn = inTok
+    let deltaCacheCreate = cacheCreate
+    let deltaCacheRead = cacheRead
+
+    if (messageId) {
+      const prev = this.messageUsage.get(messageId) ?? {
+        inTok: 0,
+        cacheCreate: 0,
+        cacheRead: 0
+      }
+      deltaIn = inTok - prev.inTok
+      deltaCacheCreate = cacheCreate - prev.cacheCreate
+      deltaCacheRead = cacheRead - prev.cacheRead
+      this.messageUsage.set(messageId, { inTok, cacheCreate, cacheRead })
+    }
+
+    this.turn.inputTokens += deltaIn
+    this.turn.cacheCreateTokens += deltaCacheCreate
+    this.turn.cacheReadTokens += deltaCacheRead
+
+    this.cost.inputTokens += deltaIn
+    this.cost.cacheCreateTokens += deltaCacheCreate
+    this.cost.cacheReadTokens += deltaCacheRead
+    this.emitCostFn(this.buildCostData())
+
+    if (usage.cache_miss_reason) {
+      this.cacheMissReason = usage.cache_miss_reason
+    }
+
+    // Context occupancy is as of the last request input (fresh input plus
+    // both cache buckets). assistant.usage.output_tokens is a placeholder
+    // (authoritative output arrives on the result event), so output
+    // tokens are excluded from totals and context occupancy mid-turn.
+    const used = inTok + cacheCreate + cacheRead
+    if (used > 0) {
+      this.contextUsedTokens = used
+      return [this.makeUsageEvent()]
+    }
+    return []
   }
 
   /**
