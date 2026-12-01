@@ -158,40 +158,19 @@
 </template>
 
 <script setup lang="ts">
-import { isLinux, isPrimaryModifier } from '@shared/platform'
-import { ref, computed, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
-import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
-import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
 import { projectFolderName, useAppBootstrap } from '@renderer/composables/useAppBootstrap'
+import { useAppShortcuts } from '@renderer/composables/useAppShortcuts'
+import { useShellLayout } from '@renderer/composables/useShellLayout'
+import { useToastPlacement } from '@renderer/composables/useToastPlacement'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
-import { useProjectPicker } from '@renderer/composables/useProjectPicker'
-import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
-import { useSpeechToText } from '@renderer/composables/useSpeechToText'
-import { resolvedColorMode } from '@renderer/composables/useThemeSync'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { openSettingsAt } from '@renderer/composables/openSettingsAt'
-import { addFolderToWorkspace } from '@renderer/composables/commands/useWorkspaceCommands'
-import {
-  openFindInFiles,
-  revealActiveInExplorer,
-  runExplorerCommand
-} from '@renderer/composables/useExplorerState'
-import { EDITOR_NAV_COMMANDS } from '@renderer/composables/commands/useEditorCommands'
-import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useCodeStore } from '@renderer/stores/code'
-import { usePreviewStore } from '@renderer/stores/preview'
-import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
-import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
-import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
@@ -204,141 +183,25 @@ import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
 import HubBackdrop from './components/hub/HubBackdrop.vue'
 import Hub from './views/Hub.vue'
-import { stripReserved, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import PanelHost from './components/layout/PanelHost.vue'
-import { recentlyShown, warmSpaceIds } from '@renderer/composables/spaceGrids'
-import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
 import SpaceVeil from './components/hub/SpaceVeil.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
 import GlobalContextMenu from './components/GlobalContextMenu.vue'
 import GlobalTooltip from './components/GlobalTooltip.vue'
-import { useWidgetStore } from '@renderer/stores/widgets'
-import { notifyError } from '@renderer/utils/notifyError'
-import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
-import { chooseToastPosition, type ToastPosition } from '@renderer/utils/toastPlacement'
-import { nativeViewRects } from '@renderer/composables/useNativeViewOverlay'
 
 const store = useAppStore()
-const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
-const layoutStore = useLayoutStore()
-const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
-const settingsNavigation = useSettingsNavigationStore()
 const onboardingStore = useOnboardingStore()
-const speech = useSpeech()
-const dictation = useSpeechToText()
-const contextCardsStore = useContextCardsStore()
-const codeStore = useCodeStore()
-const toast = useToast()
-const { openFolder } = useDialog()
-
+const commandPalette = useCommandPaletteStore()
 const spacesStrip = useSpacesStrip()
 
-// The Hub follows the real project: none means home, one opened from outside
-// the Hub (startup, File > Open) means its space.
-watch(
-  () => !!store.currentProject,
-  (hasProject) => spacesStrip.syncToProject(hasProject),
-  { immediate: true }
-)
-
-// Hub chats' `kleron_spaces_list` reads each live space's status from main
-// (WS35-23). Compared as JSON: the strip rebuilds on changes the report doesn't carry.
-watch(
-  () => JSON.stringify(spacesStrip.statusReports.value),
-  (reports) => window.api.setSpacesStatus(JSON.parse(reports)),
-  { immediate: true }
-)
-
-// Whether the grid leaves room for the strip: taken as the strip opens (both
-// animate together; at startup too, since `hub.stripOpen` is remembered),
-// given back only after the strip's fade-out ends.
-watch(
-  () => spacesStrip.open.value,
-  (open) => {
-    if (open) stripReserved.value = true
-  },
-  { immediate: true }
-)
-function onColumnLeft(): void {
-  if (!spacesStrip.open.value) stripReserved.value = false
-}
-
-// 3.25rem = the strip's w-13, which centres its tiles under the header logo;
-// 18.75rem = the Hub's Spaces column (w-75).
-const STRIP_W = '3.25rem'
-const COLUMN_W = '18.75rem'
-
-const columnContent = computed<'list' | 'strip' | null>(() => {
-  if (spacesStrip.atHub.value) return spacesStrip.hubColumnExpanded.value ? 'list' : 'strip'
-  return spacesStrip.open.value ? 'strip' : null
-})
-
-const columnStyle = computed(() => ({
-  top: 'var(--ui-header-height)',
-  bottom: store.currentProject && !spacesStrip.atHub.value ? '1.5rem' : '0px',
-  width: spacesStrip.atHub.value
-    ? spacesStrip.hubColumnExpanded.value
-      ? COLUMN_W
-      : STRIP_W
-    : stripReserved.value
-      ? STRIP_W
-      : '0px'
-}))
-
-// The grids kept mounted: the shown space's and the most recently shown live
-// ones (`hub.warmSpaces`). One dropping out of the set unmounts, and is
-// rebuilt from its stores when its space is shown again.
-const warmGrids = computed(() =>
-  warmSpaceIds(recentlyShown.value, store.liveSpaceIds, settingsStore.get('hub.warmSpaces'))
-)
-
-const spaceStyle = computed(() => ({
-  top: 'var(--ui-header-height)',
-  bottom: '1.5rem',
-  left: stripReserved.value ? STRIP_W : '0px',
-  right: '0px'
-}))
-
-const hubStyle = computed(() => ({
-  top: 'var(--ui-header-height)',
-  left: spacesStrip.hubColumnExpanded.value ? COLUMN_W : STRIP_W
-}))
-
-// Native views paint over toasts, so the toaster takes the first corner none of
-// them covers (spec-notifications §3.5). Chosen as the first toast arrives and
-// held until the last one leaves, so open toasts never jump.
-const heldToastPosition = ref<ToastPosition | null>(null)
-watch(
-  () => toast.toasts.value.length > 0,
-  (open) => {
-    heldToastPosition.value = open
-      ? chooseToastPosition(
-          settingsStore.get('notifications.toastPosition'),
-          [...nativeViewRects.values()],
-          { width: window.innerWidth, height: window.innerHeight }
-        )
-      : null
-  }
-)
-
-const toasterConfig = computed(() => ({
-  position: heldToastPosition.value ?? settingsStore.get('notifications.toastPosition')
-}))
-
-async function handleOpenFolder(): Promise<void> {
-  const project = await openFolder()
-  if (!project) return
-  try {
-    const opened = await store.openProject(project)
-    if (!opened.ok) notifyClaimRefused(project.name, opened.holder)
-  } catch (error) {
-    notifyError({ title: `Couldn't open ${project.name}`, error })
-  }
-}
+const { columnContent, columnStyle, spaceStyle, hubStyle, warmGrids, onColumnLeft } =
+  useShellLayout()
+const toasterConfig = useToastPlacement()
+const { handleCaptureKeydown, handleBubbleKeydown, handleCloseTabShortcut } = useAppShortcuts()
 
 watch(
   () => store.currentProject,
@@ -349,17 +212,27 @@ watch(
   { immediate: true }
 )
 
+// Remote control: a session published its URL, from main or a terminal command.
 const rcModalOpen = ref(false)
 const rcModalUrl = ref('')
+function showRemoteControl(url: string): void {
+  rcModalUrl.value = url
+  rcModalOpen.value = true
+}
+watch(
+  () => terminalStore._pendingRemoteControlUrl,
+  (url) => {
+    if (!url) return
+    showRemoteControl(url)
+    terminalStore.consumeRemoteControlRequest()
+  }
+)
 
 const { appReady } = useAppBootstrap({
   onCaptureKeydown: handleCaptureKeydown,
   onBubbleKeydown: handleBubbleKeydown,
   onCloseTab: handleCloseTabShortcut,
-  onRemoteControlUrl: (url) => {
-    rcModalUrl.value = url
-    rcModalOpen.value = true
-  },
+  onRemoteControlUrl: showRemoteControl,
   // Feature tour fires on first project open. If a project was already restored
   // on startup, that counts — the currentProject watch won't have fired the tour
   // yet because appReady was still false. Re-launch via palette anytime.
@@ -388,555 +261,5 @@ watch(
   (project) => {
     if (project) maybeStartFeatureTour()
   }
-)
-
-watch(
-  () => terminalStore._pendingRemoteControlUrl,
-  (url) => {
-    if (url) {
-      rcModalUrl.value = url
-      rcModalOpen.value = true
-      terminalStore.consumeRemoteControlRequest()
-    }
-  }
-)
-
-const { resolve } = useShortcuts()
-
-const commandPalette = useCommandPaletteStore()
-const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
-
-// ── Capture-phase shortcut listener ───────────────────────────────────────
-// Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
-// widgets (CodeMirror, xterm) consume keydown events before the app sees them.
-// This capture-phase listener intercepts shortcuts before any child element
-// can swallow them, and implements chord (multi-key sequence) detection.
-
-function eventToBinding(e: KeyboardEvent): string {
-  const key = e.key.toLowerCase()
-  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
-  const parts: string[] = []
-  if (isPrimaryModifier(e)) parts.push('ctrl')
-  if (e.shiftKey) parts.push('shift')
-  if (e.altKey) parts.push('alt')
-  parts.push(key === ' ' ? 'space' : key)
-  return parts.join('_')
-}
-
-// ── Chord detection state machine ────────────────────────────────────────
-// Chord bindings use space-separated notation (e.g. "ctrl_k ctrl_p").
-// On the first key match we enter pending state; on the second key we fire.
-
-let chordPending: { firstKey: string; timeout: ReturnType<typeof setTimeout> } | null = null
-
-function getChordMap(): Map<string, Map<string, ShortcutAction>> {
-  const map = new Map<string, Map<string, ShortcutAction>>()
-  const allActions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
-  for (const action of allActions) {
-    const binding = resolve(action)
-    if (!binding || !binding.includes(' ')) continue
-    const parts = binding.split(' ')
-    if (parts.length !== 2) continue
-    const [first, second] = parts
-    if (!map.has(first)) map.set(first, new Map())
-    map.get(first)!.set(second, action)
-  }
-  return map
-}
-
-// Ctrl+W arrives as an IPC (main swallows the keydown to stop the window close),
-// so the DOM chord path never sees it. If a chord leader is pending and its
-// second key resolves to `ctrl_w`, fire that action; otherwise it's a bare
-// Ctrl+W with no bound close-tab behavior today — a no-op.
-function handleCloseTabShortcut(): void {
-  if (!chordPending) return
-  clearTimeout(chordPending.timeout)
-  const secondMap = getChordMap().get(chordPending.firstKey)
-  chordPending = null
-  const action = secondMap?.get('ctrl_w')
-  if (action && chordActionHandlers[action]) {
-    chordActionHandlers[action]!()
-  }
-}
-
-const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
-  'terminal.newPanel': () => {
-    layoutStore.addTerminalGroupPanel()
-  },
-  'panel.addToGroup': () => {
-    layoutStore.requestPanelPicker()
-  },
-  'preview.togglePicker': () => {
-    const previewStore = usePreviewStore()
-    if (previewStore.pickerActive) previewStore.exitPickerMode()
-    else previewStore.enterPickerMode()
-  },
-  'preview.toggleCapture': () => {
-    const current = settingsStore.get('preview.captureScreenshots') as boolean
-    settingsStore.set('preview.captureScreenshots', !current)
-  },
-  'settings.openMcp': () => {
-    settingsNavigation.open('bridge')
-  },
-  'explorer.toggleIgnoredFiles': () => {
-    const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
-    settingsStore.set('explorer.hideIgnoredFiles', !current)
-  },
-  'explorer.newFile': () => runExplorerCommand('new-file'),
-  'explorer.newFolder': () => runExplorerCommand('new-folder'),
-  'explorer.collapseAll': () => runExplorerCommand('collapse-all'),
-  'explorer.refresh': () => runExplorerCommand('refresh'),
-  'explorer.revealActive': () => void revealActiveInExplorer(),
-  'projectPicker.open': () => {
-    useProjectPicker().toggleProjectPicker()
-  },
-  'workspace.addFolder': () => {
-    void addFolderToWorkspace()
-  },
-  // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
-  // Straight to the destination, in the Hub as in a space.
-  'spaces.goToHub': () => spacesStrip.toggleHub(),
-  'spaces.backToLast': () => spacesStrip.backToLast(),
-  'spaces.toggleStrip': () => spacesStrip.toggle(),
-  // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
-  'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),
-  'spaces.closeSpace': () => spacesStrip.runMenuAction('spaces:close')
-}
-
-const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
-  {
-    default: { label: 'Permission mode: Default — prompt per tool', icon: 'i-lucide-shield-check' },
-    auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
-    plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
-  }
-
-// Bubble phase, after panels: Ctrl+Shift+F means the Prose navigator's search
-// inside Prose (which claims it with preventDefault), Find in Files elsewhere.
-function handleBubbleKeydown(e: KeyboardEvent): void {
-  if (e.defaultPrevented) return
-  const findKey = resolve('explorer.findInFiles')
-  if (findKey && matchesNuxtShortcut(e, findKey)) {
-    e.preventDefault()
-    openFindInFiles()
-  }
-}
-
-function handleCaptureKeydown(e: KeyboardEvent): void {
-  const binding = eventToBinding(e)
-  if (!binding) return
-
-  // ── Chord second-key resolution ──────────────────────────────────────
-  if (chordPending) {
-    clearTimeout(chordPending.timeout)
-    const secondMap = getChordMap().get(chordPending.firstKey)
-    chordPending = null
-    if (secondMap) {
-      const action = secondMap.get(binding)
-      if (action && chordActionHandlers[action]) {
-        e.preventDefault()
-        e.stopPropagation()
-        chordActionHandlers[action]!()
-        return
-      }
-    }
-    return
-  }
-
-  // ── Single-key capture-phase shortcuts ────────────────────────────────
-
-  // Palette open shortcuts live in a shared composable so the main window and
-  // pop-outs register identical bindings. Checked first (before the rest of the
-  // capture-phase shortcuts) to preserve the prior ordering.
-  if (handlePaletteKeydown(e)) return
-
-  // Chord-family actions the user has rebound to a single key.
-  for (const [action, handler] of Object.entries(chordActionHandlers)) {
-    const key = resolve(action as ShortcutAction)
-    if (key && !key.includes(' ') && matchesNuxtShortcut(e, key)) {
-      e.preventDefault()
-      e.stopPropagation()
-      handler()
-      return
-    }
-  }
-
-  // Context cards & preview — capture phase so they work inside the editor/xterm
-  const ccClearKey = resolve('contextCards.clearAll')
-  if (ccClearKey && matchesNuxtShortcut(e, ccClearKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    contextCardsStore.clearAll()
-    return
-  }
-
-  const ccPinKey = resolve('contextCards.pinSelection')
-  if (ccPinKey && matchesNuxtShortcut(e, ccPinKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    contextCardsStore.pinCurrentSelection()
-    return
-  }
-
-  // Editor code navigation — capture phase, but only swallow the key while the
-  // editor actually has focus so the binding passes through everywhere else.
-  const goDefKey = resolve('editor.goToDefinition')
-  if (goDefKey && matchesNuxtShortcut(e, goDefKey) && codeStore.activeEditorHasFocus()) {
-    e.preventDefault()
-    e.stopPropagation()
-    codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition'])
-    return
-  }
-
-  const findRefsKey = resolve('editor.findReferences')
-  if (findRefsKey && matchesNuxtShortcut(e, findRefsKey) && codeStore.activeEditorHasFocus()) {
-    e.preventDefault()
-    e.stopPropagation()
-    codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references'])
-    return
-  }
-
-  // Chat tool-permission decisions — capture phase so a quick allow/deny works
-  // even while focus is in the composer, the editor, or a terminal. Allow/Deny only
-  // swallow the keystroke when a gated request was actually pending.
-  const permAllowKey = resolve('chat.permission.allow')
-  if (permAllowKey && matchesNuxtShortcut(e, permAllowKey)) {
-    const tool = chatStore.allowFocusedPermission()
-    if (tool) {
-      e.preventDefault()
-      e.stopPropagation()
-      toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
-      return
-    }
-  }
-
-  const permDenyKey = resolve('chat.permission.deny')
-  if (permDenyKey && matchesNuxtShortcut(e, permDenyKey)) {
-    const tool = chatStore.denyFocusedPermission()
-    if (tool) {
-      e.preventDefault()
-      e.stopPropagation()
-      toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
-      return
-    }
-  }
-
-  const permAlwaysKey = resolve('chat.permission.allowAlways')
-  if (
-    permAlwaysKey &&
-    layoutStore.isCommandOffered('chat:permission-allow-always') &&
-    matchesNuxtShortcut(e, permAlwaysKey)
-  ) {
-    e.preventDefault()
-    e.stopPropagation()
-    chatStore.allowFocusedAlways()
-    toast.add({ title: PERMISSION_MODE_TOAST.auto.label, icon: PERMISSION_MODE_TOAST.auto.icon })
-    return
-  }
-
-  const permCycleKey = resolve('chat.permissionMode.cycle')
-  if (permCycleKey && matchesNuxtShortcut(e, permCycleKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    const mode = chatStore.cyclePermissionMode()
-    toast.add({ title: PERMISSION_MODE_TOAST[mode].label, icon: PERMISSION_MODE_TOAST[mode].icon })
-    return
-  }
-
-  // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
-  // use ctrl+alt combos, so they never collide with typing into an input.
-  const agentSelectKey = resolve('chat.agent.select')
-  if (agentSelectKey && matchesNuxtShortcut(e, agentSelectKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    chatStore.requestAgentPicker(chatStore.currentConversationId)
-    return
-  }
-
-  const effortUpKey = resolve('chat.effort.increase')
-  if (
-    effortUpKey &&
-    layoutStore.isCommandOffered('chat:effort-increase') &&
-    matchesNuxtShortcut(e, effortUpKey)
-  ) {
-    e.preventDefault()
-    e.stopPropagation()
-    const result = chatStore.cycleEffort(1)
-    if (result) toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
-    else toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
-    return
-  }
-
-  const effortDownKey = resolve('chat.effort.decrease')
-  if (
-    effortDownKey &&
-    layoutStore.isCommandOffered('chat:effort-decrease') &&
-    matchesNuxtShortcut(e, effortDownKey)
-  ) {
-    e.preventDefault()
-    e.stopPropagation()
-    const result = chatStore.cycleEffort(-1)
-    if (result) toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
-    else toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
-    return
-  }
-
-  const fafoKey = resolve('chat.fafo.toggle')
-  if (
-    fafoKey &&
-    layoutStore.isCommandOffered('chat:toggle-fafo') &&
-    matchesNuxtShortcut(e, fafoKey)
-  ) {
-    e.preventDefault()
-    e.stopPropagation()
-    const on = chatStore.toggleFafo()
-    toast.add({
-      title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
-      icon: 'i-lucide-bomb',
-      color: on ? 'warning' : 'neutral'
-    })
-    return
-  }
-
-  const freshKey = resolve('chat.freshMode.toggle')
-  if (freshKey && matchesNuxtShortcut(e, freshKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    const on = chatStore.toggleFresh()
-    toast.add({
-      title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-      icon: 'i-lucide-sparkles',
-      color: on ? 'primary' : 'neutral'
-    })
-    return
-  }
-
-  // Push the next queued chat message past the running turn. Only swallows the
-  // key when something is actually queued, so the binding stays free otherwise.
-  const queuePushKey = resolve('chat.queue.pushNext')
-  if (queuePushKey && matchesNuxtShortcut(e, queuePushKey)) {
-    if (chatStore.requestQueuePush()) {
-      e.preventDefault()
-      e.stopPropagation()
-      return
-    }
-  }
-
-  const speakKey = resolve('chat.speech.speakMessage')
-  if (speakKey && matchesNuxtShortcut(e, speakKey)) {
-    const speechOn =
-      (settingsStore.get('chat.speech.enabled') as boolean) &&
-      (settingsStore.get('chat.speech.tts.enabled') as boolean)
-    if (speechOn) {
-      const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
-      const last = agentMsgs[agentMsgs.length - 1]
-      if (last) {
-        e.preventDefault()
-        e.stopPropagation()
-        void speech.speak(speakableText(last.content), last.id)
-        return
-      }
-    }
-  }
-
-  const stopSpeechKey = resolve('chat.speech.stop')
-  if (stopSpeechKey && matchesNuxtShortcut(e, stopSpeechKey)) {
-    if (speech.isSpeaking()) {
-      e.preventDefault()
-      e.stopPropagation()
-      speech.stop()
-      return
-    }
-  }
-
-  const dictateKey = resolve('chat.speech.dictate')
-  if (dictateKey && matchesNuxtShortcut(e, dictateKey)) {
-    if (dictation.isEnabled()) {
-      e.preventDefault()
-      e.stopPropagation()
-      void dictation.toggle()
-      return
-    }
-  }
-
-  const previewReloadKey = resolve('preview.reload')
-  if (previewReloadKey && matchesNuxtShortcut(e, previewReloadKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    const projectRoot = resolvePreviewRoot()
-    if (projectRoot) {
-      const session = previewSessionsStore.sessionForProject(projectRoot)
-      if (session?.status === 'ready') {
-        window.api.previewSendCommand(session.id, 'Page.reload')
-      }
-    }
-    return
-  }
-
-  // Preview page zoom (Ctrl+Alt + = / - / 0 by default). When the embedded
-  // page itself has focus, main handles these on the view directly.
-  const previewZoomKeys: Array<
-    ['preview.zoomIn' | 'preview.zoomOut' | 'preview.zoomReset', 'in' | 'out' | 'reset']
-  > = [
-    ['preview.zoomIn', 'in'],
-    ['preview.zoomOut', 'out'],
-    ['preview.zoomReset', 'reset']
-  ]
-  for (const [action, direction] of previewZoomKeys) {
-    const binding = resolve(action)
-    if (!binding || !matchesNuxtShortcut(e, binding)) continue
-    e.preventDefault()
-    e.stopPropagation()
-    const projectRoot = resolvePreviewRoot()
-    const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
-    if (session) {
-      if (direction === 'reset') previewSessionsStore.setZoom(session.id, 1)
-      else previewSessionsStore.stepZoom(session.id, direction)
-    }
-    return
-  }
-
-  // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs
-  const api = dockviewApi.value
-  if (api) {
-    const nextTabKey = resolve('panel.nextTab')
-    if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      layoutStore.cycleTab(1)
-      return
-    }
-
-    const prevTabKey = resolve('panel.previousTab')
-    if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      layoutStore.cycleTab(-1)
-      return
-    }
-
-    const nextGroupKey = resolve('panel.nextGroup')
-    if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      layoutStore.cycleGroup(1)
-      return
-    }
-
-    const prevGroupKey = resolve('panel.previousGroup')
-    if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      layoutStore.cycleGroup(-1)
-      return
-    }
-
-    // Panel toggle shortcuts
-    const terminalToggle = resolve('terminal.toggle')
-    if (terminalToggle && matchesNuxtShortcut(e, terminalToggle)) {
-      e.preventDefault()
-      e.stopPropagation()
-      const opening = !layoutStore.isPanelOpen('terminal')
-      layoutStore.togglePanel('terminal')
-      if (opening) {
-        if (terminalStore.allTabs.length === 0) {
-          terminalStore.openTab({ cwd: terminalStore.resolveNewTerminalCwd(), pending: true })
-        } else {
-          terminalStore.pendingFocusTabId = terminalStore.activeTabId
-        }
-      }
-      return
-    }
-
-    const panelToggles: Array<[ShortcutAction, string]> = [
-      ['fileExplorer.toggle', 'explorer'],
-      ['fileExplorer.toggleAlt', 'explorer'],
-      ['agents.toggle', 'agents'],
-      ['git.toggle', 'git'],
-      ['history.toggle', 'history'],
-      ['prose.toggle', 'prose'],
-      ['editor.toggle', 'editor'],
-      ['preview.toggle', 'preview'],
-      ['insights.toggle', 'insights']
-    ]
-    for (const [action, panelId] of panelToggles) {
-      const key = resolve(action)
-      if (key && matchesNuxtShortcut(e, key)) {
-        e.preventDefault()
-        e.stopPropagation()
-        layoutStore.togglePanel(panelId)
-        return
-      }
-    }
-  }
-
-  // ── Chord leader check (after all single-key shortcuts) ──────────────
-  const chordMap = getChordMap()
-  if (chordMap.has(binding)) {
-    e.preventDefault()
-    e.stopPropagation()
-    chordPending = {
-      firstKey: binding,
-      timeout: setTimeout(() => {
-        chordPending = null
-      }, 1500)
-    }
-  }
-}
-
-// ── Bubble-phase shortcuts (non-palette) ──────────────────────────────────
-
-defineShortcuts(
-  computed(() => {
-    const map: Record<string, () => void> = {}
-
-    // Panel toggle shortcuts are now in the capture-phase handler above.
-
-    const projOpen = resolve('project.open')
-    if (projOpen) map[projOpen] = () => handleOpenFolder()
-
-    const projOpenAlt = resolve('project.openAlt')
-    if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
-
-    const presetOrchestration = resolve('preset.orchestration')
-    if (presetOrchestration)
-      map[presetOrchestration] = () => layoutStore.applyPreset('Orchestration')
-
-    const presetMinimal = resolve('preset.minimal')
-    if (presetMinimal) map[presetMinimal] = () => layoutStore.applyPreset('Minimal')
-
-    const presetWriting = resolve('preset.writing')
-    if (presetWriting) map[presetWriting] = () => layoutStore.applyPreset('Writing')
-
-    const presetDesigner = resolve('preset.designer')
-    if (presetDesigner) map[presetDesigner] = () => layoutStore.applyPreset('Designer')
-
-    const presetAgentic = resolve('preset.agentic')
-    if (presetAgentic) map[presetAgentic] = () => layoutStore.applyPreset('Agentic')
-
-    const toggleMode = resolve('layout.toggleMode')
-    if (toggleMode && layoutStore.editorModeAllowed)
-      map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
-
-    const reloadWidgets = resolve('widgets.reload')
-    if (reloadWidgets) map[reloadWidgets] = () => void useWidgetStore().reloadExternalWidgets()
-
-    const openWidgetsFolder = resolve('widgets.openFolder')
-    if (openWidgetsFolder) map[openWidgetsFolder] = () => void useWidgetStore().openWidgetsFolder()
-
-    const noctaliaSettings = resolve('appearance.noctaliaSettings')
-    if (noctaliaSettings && isLinux()) {
-      map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })
-    }
-
-    const toggleColorMode = resolve('appearance.toggleColorMode')
-    if (toggleColorMode) {
-      map[toggleColorMode] = () => {
-        const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
-        void settingsStore.set('appearance.colorMode', next)
-      }
-    }
-
-    return map
-  })
 )
 </script>
