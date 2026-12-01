@@ -1010,7 +1010,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'usage.readLogin.claude',
-    label: 'Check Claude Plan Usage',
+    label: 'Check Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
@@ -1021,7 +1021,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'usage.readLogin.codex',
-    label: 'Check Codex Plan Usage',
+    label: 'Check Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
@@ -1084,7 +1084,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
-    label: 'Session Idle Timeout (minutes)',
+    label: 'Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     description: 'Minutes of inactivity before an idle chat session is ended.',
@@ -2088,7 +2088,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'openrouter.baseUrl',
-    label: 'OpenRouter Base URL',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://openrouter.ai/api/v1',
     description: 'OpenRouter API base URL.',
@@ -2127,7 +2127,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'vercelGateway.baseUrl',
-    label: 'Vercel AI Gateway Base URL',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://ai-gateway.vercel.sh/v1',
     description: 'Vercel AI Gateway API base URL.',
@@ -2174,7 +2174,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'antigravity.enabled',
-    label: 'Use Antigravity (Google)',
+    label: 'Use Antigravity',
     valueType: 'boolean',
     default: false,
     description:
@@ -2185,7 +2185,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'antigravity.turnTimeoutMs',
-    label: 'Antigravity Turn Timeout (ms)',
+    label: 'Turn Timeout (seconds)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
@@ -2197,11 +2197,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'antigravity.apiAuth',
-    label: 'Antigravity Sign-in',
+    label: 'Sign In With',
     valueType: 'string',
     default: 'google',
     description:
-      'How agy signs in: Google (chat only), a Gemini API key, or Vertex. Keys also run delegates.',
+      'How agy signs in: a Google account (chat only), or a Gemini API key or Vertex, which also run Familiars and delegates.',
     group: 'providers',
     item: 'antigravity',
     enum: ['google', 'api-key', 'vertex'],
@@ -2221,7 +2221,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'kiro.turnTimeoutMs',
-    label: 'Kiro Turn Timeout (ms)',
+    label: 'Turn Timeout (seconds)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
@@ -2234,7 +2234,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'kiro.idleTimeoutMinutes',
-    label: 'Kiro Idle Timeout (minutes)',
+    label: 'Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     min: 1,
