@@ -14,18 +14,17 @@
         }"
         :ui="{ content: contentClass }"
       >
-        <UTooltip text="Add panel">
-          <UButton
-            ref="trigger"
-            icon="i-lucide-plus"
-            size="xs"
-            variant="ghost"
-            color="secondary"
-            square
-            class="px-2"
-            :class="buttonClass"
-          />
-        </UTooltip>
+        <IconButton
+          ref="trigger"
+          label="Add panel"
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="secondary"
+          square
+          class="px-2"
+          :class="buttonClass"
+        />
 
         <template #content>
           <TabJoinSeam :join="join" />
@@ -139,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'

@@ -19,24 +19,22 @@
       <!-- The tab already says Settings, so the search bar is the header. -->
       <SettingsContent v-else>
         <template #actions>
-          <UTooltip text="Edit as JSON">
-            <UButton
-              icon="i-lucide-file-json"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              @click="openSettingsJson()"
-            />
-          </UTooltip>
-          <UTooltip text="Close">
-            <UButton
-              icon="i-lucide-x"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              @click="layoutStore.togglePanel('settings')"
-            />
-          </UTooltip>
+          <IconButton
+            label="Edit as JSON"
+            icon="i-lucide-file-json"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="openSettingsJson()"
+          />
+          <IconButton
+            label="Close"
+            icon="i-lucide-x"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="layoutStore.togglePanel('settings')"
+          />
         </template>
       </SettingsContent>
     </div>
@@ -44,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'

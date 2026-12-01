@@ -41,52 +41,49 @@
 
     <!-- Row 2: operations toolbar -->
     <div class="flex items-center gap-1 px-2 pb-1">
-      <UTooltip text="Pull">
-        <UButton
-          icon="i-lucide-arrow-down-to-line"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :loading="loading.pull"
-          @click="emit('pull')"
-        />
-      </UTooltip>
-      <UTooltip text="Push">
-        <UButton
-          icon="i-lucide-arrow-up-from-line"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :loading="loading.push"
-          @click="emit('push')"
-        />
-      </UTooltip>
-      <UTooltip text="Fetch">
-        <UButton
-          icon="i-lucide-cloud-download"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :loading="loading.fetch"
-          @click="emit('fetch')"
-        />
-      </UTooltip>
-      <UTooltip text="Refresh">
-        <UButton
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :loading="refreshing"
-          @click="emit('refresh')"
-        />
-      </UTooltip>
+      <IconButton
+        label="Pull"
+        icon="i-lucide-arrow-down-to-line"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :loading="loading.pull"
+        @click="emit('pull')"
+      />
+      <IconButton
+        label="Push"
+        icon="i-lucide-arrow-up-from-line"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :loading="loading.push"
+        @click="emit('push')"
+      />
+      <IconButton
+        label="Fetch"
+        icon="i-lucide-cloud-download"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :loading="loading.fetch"
+        @click="emit('fetch')"
+      />
+      <IconButton
+        label="Refresh"
+        icon="i-lucide-refresh-cw"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :loading="refreshing"
+        @click="emit('refresh')"
+      />
       <span class="flex-1" />
       <UDropdownMenu
         :items="overflowItems"
         :content="{ align: 'end' }"
       >
-        <UButton
+        <IconButton
+          label="More git actions"
           icon="i-lucide-ellipsis"
           size="xs"
           variant="ghost"
@@ -98,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'

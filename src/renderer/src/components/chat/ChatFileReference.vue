@@ -25,25 +25,23 @@
           The external-link glyph this used to carry read as "opens outside the
           app", which is the one thing this button does not do.
         -->
-        <UTooltip :text="loadError ? 'File could not be read' : 'Open in Editor panel'">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-code"
-            :disabled="!!loadError"
-            @click="handleOpen"
-          />
-        </UTooltip>
-        <UTooltip text="Close preview">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-x"
-            @click="emit('close')"
-          />
-        </UTooltip>
+        <IconButton
+          :label="loadError ? 'File could not be read' : 'Open in Editor panel'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-code"
+          :disabled="!!loadError"
+          @click="handleOpen"
+        />
+        <IconButton
+          label="Close preview"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-x"
+          @click="emit('close')"
+        />
       </div>
     </div>
 
@@ -83,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch } from 'vue'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'

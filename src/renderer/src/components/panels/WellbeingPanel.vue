@@ -49,8 +49,9 @@
               <span class="text-xs font-mono text-muted tabular-nums">
                 {{ formatCountdown(timer.seconds) }}
               </span>
-              <UButton
+              <IconButton
                 v-if="timer.isDynamic"
+                label="Open timer in a panel"
                 icon="i-lucide-picture-in-picture-2"
                 size="xs"
                 variant="ghost"
@@ -123,6 +124,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'

@@ -108,15 +108,14 @@
         :items="densityItems"
         :content="{ align: 'end' }"
       >
-        <UTooltip text="Card density">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :icon="activeDensity.icon"
-            trailing-icon="i-lucide-chevron-down"
-          />
-        </UTooltip>
+        <IconButton
+          label="Card density"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :icon="activeDensity.icon"
+          trailing-icon="i-lucide-chevron-down"
+        />
       </UDropdownMenu>
       <UDropdownMenu
         :items="columnItems"
@@ -141,21 +140,21 @@
           </UButton>
         </UTooltip>
       </UDropdownMenu>
-      <UTooltip text="Refresh board">
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-refresh-cw"
-          :loading="refreshing"
-          @click="emit('refresh')"
-        />
-      </UTooltip>
+      <IconButton
+        label="Refresh board"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        icon="i-lucide-refresh-cw"
+        :loading="refreshing"
+        @click="emit('refresh')"
+      />
     </template>
   </PanelHeader>
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import PanelHeader from '../_shared/PanelHeader.vue'

@@ -228,6 +228,24 @@ html:not(.dark) {
 }
 
 /*
+ * A 24×24 px minimum pointer target (WCAG 2.5.8) for compact controls, without
+ * changing how they look: a transparent box centred on the control, never
+ * smaller than it. The control needs a position (`relative`, or `absolute`
+ * where it already has one). IconButton applies it to every icon button.
+ */
+@utility hit-target {
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 24px);
+    height: max(100%, 24px);
+    translate: -50% -50%;
+  }
+}
+
+/*
  * Chat cards (tool calls, diffs): a surface and header tinted by the card's
  * `--tool-hue`. The header wash is clear behind the icon chip and builds toward
  * the trailing edge; it's a background-image, so hover colours layer under it.
