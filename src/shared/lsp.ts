@@ -395,5 +395,4 @@ export type LspAddServerResult = { ok: true } | { ok: false; errors: string[] }
  * position, which is what Undo hands back to `lspAddUserServer`.
  */
 export type LspRemoveServerResult =
-  | { ok: true; entry: LspUserServerInput; index: number }
-  | { ok: false; errors: string[] }
+  { ok: true; entry: LspUserServerInput; index: number } | { ok: false; errors: string[] }

@@ -159,18 +159,16 @@ const shown = (r: WidgetRow): boolean => !matched.value || matched.value.has(r.i
 const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
   const rows = widgetStore.allWidgets.map(widgetRow).filter(shown)
   const skipped = widgetStore.skipped
-    .map(
-      (s): WidgetRow => ({
-        id: `skipped:${s.id}`,
-        kind: 'skipped',
-        name: s.name,
-        author: '',
-        icon: 'i-lucide-puzzle',
-        detail: `~/.kleron/widgets/${s.id}`,
-        problem: s.reason,
-        folder: s.id
-      })
-    )
+    .map((s): WidgetRow => ({
+      id: `skipped:${s.id}`,
+      kind: 'skipped',
+      name: s.name,
+      author: '',
+      icon: 'i-lucide-puzzle',
+      detail: `~/.kleron/widgets/${s.id}`,
+      problem: s.reason,
+      folder: s.id
+    }))
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
     { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },

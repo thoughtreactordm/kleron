@@ -219,16 +219,7 @@ export interface RouteCandidate {
 
 /** What one step of the decision did, for Try a route's step list. */
 export type RouteStepKind =
-  | 'skip'
-  | 'ceiling'
-  | 'floor'
-  | 'policy'
-  | 'bump'
-  | 'clamp'
-  | 'local'
-  | 'climb'
-  | 'pick'
-  | 'none'
+  'skip' | 'ceiling' | 'floor' | 'policy' | 'bump' | 'clamp' | 'local' | 'climb' | 'pick' | 'none'
 
 /** A step as the settings page shows it: a sentence, then the tier (badge) or model it lands on. */
 export interface RouteStep {

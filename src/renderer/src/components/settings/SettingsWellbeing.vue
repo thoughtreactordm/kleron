@@ -360,28 +360,24 @@ const matchedPresets = computed(() => itemsMatching(props.filter, 'wellbeing'))
 const rows = computed<TimerRow[]>(() => {
   const presets = PRESETS.filter(
     (p) => !matchedPresets.value || matchedPresets.value.has(p.id)
-  ).map(
-    (p): TimerRow => ({
-      id: p.id,
-      builtIn: true,
-      name: PRESET_TIMERS[p.id].label,
-      enabled: settingsStore.get(p.enabledKey),
-      locks: settingsStore.get(p.lockKey),
-      summary: timerSummary(p.id, settingsStore.get(p.valueKey))
-    })
-  )
+  ).map((p): TimerRow => ({
+    id: p.id,
+    builtIn: true,
+    name: PRESET_TIMERS[p.id].label,
+    enabled: settingsStore.get(p.enabledKey),
+    locks: settingsStore.get(p.lockKey),
+    summary: timerSummary(p.id, settingsStore.get(p.valueKey))
+  }))
   const custom = vis('wellbeing.dynamicTimers')
-    ? Object.values(timers.value).map(
-        (t): TimerRow => ({
-          id: t.id,
-          builtIn: false,
-          name: t.name,
-          enabled: t.enabled,
-          locks: t.brutalMode,
-          summary: timerSummary(t.id, t.intervalMinutes),
-          color: t.color
-        })
-      )
+    ? Object.values(timers.value).map((t): TimerRow => ({
+        id: t.id,
+        builtIn: false,
+        name: t.name,
+        enabled: t.enabled,
+        locks: t.brutalMode,
+        summary: timerSummary(t.id, t.intervalMinutes),
+        color: t.color
+      }))
     : []
   return [...presets, ...custom]
 })

@@ -195,27 +195,23 @@ const rows = computed<RosterRow[]>(() => {
     matchedFields.value.length < FAMILIAR_PAGE_FIELDS.length
       ? matchedFields.value.map((id) => searchEntry(id)?.label ?? id)
       : []
-  const familiars = l.familiars.map(
-    (f): RosterRow => ({
-      id: f.id,
-      name: f.name,
-      line: f.outcome,
-      notes,
-      status: squadRunStatus(f, squad.statusFor(f.id), squadOn.value),
-      builtIn: f.builtIn,
-      familiar: f
-    })
-  )
-  const broken = l.broken.map(
-    (b): RosterRow => ({
-      id: b.id,
-      name: `${b.id}.md`,
-      line: b.error,
-      notes: [],
-      status: { dot: 'failed', text: "Won't load" },
-      builtIn: b.builtIn
-    })
-  )
+  const familiars = l.familiars.map((f): RosterRow => ({
+    id: f.id,
+    name: f.name,
+    line: f.outcome,
+    notes,
+    status: squadRunStatus(f, squad.statusFor(f.id), squadOn.value),
+    builtIn: f.builtIn,
+    familiar: f
+  }))
+  const broken = l.broken.map((b): RosterRow => ({
+    id: b.id,
+    name: `${b.id}.md`,
+    line: b.error,
+    notes: [],
+    status: { dot: 'failed', text: "Won't load" },
+    builtIn: b.builtIn
+  }))
   // A broken file has no page fields, so only its name finds it.
   return [
     ...familiars.filter((r) => all || named?.has(r.id)),
