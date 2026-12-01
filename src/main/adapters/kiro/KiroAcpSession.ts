@@ -18,18 +18,17 @@
  * Electron-free (vitest has no electron stub); `session.ts` wires the deps.
  */
 import { kiroEffortValue } from '../../../shared/kiroCatalog'
-import {
-  AcpChatSession,
-  AcpLinkError,
-  type AcpChatProfile,
-  type AcpClientSide,
-  type AcpConfig,
-  type AcpMcpAttachment,
-  type AcpPermissionMode,
-  type AcpSessionDeps,
-  type AcpStartOpts,
-  type AcpWanted
-} from '../acp/AcpChatSession'
+import { AcpChatSession, AcpLinkError } from '../acp/AcpChatSession'
+import type {
+  AcpChatProfile,
+  AcpClientSide,
+  AcpConfig,
+  AcpMcpAttachment,
+  AcpPermissionMode,
+  AcpSessionDeps,
+  AcpStartOpts,
+  AcpWanted
+} from '../acp/chatProfile'
 import type { AcpExit, AcpProcess } from '../acp/acpProcess'
 import { KiroApprovals, KiroClientTools, kiroShell } from './clientTools'
 import { KIRO_PERMISSION_DIALECT } from './dialect'

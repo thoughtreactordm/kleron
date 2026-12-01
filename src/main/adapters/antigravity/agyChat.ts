@@ -42,15 +42,14 @@ import {
   type AcpProcess,
   type AcpSpawnOptions
 } from '../acp/acpProcess'
-import {
-  AcpChatSession,
-  AcpLinkError,
-  type AcpChatProfile,
-  type AcpConfig,
-  type AcpSessionDeps,
-  type AcpStartOpts,
-  type AcpWanted
-} from '../acp/AcpChatSession'
+import { AcpChatSession, AcpLinkError } from '../acp/AcpChatSession'
+import type {
+  AcpChatProfile,
+  AcpConfig,
+  AcpSessionDeps,
+  AcpStartOpts,
+  AcpWanted
+} from '../acp/chatProfile'
 import type { AcpEventDialect, AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
 import {
