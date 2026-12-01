@@ -19,11 +19,8 @@ vi.mock('electron', () => ({
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
   }
 }))
-vi.mock('../../git/gitService', () => ({
-  getGit: () => h.git,
-  createGit: () => h.git,
-  stageOwnedFile: vi.fn()
-}))
+// The handlers run the real git/gitService operations against this fake repo.
+vi.mock('simple-git', () => ({ simpleGit: () => h.git }))
 vi.mock('../../services/projectState', () => ({
   getActiveRepoPath: () => '/repo'
 }))
