@@ -1,4 +1,4 @@
-import type { ChatMessagePart, ChatMessageRole } from '../renderer/src/types/chat'
+import type { ChatMessagePart, ChatMessageRole } from './chat'
 import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */

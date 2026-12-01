@@ -106,18 +106,6 @@ export const appStoreFields: FieldSchemas<AppStore> = {
   })
 }
 
-// Not the space registry or the legacy recents keys: the renderer reaches the
-// registry only through the typed `spaces:*` IPC (spaceHandlers.ts).
-export const ALLOWED_STORE_KEYS = new Set([
-  'activeProject',
-  'chat.lastConversationId',
-  'worktrees.records',
-  // Project paths whose "initialize git?" prompt was declined (WS24-12).
-  'gitInitDeclined'
-])
-
-export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
-
 export const defaults: AppStore = {
   recentProjects: [],
   recentWorkspaces: [],

@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { store } from '../store'
-import { ALLOWED_STORE_KEYS, ALLOWED_STORE_KEY_PREFIXES } from '../store/schema'
+import { ALLOWED_STORE_KEYS, ALLOWED_STORE_KEY_PREFIXES } from '../../shared/storeKeys'
 
 const MAX_STORE_VALUE_BYTES = 64 * 1024
 

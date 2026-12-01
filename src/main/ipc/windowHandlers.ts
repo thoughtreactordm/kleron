@@ -16,9 +16,6 @@ import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 
 export function registerWindowHandlers(): void {
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
   // macOS native Spaces menu (spec-hub H20): only the main window's menu bar shows it
   ipcMain.on('menu:set-spaces', (event, model: SpacesMenuModel) => {
     if (event.sender !== getMainWindow()?.webContents) return

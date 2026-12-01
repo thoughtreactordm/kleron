@@ -2110,7 +2110,7 @@ if (process.contextIsolated) {
     contextBridge.exposeInMainWorld('api', api)
     contextBridge.exposeInMainWorld('kleron', kleron)
   } catch (error) {
-    console.error(error)
+    console.error('[preload:expose] contextBridge.exposeInMainWorld failed', error)
   }
 } else {
   // @ts-ignore (define in dts)

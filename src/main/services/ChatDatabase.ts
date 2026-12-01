@@ -26,7 +26,7 @@ import type {
   PersistedSubagentRun,
   SubagentRunCounts
 } from '../../shared/chatDb'
-import type { ChatMessagePart } from '../../renderer/src/types/chat'
+import type { ChatMessagePart } from '../../shared/chat'
 import type { UsageSource } from '../../shared/streamEvents'
 
 const nodeRequire = createRequire(__filename)
