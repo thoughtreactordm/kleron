@@ -94,7 +94,9 @@ export function useProviderStatus(): { statusFor: (brand: AgentBrand) => Provide
     if (!s.installed) return { dot: 'off', text: 'Not installed', detail: null }
     if (!s.running) return { dot: 'idle', text: 'Stopped', detail: null }
     const n = ollama.installed.value.length
-    return { dot: 'ok', text: 'Running', detail: `${n} ${n === 1 ? 'model' : 'models'}` }
+    const count =
+      ollama.installedLoaded.value || n > 0 ? `${n} ${n === 1 ? 'model' : 'models'}` : null
+    return { dot: 'ok', text: 'Running', detail: count }
   }
 
   function statusFor(brand: AgentBrand): ProviderStatus {

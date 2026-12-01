@@ -32,6 +32,7 @@ interface PullState {
 const pulls = reactive<Record<string, PullState>>({})
 
 const installed = ref<InstalledModel[]>([])
+const installedLoaded = ref(false)
 const installedLoading = ref(false)
 const installedError = ref(false)
 const status = ref<OllamaStatus | null>(null)
@@ -75,6 +76,7 @@ async function listInstalled(): Promise<void> {
     const res = await window.api.ollamaListModels()
     if (res.ok) {
       installed.value = [...res.result].sort((a, b) => a.name.localeCompare(b.name))
+      installedLoaded.value = true
     } else {
       installedError.value = true
     }
@@ -163,6 +165,7 @@ function openExternal(url: string): void {
 
 export function useOllamaModels(): {
   installed: typeof installed
+  installedLoaded: typeof installedLoaded
   installedLoading: typeof installedLoading
   installedError: typeof installedError
   status: typeof status
@@ -182,6 +185,7 @@ export function useOllamaModels(): {
 } {
   return {
     installed,
+    installedLoaded,
     installedLoading,
     installedError,
     status,

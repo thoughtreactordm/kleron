@@ -104,7 +104,7 @@
 
       <!-- Moved from Agent Runtimes (spec-settings-providers PR9). -->
       <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
-        <p class="type-section-label text-muted mb-1">Local Agent Loop</p>
+        <p class="type-section-label mb-1">Local agent loop</p>
         <p class="text-xs text-muted mb-2">
           Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in
           chat.
@@ -178,6 +178,11 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
+const settingsStore = useSettingsStore()
+const appStore = useAppStore()
+const terminalStore = useTerminalStore()
+const layoutStore = useLayoutStore()
+
 // ── Local agent loop ──────────────────────────────────────────────────────────
 
 const temperature = computed<number>({
@@ -199,11 +204,6 @@ const keepAlive = computed<string>({
   get: () => settingsStore.get('ollama.keepAlive') as string,
   set: (v: string) => settingsStore.set('ollama.keepAlive', v)
 })
-
-const settingsStore = useSettingsStore()
-const appStore = useAppStore()
-const terminalStore = useTerminalStore()
-const layoutStore = useLayoutStore()
 // The installed-model list is owned by the shared composable, so the override
 // dropdowns here, the model list, and the chat brand menu all reflect
 // installs/updates/deletes from a single source of truth.

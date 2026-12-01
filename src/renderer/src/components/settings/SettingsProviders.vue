@@ -99,10 +99,18 @@
             <div class="min-w-0 text-right">
               <div class="flex items-center justify-end gap-2">
                 <StatusDot :status="row.original.status.dot" />
-                <span class="text-sm whitespace-nowrap">{{ row.original.status.text }}</span>
+                <span class="text-sm whitespace-nowrap">
+                  {{ row.original.status.text
+                  }}<span
+                    v-if="row.original.status.dot === 'ok' && row.original.status.detail"
+                    class="text-muted"
+                  >
+                    · {{ row.original.status.detail }}</span
+                  >
+                </span>
               </div>
               <p
-                v-if="row.original.status.detail"
+                v-if="row.original.status.dot !== 'ok' && row.original.status.detail"
                 class="text-xs text-muted truncate max-w-64"
               >
                 {{ row.original.status.detail }}
@@ -220,9 +228,15 @@ const allowPlaintextFallback = setting('secrets.allowPlaintextFallback')
 const openId = ref<string | null>(null)
 const openDef = computed(() => (openId.value ? providerBrandDef(openId.value) : undefined))
 
-// A stale target (an unknown brand, or one that links out) falls back to the list.
+// A link-out brand (Ollama) redirects to its own tab; an unknown target returns to the list.
 watch(openDef, (d) => {
-  if (openId.value != null && (!d || d.linksTo)) openId.value = null
+  if (openId.value == null) return
+  if (d?.linksTo) {
+    openId.value = null
+    settingsNavigation.requestSection(d.linksTo)
+  } else if (!d) {
+    openId.value = null
+  }
 })
 
 // ── The list ────────────────────────────────────────────────────────────────

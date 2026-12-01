@@ -103,4 +103,23 @@ describe('settings search registry', () => {
 
     expect(matchCount.value).toBe(0)
   })
+
+  it('finds the moved loop settings individually in ollama (WS45-18 PR9)', () => {
+    const cases: Array<[string, string]> = [
+      ['temperature', 'agents.httpAgentic.temperature'],
+      ['num_ctx', 'ollama.numCtx'],
+      ['keep_alive', 'ollama.keepAlive']
+    ]
+    for (const [term, key] of cases) {
+      const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
+      expect(matchedEntries.value).toEqual(new Set([key]))
+      expect(matchedSections.value).toEqual(new Set(['ollama']))
+    }
+  })
+
+  it('finds the TypeSafe API key in routing (WS45-18 PR10)', () => {
+    const { matchedEntries, matchedSections } = useSettingsSearch(ref('typesafe'))
+    expect(matchedEntries.value).toEqual(new Set(['typesafe.apiKey']))
+    expect(matchedSections.value).toEqual(new Set(['routing']))
+  })
 })

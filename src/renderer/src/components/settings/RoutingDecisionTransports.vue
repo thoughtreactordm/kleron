@@ -3,11 +3,13 @@
        tier ladder. Only the order of the transports that are on is stored, so those rows
        drag; the ones that are off sit below until switched on. -->
   <div
-    v-show="anyVis('decision.transports', 'decision.timeoutMs', 'decision.model')"
+    v-show="
+      anyVis('decision.transports', 'typesafe.apiKey', 'decision.timeoutMs', 'decision.model')
+    "
     class="mt-8"
   >
     <div
-      v-show="vis('decision.transports')"
+      v-show="anyVis('decision.transports', 'typesafe.apiKey')"
       :id="settingRowId('decision.transports')"
       class="space-y-3"
     >
@@ -16,8 +18,8 @@
           <p class="type-section-label">Decision transports</p>
           <p class="text-xs text-muted">
             TypeSafe's Jev model answers the typed questions routing asks. Transports are tried top
-            to bottom; the first with a key that answers in time wins. Keys are set under Providers
-            &amp; Keys.
+            to bottom; the first with a key that answers in time wins. Vercel AI Gateway and
+            OpenRouter keys are set under Providers.
           </p>
         </div>
         <UButton
@@ -42,7 +44,6 @@
           <li
             v-for="row in rows"
             :key="row.id"
-            :draggable="row.enabled"
             class="group hover:bg-elevated/50"
             :class="[
               row.index !== null &&
@@ -51,12 +52,15 @@
                 'shadow-[inset_0_2px_0_var(--ui-primary)]',
               dnd.dragging.value === row.id && 'opacity-40'
             ]"
-            @dragstart="dnd.onDragStart($event, row.id)"
-            @dragend="dnd.endDrag"
             @dragover="row.index !== null && dnd.onRowOver($event, 'on', row.index)"
             @drop="dnd.onDrop"
           >
-            <div class="flex items-center gap-2 pl-2 pr-1.5 py-1">
+            <div
+              :draggable="row.enabled"
+              class="flex items-center gap-2 pl-2 pr-1.5 py-1"
+              @dragstart="dnd.onDragStart($event, row.id)"
+              @dragend="dnd.endDrag"
+            >
               <UIcon
                 name="i-lucide-grip-vertical"
                 class="size-4 shrink-0"
@@ -113,7 +117,18 @@
                 />
               </UDropdownMenu>
             </div>
-            <!-- The TypeSafe key field lands under its row in WS45-18. -->
+            <!-- TypeSafe's key lives on its transport row (spec-settings-providers PR10). -->
+            <div
+              v-if="row.id === 'typesafe'"
+              :id="settingRowId('typesafe.apiKey')"
+              class="pl-14 pr-3 pb-2.5 pt-1"
+            >
+              <SecretInput
+                secret-key="typesafe.apiKey"
+                placeholder="Paste TypeSafe API key"
+                :aria-label="label('typesafe.apiKey')"
+              />
+            </div>
           </li>
         </ol>
       </UCard>
@@ -191,6 +206,7 @@ import {
   type DecisionTestOutcome,
   type DecisionTransportId
 } from '@shared/decision/types'
+import SecretInput from './SecretInput.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

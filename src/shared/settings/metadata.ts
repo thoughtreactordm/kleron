@@ -1438,14 +1438,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'agents.httpAgentic.temperature',
-    label: 'Local Agent Temperature',
+    label: 'Temperature',
     valueType: 'number',
     default: 0.3,
     min: 0,
     max: 2,
     step: 0.1,
     description:
-      'Sampling temperature for the local chat agent (Ollama, OpenRouter, Vercel AI Gateway).',
+      'Sampling temperature for the local agent loop (Ollama, OpenRouter, Vercel AI Gateway).',
     group: 'ollama'
   },
   {
@@ -2046,7 +2046,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ollama.numCtx',
-    label: 'Ollama Context Window (num_ctx)',
+    label: 'Context Window',
     valueType: 'number',
     default: 16384,
     min: 2048,
@@ -2058,11 +2058,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ollama.keepAlive',
-    label: 'Ollama Keep Alive (keep_alive)',
+    label: 'Keep Alive',
     valueType: 'string',
     default: 'default',
     description:
-      'How long Ollama keeps a model loaded after a request. Blank leaves it to Ollama (5 minutes).',
+      'How long Ollama keeps a model loaded after a request (keep_alive). Default leaves it to Ollama (5 minutes).',
     group: 'ollama'
   },
   {

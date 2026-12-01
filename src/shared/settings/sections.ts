@@ -188,7 +188,7 @@ export const SETTINGS_SECTIONS = [
     category: 'Models & Providers',
     description:
       'Your local Ollama server, installed models, which model each feature uses, and the local agent loop.',
-    keywords: 'ollama local models agent loop temperature context keep alive'
+    keywords: 'ollama local models'
   },
 
   // ── Workspace ────────────────────────────────────────────────────────────
