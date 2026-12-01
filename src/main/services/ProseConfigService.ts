@@ -233,7 +233,12 @@ export class ProseConfigService {
    * folder's manual `order` when given. Moved docs get their own relative links
    * rewritten so images and `./other.md` links keep resolving.
    */
-  move(from: ProseRef, toFolder: ProseRef, name: string, order?: string[]): ProseMoveResult {
+  async move(
+    from: ProseRef,
+    toFolder: ProseRef,
+    name: string,
+    order?: string[]
+  ): Promise<ProseMoveResult> {
     this.assertConfigWritable()
     const bindings = this.bindings()
     const src = this.toDisk(from, bindings)
@@ -245,16 +250,16 @@ export class ProseConfigService {
     }
     const srcAbs = this.absPath(src, bindings)
     const dstAbs = this.absPath(dst, bindings)
-    const stat = statOrNull(srcAbs)
+    const stat = await statOrNull(srcAbs)
     if (!stat) {
       throw new Error(
         `"${src.relPath}" no longer exists. It may have been moved or deleted outside Prose.`
       )
     }
     if (!sameProseRef(src, dst)) {
-      assertMovable(srcAbs, dstAbs)
+      await assertMovable(srcAbs, dstAbs)
       const rewrites = planLinkRewrites(srcAbs, dstAbs, stat.isDirectory())
-      renameEntry(srcAbs, dstAbs)
+      await renameEntry(srcAbs, dstAbs)
       for (const { file, text } of rewrites) fs.writeFileSync(file, text, 'utf8')
       this.relocateRecent(src, dst)
     }
@@ -310,7 +315,7 @@ export class ProseConfigService {
   async listDocs(ref: ProseRef, limit: number): Promise<ProseDocListing> {
     const bindings = this.bindings()
     const abs = this.absPath(this.toDisk(ref, bindings), bindings)
-    if (!statOrNull(abs)?.isDirectory()) {
+    if (!(await statOrNull(abs))?.isDirectory()) {
       throw new Error(`"${ref.relPath || path.basename(abs)}" isn't a folder any more.`)
     }
     return listProseDocs(abs, limit)
@@ -411,7 +416,7 @@ export class ProseConfigService {
       const rel = path.relative(srcAssets, from)
       const to = path.join(destAssets, rel)
       const link = `${PROSE_ASSETS_DIR}/${rel.split(path.sep).join('/')}`
-      const existing = statOrNull(to)
+      const existing = statIfExists(to)
       if (existing && !fs.readFileSync(to).equals(fs.readFileSync(from))) {
         throw new Error(
           `The wiki already has a different "${link}". Rename one of the images, then retry.`
@@ -480,7 +485,7 @@ export class ProseConfigService {
     const bindings = this.bindings()
     const src = this.toDisk(ref, bindings)
     const abs = this.absPath(src, bindings)
-    if (!PROSE_MARKDOWN_RE.test(abs) || !statOrNull(abs)?.isFile()) {
+    if (!PROSE_MARKDOWN_RE.test(abs) || !statIfExists(abs)?.isFile()) {
       throw new Error(`"${src.relPath}" isn't a markdown doc any more. Refresh and retry.`)
     }
     const vault = path.resolve(wikiService.vaultDir())
@@ -500,7 +505,7 @@ export class ProseConfigService {
     const assets = new Set<string>()
     const external = new Set<string>()
     for (const link of listProseRelativeLinks(body, toPosix(abs))) {
-      if (link.target.startsWith(`${assetsDir}/`) && statOrNull(link.target)?.isFile()) {
+      if (link.target.startsWith(`${assetsDir}/`) && statIfExists(link.target)?.isFile()) {
         assets.add(path.normalize(link.target))
       } else {
         external.add(link.dest)
@@ -534,7 +539,7 @@ export class ProseConfigService {
     const bindings = this.bindings()
     const dir = this.toDisk(folder, bindings)
     const dirAbs = this.absPath(dir, bindings)
-    if (!statOrNull(dirAbs)?.isDirectory()) {
+    if (!statIfExists(dirAbs)?.isDirectory()) {
       throw new Error(
         `"${dir.relPath || path.basename(dirAbs)}" isn't a folder any more. Refresh and retry.`
       )
@@ -668,6 +673,11 @@ export class ProseConfigService {
     }
     return state
   }
+}
+
+/** `p`'s stats, or undefined when nothing is there. Prose's sync paths only. */
+function statIfExists(p: string): fs.Stats | undefined {
+  return fs.statSync(p, { throwIfNoEntry: false })
 }
 
 function toPosix(p: string): string {

@@ -20,9 +20,9 @@ import { isAlive } from './ProjectClaimRegistry'
 
 // ── Shared core ─────────────────────────────────────────────────────────────
 
-export function statOrNull(p: string): fs.Stats | null {
+export async function statOrNull(p: string): Promise<fs.Stats | null> {
   try {
-    return fs.statSync(p)
+    return await fs.promises.stat(p)
   } catch {
     // path does not exist (or is unreadable): the caller treats it as absent
     return null
@@ -30,9 +30,9 @@ export function statOrNull(p: string): fs.Stats | null {
 }
 
 /** Like `statOrNull`, but a symlink (even a dangling one) counts as present. */
-function lstatOrNull(p: string): fs.Stats | null {
+async function lstatOrNull(p: string): Promise<fs.Stats | null> {
   try {
-    return fs.lstatSync(p)
+    return await fs.promises.lstat(p)
   } catch {
     // nothing at this path: the caller treats it as absent
     return null
@@ -89,24 +89,27 @@ function realEntryPath(abs: string): string {
  * inode under the new name is a case-only rename on a case-insensitive
  * filesystem, which is allowed.
  */
-export function assertMovable(srcAbs: string, dstAbs: string, view = 'the navigator'): void {
+export async function assertMovable(
+  srcAbs: string,
+  dstAbs: string,
+  view = 'the navigator'
+): Promise<void> {
   const realDstDir = realpathOrAncestor(path.dirname(dstAbs)) ?? path.dirname(dstAbs)
   if (isInside(realDstDir, realEntryPath(srcAbs))) {
     throw new Error(`Can't move "${path.basename(srcAbs)}" into itself.`)
   }
-  if (!statOrNull(path.dirname(dstAbs))?.isDirectory()) {
+  if (!(await statOrNull(path.dirname(dstAbs)))?.isDirectory()) {
     throw new Error(`The destination folder no longer exists. Refresh ${view} and retry.`)
   }
-  const existing = lstatOrNull(dstAbs)
-  const src = lstatOrNull(srcAbs)
+  const [existing, src] = await Promise.all([lstatOrNull(dstAbs), lstatOrNull(srcAbs)])
   if (existing && !(src && sameEntry(existing, src))) {
     throw describeFsError({ code: 'EEXIST' }, path.basename(dstAbs), path.dirname(dstAbs))
   }
 }
 
-export function renameEntry(srcAbs: string, dstAbs: string): void {
+export async function renameEntry(srcAbs: string, dstAbs: string): Promise<void> {
   try {
-    fs.renameSync(srcAbs, dstAbs)
+    await fs.promises.rename(srcAbs, dstAbs)
   } catch (err) {
     throw describeFsError(err, path.basename(dstAbs), path.dirname(dstAbs))
   }
@@ -128,19 +131,23 @@ export async function trashPath(
 }
 
 /** The fs:duplicate name for `name` in `dir`: the first free `base_001.ext`. */
-export function freeSiblingName(dir: string, name: string, taken?: Set<string>): string {
+export async function freeSiblingName(
+  dir: string,
+  name: string,
+  taken?: Set<string>
+): Promise<string> {
   const ext = path.extname(name)
   const base = path.basename(name, ext)
   for (let n = 1; ; n++) {
     const candidate = `${base}_${String(n).padStart(3, '0')}${ext}`
-    if (!taken?.has(candidate) && !lstatOrNull(path.join(dir, candidate))) return candidate
+    if (!taken?.has(candidate) && !(await lstatOrNull(path.join(dir, candidate)))) return candidate
   }
 }
 
 /** Rename, falling back to copy + remove when the two paths are on different drives. */
 async function moveAcrossDevices(from: string, to: string): Promise<void> {
   try {
-    fs.renameSync(from, to)
+    await fs.promises.rename(from, to)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
     await fs.promises.cp(from, to, {
@@ -207,29 +214,30 @@ export class FileOpsService {
     options: FileTransferOptions = {}
   ): Promise<FileTransferResult> {
     const target = path.resolve(targetDir)
-    const targetRoot = this.folderRoot(target)
+    const targetRoot = await this.folderRoot(target)
     const realTarget = realpathOrAncestor(target) ?? target
-    const items = topLevel(sources).filter((src) => {
+    const items: string[] = []
+    for (const src of topLevel(sources)) {
       const name = path.basename(src)
       if (this.entryRoot(src) !== targetRoot) {
         throw new Error(
           `Can't move "${name}" to another workspace folder. Copy it there instead, then delete the original.`
         )
       }
-      if (!lstatOrNull(src)) {
+      if (!(await lstatOrNull(src))) {
         throw new Error(`"${name}" no longer exists. Refresh the Explorer and retry.`)
       }
       if (isInside(realTarget, realEntryPath(src))) {
         throw new Error(`Can't move "${name}" into itself.`)
       }
-      return path.join(target, name) !== src
-    })
-    const plan = this.plan(items, target, options.onCollision ?? 'fail', 'move')
+      if (path.join(target, name) !== src) items.push(src)
+    }
+    const plan = await this.plan(items, target, options.onCollision ?? 'fail', 'move')
     if (plan.conflicts.length) return { done: [], skipped: [], conflicts: plan.conflicts }
 
     return this.run(plan.steps, plan.skipped, 'move', async ({ from, to, replace }) => {
       if (replace) await trashPath(to, this.deps.trashItem)
-      else assertMovable(from, to, EXPLORER)
+      else await assertMovable(from, to, EXPLORER)
       try {
         await moveAcrossDevices(from, to)
       } catch (err) {
@@ -250,17 +258,18 @@ export class FileOpsService {
     options: FileTransferOptions = {}
   ): Promise<FileTransferResult> {
     const target = path.resolve(targetDir)
-    this.folderRoot(target)
+    await this.folderRoot(target)
     const realTarget = realpathOrAncestor(target) ?? target
     const items = topLevel(sources)
     for (const src of items) {
       const name = path.basename(src)
-      if (!lstatOrNull(src)) throw new Error(`"${name}" no longer exists. Check it and retry.`)
+      if (!(await lstatOrNull(src)))
+        throw new Error(`"${name}" no longer exists. Check it and retry.`)
       if (isInside(realTarget, realEntryPath(src))) {
         throw new Error(`Can't copy "${name}" into itself. Pick a folder outside it.`)
       }
     }
-    const plan = this.plan(items, target, options.onCollision ?? 'fail', 'copy')
+    const plan = await this.plan(items, target, options.onCollision ?? 'fail', 'copy')
     if (plan.conflicts.length) return { done: [], skipped: [], conflicts: plan.conflicts }
 
     return this.run(plan.steps, plan.skipped, 'copy', async ({ from, to, replace }) => {
@@ -288,7 +297,7 @@ export class FileOpsService {
     if (sources.length === 0) throw new Error('Nothing to delete.')
     for (const src of sources) {
       this.entryRoot(src)
-      if (!lstatOrNull(src)) {
+      if (!(await lstatOrNull(src))) {
         throw new Error(`"${path.basename(src)}" no longer exists. It may already be deleted.`)
       }
     }
@@ -302,8 +311,8 @@ export class FileOpsService {
       }))
     }
     try {
-      fs.mkdirSync(dir, { recursive: true })
-      writeManifest(dir, manifest)
+      await fs.promises.mkdir(dir, { recursive: true })
+      await writeManifest(dir, manifest)
     } catch (err) {
       throw new Error(
         `Couldn't prepare the delete in ${this.deps.trashDir}: ${errorText(err)}. Nothing was deleted; check that folder's permissions.`
@@ -314,7 +323,7 @@ export class FileOpsService {
     for (const entry of manifest.entries) {
       const staged = path.join(dir, entry.staged)
       try {
-        fs.mkdirSync(path.dirname(staged))
+        await fs.promises.mkdir(path.dirname(staged))
         await moveAcrossDevices(entry.origin, staged)
         moved.push(entry)
       } catch (err) {
@@ -327,7 +336,7 @@ export class FileOpsService {
             stuck.push(done.origin)
           }
         }
-        if (stuck.length === 0) fs.rmSync(dir, { recursive: true, force: true })
+        if (stuck.length === 0) await fs.promises.rm(dir, { recursive: true, force: true })
         const failed = describeFsError(
           err,
           path.basename(entry.origin),
@@ -350,11 +359,12 @@ export class FileOpsService {
    */
   async restoreStaged(stageId: string): Promise<string[]> {
     const dir = this.stageDir(stageId)
-    const manifest = readManifest(dir)
+    const manifest = await readManifest(dir)
     if (!manifest) {
       throw new Error("That delete can't be undone any more: it has already gone to the trash.")
     }
-    const taken = manifest.entries.filter((e) => lstatOrNull(e.origin))
+    const present = await Promise.all(manifest.entries.map((e) => lstatOrNull(e.origin)))
+    const taken = manifest.entries.filter((_, i) => present[i])
     if (taken.length) {
       const names = taken.map((e) => `"${path.basename(e.origin)}"`).join(', ')
       throw new Error(
@@ -368,10 +378,10 @@ export class FileOpsService {
     while (remaining.length) {
       const entry = remaining[0]
       try {
-        fs.mkdirSync(path.dirname(entry.origin), { recursive: true })
+        await fs.promises.mkdir(path.dirname(entry.origin), { recursive: true })
         await moveAcrossDevices(path.join(dir, entry.staged), entry.origin)
       } catch (err) {
-        writeManifest(dir, { ...manifest, entries: remaining })
+        await writeManifest(dir, { ...manifest, entries: remaining })
         throw new Error(
           `Couldn't restore "${path.basename(entry.origin)}": ${describeFsError(err, path.basename(entry.origin), path.dirname(entry.origin), EXPLORER).message} Undo again to retry.`
         )
@@ -379,18 +389,18 @@ export class FileOpsService {
       restored.push(entry.origin)
       remaining.shift()
     }
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
     return restored
   }
 
   /** Send a stage's entries to the OS trash. A stage that is already gone is a no-op. */
   async flushStaged(stageId: string): Promise<void> {
     const dir = this.stageDir(stageId)
-    if (!fs.existsSync(dir)) return
-    for (const slot of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!(await lstatOrNull(dir))) return
+    for (const slot of await fs.promises.readdir(dir, { withFileTypes: true })) {
       if (!slot.isDirectory()) continue
       const slotDir = path.join(dir, slot.name)
-      for (const name of fs.readdirSync(slotDir)) {
+      for (const name of await fs.promises.readdir(slotDir)) {
         await trashPath(
           path.join(slotDir, name),
           this.deps.trashItem,
@@ -398,7 +408,7 @@ export class FileOpsService {
         )
       }
     }
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 
   /**
@@ -409,18 +419,18 @@ export class FileOpsService {
   async flushAll(which: 'own' | 'orphaned'): Promise<void> {
     let ids: string[]
     try {
-      ids = fs.readdirSync(this.deps.trashDir).filter((id) => STAGE_ID_RE.test(id))
+      ids = (await fs.promises.readdir(this.deps.trashDir)).filter((id) => STAGE_ID_RE.test(id))
     } catch {
       // no holding area yet (nothing was ever staged): nothing to flush
       return
     }
     for (const id of ids) {
       const dir = path.join(this.deps.trashDir, id)
-      const manifest = readManifest(dir)
+      const manifest = await readManifest(dir)
       const owned = manifest?.pid === process.pid
       if (which === 'own' && !owned) continue
       if (which === 'orphaned') {
-        if (manifest ? isAlive(manifest.pid) : isFresh(dir)) continue
+        if (manifest ? isAlive(manifest.pid) : await isFresh(dir)) continue
       }
       try {
         await this.flushStaged(id)
@@ -436,12 +446,12 @@ export class FileOpsService {
    * Resolve collisions for `items` going into `target`. With `fail`, every clash
    * (including two sources with one name) is listed and no steps run.
    */
-  private plan(
+  private async plan(
     items: string[],
     target: string,
     policy: FileCollisionPolicy,
     op: 'move' | 'copy'
-  ): { steps: Step[]; skipped: string[]; conflicts: string[] } {
+  ): Promise<{ steps: Step[]; skipped: string[]; conflicts: string[] }> {
     const steps: Step[] = []
     const skipped: string[] = []
     const conflicts: string[] = []
@@ -449,9 +459,9 @@ export class FileOpsService {
     for (const from of items) {
       const name = path.basename(from)
       let to = path.join(target, name)
-      const existing = lstatOrNull(to)
+      const existing = await lstatOrNull(to)
       // The source itself under this name: its own folder, or a case variant of it.
-      const isSelf = !!existing && sameEntry(existing, fs.lstatSync(from))
+      const isSelf = !!existing && sameEntry(existing, await fs.promises.lstat(from))
       const clash = claimed.has(name) || (!!existing && !(op === 'move' && isSelf))
       let replace = false
       if (clash) {
@@ -464,7 +474,7 @@ export class FileOpsService {
           continue
         }
         if (policy === 'keepBoth') {
-          to = path.join(target, freeSiblingName(target, name, claimed))
+          to = path.join(target, await freeSiblingName(target, name, claimed))
         } else if (claimed.has(name)) {
           throw new Error(`Two of the items are named "${name}". Rename one, then retry.`)
         } else if (isInside(realEntryPath(from), realEntryPath(to))) {
@@ -511,14 +521,14 @@ export class FileOpsService {
   }
 
   /** The root of a folder that receives entries; it must be a real folder in the workspace. */
-  private folderRoot(dir: string): string {
+  private async folderRoot(dir: string): Promise<string> {
     const root = this.rootContaining(dir)
     if (!root) {
       throw new Error(
         `"${path.basename(dir) || dir}" is outside the workspace. Pick a folder in it.`
       )
     }
-    if (!statOrNull(dir)?.isDirectory()) {
+    if (!(await statOrNull(dir))?.isDirectory()) {
       throw new Error(`The destination folder no longer exists. Refresh the Explorer and retry.`)
     }
     return root
@@ -552,18 +562,19 @@ function sameEntry(a: fs.Stats, b: fs.Stats): boolean {
   return a.ino === b.ino && a.dev === b.dev
 }
 
-function isFresh(dir: string): boolean {
-  const stat = statOrNull(dir)
+async function isFresh(dir: string): Promise<boolean> {
+  const stat = await statOrNull(dir)
   return !!stat && Date.now() - stat.mtimeMs < UNMANIFESTED_GRACE_MS
 }
 
-function writeManifest(dir: string, manifest: StageManifest): void {
-  fs.writeFileSync(path.join(dir, MANIFEST), JSON.stringify(manifest), 'utf8')
+async function writeManifest(dir: string, manifest: StageManifest): Promise<void> {
+  await fs.promises.writeFile(path.join(dir, MANIFEST), JSON.stringify(manifest), 'utf8')
 }
 
-function readManifest(dir: string): StageManifest | null {
+async function readManifest(dir: string): Promise<StageManifest | null> {
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')) as StageManifest
+    const raw = await fs.promises.readFile(path.join(dir, MANIFEST), 'utf8')
+    const parsed = JSON.parse(raw) as StageManifest
     return typeof parsed?.pid === 'number' && Array.isArray(parsed.entries) ? parsed : null
   } catch {
     // manifest missing or corrupt: the stage is treated as unowned
