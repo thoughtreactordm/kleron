@@ -614,7 +614,8 @@ import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
-import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
@@ -648,6 +649,7 @@ const props = defineProps<{
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
+const { workspaceMode } = storeToRefs(layoutStore)
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()

@@ -339,7 +339,8 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { useLayoutStore, workspaceMode, presetsForMode } from '@renderer/stores/layout'
+import { useLayoutStore, presetsForMode } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
@@ -381,6 +382,7 @@ const codeStore = useCodeStore()
 const commandPalette = useCommandPaletteStore()
 const { commands, registerAction } = useCommandRegistry()
 const layoutStore = useLayoutStore()
+const { workspaceMode } = storeToRefs(layoutStore)
 const onboardingStore = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()

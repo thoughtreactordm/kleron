@@ -8,6 +8,7 @@ import type { ChatMessage } from '../../types'
 import { notifyError } from '@renderer/utils/notifyError'
 import { DRAFT_KEY, STREAM_PREFIX } from './shared'
 import type { RemovedTurn } from './types'
+import { onAppEvent } from '@renderer/utils/appEvents'
 import type { TurnsContext } from './context'
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
@@ -62,6 +63,8 @@ export function createTurns(c: TurnsContext) {
     delete session.worktreePath
     endSession(convId)
   }
+  // worktrees sits below chat and announces the removal instead (WS47-6).
+  onAppEvent('worktree:conversation-unbound', ({ convId }) => unbindChatWorktree(convId))
 
   /**
    * Update the most recent CLI session id (from stream-json init) and persist it.

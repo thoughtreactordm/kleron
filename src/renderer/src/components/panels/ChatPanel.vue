@@ -20,7 +20,8 @@ import { computed, watch } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import Chat from './chat/Chat.vue'
 import { useChatStore } from '@renderer/stores/chat'
-import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { parsePanelId } from '@shared/panelId'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 
@@ -34,6 +35,7 @@ const props = defineProps<{
 
 const chatStore = useChatStore()
 const layout = useLayoutStore()
+const { workspaceMode } = storeToRefs(layout)
 
 const panelId = computed(() => props.params?.api?.id ?? '')
 const conversationId = computed(() => {

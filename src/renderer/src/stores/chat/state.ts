@@ -6,7 +6,7 @@ import { ensureKiroModelsForAgent } from '@renderer/composables/useKiroModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { reportCritical } from '@shared/errorStrategy'
 import { notifyError } from '@renderer/utils/notifyError'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../../types'
 import { atHub } from '../../composables/hubState'
 import { useAppStore } from '@renderer/stores/app'
@@ -26,6 +26,7 @@ import {
   STREAM_PREFIX,
   turnStep
 } from './shared'
+import { useChatRoutingStore } from './routing'
 import type { AgentActivity, ChatSession, ConversationChrome, ConversationState } from './types'
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
@@ -75,7 +76,16 @@ export function createChatState() {
     spaceEpoch += 1
   }
   const droppedConvIds = reactive(new Set<string>())
-  const closedSpaceConvIds = reactive(new Set<string>())
+  // Routing lives a layer down so the stores below chat can ask it (WS47-6).
+  const routing = useChatRoutingStore()
+  const {
+    terminalOwner,
+    convSpace,
+    closedSpaceConvIds,
+    ownerKeyOf,
+    convIdForTerminal,
+    spaceOfConversation
+  } = routing
 
   /**
    * True once a conversation's project has closed or its DB write was dropped
@@ -225,20 +235,7 @@ export function createChatState() {
   const convStates = reactive(new Map<string, ConversationState>())
   convStates.set(DRAFT_KEY, newConversationState())
 
-  /** Terminal id → owning conversation key. The authoritative routing map. */
-  const terminalOwner = new Map<string, string>()
   const agentActivity = reactive(new Map<string, AgentActivity>())
-
-  /**
-   * Owning conversation id for a terminal, for cross-store routing (agentRuns).
-   * Resolves stream terminals via the `stream:{convId}` convention and one-shot/
-   * ollama terminals via the recorded owner map. Returns null for the draft
-   * thread or an unknown terminal.
-   */
-  function convIdForTerminal(terminalId: string): string | null {
-    const key = ownerKeyOf(terminalId)
-    return key && key !== DRAFT_KEY ? key : null
-  }
 
   function ensureConvState(key: string): ConversationState {
     let s = convStates.get(key)
@@ -281,22 +278,6 @@ export function createChatState() {
     return convStates.get(keyFor(convId)) ?? convStates.get(DRAFT_KEY)!
   }
 
-  /**
-   * Owning conversation key for a terminal. Prefers the recorded owner, falls
-   * back to the `stream:{convId}` convention so reattached/streamed sessions
-   * resolve even if the owner map was never populated (e.g. after restart).
-   * Returns null only for an unknown non-stream terminal.
-   */
-  function ownerKeyOf(terminalId: string): string | null {
-    const owner = terminalOwner.get(terminalId)
-    if (owner) return closedSpaceConvIds.has(owner) ? null : owner
-    if (terminalId.startsWith(STREAM_PREFIX)) {
-      const convId = terminalId.slice(STREAM_PREFIX.length)
-      return closedSpaceConvIds.has(convId) ? null : convId
-    }
-    return null
-  }
-
   // ── UI focus (decoupled from stream/session state) ──────────────────────
   // The Hub chat and each live space's chats keep their own focus (spec-hub,
   // WS35-11). Only one of them is on screen, and going Hub ↔ space or space ↔
@@ -310,19 +291,17 @@ export function createChatState() {
   }))
   /** The shown space's focus. */
   const _spaceConvId = spaceSlotsByChat.field('focus')
-  /**
-   * The space each space chat belongs to, recorded when its space's list
-   * loads. A space's close drops exactly these threads. Kept after the close
-   * (it is tiny), so every store's close handler can still ask, whatever order
-   * they run in. Hub chats never appear here.
-   */
-  const convSpace = new Map<string, SpaceId>()
   const _currentConvId = computed<string | null>({
     get: () => (atHub.value ? _hubConvId.value : _spaceConvId.value),
     set: (id) => {
       if (atHub.value) _hubConvId.value = id
       else _spaceConvId.value = id
     }
+  })
+  // contextCards reads the focused tray from routing; sync so no read sees a stale id.
+  watch(_currentConvId, (id) => routing.setFocusedConversation(id), {
+    immediate: true,
+    flush: 'sync'
   })
   /** The Hub chat's conversation, whether or not the Hub is up (null = its draft). */
   const hubConversationId = computed(() => _hubConvId.value)
@@ -354,11 +333,6 @@ export function createChatState() {
   /** A live space's focused conversation, shown or not. */
   function spaceConversationIdFor(spaceId: SpaceId | null): string | null {
     return spaceSlotsByChat.peek(spaceId)?.focus ?? null
-  }
-
-  /** The live space a space chat belongs to, or null (a Hub chat, or not loaded). */
-  function spaceOfConversation(convId: string): SpaceId | null {
-    return convSpace.get(convId) ?? null
   }
 
   /**

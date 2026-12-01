@@ -1,6 +1,6 @@
 // SQLite persistence, hydration, windowing and LRU eviction (WS47-6).
 
-import { dockviewApi } from '../layout'
+import { dockviewApi } from '../dockviewApi'
 import { parsePanelId } from '@shared/panelId'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -12,6 +12,7 @@ import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { perfSpan } from '../../utils/perfMarks'
 import type { AgentBrand } from '@shared/adapters/types'
 import { DRAFT_KEY, parseEffort, toRuntimeMessage } from './shared'
+import { onAppEvent } from '@renderer/utils/appEvents'
 import type { HydrationContext } from './context'
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
@@ -138,6 +139,13 @@ export function createHydration(c: HydrationContext) {
     p.then(clear, clear)
     return p
   }
+
+  // backgroundTasks sits below chat and announces runs to persist (WS47-6).
+  onAppEvent('chat:subagent-run-changed', ({ convId, taskId, task, steps }) =>
+    runConvWrite(convId, 'subagent run', () =>
+      window.api.chatUpsertSubagentRun({ conversationId: convId, taskId, task, steps })
+    ).then(() => undefined)
+  )
 
   function persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
     return trackPersist(msg.id, writeMessage(conversationId, msg))

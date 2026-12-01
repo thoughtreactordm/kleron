@@ -8,10 +8,10 @@
 // are erased at build time and never form a runtime cycle, so they are
 // skipped. Dynamic `import()` is lazy and skipped too.
 //
-// Scopes: src/main/ (must be cycle-free) and src/renderer/src/stores/ (starts
-// with an allowlist of the known store cycles, which WS47's chat-store card
-// empties). An allowlisted cycle may shrink or vanish; it may not grow, and a
-// new one fails.
+// Scopes: src/main/ and src/renderer/src/stores/, both cycle-free. WS47-6
+// emptied the stores allowlist: a store lower in the graph notifies a higher
+// one through `utils/appEvents.ts` and asks shared questions of a store below
+// both (e.g. `stores/chat/routing.ts`). A scope's allowlist may only shrink.
 //
 // Usage: node scripts/audit-cycles.mjs [--list]
 
@@ -28,30 +28,9 @@ const ALIASES = {
 }
 const EXTS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.vue']
 
-/**
- * Known store cycles, one entry per strongly connected component, as
- * repo-relative paths. A component passes when every file in it belongs to a
- * single allowlisted entry. Remove entries as MOD-6 breaks them.
- */
-const STORE_ALLOWLIST = [
-  // chat ↔ layout / contextCards / backgroundTasks / usage, worktrees → chat,
-  // git ↔ layout: the spec's 13 store cycles, one component (MOD-6 breaks them).
-  [
-    'src/renderer/src/stores/backgroundTasks.ts',
-    'src/renderer/src/stores/chat.ts',
-    'src/renderer/src/stores/contextCards.ts',
-    'src/renderer/src/stores/git.ts',
-    'src/renderer/src/stores/layout.ts',
-    'src/renderer/src/stores/terminal.ts',
-    'src/renderer/src/stores/usage.ts',
-    'src/renderer/src/stores/widgets.ts',
-    'src/renderer/src/stores/worktrees.ts'
-  ]
-]
-
 const SCOPES = [
   { name: 'main', dir: 'src/main', allowlist: [] },
-  { name: 'stores', dir: 'src/renderer/src/stores', allowlist: STORE_ALLOWLIST }
+  { name: 'stores', dir: 'src/renderer/src/stores', allowlist: [] }
 ]
 
 function walk(dir, out = []) {

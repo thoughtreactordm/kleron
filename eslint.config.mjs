@@ -83,6 +83,34 @@ export default defineConfig(
       ]
     }
   },
+  {
+    // Layout's module-level globals are written only by the layout store and
+    // its pure helpers. Everything else reads them through the store's getters
+    // (`storeToRefs(useLayoutStore())`) and drags through `setPanelDragging`.
+    // Store tests may still import them to seed those helpers (WS47-6).
+    files: ['src/renderer/**/*.{ts,vue}'],
+    ignores: ['src/renderer/src/stores/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@renderer/stores/layout',
+              importNames: [
+                'isPanelDragging',
+                'autoHideEdges',
+                'workspaceMode',
+                'layoutFlipInProgress'
+              ],
+              message:
+                'Read it from the layout store (storeToRefs(useLayoutStore())); set drags with setPanelDragging.'
+            }
+          ]
+        }
+      ]
+    }
+  },
   eslintConfigPrettier,
   {
     // Unformatted code is an error, not a warning: as a warning it landed in

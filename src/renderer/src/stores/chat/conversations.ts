@@ -8,9 +8,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { SpaceId } from '@shared/spaces'
 import { useAppStore } from '@renderer/stores/app'
 import { useUsageStore } from '@renderer/stores/usage'
-import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
-import { dockviewApi, useLayoutStore } from '../layout'
-import { chatPanelId } from '@shared/panelId'
+import { emitAppEvent } from '@renderer/utils/appEvents'
 import { clampTitle, DEFAULT_CHAT_TITLE, DRAFT_KEY } from './shared'
 import type { ConversationsContext } from './context'
 
@@ -346,16 +344,13 @@ export function createConversations(c: ConversationsContext) {
     // Deleting the chat zone's own conversation closes its panel, which is the
     // one layout event that can hand the zone role (history sidebar) to another
     // group — see chatZoneTrace.ts. Record the delete before anything moves.
-    traceChatZone({
-      event: 'deleteConversation',
-      api: dockviewApi.value,
-      zoneConv: useLayoutStore().chatZoneConvId,
-      data: {
-        conv: conversationId,
-        wasFocused: conversationId === _currentConvId.value,
-        panelGroup: dockviewApi.value?.getPanel(chatPanelId(conversationId))?.group.api.id ?? null
-      }
-    })
+    // The layout store traces it (its listener runs synchronously, here).
+    emitAppEvent('chat:conversation-deleting', {
+      convId: conversationId,
+      wasFocused: conversationId === _currentConvId.value
+    }).catch((err: unknown) =>
+      console.warn('[chat:delete] chat-zone trace failed', err, { convId: conversationId })
+    )
 
     if (conversationId === _currentConvId.value) resetViewState(null)
     if (conversationId === _spaceConvId.value) {
@@ -371,34 +366,8 @@ export function createConversations(c: ConversationsContext) {
       await loadConversations()
     }
 
-    // The chat zone must never empty: closing its only chat drops the group and
-    // the zone role (history sidebar) lands on another one. Put the replacement
-    // in first; that swap also removes the deleted chat's panel. An open chat is
-    // never taken over, so with every other conversation open this is a new one.
-    const layout = useLayoutStore()
-    if (layout.chatZoneConvId === conversationId) {
-      const next = layout.unmountedConversationId() ?? (await createConversation())
-      await layout.replaceChatZoneConversation(next)
-    }
-    closeConversationView(conversationId)
-  }
-
-  /**
-   * Close the mounted view for a conversation without stopping its stream —
-   * used after delete. A popped-out window is closed too. Repair-on-restore
-   * already prunes snapshots whose conversation no longer exists.
-   */
-  function closeConversationView(conversationId: string): void {
-    const id = chatPanelId(conversationId)
-    const layout = useLayoutStore()
-    if (layout.isPoppedOut(id)) {
-      window.api.popoutClose(id).catch((err: unknown) => {
-        console.warn('[chat:delete] could not close the popped-out chat window', err, { id })
-      })
-      layout.handlePopoutClosed(id)
-    }
-    const panel = dockviewApi.value?.getPanel(id)
-    panel?.api.close()
+    // The layout store keeps the chat zone filled and closes the deleted chat's views.
+    await emitAppEvent('chat:conversation-deleted', { convId: conversationId })
   }
 
   /** Set of conversation IDs that currently have active streams or persistent sessions. */
@@ -450,7 +419,6 @@ export function createConversations(c: ConversationsContext) {
     renameConversation,
     togglePin,
     deleteConversation,
-    closeConversationView,
     streamingConversationIds,
     switchConversation,
     startNewChat
