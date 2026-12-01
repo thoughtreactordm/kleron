@@ -46,9 +46,13 @@
         v-if="!expanded && isLong"
         class="pointer-events-none absolute inset-x-0 bottom-2 h-12 bg-gradient-to-t from-[var(--ui-bg)] to-transparent"
       />
+      <!-- The keyboard control for the preview: its click bubbles to the
+           wrapper's toggle, which is the mouse shortcut for the whole area. -->
       <button
         v-if="isLong"
+        type="button"
         class="mt-1 text-xs text-muted hover:text-default transition-colors"
+        :aria-expanded="expanded"
       >
         {{ expanded ? 'Show less' : 'Show more' }}
       </button>

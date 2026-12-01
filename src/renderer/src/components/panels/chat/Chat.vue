@@ -22,6 +22,7 @@
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
         <ChatSidebar
+          :width="sidebarWidth"
           @select="onConversationSelect"
           @new-chat="onNewChat"
           @resize="onSidebarResize"
