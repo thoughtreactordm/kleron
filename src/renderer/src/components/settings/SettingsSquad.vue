@@ -104,7 +104,7 @@
         >
           <template #glyph-cell="{ row }">
             <UIcon
-              name="i-simple-icons-discord"
+              name="simple-icons:discord"
               class="size-5 block"
               :class="row.original.status.dot === 'off' ? 'text-dimmed' : 'text-muted'"
             />
@@ -122,21 +122,24 @@
             </div>
           </template>
 
+          <!-- Justify the block right, not just its text, so the detail sits under the status. -->
           <template #status-cell="{ row }">
-            <div class="min-w-0 text-right">
-              <div class="flex items-center justify-end gap-2">
-                <StatusDot
-                  :status="row.original.status.dot"
-                  :label="row.original.status.text"
-                />
-                <span class="text-sm whitespace-nowrap">{{ row.original.status.text }}</span>
+            <div class="flex justify-end">
+              <div class="min-w-0 text-right">
+                <div class="flex items-center justify-end gap-2">
+                  <StatusDot
+                    :status="row.original.status.dot"
+                    :label="row.original.status.text"
+                  />
+                  <span class="text-sm whitespace-nowrap">{{ row.original.status.text }}</span>
+                </div>
+                <p
+                  v-if="row.original.status.detail"
+                  class="text-xs text-muted truncate max-w-64"
+                >
+                  {{ row.original.status.detail }}
+                </p>
               </div>
-              <p
-                v-if="row.original.status.detail"
-                class="text-xs text-muted truncate max-w-64"
-              >
-                {{ row.original.status.detail }}
-              </p>
             </div>
           </template>
         </InventoryList>
@@ -148,7 +151,7 @@
     <template #crumb>
       <span class="flex items-center gap-2 min-w-0">
         <UIcon
-          name="i-simple-icons-discord"
+          name="simple-icons:discord"
           class="size-5 shrink-0 text-muted"
         />
         <span class="truncate">Discord</span>
