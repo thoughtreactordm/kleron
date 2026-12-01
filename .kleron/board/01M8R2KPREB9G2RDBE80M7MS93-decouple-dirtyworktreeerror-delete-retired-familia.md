@@ -3,16 +3,16 @@ taskId: 01M8R2KPREB9G2RDBE80M7MS93
 title: >-
   Decouple DirtyWorktreeError & delete retired Familiar v1 (WS31) + Telegram
   settings keys
-status: in-review
+status: done
 priority: high
 labels:
   - hardening
   - dead-code
 workstream: WS46
 workstreamId: WS46-2
-order: 0
+order: 2
 created: '2026-12-01T05:52:59.147Z'
-updated: '2026-12-01T06:29:19.852Z'
+updated: '2026-12-01T21:44:12.002Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream A → A2 (placeholder `HYG-2`, decision D2).
 

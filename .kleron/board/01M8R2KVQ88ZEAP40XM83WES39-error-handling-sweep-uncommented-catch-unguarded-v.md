@@ -3,16 +3,16 @@ taskId: 01M8R2KVQ88ZEAP40XM83WES39
 title: >-
   Error-handling sweep: uncommented .catch(), unguarded void window.api.*, bare
   console.*
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
   - error-handling
 workstream: WS46
 workstreamId: WS46-3
-order: 5
+order: 15
 created: '2026-12-01T05:53:04.229Z'
-updated: '2026-12-01T15:08:05.857Z'
+updated: '2026-12-01T21:44:12.741Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream A → A3, first bullet (placeholder `HYG-3`).
 

@@ -4,7 +4,7 @@ title: >-
   Incremental streaming markdown, warm-space pause (TerminalTab WebGL,
   ChatUsageHUD, useNativeViewOverlay), HistoryPanel virtualization & DOM
   hotspots
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
@@ -13,9 +13,9 @@ workstream: WS48
 workstreamId: WS48-6
 dependsOn:
   - 01M8R2N9TFX8RHFHYTF6W47HMK
-order: 5
+order: 17
 created: '2026-12-01T05:54:41.846Z'
-updated: '2026-12-01T21:42:10.050Z'
+updated: '2026-12-01T21:44:12.887Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream C → C3 (placeholder `PRF-6`, decision D6). Independent once WS47's chat-store card (`MOD-6`) lands.
 

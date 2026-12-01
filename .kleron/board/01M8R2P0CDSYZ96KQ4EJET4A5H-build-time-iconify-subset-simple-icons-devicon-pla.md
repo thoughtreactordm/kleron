@@ -3,7 +3,7 @@ taskId: 01M8R2P0CDSYZ96KQ4EJET4A5H
 title: >-
   Build-time Iconify subset (simple-icons + devicon-plain), PanelHost/modal
   defineAsyncComponent & lazy Shiki
-status: in-review
+status: done
 priority: high
 labels:
   - hardening
@@ -13,11 +13,10 @@ workstream: WS48
 workstreamId: WS48-1
 dependsOn:
   - 01M8R2NMTSYVB3KQPYYHB7RQSN
-order: 3
+order: 11
 created: '2026-12-01T05:54:14.539Z'
-updated: '2026-12-01T20:45:17.305Z'
+updated: '2026-12-01T21:44:12.528Z'
 ---
-
 Spec: [[spec-codebase-hardening]] §4 Stream C → C1, bullets 1–3 (placeholder `PRF-1`, decisions D5, D6). Paired with **WS25-22**: use its `perfSpan` boot trace to measure the gains.
 
 ## Scope

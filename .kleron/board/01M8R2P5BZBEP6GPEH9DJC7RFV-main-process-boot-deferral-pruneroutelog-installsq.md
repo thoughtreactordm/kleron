@@ -3,7 +3,7 @@ taskId: 01M8R2P5BZBEP6GPEH9DJC7RFV
 title: >-
   Main-process boot deferral: pruneRouteLog, installSquad,
   restoreLiveSpacesInMain post-window + non-blocking secretsReady
-status: in-review
+status: done
 priority: high
 labels:
   - hardening
@@ -13,11 +13,10 @@ workstream: WS48
 workstreamId: WS48-2
 dependsOn:
   - 01M8R2KPREB9G2RDBE80M7MS93
-order: 2
+order: 7
 created: '2026-12-01T05:54:19.645Z'
-updated: '2026-12-01T21:01:12.308Z'
+updated: '2026-12-01T21:44:12.262Z'
 ---
-
 Spec: [[spec-codebase-hardening]] §4 Stream C → C1, bullets 4–5 (placeholder `PRF-2`, decision D7). Paired with **WS25-22**'s boot trace.
 
 ## Scope (`src/main/index.ts`)

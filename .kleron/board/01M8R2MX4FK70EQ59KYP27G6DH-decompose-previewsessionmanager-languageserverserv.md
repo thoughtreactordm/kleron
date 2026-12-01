@@ -3,7 +3,7 @@ taskId: 01M8R2MX4FK70EQ59KYP27G6DH
 title: >-
   Decompose PreviewSessionManager, LanguageServerService, fat
   gitHandlers/projectHandlers & Kanban checkout release
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS47
 workstreamId: WS47-4
 dependsOn:
   - 01M8R2MGB10YS3ASVQ2GPKXERB
-order: 8
+order: 20
 created: '2026-12-01T05:53:38.445Z'
-updated: '2026-12-01T18:11:33.266Z'
+updated: '2026-12-01T21:44:13.050Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B4, bullets 1–3 (placeholder `MOD-4`).
 

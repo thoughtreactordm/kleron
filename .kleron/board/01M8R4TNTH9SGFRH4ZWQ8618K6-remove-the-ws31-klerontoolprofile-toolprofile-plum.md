@@ -3,7 +3,7 @@ taskId: 01M8R4TNTH9SGFRH4ZWQ8618K6
 title: >-
   Remove the WS31 KleronToolProfile / toolProfile plumbing from adapters and the
   tool gate
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS46
 workstreamId: WS46-6
 dependsOn:
   - 01M8R2KPREB9G2RDBE80M7MS93
-order: 2
+order: 8
 created: '2026-12-01T06:31:44.717Z'
-updated: '2026-12-01T14:55:45.911Z'
+updated: '2026-12-01T21:44:12.316Z'
 ---
 Follow-up to WS46-2 ([[spec-codebase-hardening]] D2). Only the retired WS31 host (deleted in WS46-2) ever set a session's `toolProfile`, so it is now always undefined. The plumbing is still threaded through every adapter.
 

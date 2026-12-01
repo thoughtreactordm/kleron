@@ -3,16 +3,16 @@ taskId: 01M8R2KEYRQRT9H68A4MMRW7BR
 title: >-
   Fix audit-colours #add-row, tsconfig.web scope, shared/chat.ts boundary & dead
   files
-status: in-review
+status: done
 priority: high
 labels:
   - hardening
   - guardrails
 workstream: WS46
 workstreamId: WS46-1
-order: 1
+order: 4
 created: '2026-12-01T05:52:51.159Z'
-updated: '2026-12-01T14:34:09.737Z'
+updated: '2026-12-01T21:44:12.106Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream A → A1 (placeholder `HYG-1`, D9).
 

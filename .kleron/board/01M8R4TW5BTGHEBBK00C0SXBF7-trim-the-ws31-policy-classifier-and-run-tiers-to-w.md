@@ -1,7 +1,7 @@
 ---
 taskId: 01M8R4TW5BTGHEBBK00C0SXBF7
 title: Trim the WS31 policy classifier and run tiers to what Squad uses
-status: in-review
+status: done
 priority: low
 labels:
   - hardening
@@ -10,9 +10,9 @@ workstream: WS46
 workstreamId: WS46-7
 dependsOn:
   - 01M8R2KPREB9G2RDBE80M7MS93
-order: 3
+order: 12
 created: '2026-12-01T06:31:51.209Z'
-updated: '2026-12-01T15:00:22.012Z'
+updated: '2026-12-01T21:44:12.586Z'
 ---
 Follow-up to WS46-2 ([[spec-codebase-hardening]] D2). WS46-2 deleted the PolicyGate. Squad (WS37) only uses `parseShell` (`policy/shell.ts`), `classifyGit` / `classifyGh` / `gitSubcommand` (`policy/git.ts`), `classifyConnector` / `connectorOf` (`policy/connectors.ts`) and `clip` from `policy/classify.ts`.
 

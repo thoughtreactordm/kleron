@@ -3,18 +3,17 @@ taskId: 01M8R2P9FVSVEEWN31A72WGMYS
 title: >-
   Hot main-process async I/O: filesystemHandlers, fileOps, SquadMemory,
   gitConfigGuard
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
   - perf
 workstream: WS48
 workstreamId: WS48-3
-order: 10
+order: 22
 created: '2026-12-01T05:54:23.865Z'
-updated: '2026-12-01T21:08:06.608Z'
+updated: '2026-12-01T21:44:13.139Z'
 ---
-
 Spec: [[spec-codebase-hardening]] §4 Stream C → C2, first bullet (placeholder `PRF-3`, decision D7). Doesn't depend on WS43.
 
 ## Scope

@@ -3,16 +3,16 @@ taskId: 01M8R2M129FEVTPB08VQBFY3HD
 title: >-
   CSS & raw-HTML cleanup: .chat-card* consolidation,
   MediaPanel/ChatFileReference, raw controls → Nuxt UI
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
   - nuxt-ui
 workstream: WS46
 workstreamId: WS46-4
-order: 6
+order: 18
 created: '2026-12-01T05:53:09.703Z'
-updated: '2026-12-01T15:22:28.027Z'
+updated: '2026-12-01T21:44:12.944Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream A → A3, bullets 2–3 (placeholder `HYG-4`, D9). Golden Rule #2.
 

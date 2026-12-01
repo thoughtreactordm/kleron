@@ -1,7 +1,7 @@
 ---
 taskId: 01M8R2M4WHZNK3EDSWY4S65HGH
 title: 'Fix 29 audit:typography findings and wire audit:typography into npm run lint'
-status: in-review
+status: done
 priority: medium
 labels:
   - hardening
@@ -10,9 +10,9 @@ workstream: WS46
 workstreamId: WS46-5
 dependsOn:
   - 01M8R2M129FEVTPB08VQBFY3HD
-order: 0
+order: 3
 created: '2026-12-01T05:53:13.615Z'
-updated: '2026-12-01T15:25:54.949Z'
+updated: '2026-12-01T21:44:12.056Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream A → A3, last bullet (placeholder `HYG-5`, D9).
 
