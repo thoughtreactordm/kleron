@@ -1,9 +1,10 @@
-import { ipcMain, app, shell } from 'electron'
+import { app, shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
 import { isAllowedExternalUrl, validateWidgetManifest } from '../../shared/widgetPolicy'
 import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
+import { handleIpc } from './typedIpc'
 
 /**
  * Fail-closed validation of one `~/.kleron/widgets/<folder>/` directory. Returns
@@ -107,19 +108,19 @@ function scanWidgets(): WidgetDiscoveryResult[] {
 }
 
 export function registerWidgetHandlers(): void {
-  ipcMain.handle('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // Re-scan without an app restart. Identical to discover (discovery is a fresh
   // filesystem read each call); a distinct channel keeps the renderer's reload
   // action explicit. No chokidar in v1.
-  ipcMain.handle('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // The Settings "Source" link. `url` comes from a third-party manifest, so it
   // gets the same http(s)-only rule as the widget capability.
-  ipcMain.handle('widgets:openExternal', async (_e, url: unknown) => {
+  handleIpc('widgets:openExternal', async (_e, url: unknown) => {
     if (!isAllowedExternalUrl(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
   })
 
-  ipcMain.handle('widgets:openFolder', (_e, id: unknown) => openWidgetsFolder(id))
+  handleIpc('widgets:openFolder', (_e, id: unknown) => openWidgetsFolder(id))
 }

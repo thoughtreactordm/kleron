@@ -8,30 +8,31 @@
 // =============================================================================
 
 import { isMac, isWindows } from '@shared/platform'
-import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from 'electron'
+import { BrowserWindow, clipboard, nativeTheme, shell } from 'electron'
 import os from 'os'
 import type { EditCommand } from '@shared/contextMenu'
 import { getMainWindow, setSpacesMenu } from '../window/WindowManager'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
+import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 export function registerWindowHandlers(): void {
   // macOS native Spaces menu (spec-hub H20): only the main window's menu bar shows it
-  ipcMain.on('menu:set-spaces', (event, model: SpacesMenuModel) => {
+  onIpcMessage('menu:set-spaces', (event, model: SpacesMenuModel) => {
     if (event.sender !== getMainWindow()?.webContents) return
     setSpacesMenu(model)
   })
 
-  ipcMain.on('platform:windowsBuild', (event) => {
-    event.returnValue = isWindows() ? Number(os.release().split('.').pop()) || 0 : 0
-  })
+  handleSyncIpc('platform:windowsBuild', () =>
+    isWindows() ? Number(os.release().split('.').pop()) || 0 : 0
+  )
 
-  ipcMain.handle('window:setTitle', (_event, title: string) => {
+  handleIpc('window:setTitle', (_event, title: string) => {
     const mainWindow = getMainWindow()
     if (mainWindow) mainWindow.setTitle(title)
   })
 
-  ipcMain.handle('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
+  handleIpc('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
     if (isMac()) return
     const overlay = symbolColor ? { color, symbolColor } : { color }
     const targets: BrowserWindow[] = []
@@ -45,11 +46,11 @@ export function registerWindowHandlers(): void {
     }
   })
 
-  ipcMain.handle('window:setNativeColorMode', (_event, mode: 'system' | 'light' | 'dark') => {
+  handleIpc('window:setNativeColorMode', (_event, mode: 'system' | 'light' | 'dark') => {
     nativeTheme.themeSource = mode
   })
 
-  ipcMain.handle('shell:openExternal', async (_event, url: string) => {
+  handleIpc('shell:openExternal', async (_event, url: string) => {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       throw new Error('Only HTTP(S) links can be opened')
@@ -63,7 +64,7 @@ export function registerWindowHandlers(): void {
   // that. Renderers show a "copied" affirmation off this boolean, so a silent
   // failure must not read as success. Windows stores text as CRLF, so compare
   // on normalized line endings.
-  ipcMain.handle('clipboard:writeText', async (_event, text: string): Promise<boolean> => {
+  handleIpc('clipboard:writeText', async (_event, text: string): Promise<boolean> => {
     try {
       await clipboard.writeText(text)
     } catch {
@@ -74,22 +75,22 @@ export function registerWindowHandlers(): void {
     return normalize(await clipboard.readText()) === normalize(text)
   })
 
-  ipcMain.handle('clipboard:readText', () => clipboard.readText())
+  handleIpc('clipboard:readText', () => clipboard.readText())
 
   // Edit actions from the context menu (WS12-1) and the top Edit menu (WS12-2).
   // The renderer puts focus + selection back on the target element first, so
   // these run as ordinary Chromium edit commands against the sender's focused
   // frame.
   const editCommands = new Set<EditCommand>(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'])
-  ipcMain.handle('contextMenu:edit', (event, command: EditCommand) => {
+  handleIpc('contextMenu:edit', (event, command: EditCommand) => {
     if (editCommands.has(command)) event.sender[command]()
   })
 
-  ipcMain.handle('contextMenu:replaceMisspelling', (event, word: string) => {
+  handleIpc('contextMenu:replaceMisspelling', (event, word: string) => {
     event.sender.replaceMisspelling(word)
   })
 
-  ipcMain.handle('contextMenu:addToDictionary', (event, word: string) => {
+  handleIpc('contextMenu:addToDictionary', (event, word: string) => {
     event.sender.session.addWordToSpellCheckerDictionary(word)
   })
 }

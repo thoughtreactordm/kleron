@@ -7,7 +7,7 @@
 // lives in services/projectState.
 // =============================================================================
 
-import { app, ipcMain, dialog } from 'electron'
+import { app, dialog } from 'electron'
 import { findSpaceIcon } from '../services/spaceIcon'
 import fs from 'fs'
 import path from 'path'
@@ -89,6 +89,7 @@ import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
 import { languageServerManager } from '../services/LanguageServerService'
 import type { FileWatcherService } from '../services/FileWatcherService'
+import { handleIpc } from './typedIpc'
 
 /** `dialog:openFolder` options. Callers other than Open Project pass their own title. */
 type OpenFolderOptions = { title?: string; defaultPath?: string }
@@ -473,17 +474,17 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   fileWatcher = fileWatcherService
-  ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
+  handleIpc('project:getStartupProject', () => getCurrentProjectPath())
 
   // A space's own app icon for its Spaces strip tile (WS35). Reads only the
   // fixed candidate names in spaceIcon.ts, never an arbitrary path.
-  ipcMain.handle('project:spaceIcon', (_event, dir: string) => findSpaceIcon(dir))
+  handleIpc('project:spaceIcon', (_event, dir: string) => findSpaceIcon(dir))
 
   // Which projects are open in OTHER live instances — the welcome screen badges
   // and disables these so a user never clicks into an already-open project.
-  ipcMain.handle('project:getClaimedByOthers', () => listClaimedByOthers())
+  handleIpc('project:getClaimedByOthers', () => listClaimedByOthers())
   // The live other instance holding a project, or null (H28): a refusal names it.
-  ipcMain.handle('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
+  handleIpc('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
 
   // Forced isolation (WS24-12): with FAFO disallowed a chat needs a worktree,
   // and worktrees need git. The renderer asks on open and offers to initialize.
@@ -491,14 +492,14 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   // answer is unknown, not "not a repo": `false` would block sends and offer
   // `git init` for a project that may well be a repo. Never throws for that,
   // like `git:status`; the write (`project:initGit`) keeps the assertion.
-  ipcMain.handle(
+  handleIpc(
     'project:gitState',
     async (_event, dir: string): Promise<{ isRepo: boolean | null }> => {
       if (getWorkspaceRoots().length === 0) return { isRepo: null }
       return { isRepo: await isGitWorkTree(assertWithinWorkspace(dir)) }
     }
   )
-  ipcMain.handle('project:initGit', async (_event, dir: string) => {
+  handleIpc('project:initGit', async (_event, dir: string) => {
     const resolved = assertWithinWorkspace(dir)
     if (await isGitWorkTree(resolved)) return
     await initProjectRepo(resolved)
@@ -507,20 +508,20 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   // ── Space lifecycle IPC (WS35-9) ─────────────────────────────────────────
   // The renderer opens and shows spaces through these, and a switch between
   // live spaces is a show (WS35-11). Suspend and Close build on them.
-  ipcMain.handle('space:list', () => listLiveSpaces())
-  ipcMain.handle('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
-  ipcMain.handle('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
+  handleIpc('space:list', () => listLiveSpaces())
+  handleIpc('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
+  handleIpc('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
   // Once: the main window's boot reads it for its one notice (H26), and a reload doesn't repeat it.
-  ipcMain.handle('space:takeRestoreFailures', () => {
+  handleIpc('space:takeRestoreFailures', () => {
     const taken = restoreFailures
     restoreFailures = []
     return taken
   })
-  ipcMain.handle('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
+  handleIpc('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
   // Suspend and Close end a space the same way. Only the registry's
   // `suspended` flag (the dimmed tile, H24) tells them apart.
-  ipcMain.handle('space:suspend', (_event, id: SpaceId) => endSpaceInMain(id, true))
-  ipcMain.handle('space:close', (_event, id: SpaceId) => endSpaceInMain(id, false))
+  handleIpc('space:suspend', (_event, id: SpaceId) => endSpaceInMain(id, true))
+  handleIpc('space:close', (_event, id: SpaceId) => endSpaceInMain(id, false))
 
   // ── Workspace registry (WS19-8) ──────────────────────────────────────────
   // The renderer reads the active workspace and drives multi-folder changes
@@ -531,9 +532,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     getMainWindow()?.webContents.send('workspace:changed')
   }
 
-  ipcMain.handle('workspace:get', () => getWorkspace())
+  handleIpc('workspace:get', () => getWorkspace())
 
-  ipcMain.handle('workspace:addFolder', (_event, folderPath: string) => {
+  handleIpc('workspace:addFolder', (_event, folderPath: string) => {
     if (!workspacesEnabled()) return { ok: false as const, reason: 'disabled' as const }
     if (isClaimedByOther(folderPath)) {
       return { ok: false as const, reason: 'claimed' as const }
@@ -550,7 +551,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result
   })
 
-  ipcMain.handle('workspace:removeFolder', (_event, folderId: string) => {
+  handleIpc('workspace:removeFolder', (_event, folderId: string) => {
     const folder = getWorkspace()?.folders.find((f) => f.id === folderId)
     const result = removeFolder(folderId)
     if (result.ok && folder) {
@@ -565,7 +566,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result
   })
 
-  ipcMain.handle('workspace:rename', (_event, folderId: string, name: string) => {
+  handleIpc('workspace:rename', (_event, folderId: string, name: string) => {
     const ok = renameFolder(folderId, name)
     if (ok) {
       persistCurrentWorkspace()
@@ -574,7 +575,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return { ok }
   })
 
-  ipcMain.handle('workspace:renameWorkspace', (_event, name: string) => {
+  handleIpc('workspace:renameWorkspace', (_event, name: string) => {
     const ok = renameWorkspace(name)
     if (ok) {
       persistCurrentWorkspace()
@@ -583,7 +584,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return { ok }
   })
 
-  ipcMain.handle('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
+  handleIpc('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
     if (!setActiveRepo(activeRepo)) return
     // Persist the folder active-repo so it re-selects on reboot; a worktree
     // active-repo is transient and deliberately not persisted (WS19-13).
@@ -593,7 +594,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     broadcastWorkspaceChanged()
   })
 
-  ipcMain.handle('workspace:setPmRoot', (_event, folderId: string) => {
+  handleIpc('workspace:setPmRoot', (_event, folderId: string) => {
     const oldPm = getPmRoot()
     if (!setPmRoot(folderId)) return { ok: false as const }
     const newPm = getPmRoot()
@@ -609,14 +610,14 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return { ok: true as const }
   })
 
-  ipcMain.handle('workspace:saveAs', (_event, filePath: string) => {
+  handleIpc('workspace:saveAs', (_event, filePath: string) => {
     if (!workspacesEnabled()) return { ok: false }
     const ok = saveWorkspaceAs(filePath)
     if (ok) broadcastWorkspaceChanged()
     return { ok }
   })
 
-  ipcMain.handle('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
+  handleIpc('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
       title: opts?.title ?? 'Open Project Folder',
@@ -634,7 +635,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   // Workspace-file save/open dialogs (WS19-16). The dialog just returns a path;
   // the actual serialize/load runs through workspace:saveAs / space:open, so
   // the renderer can record the recent workspace and surface the outcome.
-  ipcMain.handle('dialog:saveWorkspace', async () => {
+  handleIpc('dialog:saveWorkspace', async () => {
     const pmRoot = getPmRoot()
     const result = await dialog.showSaveDialog({
       title: 'Save Workspace As',
@@ -645,7 +646,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result.filePath
   })
 
-  ipcMain.handle('dialog:openWorkspace', async () => {
+  handleIpc('dialog:openWorkspace', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Open Workspace',
       defaultPath: dialogDefaultPath(),

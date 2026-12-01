@@ -8,13 +8,12 @@
 // intentionally bypass it (fs:readDirectory, fs:listAllFiles) still do.
 // =============================================================================
 
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { checkWithinWorkspace } from '../services/projectState'
-import type { FileWatcherService } from '../services/FileWatcherService'
 import {
   describeFsError,
   EXPLORER,
@@ -22,6 +21,7 @@ import {
   type FileOpsService
 } from '../services/fileOps'
 import type { FileTransferOptions, FsExistsResult } from '../../shared/fileOps'
+import { handleIpc } from './typedIpc'
 
 // ── Readable errors (WS26-4) ────────────────────────────────────────────────
 // Same wording as FileOpsService, so every fs:* handler reads alike in a toast.
@@ -140,11 +140,8 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
   return results
 }
 
-export function registerFilesystemHandlers(
-  fileWatcherService: FileWatcherService,
-  fileOps: FileOpsService
-): void {
-  ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
+export function registerFilesystemHandlers(fileOps: FileOpsService): void {
+  handleIpc('fs:readDirectory', async (_event, dirPath: string) => {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true })
     return entries
       .map((e) => ({
@@ -160,14 +157,14 @@ export function registerFilesystemHandlers(
       })
   })
 
-  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
+  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
 
   // Recently-modified project files (WS15 — editor empty state). Same listing as
   // fs:listAllFiles, stat'd and ordered newest-first. The cap is generous
   // because the caller filters by its own notion of an openable file before it
   // slices; returning only a handful here would let a run of images or docs
   // starve the list.
-  ipcMain.handle('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
+  handleIpc('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
     const files = await listProjectFiles(rootDir)
     const stamped: { path: string; modified: number }[] = []
 
@@ -191,18 +188,18 @@ export function registerFilesystemHandlers(
   // File IPC handlers (WS-2)
   // -----------------------------------------------------------------------
 
-  ipcMain.handle('fs:readFile', (_event, filePath: string) =>
+  handleIpc('fs:readFile', (_event, filePath: string) =>
     readOrNull(filePath, (abs) => fs.readFileSync(abs, 'utf-8'))
   )
 
   // Binary read for media (images/audio/video) — returns the raw bytes as a
   // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses
   // this to build an in-memory blob URL; the utf-8 fs:readFile corrupts binary.
-  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) =>
+  handleIpc('fs:readFileBytes', (_event, filePath: string) =>
     readOrNull(filePath, (abs) => fs.readFileSync(abs))
   )
 
-  ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
+  handleIpc('fs:writeFile', (_event, filePath: string, content: string) => {
     const resolved = gate(filePath, 'save')
     readable(resolved, () => {
       fs.mkdirSync(path.dirname(resolved), { recursive: true })
@@ -210,7 +207,7 @@ export function registerFilesystemHandlers(
     })
   })
 
-  ipcMain.handle('screenshot:saveTempFile', (_event, dataUri: string) => {
+  handleIpc('screenshot:saveTempFile', (_event, dataUri: string) => {
     const match = dataUri.match(/^data:image\/(\w+);base64,(.+)$/)
     if (!match) throw new Error('Invalid data URI')
     const ext = match[1]
@@ -228,7 +225,7 @@ export function registerFilesystemHandlers(
   // delivery path — the agent Reads it when the active model can't take inline
   // image blocks. tmpdir (like screenshots) avoids unbounded orphan buildup in
   // userData. Returns the absolute path.
-  ipcMain.handle('attachments:writeImage', (_event, dataUri: string) => {
+  handleIpc('attachments:writeImage', (_event, dataUri: string) => {
     const match = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/)
     if (!match) throw new Error('Invalid image data URI')
     const ext = match[1].split('/')[1]?.split('+')[0] || 'png'
@@ -240,60 +237,54 @@ export function registerFilesystemHandlers(
     return filePath
   })
 
-  ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
+  handleIpc('fs:ensureDir', (_event, dirPath: string) => {
     const resolved = gate(dirPath, 'create')
     readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
   })
 
   // Answers instead of throwing (WS26-4): a path outside every root is
   // `exists: false` with a reason, so the renderer can tell it from a missing file.
-  ipcMain.handle('fs:exists', (_event, filePath: string): FsExistsResult => {
+  handleIpc('fs:exists', (_event, filePath: string): FsExistsResult => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) return { exists: false, reason: check.reason }
     return { exists: fs.existsSync(check.resolved) }
   })
 
-  ipcMain.handle(
-    'fs:createFile',
-    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
-      const resolved = gate(path.join(dirPath, name), 'create')
-      readable(resolved, () => {
-        fs.mkdirSync(path.dirname(resolved), { recursive: true })
-        fs.writeFileSync(resolved, '', 'utf-8')
-      })
-      return resolved
-    }
-  )
+  handleIpc('fs:createFile', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+    const resolved = gate(path.join(dirPath, name), 'create')
+    readable(resolved, () => {
+      fs.mkdirSync(path.dirname(resolved), { recursive: true })
+      fs.writeFileSync(resolved, '', 'utf-8')
+    })
+    return resolved
+  })
 
-  ipcMain.handle('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+  handleIpc('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
     const resolved = gate(path.join(dirPath, name), 'create')
     readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
     return resolved
   })
 
-  ipcMain.handle(
-    'fs:rename',
-    (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
-      const resolvedOld = gate(oldPath, 'rename')
-      const resolvedNew = gate(newPath, 'rename')
-      try {
-        fs.renameSync(resolvedOld, resolvedNew)
-      } catch (err) {
-        // A missing entry is the source; a clash or permission error is the target's.
-        const named = (err as NodeJS.ErrnoException).code === 'ENOENT' ? resolvedOld : resolvedNew
-        throw describeFsError(err, ...where(named))
-      }
+  handleIpc('fs:rename', (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
+    const resolvedOld = gate(oldPath, 'rename')
+    const resolvedNew = gate(newPath, 'rename')
+    try {
+      fs.renameSync(resolvedOld, resolvedNew)
+    } catch (err) {
+      // A missing entry is the source; a clash or permission error is the target's.
+      const named = (err as NodeJS.ErrnoException).code === 'ENOENT' ? resolvedOld : resolvedNew
+      throw describeFsError(err, ...where(named))
     }
-  )
+  })
 
   // Reveal in the OS file manager (WS29-10).
-  ipcMain.handle('fs:reveal', (_event, filepath: string) => {
+  handleIpc('fs:reveal', (_event, filepath: string) => {
     const resolved = gate(filepath, 'reveal')
     if (!fs.existsSync(resolved)) throw describeFsError({ code: 'ENOENT' }, ...where(resolved))
     shell.showItemInFolder(resolved)
   })
 
-  ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
+  handleIpc('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
     const resolved = gate(filepath, 'duplicate')
     const dir = path.dirname(resolved)
     const newPath = path.join(dir, freeSiblingName(dir, path.basename(resolved)))
@@ -305,7 +296,7 @@ export function registerFilesystemHandlers(
   // Move, copy and staged delete (WS29-2) — confinement lives in FileOpsService
   // -----------------------------------------------------------------------
 
-  ipcMain.handle(
+  handleIpc(
     'fs:move',
     (
       _event,
@@ -317,7 +308,7 @@ export function registerFilesystemHandlers(
     ) => fileOps.move(sources, targetDir, options)
   )
 
-  ipcMain.handle(
+  handleIpc(
     'fs:copy',
     (
       _event,
@@ -329,15 +320,7 @@ export function registerFilesystemHandlers(
     ) => fileOps.copy(sources, targetDir, options)
   )
 
-  ipcMain.handle('fs:stageDelete', (_event, paths: string[]) => fileOps.stageDelete(paths))
-  ipcMain.handle('fs:restoreStaged', (_event, stageId: string) => fileOps.restoreStaged(stageId))
-  ipcMain.handle('fs:flushStaged', (_event, stageId: string) => fileOps.flushStaged(stageId))
-
-  // -----------------------------------------------------------------------
-  // File watcher IPC (fs:watch / fs:changed)
-  // -----------------------------------------------------------------------
-
-  ipcMain.handle('fs:unwatch', () => {
-    fileWatcherService.stop()
-  })
+  handleIpc('fs:stageDelete', (_event, paths: string[]) => fileOps.stageDelete(paths))
+  handleIpc('fs:restoreStaged', (_event, stageId: string) => fileOps.restoreStaged(stageId))
+  handleIpc('fs:flushStaged', (_event, stageId: string) => fileOps.flushStaged(stageId))
 }

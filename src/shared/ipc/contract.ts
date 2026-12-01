@@ -1,0 +1,1154 @@
+/**
+ * The typed IPC contract between main and preload (WS47-1, spec-codebase-hardening D3).
+ *
+ * Every renderer ⇄ main channel the preload bridge uses is declared once here:
+ * - `IpcInvokeMap`: `ipcRenderer.invoke` → `ipcMain.handle` request/response channels.
+ * - `IpcSendMap`: fire-and-forget `ipcRenderer.send` → `ipcMain.on` channels.
+ * - `IpcEventMap`: main → renderer pushes (`webContents.send`) the preload subscribes to.
+ * - `IpcSendSyncMap`: the few `ipcRenderer.sendSync` channels read at preload init.
+ *
+ * Each entry is written as a function type, `(…wire args) => result`, where the
+ * args are what crosses the wire (not the `window.api` method's own params).
+ * The `window.api` surface is derived from the preload domain modules
+ * (`src/preload/domains/*`), which call the wrappers below, so a channel's types
+ * live here and nowhere else. Two families stay outside this map on purpose:
+ * preview (`window.kleron.preview`) keeps its own envelope contract in
+ * `src/shared/preview/`, and the renderer diagnostics reporter talks
+ * `DIAG_CHANNELS` over `window.electron.ipcRenderer`.
+ *
+ * src/preload/__tests__/contract.test.ts checks that main registers every
+ * channel here exactly once and that `window.api` reaches each of them.
+ *
+ * This module stays free of `electron` imports so both processes (and tests)
+ * can load it: the wrappers take the Electron object structurally.
+ */
+import type { AgentBrand } from '../adapters/types'
+import type { AgentImageBlock } from '../agentImages'
+import type { RunPricing, RunPricingRequest } from '../agents/runCost'
+import type { AntigravityModelList } from '../antigravityCatalog'
+import type {
+  ArtifactBlockedRequest,
+  ArtifactExportResult,
+  ArtifactMeta,
+  ArtifactOpenPayload,
+  ArtifactRefineRequest,
+  ArtifactRefineRun,
+  ArtifactVersionContent,
+  ArtifactVersionRef
+} from '../artifacts'
+import type { CapabilityMap } from '../capabilities'
+import type {
+  ChatCreateTarget,
+  ChatScope,
+  ChatSearchResult,
+  Conversation,
+  ConversationSummary,
+  CreateConversationInput,
+  CreateMessageInput,
+  PersistedAgentRun,
+  PersistedChatMessage,
+  PersistedSubagentRun,
+  SubagentRunCounts,
+  UpsertAgentRunInput,
+  UpsertSubagentRunInput,
+  UpdateConversationInput,
+  ChatMessagesPage,
+  ChatMessagesPageOptions
+} from '../chatDb'
+import type { EditCommand, EditContextMenuParams } from '../contextMenu'
+import type { DecisionTestOutcome, DecisionTransportId } from '../decision/types'
+import type { LadderStatus, TierLadder } from '../delegate/route'
+import type { DiffPatchResult } from '../diffCard'
+import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
+import type {
+  FamiliarChange,
+  FamiliarDraftCheck,
+  FamiliarLoginItem,
+  Job,
+  SquadAvatar,
+  SquadCardView,
+  SquadList,
+  SquadMemoryItem,
+  SquadMemoryScope
+} from '../familiar/squad'
+import type {
+  SquadAskView,
+  SquadDeliverReply,
+  SquadDeliverRequest,
+  SquadFamiliarStatus,
+  SquadJobLine,
+  SquadMessageRoute,
+  SquadMirrorReply,
+  SquadRosterEntry,
+  SquadSummary
+} from '../familiar/squadThread'
+import type {
+  FileTransferOptions,
+  FileTransferResult,
+  FsExistsResult,
+  StagedDelete
+} from '../fileOps'
+import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
+import type { GitStatusResult } from '../gitHealth'
+import type { CatalogListResult } from '../httpAgentic'
+import type {
+  KanbanBoard,
+  KanbanBoardSnapshot,
+  KanbanCard,
+  KanbanCardCreate,
+  KanbanCardUpdate,
+  TaskBindingsChangedPayload,
+  TaskWorktreeBindInput,
+  TaskWorktreeBinding,
+  Workstream,
+  WorkstreamConfig,
+  WorkstreamCreate,
+  WorkstreamSnapshot,
+  WorkstreamUpdate
+} from '../kanban'
+import type { KiroCatalogResult } from '../kiroCatalog'
+import type {
+  LspAddServerResult,
+  LspDiagnosticsPayload,
+  LspNotification,
+  LspRegistrySnapshot,
+  LspReleasedPayload,
+  LspRemoveServerResult,
+  LspRequestResult,
+  LspResult,
+  LspServerStatus,
+  LspUserServerInput,
+  LspUserServerScope,
+  LspRequestEnvelope,
+  LspRequestKind
+} from '../lsp'
+import type { McpLibraryResult } from '../mcpRegistry'
+import type { NotificationTarget, NotificationToast, NotifyRequest } from '../notifications'
+import type {
+  OllamaDeleteResult,
+  OllamaInstallCommand,
+  OllamaPullProgress,
+  OllamaPullResult,
+  OllamaStatus
+} from '../ollamaRegistry'
+import type { PermissionDecision } from '../permissions'
+import type { PopoutDispatch } from '../popout'
+import type {
+  CreatePreviewSessionOptions,
+  PreviewSession,
+  ProjectSupport
+} from '../preview/preview'
+import type {
+  PreviewBuildConfig,
+  ProjectPreviewConfig,
+  ResolvedPreviewConfig
+} from '../previewConfig'
+import type {
+  ProseAiResult,
+  ProseAiStart,
+  ProseDocListing,
+  ProseEntryResult,
+  ProseImageResult,
+  ProseImageSource,
+  ProseMoveResult,
+  ProsePromotePlan,
+  ProsePromoteResult,
+  ProseRef,
+  ProseSearchResult,
+  ProseState
+} from '../prose'
+import type { ProviderUsageSnapshot } from '../providerUsage'
+import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '../search'
+import type { SettingsSchema } from '../settings'
+import type { SecretSettingKey, SecretsStatus } from '../settings/secrets'
+import type {
+  ClaimHolder,
+  DispatchStatusSnapshot,
+  FamiliarsSkip,
+  HubDispatchReply,
+  HubDispatchRequest,
+  HubJobDispatchRequest,
+  LiveSpace,
+  SpaceEntry,
+  SpaceLifecycleResult,
+  SpaceOpenInput,
+  SpaceOpenResult,
+  SpaceRestoreFailure,
+  SpaceStatusReport,
+  SpaceTag,
+  SpaceUpsert
+} from '../spaces'
+import type { SpacesMenuModel } from '../spacesMenu'
+import type {
+  EnsureSttOptions,
+  SttProviderId as SpeechSttProvider,
+  TranscribeOptions,
+  TtsProviderId as SpeechTtsProvider,
+  WhisperInstallProgress
+} from '../speech/types'
+import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } from '../storage'
+import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
+import type { TerminalShellInfo } from '../terminalShell'
+import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
+import type { WidgetDiscoveryResult } from '../widgets'
+import type {
+  WikiBacklink,
+  WikiDoc,
+  WikiDocCreate,
+  WikiDocUpdate,
+  WikiIndexEntry,
+  WikiResolveResult,
+  WikiSearchResult
+} from '../wiki'
+import type { ActiveRepo, AddFolderResult, RemoveFolderResult, Workspace } from '../workspace'
+import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../worktree'
+
+export interface IpcInvokeMap {
+  // system
+  'dialog:openFolder': (opts?: { title?: string; defaultPath?: string }) => string | null
+  'shell:openExternal': (url: string) => void
+  'clipboard:writeText': (text: string) => boolean
+  'clipboard:readText': () => string
+  'contextMenu:edit': (command: EditCommand) => void
+  'contextMenu:replaceMisspelling': (word: string) => void
+  'contextMenu:addToDictionary': (word: string) => void
+  'window:setTitle': (title: string) => void
+  'screenshot:saveTempFile': (dataUri: string) => string
+  'attachments:writeImage': (dataUri: string) => string
+  'dialog:saveWorkspace': () => string | null
+  'dialog:openWorkspace': () => string | null
+  'window:setTitleBarOverlay': (color: string, symbolColor?: string) => void
+  'window:setNativeColorMode': (mode: 'system' | 'light' | 'dark') => void
+  'notifications:test': () => void
+  'notifications:ntfyTest': () => void
+  'capabilities:detect': () => CapabilityMap
+
+  'capabilities:refresh': () => CapabilityMap
+
+  'editor:openExternal': (
+    filePath: string,
+    line?: number
+  ) => {
+    ok: boolean
+    error?: string
+  }
+  // fs
+  'fs:readDirectory': (dirPath: string) => Array<{
+    name: string
+    path: string
+    type: 'file' | 'directory'
+    ext?: string
+    children?: unknown
+  }>
+
+  'fs:readFile': (filePath: string) => string | null
+  'fs:readFileBytes': (filePath: string) => Uint8Array | null
+  'fs:writeFile': (filePath: string, content: string) => void
+  'fs:ensureDir': (dirPath: string) => void
+  'fs:exists': (filePath: string) => FsExistsResult
+  'fs:createFile': (payload: { dirPath: string; name: string }) => string
+  'fs:createDir': (payload: { dirPath: string; name: string }) => string
+  'fs:rename': (payload: { oldPath: string; newPath: string }) => void
+  'fs:duplicate': (payload: { filepath: string }) => string
+  'fs:move': (payload: {
+    sources: string[]
+    targetDir: string
+    options: FileTransferOptions | undefined
+  }) => FileTransferResult
+  'fs:copy': (payload: {
+    sources: string[]
+    targetDir: string
+    options: FileTransferOptions | undefined
+  }) => FileTransferResult
+  'fs:stageDelete': (paths: string[]) => StagedDelete
+  'fs:restoreStaged': (stageId: string) => string[]
+  'fs:flushStaged': (stageId: string) => void
+  'fs:reveal': (filepath: string) => void
+  'search:start': (opts: SearchStartOptions) => string
+  'search:cancel': (searchId: string) => void
+  'fs:listAllFiles': (rootDir: string) => string[]
+  'fs:recentFiles': (rootDir: string, limit?: number) => { path: string; modified: number }[]
+
+  // terminal
+  'terminal:spawn': (opts: {
+    id: string
+    shell?: string
+    command?: string
+    stdinData?: string
+    cwd?: string
+    env?: Record<string, string>
+    agentId?: string
+    agentBrand?: string
+    headless?: boolean
+  }) => string
+  'terminal:listShells': () => TerminalShellInfo[]
+  'terminal:interrupt': (payload: { id: string }) => void
+  'terminal:kill': (payload: { id: string }) => void
+  // git
+  'git:status': () => GitStatusResult
+  'git:getFileAtRef': (payload: { ref: string; filepath: string }) => string
+  'git:headSha': () => string | null
+  'git:diffNames': (payload: { ref: string }) => string[]
+  'git:stage': (payload: { filepath: string }) => void
+  'git:stageOwnedFile': (payload: { filepath: string }) => boolean
+  'git:unstage': (payload: { filepath: string }) => void
+  'git:commit': (payload: { message: string }) => void
+  'git:amendCommit': (payload: { message: string | undefined }) => void
+  'git:push': () => void
+  'git:pull': () => void
+  'git:fetch': () => void
+  'git:merge': (payload: { branch: string }) => void
+  'git:rebase': (payload: { branch: string }) => void
+  'git:log': (payload: {
+    maxCount: number | undefined
+  }) => { hash: string; fullHash: string; message: string; date: string; refs: string }[]
+
+  'git:graphLog': (payload: { maxCount?: number; scope?: GraphScope }) => RawGraphCommit[]
+
+  'git:remoteUrl': () => string | null
+  'git:branches': () => GitBranchList
+  'git:createBranch': (payload: { name: string; checkout: boolean | undefined }) => void
+  'git:checkoutBranch': (payload: { name: string }) => void
+  'git:fileStatuses': () => { filepath: string; status: string }[]
+  'git:statusesForRoots': (
+    roots: string[]
+  ) => Record<string, { filepath: string; status: string }[]>
+
+  'git:branchesForRoots': (
+    roots: string[]
+  ) => Record<string, { branch: string | null; dirty: boolean }>
+
+  'git:panelStatus': () => {
+    staged: Array<{ path: string; status: string }>
+    unstaged: Array<{ path: string; status: string }>
+    untracked: string[]
+    unpushed: number
+    hasUpstream: boolean
+    ahead: number
+    behind: number
+  }
+  'git:stagedDiff': () => string
+  'git:diffPatch': (payload: {
+    ref: string
+    cwd: string | undefined
+    exclude: string[] | undefined
+  }) => DiffPatchResult
+  'git:stash': () => void
+  'git:stashPop': () => void
+  'git:discardAll': () => void
+  'git:discardFile': (payload: { filepath: string }) => void
+  'worktree:create': (opts: { projectPath: string; agentLabel: string; terminalId: string }) => {
+    id: string
+    branch: string
+    path: string
+    status: string
+    agentLabel: string
+    terminalId: string
+    createdAt: string
+  }
+  'worktree:list': (folderPath?: string) => Array<{
+    id: string
+    branch: string
+    path: string
+    status: string
+    agentLabel: string
+    terminalId: string
+    createdAt: string
+  }> | null
+  'worktree:merge': (payload: { branchName: string; worktreePath: string | undefined }) => {
+    success: boolean
+    merged: boolean
+    error?: string
+  }
+  'worktree:discard': (payload: { wtPath: string; branchName: string }) => void
+  'worktree:applyToIndex': (payload: {
+    worktreeId: string
+    folderPath: string | undefined
+  }) => WorktreeApplyResult
+  'worktree:changes': (payload: { worktreeId: string; folderPath: string | undefined }) => {
+    files: WorktreeFileChange[]
+  }
+  'worktree:churn': (payload: {
+    worktreeId: string
+    folderPath: string | undefined
+  }) => WorktreeChurn
+  'worktree:discardChanges': (payload: {
+    worktreeId: string
+    folderPath: string | undefined
+  }) => void
+  'worktree:getDiff': (payload: { branchName: string; worktreePath: string | undefined }) => {
+    files: string[]
+    patches: Record<string, string>
+  }
+  'task:bindWorktree': (input: TaskWorktreeBindInput) => TaskWorktreeBinding
+
+  'task:unbindWorktree': (taskId: string) => void
+  'task:listBindings': () => TaskWorktreeBinding[]
+
+  // settings
+  'store:get': (payload: { key: string }) => unknown
+  'store:set': (payload: { key: string; value: unknown }) => void
+  'settings:get': (key: keyof SettingsSchema) => unknown
+  'settings:getAll': () => Record<string, unknown>
+  'settings:set': (key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => void
+  'settings:reset': (key: keyof SettingsSchema) => void
+  'settings:getOverrideKeys': () => string[]
+  'settings:switchMode': (mode: string, resetCustomizations: boolean) => void
+  'settings:openFile': () => void
+  'settings:getFilePath': () => string
+  'settings:writeFile': (content: string) => void
+  'secrets:status': () => SecretsStatus
+
+  'secrets:set': (key: SecretSettingKey, value: string) => void
+  'secrets:clear': (key: SecretSettingKey) => void
+  'theme:noctaliaStatus': () => NoctaliaStatus
+  'theme:noctaliaRetry': () => NoctaliaStatus
+  'theme:noctaliaSetup': (version: NoctaliaVersion) => NoctaliaSetupResult
+  'storage:usage': () => StorageUsage
+  'storage:chatDetail': (hash: string) => ChatDbDetail
+
+  'storage:run': (action: StorageAction) => StorageActionResult
+
+  'storage:compact': (hash: string) => StorageActionResult
+
+  // workspace
+  'project:getStartupProject': () => string | null
+  'project:spaceIcon': (dir: string) => string | null
+  'spaces:list': () => SpaceEntry[]
+  'spaces:upsert': (input: SpaceUpsert) => SpaceEntry
+  'spaces:setPinned': (id: string, pinned: boolean) => SpaceEntry
+
+  'spaces:setFamiliarsOff': (id: string, off: boolean) => SpaceEntry
+
+  'spaces:familiarsSkip': (id: string) => FamiliarsSkip | null
+
+  'spaces:reorderPins': (ids: string[]) => SpaceEntry[]
+
+  'spaces:rename': (id: string, name: string) => SpaceEntry
+  'spaces:remove': (id: string) => void
+  'spaces:reveal': (id: string) => void
+  'hub:dispatch-status': (chatId: string) => DispatchStatusSnapshot | null
+
+  'space:list': () => LiveSpace[]
+  'space:open': (input: SpaceOpenInput) => SpaceOpenResult
+  'space:show': (id: string) => SpaceLifecycleResult
+
+  'space:takeRestoreFailures': () => SpaceRestoreFailure[]
+
+  'space:hide': (id?: string) => SpaceLifecycleResult
+
+  'space:suspend': (id: string) => SpaceLifecycleResult
+
+  'space:close': (id: string) => SpaceLifecycleResult
+
+  'project:getClaimedByOthers': () => string[]
+  'project:gitState': (dir: string) => { isRepo: boolean | null }
+  'project:initGit': (dir: string) => void
+  'project:claimHolder': (projectPath: string) => ClaimHolder | null
+
+  'workspace:get': () => Workspace | null
+  'workspace:addFolder': (folderPath: string) => AddFolderResult
+
+  'workspace:removeFolder': (folderId: string) => RemoveFolderResult
+
+  'workspace:rename': (folderId: string, name: string) => { ok: boolean }
+  'workspace:renameWorkspace': (name: string) => { ok: boolean }
+  'workspace:setActiveRepo': (activeRepo: ActiveRepo) => void
+  'workspace:setPmRoot': (folderId: string) => { ok: boolean }
+  'workspace:saveAs': (filePath: string) => { ok: boolean }
+  // squad
+  'squad:dev-start-job': (input: {
+    familiar: string
+    space: string
+    cardId?: string
+    message?: string
+  }) => Job
+
+  'squad:board': (spaceId: string) => SquadCardView[]
+
+  'squad:assign': (input: { spaceId: string; cardIds: string[]; familiar: string }) => void
+  'squad:answer-route': (input: { askId: string; familiar: string }) => void
+  'squad:roster': () => SquadRosterEntry[]
+
+  'squad:status': () => SquadFamiliarStatus[]
+
+  'squad:asks': () => SquadAskView[]
+
+  'squad:act-ask': (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) => unknown
+  'squad:retry-job': (input: { jobId: string; hint: string }) => void
+  'squad:stuck-to-todo': (input: { jobId: string }) => void
+  'squad:job': (jobId: string) => Job | null
+
+  'squad:stop-job': (input: { jobId: string }) => Job
+  'squad:take-over': (input: { jobId: string }) => Job
+  'squad:summary': () => SquadSummary | null
+
+  'squad:pause': (input: { familiar?: string; paused: boolean }) => void
+  'squad:list': () => SquadList
+  'squad:avatar-renders': (renders: { familiar: string; png: string }[]) => void
+  'squad:set-on': (input: { familiar: string; on: boolean }) => SquadList
+
+  'squad:set-look': (input: { familiar: string; avatar: SquadAvatar }) => SquadList
+
+  'squad:reset-built-in': (input: { familiar: string }) => SquadList
+
+  'squad:remove': (input: { familiar: string }) => SquadList
+
+  'squad:restore-built-ins': () => SquadList
+
+  'squad:draft-familiar': (sentence: string) => FamiliarDraftCheck
+
+  'squad:check-familiar': (file: string) => FamiliarDraftCheck
+
+  'squad:add-familiar': (file: string) => SquadList
+
+  'squad:domain-file': (familiar: string) => string
+  'squad:memory': () => SquadMemoryItem[]
+
+  'squad:forget-memory': (input: { id: string; scope: SquadMemoryScope }) => void
+  'squad:jobs': (familiar: string) => Job[]
+  'squad:route-message': (text: string) => SquadMessageRoute
+
+  'squad:summarize-thread': (input: { name: string; transcript: string }) => string | null
+  'squad:compact-thread': (input: {
+    conversationId: string
+    foldIds: string[]
+    summary: Omit<CreateMessageInput, 'sortOrder'>
+  }) => void
+  'familiar:loginItem': () => FamiliarLoginItem
+
+  'familiar:connectorStatus': () => FamiliarConnectorStatus
+
+  'familiar:connectorPair': () => ConnectorPairCode
+
+  'familiar:connectorUnpair': () => void
+  'familiar:connectorTest': () => void
+  // agents
+  'delegator:ladderStatus': (ladder: TierLadder) => LadderStatus
+
+  'delegator:suggestLadder': () => TierLadder
+
+  'delegator:geminiModels': () => Array<{ id: string; label?: string }>
+  'mcpLibrary:list': () => McpLibraryResult
+
+  'ollama:generate': (payload: {
+    prompt: string
+    model: string
+    format: 'json' | undefined
+  }) =>
+    | { ok: true; result: string }
+    | { ok: false; error: { type: string; message: string; model?: string } }
+
+  'ollama:chat': (payload: {
+    messages: { role: string; content: string }[]
+    model: string
+    format: 'json' | undefined
+  }) =>
+    | { ok: true; result: string }
+    | { ok: false; error: { type: string; message: string; model?: string } }
+
+  'ollama:chatStream': (payload: {
+    sessionId: string
+    messages: { role: string; content: string }[]
+    model: string
+    numCtx: number | undefined
+  }) =>
+    | { ok: true; aborted?: boolean }
+    | { ok: false; error: { type: string; message: string; model?: string } }
+
+  'ollama:listModels': () =>
+    | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
+    | { ok: false; error: { type: string; message: string } }
+
+  'ollama:modelCapabilities': (payload: { model: string }) => { tools: boolean }
+  'ollama:pull': (payload: { model: string }) => OllamaPullResult
+
+  'ollama:delete': (payload: { model: string }) => OllamaDeleteResult
+
+  'ollama:detect': () => OllamaStatus
+  'usage:get': (brand: AgentBrand) => ProviderUsageSnapshot | null
+
+  'usage:getAll': () => ProviderUsageSnapshot[]
+
+  'usage:refresh': (brand: AgentBrand) => ProviderUsageSnapshot
+
+  'usage:activity': (brand: AgentBrand) => void
+  'usage:probeSignIn': () => void
+  'usage:background': (brands: AgentBrand[]) => void
+  'ollama:installCommand': () => OllamaInstallCommand
+
+  'ollama:openExternal': (url: string) => void
+  'httpAgentic:listModels': (
+    brand: AgentBrand,
+    arg1: { force: boolean } | undefined
+  ) => CatalogListResult
+  'httpAgentic:runPricing': (reqs: RunPricingRequest[]) => Record<string, RunPricing | null>
+
+  'antigravity:listModels': (payload: boolean) => AntigravityModelList
+
+  'antigravity:isInstalled': () => boolean
+  'kiro:listModels': (payload: boolean) => KiroCatalogResult
+
+  'kleronMcp:issueSession': (opts: {
+    conversationId: string
+    brand: AgentBrand
+    agentLabel?: string
+    transport?: 'one-shot' | 'stream-session'
+    terminalId?: string
+    wantsConfigFile?: boolean
+  }) => {
+    url: string
+    port: number
+    sessionToken: string
+    bearerToken: string
+    headerAuthUrl: string
+    configFilePath?: string
+  }
+  'kleronMcp:bindTerminal': (sessionToken: string, terminalId: string) => void
+  'kleronMcp:revokeByConversation': (conversationId: string) => void
+  'kleronMcp:isInteractionDetached': (requestId: string) => boolean
+  'kleronMcp:status': () => {
+    running: boolean
+    port?: number
+    sessions: { conversationId: string; brand: string; bound: boolean }[]
+  }
+  'kleronMcp:restart': () => void
+  // kanban
+  'decision:test': (transport?: DecisionTransportId) => DecisionTestOutcome
+
+  'kanban:isInitialized': () => boolean
+  'kanban:init': () => KanbanBoard
+  'kanban:getBoard': (root?: string) => KanbanBoardSnapshot | null
+
+  'kanban:listCards': (filter?: { status?: string }) => KanbanCard[]
+
+  'kanban:getCard': (taskId: string) => KanbanCard | null
+
+  'kanban:createCard': (input: KanbanCardCreate) => KanbanCard
+
+  'kanban:updateCard': (taskId: string, patch: KanbanCardUpdate) => KanbanCard
+
+  'kanban:moveCard': (taskId: string, status: string, order?: number) => KanbanCard
+
+  'kanban:deleteCard': (taskId: string) => boolean
+  'kanban:getCardPath': (taskId: string) => string | null
+  'workstream:getSnapshot': () => WorkstreamSnapshot
+
+  'workstream:list': () => Workstream[]
+  'workstream:get': (tag: string) => Workstream | null
+
+  'workstream:resolveConfig': () => WorkstreamConfig
+
+  'workstream:create': (input: WorkstreamCreate) => Workstream
+
+  'workstream:update': (tag: string, patch: WorkstreamUpdate) => Workstream
+
+  'workstream:delete': (tag: string) => boolean
+  'workstream:setProjectConfig': (config: Partial<WorkstreamConfig> | null) => void
+  // chat
+  'slashCommands:list': (
+    projectPath?: string
+  ) => Array<{ name: string; description: string; argumentHint?: string; source: string }>
+
+  'chat:createConversation': (
+    input: CreateConversationInput,
+    scope?: ChatCreateTarget
+  ) => Conversation
+
+  'chat:getConversation': (id: string) => Conversation | null
+
+  'chat:listConversations': (scope?: ChatScope) => Conversation[]
+
+  'chat:listConversationSummaries': (scope?: ChatScope) => ConversationSummary[]
+
+  'chat:updateConversation': (payload: {
+    id: string
+    input: UpdateConversationInput
+  }) => void | null
+  'chat:deleteConversation': (id: string) => void | null
+  'chat:addMessage': (payload: {
+    conversationId: string
+    input: CreateMessageInput
+  }) => PersistedChatMessage | null
+
+  'chat:getMessages': (
+    conversationId: string,
+    options?: ChatMessagesPageOptions
+  ) => PersistedChatMessage[] | ChatMessagesPage
+  'chat:deleteMessage': (payload: { conversationId: string; messageId: string }) => void | null
+  'chat:searchMessages': (query: string, scope?: ChatScope) => ChatSearchResult[]
+
+  'chat:pruneConversations': (maxCount: number, scope?: ChatScope) => number
+  'chat:upsertAgentRun': (input: UpsertAgentRunInput) => void | null
+  'chat:listAgentRuns': () => PersistedAgentRun[]
+
+  'chat:deleteAgentRun': (conversationId: string, model: string) => void | null
+  'chat:upsertSubagentRun': (input: UpsertSubagentRunInput) => void | null
+  'chat:listSubagentRuns': (conversationId: string) => PersistedSubagentRun[]
+
+  'chat:countSubagentRuns': () => Record<string, SubagentRunCounts>
+
+  'claudeStream:start': (opts: {
+    conversationId: string
+    cwd: string
+    model?: string
+    effort?: string
+    resumeSessionId?: string
+    /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+    forkSession?: boolean
+    brand?: AgentBrand
+    agentLabel?: string
+  }) => string
+  'claudeStream:sendUser': (
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[]
+  ) => boolean
+  'claudeStream:interrupt': (conversationId: string, opts?: { endCommands?: boolean }) => void
+  'claudeStream:setPermissionMode': (
+    conversationId: string,
+    mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+  ) => boolean
+  'claudeStream:respondToPermission': (
+    conversationId: string,
+    decision: PermissionDecision
+  ) => {
+    delivered: boolean
+    needsResume: boolean
+  }
+  'claudeStream:end': (conversationId: string) => void
+  'claudeStream:isAlive': (conversationId: string) => boolean
+  'claudeStream:getAgent': (conversationId: string) => {
+    brand: AgentBrand
+    model?: string
+  } | null
+  'claudeStream:lostResume': (conversationId: string) => boolean
+  'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
+  // speech
+  'speech:synthesize': (payload: {
+    id: string
+    provider: SpeechTtsProvider
+    opts: { text: string; voice?: string; rate?: number }
+  }) =>
+    | { ok: true; result: { audio: Uint8Array; mime: 'audio/wav' } }
+    | { ok: false; error: { type: string; message: string } }
+
+  'speech:listVoices': (payload: {
+    provider: SpeechTtsProvider
+  }) =>
+    | { ok: true; result: Array<{ id: string; label: string; lang: string }> }
+    | { ok: false; error: { type: string; message: string } }
+
+  'speech:transcribe': (payload: {
+    id: string
+    provider: SpeechSttProvider
+    opts: TranscribeOptions
+  }) =>
+    { ok: true; result: { text: string } } | { ok: false; error: { type: string; message: string } }
+
+  'speech:ensureWhisper': (payload: {
+    opts: EnsureSttOptions
+  }) => { ok: true } | { ok: false; error: { type: string; message: string } }
+
+  // editor
+  'formatter:resolveConfig': () => {
+    biome: Record<string, unknown> | null
+  }
+  'formatter:prettier-format': (payload: {
+    source: string
+    filePath: string
+  }) =>
+    | { ok: true; code: string }
+    | { ok: false; error: string }
+    | { fallback: true; config: Record<string, unknown> | null }
+
+  'formatter:biome-format': (payload: {
+    source: string
+    languageId: string
+    filePath: string | undefined
+  }) => { ok: true; code: string } | { ok: false; error: string }
+
+  'rust:format': (payload: {
+    source: string
+    filePath: string
+  }) => { ok: true; code: string } | { ok: false; error: string }
+
+  // The result's shape follows `payload.kind`; lspRequest narrows it per call.
+  'lsp:request': (payload: LspRequestEnvelope) => LspResult<LspRequestResult<LspRequestKind>>
+  'lsp:status': () => LspServerStatus[]
+  'lsp:languages': () => string[]
+  'lsp:registry': () => LspRegistrySnapshot
+  'lsp:addUserServer': (
+    input: LspUserServerInput,
+    at?: { scope?: LspUserServerScope; index?: number }
+  ) => LspAddServerResult
+  'lsp:updateUserServer': (
+    scope: LspUserServerScope,
+    id: string,
+    input: LspUserServerInput
+  ) => LspAddServerResult
+  'lsp:removeUserServer': (scope: LspUserServerScope, id: string) => LspRemoveServerResult
+  // preview
+  'preview:detectSupport': (projectRoot: string) => ProjectSupport
+
+  'preview:create': (opts: CreatePreviewSessionOptions) => PreviewSession
+
+  'preview:start': (sessionId: string) => PreviewSession
+
+  'preview:stop': (sessionId: string) => void
+  'preview:sleep': (sessionId: string) => void
+  'preview:wake': (sessionId: string) => PreviewSession
+
+  'preview:restart': (sessionId: string) => PreviewSession
+
+  'preview:list': () => Array<PreviewSession>
+
+  'preview:sendCommand': (payload: {
+    sessionId: string
+    method: string
+    params: object | undefined
+  }) => unknown
+  'preview:capturePage': (sessionId: string) => string | null
+  'preview:revokeAgentControl': (conversationId: string) => void
+  'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig
+
+  'preview-config:setConfigs': (configs: PreviewBuildConfig[], projectPath?: string) => void
+  'preview-config:setActive': (id: string, projectPath?: string) => void
+  // widgets
+  'widgets:discover': () => WidgetDiscoveryResult[]
+  'widgets:reload': () => WidgetDiscoveryResult[]
+  'widgets:openExternal': (url: string) => void
+  'widgets:openFolder': (id?: string) => void
+  'widgets:call': (req: {
+    widgetId: string
+    name: string
+    args?: Record<string, unknown>
+  }) => { ok: true; data?: unknown } | { ok: false; error: string }
+
+  // wiki
+  'wiki:list': () => WikiDoc[]
+  'wiki:read': (name: string) => WikiDoc | null
+  'wiki:create': (input: WikiDocCreate) => WikiDoc
+  'wiki:update': (name: string, patch: WikiDocUpdate) => WikiDoc
+  'wiki:delete': (name: string) => boolean
+  'wiki:search': (query: string) => WikiSearchResult[]
+
+  'wiki:resolveLink': (target: string) => WikiResolveResult
+
+  'wiki:getBacklinks': (target: string) => WikiBacklink[]
+
+  'wiki:getIndex': () => WikiIndexEntry[]
+  'prose:get-config': () => ProseState
+  'prose:pin': (ref: ProseRef, label?: string) => ProseState
+  'prose:unpin': (pinId: string) => ProseState
+  'prose:set-pin-label': (pinId: string, label: string | null) => ProseState
+
+  'prose:set-favorite': (ref: ProseRef, favorite: boolean) => ProseState
+
+  'prose:set-order': (folder: ProseRef, names: string[]) => ProseState
+
+  'prose:create-doc': (folder: ProseRef, input: string) => ProseEntryResult
+
+  'prose:create-folder': (folder: ProseRef, name: string) => ProseEntryResult
+
+  'prose:move': (
+    from: ProseRef,
+    toFolder: ProseRef,
+    name: string,
+    order?: string[]
+  ) => ProseMoveResult
+
+  'prose:trash': (ref: ProseRef) => ProseEntryResult
+  'prose:touch-recent': (ref: ProseRef) => ProseState
+  'prose:search': (query: string) => ProseSearchResult[] | null
+
+  'prose:list-docs': (folder: ProseRef) => ProseDocListing
+
+  'prose:save-image': (doc: ProseRef, source: ProseImageSource) => ProseImageResult
+
+  'prose:promote-plan': (ref: ProseRef) => ProsePromotePlan
+
+  'prose:promote': (ref: ProseRef, name: string) => ProsePromoteResult
+
+  'prose:ai-start': (prompt: string) => ProseAiStart
+  'prose:ai-await': (jobId: string) => ProseAiResult
+  'prose:ai-cancel': (jobId: string) => boolean
+  // artifacts
+  'artifacts:list': () => ArtifactMeta[]
+  'artifacts:get': (id: string) => ArtifactMeta | null
+
+  'artifacts:readVersion': (
+    id: string,
+    version?: ArtifactVersionRef
+  ) => ArtifactVersionContent | null
+
+  'artifacts:versionPath': (id: string, version?: ArtifactVersionRef) => string | null
+  'artifacts:openView': (id: string, version?: ArtifactVersionRef) => PreviewSession
+
+  'artifacts:closeView': (id: string) => void
+  'artifacts:openExternal': (id: string, version?: ArtifactVersionRef) => ArtifactExportResult
+
+  'artifacts:saveAs': (id: string, version?: ArtifactVersionRef) => ArtifactExportResult
+
+  'artifacts:saveScreenshot': (id: string, dataUri: string) => ArtifactExportResult
+
+  'artifacts:refine': (request: ArtifactRefineRequest) => ArtifactRefineRun
+
+  'artifacts:refineCancel': (runId: string) => boolean
+  'artifacts:refineActive': (artifactId: string) => ArtifactRefineRun | null
+
+  // popout
+  'popout:create': (
+    panelId: string,
+    bounds?: Partial<{ x: number; y: number; width: number; height: number }>,
+    params?: Record<string, unknown>
+  ) => {
+    panelId: string
+  } | null
+  'popout:close': (panelId: string) => void
+  'popout:dockBack': (panelId: string) => void
+  'popout:getParams': (panelId: string) => Record<string, unknown> | null
+  'popout:list': () => string[]
+  'popout:closeAll': () => void
+  'popout:dispatch': (payload: PopoutDispatch) => void
+}
+
+export interface IpcSendMap {
+  // terminal
+  'terminal:input': (payload: { id: string; data: string }) => void
+  'terminal:resize': (payload: { id: string; cols: number; rows: number }) => void
+  // workspace
+  'spaces:set-status': (reports: SpaceStatusReport[]) => void
+  'hub:dispatch-reply': (reply: HubDispatchReply) => void
+  // squad
+  'squad:deliver-reply': (reply: SquadDeliverReply) => void
+  'squad:mirror-reply': (reply: SquadMirrorReply) => void
+  // system
+  'app:close-ack': () => void
+  'app:close-response': (proceed: boolean) => void
+  'menu:set-spaces': (model: SpacesMenuModel) => void
+  'notifications:notify': (req: NotifyRequest) => void
+  // agents
+  'ollama:chatAbort': (payload: { sessionId: string }) => void
+  'ollama:pullAbort': (payload: { model: string }) => void
+  // speech
+  'speech:synthesizeAbort': (payload: { id: string; provider: SpeechTtsProvider }) => void
+  'speech:transcribeAbort': (payload: { id: string; provider: SpeechSttProvider }) => void
+  // editor
+  'lsp:notify': (notification: LspNotification) => void
+  // preview
+  'preview:setBounds': (payload: {
+    sessionId: string
+    bounds: { x: number; y: number; width: number; height: number }
+  }) => void
+  'preview:setVisible': (payload: { sessionId: string; visible: boolean }) => void
+  'preview:setZoom': (payload: { sessionId: string; factor: number }) => void
+}
+
+export interface IpcEventMap {
+  // system
+  'contextMenu:show': (params: EditContextMenuParams) => void
+  'app:request-close': () => void
+  'shortcut:close-tab': () => void
+  'menu:execute': (action: string) => void
+  'notifications:activate': (target: NotificationTarget) => void
+  'notifications:toast': (toast: NotificationToast) => void
+  'kleron:open-preview': (payload: { sessionId: string }) => void
+  'kleron:open-doc': (payload: { path: string }) => void
+  'kleron:open-card': (payload: { taskId: string }) => void
+  'kleron:open-artifact': (payload: ArtifactOpenPayload) => void
+  'kleron:open-project': (payload: { path: string; name: string }) => void
+  // terminal
+  'terminal:data': (payload: { id: string; data: string }) => void
+  'terminal:exit': (payload: { id: string; exitCode: number }) => void
+  'terminal:remote-control-url': (payload: { id: string; url: string }) => void
+  // fs
+  'fs:changed': (payload: { dir: string; root?: string } & Partial<SpaceTag>) => void
+  'search:results': (event: SearchResultsEvent) => void
+  'search:done': (event: SearchDoneEvent) => void
+  // git
+  'git:changed': (
+    payload?: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+  ) => void
+  'task:bindings-changed': (payload: TaskBindingsChangedPayload) => void
+  // workspace
+  'hub:dispatch': (request: HubDispatchRequest) => void
+  'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
+  'spaces:changed': () => void
+  'space:live-changed': (spaces: LiveSpace[]) => void
+  'project:claims-changed': () => void
+  'project:reopen': (path: string) => void
+  'workspace:changed': () => void
+  // squad
+  'squad:changed': () => void
+  'squad:thread-line': (line: SquadJobLine) => void
+  'squad:deliver': (request: SquadDeliverRequest) => void
+  'familiar:changed': (change: FamiliarChange) => void
+  // settings
+  'settings:changed': (settings: Record<string, unknown>, overrideKeys: string[]) => void
+  'settings:openFile': (filePath: string, content: string) => void
+  'secrets:changed': (status: SecretsStatus) => void
+  'theme:noctaliaChanged': (status: NoctaliaStatus) => void
+  // chat
+  /** One event, or a batch flushed together. */
+  'parser:event': (data: StreamEvent | StreamEvent[]) => void
+  'parser:cost': (data: AgentCostData) => void
+  'parser:handoff': (data: HandoffData) => void
+  'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
+  // agents
+  'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
+  'ollama:pullProgress': (payload: OllamaPullProgress) => void
+  'usage:update': (snapshot: ProviderUsageSnapshot) => void
+  'kiro:catalogChanged': (result: KiroCatalogResult) => void
+  'kleronMcp:interaction-cancelled': (payload: {
+    conversationId: string
+    requestId: string
+  }) => void
+  // speech
+  'speech:whisperInstallProgress': (payload: WhisperInstallProgress) => void
+  // editor
+  'lsp:registryChanged': () => void
+  'lsp:diagnostics': (payload: LspDiagnosticsPayload) => void
+  'lsp:serverStatus': (status: LspServerStatus) => void
+  'lsp:released': (payload: LspReleasedPayload) => void
+  // preview
+  'preview:event': (event: { type: string; payload: unknown }) => void
+  'preview:agent-control': (payload: {
+    conversationId: string
+    active: boolean
+    tiers: string[]
+  }) => void
+  'preview-config:changed': (payload: { projectPath: string; config: ProjectPreviewConfig }) => void
+  // kanban
+  'kanban:changed': (tag?: SpaceTag) => void
+  'workstreams:changed': (tag?: SpaceTag) => void
+  // wiki
+  'wiki:changed': (tag?: SpaceTag) => void
+  'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void
+  // artifacts
+  'artifacts:refine-state': (run: ArtifactRefineRun) => void
+  'artifacts:blocked-request': (blocked: ArtifactBlockedRequest) => void
+  // popout
+  'popout:closed': (panelId: string) => void
+  'popout:dockBack': (panelId: string, params?: Record<string, unknown>) => void
+  'popout:dispatch': (payload: PopoutDispatch) => void
+}
+
+export interface IpcSendSyncMap {
+  // core
+  'platform:windowsBuild': () => number
+  'diagnostics:enabled': () => boolean
+  // settings
+  'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
+}
+
+export type IpcInvokeChannel = keyof IpcInvokeMap
+export type IpcSendChannel = keyof IpcSendMap
+export type IpcEventChannel = keyof IpcEventMap
+export type IpcSendSyncChannel = keyof IpcSendSyncMap
+
+type ArgsOf<F> = F extends (...args: infer A) => unknown ? A : never
+type ResultOf<F> = F extends (...args: never[]) => infer R ? R : never
+
+/** The wire args of an invoke channel. */
+export type IpcInvokeArgs<C extends IpcInvokeChannel> = ArgsOf<IpcInvokeMap[C]>
+/** What an invoke channel's main handler resolves with. */
+export type IpcInvokeResult<C extends IpcInvokeChannel> = ResultOf<IpcInvokeMap[C]>
+export type IpcSendArgs<C extends IpcSendChannel> = ArgsOf<IpcSendMap[C]>
+export type IpcEventArgs<C extends IpcEventChannel> = ArgsOf<IpcEventMap[C]>
+export type IpcSendSyncArgs<C extends IpcSendSyncChannel> = ArgsOf<IpcSendSyncMap[C]>
+export type IpcSendSyncResult<C extends IpcSendSyncChannel> = ResultOf<IpcSendSyncMap[C]>
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- structural stand-ins for Electron's own any-typed signatures */
+/** The slice of Electron's `ipcRenderer` the client needs. */
+export interface IpcRendererLike {
+  invoke(channel: string, ...args: any[]): Promise<any>
+  send(channel: string, ...args: any[]): void
+  sendSync(channel: string, ...args: any[]): any
+  on(channel: string, listener: (event: any, ...args: any[]) => void): unknown
+  removeListener(channel: string, listener: (...args: any[]) => void): unknown
+}
+
+/** The slice of Electron's `ipcMain` the host needs. */
+export interface IpcMainLike<InvokeEvent, MessageEvent> {
+  handle(channel: string, listener: (event: InvokeEvent, ...args: any[]) => unknown): void
+  on(channel: string, listener: (event: MessageEvent, ...args: any[]) => void): unknown
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** Typed renderer-side wrappers over an `ipcRenderer`. */
+export function createIpcClient(ipc: IpcRendererLike): {
+  invokeIpc<C extends IpcInvokeChannel>(
+    channel: C,
+    ...args: IpcInvokeArgs<C>
+  ): Promise<IpcInvokeResult<C>>
+  sendIpc<C extends IpcSendChannel>(channel: C, ...args: IpcSendArgs<C>): void
+  sendSyncIpc<C extends IpcSendSyncChannel>(
+    channel: C,
+    ...args: IpcSendSyncArgs<C>
+  ): IpcSendSyncResult<C>
+  /** Subscribe to a main → renderer push; returns the unsubscribe. */
+  onIpc<C extends IpcEventChannel>(
+    channel: C,
+    callback: (...args: IpcEventArgs<C>) => void
+  ): () => void
+} {
+  return {
+    invokeIpc: (channel, ...args) => ipc.invoke(channel, ...args),
+    sendIpc: (channel, ...args) => ipc.send(channel, ...args),
+    sendSyncIpc: (channel, ...args) => ipc.sendSync(channel, ...args),
+    onIpc: (channel, callback) => {
+      const handler = (_event: unknown, ...args: unknown[]): void =>
+        (callback as (...a: unknown[]) => void)(...args)
+      ipc.on(channel, handler)
+      return () => {
+        ipc.removeListener(channel, handler)
+      }
+    }
+  }
+}
+
+/**
+ * Typed main-side wrappers over an `ipcMain`. The handler types are wrapped in
+ * `NoInfer` so the channel alone picks the contract entry, and a handler's
+ * object literals are checked against it (`ok: true` stays a literal).
+ */
+export function createIpcHost<InvokeEvent, MessageEvent>(
+  ipc: IpcMainLike<InvokeEvent, MessageEvent>
+): {
+  /** `ipcMain.handle` checked against `IpcInvokeMap`. */
+  handleIpc<C extends IpcInvokeChannel>(
+    channel: C,
+    handler: NoInfer<
+      (
+        event: InvokeEvent,
+        ...args: IpcInvokeArgs<C>
+      ) => IpcInvokeResult<C> | Promise<IpcInvokeResult<C>>
+    >
+  ): void
+  /** `ipcMain.on` checked against `IpcSendMap`. */
+  onIpc<C extends IpcSendChannel>(
+    channel: C,
+    listener: NoInfer<(event: MessageEvent, ...args: IpcSendArgs<C>) => void>
+  ): void
+  /** An `IpcSendSyncMap` channel: the handler's return becomes `event.returnValue`. */
+  handleSyncIpc<C extends IpcSendSyncChannel>(
+    channel: C,
+    handler: NoInfer<(event: MessageEvent, ...args: IpcSendSyncArgs<C>) => IpcSendSyncResult<C>>
+  ): void
+} {
+  return {
+    handleIpc: (channel, handler) =>
+      ipc.handle(channel, handler as (event: InvokeEvent, ...args: unknown[]) => unknown),
+    onIpc: (channel, listener) => {
+      ipc.on(channel, listener as (event: MessageEvent, ...args: unknown[]) => void)
+    },
+    handleSyncIpc: (channel, handler) => {
+      ipc.on(channel, (event, ...args) => {
+        ;(event as { returnValue: unknown }).returnValue = (
+          handler as (event: MessageEvent, ...args: unknown[]) => unknown
+        )(event, ...args)
+      })
+    }
+  }
+}

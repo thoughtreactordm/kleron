@@ -7,7 +7,6 @@
 // on) are preserved exactly.
 // =============================================================================
 
-import { ipcMain } from 'electron'
 import {
   listShells,
   spawnTerminal,
@@ -17,27 +16,28 @@ import {
   killTerminal,
   type TerminalSpawnOptions
 } from '../terminal/TerminalManager'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 export function registerTerminalHandlers(): void {
-  ipcMain.handle('terminal:listShells', () => listShells())
+  handleIpc('terminal:listShells', () => listShells())
 
-  ipcMain.handle('terminal:spawn', (_event, opts: TerminalSpawnOptions) => {
+  handleIpc('terminal:spawn', (_event, opts: TerminalSpawnOptions) => {
     return spawnTerminal(opts)
   })
 
-  ipcMain.on('terminal:input', (_event, payload: { id: string; data: string }) => {
+  onIpcMessage('terminal:input', (_event, payload: { id: string; data: string }) => {
     writeTerminal(payload)
   })
 
-  ipcMain.on('terminal:resize', (_event, payload: { id: string; cols: number; rows: number }) => {
+  onIpcMessage('terminal:resize', (_event, payload: { id: string; cols: number; rows: number }) => {
     resizeTerminal(payload)
   })
 
-  ipcMain.handle('terminal:interrupt', (_event, payload: { id: string }) => {
+  handleIpc('terminal:interrupt', (_event, payload: { id: string }) => {
     interruptTerminal(payload)
   })
 
-  ipcMain.handle('terminal:kill', (_event, payload: { id: string }) => {
+  handleIpc('terminal:kill', (_event, payload: { id: string }) => {
     killTerminal(payload)
   })
 }

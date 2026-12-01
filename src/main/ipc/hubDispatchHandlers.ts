@@ -7,7 +7,6 @@
 // chat started in that space would. The window answers once the chat exists,
 // before the turn runs, so the tool returns at once (MCP calls die at 60s).
 import { randomUUID } from 'crypto'
-import { ipcMain } from 'electron'
 import { getMainWindow } from '../window/WindowManager'
 import { openSpaceInMain } from './projectHandlers'
 import { getSpaceEntry } from './spaceHandlers'
@@ -42,6 +41,7 @@ import {
   type HubJobDispatchRequest,
   type SpaceId
 } from '../../shared/spaces'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 /** How long the window gets to create the chat. Well inside the 60s MCP limit. */
 const REPLY_TIMEOUT_MS = 30_000
@@ -243,14 +243,14 @@ function read(chatId: string): DispatchedChat | null {
 
 export function registerHubDispatchHandlers(): void {
   setHubChatsBackend({ dispatch, dispatchHub, read })
-  ipcMain.handle('hub:dispatch-status', (_event, chatId: unknown) =>
+  handleIpc('hub:dispatch-status', (_event, chatId: unknown) =>
     typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
   )
   // The Hub's space cards and Squad box show what automatic runs skip.
-  ipcMain.handle('spaces:familiarsSkip', (_event, id: unknown) =>
+  handleIpc('spaces:familiarsSkip', (_event, id: unknown) =>
     typeof id === 'string' ? familiarsSkip(id) : null
   )
-  ipcMain.on('hub:dispatch-reply', (event, reply: HubDispatchReply) => {
+  onIpcMessage('hub:dispatch-reply', (event, reply: HubDispatchReply) => {
     if (event.sender !== getMainWindow()?.webContents) return
     if (reply && typeof reply.requestId === 'string') pending.get(reply.requestId)?.(reply)
   })

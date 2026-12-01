@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import {
   createConversation,
   getConversation,
@@ -30,6 +29,7 @@ import type {
   UpsertAgentRunInput,
   UpsertSubagentRunInput
 } from '../../shared/chatDb'
+import { handleIpc } from './typedIpc'
 
 export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): void {
   // Routing (which db each call lands in) lives in services/chatDbRouting, so
@@ -59,7 +59,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return pmRoot
   }
 
-  ipcMain.handle(
+  handleIpc(
     'chat:createConversation',
     (_event, input: CreateConversationInput, target?: ChatCreateTarget) => {
       const projectKey = createKey(target)
@@ -69,7 +69,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     }
   )
 
-  ipcMain.handle('chat:getConversation', (_event, id: string) => {
+  handleIpc('chat:getConversation', (_event, id: string) => {
     const projectKey = projectFor(id)
     if (!projectKey) return null
     const conversation = getConversation(projectKey, id)
@@ -77,7 +77,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return conversation
   })
 
-  ipcMain.handle('chat:listConversations', (_event, scope?: ChatScope) => {
+  handleIpc('chat:listConversations', (_event, scope?: ChatScope) => {
     const projectKey = scopeKey(scope)
     const conversations = getAllConversations(projectKey)
     pin(
@@ -87,7 +87,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return conversations
   })
 
-  ipcMain.handle('chat:listConversationSummaries', (_event, scope?: ChatScope) => {
+  handleIpc('chat:listConversationSummaries', (_event, scope?: ChatScope) => {
     const projectKey = scopeKey(scope)
     const summaries = getConversationSummaries(projectKey)
     pin(
@@ -97,7 +97,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return summaries
   })
 
-  ipcMain.handle(
+  handleIpc(
     'chat:updateConversation',
     (_event, { id, input }: { id: string; input: UpdateConversationInput }) => {
       const projectKey = projectFor(id)
@@ -107,7 +107,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     }
   )
 
-  ipcMain.handle('chat:deleteConversation', (_event, id: string) => {
+  handleIpc('chat:deleteConversation', (_event, id: string) => {
     const projectKey = projectFor(id)
     if (!projectKey) return dropped('deleteConversation', id)
     deleteConversation(projectKey, id)
@@ -115,7 +115,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     return undefined
   })
 
-  ipcMain.handle(
+  handleIpc(
     'chat:addMessage',
     (_event, { conversationId, input }: { conversationId: string; input: CreateMessageInput }) => {
       const projectKey = projectFor(conversationId)
@@ -126,7 +126,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
 
   // With `options` → paged envelope ({ messages, hasMore, nextBeforeSortOrder });
   // without → the full ascending history (legacy shape, unchanged).
-  ipcMain.handle(
+  handleIpc(
     'chat:getMessages',
     (_event, conversationId: string, options?: ChatMessagesPageOptions) => {
       const projectKey = projectFor(conversationId) ?? requireProject()
@@ -138,7 +138,7 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
 
   // Routed like `chat:addMessage`, by the conversation's own db: the open
   // project's would miss a row its insert put elsewhere, and the row survives.
-  ipcMain.handle(
+  handleIpc(
     'chat:deleteMessage',
     (_event, { conversationId, messageId }: { conversationId: string; messageId: string }) => {
       const projectKey = projectFor(conversationId)
@@ -148,44 +148,44 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     }
   )
 
-  ipcMain.handle('chat:searchMessages', (_event, query: string, scope?: ChatScope) => {
+  handleIpc('chat:searchMessages', (_event, query: string, scope?: ChatScope) => {
     return searchMessages(scopeKey(scope), query)
   })
 
-  ipcMain.handle('chat:pruneConversations', (_event, maxCount: number, scope?: ChatScope) => {
+  handleIpc('chat:pruneConversations', (_event, maxCount: number, scope?: ChatScope) => {
     return pruneConversations(scopeKey(scope), maxCount)
   })
 
-  ipcMain.handle('chat:upsertAgentRun', (_event, input: UpsertAgentRunInput) => {
+  handleIpc('chat:upsertAgentRun', (_event, input: UpsertAgentRunInput) => {
     const projectKey = projectFor(input.conversationId)
     if (!projectKey) return dropped('upsertAgentRun', input.conversationId)
     upsertAgentRun(projectKey, input)
     return undefined
   })
 
-  ipcMain.handle('chat:listAgentRuns', () => {
+  handleIpc('chat:listAgentRuns', () => {
     return getAllAgentRuns(requireProject())
   })
 
-  ipcMain.handle('chat:deleteAgentRun', (_event, conversationId: string, model: string) => {
+  handleIpc('chat:deleteAgentRun', (_event, conversationId: string, model: string) => {
     const projectKey = projectFor(conversationId)
     if (!projectKey) return dropped('deleteAgentRun', conversationId)
     deleteAgentRun(projectKey, conversationId, model)
     return undefined
   })
 
-  ipcMain.handle('chat:upsertSubagentRun', (_event, input: UpsertSubagentRunInput) => {
+  handleIpc('chat:upsertSubagentRun', (_event, input: UpsertSubagentRunInput) => {
     const projectKey = projectFor(input.conversationId)
     if (!projectKey) return dropped('upsertSubagentRun', input.conversationId)
     upsertSubagentRun(projectKey, input)
     return undefined
   })
 
-  ipcMain.handle('chat:listSubagentRuns', (_event, conversationId: string) => {
+  handleIpc('chat:listSubagentRuns', (_event, conversationId: string) => {
     return getSubagentRuns(projectFor(conversationId) ?? requireProject(), conversationId)
   })
 
-  ipcMain.handle('chat:countSubagentRuns', () => {
+  handleIpc('chat:countSubagentRuns', () => {
     return countSubagentRuns(requireProject())
   })
 }

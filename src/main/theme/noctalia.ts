@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { EventEmitter } from 'node:events'
-import { ipcMain } from 'electron'
 import chokidar, { type FSWatcher } from 'chokidar'
 import {
   parseNoctaliaPalette,
@@ -13,6 +12,7 @@ import {
 import { settingsService } from '../services/SettingsService'
 import { broadcast } from '../services/windowBroadcast'
 import { setupNoctalia } from './noctaliaSetup'
+import { handleIpc } from '../ipc/typedIpc'
 
 const changes = new EventEmitter()
 let watcher: FSWatcher | null = null
@@ -115,13 +115,13 @@ export function installNoctaliaThemeSync(): void {
   status = { ...status, palettePath: sharedPalettePath() }
   settingsService.on('changed', syncSource)
   syncSource()
-  ipcMain.handle('theme:noctaliaStatus', () => status)
-  ipcMain.handle('theme:noctaliaRetry', () => {
+  handleIpc('theme:noctaliaStatus', () => status)
+  handleIpc('theme:noctaliaRetry', () => {
     stopNoctaliaThemeSync()
     syncSource()
     return status
   })
-  ipcMain.handle('theme:noctaliaSetup', (_event, version: NoctaliaVersion) => {
+  handleIpc('theme:noctaliaSetup', (_event, version: NoctaliaVersion) => {
     if (!isLinux()) throw new Error('Noctalia integration is available on Linux only.')
     const legacyDir = process.env.NOCTALIA_CONFIG_DIR
     const modernDir = process.env.NOCTALIA_CONFIG_HOME

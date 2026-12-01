@@ -1,6 +1,7 @@
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import { spawn } from 'child_process'
 import { settingsService } from '../services/SettingsService'
+import { handleIpc } from './typedIpc'
 
 /**
  * Resolve the arg template for the external editor command.
@@ -37,7 +38,7 @@ export function registerEditorOpenExternalHandlers(): void {
    *
    * Returns `{ ok: true }` on success or `{ ok: false, error: string }` on failure.
    */
-  ipcMain.handle(
+  handleIpc(
     'editor:openExternal',
     async (_event, filePath: string, line?: number): Promise<{ ok: boolean; error?: string }> => {
       if (!filePath || typeof filePath !== 'string') {

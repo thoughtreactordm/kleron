@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, shell } from 'electron'
+import { BrowserWindow, shell } from 'electron'
 import path from 'path'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
 import { getMainWindow } from './WindowManager'
@@ -7,6 +7,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { handleIpc } from '../ipc/typedIpc'
 
 interface PopoutEntry {
   win: BrowserWindow
@@ -184,7 +185,7 @@ export function closeAllPopoutWindows(): void {
 }
 
 export function registerPopoutHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'popout:create',
     (_event, panelId: string, bounds?: Partial<PopoutBounds>, params?: PopoutPanelParams) => {
       const win = createPopoutWindow(panelId, bounds, params)
@@ -192,23 +193,23 @@ export function registerPopoutHandlers(): void {
     }
   )
 
-  ipcMain.handle('popout:close', (_event, panelId: string) => {
+  handleIpc('popout:close', (_event, panelId: string) => {
     closePopoutWindow(panelId)
   })
 
-  ipcMain.handle('popout:dockBack', (_event, panelId: string) => {
+  handleIpc('popout:dockBack', (_event, panelId: string) => {
     dockBackPopout(panelId)
   })
 
-  ipcMain.handle('popout:getParams', (_event, panelId: string) => {
+  handleIpc('popout:getParams', (_event, panelId: string) => {
     return popoutWindows.get(panelId)?.params ?? null
   })
 
-  ipcMain.handle('popout:list', () => {
+  handleIpc('popout:list', () => {
     return Array.from(popoutWindows.keys())
   })
 
-  ipcMain.handle('popout:closeAll', () => {
+  handleIpc('popout:closeAll', () => {
     closeAllPopoutWindows()
   })
 
@@ -216,7 +217,7 @@ export function registerPopoutHandlers(): void {
   // the dock or a panel the pop-out doesn't host) to the main window, which runs
   // them in its fully-wired context. Surface the main window so the result of an
   // action fired from a satellite window is actually visible.
-  ipcMain.handle('popout:dispatch', (_event, payload: PopoutDispatch) => {
+  handleIpc('popout:dispatch', (_event, payload: PopoutDispatch) => {
     const main = getMainWindow()
     if (!main || main.isDestroyed()) return
     main.webContents.send('popout:dispatch', payload)

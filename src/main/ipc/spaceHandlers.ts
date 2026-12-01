@@ -2,7 +2,7 @@
 // rename / remove / reveal. Every change broadcasts `spaces:changed` so each
 // window's mirror (useSpacesStrip) re-reads the list.
 import { existsSync } from 'fs'
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import { store } from '../store'
 import { createSpaceRegistry } from '../services/spaceRegistry'
 import { broadcast } from '../services/windowBroadcast'
@@ -17,6 +17,7 @@ import {
   type SpaceStatusReport,
   type SpaceUpsert
 } from '../../shared/spaces'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 const registry = createSpaceRegistry(store)
 
@@ -91,30 +92,28 @@ export function registerSpaceHandlers(): void {
     console.error('[spaces] migrating recent projects into the space registry failed:', err)
   }
 
-  ipcMain.handle('spaces:list', () => registry.list())
+  handleIpc('spaces:list', () => registry.list())
   // The live spaces' status, for `kleron_spaces_list` (WS35-23). The Hub lives
   // in the main window only, so only its report counts.
-  ipcMain.on('spaces:set-status', (event, reports: SpaceStatusReport[]) => {
+  onIpcMessage('spaces:set-status', (event, reports: SpaceStatusReport[]) => {
     if (event.sender !== getMainWindow()?.webContents) return
     if (Array.isArray(reports)) setSpaceStatusReports(reports)
   })
-  ipcMain.handle('spaces:upsert', (_event, input: SpaceUpsert) => changed(registry.upsert(input)))
-  ipcMain.handle('spaces:setPinned', (_event, id: string, pinned: boolean) =>
+  handleIpc('spaces:upsert', (_event, input: SpaceUpsert) => changed(registry.upsert(input)))
+  handleIpc('spaces:setPinned', (_event, id: string, pinned: boolean) =>
     changed(registry.setPinned(id, pinned))
   )
-  ipcMain.handle('spaces:setFamiliarsOff', (_event, id: string, off: boolean) =>
+  handleIpc('spaces:setFamiliarsOff', (_event, id: string, off: boolean) =>
     changed(registry.setFamiliarsOff(id, off))
   )
-  ipcMain.handle('spaces:reorderPins', (_event, ids: string[]) =>
-    changed(registry.reorderPins(ids))
-  )
-  ipcMain.handle('spaces:rename', (_event, id: string, name: string) =>
+  handleIpc('spaces:reorderPins', (_event, ids: string[]) => changed(registry.reorderPins(ids)))
+  handleIpc('spaces:rename', (_event, id: string, name: string) =>
     changed(registry.rename(id, name))
   )
-  ipcMain.handle('spaces:remove', (_event, id: string) => changed(registry.remove(id)))
+  handleIpc('spaces:remove', (_event, id: string) => changed(registry.remove(id)))
   // By id, not path: only a registered space's own folder can be revealed, and
   // it needn't be inside the open workspace (fs:reveal's limit).
-  ipcMain.handle('spaces:reveal', (_event, id: string) => {
+  handleIpc('spaces:reveal', (_event, id: string) => {
     const entry = registry.list().find((e) => e.id === id)
     if (!entry) throw new Error(`No space with id "${id}".`)
     const path = localPath(entry)

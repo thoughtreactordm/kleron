@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import { createGit, getGit, stageOwnedFile } from '../git/gitService'
 import type { GitBranchList, GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import type { GitStatusResult } from '../../shared/gitHealth'
@@ -6,6 +5,7 @@ import { getActiveRepoPath } from '../services/projectState'
 import { noteGitFailure, noteRepoHealth } from '../git/repoHealth'
 import { captureDiffFiles } from '../git/diffCapture'
 import type { DiffPatchResult } from '../../shared/diffCard'
+import { handleIpc } from './typedIpc'
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
@@ -119,7 +119,7 @@ export function registerGitHandlers(): void {
   // The renderer's health probe: every poll calls this first and skips the rest
   // of its git work when it fails. It never throws, so a repo git refuses to
   // read yields one classified result instead of an IPC stack trace per tick.
-  ipcMain.handle('git:status', async (): Promise<GitStatusResult> => {
+  handleIpc('git:status', async (): Promise<GitStatusResult> => {
     const repo = getActiveRepoPath()
     if (!repo) {
       return { ok: false, failure: { kind: 'no-active-repo', message: 'No active repository' } }
@@ -134,7 +134,7 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle(
+  handleIpc(
     'git:getFileAtRef',
     async (_e, { ref, filepath }: { ref: string; filepath: string }) => {
       // A path that doesn't exist at this ref (untracked or newly-added file) has
@@ -150,7 +150,7 @@ export function registerGitHandlers(): void {
   )
 
   // Returns the full SHA of HEAD, or null if the repo has no commits yet.
-  ipcMain.handle('git:headSha', async () => {
+  handleIpc('git:headSha', async () => {
     try {
       return (await getGit().revparse(['HEAD'])).trim()
     } catch {
@@ -159,7 +159,7 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle('git:diffNames', async (_e, { ref }: { ref: string }) => {
+  handleIpc('git:diffNames', async (_e, { ref }: { ref: string }) => {
     const g = getGit()
     const status = await g.status()
     // git diff <ref> compares working tree to ref — catches uncommitted changes.
@@ -184,26 +184,26 @@ export function registerGitHandlers(): void {
     return [...new Set([...modified, ...untracked])]
   })
 
-  ipcMain.handle('git:stage', async (_e, { filepath }: { filepath: string }) => {
+  handleIpc('git:stage', async (_e, { filepath }: { filepath: string }) => {
     await getGit().add(['--', filepath])
   })
 
   // Stage an absolute path in its owning repo (DiffTab Apply). A no-op outside a repo.
-  ipcMain.handle('git:stageOwnedFile', async (_e, { filepath }: { filepath: string }) =>
+  handleIpc('git:stageOwnedFile', async (_e, { filepath }: { filepath: string }) =>
     stageOwnedFile(filepath)
   )
 
-  ipcMain.handle('git:unstage', async (_e, { filepath }: { filepath: string }) => {
+  handleIpc('git:unstage', async (_e, { filepath }: { filepath: string }) => {
     await getGit().reset(['HEAD', '--', filepath])
   })
 
-  ipcMain.handle('git:commit', async (_e, { message }: { message: string }) => {
+  handleIpc('git:commit', async (_e, { message }: { message: string }) => {
     await getGit().commit(message)
   })
 
   // Amend the previous commit, folding in currently-staged changes. A non-empty
   // message rewrites the commit subject; an empty one keeps it (`--no-edit`).
-  ipcMain.handle('git:amendCommit', async (_e, { message }: { message?: string }) => {
+  handleIpc('git:amendCommit', async (_e, { message }: { message?: string }) => {
     const g = getGit()
     if (message && message.trim()) {
       await g.commit(message.trim(), undefined, { '--amend': null })
@@ -212,7 +212,7 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle('git:push', async () => {
+  handleIpc('git:push', async () => {
     const g = getGit()
     const status = await g.status()
     if (!status.current || status.detached) {
@@ -225,46 +225,43 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle('git:pull', async () => {
+  handleIpc('git:pull', async () => {
     await getGit().pull()
   })
 
-  ipcMain.handle('git:fetch', async () => {
+  handleIpc('git:fetch', async () => {
     await getGit().fetch()
   })
 
-  ipcMain.handle('git:merge', async (_e, { branch }: { branch: string }) => {
+  handleIpc('git:merge', async (_e, { branch }: { branch: string }) => {
     await getGit().merge([assertSafeRef(branch)])
   })
 
-  ipcMain.handle('git:rebase', async (_e, { branch }: { branch: string }) => {
+  handleIpc('git:rebase', async (_e, { branch }: { branch: string }) => {
     await getGit().rebase([assertSafeRef(branch)])
   })
 
-  ipcMain.handle(
-    'git:graphLog',
-    async (_e, opts: { maxCount?: number; scope?: GraphScope } = {}) => {
-      const requested = Number(opts.maxCount)
-      const maxCount = requested >= 1 ? Math.floor(requested) : 500
-      const args = [
-        'log',
-        '--topo-order',
-        '--decorate=full',
-        `--max-count=${maxCount}`,
-        '--pretty=format:%H%x00%P%x00%D%x00%an%x00%cI%x00%s'
-      ]
-      if (opts.scope === 'local') {
-        args.push('--decorate-refs-exclude=refs/remotes', '--branches', '--tags', 'HEAD')
-      } else if (opts.scope !== 'current') {
-        // The stash's WIP/index commits are not history anyone branched from.
-        args.push('--exclude=refs/stash', '--all')
-      }
-      const raw = await getGit().raw(args)
-      return parseGraphLog(raw)
+  handleIpc('git:graphLog', async (_e, opts: { maxCount?: number; scope?: GraphScope } = {}) => {
+    const requested = Number(opts.maxCount)
+    const maxCount = requested >= 1 ? Math.floor(requested) : 500
+    const args = [
+      'log',
+      '--topo-order',
+      '--decorate=full',
+      `--max-count=${maxCount}`,
+      '--pretty=format:%H%x00%P%x00%D%x00%an%x00%cI%x00%s'
+    ]
+    if (opts.scope === 'local') {
+      args.push('--decorate-refs-exclude=refs/remotes', '--branches', '--tags', 'HEAD')
+    } else if (opts.scope !== 'current') {
+      // The stash's WIP/index commits are not history anyone branched from.
+      args.push('--exclude=refs/stash', '--all')
     }
-  )
+    const raw = await getGit().raw(args)
+    return parseGraphLog(raw)
+  })
 
-  ipcMain.handle('git:log', async (_e, { maxCount }: { maxCount?: number } = {}) => {
+  handleIpc('git:log', async (_e, { maxCount }: { maxCount?: number } = {}) => {
     const log = await getGit().log({ maxCount: maxCount ?? 20 })
     return log.all.map((c) => ({
       hash: c.hash.slice(0, 7),
@@ -275,7 +272,7 @@ export function registerGitHandlers(): void {
     }))
   })
 
-  ipcMain.handle('git:remoteUrl', async () => {
+  handleIpc('git:remoteUrl', async () => {
     try {
       const remotes = await getGit().getRemotes(true)
       const origin = remotes.find((r) => r.name === 'origin')
@@ -286,7 +283,7 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle('git:fileStatuses', async () => {
+  handleIpc('git:fileStatuses', async () => {
     try {
       // `--ignored` is required for git to emit `!!` lines at all. Its
       // `traditional` mode (the default, pinned explicitly because the
@@ -307,7 +304,7 @@ export function registerGitHandlers(): void {
   // root's tree still needs colours and ignored dimming, so this runs the same
   // cheap `git status` against each root via an ephemeral instance — no log, no
   // branches, no ahead/behind. Non-repo or unreadable roots resolve to [].
-  ipcMain.handle('git:statusesForRoots', async (_e, roots: string[]) => {
+  handleIpc('git:statusesForRoots', async (_e, roots: string[]) => {
     const result: Record<string, { filepath: string; status: string }[]> = {}
     await Promise.all(
       (roots ?? []).map(async (root) => {
@@ -327,7 +324,7 @@ export function registerGitHandlers(): void {
   // Like git:statusesForRoots, git stays pinned to one active repo, but each
   // folder row wants its own branch label and dirty dot. Runs an ephemeral
   // instance per root; non-repo or unreadable roots resolve to null branch.
-  ipcMain.handle('git:branchesForRoots', async (_e, roots: string[]) => {
+  handleIpc('git:branchesForRoots', async (_e, roots: string[]) => {
     const result: Record<string, { branch: string | null; dirty: boolean }> = {}
     await Promise.all(
       (roots ?? []).map(async (root) => {
@@ -343,7 +340,7 @@ export function registerGitHandlers(): void {
     return result
   })
 
-  ipcMain.handle('git:branches', async () => {
+  handleIpc('git:branches', async () => {
     // for-each-ref, not `git branch -a`: branch's list carries `*` (current) and
     // `+` (checked out in another worktree) markers that leak into the names.
     // Most recent commit first, so pickers that trim the list keep live branches.
@@ -371,7 +368,7 @@ export function registerGitHandlers(): void {
     return result
   })
 
-  ipcMain.handle(
+  handleIpc(
     'git:createBranch',
     async (_e, { name, checkout }: { name: string; checkout?: boolean }) => {
       assertSafeRef(name)
@@ -383,7 +380,7 @@ export function registerGitHandlers(): void {
     }
   )
 
-  ipcMain.handle('git:checkoutBranch', async (_e, { name }: { name: string }) => {
+  handleIpc('git:checkoutBranch', async (_e, { name }: { name: string }) => {
     await getGit().checkout(assertSafeRef(name))
   })
 
@@ -391,7 +388,7 @@ export function registerGitHandlers(): void {
   // was four channels (file lists, unpushed count, upstream, ahead/behind), each
   // running its own full status. In a large repo that cost four untracked-file
   // walks per panel refresh.
-  ipcMain.handle('git:panelStatus', async () => {
+  handleIpc('git:panelStatus', async () => {
     const g = getGit()
     const status = await g.status()
     const staged = status.files
@@ -431,13 +428,13 @@ export function registerGitHandlers(): void {
     }
   })
 
-  ipcMain.handle('git:stagedDiff', async () => {
+  handleIpc('git:stagedDiff', async () => {
     return getGit().diff(['--cached'])
   })
 
   // `exclude` lists paths that were already dirty before the turn, so they are
   // left out before the card's caps are applied rather than after.
-  ipcMain.handle(
+  handleIpc(
     'git:diffPatch',
     async (
       _e,
@@ -466,22 +463,22 @@ export function registerGitHandlers(): void {
     }
   )
 
-  ipcMain.handle('git:stash', async () => {
+  handleIpc('git:stash', async () => {
     const git = getGit()
     await git.stash()
   })
 
-  ipcMain.handle('git:stashPop', async () => {
+  handleIpc('git:stashPop', async () => {
     const git = getGit()
     await git.stash(['pop'])
   })
 
-  ipcMain.handle('git:discardAll', async () => {
+  handleIpc('git:discardAll', async () => {
     const git = getGit()
     await git.checkout(['.'])
   })
 
-  ipcMain.handle('git:discardFile', async (_e, { filepath }: { filepath: string }) => {
+  handleIpc('git:discardFile', async (_e, { filepath }: { filepath: string }) => {
     const git = getGit()
     const status = await git.status()
     const file = status.files.find((f) => f.path === filepath)

@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import { resolveProvider } from '../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../adapters/http-agentic/providerErrors'
 import type { AgentBrand } from '../../shared/adapters/types'
@@ -11,6 +10,7 @@ import {
   type RunPricing,
   type RunPricingRequest
 } from '../../shared/agents/runCost'
+import { handleIpc } from './typedIpc'
 
 /** Every pricing catalog that loads (they're cached); an unreachable one is skipped. */
 async function loadPricingCatalogs(): Promise<PricingCatalogs> {
@@ -28,7 +28,7 @@ async function loadPricingCatalogs(): Promise<PricingCatalogs> {
 }
 
 export function registerHttpAgenticHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'httpAgentic:listModels',
     async (_e, brand: AgentBrand, opts?: { force?: boolean }): Promise<CatalogListResult> => {
       try {
@@ -43,7 +43,7 @@ export function registerHttpAgenticHandlers(): void {
   )
 
   // Catalog prices for agent runs, keyed by `runPricingKey`; null = no confident match.
-  ipcMain.handle(
+  handleIpc(
     'httpAgentic:runPricing',
     async (_e, reqs: RunPricingRequest[]): Promise<Record<string, RunPricing | null>> => {
       const catalogs = await loadPricingCatalogs()

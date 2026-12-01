@@ -1,0 +1,13 @@
+import { invokeIpc } from '../ipc'
+
+export const widgetsApi = {
+  // Widget plugin IPC
+  widgetsDiscover: () => invokeIpc('widgets:discover'),
+  widgetsReload: () => invokeIpc('widgets:reload'),
+  widgetsOpenExternal: (url: string) => invokeIpc('widgets:openExternal', url),
+  widgetsOpenFolder: (id?: string) => invokeIpc('widgets:openFolder', id),
+  // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
+  // calls here; main authorizes (deny-by-default) and executes.
+  widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>
+    invokeIpc('widgets:call', req)
+}
