@@ -3,16 +3,16 @@ taskId: 01M8R2NMTSYVB3KQPYYHB7RQSN
 title: >-
   Renderer DRY: useIpcListener, unified EmptyState, one markdown.ts,
   model-catalog factory, KleronToolWidget map, DockviewProviders cleanup
-status: backlog
+status: in-review
 priority: medium
 labels:
   - hardening
   - dry
 workstream: WS47
 workstreamId: WS47-8
-order: 72
+order: 3
 created: '2026-12-01T05:54:02.711Z'
-updated: '2026-12-01T05:54:02.711Z'
+updated: '2026-12-01T20:10:01.565Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B6, bullets 1–5 (placeholder `MOD-8`, D4/D9). Golden Rule #1.
 

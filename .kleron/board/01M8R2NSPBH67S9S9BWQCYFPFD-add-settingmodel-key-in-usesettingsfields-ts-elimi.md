@@ -3,7 +3,7 @@ taskId: 01M8R2NSPBH67S9S9BWQCYFPFD
 title: >-
   Add settingModel(key) in useSettingsFields.ts & eliminate ~206 settings
   computed wrappers
-status: backlog
+status: in-progress
 priority: low
 labels:
   - hardening
@@ -13,9 +13,9 @@ workstream: WS47
 workstreamId: WS47-9
 workstreamDependsOn:
   - WS45
-order: 73
+order: 2
 created: '2026-12-01T05:54:07.688Z'
-updated: '2026-12-01T05:54:07.688Z'
+updated: '2026-12-01T20:10:07.089Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B6, last bullet (placeholder `MOD-9`, D9).
 

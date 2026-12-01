@@ -3,7 +3,7 @@ taskId: 01M8R2MBPKMXVTQ5T5TAYKJN9P
 title: >-
   Typed IpcContract, domain-split src/preload/domains/*, derived index.d.ts &
   preload contract tests
-status: backlog
+status: in-review
 priority: high
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS47
 workstreamId: WS47-1
 dependsOn:
   - 01M8R2KPREB9G2RDBE80M7MS93
-order: 65
+order: 7
 created: '2026-12-01T05:53:20.593Z'
-updated: '2026-12-01T05:53:20.593Z'
+updated: '2026-12-01T16:32:06.806Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B1 (placeholder `MOD-1`, decisions D3, D10).
 

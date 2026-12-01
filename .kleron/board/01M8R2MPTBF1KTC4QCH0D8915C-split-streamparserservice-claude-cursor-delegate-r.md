@@ -3,16 +3,16 @@ taskId: 01M8R2MPTBF1KTC4QCH0D8915C
 title: >-
   Split StreamParserService (Claude/Cursor) & delegate/runners + shared
   NDJSON/session lifecycle
-status: backlog
+status: in-review
 priority: medium
 labels:
   - hardening
   - modularity
 workstream: WS47
 workstreamId: WS47-3
-order: 67
+order: 4
 created: '2026-12-01T05:53:31.977Z'
-updated: '2026-12-01T05:53:31.977Z'
+updated: '2026-12-01T18:01:24.599Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B3 (placeholder `MOD-3`).
 

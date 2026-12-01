@@ -3,7 +3,7 @@ taskId: 01M8R2NETVHQNRY0MD1J6W19D5
 title: >-
   Decompose Chat.vue, CommandPalette.vue (typed mode providers) & App.vue
   boot/commands
-status: backlog
+status: in-review
 priority: medium
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS47
 workstreamId: WS47-7
 dependsOn:
   - 01M8R2N9TFX8RHFHYTF6W47HMK
-order: 71
+order: 9
 created: '2026-12-01T05:53:56.569Z'
-updated: '2026-12-01T05:53:56.569Z'
+updated: '2026-12-01T19:54:35.242Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B5, last bullet (placeholder `MOD-7`, D4). Runs after the chat-store decomposition (`MOD-6`).
 
