@@ -15,7 +15,10 @@ const EMBEDDED_SECTION: Record<string, string> = {
   'SettingsOllamaModels.vue': 'ollama',
   'SettingsMcpLibrary.vue': 'bridge',
   'SquadChatApp.vue': 'squad',
-  'SquadAppSettings.vue': 'squad'
+  'SquadAppSettings.vue': 'squad',
+  'SquadFamiliarPage.vue': 'squad',
+  'SquadFamiliarMenu.vue': 'squad',
+  'SquadMemoryList.vue': 'squad'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */

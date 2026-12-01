@@ -111,6 +111,7 @@ import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch, type SearchableEntry } from '@renderer/composables/useSettingsSearch'
 import { itemEntryId } from '@renderer/composables/useSettingsItems'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
 import { PROVIDER_BRANDS } from '@renderer/utils/providerBrands'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
@@ -234,17 +235,36 @@ const providerSearchEntries = (): SearchableEntry[] =>
     label: b.name,
     description: `${b.access}: sign-in status, re-check and its settings`
   }))
+// And each Familiar's page by name, broken files by file name (spec-settings-squad SQ9).
+const squad = useSquadStatusStore()
+const squadSearchEntries = (): SearchableEntry[] => [
+  ...(squad.list?.familiars ?? []).map((f) => ({
+    id: itemEntryId('squad', f.id),
+    section: 'squad' as const,
+    label: f.name,
+    description: f.outcome
+  })),
+  ...(squad.list?.broken ?? []).map((b) => ({
+    id: itemEntryId('squad', b.id),
+    section: 'squad' as const,
+    label: `${b.id}.md`,
+    description: b.error
+  }))
+]
 const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
   searchQuery,
   () => [
     ...widgetSearchEntries(),
     ...mcpSearchEntries(),
     ...routingProfileSearchEntries(),
-    ...providerSearchEntries()
+    ...providerSearchEntries(),
+    ...squadSearchEntries()
   ]
 )
 watch(hasQuery, (searching) => {
-  if (searching) void mcpLibrary.ensureLoaded()
+  if (!searching) return
+  void mcpLibrary.ensureLoaded()
+  squad.ensureLoaded()
 })
 
 const noResultsTitle = computed(() => `No settings found for "${searchQuery.value}"`)
