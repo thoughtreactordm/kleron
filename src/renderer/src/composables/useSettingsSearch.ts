@@ -43,25 +43,11 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       'Sizes of caches, speech models, delegate leftovers, chat history per space, backups and logs, with actions to clear them'
   },
   {
-    id: 'accounts.list',
-    section: 'accounts',
-    label: 'Agent Accounts',
+    id: 'providers.list',
+    section: 'providers',
+    label: 'Agents and models',
     description:
-      'Sign-in state for Claude, Codex, Kiro, Antigravity, OpenRouter and Vercel AI Gateway, with sign-in and re-check shortcuts'
-  },
-  {
-    id: 'antigravity.status',
-    section: 'agents',
-    label: 'Antigravity CLI Status',
-    description:
-      'Whether agy is installed and signed in, the Google plan or API key it runs on, and the sign-in remedies'
-  },
-  {
-    id: 'kiro.status',
-    section: 'agents',
-    label: 'Kiro CLI Status',
-    description:
-      'Detected kiro-cli version, whether it is new enough for ACP, and the login and doctor remedies'
+      'Sign-in and status for Claude, Codex, Cursor, Antigravity, Kiro, OpenRouter, Vercel AI Gateway and Ollama'
   },
   {
     id: 'preview.buildConfigs',

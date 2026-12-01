@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_METADATA } from '@shared/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { PROVIDER_BRANDS } from '@renderer/utils/providerBrands'
 import {
   itemEntryId,
   itemsMatching,
@@ -52,7 +53,13 @@ describe('settings item targets (WS45-3)', () => {
     expect(tagged.map((m) => `${m.key}→${m.item}`)).toContain(
       'wellbeing.posture.intervalMinutes→posture'
     )
-    for (const m of tagged) expect(m.key.startsWith(`${m.group}.`)).toBe(true)
+    // Providers' brand pages gather keys from several namespaces (chat.claude*,
+    // usage.readLogin.*), so their rows are the brands themselves.
+    const brands = new Set<string>(PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => b.brand))
+    for (const m of tagged) {
+      if (m.group === 'providers') expect(brands.has(m.item as string)).toBe(true)
+      else expect(m.key.startsWith(`${m.group}.`)).toBe(true)
+    }
   })
 
   it('openSettingsAt with an item asks for the section and the row', () => {

@@ -46,7 +46,7 @@
         color="neutral"
         variant="subtle"
         block
-        @click="openSettingsAt({ section: 'accounts' })"
+        @click="openUsageSettings"
       />
     </template>
     <UButton
@@ -137,6 +137,7 @@ import {
   formatResetCountdown,
   isOverPacing,
   usageColor,
+  usageLoginSetting,
   type ProviderUsageSnapshot,
   type ProviderUsageSource,
   type ProviderUsageWindow
@@ -166,6 +167,13 @@ const { signIn } = useProviderAccounts()
 
 const brandLabel = computed(() => (props.brand ? agentBrandLabel(props.brand) : 'Provider'))
 const brandIcon = computed(() => (props.brand ? agentBrandIcon(props.brand) : undefined))
+
+/** The brand's page in Settings → Providers, at its plan-usage switch when it has one. */
+function openUsageSettings(): void {
+  const brand = props.brand
+  if (!brand) return openSettingsAt({ section: 'providers' })
+  openSettingsAt({ section: 'providers', item: brand, key: usageLoginSetting(brand) })
+}
 
 function countdownFor(w: ProviderUsageWindow): string | null {
   return formatResetCountdown(w.resetsAt, props.now)

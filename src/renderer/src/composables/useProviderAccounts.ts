@@ -17,7 +17,7 @@ import { useSecretsStatus } from './useSecretsStatus'
  * - `not-installed` / `no-key`: the brand isn't set up here, so it never nags.
  * - `reading-off`: the brand's plan-usage switch (`USAGE_LOGIN_SETTING`) is off, so Kleron doesn't look.
  * - `unchecked`: nothing fetched yet; brands are checked lazily (first turn,
- *   the Accounts tab, or the cheap startup credential-file check).
+ *   the Providers tab, or the cheap startup credential-file check).
  */
 export type AccountState =
   | 'signed-in'
@@ -41,7 +41,7 @@ export interface ProviderAccount {
 
 /** Why a brand reads as `reading-off`, and where to turn it back on. */
 export const READING_OFF_DETAIL =
-  "Plan usage is off for this account, so Kleron doesn't read its login (Settings → Accounts)."
+  "Plan usage is off for this account, so Kleron doesn't read its login (Settings → Providers)."
 
 /** Brands with a sign-in remedy, in display order. */
 export const ACCOUNT_BRANDS = Object.keys(PROVIDER_SIGN_IN) as AgentBrand[]
@@ -170,8 +170,9 @@ export function useProviderAccounts(): {
     const remedy = PROVIDER_SIGN_IN[brand]
     if (!remedy) return
     if (remedy.kind === 'cli') runLogin(brand, remedy.command)
-    else if (remedy.kind === 'api-key') openSettingsAt({ section: 'providers' })
-    else await recheck(brand)
+    else if (remedy.kind === 'api-key') {
+      openSettingsAt({ section: 'providers', item: brand, key: remedy.secret })
+    } else await recheck(brand)
   }
 
   return { accounts, signedOut, accountFor, signIn, recheck }
