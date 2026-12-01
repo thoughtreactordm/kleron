@@ -217,7 +217,8 @@
           />
         </UFormField>
 
-        <!-- Ladder first: it is what a profile is (RS7). WS45-13 replaces this editor. -->
+        <!-- Ladder first: it is what a profile is (RS7). One card grouped by tier; rows drag
+             within and across tiers, and the row menu is the keyboard path (RS8, RS16). -->
         <div
           :id="settingRowId(profileFieldKey('ladder'))"
           class="mt-8 space-y-3"
@@ -250,102 +251,125 @@
             </div>
           </div>
 
-          <UAlert
-            v-if="openStatus?.issues.length"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-triangle-alert"
-            title="Ladder problems"
-          >
-            <template #description>
-              <ul class="list-disc pl-4">
-                <li
-                  v-for="issue in openStatus.issues"
-                  :key="`${issue.tier}:${issue.id}`"
-                >
-                  {{ issue.message }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-
-          <div
-            v-for="tier in TIERS"
-            :key="tier"
-            class="rounded-md border border-default p-3 space-y-2"
-          >
-            <div class="flex items-center gap-2">
-              <UBadge
-                :color="TIER_COLOR[tier]"
-                variant="subtle"
-                :label="TIER_LABEL[tier]"
-              />
-              <span class="text-xs text-muted">{{ TIER_HINT[tier] }}</span>
-            </div>
-
-            <p
-              v-if="ladder[tier].length === 0"
-              class="text-xs text-dimmed"
+          <UCard :ui="{ body: 'p-0 sm:p-0 divide-y divide-default' }">
+            <section
+              v-for="tier in TIERS"
+              :key="tier"
+              class="py-1.5 transition-colors"
+              :class="
+                ladderDnd.dropGroup.value === tier &&
+                ladderDnd.dropIndex.value === null &&
+                'bg-primary/5'
+              "
+              @dragover="ladderDnd.onGroupOver($event, tier)"
+              @drop="ladderDnd.onDrop"
             >
-              No models yet.
-            </p>
-            <div
-              v-for="(id, i) in ladder[tier]"
-              :key="id"
-              class="flex items-center gap-2"
-            >
-              <span class="text-xs text-dimmed w-4 text-right">{{ i + 1 }}</span>
-              <span class="font-mono text-xs text-default truncate">{{ id }}</span>
-              <div class="flex flex-wrap gap-1 min-w-0 flex-1">
+              <header class="flex items-center gap-2 px-3 py-1">
                 <UBadge
-                  v-for="badge in badgesFor(id)"
-                  :key="badge.label"
-                  :color="badge.color"
+                  :color="TIER_COLOR[tier]"
                   variant="subtle"
-                  size="sm"
-                  :label="badge.label"
+                  :label="TIER_LABEL[tier]"
+                  class="w-20 justify-center"
                 />
-              </div>
-              <UButton
-                icon="i-lucide-arrow-up"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :disabled="i === 0"
-                aria-label="Move up"
-                @click="move(tier, i, -1)"
-              />
-              <UButton
-                icon="i-lucide-arrow-down"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :disabled="i === ladder[tier].length - 1"
-                aria-label="Move down"
-                @click="move(tier, i, 1)"
-              />
-              <UButton
-                icon="i-lucide-x"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                aria-label="Remove"
-                @click="remove(tier, i)"
-              />
-            </div>
+                <span class="text-xs text-muted flex-1 truncate">{{ TIER_HINT[tier] }}</span>
+                <!-- Keyed on the tier's length so it remounts after an add: with a constant
+                     undefined model-value it would keep showing the picked model. -->
+                <USelectMenu
+                  :key="ladder[tier].length"
+                  :model-value="undefined"
+                  :items="pickerItems(tier)"
+                  value-key="value"
+                  :filter-fields="['label', 'value']"
+                  placeholder="Add"
+                  icon="i-lucide-plus"
+                  variant="ghost"
+                  size="xs"
+                  :search-input="{
+                    placeholder:
+                      tier === 'local' ? 'Search installed Ollama models…' : 'Search models…'
+                  }"
+                  :content="{ align: 'end' }"
+                  :ui="{ content: 'min-w-80', base: 'w-auto' }"
+                  :trailing="false"
+                  :aria-label="`Add a model to the ${TIER_LABEL[tier]} tier`"
+                  @update:model-value="(v) => v && add(tier, String(v))"
+                />
+              </header>
 
-            <USelectMenu
-              :model-value="undefined"
-              :items="pickerItems(tier)"
-              value-key="value"
-              :filter-fields="['label', 'value']"
-              :placeholder="tier === 'local' ? 'Add an installed Ollama model…' : 'Add a model…'"
-              icon="i-lucide-plus"
-              size="sm"
-              class="w-80"
-              @update:model-value="(v) => v && add(tier, String(v))"
-            />
-          </div>
+              <ol>
+                <li
+                  v-for="(id, i) in ladder[tier]"
+                  :key="id"
+                  draggable="true"
+                  class="group flex items-center gap-2 pl-2 pr-1.5 py-1 hover:bg-elevated/50"
+                  :class="[
+                    ladderDnd.dropGroup.value === tier &&
+                      ladderDnd.dropIndex.value === i &&
+                      'shadow-[inset_0_2px_0_var(--ui-primary)]',
+                    ladderDnd.dragging.value === id && 'opacity-40'
+                  ]"
+                  @dragstart="ladderDnd.onDragStart($event, id)"
+                  @dragend="ladderDnd.endDrag"
+                  @dragover="ladderDnd.onRowOver($event, tier, i)"
+                  @drop="ladderDnd.onDrop"
+                >
+                  <UIcon
+                    name="i-lucide-grip-vertical"
+                    class="size-4 text-dimmed cursor-grab shrink-0"
+                  />
+                  <span class="w-4 text-xs text-dimmed tabular-nums shrink-0">{{ i + 1 }}</span>
+                  <span
+                    class="font-mono text-sm truncate"
+                    :class="problemFor(tier, id)?.color === 'error' && 'text-muted'"
+                    >{{ id }}</span
+                  >
+                  <!-- Only problems show on the row (RS9). -->
+                  <UTooltip
+                    v-if="problemFor(tier, id)"
+                    :text="problemFor(tier, id)!.message"
+                    :disabled="!problemFor(tier, id)!.message"
+                  >
+                    <UBadge
+                      :color="problemFor(tier, id)!.color"
+                      variant="subtle"
+                      size="sm"
+                      :label="problemFor(tier, id)!.label"
+                      class="shrink-0"
+                    />
+                  </UTooltip>
+                  <span class="flex-1" />
+                  <UTooltip
+                    v-if="detailFor(id)"
+                    :text="detailFor(id)"
+                  >
+                    <UIcon
+                      name="i-lucide-info"
+                      class="size-4 text-dimmed opacity-0 group-hover:opacity-100 shrink-0"
+                    />
+                  </UTooltip>
+                  <UDropdownMenu
+                    :items="ladderDnd.rowMenu(tier, i)"
+                    :content="{ align: 'end' }"
+                  >
+                    <UButton
+                      icon="i-lucide-ellipsis"
+                      variant="ghost"
+                      color="neutral"
+                      size="xs"
+                      class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                      :aria-label="`Actions for ${id}`"
+                    />
+                  </UDropdownMenu>
+                </li>
+                <li
+                  v-if="!ladder[tier].length"
+                  class="px-3 py-1 text-xs text-dimmed"
+                >
+                  No models. Drop one here, or add one.
+                </li>
+              </ol>
+            </section>
+          </UCard>
         </div>
 
         <!-- Try a route (RS7) goes here: WS45-14. -->
@@ -498,7 +522,8 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import type { SettingsSchema } from '@shared/settings/types'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { TIER_COLOR, TIER_LABEL, type TierColor } from '@renderer/utils/delegateTier'
+import { TIER_COLOR, TIER_LABEL } from '@renderer/utils/delegateTier'
+import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
 import {
   PROFILE_FIELDS,
   profileFieldKey,
@@ -797,24 +822,41 @@ function formatPrice(n: number): string {
   return n < 1 ? n.toFixed(2).replace(/0$/, '') : String(Math.round(n * 100) / 100)
 }
 
-function badgesFor(id: string): Array<{ label: string; color: TierColor | 'neutral' | 'error' }> {
+interface RowProblem {
+  label: string
+  color: 'error' | 'warning'
+  /** The full explanation, for the badge tooltip. */
+  message?: string
+}
+
+/**
+ * The one problem a ladder row shows, if any (RS9). A structural issue (bad id, a cloud
+ * model in Local, a duplicate) outranks "not runnable", which outranks "no tools".
+ */
+function problemFor(tier: Tier, id: string): RowProblem | null {
+  const issue = openStatus.value?.issues.find((i) => i.tier === tier && i.id === id)
+  if (issue) return { label: issue.note ?? 'invalid', color: 'error', message: issue.message }
   const e = statusById.value.get(id)
-  if (!e) return []
-  if (!e.runnable) return [{ label: e.reason ?? 'not runnable', color: 'error' }]
-  const badges: Array<{ label: string; color: TierColor | 'neutral' | 'error' }> = []
-  if (e.tools === false) badges.push({ label: 'no tools', color: 'warning' })
-  else if (e.tools) badges.push({ label: 'tools', color: 'neutral' })
-  if (e.vision) badges.push({ label: 'vision', color: 'neutral' })
-  if (e.contextLength) {
-    badges.push({ label: `${Math.round(e.contextLength / 1000)}k ctx`, color: 'neutral' })
-  }
-  if (e.pricing) {
-    badges.push({
-      label: `$${formatPrice(e.pricing.promptPerM)} / $${formatPrice(e.pricing.completionPerM)} per M`,
-      color: 'neutral'
-    })
-  }
-  return badges
+  if (!e) return null
+  if (!e.runnable) return { label: e.reason ?? 'not runnable', color: 'error' }
+  if (e.tools === false) return { label: 'no tools', color: 'warning' }
+  return null
+}
+
+/** Capabilities, context and price for the row's info tooltip (RS9). */
+function detailFor(id: string): string {
+  const e = statusById.value.get(id)
+  if (!e) return ''
+  return [
+    e.tools ? 'tools' : null,
+    e.vision ? 'vision' : null,
+    e.contextLength ? `${Math.round(e.contextLength / 1000)}k context` : null,
+    e.pricing
+      ? `$${formatPrice(e.pricing.promptPerM)} / $${formatPrice(e.pricing.completionPerM)} per M tokens`
+      : null
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 // ── Ladder (of the open profile) ──────────────────────────────────────────
@@ -826,19 +868,18 @@ function saveLadder(next: TierLadder): void {
 }
 
 function add(tier: Tier, id: string): void {
+  if (TIERS.some((t) => ladder.value[t].includes(id))) return
   saveLadder({ ...ladder.value, [tier]: [...ladder.value[tier], id] })
 }
 
-function remove(tier: Tier, index: number): void {
-  saveLadder({ ...ladder.value, [tier]: ladder.value[tier].filter((_, i) => i !== index) })
-}
-
-function move(tier: Tier, index: number, delta: -1 | 1): void {
-  const ids = [...ladder.value[tier]]
-  const [id] = ids.splice(index, 1)
-  ids.splice(index + delta, 0, id)
-  saveLadder({ ...ladder.value, [tier]: ids })
-}
+/** Drag and the row menu share one move rule; `local` only takes Ollama models. */
+const ladderDnd = useOrderedGroups<Tier>({
+  groups: () => ladder.value,
+  save: saveLadder,
+  groupLabel: (t) => TIER_LABEL[t],
+  accepts: (id, t) => t !== 'local' || id.startsWith('ollama:'),
+  moveToLabel: 'Move to tier'
+})
 
 // ── Model pickers ─────────────────────────────────────────────────────────
 
