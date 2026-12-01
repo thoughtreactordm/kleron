@@ -89,7 +89,7 @@ export function usePanelCommands(): void {
   registerAction('ollama:pull-model', openOllamaSettings)
 
   registerAction('settings:open-runtime-adapter', () => {
-    openSettingsSection('agents')
+    openSettingsSection('providers')
   })
 
   registerAction('settings:open-delegator-router', () => {

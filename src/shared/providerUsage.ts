@@ -499,7 +499,7 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
  * The switch for each brand whose plan usage runs its CLI on the CLI's own
  * login (`claude -p /usage`, `codex login status`) or reads
  * what that CLI wrote. Off, the brand's fetcher never runs and its
- * snapshot is `readingOff`. Shown on the brand's row in Settings → Accounts.
+ * snapshot is `readingOff`. Shown on the brand's page in Settings → Providers.
  */
 export const USAGE_LOGIN_SETTING = {
   claude: 'usage.readLogin.claude',

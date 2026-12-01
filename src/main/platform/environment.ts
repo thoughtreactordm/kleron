@@ -179,7 +179,7 @@ export function claudeSessionEnv(
   if (!apiKey) {
     throw new Error(
       'This run bills Claude to API credits, and no key is set. ' +
-        'Add an Anthropic API key in Settings → Providers & Keys.'
+        'Add an Anthropic API key in Settings → Providers → Claude.'
     )
   }
   const { ANTHROPIC_AUTH_TOKEN: _token, ...env } = base

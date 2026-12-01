@@ -108,7 +108,7 @@ describe('createVercelGatewayUsageFetcher', () => {
       available: false,
       signedOut: true,
       source: 'api-key',
-      error: 'No Vercel AI Gateway API key set (Settings → Providers & Keys).'
+      error: 'No Vercel AI Gateway API key set (Settings → Providers).'
     })
   })
 

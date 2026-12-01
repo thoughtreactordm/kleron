@@ -154,7 +154,7 @@ export interface ExecutionRequest {
   toolProfile?: KleronToolProfile
   /**
    * What a Claude run bills (a Familiar run, WS31-25). `api` spawns the session
-   * on the Anthropic API key from Settings → Providers & Keys and fails the run
+   * on the Anthropic API key from Settings → Providers → Claude and fails the run
    * if the CLI's init reports any other credential. Unset → the subscription,
    * as every chat. Only `LocalAgentExecutor` honours it.
    */

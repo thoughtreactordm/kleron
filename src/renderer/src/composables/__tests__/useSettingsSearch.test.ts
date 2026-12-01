@@ -10,6 +10,7 @@ const settingsDirectory = resolve(__dirname, '../../components/settings')
 /** Components embedded inside a tab rather than heading one themselves. */
 const EMBEDDED_SECTION: Record<string, string> = {
   'LanguageServerList.vue': 'languageServers',
+  'ProviderBrandSettings.vue': 'providers',
   'RoutingDecisionTransports.vue': 'routing',
   'SettingsOllamaModels.vue': 'ollama',
   'SettingsMcpLibrary.vue': 'bridge',

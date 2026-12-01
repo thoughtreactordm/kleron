@@ -49,7 +49,7 @@
                   class="type-page-title text-muted hover:text-default transition-colors focus-visible:outline-primary"
                   @click="back"
                 >
-                  {{ sectionTitle }}
+                  {{ crumbLabel ?? sectionTitle }}
                 </ULink>
               </template>
               <template #item>
@@ -114,10 +114,12 @@ const props = withDefaults(
     fallbackLabel: string
     /** The section crumb and list title, when it differs from the section's label. */
     sectionLabel?: string
+    /** The section crumb on an item page, when it differs from the list title. */
+    crumbLabel?: string
     /** The tab's search filter: item navigation waits for the normal, single-tab view. */
     filter?: Set<string> | null
   }>(),
-  { itemLabel: undefined, sectionLabel: undefined, filter: null }
+  { itemLabel: undefined, sectionLabel: undefined, crumbLabel: undefined, filter: null }
 )
 
 /** The open item's id; null shows the list. */

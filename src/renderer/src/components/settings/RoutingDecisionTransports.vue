@@ -79,7 +79,7 @@
               <!-- Only problems show on the row, as on the ladder (RS9). -->
               <UTooltip
                 v-if="!row.keyed"
-                text="Skipped until its key is set under Providers & Keys."
+                text="Skipped until its key is set."
               >
                 <UBadge
                   label="no key"

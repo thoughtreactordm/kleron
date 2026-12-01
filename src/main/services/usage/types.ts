@@ -187,7 +187,7 @@ export function createApiKeyUsageFetcher(options: ApiKeyUsageFetcherOptions): Pr
           updatedAt: ctx.now,
           signedOut: true,
           source: 'api-key',
-          error: `No ${label} API key set (Settings → Providers & Keys).`
+          error: `No ${label} API key set (Settings → Providers).`
         })
       }
       const baseUrl = ((options.getBaseUrl?.() ?? '').trim() || options.defaultBaseUrl).replace(

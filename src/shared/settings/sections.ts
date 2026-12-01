@@ -122,15 +122,6 @@ export const SETTINGS_SECTIONS = [
 
   // ── Agents ───────────────────────────────────────────────────────────────
   {
-    id: 'agents',
-    label: 'Agent Runtimes',
-    icon: 'i-lucide-bot',
-    category: 'Agents',
-    description:
-      'Per-agent behavior for Claude, Codex, Cursor, Antigravity and the local agent loop.',
-    keywords: 'claude codex cursor antigravity gemini ollama agent'
-  },
-  {
     id: 'bridge',
     label: 'Agent Bridge (MCP)',
     icon: 'i-lucide-plug-zap',
@@ -181,30 +172,23 @@ export const SETTINGS_SECTIONS = [
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {
-    id: 'accounts',
-    label: 'Accounts',
-    icon: 'i-lucide-user-round-check',
+    id: 'providers',
+    label: 'Providers',
+    icon: 'i-lucide-bot',
     category: 'Models & Providers',
     description:
-      'Which agent CLIs and providers you are signed in to, with a shortcut to sign back in. Kleron never stores CLI logins; each CLI keeps its own.',
-    keywords: 'login sign in signed out auth authentication claude codex kiro antigravity'
+      "The agent CLIs, API gateways and local models Kleron can use: sign-in, API keys and each one's settings. Kleron never stores CLI logins; each CLI keeps its own.",
+    keywords:
+      'accounts login sign in signed out auth agents runtimes api keys secrets claude anthropic codex openai cursor antigravity gemini google kiro openrouter vercel gateway ollama'
   },
   {
     id: 'ollama',
     label: 'Local Models',
     icon: 'simple-icons:ollama',
     category: 'Models & Providers',
-    description: 'Your local Ollama server, installed models, and which model each feature uses.',
-    keywords: 'ollama local models'
-  },
-  {
-    id: 'providers',
-    label: 'Providers & Keys',
-    icon: 'i-lucide-key-round',
-    category: 'Models & Providers',
     description:
-      'API keys and endpoints for hosted model providers. Keys are stored encrypted via the OS keyring when available.',
-    keywords: 'api keys openrouter vercel gateway typesafe secrets'
+      'Your local Ollama server, installed models, which model each feature uses, and the local agent loop.',
+    keywords: 'ollama local models agent loop temperature context keep alive'
   },
 
   // ── Workspace ────────────────────────────────────────────────────────────

@@ -93,6 +93,56 @@
           </div>
         </div>
       </UCard>
+
+      <!-- Moved from Agent Runtimes (spec-settings-providers PR9). -->
+      <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
+        <p class="type-section-label text-muted mb-1">Local Agent Loop</p>
+        <p class="text-xs text-muted mb-2">
+          Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in
+          chat.
+        </p>
+        <UFormField
+          v-show="vis('agents.httpAgentic.temperature')"
+          :id="settingRowId('agents.httpAgentic.temperature')"
+          :label="label('agents.httpAgentic.temperature')"
+          :description="`${desc('agents.httpAgentic.temperature')} Now ${temperature.toFixed(1)}.`"
+        >
+          <USlider
+            v-model="temperature"
+            :min="0"
+            :max="2"
+            :step="0.1"
+            class="w-64"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('ollama.numCtx')"
+          :id="settingRowId('ollama.numCtx')"
+          :label="label('ollama.numCtx')"
+          :description="desc('ollama.numCtx')"
+        >
+          <UInputNumber
+            v-model="numCtx"
+            :min="2048"
+            :max="131072"
+            :step="1024"
+            class="w-40"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('ollama.keepAlive')"
+          :id="settingRowId('ollama.keepAlive')"
+          :label="label('ollama.keepAlive')"
+          :description="desc('ollama.keepAlive')"
+        >
+          <USelect
+            v-model="keepAlive"
+            :items="KEEP_ALIVE_ITEMS"
+            value-key="value"
+            class="w-64"
+          />
+        </UFormField>
+      </div>
     </div>
   </SettingsSection>
 </template>
@@ -107,6 +157,8 @@ import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { swallowTransient } from '@shared/errorStrategy'
+import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
+import { settingRowId } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
 
@@ -114,7 +166,29 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
+
+// ── Local agent loop ──────────────────────────────────────────────────────────
+
+const temperature = computed<number>({
+  get: () => settingsStore.get('agents.httpAgentic.temperature') as number,
+  // USlider emits the value as a single-element array ([0.3]); unwrap to a scalar
+  // so the schema's number validator accepts it.
+  set: (v: number | number[]) =>
+    settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
+})
+
+const numCtx = computed<number>({
+  get: () => settingsStore.get('ollama.numCtx') as number,
+  set: (v: number) => settingsStore.set('ollama.numCtx', v)
+})
+
+const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
+
+const keepAlive = computed<string>({
+  get: () => settingsStore.get('ollama.keepAlive') as string,
+  set: (v: string) => settingsStore.set('ollama.keepAlive', v)
+})
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()

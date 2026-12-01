@@ -1015,7 +1015,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Let Kleron run `claude auth status` and `claude -p /usage` to show your Claude plan limits.',
-    group: 'accounts',
+    group: 'providers',
+    item: 'claude',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
@@ -1025,7 +1026,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Let Kleron run `codex login status` and read Codex's session logs to show your plan limits.",
-    group: 'accounts',
+    group: 'providers',
+    item: 'openai',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
@@ -1066,7 +1068,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Send prompts to Claude Code over one persistent session instead of one run per message.',
-    group: 'agents'
+    group: 'providers',
+    item: 'claude'
   },
   {
     key: 'chat.claudeStreamReplies',
@@ -1075,7 +1078,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Show Claude's reply as it is written instead of block by block. Needs Persistent Claude Session.",
-    group: 'agents',
+    group: 'providers',
+    item: 'claude',
     tier: 'ungated' // sub-setting of chat.claudeStreamInput
   },
   {
@@ -1084,7 +1088,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 30,
     description: 'Minutes of inactivity before an idle chat session is ended.',
-    group: 'agents',
+    group: 'providers',
+    item: 'claude',
     min: 1,
     max: 480
   },
@@ -1399,7 +1404,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Load only Kleron's MCP server in Claude sessions, ignoring your user and project MCP configs.",
-    group: 'agents'
+    group: 'providers',
+    item: 'claude'
   },
   {
     key: 'agents.planFlow.enabled',
@@ -1408,7 +1414,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Plan mode for Codex and similar agents: read-only planning, then a plan-approval card.',
-    group: 'agents',
+    group: 'providers',
     tier: { min: 'lite' }
   },
   {
@@ -1418,7 +1424,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Show an agent's in-flight background tasks and sub-agents on its Agents panel run card.",
-    group: 'agents'
+    group: 'providers'
   },
   {
     key: 'agents.tableColumns',
@@ -1427,7 +1433,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description:
       'Which values get their own column in the Agents table. Set from its Columns menu.',
-    group: 'agents',
+    group: 'providers',
     hidden: true
   },
   {
@@ -1440,7 +1446,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.1,
     description:
       'Sampling temperature for the local chat agent (Ollama, OpenRouter, Vercel AI Gateway).',
-    group: 'agents'
+    group: 'ollama'
   },
   {
     key: 'agents.delegator.enabled',
@@ -1632,7 +1638,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Keep context between messages for Codex and Cursor by resuming the session. Off runs each message fresh.',
-    group: 'agents'
+    group: 'providers',
+    item: 'openai'
   },
   {
     key: 'chat.codexSandbox',
@@ -1641,7 +1648,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands. Git commits still work.',
-    group: 'agents',
+    group: 'providers',
+    item: 'openai',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
   {
@@ -1651,7 +1659,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Not supported yet: Cursor needs --force for Kleron's tools, and --force turns its sandbox off.",
-    group: 'agents',
+    group: 'providers',
+    item: 'cursor',
     tier: 'ungated', // safety control: every mode must be able to turn it on
     // Retired from the UI and the spawn (WS11-10): kept so stored values still load.
     hidden: true
@@ -2044,7 +2053,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1024,
     description:
       "Context window (num_ctx) for the local agent loop. Ollama's 4096 default forgets earlier turns.",
-    group: 'agents'
+    group: 'ollama'
   },
   {
     key: 'ollama.keepAlive',
@@ -2053,7 +2062,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'default',
     description:
       'How long Ollama keeps a model loaded after a request. Blank leaves it to Ollama (5 minutes).',
-    group: 'agents'
+    group: 'ollama'
   },
   {
     key: 'openrouter.apiKey',
@@ -2063,6 +2072,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'OpenRouter API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
     group: 'providers',
+    item: 'openrouter',
     secret: true
   },
   {
@@ -2073,6 +2083,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Claude Console API key, used only by Familiar runs billed on API credits. Kept in the OS keyring.',
     group: 'providers',
+    item: 'claude',
     secret: true
   },
   {
@@ -2081,7 +2092,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'https://openrouter.ai/api/v1',
     description: 'OpenRouter API base URL.',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'openrouter.referer',
@@ -2090,7 +2102,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app).',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'openrouter.title',
@@ -2098,7 +2111,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'Kleron',
     description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution.',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'vercelGateway.apiKey',
@@ -2108,6 +2122,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Vercel AI Gateway API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
     group: 'providers',
+    item: 'vercel-gateway',
     secret: true
   },
   {
@@ -2116,7 +2131,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'https://ai-gateway.vercel.sh/v1',
     description: 'Vercel AI Gateway API base URL.',
-    group: 'providers'
+    group: 'providers',
+    item: 'vercel-gateway'
   },
   {
     key: 'typesafe.apiKey',
@@ -2124,7 +2140,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: 'TypeSafe API key for the decision model. Kept in the OS keyring.',
-    group: 'providers',
+    group: 'routing',
     secret: true
   },
   {
@@ -2163,7 +2179,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Run Gemini chats through Google's agy CLI, which owns your sign-in. Off never starts agy.",
-    group: 'agents',
+    group: 'providers',
+    item: 'antigravity',
     tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
   },
   {
@@ -2175,7 +2192,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 600_000,
     step: 10_000,
     description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
-    group: 'agents'
+    group: 'providers',
+    item: 'antigravity'
   },
   {
     key: 'antigravity.apiAuth',
@@ -2184,7 +2202,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'google',
     description:
       'How agy signs in: Google (chat only), a Gemini API key, or Vertex. Keys also run delegates.',
-    group: 'agents',
+    group: 'providers',
+    item: 'antigravity',
     enum: ['google', 'api-key', 'vertex'],
     tier: 'ungated' // sub-setting of antigravity.enabled
   },
@@ -2195,7 +2214,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       'Gemini API key from AI Studio, passed to agy as GEMINI_API_KEY. Kept in the OS keyring.',
-    group: 'agents',
+    group: 'providers',
+    item: 'antigravity',
     secret: true,
     tier: 'ungated' // sub-setting of antigravity.apiAuth
   },
@@ -2209,7 +2229,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 10_000,
     description:
       'How long a Kiro prompt may stall with its process alive before Kleron cancels it.',
-    group: 'agents'
+    group: 'providers',
+    item: 'kiro'
   },
   {
     key: 'kiro.idleTimeoutMinutes',
@@ -2220,7 +2241,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 480,
     description:
       'Minutes an idle Kiro process may sit before Kleron stops it. The next message resumes the session.',
-    group: 'agents'
+    group: 'providers',
+    item: 'kiro'
   },
   {
     key: 'secrets.allowPlaintextFallback',

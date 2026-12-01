@@ -112,6 +112,7 @@ import { useSettingsSearch, type SearchableEntry } from '@renderer/composables/u
 import { itemEntryId } from '@renderer/composables/useSettingsItems'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
+import { PROVIDER_BRANDS } from '@renderer/utils/providerBrands'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
@@ -123,7 +124,6 @@ import SettingsWidgets from './SettingsWidgets.vue'
 import SettingsChat from './SettingsChat.vue'
 import SettingsVoice from './SettingsVoice.vue'
 import SettingsArtifacts from './SettingsArtifacts.vue'
-import SettingsAgentRuntimes from './SettingsAgentRuntimes.vue'
 import SettingsAgentBridge from './SettingsAgentBridge.vue'
 import SettingsDelegation from './SettingsDelegation.vue'
 import SettingsRouting from './SettingsRouting.vue'
@@ -131,7 +131,6 @@ import SettingsFamiliar from './SettingsFamiliar.vue'
 import SettingsSquad from './SettingsSquad.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
-import SettingsAccounts from './SettingsAccounts.vue'
 import SettingsEditor from './SettingsEditor.vue'
 import SettingsLanguageServers from './SettingsLanguageServers.vue'
 import SettingsTerminal from './SettingsTerminal.vue'
@@ -156,13 +155,11 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   chat: SettingsChat,
   voice: SettingsVoice,
   artifacts: SettingsArtifacts,
-  agents: SettingsAgentRuntimes,
   bridge: SettingsAgentBridge,
   delegation: SettingsDelegation,
   routing: SettingsRouting,
   familiar: SettingsFamiliar,
   squad: SettingsSquad,
-  accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,
   editor: SettingsEditor,
@@ -231,9 +228,22 @@ const routingProfileSearchEntries = (): SearchableEntry[] =>
     label: e.profile.name,
     description: e.profile.description || 'Routing profile'
   }))
+// And each provider brand's page by name (spec-settings-providers PR3).
+const providerSearchEntries = (): SearchableEntry[] =>
+  PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => ({
+    id: itemEntryId('providers', b.brand),
+    section: 'providers' as const,
+    label: b.name,
+    description: `${b.access}: sign-in status, re-check and its settings`
+  }))
 const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(
   searchQuery,
-  () => [...widgetSearchEntries(), ...mcpSearchEntries(), ...routingProfileSearchEntries()]
+  () => [
+    ...widgetSearchEntries(),
+    ...mcpSearchEntries(),
+    ...routingProfileSearchEntries(),
+    ...providerSearchEntries()
+  ]
 )
 watch(hasQuery, (searching) => {
   if (searching) void mcpLibrary.ensureLoaded()

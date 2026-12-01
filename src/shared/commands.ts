@@ -1002,7 +1002,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-runtime-adapter',
-    label: 'Settings: Open Agent Runtimes',
+    label: 'Settings: Open Providers',
     category: 'Panels',
     icon: 'i-lucide-bot'
   },
@@ -1068,7 +1068,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-provider-keys',
-    label: 'Settings: Open Providers & Keys',
+    label: 'Settings: Open Provider API Keys',
     category: 'Panels',
     icon: 'i-lucide-key-round'
   },
