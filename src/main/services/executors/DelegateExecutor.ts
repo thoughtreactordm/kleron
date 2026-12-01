@@ -352,8 +352,3 @@ export class DelegateExecutor implements Executor {
     }
   }
 }
-
-/** Factory with production defaults (shared delegateJobService + delegate router). */
-export function createDelegateExecutor(deps: DelegateExecutorDeps = {}): DelegateExecutor {
-  return new DelegateExecutor(deps)
-}
