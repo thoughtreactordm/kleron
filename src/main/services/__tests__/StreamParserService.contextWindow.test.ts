@@ -3,7 +3,8 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser, parentContextWindow } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
+const { parentContextWindow } = await import('../streamParser/contextWindow')
 
 function createParser(configuredModel: string): {
   events: StreamEvent[]

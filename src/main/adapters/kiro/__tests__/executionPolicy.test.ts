@@ -4,11 +4,16 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import {
-  evaluateKiroExecution,
-  KiroApprovals,
-  kiroAllowedRoots,
-  kiroTerminalEnv
-} from '../executionPolicy'
+  acpAllowedRoots as kiroAllowedRoots,
+  evaluateAcpExecution,
+  type AcpExecution
+} from '../../acp/executionPolicy'
+import { KiroApprovals, kiroTerminalEnv } from '../clientTools'
+
+const evaluateKiroExecution = (
+  op: AcpExecution,
+  roots: readonly string[]
+): ReturnType<typeof evaluateAcpExecution> => evaluateAcpExecution(op, roots, 'Kiro')
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'kiro-policy-')))
 const ws = join(base, 'ws')

@@ -3,7 +3,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
 function parse(lines: object[]): StreamEvent[] {
   const events: StreamEvent[] = []

@@ -3,21 +3,19 @@ import { EXECUTOR_IDS } from '../../../shared/executors'
 import type { ExecutionRequest } from '../../../shared/executors'
 import {
   CodexCloudExecutor,
-  createCodexCloudExecutor,
   isCodexQuotaExhaustion,
   mapCodexCloudStatus,
   parseCodexCloudTaskId,
-  type CodexCliResult,
-  type CodexCliRunner,
   type CodexCloudApplyResult
 } from './CodexCloudExecutor'
+import type { CloudCliResult, CloudCliRunner } from './CloudCliExecutor'
 
 function makeCli(handlers: {
-  onExec?: (args: string[], cwd?: string) => CodexCliResult
-  onList?: (args: string[], cwd?: string) => CodexCliResult
-  onStatus?: (args: string[], cwd?: string) => CodexCliResult
-  onApply?: (args: string[], cwd?: string) => CodexCliResult
-}): CodexCliRunner & { calls: Array<{ args: string[]; cwd?: string }> } {
+  onExec?: (args: string[], cwd?: string) => CloudCliResult
+  onList?: (args: string[], cwd?: string) => CloudCliResult
+  onStatus?: (args: string[], cwd?: string) => CloudCliResult
+  onApply?: (args: string[], cwd?: string) => CloudCliResult
+}): CloudCliRunner & { calls: Array<{ args: string[]; cwd?: string }> } {
   const calls: Array<{ args: string[]; cwd?: string }> = []
   return {
     calls,
@@ -129,7 +127,7 @@ describe('CodexCloudExecutor', () => {
       applied: false,
       filesChanged: []
     }))
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       apply,
       resolveCwd: () => '/proj',
@@ -215,7 +213,7 @@ describe('CodexCloudExecutor', () => {
         exitCode: 1
       })
     })
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'
@@ -230,7 +228,7 @@ describe('CodexCloudExecutor', () => {
 
   it('fails when ENV_ID is missing', async () => {
     const cli = makeCli({})
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       resolveEnvId: () => null,
@@ -250,7 +248,7 @@ describe('CodexCloudExecutor', () => {
 
   it('cancel marks local handle cancelled without Claude stop verbs', async () => {
     const cli = makeCli({})
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       apply: async () => ({ applied: false, filesChanged: [] }),
       resolveCwd: () => '/proj',
@@ -267,7 +265,7 @@ describe('CodexCloudExecutor', () => {
 
   it('passes attempts/branch as Codex cloud flags only', async () => {
     const cli = makeCli({})
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
       mintId: () => 'fixed'
@@ -313,7 +311,7 @@ describe('CodexCloudExecutor', () => {
       applied: true,
       filesChanged: ['x.ts']
     }))
-    const executor = createCodexCloudExecutor({
+    const executor = new CodexCloudExecutor({
       cli,
       apply,
       resolveCwd: () => '/proj',

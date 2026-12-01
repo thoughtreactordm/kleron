@@ -7,7 +7,7 @@ import {
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
 function run(frames: object[], transportMode: TransportMode = 'stream-session'): StreamEvent[] {
   const events: StreamEvent[] = []

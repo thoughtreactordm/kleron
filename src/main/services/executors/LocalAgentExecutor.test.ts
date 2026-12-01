@@ -5,7 +5,6 @@ import { createToolGate } from '../toolGate'
 import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
-  createLocalAgentExecutor,
   resolveLocalAgent,
   type LocalAgentSession,
   type StreamEventListener
@@ -163,7 +162,7 @@ describe('LocalAgentExecutor', () => {
       }
     })
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project',
@@ -259,7 +258,7 @@ describe('LocalAgentExecutor', () => {
       log.push('interrupt')
       interrupt(conversationId)
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -302,7 +301,7 @@ describe('LocalAgentExecutor', () => {
       await started
       return start(opts)
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -330,7 +329,7 @@ describe('LocalAgentExecutor', () => {
       inTurn.push(text)
       return true
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -350,7 +349,7 @@ describe('LocalAgentExecutor', () => {
   it("won't steer a brand whose session can't take a live instruction", async () => {
     const bus = streamBus()
     const session = makeSession()
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -374,7 +373,7 @@ describe('LocalAgentExecutor', () => {
     const session = makeSession()
     const controller = new AbortController()
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -415,7 +414,7 @@ describe('LocalAgentExecutor', () => {
       }
     })
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -436,7 +435,7 @@ describe('LocalAgentExecutor', () => {
   it('fails cleanly when sendUser is rejected', async () => {
     const bus = streamBus()
     const session = makeSession({ sendResult: false })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -461,7 +460,7 @@ describe('LocalAgentExecutor', () => {
         queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       }
     })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -512,7 +511,7 @@ describe('LocalAgentExecutor', () => {
         ? { requestId: request.requestId, behavior: 'deny', message: 'push needs approval' }
         : { requestId: request.requestId, behavior: 'allow' }
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -538,7 +537,7 @@ describe('LocalAgentExecutor', () => {
 
   it('throws instead of raising a gated run to a mode that skips the handler', async () => {
     const session = makeSession()
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: streamBus().onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -582,7 +581,7 @@ describe('LocalAgentExecutor', () => {
             bus.emit([ev('turn:end', agentId)])
           })
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -608,7 +607,7 @@ describe('LocalAgentExecutor', () => {
         onSend: (conversationId) =>
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -628,7 +627,7 @@ describe('LocalAgentExecutor', () => {
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
         }
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -649,7 +648,7 @@ describe('LocalAgentExecutor', () => {
         onSend: (conversationId) =>
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -709,7 +708,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
 
   it('sends the reply into the resumed session', async () => {
     const session = resumable(true)
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -722,7 +721,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
 
   it('starts fresh with the fallback prompt when the session does not come back', async () => {
     const session = resumable(false)
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -742,7 +741,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
       session.bus.emit([ev('agent:started', id, { sessionId: 'sess_new' })])
       return id
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -764,7 +763,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
       session.bus.emit([ev('agent:started', id, { sessionId: 'cli-1' })])
       return id
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -790,7 +789,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
       // `--resume` of a chat Cursor no longer has would open an empty one.
       lostResume: () => true
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -810,7 +809,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
     const bus = streamBus()
     let agentId = ''
     const session = makeSession({ onSend: (id) => (agentId = `stream:${id}`) })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -836,7 +835,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
     // Codex reports the session's running total: the last one is the run's.
     let codexId = ''
     const codex = makeSession({ onSend: (id) => (codexId = `stream:${id}`) })
-    const codexExecutor = createLocalAgentExecutor({
+    const codexExecutor = new LocalAgentExecutor({
       sessions: codex,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -868,7 +867,7 @@ describe('LocalAgentExecutor — Kiro credits (WS31-81)', () => {
       interrupt: () => undefined,
       stop: () => undefined
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'

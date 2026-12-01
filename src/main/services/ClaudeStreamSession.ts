@@ -10,9 +10,15 @@ import { buildAgentSpawnEnv } from '../platform/environment'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
+import { bindCliSessionMcp, releaseSessionMcp, type CliSessionMcp } from './sessionMcp'
+import { parseJsonLine } from '../util/ndjson'
+import {
+  SessionRegistry,
+  type IdleTimer,
+  type SessionEntryBase
+} from '../adapters/sessionLifecycle'
 import { getWorkspaceSteer } from './projectState'
 import { sessionSteer } from '../kleron-tools/modeSteer'
-import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
 import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
@@ -98,13 +104,11 @@ export function diedMidTurnMessage(code: number, signal: NodeJS.Signals | null):
   return `The agent's process ${how} before it finished this turn.`
 }
 
-interface SessionEntry {
+interface SessionEntry extends SessionEntryBase {
   conversationId: string
   terminalId: string
   proc: ChildProcess
   sessionId: string | undefined
-  idleTimer: ReturnType<typeof setTimeout> | null
-  dead: boolean
   resumeSessionId: string | undefined
   startedAt: number
   /** Timestamp of the first system/init seen — used to measure CLI+MCP boot. */
@@ -213,12 +217,12 @@ function makeTerminalId(conversationId: string): string {
 export type { ClaudePermissionMode, PermissionDecision } from '@shared/permissions'
 
 export class ClaudeStreamSessionService {
-  private sessions = new Map<string, SessionEntry>()
+  private sessions = new SessionRegistry<SessionEntry>()
   /** Monotonic id source for outbound control requests (no time/random needed). */
   private controlReqSeq = 0
 
   async start(opts: StreamSessionStartOpts): Promise<string> {
-    const { conversationId, model, effort, resumeSessionId, projectRoot } = opts
+    const { conversationId, model, effort, resumeSessionId } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
     const baseEnv = buildAgentSpawnEnv()
@@ -230,105 +234,14 @@ export class ClaudeStreamSessionService {
     }
 
     const terminalId = makeTerminalId(conversationId)
-
-    const args: string[] = [...STREAM_INPUT_FLAGS]
-    if (model) args.push('--model', model)
-    if (effort) args.push('--effort', effort)
-    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
-
-    // Attached before anything else is issued, so a gate that can't be set up
-    // fails the start with nothing to clean up.
-    const { toolGate } = opts
-    const gateHook = toolGate
-      ? ((await openGateHook({
-          brand: 'claude',
-          scope: 'tools',
-          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
-          dirName: 'familiar-gate'
-        })) ?? undefined)
-      : undefined
-    if (gateHook) args.push(...gateHook.args)
-
-    // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing
-    // persisted to the user's Claude config). Best-effort: a bridge failure
-    // must never block the chat session itself.
-    let mcpToken: string | undefined
-    let mcpEnv: Record<string, string> | undefined
-    if (settingsService.get('agents.mcp.enabled')) {
-      try {
-        const adapter = getAdapter('claude')
-        const endpoint = await kleronMcpService.issueSession({
-          conversationId,
-          brand: 'claude',
-          agentLabel: 'claude',
-          transport: 'stream-session',
-          terminalId,
-          projectRoot,
-          cwd
-        })
-        mcpToken = endpoint.sessionToken
-        args.push(...adapter.mcpInjection.buildArgs(endpoint))
-        if (settingsService.get('agents.mcp.strictClaudeConfig')) {
-          args.push('--strict-mcp-config')
-        }
-        mcpEnv = adapter.mcpInjection.buildEnv?.(endpoint)
-      } catch (err) {
-        slog('mcp-inject-failed', conversationId, { error: String(err) })
-      }
-    }
-
-    // System-prompt steers — the real lever for redirecting Claude's priors (it
-    // weights these far above tool descriptions). Gated on mcpToken so we never
-    // reference tools that aren't exposed. Collected into ONE
-    // --append-system-prompt because a repeated flag keeps only its last value,
-    // which would drop whichever steer was pushed first.
-    if (mcpToken) {
-      const steers: string[] = []
-      // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
-      // features after — so Claude neither reaches for nor suggests them. A Hub
-      // chat also gets the squad's (a Familiar's thread runs as that Familiar).
-      const modeSteer = sessionSteer(cwd, conversationId)
-      if (modeSteer) steers.push(modeSteer)
-      // Workspace awareness (WS19-15): only when the workspace is multi-root, so
-      // single-folder sessions are unchanged. Combines with the other steers in
-      // the one --append-system-prompt below (a repeated flag drops all but its
-      // last value), so it never clobbers the delegator/preview steers. A bound
-      // session skips it: the window's folders aren't the ones it works in.
-      const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
-      if (workspaceSteer) steers.push(workspaceSteer)
-      // Delegator: strength user-tunable via agents.delegator.assertiveness —
-      // `suggest` injects nothing, `force` also disables the native Task tool.
-      if (this.delegatorEnabled()) {
-        const level = this.delegatorAssertiveness()
-        if (level !== 'suggest') {
-          // 'Task' is only consulted at the 'force' rung (see delegatorGuidance) —
-          // passing it unconditionally keeps this call site simple.
-          steers.push(
-            delegatorGuidance(level, {
-              disabledNativeSubagentTool: 'Task',
-              routerEnabled: this.delegatorRouterEnabled(),
-              routingProfiles: this.delegatorRoutingProfiles()
-            })
-          )
-        }
-        if (level === 'force') args.push('--disallowedTools', 'Task')
-      }
-      // Preview self-review loop (WS18-5): standing instruction to verify
-      // user-visible changes, only when agents may actually drive the preview
-      // AND the target folder is a web app or has a saved config (WS18-6 D3).
-      // Computed at spawn, so a later repo switch can make it stale; the start
-      // tool's refusal is the backstop.
-      if (this.previewControlEnabled() && this.previewTargetTrusted()) {
-        steers.push(PREVIEW_GUIDANCE)
-      }
-      if (steers.length) args.push('--append-system-prompt', steers.join('\n\n'))
-    }
+    const { args, gateHook, mcp } = await this.spawnArgs(opts, cwd, terminalId)
 
     if (resumeSessionId) {
       slog('replay-attempted', conversationId, { resumeSessionId, model })
     }
     slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
+    const { toolGate } = opts
     const permissionHandler =
       opts.permissionHandler ?? (toolGate && toolGatePermissionHandler(toolGate, cwd))
     const permissionGate = permissionHandler
@@ -346,7 +259,7 @@ export class ClaudeStreamSessionService {
 
     const proc = spawn('claude', args, {
       cwd,
-      env: { ...baseEnv, ...mcpEnv, ...gateHook?.env },
+      env: { ...baseEnv, ...mcp?.env, ...gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 
@@ -355,13 +268,13 @@ export class ClaudeStreamSessionService {
       terminalId,
       proc,
       sessionId: undefined,
-      idleTimer: null,
+      idle: this.idleTimerFor(conversationId, terminalId),
       dead: false,
       resumeSessionId,
       startedAt: Date.now(),
       initAt: undefined,
       lastSendAt: undefined,
-      mcpToken,
+      mcpToken: mcp?.endpoint.sessionToken,
       interruptFallback: null,
       endRequested: false,
       heldStdout: null,
@@ -370,24 +283,140 @@ export class ClaudeStreamSessionService {
     }
 
     this.sessions.set(conversationId, entry)
+    const handleStdout = this.stdoutHandler(entry)
+    this.watchProcess(entry, handleStdout)
+    entry.idle.reset()
 
-    const handleStdout = (data: string): void => {
+    if (resumeSessionId && !(await this.confirmResume(entry, handleStdout))) {
+      // The session to resume is gone (deleted transcript, moved cwd) and the
+      // CLI has exited. Forget the spawn quietly: with the entry gone, `close`
+      // neither finalizes the parser into the chat nor broadcasts an exit. The
+      // renderer sees isAlive() false and starts fresh with injected history.
+      slog('replay-failed', conversationId, { resumeSessionId, reason: 'no-handshake' })
+      entry.dead = true
+      entry.idle.clear()
+      this.sessions.deleteIfCurrent(conversationId, entry)
+    }
+
+    return terminalId
+  }
+
+  /**
+   * The CLI's argv: stream flags, model and resume, the tool gate's hook
+   * (attached before anything else is issued, so a gate that can't be set up
+   * fails the start with nothing to clean up), the Kleron MCP bridge and the
+   * system-prompt steers.
+   */
+  private async spawnArgs(
+    opts: StreamSessionStartOpts,
+    cwd: string,
+    terminalId: string
+  ): Promise<{ args: string[]; gateHook: OpenGateHook | undefined; mcp: CliSessionMcp | null }> {
+    const { conversationId, model, effort, resumeSessionId, projectRoot, toolGate } = opts
+    const args: string[] = [...STREAM_INPUT_FLAGS]
+    if (model) args.push('--model', model)
+    if (effort) args.push('--effort', effort)
+    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
+
+    const gateHook = toolGate
+      ? ((await openGateHook({
+          brand: 'claude',
+          scope: 'tools',
+          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
+          dirName: 'familiar-gate'
+        })) ?? undefined)
+      : undefined
+    if (gateHook) args.push(...gateHook.args)
+
+    // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing
+    // persisted to the user's Claude config).
+    const mcp = await bindCliSessionMcp(
+      { conversationId, brand: 'claude', agentLabel: 'claude', terminalId, projectRoot, cwd },
+      (err) => slog('mcp-inject-failed', conversationId, { error: String(err) })
+    )
+    if (mcp) {
+      args.push(...mcp.args)
+      if (settingsService.get('agents.mcp.strictClaudeConfig')) {
+        args.push('--strict-mcp-config')
+      }
+      // System-prompt steers — the real lever for redirecting Claude's priors
+      // (it weights these far above tool descriptions). Only with the bridge, so
+      // they never reference tools that aren't exposed. Collected into ONE
+      // --append-system-prompt because a repeated flag keeps only its last
+      // value, which would drop whichever steer was pushed first.
+      const steers = this.systemPromptSteers(cwd, conversationId, projectRoot, args)
+      if (steers.length) args.push('--append-system-prompt', steers.join('\n\n'))
+    }
+    return { args, gateHook, mcp }
+  }
+
+  /** The `--append-system-prompt` steers. `force` delegation also disallows `Task` in `args`. */
+  private systemPromptSteers(
+    cwd: string,
+    conversationId: string,
+    projectRoot: string | undefined,
+    args: string[]
+  ): string[] {
+    const steers: string[] = []
+    // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
+    // features after — so Claude neither reaches for nor suggests them. A Hub
+    // chat also gets the squad's (a Familiar's thread runs as that Familiar).
+    const modeSteer = sessionSteer(cwd, conversationId)
+    if (modeSteer) steers.push(modeSteer)
+    // Workspace awareness (WS19-15): only when the workspace is multi-root, so
+    // single-folder sessions are unchanged. Combines with the other steers in
+    // the one --append-system-prompt below (a repeated flag drops all but its
+    // last value), so it never clobbers the delegator/preview steers. A bound
+    // session skips it: the window's folders aren't the ones it works in.
+    const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
+    if (workspaceSteer) steers.push(workspaceSteer)
+    // Delegator: strength user-tunable via agents.delegator.assertiveness —
+    // `suggest` injects nothing, `force` also disables the native Task tool.
+    if (this.delegatorEnabled()) {
+      const level = this.delegatorAssertiveness()
+      if (level !== 'suggest') {
+        // 'Task' is only consulted at the 'force' rung (see delegatorGuidance) —
+        // passing it unconditionally keeps this call site simple.
+        steers.push(
+          delegatorGuidance(level, {
+            disabledNativeSubagentTool: 'Task',
+            routerEnabled: this.delegatorRouterEnabled(),
+            routingProfiles: this.delegatorRoutingProfiles()
+          })
+        )
+      }
+      if (level === 'force') args.push('--disallowedTools', 'Task')
+    }
+    // Preview self-review loop (WS18-5): standing instruction to verify
+    // user-visible changes, only when agents may actually drive the preview
+    // AND the target folder is a web app or has a saved config (WS18-6 D3).
+    // Computed at spawn, so a later repo switch can make it stale; the start
+    // tool's refusal is the backstop.
+    if (this.previewControlEnabled() && this.previewTargetTrusted()) {
+      steers.push(PREVIEW_GUIDANCE)
+    }
+    return steers
+  }
+
+  /**
+   * What the CLI's stdout does once it reaches the chat: feed the parser, pick
+   * up the CLI session id, time the boot and each turn, and count as activity.
+   */
+  private stdoutHandler(entry: SessionEntry): (data: string) => void {
+    const { conversationId, terminalId } = entry
+    return (data) => {
       streamParserService.feed(terminalId, data)
 
-      // Extract session_id from system/init events in the raw stream
+      // Extract session_id from system/init events in the raw stream. Best
+      // effort: a partial line is the parser's to frame, not this probe's.
       if (!entry.sessionId && data.includes('"session_id"')) {
-        try {
-          for (const line of data.split('\n')) {
-            const trimmed = line.trim()
-            if (!trimmed.startsWith('{')) continue
-            const obj = JSON.parse(trimmed)
-            if (obj.type === 'system' && obj.subtype === 'init' && obj.session_id) {
-              entry.sessionId = obj.session_id
-            }
+        for (const line of data.split('\n')) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith('{')) continue
+          const obj = parseJsonLine<Record<string, unknown>>(trimmed)
+          if (obj?.type === 'system' && obj.subtype === 'init' && obj.session_id) {
+            entry.sessionId = obj.session_id as string
           }
-        } catch {
-          // Not valid JSON yet — the brace-counting parser in StreamParserService
-          // handles partial chunks; we only need best-effort extraction here.
         }
       }
 
@@ -409,9 +438,13 @@ export class ClaudeStreamSessionService {
         this.clearInterruptFallback(entry)
       }
 
-      this.resetIdleTimer(conversationId)
+      entry.idle.reset()
     }
+  }
 
+  /** The process's stdout, stderr and lifecycle: how its end reaches the chat. */
+  private watchProcess(entry: SessionEntry, handleStdout: (data: string) => void): void {
+    const { conversationId, terminalId, proc } = entry
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
@@ -443,7 +476,7 @@ export class ClaudeStreamSessionService {
         })
       }
       entry.dead = true
-      this.clearIdleTimer(entry)
+      entry.idle.clear()
       this.clearInterruptFallback(entry)
       entry.permissionGate?.abort.abort()
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
@@ -472,7 +505,7 @@ export class ClaudeStreamSessionService {
       exitCode = code ?? 0
       exitSignal = signal
       entry.dead = true
-      this.clearIdleTimer(entry)
+      entry.idle.clear()
       this.clearInterruptFallback(entry)
       entry.permissionGate?.abort.abort()
     })
@@ -499,21 +532,6 @@ export class ClaudeStreamSessionService {
         broadcast('terminal:exit', { id: terminalId, exitCode })
       }
     })
-
-    this.resetIdleTimer(conversationId)
-
-    if (resumeSessionId && !(await this.confirmResume(entry, handleStdout))) {
-      // The session to resume is gone (deleted transcript, moved cwd) and the
-      // CLI has exited. Forget the spawn quietly: with the entry gone, `close`
-      // neither finalizes the parser into the chat nor broadcasts an exit. The
-      // renderer sees isAlive() false and starts fresh with injected history.
-      slog('replay-failed', conversationId, { resumeSessionId, reason: 'no-handshake' })
-      entry.dead = true
-      this.clearIdleTimer(entry)
-      if (this.sessions.get(conversationId) === entry) this.sessions.delete(conversationId)
-    }
-
-    return terminalId
   }
 
   /**
@@ -603,7 +621,7 @@ export class ClaudeStreamSessionService {
     })
 
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
     return true
   }
 
@@ -634,7 +652,7 @@ export class ClaudeStreamSessionService {
     })
     slog('setPermissionMode', conversationId, { mode, requestId })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
     return true
   }
 
@@ -694,7 +712,6 @@ export class ClaudeStreamSessionService {
   }
 
   private writePermissionResponse(entry: SessionEntry, decision: PermissionDecision): void {
-    const { conversationId } = entry
     const response =
       decision.behavior === 'allow'
         ? { behavior: 'allow', updatedInput: decision.updatedInput ?? {} }
@@ -713,7 +730,7 @@ export class ClaudeStreamSessionService {
       }
     })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
-    this.resetIdleTimer(conversationId)
+    entry.idle.reset()
   }
 
   /**
@@ -792,7 +809,7 @@ export class ClaudeStreamSessionService {
    * - the parser has an open turn (covers turns the CLI starts by itself after a
    *   background task finishes);
    * - the session is parked on background tasks (Stop there ends the process via
-   *   the fallback; `resetIdleTimer` uses the same check).
+   *   the fallback; the idle timer uses the same check).
    */
   private hasWorkInFlight(entry: SessionEntry): boolean {
     return (
@@ -811,13 +828,13 @@ export class ClaudeStreamSessionService {
 
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.endRequested = true
-    this.clearIdleTimer(entry)
+    entry.idle.clear()
     this.clearInterruptFallback(entry)
     // Session end: revoke the bridge AND drop per-conversation tool state
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
     // Here, not on process close: a superseded process can close after a
     // replacement session for the same conversation has already started.
-    kleronMcpService.revokeByConversation(conversationId)
+    releaseSessionMcp(conversationId)
 
     if (!entry.dead) {
       // Close stdin to signal EOF, then give the process time to drain stdout
@@ -843,8 +860,7 @@ export class ClaudeStreamSessionService {
   }
 
   isAlive(conversationId: string): boolean {
-    const entry = this.sessions.get(conversationId)
-    return !!entry && !entry.dead
+    return this.sessions.isAlive(conversationId)
   }
 
   getSessionId(conversationId: string): string | undefined {
@@ -852,9 +868,7 @@ export class ClaudeStreamSessionService {
   }
 
   stopAll(): void {
-    for (const conversationId of Array.from(this.sessions.keys())) {
-      this.stop(conversationId)
-    }
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
   }
 
   // -------------------------------------------------------------------------
@@ -937,48 +951,30 @@ export class ClaudeStreamSessionService {
     }
   }
 
-  private resetIdleTimer(conversationId: string): void {
-    const entry = this.sessions.get(conversationId)
-    if (!entry || entry.dead) return
-
-    this.clearIdleTimer(entry)
-
-    const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
-    const timeoutMs = timeoutMinutes * 60 * 1000
-
-    entry.idleTimer = setTimeout(() => {
+  private idleTimerFor(conversationId: string, terminalId: string): IdleTimer {
+    const startedAt = Date.now()
+    const timeoutMinutes = (): number => settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+    return this.sessions.idleTimer(conversationId, {
+      timeoutMs: () => timeoutMinutes() * 60 * 1000,
       // A session parked on background work (a run_in_background Bash / sub-agent)
       // is silent — no stdout — but the CLI will auto-resume when the task
       // completes. Reaping it here would destroy that recovery, so defer: re-arm
       // the timer and let the task's completion stdout reset it normally.
-      if (streamParserService.hasPendingBackgroundTasks(entry.terminalId)) {
+      busy: () => streamParserService.hasPendingBackgroundTasks(terminalId),
+      onDeferred: () =>
         slog('idle-timeout-deferred', conversationId, {
-          timeoutMinutes,
+          timeoutMinutes: timeoutMinutes(),
           reason: 'pending-background-tasks'
+        }),
+      onExpire: () => {
+        slog('idle-timeout', conversationId, {
+          timeoutMinutes: timeoutMinutes(),
+          lifetimeMs: Date.now() - startedAt
         })
-        this.resetIdleTimer(conversationId)
-        return
+        broadcast('stream:idle-end', { conversationId, terminalId })
+        this.stop(conversationId)
       }
-
-      slog('idle-timeout', conversationId, {
-        timeoutMinutes,
-        lifetimeMs: Date.now() - entry.startedAt
-      })
-
-      broadcast('stream:idle-end', {
-        conversationId,
-        terminalId: entry.terminalId
-      })
-
-      this.stop(conversationId)
-    }, timeoutMs)
-  }
-
-  private clearIdleTimer(entry: SessionEntry): void {
-    if (entry.idleTimer) {
-      clearTimeout(entry.idleTimer)
-      entry.idleTimer = null
-    }
+    })
   }
 }
 

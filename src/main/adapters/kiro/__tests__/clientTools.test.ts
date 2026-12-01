@@ -18,7 +18,7 @@ import {
   TRUNCATION_MARKER,
   type KiroShellSpawn
 } from '../clientTools'
-import { KiroApprovals } from '../executionPolicy'
+import { KiroApprovals } from '../clientTools'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'kiro-tools-')))
 const ws = join(base, 'ws')
