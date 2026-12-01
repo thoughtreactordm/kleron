@@ -15,6 +15,7 @@ vi.mock('electron', () => ({
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
   }
 }))
+vi.mock('../../services/secretsHost', () => ({ secretsReady: () => Promise.resolve() }))
 vi.mock('../../adapters/antigravity/agyApiAuth', () => ({
   agyChatSignIn: h.signIn,
   agyInstalled: () => h.agyInstalled,

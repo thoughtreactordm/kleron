@@ -54,7 +54,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import QRCode from 'qrcode'
-import { isLightColorMode } from '@renderer/codemirror/theme'
+import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 

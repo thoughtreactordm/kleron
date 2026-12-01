@@ -4,7 +4,7 @@ import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
 import { wikilinkPlugin, type WikilinkEnv, type WikilinkResolver } from './markdownWikilink'
 import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
-import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
+import { getHighlighter, currentTheme, grammarEpoch, highlightLanguageNow } from './shiki'
 
 function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): MarkdownIt {
   return new MarkdownIt({
@@ -67,13 +67,23 @@ const renderers = [md, mdDocs, mdFamiliar, wikiMd]
 
 function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
   for (const renderer of renderers) {
-    renderer.use(
-      fromHighlighter(highlighter, {
-        theme: currentTheme.value,
-        ...MARKDOWN_HIGHLIGHT_OPTIONS
-      })
-    )
+    renderer.use(fromHighlighter(highlighter, { theme: currentTheme.value }))
+    // Grammars load on demand (utils/shiki.ts): a fence whose grammar is not
+    // loaded yet renders plain and starts the load; `trackGrammars` re-renders
+    // it once the grammar lands. Unknown languages stay plain, never throwing
+    // mid-render (which would dump the whole document as plaintext).
+    const highlight = renderer.options.highlight!
+    renderer.options.highlight = (code, lang, attrs) =>
+      highlight(code, highlightLanguageNow(lang), attrs)
   }
+}
+
+/**
+ * Read inside every render entry point: a computed that renders markdown then
+ * re-runs when a grammar finishes loading, turning plain fences highlighted.
+ */
+function trackGrammars(): void {
+  void grammarEpoch.value
 }
 
 export async function initMarkdown(): Promise<void> {
@@ -111,6 +121,7 @@ function injectCodeCopyButtons(html: string): string {
  * message bubble, so anywhere else they render as chrome that does nothing.
  */
 export function renderMarkdownPlain(text: string): string {
+  trackGrammars()
   try {
     return mdDocs.render(unwrapWholeFence(text))
   } catch (err) {
@@ -125,6 +136,7 @@ export function renderMarkdownPlain(text: string): string {
  * the text belongs to; FamiliarMarkdown.vue handles the chips' clicks.
  */
 export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): string {
+  trackGrammars()
   try {
     // A fresh env per render: the link renderers keep depth counters on it.
     return mdFamiliar.render(unwrapWholeFence(text), { ...env })
@@ -137,9 +149,15 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
   }
 }
 
-export function renderMarkdown(text: string): string {
+/**
+ * `opts.chunk` renders one piece of a longer message as-is: a piece that is a
+ * single fenced block must stay a code block, not be unwrapped as the whole
+ * message's markdown.
+ */
+export function renderMarkdown(text: string, opts?: { chunk?: boolean }): string {
+  trackGrammars()
   try {
-    return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))
+    return injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text)))
   } catch (err) {
     // A markdown-it parse failure must never blank the message bubble. Vue
     // aborts a component's render if its render function throws, so an
@@ -190,6 +208,7 @@ function transformCallouts(html: string): string {
  * Falls back to escaped plaintext on parse failure (never blanks the view).
  */
 export function renderWikiMarkdown(text: string, resolve?: WikilinkResolver): string {
+  trackGrammars()
   try {
     const env: WikilinkEnv = { wikiResolve: resolve }
     return transformCallouts(wikiMd.render(text, env))

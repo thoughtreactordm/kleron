@@ -23,12 +23,11 @@ import {
 import { syncShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import {
-  buildEditorTheme,
   isLightColorMode,
   resolveVariant,
-  setEditorTheme,
-  type ThemeVariant
-} from '@renderer/codemirror/theme'
+  selectEditorTheme
+} from '@renderer/codemirror/theme/selection'
+import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
@@ -129,7 +128,7 @@ async function syncEditorTheme(): Promise<void> {
   lastEditorThemeKey = key
 
   const tokens = theme.resolved.tokens
-  setEditorTheme(buildEditorTheme({ paletteId, variant, tokens }))
+  selectEditorTheme({ paletteId, variant, tokens })
   await syncShikiTheme(paletteId, variant, tokens)
   // The Shiki theme registration just changed underneath markdown-it.
   await syncMarkdownTheme()

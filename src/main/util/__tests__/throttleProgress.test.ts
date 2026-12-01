@@ -36,4 +36,27 @@ describe('throttleProgress', () => {
     t.push({ status: 'success' })
     expect(emit.mock.calls.map(([p]) => p.status)).toEqual(['pulling a', 'verifying', 'success'])
   })
+
+  it('with trailing, delivers the held update on its own once the interval passes', () => {
+    const emit = vi.fn()
+    const t = throttleProgress<number>(emit, { intervalMs: 16, trailing: true })
+    t.push(1)
+    t.push(2)
+    t.push(3)
+    expect(emit.mock.calls).toEqual([[1]])
+    vi.advanceTimersByTime(16)
+    expect(emit.mock.calls).toEqual([[1], [3]])
+    vi.advanceTimersByTime(100)
+    expect(emit).toHaveBeenCalledTimes(2)
+  })
+
+  it('with trailing, a flush sends the held update and cancels the timer', () => {
+    const emit = vi.fn()
+    const t = throttleProgress<number>(emit, { intervalMs: 16, trailing: true })
+    t.push(1)
+    t.push(2)
+    t.flush()
+    vi.advanceTimersByTime(100)
+    expect(emit.mock.calls).toEqual([[1], [2]])
+  })
 })

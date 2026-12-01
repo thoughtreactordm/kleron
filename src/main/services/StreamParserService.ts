@@ -2,10 +2,10 @@
 // StreamParserService — singleton managing per-agent stream parsers
 // ---------------------------------------------------------------------------
 // One parser per terminal: `ClaudeStreamParser`, `CursorStreamParser` or
-// `CodexParser` by brand. Their events are batched into one `parser:event`
-// broadcast per event-loop turn.
+// `CodexParser` by brand. Their events go out through the shared IPC batcher
+// (`queueBroadcast`), one `parser:event` array per frame.
 
-import { broadcast } from './windowBroadcast'
+import { broadcast, queueBroadcast } from './windowBroadcast'
 import type {
   StreamEvent,
   AgentCostData,
@@ -31,28 +31,6 @@ interface StreamParserAdapter {
 export class StreamParserService {
   private parsers = new Map<string, StreamParserAdapter>()
 
-  // Coalesce parser events into one IPC message per event-loop turn. During a
-  // high-throughput turn the parser emits many events per stdout chunk; sending
-  // each one individually floods the IPC channel. Events carry their own
-  // agentId, so a single FIFO batch preserves ordering across terminals. The
-  // preload unpacks the array and invokes the renderer callback per event.
-  private pendingEvents: StreamEvent[] = []
-  private flushScheduled = false
-
-  private scheduleEventFlush(): void {
-    if (this.flushScheduled) return
-    this.flushScheduled = true
-    setImmediate(() => this.flushEvents())
-  }
-
-  private flushEvents(): void {
-    this.flushScheduled = false
-    if (this.pendingEvents.length === 0) return
-    const batch = this.pendingEvents
-    this.pendingEvents = []
-    broadcast('parser:event', batch)
-  }
-
   attach(
     tabId: string,
     agentLabel: string,
@@ -72,8 +50,7 @@ export class StreamParserService {
         onPermissionRequest(event.permission)
         return
       }
-      this.pendingEvents.push(event)
-      this.scheduleEventFlush()
+      queueBroadcast('parser:event', event)
     }
     const emitCostFn = (cost: AgentCostData): void => {
       broadcast('parser:cost', cost)

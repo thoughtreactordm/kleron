@@ -98,13 +98,13 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   }
 
   /** Snapshot the git command keys and hooks a sandboxed turn could plant. */
-  protected beforeSpawn(entry: CodexSessionEntry): void {
+  protected async beforeSpawn(entry: CodexSessionEntry): Promise<void> {
     entry.sandboxed = settingsService.get('chat.codexSandbox') === true
     entry.gitGuard = undefined
     const dirs = entry.sandboxed ? codexWritableGitDirs(entry.cwd) : null
     if (!dirs) return
     try {
-      entry.gitGuard = { dirs, snapshot: snapshotGitConfig(dirs) }
+      entry.gitGuard = { dirs, snapshot: await snapshotGitConfig(dirs) }
     } catch (err) {
       this.slog('git-guard-snapshot-failed', entry.conversationId, { error: String(err) })
       this.toast({
@@ -115,7 +115,7 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   }
 
   /** Put back any command key or hook the turn changed, and say what. */
-  protected afterTurn(entry: CodexSessionEntry): void {
+  protected async afterTurn(entry: CodexSessionEntry): Promise<void> {
     const guard = entry.gitGuard
     entry.gitGuard = undefined
     if (!guard) return
@@ -123,7 +123,7 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
     const label = (file: string): string => path.relative(root, file) || file
     let restored: string[]
     try {
-      restored = restoreGitConfig(guard.snapshot, label)
+      restored = await restoreGitConfig(guard.snapshot, label)
     } catch (err) {
       this.slog('git-guard-restore-failed', entry.conversationId, { error: String(err) })
       this.toast({

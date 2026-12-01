@@ -15,6 +15,7 @@ import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
+import { secretsReady } from '../secretsHost'
 import { getCurrentProjectPath } from '../projectState'
 import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
@@ -372,6 +373,8 @@ function delegateKeepAlive(): string | number | undefined {
  * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
+  // Keyed brands read their key below, and boot decrypts keys without waiting (WS48-2).
+  await secretsReady()
   const startedAt = Date.now()
   // A job refused here never reaches a runner, so its only diagnostics line is this one.
   const fail = (error: string): DelegateRunResult => {
@@ -682,6 +685,7 @@ export interface ResolveDelegateModelOptions {
 export async function resolveDelegateModel(
   opts: ResolveDelegateModelOptions
 ): Promise<DelegateResolution | null> {
+  await secretsReady()
   const router = opts.explicit?.trim() ? null : routerSettings(opts.profile)
   return resolveDelegate(
     { explicit: opts.explicit, ...routeRequest(opts, router) },
@@ -697,6 +701,7 @@ export async function resolveDelegateModel(
 export async function previewDelegateRoute(
   opts: Omit<ResolveDelegateModelOptions, 'explicit'>
 ): Promise<RoutePreview> {
+  await secretsReady()
   const router = routerSettings(opts.profile)
   return previewRoute(routeRequest(opts, router), resolveEnv(opts, router))
 }

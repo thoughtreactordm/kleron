@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { settingsService } from '../services/SettingsService'
-import { getSecretsService } from '../services/secretsHost'
+import { getSecretsService, secretsReady } from '../services/secretsHost'
 import { broadcast } from '../services/windowBroadcast'
 import { isSecretSettingKey, redactSecrets, type SettingsSchema } from '@shared/settings'
 import { handleIpc } from './typedIpc'
@@ -47,7 +47,7 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
       settingsService.getOverrideKeys()
     )
     // Keep SecretInput's configured flags in sync with settings.json edits.
-    broadcast('secrets:changed', getSecretsService().status())
+    void secretsReady().then(() => broadcast('secrets:changed', getSecretsService().status()))
   })
 
   settingsService.on('openFile', (filePath: string) => {

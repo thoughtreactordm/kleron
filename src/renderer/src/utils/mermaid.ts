@@ -1,4 +1,4 @@
-import { isLightColorMode } from '@renderer/codemirror/theme'
+import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 
 /** Render ids become element ids in mermaid's output — they must be unique. */
 let renderCount = 0

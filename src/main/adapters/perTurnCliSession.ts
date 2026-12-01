@@ -22,7 +22,7 @@ import { SessionRegistry, type IdleTimer, type SessionEntryBase } from './sessio
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { resolveSpawnTarget } from '../platform/executable'
 import { buildAgentSpawnEnv } from '../platform/environment'
-import { broadcast } from '../services/windowBroadcast'
+import { broadcast, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
 import { sessionSteer } from '../kleron-tools/modeSteer'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
@@ -44,6 +44,8 @@ export interface PerTurnSessionEntry extends SessionEntryBase {
   lostResume: boolean
   /** The in-flight turn process, or null between turns. */
   proc: ChildProcess | null
+  /** An awaited `beforeSpawn` is running: the turn's process is about to start. */
+  spawning: boolean
   /** Prompts sent while a turn's process was still running: the next turn, once it exits. */
   queued: string[]
   startedAt: number
@@ -93,14 +95,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** Brand-specific MCP attachment beyond argv/env (e.g. a config file). May throw. */
   protected onMcpIssued?(entry: E, endpoint: KleronMcpEndpoint): Promise<void>
 
-  /** Runs just before each turn's spawn. */
-  protected beforeSpawn?(entry: E): void
+  /** Runs just before each turn's spawn; a returned promise holds the spawn until it settles. */
+  protected beforeSpawn?(entry: E): void | Promise<void>
 
   /**
    * Runs when each turn's process closes, also after a stop or an interrupt,
-   * so cleanup tied to a spawn always happens. Before the next queued turn.
+   * so cleanup tied to a spawn always happens. Before the next queued turn,
+   * which waits for a returned promise to settle.
    */
-  protected afterTurn?(entry: E): void
+  protected afterTurn?(entry: E): void | Promise<void>
 
   /** Runs on stop, after the bridge is revoked. */
   protected onStop?(entry: E): void
@@ -153,6 +156,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       lostResume,
       proc: null,
       queued: [],
+      spawning: false,
       dead: false,
       startedAt: Date.now(),
       mcpToken: undefined,
@@ -217,10 +221,10 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       this.slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
       return false
     }
-    if (entry.proc) {
-      // A turn is still running, or its process is still exiting after its
-      // result (when a Familiar run's steer arrives). These CLIs take one
-      // prompt at a time, so this one waits and spawns as the next turn when
+    if (entry.proc || entry.spawning) {
+      // A turn is still running (or about to spawn), or its process is still
+      // exiting after its result (when a Familiar run's steer arrives). These
+      // CLIs take one prompt at a time, so this one waits and spawns as the next turn when
       // the process exits, never as a racing process. Chat never gets here:
       // the renderer doesn't send during a turn.
       entry.queued.push(text)
@@ -228,8 +232,34 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       return true
     }
 
-    this.beforeSpawn?.(entry)
+    let before: void | Promise<void>
+    try {
+      before = this.beforeSpawn?.(entry)
+    } catch (err) {
+      before = Promise.reject(err)
+    }
+    if (!before) {
+      this.spawnTurn(entry, text)
+      return true
+    }
+    entry.spawning = true
+    before
+      .catch((err: unknown) => {
+        this.slog('before-spawn-failed', conversationId, { error: String(err) })
+      })
+      .finally(() => {
+        entry.spawning = false
+        if (!entry.dead) this.spawnTurn(entry, text)
+      })
+      .catch((err: unknown) => {
+        this.slog('spawn-turn-failed', conversationId, { error: String(err) })
+      })
+    return true
+  }
 
+  /** Spawn the turn's process and wire its output into the parser. */
+  private spawnTurn(entry: E, text: string): void {
+    const { conversationId } = entry
     const prompt = this.withModeSteer(entry, text)
     const args = this.buildTurnArgs(entry, prompt)
     this.slog('spawn-turn', conversationId, {
@@ -252,7 +282,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feed(entry.terminalId, data)
       this.captureResumeId(entry, data)
       entry.idle.reset()
@@ -261,7 +291,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      broadcast('terminal:data', { id: entry.terminalId, data })
+      queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feedStderr(entry.terminalId, data)
     })
 
@@ -276,23 +306,38 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // may exit without emitting its completion event (crash, API error,
     // missing trailing newline on the last JSONL line).
     proc.on('close', () => {
+      let after: void | Promise<void>
       try {
-        this.afterTurn?.(entry)
+        after = this.afterTurn?.(entry)
       } catch (err) {
-        this.slog('after-turn-failed', conversationId, { error: String(err) })
+        after = Promise.reject(err)
       }
-      if (this.sessions.get(conversationId) === entry) {
-        streamParserService.completeStaleTurn(entry.terminalId)
-        entry.proc = null
-        entry.idle.reset()
-        if (entry.queued.length && !entry.dead) {
-          this.sendUser(conversationId, entry.queued.splice(0).join('\n\n'))
-        }
-      }
+      if (!after) return this.nextTurn(entry)
+      // `proc` still holds the closed process while this runs, so a prompt
+      // sent meanwhile queues rather than spawning mid-cleanup.
+      after
+        .catch((err: unknown) => {
+          this.slog('after-turn-failed', conversationId, { error: String(err) })
+        })
+        .finally(() => this.nextTurn(entry))
+        .catch((err: unknown) => {
+          this.slog('next-turn-failed', conversationId, { error: String(err) })
+        })
     })
 
     entry.idle.reset()
-    return true
+  }
+
+  /** Close out a finished turn, then spawn the next queued one. */
+  private nextTurn(entry: E): void {
+    const { conversationId } = entry
+    if (this.sessions.get(conversationId) !== entry) return
+    streamParserService.completeStaleTurn(entry.terminalId)
+    entry.proc = null
+    entry.idle.reset()
+    if (entry.queued.length && !entry.dead) {
+      this.sendUser(conversationId, entry.queued.splice(0).join('\n\n'))
+    }
   }
 
   /** Best-effort resume-id capture from the raw output chunk. */

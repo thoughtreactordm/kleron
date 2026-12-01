@@ -25,7 +25,7 @@ import type { FileOpsService } from '../../services/fileOps'
 
 registerFilesystemHandlers({} as FileOpsService)
 
-const invoke = (channel: string, ...args: unknown[]): unknown =>
+const invoke = async (channel: string, ...args: unknown[]): Promise<unknown> =>
   h.handlers.get(channel)!({}, ...args)
 
 let root: string
@@ -45,16 +45,16 @@ afterEach(() => {
 })
 
 describe('fs:exists', () => {
-  it('tells a missing file apart from one outside the workspace, without throwing', () => {
+  it('tells a missing file apart from one outside the workspace, without throwing', async () => {
     fs.writeFileSync(path.join(root, 'a.ts'), '')
-    expect(invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true })
-    expect(invoke('fs:exists', path.join(root, 'b.ts'))).toEqual({ exists: false })
-    expect(invoke('fs:exists', path.join(outside, 'notes.md'))).toEqual({
+    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true })
+    expect(await invoke('fs:exists', path.join(root, 'b.ts'))).toEqual({ exists: false })
+    expect(await invoke('fs:exists', path.join(outside, 'notes.md'))).toEqual({
       exists: false,
       reason: 'outside-workspace'
     })
     showOnlyFolder(null)
-    expect(invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({
+    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({
       exists: false,
       reason: 'no-workspace'
     })
@@ -62,53 +62,55 @@ describe('fs:exists', () => {
 })
 
 describe('fs:readFile / fs:readFileBytes', () => {
-  it('report a missing file as null', () => {
-    expect(invoke('fs:readFile', path.join(root, 'gone.md'))).toBeNull()
-    expect(invoke('fs:readFileBytes', path.join(root, 'gone.png'))).toBeNull()
+  it('report a missing file as null', async () => {
+    expect(await invoke('fs:readFile', path.join(root, 'gone.md'))).toBeNull()
+    expect(await invoke('fs:readFileBytes', path.join(root, 'gone.png'))).toBeNull()
   })
 
-  it('throw readable errors for a folder and a path outside the workspace', () => {
+  it('throw readable errors for a folder and a path outside the workspace', async () => {
     fs.mkdirSync(path.join(root, 'src'))
-    expect(() => invoke('fs:readFile', path.join(root, 'src'))).toThrow(
+    await expect(invoke('fs:readFile', path.join(root, 'src'))).rejects.toThrow(
       '"src" is a folder, not a file.'
     )
-    expect(() => invoke('fs:readFile', path.join(outside, 'notes.md'))).toThrow(
+    await expect(invoke('fs:readFile', path.join(outside, 'notes.md'))).rejects.toThrow(
       `"notes.md" is outside the workspace, so Kleron won't open it.`
     )
   })
 })
 
 describe('write, create, rename, duplicate and reveal', () => {
-  it('refuse paths outside the workspace in plain words', () => {
+  it('refuse paths outside the workspace in plain words', async () => {
     const out = path.join(outside, 'notes.md')
-    expect(() => invoke('fs:writeFile', out, 'y')).toThrow(
+    await expect(invoke('fs:writeFile', out, 'y')).rejects.toThrow(
       /outside the workspace, so Kleron won't save it/
     )
-    expect(() => invoke('fs:createFile', { dirPath: outside, name: 'n.md' })).toThrow(
+    await expect(invoke('fs:createFile', { dirPath: outside, name: 'n.md' })).rejects.toThrow(
       /won't create it/
     )
-    expect(() => invoke('fs:rename', { oldPath: out, newPath: path.join(root, 'n.md') })).toThrow(
-      /won't rename it/
-    )
-    expect(() => invoke('fs:duplicate', { filepath: out })).toThrow(/won't duplicate it/)
-    expect(() => invoke('fs:reveal', out)).toThrow(/won't reveal it/)
+    await expect(
+      invoke('fs:rename', { oldPath: out, newPath: path.join(root, 'n.md') })
+    ).rejects.toThrow(/won't rename it/)
+    await expect(invoke('fs:duplicate', { filepath: out })).rejects.toThrow(/won't duplicate it/)
+    await expect(invoke('fs:reveal', out)).rejects.toThrow(/won't reveal it/)
     expect(fs.readFileSync(out, 'utf-8')).toBe('x')
   })
 
-  it('say so when no workspace is open', () => {
+  it('say so when no workspace is open', async () => {
     showOnlyFolder(null)
-    expect(() => invoke('fs:writeFile', path.join(root, 'a.md'), '')).toThrow(
+    await expect(invoke('fs:writeFile', path.join(root, 'a.md'), '')).rejects.toThrow(
       "No workspace is open, so Kleron can't save files. Open a project and retry."
     )
   })
 
-  it('word I/O failures like the file-ops service does', () => {
-    expect(() =>
+  it('word I/O failures like the file-ops service does', async () => {
+    await expect(
       invoke('fs:rename', { oldPath: path.join(root, 'gone.md'), newPath: path.join(root, 'b.md') })
-    ).toThrow('"gone.md" or its folder no longer exists. Refresh the Explorer and retry.')
-    expect(() => invoke('fs:duplicate', { filepath: path.join(root, 'gone.md') })).toThrow(
+    ).rejects.toThrow('"gone.md" or its folder no longer exists. Refresh the Explorer and retry.')
+    await expect(invoke('fs:duplicate', { filepath: path.join(root, 'gone.md') })).rejects.toThrow(
       /"gone\.md" or its folder no longer exists/
     )
-    expect(() => invoke('fs:reveal', path.join(root, 'gone.md'))).toThrow(/no longer exists/)
+    await expect(invoke('fs:reveal', path.join(root, 'gone.md'))).rejects.toThrow(
+      /no longer exists/
+    )
   })
 })

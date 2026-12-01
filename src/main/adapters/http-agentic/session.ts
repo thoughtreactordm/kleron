@@ -16,9 +16,10 @@
 
 import { randomUUID } from 'node:crypto'
 import { settingsService } from '../../services/SettingsService'
+import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
-import { broadcast } from '../../services/windowBroadcast'
+import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
 import {
   gatedRunDecision,
@@ -176,6 +177,7 @@ export class HttpAgenticSession {
     if (!model) {
       throw new Error(`[http-agentic] no model specified for brand '${brand}'`)
     }
+    await secretsReady()
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.
@@ -940,7 +942,7 @@ export class HttpAgenticSession {
       agentLabel: partial.agentLabel ?? entry.agentLabel,
       timestamp: Date.now()
     }
-    broadcast('parser:event', [event])
+    queueBroadcast('parser:event', event)
   }
 
   // ── Idle timer — sole expiry mechanism; mirrors Codex (same setting) ────────

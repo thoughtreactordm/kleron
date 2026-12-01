@@ -1,5 +1,19 @@
 <template>
   <SettingsSection section="storage">
+    <UFormField
+      v-show="vis('storage.historyRetentionDays')"
+      :id="settingRowId('storage.historyRetentionDays')"
+      :label="label('storage.historyRetentionDays')"
+      :description="desc('storage.historyRetentionDays')"
+      class="mb-6"
+    >
+      <UInputNumber
+        v-model="retentionDays"
+        v-bind="settingBounds('storage.historyRetentionDays')"
+        class="w-40"
+      />
+    </UFormField>
+
     <div v-show="anyVis('storage.usage')">
       <!-- Total + a stacked bar; each row's swatch is its legend. -->
       <div class="mb-6">
@@ -162,7 +176,13 @@ import { computed, onMounted } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import type { StorageCategoryId, StorageCategoryUsage } from '@shared/storage'
 import { formatDiskSize } from '@shared/storage'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import {
+  settingBounds,
+  settingModel,
+  settingNumberValue,
+  useSettingsFields
+} from '@renderer/composables/useSettingsFields'
+import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { CATEGORY_INFO, useStorage } from '@renderer/composables/useStorage'
 import SettingsSection from './SettingsSection.vue'
@@ -173,8 +193,16 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { anyVis } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
+
+// Clamped, and back to the default when the input is cleared.
+const retentionModel = settingModel('storage.historyRetentionDays')
+const retentionDays = computed({
+  get: () => retentionModel.value,
+  set: (days: number | null) =>
+    (retentionModel.value = settingNumberValue('storage.historyRetentionDays', days))
+})
 const { usage, loading, confirm, busy, refresh, requestAction, runConfirmed } = useStorage()
 
 type CategoryRow = StorageCategoryUsage & { info: (typeof CATEGORY_INFO)[StorageCategoryId] }

@@ -57,7 +57,7 @@ describe.skipIf(!nativeRecursive)('FileWatcherService on macOS', () => {
   const fsChangedDirs = (): string[] =>
     broadcast.mock.calls
       .filter(([channel]) => channel === 'fs:changed')
-      .map(([, payload]) => (payload as { dir: string }).dir)
+      .flatMap(([, payload]) => (payload as { dirs: string[] }).dirs)
 
   it('broadcasts a working-tree change for its directory', async () => {
     broadcast.mockClear()

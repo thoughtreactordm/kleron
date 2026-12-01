@@ -138,9 +138,9 @@ export function useEditorDiskSync(): void {
     mounts += 1
     if (mounts > 1) return
     // The watcher reports changed folders; check the open files in each one.
-    unsubscribe = window.api.onFsChanged(({ dir }) => {
-      const changed = dir.replace(/\\/g, '/')
-      syncMatching((filepath) => parentOf(filepath) === changed)
+    unsubscribe = window.api.onFsChanged(({ dirs }) => {
+      const changed = new Set(dirs.map((dir) => dir.replace(/\\/g, '/')))
+      syncMatching((filepath) => changed.has(parentOf(filepath)))
     })
     // Tabs outlive the panel: catch up on whatever changed while none was open.
     syncMatching(() => true)

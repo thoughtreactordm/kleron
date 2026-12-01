@@ -62,9 +62,9 @@ export function useProseSync(preserveView: (tabId: string) => () => void): {
   }
 
   // The watcher reports changed folders; check the open docs in each one.
-  useIpcListener(window.api.onFsChanged, ({ dir }) => {
-    const changed = dir.replace(/\\/g, '/')
-    reloadAll((filepath) => parentOf(filepath) === changed)
+  useIpcListener(window.api.onFsChanged, ({ dirs }) => {
+    const changed = new Set(dirs.map((dir) => dir.replace(/\\/g, '/')))
+    reloadAll((filepath) => changed.has(parentOf(filepath)))
   })
 
   // Tabs outlive the panel: catch up on whatever changed while it was closed.

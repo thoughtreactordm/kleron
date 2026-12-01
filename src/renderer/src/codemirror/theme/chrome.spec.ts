@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_THEME_ID, selectTheme, themeHex } from '@shared/theme'
-import { resolveVariant } from './chrome'
+import { resolveVariant } from './selection'
 
 describe('resolveVariant', () => {
   it('reads the dark-surface choice in dark mode', () => {

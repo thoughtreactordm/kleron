@@ -2845,5 +2845,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'discord',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'storage.historyRetentionDays',
+    label: 'Keep History For',
+    valueType: 'number',
+    default: 90,
+    min: 7,
+    max: 3650,
+    step: 1,
+    description:
+      'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
+    group: 'storage'
   }
 ] as const

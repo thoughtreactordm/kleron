@@ -87,6 +87,7 @@ import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } f
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
@@ -144,6 +145,9 @@ function startTerminal(): void {
 
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
+
+/** The grid's veil (spec-hub H21); outside a grid (a popout) nothing veils it. */
+const gridVeiled = useSpaceGrid()?.veiled ?? ref(false)
 
 /** The tab v-show actually paints: the active tab of its pane. Hidden tabs stay mounted. */
 const shownInPane = computed(() => {
@@ -235,7 +239,7 @@ function syncWebgl(): void {
     detachWebgl()
     return
   }
-  if (!term || !shownInPane.value || !containerHasSize() || webglGaveUp) {
+  if (!term || !shownInPane.value || gridVeiled.value || !containerHasSize() || webglGaveUp) {
     detachWebgl()
     return
   }
@@ -456,6 +460,22 @@ const stopShownWatch = watch(shownInPane, (shown) => {
   nextTick(() => fitWhenReady())
 })
 
+// A grid that is hidden, behind the Hub or mid-switch gives its WebGL2
+// contexts back. Sync, so the context goes before the hidden grid's freeze
+// would hold this watcher; showing it again re-fits, which reattaches.
+const stopVeilWatch = watch(
+  gridVeiled,
+  (veiled) => {
+    if (!term) return
+    if (veiled) {
+      detachWebgl()
+      return
+    }
+    nextTick(() => fitWhenReady())
+  },
+  { flush: 'sync' }
+)
+
 onMounted(() => {
   // A pending tab has no PTY yet — hold xterm init until its shell starts, then
   // build it and tear down the watcher (WS19-14).
@@ -476,6 +496,7 @@ onUnmounted(() => {
   if (resizeThrottleTimer) clearTimeout(resizeThrottleTimer)
   stopGpuSettingWatch()
   stopShownWatch()
+  stopVeilWatch()
   startWatcherStop?.()
   focusWatcherStop?.()
   settingsWatcherStop?.()

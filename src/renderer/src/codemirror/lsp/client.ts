@@ -35,7 +35,7 @@ import { effectScope, watch } from 'vue'
 import type { LspDiagnostic, LspLanguageId, LspTextDocument } from '@shared/lsp'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
-import { knownShikiLanguage } from '@renderer/utils/shiki'
+import { knownShikiLanguage, loadShikiLanguage } from '@renderer/utils/shiki'
 import { presentHover, type HoverOrigin } from './hoverPresentation'
 import { openUri } from './navigation'
 import {
@@ -184,6 +184,8 @@ class LspDocumentSync implements PluginValue {
     this.opened = true
     nextVersion(this.info.path)
     lspNotify({ kind: 'didOpen', document: snapshot(this.view, this.info) })
+    // Warm the grammar hover/completion docs highlight their signatures with.
+    void loadShikiLanguage(this.info.languageId)
   }
 
   private close(): void {

@@ -20,7 +20,7 @@ import { getShellSpawnConfig, listAvailableShells } from '../services/shells'
 import { resolveLoginShellPATH } from '../platform'
 import { ptySpawnHelperStatus, spawnPty } from '../platform/ptyHelper'
 import { getCurrentProjectPath } from '../services/projectState'
-import { broadcast } from '../services/windowBroadcast'
+import { broadcast, flushQueuedBroadcasts, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
 
 function isReadableDirectory(dirPath: string): boolean {
@@ -97,33 +97,6 @@ function buildTerminalEnv(
 }
 
 // -----------------------------------------------------------------------
-// Terminal output batching
-// -----------------------------------------------------------------------
-// Batch terminal data per-terminal before forwarding to the renderer.
-// High-frequency output (e.g. a dev server) would otherwise flood the IPC
-// channel and starve DOM event processing, making Enter/submit unresponsive.
-const _pendingTerminalData = new Map<string, string>()
-let _terminalFlushScheduled = false
-
-function _flushTerminalData(): void {
-  _terminalFlushScheduled = false
-  if (_pendingTerminalData.size === 0) return
-  for (const [id, data] of _pendingTerminalData) {
-    broadcast('terminal:data', { id, data })
-  }
-  _pendingTerminalData.clear()
-}
-
-function _sendTerminalData(id: string, data: string): void {
-  const existing = _pendingTerminalData.get(id)
-  _pendingTerminalData.set(id, existing ? existing + data : data)
-  if (!_terminalFlushScheduled) {
-    _terminalFlushScheduled = true
-    setImmediate(_flushTerminalData)
-  }
-}
-
-// -----------------------------------------------------------------------
 // Public terminal operations (called by ipc/terminalHandlers.ts)
 // -----------------------------------------------------------------------
 
@@ -188,13 +161,13 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
 
     proc.stdout?.on('data', (chunk: Buffer) => {
       const data = chunk.toString('utf-8')
-      _sendTerminalData(opts.id, data)
+      queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feed(opts.id, data)
     })
 
     proc.stderr?.on('data', (chunk: Buffer) => {
       const data = chunk.toString('utf-8')
-      _sendTerminalData(opts.id, data)
+      queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feedStderr(opts.id, data)
     })
 
@@ -219,7 +192,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     console.error(
       `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
     )
-    _sendTerminalData(
+    queueBroadcastText(
+      'terminal:data',
       opts.id,
       [
         '\x1b[31mFailed to open terminal.\x1b[0m',
@@ -236,7 +210,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
 
   ptyRegistry.set(opts.id, term)
   if (cwdWarning) {
-    _sendTerminalData(opts.id, cwdWarning)
+    queueBroadcastText('terminal:data', opts.id, cwdWarning)
   }
 
   // Attach stream parser for confirm-mode agent terminals (best-effort)
@@ -248,7 +222,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   }
 
   term.onData((data) => {
-    _sendTerminalData(opts.id, data)
+    queueBroadcastText('terminal:data', opts.id, data)
 
     // Detect Claude remote-control session URL
     const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)
@@ -278,7 +252,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     }
     // Plain shells only: agent tabs' output feeds stdout parsers.
     if (!opts.agentId) {
-      _sendTerminalData(
+      queueBroadcastText(
+        'terminal:data',
         opts.id,
         [
           `\r\n\x1b[2m[process exited with ${how}]\x1b[0m`,
@@ -287,7 +262,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
         ].join('\r\n') + '\r\n'
       )
     }
-    _flushTerminalData()
+    flushQueuedBroadcasts()
     ptyRegistry.delete(opts.id)
     if (opts.agentId) {
       streamParserService.detach(opts.id)
