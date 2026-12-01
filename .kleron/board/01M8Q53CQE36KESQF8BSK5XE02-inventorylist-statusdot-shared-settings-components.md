@@ -1,7 +1,7 @@
 ---
 taskId: 01M8Q53CQE36KESQF8BSK5XE02
 title: InventoryList + StatusDot shared settings components
-status: backlog
+status: done
 priority: high
 labels:
   - settings
@@ -10,9 +10,9 @@ workstream: WS45
 workstreamId: WS45-2
 dependsOn:
   - 01M8Q5329SWZMX7RN0228NJ4A3
-order: 61
+order: 14
 created: '2026-11-30T21:17:15.885Z'
-updated: '2026-11-30T21:17:15.885Z'
+updated: '2026-11-30T22:29:05.578Z'
 ---
 Spec: [[spec-settings-inventories]] IN1–IN6, [[spec-settings-small-collections]] SC1–SC6, [[spec-settings-collections]] § Shared building blocks.
 
