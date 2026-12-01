@@ -218,14 +218,14 @@ watch(
 
 // While open, the button becomes a tab and the popover hangs just clear of it
 // (TAB_JOIN_GAP), the tab reaching across, lifting the sheet over the strip line.
-const trigger = ref<{ $el: HTMLElement } | null>(null)
+const trigger = ref<{ el: HTMLElement | null } | null>(null)
 const {
   join,
   sheetCornerClass,
   triggerClass: buttonClass
 } = useTabJoin(
   () => open.value,
-  () => trigger.value?.$el,
+  () => trigger.value?.el,
   () => (isEdgeGroup.value ? 'top' : 'bottom')
 )
 

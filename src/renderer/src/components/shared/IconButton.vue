@@ -5,6 +5,7 @@
     v-bind="typeof tooltip === 'object' ? tooltip : undefined"
   >
     <UButton
+      ref="button"
       class="relative hit-target"
       v-bind="$attrs"
       :aria-label="label"
@@ -38,6 +39,7 @@
  * how they look; on anything already that big it is a no-op.
  */
 import type { ButtonProps, TooltipProps } from '@nuxt/ui'
+import { computed, useTemplateRef } from 'vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 
 defineOptions({ inheritAttrs: false })
@@ -50,4 +52,11 @@ interface IconButtonProps extends /* @vue-ignore */ Omit<ButtonProps, 'label'> {
 }
 
 withDefaults(defineProps<IconButtonProps>(), { tooltip: true })
+
+/**
+ * The rendered `<button>`. A ref's `$el` is no use here: the root is the
+ * (lazy) tooltip, whose `$el` is a fragment anchor, not an element.
+ */
+const button = useTemplateRef<{ $el: HTMLElement }>('button')
+defineExpose({ el: computed(() => button.value?.$el ?? null) })
 </script>
