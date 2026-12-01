@@ -3,7 +3,14 @@
 // no date library. A wall time a spring-forward gap skips fires at the next
 // valid minute; one a fall-back repeats fires once, at its first occurrence.
 
-import type { DirectiveSchedule, WallTimeWindow, Weekday } from './types'
+/** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
+export interface WallTimeWindow {
+  start: string
+  end: string
+}
+
+/** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -46,11 +53,6 @@ export function isTimeZone(zone: string): boolean {
   } catch {
     return false
   }
-}
-
-/** A new directive's schedule: the system zone, no hours, no jobs. */
-export function defaultDirectiveSchedule(timezone = systemTimeZone()): DirectiveSchedule {
-  return { timezone, workingHours: null, quietPeriods: [], offerCatchUp: false, jobs: [] }
 }
 
 /**

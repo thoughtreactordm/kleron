@@ -817,8 +817,6 @@ export interface SettingsSchema {
   'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */
   'familiar.connector.discord.token': string
-  /** The Telegram bot's token (secret) */
-  'familiar.connector.telegram.token': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

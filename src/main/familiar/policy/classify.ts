@@ -16,7 +16,7 @@ import { isMcpReadVerb, mcpTrustOf } from '../../../shared/familiar/tiers'
 import { classifyConnector, connectorOf } from './connectors'
 import { classifyGh, classifyGit, type GitVerdict } from './git'
 import { parseShell, type ShellSegment } from './shell'
-import type { McpTrust } from '../../../shared/familiar/types'
+import type { McpTrust } from '../../../shared/familiar/tiers'
 import type { ActionClass, ClassifiedPart, PolicyCall } from './types'
 
 export interface ClassifyOptions {

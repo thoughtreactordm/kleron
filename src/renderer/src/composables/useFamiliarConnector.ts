@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
-import type { FamiliarConnectorStatus } from '@shared/familiar/types'
+import type { FamiliarConnectorStatus } from '@shared/familiar/connectors'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import type { StatusDotState } from '@renderer/composables/statusDot'
 import { useSettingsStore } from '@renderer/stores/settings'

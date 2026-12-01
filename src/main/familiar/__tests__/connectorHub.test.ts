@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Approval, FamiliarCard, FamiliarNotice, Run } from '../../../shared/familiar/types'
-import { ConnectorHub, acceptsInbound, deliverConnector } from '../connectors/hub'
+import { ConnectorHub, acceptsInbound } from '../connectors/hub'
+import type { ConnectorTables } from '../connectors/connectorTables'
 import type {
   ChatConnector,
   ConnectorAdapterContext,
@@ -12,8 +12,7 @@ import type {
   MessageRef,
   OutboundMessage
 } from '../connectors/types'
-import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import { openSquadStore } from './squadDbHarness'
 
 class FakeConnector implements ChatConnector {
   sent: OutboundMessage[] = []
@@ -64,31 +63,21 @@ afterEach(() => {
   while (closers.length) closers.pop()!()
 })
 
-function freshStore(): FamiliarStore {
-  const { db, store } = openStore()
+function freshStore(): ConnectorTables {
+  const { db, store } = openSquadStore()
   closers.push(() => db.close())
-  return store
+  return store.connector
 }
 
-function setup(
-  over: Partial<ConnectorConfig> = {},
-  coalesceMs = 0
-): {
+function setup(over: Partial<ConnectorConfig> = {}): {
   hub: ConnectorHub
-  store: FamiliarStore
+  store: ConnectorTables
   config: ConnectorConfig
   adapters: FakeConnector[]
   inbound: ReturnType<typeof vi.fn>
 } {
   const store = freshStore()
-  const config: ConnectorConfig = {
-    enabled: true,
-    provider: 'discord',
-    detail: 'summaries',
-    allowApprove: true,
-    events: { approval: true, parked: true, finished: true, brief: true },
-    ...over
-  }
+  const config: ConnectorConfig = { enabled: true, provider: 'discord', ...over }
   const adapters: FakeConnector[] = []
   const inbound = vi.fn()
   const hub = new ConnectorHub({
@@ -100,22 +89,10 @@ function setup(
       adapters.push(a)
       return a
     },
-    inbound,
-    coalesceMs
+    inbound
   })
   return { hub, store, config, adapters, inbound }
 }
-
-const notice = (over: Partial<FamiliarNotice> = {}): FamiliarNotice => ({
-  kind: 'approval',
-  title: 'Pip needs your approval',
-  body: 'Push wt/fix to origin',
-  itemId: 'approval:a1',
-  push: 'approval',
-  connector: 'approval',
-  waiting: { approvals: 1, parked: 0 },
-  ...over
-})
 
 describe('ConnectorHub: lifecycle (C4)', () => {
   it('starts no adapter while the chat app is off, and follows the switch', async () => {
@@ -159,13 +136,7 @@ describe('ConnectorHub: lifecycle (C4)', () => {
     const create = vi.fn(() => failing)
     const hub = new ConnectorHub({
       store,
-      settings: () => ({
-        enabled: true,
-        provider: 'discord',
-        detail: 'counts',
-        allowApprove: true,
-        events: { approval: true, parked: true, finished: true, brief: true }
-      }),
+      settings: () => ({ enabled: true, provider: 'discord' }),
       createAdapter: create
     })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -185,13 +156,7 @@ describe('ConnectorHub: lifecycle (C4)', () => {
     const store = freshStore()
     const hub = new ConnectorHub({
       store,
-      settings: () => ({
-        enabled: true,
-        provider: 'telegram',
-        detail: 'counts',
-        allowApprove: true,
-        events: { approval: true, parked: true, finished: true, brief: true }
-      }),
+      settings: () => ({ enabled: true, provider: 'telegram' }),
       createAdapter: () => null
     })
     await hub.sync()
@@ -199,325 +164,6 @@ describe('ConnectorHub: lifecycle (C4)', () => {
       state: 'error',
       message: 'Kleron has no telegram connector yet.'
     })
-  })
-})
-
-describe('ConnectorHub: outbound', () => {
-  it('sends a connector notice when on, switched on for its event, connected and paired', async () => {
-    const { hub, store, adapters } = setup()
-    store.saveConnectorBinding(BINDING)
-    await hub.sync()
-    const ref = await hub.deliver(notice())
-    expect(ref).toMatchObject({ provider: 'discord', messageId: 'm1' })
-    expect(adapters[0].sent).toEqual([
-      {
-        title: 'Pip needs your approval',
-        lines: ['1 approval waits on you.'],
-        mentionOwner: true
-      }
-    ])
-    // No approval row to read: the counts message, never the body.
-    expect(JSON.stringify(adapters[0].sent)).not.toContain('wt/fix')
-  })
-
-  it('holds a notice back when off, its event is off, unpaired, or the host left it off the chat app', async () => {
-    const { hub, store, config, adapters } = setup()
-    await hub.sync()
-    expect(await hub.deliver(notice())).toBeNull() // unpaired
-    store.saveConnectorBinding(BINDING)
-
-    expect(await hub.deliver(notice({ connector: undefined }))).toBeNull() // access said no
-    config.events.approval = false
-    expect(await hub.deliver(notice())).toBeNull()
-    config.events.approval = true
-    expect(
-      await hub.deliver(notice({ kind: 'report', push: 'brief', connector: 'brief' }))
-    ).not.toBeNull()
-
-    adapters[0].state = 'connecting'
-    expect(await hub.deliver(notice())).toBeNull()
-    adapters[0].state = 'connected'
-
-    config.enabled = false
-    expect(await hub.deliver(notice())).toBeNull()
-    expect(adapters[0].sent.map((m) => m.mentionOwner)).toEqual([undefined])
-  })
-
-  it('deliverConnector never throws into the caller, and skips a notice with no connector event', async () => {
-    const { hub, store, adapters } = setup()
-    store.saveConnectorBinding(BINDING)
-    await hub.sync()
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    adapters[0].send = () => Promise.reject(new Error('HTTP 503'))
-    expect(() => deliverConnector(notice(), hub)).not.toThrow()
-    expect(() => deliverConnector(notice({ connector: undefined }), null)).not.toThrow()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(warn).toHaveBeenCalledWith('[familiar] connector "approval" failed:', 'HTTP 503')
-    vi.restoreAllMocks()
-  })
-})
-
-describe('ConnectorHub: threads, deliveries and coalescing (§3.2, §3.3)', () => {
-  const approval = {
-    id: 'a1',
-    runId: 'run1',
-    action: 'push',
-    brand: 'claude',
-    tool: 'Bash',
-    summary: 'git push origin familiar/x',
-    why: 'Checks pass.',
-    grant: { kind: 'git', action: 'push', target: 'familiar/x', remote: 'origin' },
-    payload: {},
-    payloadHash: '0123456789abcdef',
-    status: 'pending',
-    createdAt: 1,
-    decidedAt: null,
-    deliveries: []
-  } as Approval
-  const card = {
-    id: 'request:r1',
-    kind: 'request',
-    runId: null,
-    accessId: null,
-    updates: [
-      { at: 1, author: 'owner', headline: 'Fix login' },
-      { at: 2, author: 'supervisor', headline: 'Fixed it' }
-    ],
-    readAt: null,
-    createdAt: 1,
-    updatedAt: 2
-  } as FamiliarCard
-
-  /** A hub over a real store whose approval, run and card rows are stubbed in. */
-  async function seeded(
-    coalesceMs = 0
-  ): Promise<ReturnType<typeof setup> & { deliveries: unknown[] }> {
-    const s = setup({}, coalesceMs)
-    s.store.saveConnectorBinding(BINDING)
-    vi.spyOn(s.store, 'getApproval').mockImplementation((id) => (id === 'a1' ? approval : null))
-    vi.spyOn(s.store, 'getRun').mockImplementation((id) =>
-      id === 'run1'
-        ? ({ id, requestId: 'request:r1', state: 'parked', recovery: null } as Run)
-        : null
-    )
-    vi.spyOn(s.store, 'getCard').mockImplementation((id) => (id === card.id ? card : null))
-    const deliveries: unknown[] = []
-    vi.spyOn(s.store, 'addDelivery').mockImplementation((id, d) => void deliveries.push([id, d]))
-    await s.hub.sync()
-    // A thread opens on the first message for a key, as the Discord adapter does.
-    const fake = s.adapters[0]
-    const threads = new Map<string, string>()
-    fake.send = async (msg) => {
-      fake.sent.push(msg)
-      const messageId = `m${fake.sent.length}`
-      if (!msg.threadKey) return { provider: 'discord', channelId: 'c1', messageId }
-      const threadId = threads.get(msg.threadKey) ?? `t-${messageId}`
-      threads.set(msg.threadKey, threadId)
-      return { provider: 'discord', channelId: 'c1', messageId, threadId }
-    }
-    return { ...s, deliveries }
-  }
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-  })
-
-  const parked = notice({
-    kind: 'blocked',
-    title: 'Pip is blocked',
-    body: 'Typecheck failed',
-    itemId: 'run:run1',
-    push: 'parked',
-    connector: 'parked',
-    waiting: { approvals: 0, parked: 1 }
-  })
-  const finished = notice({
-    kind: 'report',
-    title: 'Pip finished a request',
-    itemId: 'request:r1',
-    push: 'finished',
-    connector: 'finished',
-    waiting: { approvals: 0, parked: 0 }
-  })
-
-  it("posts a request's messages in one thread, recorded in the thread map, with the approval's delivery", async () => {
-    const { hub, store, adapters, deliveries } = await seeded()
-    const first = await hub.deliver(parked)
-    expect(first).toMatchObject({ messageId: 'm1', threadId: 't-m1' })
-    expect(adapters[0].sent[0]).toMatchObject({ threadKey: 'request:r1', threadName: 'Fix login' })
-    expect(store.latestConnectorRef('discord', 'request', 'request:r1')?.threadId).toBe('t-m1')
-
-    const ref = await hub.deliver(notice({ itemId: 'approval:a1' }))
-    expect(ref).toMatchObject({ messageId: 'm2', threadId: 't-m1' })
-    expect(adapters[0].sent[1]).toMatchObject({
-      title: 'Familiar wants to push',
-      mentionOwner: true,
-      actions: [{ id: 'fa:a1:a:01234567' }, { id: 'fa:a1:d:01234567' }]
-    })
-    expect(store.findConnectorRef('discord', { messageId: 'm2' })).toMatchObject({
-      kind: 'approval',
-      itemId: 'a1',
-      threadId: 't-m1'
-    })
-    // A reply in the thread still finds the request, not the approval posted in it.
-    expect(store.findConnectorRef('discord', { threadId: 't-m1' })?.itemId).toBe('request:r1')
-    expect(deliveries).toEqual([['a1', { channel: 'connector', at: expect.any(Number), ok: true }]])
-  })
-
-  it("records a failed approval send in the approval's deliveries", async () => {
-    const { hub, adapters, deliveries } = await seeded()
-    adapters[0].send = () => Promise.reject(new Error('HTTP 503'))
-    await expect(hub.deliver(notice({ itemId: 'approval:a1' }))).rejects.toThrow('HTTP 503')
-    expect(deliveries).toEqual([
-      ['a1', { channel: 'connector', at: expect.any(Number), ok: false, error: 'HTTP 503' }]
-    ])
-  })
-
-  it('joins notices for one target within the window, and sends an approval alone', async () => {
-    vi.useFakeTimers()
-    const { hub, adapters } = await seeded(3000)
-    const a = hub.deliver(parked)
-    const b = hub.deliver(finished)
-    const brief = hub.deliver(
-      notice({
-        kind: 'report',
-        title: 'Pip: brief ready',
-        itemId: 'brief:x',
-        push: 'brief',
-        connector: 'brief'
-      })
-    )
-    expect(adapters[0].sent).toEqual([])
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(await a).toEqual(await b)
-    expect(await brief).not.toEqual(await a)
-    expect(adapters[0].sent).toHaveLength(2)
-    expect(adapters[0].sent[0]).toMatchObject({
-      title: 'Run parked: Fix login',
-      lines: ['Typecheck failed', '**Done: Fix login**', 'Fixed it', 'Nothing waits on you.'],
-      mentionOwner: true
-    })
-
-    // An approval flushes what waits for its thread first, then goes on its own.
-    const c = hub.deliver(parked)
-    const approvalRef = await hub.deliver(notice({ itemId: 'approval:a1' }))
-    expect((await c)?.messageId).toBe('m3')
-    expect(approvalRef?.messageId).toBe('m4')
-    expect(adapters[0].sent[3].actions).toHaveLength(2)
-  })
-
-  it('edits every message sent for an approval decided in Kleron, buttons removed (C12)', async () => {
-    const { hub, adapters } = await seeded()
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    const decidedAt = new Date(2026, 10, 1, 14, 2).getTime()
-    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt })
-    expect(adapters[0].edited.map(([ref]) => ref.messageId)).toEqual(['m1', 'm2'])
-    const [ref, msg] = adapters[0].edited[0]
-    expect(ref).toEqual({ provider: 'discord', channelId: 'c1', messageId: 'm1', threadId: 't-m1' })
-    expect(msg.actions).toBeUndefined()
-    expect(msg.lines.at(-1)).toBe('Approved in Kleron, 14:02.')
-
-    await hub.approvalDecided({ ...approval, status: 'denied', decidedAt }, 'connector')
-    expect(adapters[0].edited[2][1].lines.at(-1)).toBe('Denied from Discord, 14:02.')
-    await hub.approvalDecided({ ...approval, status: 'expired', decidedAt })
-    expect(adapters[0].edited[4][1].lines.at(-1)).toBe('Expired, 14:02.')
-  })
-
-  it('edits nothing for a pending approval, one never sent, or while disconnected', async () => {
-    const { hub, adapters } = await seeded()
-    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    await hub.approvalDecided(approval)
-    adapters[0].state = 'connecting'
-    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
-    expect(adapters[0].edited).toEqual([])
-  })
-
-  it('logs, and never rejects, when an edit fails (a deleted message)', async () => {
-    const { hub, adapters } = await seeded()
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    adapters[0].edit = () => Promise.reject(new Error('Unknown Message'))
-    await expect(
-      hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
-    ).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledWith('[familiar] connector edit of m1 failed:', 'Unknown Message')
-  })
-
-  it('re-posts an approval still pending after catch-up, and points the old message at it (§3.4, §7)', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(1_000)
-    const { hub, store, adapters } = await seeded()
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    vi.spyOn(store, 'listApprovals').mockReturnValue([approval])
-    vi.spyOn(store, 'countRuns').mockReturnValue(0)
-
-    // Kleron restarts: a fresh session catches up later.
-    vi.setSystemTime(60_000)
-    adapters[0].ctx!.caughtUp()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(adapters[0].sent).toHaveLength(2)
-    expect(adapters[0].sent[1]).toMatchObject({
-      threadKey: 'request:r1',
-      mentionOwner: true,
-      actions: [{ id: 'fa:a1:a:01234567' }, { id: 'fa:a1:d:01234567' }]
-    })
-    expect(store.latestConnectorRef('discord', 'approval', 'a1')?.messageId).toBe('m2')
-    expect(adapters[0].edited).toHaveLength(1)
-    const [old, moved] = adapters[0].edited[0]
-    expect(old.messageId).toBe('m1')
-    expect(moved.actions).toBeUndefined()
-    expect(moved.lines.at(-1)).toBe('Sent again below with fresh buttons.')
-
-    // The fresh message is newer than this catch-up: a second one leaves it alone.
-    adapters[0].ctx!.caughtUp()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(adapters[0].sent).toHaveLength(2)
-  })
-
-  it('re-posts nothing that never reached the chat app, or with approval messages off', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(1_000)
-    const { hub, store, config, adapters } = await seeded()
-    vi.spyOn(store, 'listApprovals').mockReturnValue([approval])
-    vi.spyOn(store, 'countRuns').mockReturnValue(0)
-    adapters[0].ctx!.caughtUp()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(adapters[0].sent).toEqual([])
-
-    await hub.deliver(notice({ itemId: 'approval:a1' }))
-    config.events.approval = false
-    vi.setSystemTime(60_000)
-    adapters[0].ctx!.caughtUp()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(adapters[0].sent).toHaveLength(1)
-    expect(adapters[0].edited).toEqual([])
-  })
-
-  it("notes a reply or withdrawal made in Kleron in the request's thread, never opening one", async () => {
-    const { hub, config, adapters } = await seeded()
-    expect(await hub.noteRequest('request:r1', { kind: 'replied', text: 'try again' })).toBeNull()
-    await hub.deliver(parked)
-    await hub.noteRequest('request:r1', { kind: 'replied', text: 'try **again**' })
-    expect(adapters[0].sent[1]).toEqual({
-      threadKey: 'request:r1',
-      title: 'You replied in Kleron: try \\*\\*again\\*\\*',
-      lines: []
-    })
-    config.detail = 'counts'
-    await hub.noteRequest('request:r1', { kind: 'withdrawn', headline: 'Fix login' })
-    expect(adapters[0].sent[2]).toMatchObject({ title: 'Withdrawn in Kleron.' })
-  })
-
-  it('drops waiting notices on dispose', async () => {
-    vi.useFakeTimers()
-    const { hub, adapters } = await seeded(3000)
-    const a = hub.deliver(parked)
-    await hub.dispose()
-    expect(await a).toBeNull()
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(adapters[0].sent).toEqual([])
   })
 })
 
@@ -574,13 +220,7 @@ describe('ConnectorHub: inbound owner allowlist (C8)', () => {
     const store = freshStore()
     store.saveConnectorBinding(BINDING)
     const adapters: FakeConnector[] = []
-    const config: ConnectorConfig = {
-      enabled: true,
-      provider: 'discord',
-      detail: 'counts',
-      allowApprove: true,
-      events: { approval: true, parked: true, finished: true, brief: true }
-    }
+    const config: ConnectorConfig = { enabled: true, provider: 'discord' }
     const inbound = vi.fn(() => {
       throw new Error('boom')
     })
@@ -607,10 +247,9 @@ describe('ConnectorHub: inbound owner allowlist (C8)', () => {
   })
 })
 
-describe('FamiliarStore: connector binding and thread map', () => {
+describe('connector tables: binding and thread map', () => {
   it('pairs, re-pairs and unpairs a provider', () => {
-    const { db, store } = openStore()
-    closers.push(() => db.close())
+    const store = freshStore()
     expect(store.getConnectorBinding('discord')).toBeNull()
     store.saveConnectorBinding(BINDING)
     expect(store.getConnectorBinding('discord')).toEqual(BINDING)
@@ -641,8 +280,7 @@ describe('FamiliarStore: connector binding and thread map', () => {
   })
 
   it('finds an item by its newest message, and a thread or message by its item', () => {
-    const { db, store } = openStore()
-    closers.push(() => db.close())
+    const store = freshStore()
     const base = { provider: 'discord' as const, channelId: 'c1' }
     store.addConnectorRef({
       ...base,

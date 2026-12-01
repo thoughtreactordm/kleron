@@ -1,20 +1,15 @@
 // familiar/connectors/hub.ts — the one ConnectorHub (spec-familiar-connectors
 // C3, C4, C8, §3.2). It owns the live adapter and the pairing, follows
-// `familiar.connector.enabled` and `.provider` with FamiliarHost, renders
-// notices into OutboundMessages and drops every inbound event that isn't the
-// paired owner in the paired channel. Electron-free, so it tests with a fake
-// adapter.
+// `familiar.connector.enabled` and `.provider` for the squad, and drops every
+// inbound event that isn't the paired owner in the paired channel.
+// Electron-free, so it tests with a fake adapter.
 
 import { hostname } from 'os'
 import type {
-  Approval,
-  ApprovalVia,
   ConnectorPairCode,
-  FamiliarConnectorStatus,
-  FamiliarNotice
-} from '../../../shared/familiar/types'
-import type { FamiliarStore } from '../store'
-import type { ConnectorWebhookTable } from './connectorTables'
+  FamiliarConnectorStatus
+} from '../../../shared/familiar/connectors'
+import type { ConnectorTables, ConnectorWebhookTable } from './connectorTables'
 import {
   ConnectorPairing,
   isTestAction,
@@ -22,15 +17,7 @@ import {
   testMessage,
   type PairingPlatform
 } from './pairing'
-import {
-  approvalOutcome,
-  clock,
-  escapeText,
-  fit,
-  joinRendered,
-  renderNotice,
-  type RenderedNotice
-} from './render'
+import { escapeText, fit } from './render'
 import {
   appName,
   type ChatConnector,
@@ -43,30 +30,11 @@ import {
   type ConnectorStatus,
   type InboundEvent,
   type MessageRef,
-  type OutboundMessage,
-  type RequestNote
+  type OutboundMessage
 } from './types'
 
 export interface ConnectorHubDeps {
-  store: Pick<
-    FamiliarStore,
-    | 'getConnectorBinding'
-    | 'saveConnectorBinding'
-    | 'deleteConnectorBinding'
-    | 'latestConnectorRef'
-    | 'listConnectorRefs'
-    | 'listApprovals'
-    | 'countRuns'
-    | 'getConnectorCursor'
-    | 'setConnectorCursor'
-    | 'clearConnectorCursors'
-    | 'addConnectorRef'
-    | 'addDelivery'
-    | 'getApproval'
-    | 'getRun'
-    | 'getCard'
-    | 'getBrief'
-  > &
+  store: ConnectorTables &
     // Each Familiar's webhook (U30): only squad.db keeps them.
     Partial<ConnectorWebhookTable>
   settings: () => ConnectorConfig
@@ -96,22 +64,7 @@ export interface ConnectorHubDeps {
    * the test message's buttons, which the hub answers itself.
    */
   inbound?: (event: InboundEvent, binding: ConnectorBinding) => void | Promise<void>
-  /** How long a target's notices wait to be joined; 0 sends each at once. Defaults to COALESCE_MS. */
-  coalesceMs?: number
   now?: () => number
-}
-
-/** How long notices for one target wait to be joined into one message (§3.2). */
-export const COALESCE_MS = 3000
-
-/** Notices waiting to go to one target as one message. */
-interface Pending {
-  timer: ReturnType<typeof setTimeout> | null
-  parts: {
-    rendered: RenderedNotice
-    done: (ref: MessageRef | null) => void
-    fail: (err: unknown) => void
-  }[]
 }
 
 /**
@@ -132,8 +85,6 @@ export class ConnectorHub {
   private queue: Promise<void> = Promise.resolve()
   private disposed = false
   private readonly pairing: ConnectorPairing
-  /** Coalescing buffers, by target: a request's card id, or `''` for the main channel. */
-  private readonly pending = new Map<string, Pending>()
   private sending: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly deps: ConnectorHubDeps) {
@@ -177,61 +128,8 @@ export class ConnectorHub {
   }
 
   /**
-   * Send a notice, if it's a connector notice, its event's switch is on, and
-   * the adapter is connected and paired. Notices for one target within
-   * `coalesceMs` go as one message; one with buttons always goes alone.
-   * Resolves to what was sent, or null.
-   */
-  async deliver(notice: FamiliarNotice): Promise<MessageRef | null> {
-    const event = notice.connector
-    const adapter = this.adapter
-    if (!event || !adapter || this.disposed) return null
-    const config = this.deps.settings()
-    if (!config.enabled || !config.events[event]) return null
-    if (adapter.status().state !== 'connected') return null
-    if (!this.deps.store.getConnectorBinding(adapter.provider)) return null
-    const rendered = renderNotice(notice, event, { ...this.renderContext(), config })
-    const target = rendered.message.threadKey ?? ''
-    const wait = this.deps.coalesceMs ?? COALESCE_MS
-    if (rendered.message.actions?.length || wait <= 0) {
-      // Keep the order: what was waiting for this target goes first.
-      this.flush(target)
-      return this.send([rendered])
-    }
-    return new Promise((done, fail) => {
-      let pending = this.pending.get(target)
-      if (!pending) {
-        pending = { timer: null, parts: [] }
-        this.pending.set(target, pending)
-        pending.timer = setTimeout(() => this.flush(target), wait)
-      }
-      pending.parts.push({ rendered, done, fail })
-    })
-  }
-
-  /** Send a target's waiting notices now, as one message. */
-  private flush(target: string): void {
-    const pending = this.pending.get(target)
-    if (!pending) return
-    this.pending.delete(target)
-    if (pending.timer) clearTimeout(pending.timer)
-    this.send(pending.parts.map((p) => p.rendered)).then(
-      (ref) => pending.parts.forEach((p) => p.done(ref)),
-      (err) => pending.parts.forEach((p) => p.fail(err))
-    )
-  }
-
-  /**
-   * Send rendered notices as one message and record it: the request's thread
-   * in the thread map, and each approval's row and delivery (§3.2).
-   */
-  private send(parts: RenderedNotice[]): Promise<MessageRef | null> {
-    return this.inOrder(() => this.sendNow(parts))
-  }
-
-  /**
-   * Answer the owner in the chat (an inbound refusal or error, §3.2): at once,
-   * not coalesced, in the request's thread when `threadKey` is a request.
+   * Post to the owner in the chat, at once, in the request's thread when
+   * `threadKey` is a request.
    * Resolves to what was sent, or null when the adapter isn't connected.
    */
   post(msg: OutboundMessage): Promise<MessageRef | null> {
@@ -264,155 +162,11 @@ export class ConnectorHub {
     return sent
   }
 
-  private async sendNow(parts: RenderedNotice[]): Promise<MessageRef | null> {
-    const adapter = this.adapter
-    if (!adapter || this.disposed || adapter.status().state !== 'connected') return null
-    const { store } = this.deps
-    const now = this.deps.now ?? Date.now
-    const approvals = parts.flatMap((p) => (p.approvalId ? [p.approvalId] : []))
-    let ref: MessageRef
-    try {
-      ref = await adapter.send(joinRendered(parts))
-    } catch (err) {
-      for (const id of approvals) {
-        store.addDelivery(id, { channel: 'connector', at: now(), ok: false, error: errorText(err) })
-      }
-      throw err
-    }
-    if (this.disposed) return ref
-    const at = now()
-    const seen = new Set<string>()
-    for (const r of parts.flatMap((p) => p.refs)) {
-      const key = `${r.kind}:${r.itemId}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      store.addConnectorRef({
-        provider: ref.provider,
-        kind: r.kind,
-        itemId: r.itemId,
-        channelId: ref.channelId,
-        messageId: ref.messageId,
-        threadId: ref.threadId ?? null,
-        createdAt: at
-      })
-    }
-    for (const id of approvals) store.addDelivery(id, { channel: 'connector', at, ok: true })
-    return ref
-  }
-
-  // ── Desktop reflection (C12, §3.2, §3.4) ────────────────────────────────────
-
-  /**
-   * An approval was decided, from anywhere, or expired: edit every message
-   * sent for it to say so, without buttons. Queued behind any send in flight,
-   * so a message still going out is found and edited too. Never rejects.
-   */
-  approvalDecided(approval: Approval, via?: ApprovalVia): Promise<void> {
-    if (approval.status === 'pending') return Promise.resolve()
-    return this.inOrder(async () => {
-      const adapter = this.connected()
-      if (!adapter) return null
-      const refs = this.deps.store.listConnectorRefs(adapter.provider, 'approval', approval.id)
-      if (!refs.length) return null
-      const at = clock(approval.decidedAt ?? this.now())
-      const where = via === 'connector' ? `from ${appName(adapter.provider)}` : 'in Kleron'
-      const line =
-        approval.status === 'expired'
-          ? `Expired, ${at}.`
-          : `${approval.status === 'approved' ? 'Approved' : 'Denied'} ${where}, ${at}.`
-      const msg = approvalOutcome(approval, line, this.renderContext())
-      for (const ref of refs) await this.edit(adapter, ref, msg)
-      return null
-    }).then(
-      () => {},
-      (err) => console.warn('[familiar] connector approval edit failed:', errorText(err))
-    )
-  }
-
-  /**
-   * A one-line note in a request's thread for what happened to it in Kleron
-   * (you answered it there, or it was withdrawn). Only into a thread the
-   * request already has: a note never opens one. At `counts` detail it
-   * carries no words from the desktop.
-   */
-  async noteRequest(requestId: string, note: RequestNote): Promise<MessageRef | null> {
-    const adapter = this.connected()
-    if (!adapter) return null
-    if (!this.deps.store.latestConnectorRef(adapter.provider, 'request', requestId)?.threadId) {
-      return null
-    }
-    const counts = this.deps.settings().detail === 'counts'
-    const line =
-      note.kind === 'replied'
-        ? counts
-          ? 'You replied in Kleron.'
-          : `You replied in Kleron: ${note.text}`
-        : counts
-          ? 'Withdrawn in Kleron.'
-          : `Withdrawn in Kleron: ${note.headline}`
-    return this.post({ threadKey: requestId, title: escapeText(line), lines: [] })
-  }
-
-  /**
-   * After a fresh session's catch-up (§3.4, §7): clicks made while Kleron was
-   * away were lost, so each approval still pending whose newest message went
-   * out before now is sent again with fresh buttons, and the old message is
-   * edited to point at the new one.
-   */
-  private async repost(provider: ConnectorProvider): Promise<void> {
-    const since = this.now()
-    const { store } = this.deps
-    const pending = store.listApprovals({ status: 'pending' })
-    for (const approval of pending) {
-      if (this.disposed || this.adapter?.provider !== provider) return
-      const last = store.latestConnectorRef(provider, 'approval', approval.id)
-      if (!last || last.createdAt >= since) continue
-      const ref = await this.deliver({
-        kind: 'approval',
-        title: `${this.name()} needs your approval`,
-        body: approval.summary,
-        itemId: `approval:${approval.id}`,
-        connector: 'approval',
-        waiting: { approvals: pending.length, parked: store.countRuns('parked') }
-      })
-      const adapter = this.connected()
-      if (!ref || !adapter) continue
-      const moved = approvalOutcome(
-        approval,
-        'Sent again below with fresh buttons.',
-        this.renderContext()
-      )
-      await this.inOrder(() => this.edit(adapter, last, moved).then(() => null))
-    }
-  }
-
-  /** Edit a message in the thread map; a deleted one only logs. */
-  private async edit(
-    adapter: ChatConnector,
-    ref: ConnectorRef,
-    msg: OutboundMessage
-  ): Promise<void> {
-    const { provider, channelId, messageId, threadId } = ref
-    try {
-      await adapter.edit({ provider, channelId, messageId, ...(threadId && { threadId }) }, msg)
-    } catch (err) {
-      console.warn(`[familiar] connector edit of ${ref.messageId} failed:`, errorText(err))
-    }
-  }
-
   /** The adapter, when it's connected and paired; null otherwise. */
   private connected(): ChatConnector | null {
     const adapter = this.adapter
     if (!adapter || this.disposed || adapter.status().state !== 'connected') return null
     return this.deps.store.getConnectorBinding(adapter.provider) ? adapter : null
-  }
-
-  private renderContext(): Parameters<typeof renderNotice>[2] {
-    return { store: this.deps.store, config: this.deps.settings(), name: this.name() }
-  }
-
-  private now(): number {
-    return (this.deps.now ?? Date.now)()
   }
 
   // ── Pairing and Settings (§3.5, §5) ─────────────────────────────────────────
@@ -529,15 +283,9 @@ export class ConnectorHub {
     return this.restart()
   }
 
-  /** Stop for good, with FamiliarHost. */
+  /** Stop for good, with the squad. */
   dispose(): Promise<void> {
     this.disposed = true
-    // The store closes with the host: waiting notices are dropped, not sent.
-    for (const pending of this.pending.values()) {
-      if (pending.timer) clearTimeout(pending.timer)
-      pending.parts.forEach((p) => p.done(null))
-    }
-    this.pending.clear()
     return this.enqueue(() => this.stopAdapter())
   }
 
@@ -616,7 +364,6 @@ export class ConnectorHub {
       },
       caughtUp: () => {
         if (this.disposed) return
-        this.handle('re-post', () => this.repost(provider))
         this.handle('webhooks', async () => {
           await this.prepareSpeakers()
           this.deps.onLive?.()
@@ -662,16 +409,6 @@ export class ConnectorHub {
       .catch((err) => console.warn('[familiar] connector start or stop failed:', errorText(err)))
     return this.queue
   }
-}
-
-/** Send a notice to the chat app in the background; a failure only logs. */
-export function deliverConnector(notice: FamiliarNotice, hub: ConnectorHub | null): void {
-  if (!notice.connector || !hub) return
-  hub
-    .deliver(notice)
-    .catch((err) =>
-      console.warn(`[familiar] connector "${notice.connector}" failed:`, errorText(err))
-    )
 }
 
 function errorText(err: unknown): string {

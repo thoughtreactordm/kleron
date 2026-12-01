@@ -25,7 +25,10 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
-import { FAMILIAR_MIN_CONTEXT_TOKENS, type KleronToolProfile } from '../../../shared/familiar/types'
+import {
+  FAMILIAR_MIN_CONTEXT_TOKENS,
+  type KleronToolProfile
+} from '../../../shared/familiar/helpers'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
   AdapterCapabilities,

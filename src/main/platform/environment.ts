@@ -4,7 +4,7 @@ import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
 import { isExecutableFile } from './executable'
-import type { RunBilling } from '../../shared/familiar/types'
+import type { RunBilling } from '../../shared/familiar/helpers'
 
 let _cachedLoginPATH: string | null = null
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { FAMILIAR_SPECIES_IDS } from '@shared/familiar/types'
+import { FAMILIAR_SPECIES_IDS } from '@shared/familiar/avatar'
 import * as kit from '../avatar/kit'
 import { renderAvatar, type AvatarOptions } from '../avatar/renderAvatar'
 

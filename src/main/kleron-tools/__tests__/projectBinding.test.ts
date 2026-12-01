@@ -83,7 +83,7 @@ import { getBindingForConversation } from '../../services/TaskWorktreeService'
 import { TASK_BINDINGS_CHANGED_CHANNEL } from '../../../shared/kanban'
 import { boundRoot, toolRoot, type KleronToolContext, type KleronTool } from '../core'
 import { KLERON_TOOLS } from '../index'
-import { exposesKleronTool, toolProfileGate, type KleronToolGateInput } from '../gate'
+import { exposesKleronTool, type KleronToolGateInput } from '../gate'
 import { nudgeBlocks } from '../conversation'
 import {
   kanbanAssignToMe,
@@ -356,81 +356,6 @@ describe('tool profiles', () => {
     expect(dropped).toEqual(projectTools(familiar).sort())
     expect(personal.has('kleron_delegate')).toBe(true)
     expect(personal.has('kleron_report_progress')).toBe(true)
-  })
-
-  it('adds the kleron_familiar_* tools to Familiar sessions only (WS31-10)', () => {
-    const all = exposed(base)
-    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
-    const personal = exposed({ ...base, ...toolProfileGate('personal') })
-    const own = [
-      'kleron_familiar_brief',
-      'kleron_familiar_findings',
-      'kleron_familiar_remember',
-      'kleron_familiar_report',
-      'kleron_familiar_request'
-    ]
-
-    expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
-    // Upkeep findings are project work, so the personal access doesn't get them (WS31-20).
-    expect(own.filter((n) => personal.has(n))).toEqual(
-      own.filter((n) => n !== 'kleron_familiar_findings')
-    )
-    expect(toolProfileGate(undefined)).toEqual({})
-  })
-
-  it("gives a supervisor turn the run tools in place of a run's own, and nothing that grants", () => {
-    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
-    const personal = exposed({ ...base, ...toolProfileGate('personal') })
-    const supervisor = exposed({ ...base, ...toolProfileGate('supervisor') })
-    const personalSupervisor = exposed({ ...base, ...toolProfileGate('personal-supervisor') })
-    const runTools = [
-      'kleron_familiar_chain_control',
-      'kleron_familiar_chain_note',
-      'kleron_familiar_chain_reprioritize',
-      'kleron_familiar_chain_skip_card',
-      'kleron_familiar_file',
-      'kleron_familiar_override',
-      'kleron_familiar_propose',
-      'kleron_familiar_run_budget',
-      'kleron_familiar_run_control',
-      'kleron_familiar_runs',
-      'kleron_familiar_schedule',
-      'kleron_familiar_start',
-      'kleron_familiar_steer'
-    ]
-
-    const runOwn = ['kleron_familiar_remember', 'kleron_familiar_report', 'kleron_familiar_request']
-
-    // On a project access: the familiar set, project tools included, with the
-    // run tools in place of a run's own and of the tools for a run's own card.
-    expect([...supervisor].filter((n) => !familiar.has(n)).sort()).toEqual(runTools)
-    expect([...familiar].filter((n) => !supervisor.has(n)).sort()).toEqual(
-      [
-        ...runOwn,
-        'kleron_familiar_findings',
-        'kleron_task_blocked',
-        'kleron_task_in_review',
-        'kleron_task_status'
-      ].sort()
-    )
-    expect(supervisor.has('kleron_kanban_move_card')).toBe(true)
-    expect(supervisor.has('kleron_wiki_update')).toBe(true)
-    expect(supervisor.has('kleron_familiar_brief')).toBe(true)
-    // Still no window, settings or preview tools.
-    expect(supervisor.has('kleron_change_settings')).toBe(false)
-    expect(supervisor.has('kleron_open_card')).toBe(false)
-    expect(supervisor.has('kleron_preview_navigate')).toBe(false)
-
-    // On the personal access, which has no project: the personal set the same way.
-    expect([...personalSupervisor].filter((n) => !personal.has(n)).sort()).toEqual(runTools)
-    expect([...personal].filter((n) => !personalSupervisor.has(n)).sort()).toEqual(runOwn)
-    expect(personalSupervisor.has('kleron_kanban_move_card')).toBe(false)
-
-    // Nor do runs ever see the run tools, and a coordinator keeps only its chain tools.
-    expect(runTools.filter((n) => familiar.has(n) || personal.has(n))).toEqual([])
-    expect(
-      exposed({ ...base, ...toolProfileGate('coordinator') }).has('kleron_familiar_brief')
-    ).toBe(false)
   })
 
   it('never gives a chat the old Familiar hand-off tools: the squad replaced them (WS37-15)', () => {

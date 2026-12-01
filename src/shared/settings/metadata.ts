@@ -2845,17 +2845,5 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'discord',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.connector.telegram.token',
-    label: 'Telegram Bot Token',
-    valueType: 'string',
-    default: '',
-    description: "The Telegram bot's token. Stored encrypted via the OS keyring when available.",
-    // Surfaced with the Telegram adapter (WS32-9).
-    hidden: true,
-    group: 'squad',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
   }
 ] as const

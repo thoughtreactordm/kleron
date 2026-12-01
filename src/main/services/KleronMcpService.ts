@@ -45,7 +45,7 @@ import {
   type KleronToolContext
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
-import type { KleronToolProfile } from '../../shared/familiar/types'
+import type { KleronToolProfile } from '../../shared/familiar/helpers'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**

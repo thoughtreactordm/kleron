@@ -30,7 +30,7 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
-import type { KleronToolProfile, RunBilling } from '../../shared/familiar/types'
+import type { KleronToolProfile, RunBilling } from '../../shared/familiar/helpers'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop

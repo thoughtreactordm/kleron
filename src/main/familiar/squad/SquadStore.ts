@@ -31,7 +31,15 @@ import {
 import type { ConnectorProvider, ConnectorRef } from '../connectors/types'
 import type { ScheduleStateStore } from '../scheduler'
 import { scheduleStateTable } from '../scheduleStateTable'
-import type { FamiliarDb } from '../store'
+
+/** The slice of better-sqlite3 squad.db uses (node:sqlite matches it). */
+export interface FamiliarDb {
+  prepare(sql: string): {
+    run(...params: unknown[]): { changes: number | bigint }
+    get(...params: unknown[]): unknown
+    all(...params: unknown[]): unknown[]
+  }
+}
 
 interface JobRow {
   id: string

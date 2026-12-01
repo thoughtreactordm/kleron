@@ -50,8 +50,6 @@ let appQuitting = false
 export interface WindowLifecycleHooks {
   /** Closing the window hides it to the tray instead. */
   hideOnClose(): boolean
-  /** Closing the window would quit the app, and the quit prompt has something to ask. */
-  askBeforeQuit(): boolean
   /** Familiar's tray items while it's on, else null. `badge` is the waiting count. */
   trayItems(badge: number): MenuItemConstructorOptions[] | null
 }
@@ -274,12 +272,6 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       if (hooks?.hideOnClose()) {
         event.preventDefault()
         mainWindow?.hide()
-        return
-      }
-      // Off macOS, closing the window quits; let the quit prompt ask first.
-      if (!isMac() && hooks?.askBeforeQuit()) {
-        event.preventDefault()
-        guardedQuit(mainWindow)
         return
       }
     }

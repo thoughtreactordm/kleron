@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
-import type { KleronToolProfile, RunBilling } from '../familiar/types'
+import type { KleronToolProfile, RunBilling } from '../familiar/helpers'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**

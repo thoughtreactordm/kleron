@@ -1,11 +1,9 @@
 import { ipcMain } from 'electron'
 import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
-import { getSecretsService } from '../services/secretsHost'
+import { getSecretsService, notifySecretChanged } from '../services/secretsHost'
 import { invalidateAllCatalogs } from '../adapters/http-agentic/providers/catalogCache'
 import { getDecisionService } from '../services/decision'
-import { familiarSecretChanged } from '../familiar/familiarHostMain'
-import { squadChatTokenChanged } from '../familiar/squad/squadMain'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { PROVIDER_SIGN_IN } from '../../shared/providerUsage'
 import type { AgentBrand } from '../../shared/adapters/types'
@@ -18,8 +16,7 @@ function pushStatus(key: SecretSettingKey): void {
   const status: SecretsStatus = getSecretsService().status()
   broadcast('secrets:changed', status)
   refetchAccount(key)
-  familiarSecretChanged(key)
-  if (key === 'familiar.connector.discord.token') squadChatTokenChanged('discord')
+  notifySecretChanged(key)
 }
 
 /**

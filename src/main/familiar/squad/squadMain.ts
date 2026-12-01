@@ -27,7 +27,7 @@ import {
   type SquadMemoryItem,
   type SquadMemoryScope
 } from '../../../shared/familiar/squad'
-import { FAMILIAR_IPC } from '../../../shared/familiar/types'
+import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
@@ -59,12 +59,11 @@ import { runGh } from '../github'
 import { DiscordConnector } from '../connectors/discord'
 import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
 import { discordPairing } from '../connectors/pairing'
-import type { ConnectorConfig, ConnectorProvider, SpeakerAvatar } from '../connectors/types'
-import { getSecretsService } from '../../services/secretsHost'
+import type { ConnectorConfig, SpeakerAvatar } from '../connectors/types'
+import { getSecretsService, onSecretChanged } from '../../services/secretsHost'
 import { SquadConnector } from './squadConnector'
 import { SquadPings } from './squadPings'
 import { appUnfocused, notify } from '../../services/notifications'
-import type { FamiliarDb } from '../store'
 import { postCommand } from './squadAsks'
 import {
   SQUAD_PUMP_MS,
@@ -83,7 +82,7 @@ import { SquadMemory } from './SquadMemory'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
-import { SquadStore } from './SquadStore'
+import { SquadStore, type FamiliarDb } from './SquadStore'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { landOnBase } from './landJob'
@@ -126,28 +125,15 @@ function squadEvents(): SquadEventSwitches {
 
 /** The chat app's settings, read per call so an edit applies at once. */
 function chatAppConfig(): ConnectorConfig {
-  const events = squadEvents()
   return {
     enabled: settingsService.get('familiar.connector.enabled'),
-    provider: settingsService.get('familiar.connector.provider'),
-    detail: 'summaries',
-    allowApprove: settingsService.get('familiar.connector.answerAsks'),
-    events: {
-      approval: events['needs-you'],
-      parked: events.stuck,
-      finished: events.done,
-      brief: events.brief
-    }
+    provider: settingsService.get('familiar.connector.provider')
   }
 }
 
 const discordToken = (): string => getSecretsService().get('familiar.connector.discord.token')
 
-/**
- * squad.db's chat app rows, as the hub reads them. The old engine's notices
- * and approvals never reach it from the squad, so their reads are empty; P3
- * deletes them from the hub with the old engine.
- */
+/** squad.db's chat app rows, as the hub reads them. */
 function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
   let toldRefused = false
   return {
@@ -169,14 +155,7 @@ function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
         })
       }
       return false
-    },
-    listApprovals: () => [],
-    countRuns: () => 0,
-    addDelivery: () => {},
-    getApproval: () => null,
-    getRun: () => null,
-    getCard: () => null,
-    getBrief: () => null
+    }
   }
 }
 
@@ -923,6 +902,10 @@ export function installSquad(): void {
   // The domain files live outside every repo (R21), and Kleron's editor opens them.
   allowAppRoot(familiarsDir())
   unsubscribe = settingsService.onChange(apply)
+  // The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect.
+  onSecretChanged((key) => {
+    if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
+  })
   apply()
   if (!running) void carryBriefSchedule(listRoster())
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
@@ -978,6 +961,7 @@ export function installSquad(): void {
     setAvatarRenders(Array.isArray(renders) ? renders : [])
   )
   installListIpc()
+  installChatAppIpc()
   // A test seam for starting a job by hand, as a harness needs (a long job on cue).
   // The app's own starts are cards, thread messages and schedules (WS37-18).
   if (!app.isPackaged) {
@@ -1009,14 +993,21 @@ export function getSquadHost(): SquadHost | null {
   return running?.host ?? null
 }
 
-/** The chat app's hub, or null while Familiar is off: Settings → Squad → Chat app drives it. */
-export function getSquadChatHub(): ConnectorHub | null {
-  return running?.chatHub ?? null
-}
-
-/** The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect. */
-export function squadChatTokenChanged(provider: ConnectorProvider): void {
-  void running?.chatHub.tokenChanged(provider)
+/** Settings → Squad → Chat app (spec-familiar-squad §8): it drives the running squad's hub. */
+function installChatAppIpc(): void {
+  const chatHub = (): ConnectorHub => {
+    const hub = running?.chatHub
+    if (!hub) {
+      throw new Error(
+        'Familiars are off. Activate Familiars in Settings → Squad to use the chat app.'
+      )
+    }
+    return hub
+  }
+  ipcMain.handle(FAMILIAR_IPC.connectorStatus, () => chatHub().overview())
+  ipcMain.handle(FAMILIAR_IPC.connectorPair, () => chatHub().pair())
+  ipcMain.handle(FAMILIAR_IPC.connectorUnpair, () => chatHub().unpair())
+  ipcMain.handle(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
 }
 
 /**

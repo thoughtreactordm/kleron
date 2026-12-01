@@ -7,7 +7,7 @@ import { settingsService } from '../services/SettingsService'
 import { exposesKleronTaskTools } from './taskToolPolicy'
 import { exposesRoutePreviewTool } from './delegatorToolPolicy'
 import type { AdapterCapabilities } from '../../shared/adapters/types'
-import type { KleronToolProfile } from '../../shared/familiar/types'
+import type { KleronToolProfile } from '../../shared/familiar/helpers'
 import type { KleronTool } from './core'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { squadHubJobOf, squadThreadOf } from '../familiar/squad/squadThreads'
@@ -213,24 +213,8 @@ export function exposesKleronTool(
 const isFamiliar = (g: KleronToolGateInput): boolean => !!(g.familiar || g.personal)
 
 // Gate predicates (named for readability at the registration sites).
-/** A run's own Familiar tools (request, report, …): a Familiar run's session, not a supervisor's. */
-export const gateFamiliar = (g: KleronToolGateInput): boolean =>
-  isFamiliar(g) && !g.supervisor && !g.coordinator
-/** The run tools (`kleron_familiar_runs`, `_steer`, …): only a supervisor turn sees them. */
-export const gateSupervisor = (g: KleronToolGateInput): boolean => !!g.supervisor
-/** The chain tools (`kleron_familiar_chain_retry`, …): only a chain coordinator turn sees them. */
-export const gateCoordinator = (g: KleronToolGateInput): boolean => !!g.coordinator
-/** Familiar's own state (the brief): every Familiar session but a coordinator's one-decision turn. */
-export const gateFamiliarState = (g: KleronToolGateInput): boolean =>
-  isFamiliar(g) && !g.coordinator
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
-/**
- * A chat's bridge to the old Familiar (`kleron_familiar_handoff`, `_result`). Off:
- * that engine no longer starts (WS37-15), and a plain Hub chat passes work to the
- * squad with `kleron_squad_message`. The tools go with the engine at parity (P3).
- */
-export const gateChatFamiliar = (): boolean => false
 /**
  * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only,
  * never Familiar (H31). No mode gates them, so they ship in every mode (H14).

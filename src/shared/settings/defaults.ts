@@ -397,6 +397,5 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.connector.enabled': false,
   'familiar.connector.provider': 'discord',
   'familiar.connector.answerAsks': true,
-  'familiar.connector.discord.token': '',
-  'familiar.connector.telegram.token': ''
+  'familiar.connector.discord.token': ''
 }

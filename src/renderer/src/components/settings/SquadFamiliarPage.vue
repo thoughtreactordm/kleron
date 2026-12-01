@@ -98,7 +98,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { FamiliarAvatar as FamiliarLook } from '@shared/familiar/types'
+import type { FamiliarAvatar as FamiliarLook } from '@shared/familiar/avatar'
 import FamiliarAvatarPicker from '@renderer/components/panels/familiar/avatar/FamiliarAvatarPicker.vue'
 import { useOpenDomainFile } from '@renderer/composables/useFamiliarControls'
 import { settingRowId } from '@renderer/composables/useSettingsItems'

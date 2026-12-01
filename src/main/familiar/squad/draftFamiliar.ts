@@ -7,7 +7,7 @@ import {
   FAMILIAR_EYE_COLORS,
   FAMILIAR_FUR_COLORS,
   FAMILIAR_SPECIES_IDS
-} from '../../../shared/familiar/types'
+} from '../../../shared/familiar/avatar'
 import type { Familiar, FamiliarDraftCheck } from '../../../shared/familiar/squad'
 import { parse as parseFrontmatter } from '../../util/frontmatter'
 import { builtInFile } from './builtIns'

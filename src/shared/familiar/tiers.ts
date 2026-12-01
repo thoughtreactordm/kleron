@@ -4,7 +4,54 @@
 // then the default. Shared so the
 // PolicyGate and the FamiliarPanel's Policy tab read one table.
 
-import type { ActionClass, McpTrust, McpTrustLevel, PolicyTier, TierOverrides } from './types'
+// ── Policy vocabulary (spec-familiar §6) ─────────────────────────────────────
+
+/**
+ * The §6 action classes, plus `unknown` for a tool the classifier cannot name
+ * (an unknown MCP tool, a new connector tool). `unknown` is always `ask`.
+ */
+export type ActionClass =
+  | 'read'
+  | 'worktree-write'
+  | 'run-checks'
+  | 'shell-other'
+  | 'pm-write'
+  | 'start-run'
+  | 'draft'
+  | 'push'
+  | 'open-pr'
+  | 'comment'
+  | 'merge'
+  | 'send'
+  | 'spend-over'
+  | 'card-done'
+  | 'config'
+  | 'money'
+  // A tool on an MCP server the access trusts at `all` (§6, amended 2026-10-30).
+  | 'mcp-trusted'
+  | 'unknown'
+
+/** §6 tiers. `auto-report` is the spec's `auto + report`. */
+export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
+
+/**
+ * How far an access trusts one MCP server (§6, amended 2026-10-30): `read`
+ * makes all of its tools `read`, `all` makes them `mcp-trusted` (auto +
+ * report). Never reaches Kleron's own tools or the claude.ai connector table.
+ */
+export type McpTrustLevel = 'read' | 'all'
+
+export interface McpTrust {
+  /** The server's name as the agent reports it (`nuxt-ui-remote`). */
+  server: string
+  level: McpTrustLevel
+}
+
+/** A per-class tier override. The hard-coded `never` set ignores it. */
+export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
+
+/** Outward git/GitHub actions that grants match on target and remote (D13). */
+export type GitGrantAction = 'push' | 'open-pr' | 'merge' | 'comment'
 
 /** The global default tier per class (spec-familiar §6), in the spec's order. */
 export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {

@@ -82,7 +82,7 @@ import {
   type PermissionHandler,
   type ToolGate
 } from '../../../shared/permissions'
-import type { KleronToolProfile } from '../../../shared/familiar/types'
+import type { KleronToolProfile } from '../../../shared/familiar/helpers'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { initialStallState, planStallResponse, type StallState } from './stallWatchdog'
 import type { AcpExit, AcpProcess } from './acpProcess'

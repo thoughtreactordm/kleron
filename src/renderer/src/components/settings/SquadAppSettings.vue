@@ -53,7 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { FamiliarLoginItem } from '@shared/familiar/types'
+import type { FamiliarLoginItem } from '@shared/familiar/squad'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'

@@ -13,7 +13,7 @@ import type {
 import type { SpaceEntry } from '../../../../shared/spaces'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import { DecisionUnavailableError } from '../../../services/decision/types'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import { PR_POLL_MS, SquadHost, type JobChatState, type SquadCaps } from '../SquadHost'
 import {
   ROUTING_EXAMPLES,

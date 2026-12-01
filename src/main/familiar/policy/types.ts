@@ -1,25 +1,12 @@
-// familiar/policy/types.ts — the shapes PolicyGate decides over (spec-familiar
-// §5.7, §6, D13, D14). Every brand's interception point (hook, ACP request,
-// HTTP runTool) maps its payload into one `PolicyCall` and gets a
-// `PolicyDecision` back. Electron-free, like the rest of this module.
+// familiar/policy/types.ts — the shapes the tool-call classifier works over
+// (spec-familiar §6, D13): each brand's call normalized into one `PolicyCall`,
+// classified into parts. Electron-free, like the rest of this module.
 
 import type { AgentBrand } from '../../../shared/adapters/types'
-import type {
-  ActionClass,
-  GitGrantAction,
-  GrantSpec,
-  ApprovalRequest
-} from '../../../shared/familiar/types'
+import type { ActionClass, GitGrantAction } from '../../../shared/familiar/tiers'
 
-// The vocabulary the store and the renderer share lives in shared/familiar.
-export type {
-  ActionClass,
-  PolicyTier,
-  TierOverrides,
-  GitGrantAction,
-  GrantSpec,
-  ApprovalRequest
-} from '../../../shared/familiar/types'
+// The vocabulary the squad and the renderer share lives in shared/familiar.
+export type { ActionClass, PolicyTier, TierOverrides } from '../../../shared/familiar/tiers'
 
 /** One tool call, normalized from whichever brand made it. */
 export interface PolicyCall {
@@ -60,21 +47,3 @@ export interface ClassifiedPart {
   detail: string
   git?: GitAction
 }
-
-/** A one-shot grant: passes exactly one matching call (D13). */
-export type PolicyGrant = GrantSpec & { id: string }
-
-interface DecisionBase {
-  /** The strictest class in the call. */
-  actionClass: ActionClass
-  /** Shown to the model by the brand adapter. */
-  reason: string
-  /** Hash of the call's classified payload, for the audit log (§5.3). */
-  payloadHash: string
-}
-
-export type PolicyDecision =
-  | (DecisionBase & { kind: 'allow'; grantIds: string[] })
-  | (DecisionBase & { kind: 'allow-report'; grantIds: string[] })
-  | (DecisionBase & { kind: 'deny-queue'; approval: ApprovalRequest })
-  | (DecisionBase & { kind: 'deny' })
