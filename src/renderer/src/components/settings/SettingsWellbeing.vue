@@ -239,7 +239,7 @@ import {
   type PresetTimerId
 } from '@shared/wellbeing'
 import { SETTINGS_METADATA } from '@shared/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import {
   itemsMatching,
   settingRowId,
@@ -344,10 +344,7 @@ const COLOUR_ITEMS = ALERT_COLORS.map((c) => ({
   value: c
 }))
 
-const wbEnabled = computed({
-  get: () => settingsStore.get('wellbeing.enabled'),
-  set: (v: boolean) => settingsStore.set('wellbeing.enabled', v)
-})
+const wbEnabled = settingModel('wellbeing.enabled')
 
 const timers = computed(
   () => settingsStore.get('wellbeing.dynamicTimers') as Record<string, DynamicTimerConfig>

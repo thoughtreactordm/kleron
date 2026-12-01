@@ -1,5 +1,5 @@
 <template>
-  <PanelEmpty
+  <RecentFilesEmptyState
     icon="i-lucide-shapes"
     :title="hasArtifacts ? 'Pick up where you left off' : 'No artifacts yet'"
     :description="
@@ -7,42 +7,13 @@
         ? 'Open a recent artifact below, or drop one in from the file explorer.'
         : 'Artifacts are agent-authored HTML, SVG, Markdown and Mermaid documents. Ask an agent to create one and it lands in .kleron/artifacts/.'
     "
-  >
-    <template #action>
-      <div class="flex w-full max-w-sm flex-col items-stretch gap-4">
-        <div
-          v-for="group in groups"
-          :key="group.label"
-          class="flex flex-col gap-1 text-left"
-        >
-          <p class="type-supporting text-dimmed px-2">{{ group.label }}</p>
-          <UButton
-            v-for="artifact in group.items"
-            :key="artifact.id"
-            color="neutral"
-            variant="ghost"
-            class="justify-between"
-            @click="onOpen(artifact)"
-          >
-            <span class="flex min-w-0 items-center gap-2">
-              <UIcon
-                :name="typeIcon(artifact.type)"
-                class="size-4 shrink-0 text-dimmed"
-              />
-              <span class="truncate">{{ artifact.title }}</span>
-            </span>
-            <span class="type-supporting text-dimmed ml-2 shrink-0">
-              {{ timeAgo(group.stamp(artifact)) }}
-            </span>
-          </UButton>
-        </div>
-      </div>
-    </template>
-  </PanelEmpty>
+    :groups="groups"
+    @open="onOpen"
+  />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { ArtifactMeta, ArtifactType } from '@shared/artifacts'
 import {
   useArtifactPanel,
@@ -50,8 +21,9 @@ import {
   isArtifactOpen
 } from '@renderer/composables/useArtifactPanel'
 import { useArtifactRecents } from '@renderer/composables/useArtifactRecents'
-import { timeAgo } from '@renderer/utils/timeAgo'
-import PanelEmpty from '../_shared/PanelEmpty.vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
+import type { RecentEntry, RecentGroup } from '@renderer/composables/useRecentDiskFiles'
+import RecentFilesEmptyState from '../_shared/RecentFilesEmptyState.vue'
 
 /** How many entries each section surfaces. */
 const MAX_PER_GROUP = 5
@@ -90,12 +62,22 @@ const added = computed<ArtifactMeta[]>(() => {
     .slice(0, MAX_PER_GROUP)
 })
 
+function entry(artifact: ArtifactMeta, stamp: string): RecentEntry<ArtifactMeta> {
+  return {
+    key: artifact.id,
+    icon: typeIcon(artifact.type),
+    label: artifact.title,
+    stamp,
+    value: artifact
+  }
+}
+
 /** Each group times its entries by the thing it is ordered on. */
-const groups = computed(() =>
+const groups = computed<RecentGroup<ArtifactMeta>[]>(() =>
   [
-    { label: 'Recently opened', items: opened.value, stamp: (a: ArtifactMeta) => a.updated },
-    { label: 'Recently added', items: added.value, stamp: (a: ArtifactMeta) => a.created }
-  ].filter((g) => g.items.length > 0)
+    { label: 'Recently opened', entries: opened.value.map((a) => entry(a, a.updated)) },
+    { label: 'Recently added', entries: added.value.map((a) => entry(a, a.created)) }
+  ].filter((g) => g.entries.length > 0)
 )
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
@@ -130,16 +112,8 @@ function onOpen(artifact: ArtifactMeta): void {
   void openArtifact({ id: artifact.id, title: artifact.title })
 }
 
-let unsubscribe: (() => void) | null = null
-
-onMounted(() => {
-  void loadArtifacts()
-  // The store has no change feed of its own; the publish broadcast is the one
-  // signal that a new artifact exists, and it fires for panels that stay empty.
-  unsubscribe = window.api.onKleronOpenArtifact(() => void loadArtifacts())
-})
-
-onUnmounted(() => {
-  unsubscribe?.()
-})
+void loadArtifacts()
+// The store has no change feed of its own; the publish broadcast is the one
+// signal that a new artifact exists, and it fires for panels that stay empty.
+useIpcListener(window.api.onKleronOpenArtifact, () => void loadArtifacts())
 </script>

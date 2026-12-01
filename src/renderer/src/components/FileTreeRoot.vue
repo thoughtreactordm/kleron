@@ -170,6 +170,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, watchEffect, nextTick, onBeforeUnmount } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { WorkspaceFolder } from '../../../shared/workspace'
 import type { ContextCard } from '@shared/contextCards'
@@ -187,7 +188,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
-import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import { workspacesEnabled } from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   basenameOf,
   explorerKindOf,
@@ -398,14 +399,13 @@ watch(
 
 // Files created or removed while filtering show up without retyping.
 let filterReload: ReturnType<typeof setTimeout> | null = null
-const stopFilterWatch = window.api.onFsChanged(({ dir }) => {
+useIpcListener(window.api.onFsChanged, ({ dir }) => {
   if (!filesFor || !isUnderRoot(toPosixDir(dir), rootPath.value)) return
   if (filterReload) clearTimeout(filterReload)
   const root = filesFor
   filterReload = setTimeout(() => void loadAllFiles(root), 300)
 })
 onBeforeUnmount(() => {
-  stopFilterWatch()
   if (filterReload) clearTimeout(filterReload)
 })
 

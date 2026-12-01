@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
 import { getSecretsService, notifySecretChanged } from '../services/secretsHost'
@@ -8,6 +7,7 @@ import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { PROVIDER_SIGN_IN } from '../../shared/providerUsage'
 import type { AgentBrand } from '../../shared/adapters/types'
 import type { SecretSettingKey, SecretsStatus } from '../../shared/settings/secrets'
+import { handleIpc } from './typedIpc'
 
 function pushStatus(key: SecretSettingKey): void {
   // A new key deserves a fresh chance: don't leave its decision transport
@@ -33,9 +33,9 @@ function refetchAccount(key: SecretSettingKey): void {
 }
 
 export function registerSecretsHandlers(): void {
-  ipcMain.handle('secrets:status', () => getSecretsService().status())
+  handleIpc('secrets:status', () => getSecretsService().status())
 
-  ipcMain.handle('secrets:set', async (_event, key: string, plaintext: string) => {
+  handleIpc('secrets:set', async (_event, key: string, plaintext: string) => {
     if (typeof plaintext !== 'string') throw new Error('plaintext must be a string')
     const secretKey = assertSecretKey(key)
     await getSecretsService().set(secretKey, plaintext)
@@ -43,7 +43,7 @@ export function registerSecretsHandlers(): void {
     pushStatus(secretKey)
   })
 
-  ipcMain.handle('secrets:clear', (_event, key: string) => {
+  handleIpc('secrets:clear', (_event, key: string) => {
     const secretKey = assertSecretKey(key)
     getSecretsService().clear(secretKey)
     invalidateAllCatalogs()

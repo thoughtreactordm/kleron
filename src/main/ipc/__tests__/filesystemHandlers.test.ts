@@ -21,10 +21,9 @@ vi.mock('electron', () => ({
 
 import { registerFilesystemHandlers } from '../filesystemHandlers'
 import { closeAllSpaces, showOnlyFolder } from '../../services/__tests__/spaceFixtures'
-import type { FileWatcherService } from '../../services/FileWatcherService'
 import type { FileOpsService } from '../../services/fileOps'
 
-registerFilesystemHandlers({} as FileWatcherService, {} as FileOpsService)
+registerFilesystemHandlers({} as FileOpsService)
 
 const invoke = (channel: string, ...args: unknown[]): unknown =>
   h.handlers.get(channel)!({}, ...args)

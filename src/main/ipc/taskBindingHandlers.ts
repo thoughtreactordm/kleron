@@ -1,10 +1,10 @@
-import { ipcMain } from 'electron'
 import {
   bindTaskWorktree,
   unbindTaskWorktree,
   listTaskBindings
 } from '../services/TaskWorktreeService'
 import type { TaskWorktreeBindInput } from '../../shared/kanban'
+import { handleIpc } from './typedIpc'
 
 /**
  * Task↔worktree binding IPC (D1) — thin pass-through to TaskWorktreeService.
@@ -19,17 +19,17 @@ export function registerTaskBindingHandlers(getProjectPath: () => string | null)
     return projectPath
   }
 
-  ipcMain.handle('task:bindWorktree', (_event, input: TaskWorktreeBindInput) =>
+  handleIpc('task:bindWorktree', (_event, input: TaskWorktreeBindInput) =>
     bindTaskWorktree(requireProject(), input)
   )
 
-  ipcMain.handle('task:unbindWorktree', (_event, taskId: string) => {
+  handleIpc('task:unbindWorktree', (_event, taskId: string) => {
     unbindTaskWorktree(requireProject(), taskId)
   })
 
   // A read with no project has a well-defined answer (no bindings), like
   // `wiki:list` / `kanban:listCards`: boot calls it on /welcome. Writes throw.
-  ipcMain.handle('task:listBindings', () => {
+  handleIpc('task:listBindings', () => {
     const projectPath = getProjectPath()
     return projectPath ? listTaskBindings(projectPath) : []
   })

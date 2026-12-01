@@ -1,4 +1,4 @@
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import {
   ollamaService,
   OllamaModelNotFoundError,
@@ -6,9 +6,10 @@ import {
   OllamaNotReadyError
 } from '../services/OllamaService'
 import { ollamaDetectService, buildInstallCommand } from '../services/OllamaDetectService'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 export function registerOllamaHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'ollama:generate',
     async (_e, { prompt, model, format }: { prompt: string; model: string; format?: 'json' }) => {
       try {
@@ -23,7 +24,7 @@ export function registerOllamaHandlers(): void {
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'ollama:chat',
     async (
       _e,
@@ -45,7 +46,7 @@ export function registerOllamaHandlers(): void {
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'ollama:chatStream',
     async (
       event,
@@ -87,11 +88,11 @@ export function registerOllamaHandlers(): void {
     }
   )
 
-  ipcMain.on('ollama:chatAbort', (_e, { sessionId }: { sessionId: string }) => {
+  onIpcMessage('ollama:chatAbort', (_e, { sessionId }: { sessionId: string }) => {
     ollamaService.abortStream(sessionId)
   })
 
-  ipcMain.handle('ollama:listModels', async () => {
+  handleIpc('ollama:listModels', async () => {
     try {
       return { ok: true, result: await ollamaService.listModels() }
     } catch (err) {
@@ -102,11 +103,11 @@ export function registerOllamaHandlers(): void {
 
   // Whether a model supports native tool-calling — gates the agentic Plan mode +
   // selector in the renderer. Failures resolve to false (treat as tool-less).
-  ipcMain.handle('ollama:modelCapabilities', async (_e, { model }: { model: string }) => {
+  handleIpc('ollama:modelCapabilities', async (_e, { model }: { model: string }) => {
     return { tools: await ollamaService.supportsTools(model) }
   })
 
-  ipcMain.handle('ollama:pull', async (event, { model }: { model: string }) => {
+  handleIpc('ollama:pull', async (event, { model }: { model: string }) => {
     try {
       await ollamaService.pullModel(model, (p) => {
         if (!event.sender.isDestroyed()) {
@@ -123,11 +124,11 @@ export function registerOllamaHandlers(): void {
     }
   })
 
-  ipcMain.on('ollama:pullAbort', (_e, { model }: { model: string }) => {
+  onIpcMessage('ollama:pullAbort', (_e, { model }: { model: string }) => {
     ollamaService.abortPull(model)
   })
 
-  ipcMain.handle('ollama:delete', async (_e, { model }: { model: string }) => {
+  handleIpc('ollama:delete', async (_e, { model }: { model: string }) => {
     try {
       await ollamaService.deleteModel(model)
       return { ok: true }
@@ -137,11 +138,11 @@ export function registerOllamaHandlers(): void {
     }
   })
 
-  ipcMain.handle('ollama:detect', async () => ollamaDetectService.detect())
+  handleIpc('ollama:detect', async () => ollamaDetectService.detect())
 
-  ipcMain.handle('ollama:installCommand', async () => buildInstallCommand(process.platform))
+  handleIpc('ollama:installCommand', async () => buildInstallCommand(process.platform))
 
-  ipcMain.handle('ollama:openExternal', async (_e, url: string) => {
+  handleIpc('ollama:openExternal', async (_e, url: string) => {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       throw new Error('Only HTTP(S) links can be opened')

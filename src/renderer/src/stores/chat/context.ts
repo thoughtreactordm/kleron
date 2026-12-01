@@ -1,0 +1,112 @@
+// The chat store's internal context: every module's API, merged by the facade (WS47-6).
+// Modules take it and never import each other, so stores/chat/* stays cycle-free.
+
+import type { ChatMessage } from '../../types'
+import type { AgentBrand } from '@shared/adapters/types'
+import type { ConversationState, SessionEndReason } from './types'
+import type { createChatState } from './state'
+import type { createComposer } from './composer'
+import type { createAutoTitle } from './autoTitle'
+import type { createQueue } from './queue'
+import type { createPermissions } from './permissions'
+import type { createStreamIngest } from './streamIngest'
+import type { createHydration } from './hydration'
+import type { createTurns } from './turns'
+import type { createConversations } from './conversations'
+import type { createChatLifecycle } from './lifecycle'
+
+/**
+ * Functions a module calls from a module wired after it. Typed by hand: the
+ * modules' APIs are inferred, and inferring through a forward reference would
+ * be circular. Keep these in step with the implementations.
+ */
+export interface LateBound {
+  findStreamingMessage(
+    terminalId: string
+  ): { state: ConversationState; msg: ChatMessage; convKey: string } | null
+  addMessage(message: ChatMessage): void
+  startAgentMessage(
+    terminalId: string,
+    agentLabel: string,
+    agentIcon?: string,
+    model?: string,
+    brand?: AgentBrand
+  ): string
+  completeAgentMessage(
+    terminalId: string,
+    sessionEnd?: boolean,
+    endReason?: SessionEndReason,
+    planDecision?: 'approved' | 'rejected'
+  ): void
+  persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
+  trackPersist<T>(id: string, p: Promise<T>): Promise<T>
+  setClaudeSessionId(sessionId: string, terminalId?: string): void
+  loadConversations(): Promise<void>
+}
+
+export type ChatStateApi = ReturnType<typeof createChatState>
+export type ComposerApi = ReturnType<typeof createComposer>
+export type AutoTitleApi = ReturnType<typeof createAutoTitle>
+export type QueueApi = ReturnType<typeof createQueue>
+export type PermissionsApi = ReturnType<typeof createPermissions>
+export type StreamIngestApi = ReturnType<typeof createStreamIngest>
+export type HydrationApi = ReturnType<typeof createHydration>
+export type TurnsApi = ReturnType<typeof createTurns>
+export type ConversationsApi = ReturnType<typeof createConversations>
+export type ChatLifecycleApi = ReturnType<typeof createChatLifecycle>
+
+export type ComposerContext = ChatStateApi & LateBound
+export type AutoTitleContext = ChatStateApi & ComposerApi & LateBound
+export type QueueContext = ChatStateApi & ComposerApi & AutoTitleApi & LateBound
+export type PermissionsContext = ChatStateApi & ComposerApi & AutoTitleApi & QueueApi & LateBound
+export type StreamIngestContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  LateBound
+export type HydrationContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  LateBound
+export type TurnsContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  HydrationApi &
+  LateBound
+export type ConversationsContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  HydrationApi &
+  TurnsApi &
+  LateBound
+export type ChatLifecycleContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  HydrationApi &
+  TurnsApi &
+  ConversationsApi &
+  LateBound
+
+export type ChatContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  HydrationApi &
+  TurnsApi &
+  ConversationsApi &
+  ChatLifecycleApi

@@ -95,7 +95,7 @@ describe('useChatSend: sending after the composer model changed', () => {
   it('restarts on the new brand when the live session runs another one', async () => {
     selected = GEMINI
     liveSessionOn(OPUS)
-    expect(chat.persistentStreamConvIds.has(CONV)).toBe(false)
+    expect(chat.hasPersistentStream(CONV)).toBe(false)
 
     await useChatSend().sendMessage(CONV, queued('u1', 'which model are you?'))
 
@@ -106,7 +106,7 @@ describe('useChatSend: sending after the composer model changed', () => {
     const order = (name: string): number => (h.api[name] as Mock).mock.invocationCallOrder[0]
     expect(order('claudeStreamEnd')).toBeLessThan(order('claudeStreamStart'))
     expect(order('claudeStreamStart')).toBeLessThan(order('claudeStreamSendUser'))
-    expect(chat.persistentStreamConvIds.has(CONV)).toBe(true)
+    expect(chat.hasPersistentStream(CONV)).toBe(true)
     expect(chat.isStreamingFor(CONV)).toBe(true)
   })
 

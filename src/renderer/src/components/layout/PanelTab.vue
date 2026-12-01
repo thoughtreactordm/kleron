@@ -78,7 +78,8 @@ import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
-import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { useChatStore } from '@renderer/stores/chat'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
@@ -94,6 +95,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const { autoHideEdges } = storeToRefs(layout)
 const chatStore = useChatStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')

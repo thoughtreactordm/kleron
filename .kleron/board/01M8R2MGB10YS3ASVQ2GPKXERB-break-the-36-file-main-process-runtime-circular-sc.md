@@ -1,16 +1,16 @@
 ---
 taskId: 01M8R2MGB10YS3ASVQ2GPKXERB
 title: Break the 36-file main-process runtime circular SCC + CI cycle guard
-status: backlog
+status: in-review
 priority: high
 labels:
   - hardening
   - modularity
 workstream: WS47
 workstreamId: WS47-2
-order: 66
+order: 2
 created: '2026-12-01T05:53:25.343Z'
-updated: '2026-12-01T05:53:25.343Z'
+updated: '2026-12-01T17:23:38.418Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B2 (placeholder `MOD-2`).
 

@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
-import { useLayoutStore } from './layout'
+import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
@@ -89,7 +89,11 @@ export const useGitStore = defineStore('git', () => {
         {
           label: 'Open Git panel',
           icon: 'i-lucide-git-branch',
-          onClick: () => useLayoutStore().ensurePanel('git')
+          onClick: () => {
+            emitAppEvent('layout:open-panel', { panelId: 'git' }).catch((err: unknown) =>
+              notifyError({ title: "Couldn't open the Git panel", error: err })
+            )
+          }
         },
         {
           label: 'Retry',

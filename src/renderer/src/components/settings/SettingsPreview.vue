@@ -245,11 +245,10 @@ import { computed, nextTick, ref } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
-import type { SettingsSchema } from '@shared/settings/schema'
 import type { PreviewBuildConfig } from '@shared/previewConfig'
 import { PREVIEW_ZOOM_PRESETS, clampPreviewZoom, formatPreviewZoom } from '@shared/preview/preview'
 import type { InsightsTab } from '@renderer/stores/insightsFeed'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
@@ -270,21 +269,9 @@ const WORKING_DIR_ITEMS = [
   { label: 'PM root', value: 'pmRoot' }
 ]
 
-const previewDefaultCwd = computed({
-  get: () => settingsStore.get('preview.defaultCwd'),
-  set: (v: string) =>
-    settingsStore.set('preview.defaultCwd', v as SettingsSchema['preview.defaultCwd'])
-})
-
-const previewAutoStart = computed({
-  get: () => settingsStore.get('preview.autoStartOnProjectOpen') as boolean,
-  set: (v: boolean) => settingsStore.set('preview.autoStartOnProjectOpen', v)
-})
-
-const previewCaptureScreenshots = computed({
-  get: () => settingsStore.get('preview.captureScreenshots') as boolean,
-  set: (v: boolean) => settingsStore.set('preview.captureScreenshots', v)
-})
+const previewDefaultCwd = settingModel('preview.defaultCwd')
+const previewAutoStart = settingModel('preview.autoStartOnProjectOpen')
+const previewCaptureScreenshots = settingModel('preview.captureScreenshots')
 
 const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
   label: formatPreviewZoom(value),
@@ -302,10 +289,7 @@ const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
   { label: 'Storage', value: 'storage' }
 ]
 
-const insightsDefaultTab = computed({
-  get: () => settingsStore.get('insights.defaultTab') as InsightsTab,
-  set: (v: InsightsTab) => settingsStore.set('insights.defaultTab', v)
-})
+const insightsDefaultTab = settingModel('insights.defaultTab')
 
 // ── Build configs (PV2–PV7) ───────────────────────────────────────────────
 

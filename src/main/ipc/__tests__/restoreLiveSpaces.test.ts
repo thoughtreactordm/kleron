@@ -68,7 +68,7 @@ vi.mock('../kanbanHandlers', () => ({ maybeAutoInitKanban: vi.fn() }))
 vi.mock('../wikiHandlers', () => ({ maybeAutoInitWiki: vi.fn() }))
 vi.mock('../../services/TaskWorktreeService', () => ({ pruneStaleBindings: vi.fn() }))
 vi.mock('../lspHandlers', () => ({ syncUserServerProjectRoot: h.syncUserServerProjectRoot }))
-vi.mock('../../services/LanguageServerService', () => ({
+vi.mock('../../services/LanguageServerManager', () => ({
   languageServerManager: { setVisibleSpace: h.setVisibleSpace }
 }))
 vi.mock('../../window/WindowManager', () => ({ getMainWindow: () => null }))
@@ -78,7 +78,8 @@ vi.mock('../../diagnostics/mainDiagnostics', () => ({
   getDiagnosticsLog: () => ({ record: h.record })
 }))
 
-const { registerProjectHandlers, restoreLiveSpacesInMain } = await import('../projectHandlers')
+const { registerProjectHandlers } = await import('../projectHandlers')
+const { restoreLiveSpacesInMain } = await import('../spaceLifecycle')
 const { closeSpace, getVisibleSpaceId, listLiveSpaces } =
   await import('../../services/projectState')
 

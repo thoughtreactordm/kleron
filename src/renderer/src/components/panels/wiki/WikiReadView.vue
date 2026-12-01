@@ -45,6 +45,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
@@ -128,7 +129,10 @@ void loadDoc()
 
 watch(currentPath, () => void loadDoc())
 
-const offWiki = window.api.onWikiChanged(onlyShown(() => void loadDoc()))
+useIpcListener(
+  window.api.onWikiChanged,
+  onlyShown(() => void loadDoc())
+)
 
 // ── Scroll position memory ──────────────────────────────────────────────────
 // The reader is remounted per doc (keyed in WikiPanel), so this instance owns a
@@ -198,7 +202,6 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  offWiki()
   if (saveTimer) clearTimeout(saveTimer)
   scrollContainer.value?.removeEventListener('scroll', onScroll)
   if (scrollRestored) persistScroll()

@@ -139,7 +139,10 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCodeStore } from '@renderer/stores/code'
 import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  addFolderToWorkspace,
+  workspacesEnabled
+} from '@renderer/composables/commands/useWorkspaceCommands'
 import { toPosixDir } from '@renderer/composables/useDirListings'
 import {
   explorerFilter,

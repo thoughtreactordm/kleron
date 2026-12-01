@@ -16,16 +16,15 @@ import { execFile } from 'child_process'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { promisify } from 'util'
-import { ulid } from 'ulid'
-import type {
-  ExecHandle,
-  ExecStatus,
-  ExecStatusKind,
-  Executor,
-  ExecutionRequest
-} from '../../../shared/executors'
+import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
-import { resolveLoginShellPATH } from '../../platform'
+import {
+  CloudCliExecutor,
+  createCloudCliRunner,
+  firstLine,
+  type CloudCliExecutorDeps,
+  type CloudJob
+} from './CloudCliExecutor'
 
 const execFileAsync = promisify(execFile)
 
@@ -34,17 +33,6 @@ const CLAUDE_BG = remoteExecContract('claude', 'claude-local-bg')!
 /** Short id printed by `claude --bg` (`backgrounded · ebd0a8b9`). */
 const BG_ID_RE = /backgrounded\s*[·•.-]\s*([a-f0-9]{6,})\b/i
 const ATTACH_ID_RE = /claude\s+attach\s+([a-f0-9]{6,})\b/i
-
-export interface ClaudeCliResult {
-  stdout: string
-  stderr: string
-  exitCode: number
-}
-
-/** Injectable Claude CLI surface (production = spawn `claude`). */
-export interface ClaudeCliRunner {
-  run(args: string[], opts?: { cwd?: string; timeoutMs?: number }): Promise<ClaudeCliResult>
-}
 
 export interface ClaudeBgApplyOpts {
   cwd: string
@@ -63,12 +51,9 @@ export interface ClaudeBgApplyResult {
 
 export type ClaudeBgApply = (opts: ClaudeBgApplyOpts) => Promise<ClaudeBgApplyResult>
 
-export interface ClaudeCloudExecutorDeps {
-  cli?: ClaudeCliRunner
+export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
   apply?: ClaudeBgApply
-  resolveCwd?: () => string
   now?: () => Date
-  mintId?: () => string
   /**
    * Default permission mode for unsupervised background turns.
    * Background sessions that sit in `blocked` stay `running` per the LM-16 map;
@@ -88,11 +73,7 @@ interface AgentRow {
   startedAt?: number
 }
 
-interface JobState {
-  handle: ExecHandle
-  cwd: string
-  status: ExecStatus
-  applied: boolean
+interface JobState extends CloudJob {
   startedAtMs: number
   sessionId?: string
 }
@@ -150,61 +131,6 @@ function findAgent(rows: AgentRow[], remoteId: string): AgentRow | undefined {
       r.sessionId?.toLowerCase() === key ||
       r.sessionId?.toLowerCase().startsWith(`${key}-`)
   )
-}
-
-function defaultResolveCwd(): string {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getCurrentProjectPath } = require('../projectState') as {
-    getCurrentProjectPath: () => string | null
-  }
-  return getCurrentProjectPath() ?? process.cwd()
-}
-
-function buildCliEnv(): NodeJS.ProcessEnv {
-  const loginPath = resolveLoginShellPATH()
-  return {
-    ...process.env,
-    ...(loginPath ? { PATH: loginPath } : {})
-  }
-}
-
-/** Production Claude CLI runner (`claude` on PATH, login-shell PATH aware). */
-export function createClaudeCliRunner(
-  command = 'claude',
-  resolveEnv: () => NodeJS.ProcessEnv = buildCliEnv
-): ClaudeCliRunner {
-  return {
-    async run(args, opts = {}) {
-      try {
-        const { stdout, stderr } = await execFileAsync(command, args, {
-          cwd: opts.cwd,
-          env: resolveEnv(),
-          timeout: opts.timeoutMs ?? 60_000,
-          windowsHide: true,
-          maxBuffer: 8 * 1024 * 1024,
-          encoding: 'utf8'
-        })
-        return {
-          stdout: typeof stdout === 'string' ? stdout : String(stdout),
-          stderr: typeof stderr === 'string' ? stderr : String(stderr),
-          exitCode: 0
-        }
-      } catch (err) {
-        // surfaced: becomes the CLI result's exitCode/stderr, which callers report
-        const e = err as NodeJS.ErrnoException & {
-          stdout?: string | Buffer
-          stderr?: string | Buffer
-          code?: string | number
-        }
-        const exitCode = typeof e.code === 'number' ? e.code : e.code === 'ENOENT' ? 127 : 1
-        return {
-          stdout: e.stdout ? String(e.stdout) : '',
-          stderr: e.stderr ? String(e.stderr) : e.message || String(err),
-          exitCode
-        }
-      }
-    }
-  }
 }
 
 async function listCandidateWorktrees(
@@ -404,114 +330,52 @@ export async function applyClaudeBackgroundSession(
   }
 }
 
-export class ClaudeCloudExecutor implements Executor {
+export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
   readonly id = EXECUTOR_IDS.CLAUDE_CLOUD
+  protected readonly runNoun = 'Claude background session'
 
-  private readonly cli: ClaudeCliRunner
   private readonly applyFn: ClaudeBgApply
-  private readonly resolveCwd: () => string
   private readonly now: () => Date
-  private readonly mintId: () => string
   private readonly permissionMode: string
-  private readonly jobs = new Map<string, JobState>()
 
   constructor(deps: ClaudeCloudExecutorDeps = {}) {
-    this.cli = deps.cli ?? createClaudeCliRunner()
+    super({ ...deps, cli: deps.cli ?? createCloudCliRunner('claude') })
     this.applyFn = deps.apply ?? applyClaudeBackgroundSession
-    this.resolveCwd = deps.resolveCwd ?? defaultResolveCwd
     this.now = deps.now ?? (() => new Date())
-    this.mintId = deps.mintId ?? (() => ulid())
     this.permissionMode = deps.permissionMode ?? 'bypassPermissions'
   }
 
-  async dispatch(execution: ExecutionRequest): Promise<ExecHandle> {
-    const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
-    const handle: ExecHandle = { id: handleId, executorId: this.id }
-    const startedAt = this.now()
-
-    const cwd =
-      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
-      this.resolveCwd()
-
-    const status: ExecStatus = { handleId, status: 'pending' }
-    const job: JobState = {
-      handle,
-      cwd,
-      status,
-      applied: false,
-      startedAtMs: startedAt.getTime()
-    }
-    this.jobs.set(handleId, job)
-
-    if (execution.signal?.aborted) {
-      this.finish(job, 'cancelled', 'Cancelled before dispatch')
-      return handle
-    }
-
-    const args = this.buildDispatchArgs(execution, execution.prompt)
-
-    const result = await this.cli.run(args, { cwd, timeoutMs: 30_000 })
-    const combined = `${result.stdout}\n${result.stderr}`
-    const remoteId = parseBackgroundSessionId(combined)
-
-    if (!remoteId) {
-      if (isClaudeQuotaExhaustion(combined)) {
-        // Fail immediately — do not hang/retry. Runtime surfaces error; guards can notify.
-        this.finish(
-          job,
-          'failed',
-          `Claude usage limit reached (notify): ${
-            combined
-              .trim()
-              .split(/\r?\n/)
-              .find((l) => l.trim()) || 'usage limit reached'
-          }`
-        )
-        return handle
-      }
-      const detail =
-        result.exitCode !== 0
-          ? result.stderr.trim() || result.stdout.trim() || `exit ${result.exitCode}`
-          : 'Could not parse background session id from claude --bg output'
-      this.finish(job, 'failed', detail)
-      return handle
-    }
-
-    handle.remoteId = remoteId
-    job.handle = handle
-    job.status = {
-      handleId,
-      status: 'pending',
-      summary: `Claude background session ${remoteId}`
-    }
-
-    const onAbort = (): void => {
-      void this.cancel(handle)
-    }
-    execution.signal?.addEventListener('abort', onAbort, { once: true })
-
-    return handle
+  protected createJob(base: CloudJob): JobState {
+    return { ...base, startedAtMs: this.now().getTime() }
   }
 
-  async poll(handle: ExecHandle): Promise<ExecStatus> {
-    const job = this.jobs.get(handle.id)
-    if (!job) {
-      return { handleId: handle.id, status: 'failed', error: `Unknown handle: ${handle.id}` }
-    }
-    if (
-      job.status.status === 'done' ||
-      job.status.status === 'failed' ||
-      job.status.status === 'cancelled'
-    ) {
-      return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
-    }
+  protected async submit(job: JobState, execution: ExecutionRequest): Promise<string | null> {
+    const args = this.buildDispatchArgs(execution, execution.prompt)
 
-    const remoteId = job.handle.remoteId ?? handle.remoteId
-    if (!remoteId) {
-      this.finish(job, 'failed', 'Missing remoteId for Claude background session')
-      return { ...job.status }
-    }
+    const result = await this.cli.run(args, { cwd: job.cwd, timeoutMs: 30_000 })
+    const combined = `${result.stdout}\n${result.stderr}`
+    const remoteId = parseBackgroundSessionId(combined)
+    if (remoteId) return remoteId
 
+    if (isClaudeQuotaExhaustion(combined)) {
+      // Fail immediately — do not hang/retry. Runtime surfaces error; guards can notify.
+      this.finish(
+        job,
+        'failed',
+        `Claude usage limit reached (notify): ${firstLine(combined, 'usage limit reached')}`
+      )
+      return null
+    }
+    const detail =
+      result.exitCode !== 0
+        ? result.stderr.trim() || result.stdout.trim() || `exit ${result.exitCode}`
+        : 'Could not parse background session id from claude --bg output'
+    this.finish(job, 'failed', detail)
+    return null
+  }
+
+  protected async pollRemote(job: JobState, remoteId: string): Promise<ExecStatus> {
+    const handleId = job.handle.id
     const pollArgs = ['agents', '--json', '--all', '--cwd', job.cwd]
     const result = await this.cli.run(pollArgs, { cwd: job.cwd, timeoutMs: 20_000 })
     if (result.exitCode !== 0 && !result.stdout.trim()) {
@@ -526,7 +390,7 @@ export class ClaudeCloudExecutor implements Executor {
       }
       // Transient list failure — stay pending so the runtime keeps polling.
       job.status = {
-        handleId: handle.id,
+        handleId,
         status: 'pending',
         error: stderr || `claude agents exit ${result.exitCode}`
       }
@@ -541,7 +405,7 @@ export class ClaudeCloudExecutor implements Executor {
 
     if (kind === 'pending' || kind === 'running') {
       job.status = {
-        handleId: handle.id,
+        handleId,
         status: kind,
         summary: row?.name || job.status.summary || `Claude background session ${remoteId}`
       }
@@ -578,24 +442,12 @@ export class ClaudeCloudExecutor implements Executor {
         filesChanged: applied.filesChanged.length > 0 ? applied.filesChanged : undefined,
         exitCode: hardFail ? 1 : 0
       })
-      return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
     }
 
-    return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
+    return this.snapshot(job)
   }
 
-  async cancel(handle: ExecHandle): Promise<void> {
-    const job = this.jobs.get(handle.id)
-    if (!job) return
-    if (
-      job.status.status === 'done' ||
-      job.status.status === 'failed' ||
-      job.status.status === 'cancelled'
-    ) {
-      return
-    }
-
-    const remoteId = job.handle.remoteId ?? handle.remoteId
+  protected async stopRemote(job: JobState, remoteId: string | undefined): Promise<void> {
     if (remoteId) {
       await this.cli.run(['stop', remoteId], { cwd: job.cwd, timeoutMs: 15_000 })
     }
@@ -633,25 +485,4 @@ export class ClaudeCloudExecutor implements Executor {
     args.push(prompt)
     return args
   }
-
-  private finish(
-    job: JobState,
-    kind: ExecStatusKind,
-    error?: string,
-    patch?: Partial<ExecStatus>
-  ): void {
-    job.status = {
-      ...job.status,
-      ...patch,
-      handleId: job.handle.id,
-      status: kind
-    }
-    if (error !== undefined) job.status.error = error
-    else if (kind === 'done' || kind === 'cancelled') delete job.status.error
-  }
-}
-
-/** Factory with production defaults (real `claude` CLI + worktree apply). */
-export function createClaudeCloudExecutor(deps: ClaudeCloudExecutorDeps = {}): ClaudeCloudExecutor {
-  return new ClaudeCloudExecutor(deps)
 }

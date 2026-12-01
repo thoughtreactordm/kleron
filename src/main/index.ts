@@ -41,7 +41,13 @@ import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
+import { agentSessionService } from './services/AgentSessionService'
+import { registerBroadcastTarget } from './services/windowBroadcast'
+import { registerGateRouteOpener } from './services/gateHook'
+import { registerDelegateAgentLookup } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
+import { registerReviewCheckoutRelease } from './services/KanbanService'
+import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
@@ -55,7 +61,8 @@ import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
-import { registerProjectHandlers, restoreLiveSpacesInMain } from './ipc/projectHandlers'
+import { registerProjectHandlers } from './ipc/projectHandlers'
+import { restoreLiveSpacesInMain } from './ipc/spaceLifecycle'
 import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
@@ -75,7 +82,7 @@ import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
-import { languageServerManager } from './services/LanguageServerService'
+import { languageServerManager } from './services/LanguageServerManager'
 import {
   createWindow,
   getMainWindow,
@@ -93,7 +100,11 @@ import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
-import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
+import {
+  registerPopoutHandlers,
+  closeAllPopoutWindows,
+  getPopoutWindows
+} from './window/PopoutWindowManager'
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
@@ -152,6 +163,16 @@ registerArtifactScheme()
 // External widgets load from the privileged `kleron-widget://` origin (WS3-3);
 // its scheme must likewise be declared before app-ready.
 registerWidgetScheme()
+
+// Late-bound seams that would otherwise be runtime import cycles (WS47-2;
+// `npm run lint` runs audit:cycles). Wired before any window or session exists.
+registerBroadcastTarget(function* () {
+  yield getMainWindow()
+  for (const [, entry] of getPopoutWindows()) yield entry.win
+})
+registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
+registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
+registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
 
 const fileWatcherService = new FileWatcherService()
 const fileOps = new FileOpsService({
@@ -283,7 +304,7 @@ app.whenReady().then(async () => {
   // Hub chats dispatch into spaces through the main window (WS35-24).
   registerHubDispatchHandlers()
   registerTerminalHandlers()
-  registerFilesystemHandlers(fileWatcherService, fileOps)
+  registerFilesystemHandlers(fileOps)
   registerSearchHandlers()
   // Staged deletes left by a quit that didn't finish flushing, or a crash.
   void fileOps.flushAll('orphaned')

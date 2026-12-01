@@ -9,7 +9,7 @@
 // a picker open or a restored Kiro selection triggers it, never app start.
 
 import { ref } from 'vue'
-import { swallowTransient } from '@shared/errorStrategy'
+import { createModelCatalogStore } from './createModelCatalogStore'
 import {
   EMPTY_KIRO_CATALOG,
   type KiroCatalog,
@@ -22,11 +22,9 @@ export const KIRO_AGENT_PREFIX = 'kiro:'
 
 const catalog = ref<KiroCatalog>(EMPTY_KIRO_CATALOG)
 const health = ref<KiroCatalogHealth>({ state: 'ok' })
-const loading = ref(false)
 /** A discovery has answered at least once (ok or degraded). */
 const loaded = ref(false)
 
-let inFlight: Promise<void> | null = null
 let subscribed = false
 
 function apply(result: KiroCatalogResult): void {
@@ -51,27 +49,20 @@ function cachedCatalogIsAuthoritative(): boolean {
   return loaded.value && (health.value.state === 'ok' || health.value.retryable === false)
 }
 
+const store = createModelCatalogStore({
+  name: 'kiro catalog',
+  before: subscribe,
+  fresh: cachedCatalogIsAuthoritative,
+  fetch: (force) => window.api.kiroListModels(force),
+  apply,
+  // A transient IPC failure keeps the last-known catalog; main reports real
+  // discovery failures in-band, as degraded health.
+  fail: () => {}
+})
+const loading = store.loading
+
 /** Fetch the catalog. `force` re-runs discovery in main (palette, capability refresh). */
-async function listModels(force = false): Promise<void> {
-  subscribe()
-  if (inFlight) return inFlight
-  if (!force && cachedCatalogIsAuthoritative()) return
-  loading.value = true
-  const run = (async () => {
-    try {
-      apply(await window.api.kiroListModels(force))
-    } catch (err) {
-      // A transient IPC failure keeps the last-known catalog; main reports
-      // real discovery failures in-band, as degraded health.
-      swallowTransient(undefined, 'kiro catalog')(err)
-    } finally {
-      loading.value = false
-      inFlight = null
-    }
-  })()
-  inFlight = run
-  return run
-}
+const listModels = store.load
 
 /** The lazy trigger every picker calls on open. */
 function ensureModelsLoaded(): void {

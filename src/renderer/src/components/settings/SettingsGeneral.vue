@@ -144,8 +144,8 @@ import { useAppStore } from '@renderer/stores/app'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
-import type { ExperienceMode, SettingsSchema } from '@shared/settings/schema'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import type { ExperienceMode } from '@shared/settings/schema'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useModeSwitch } from '@renderer/composables/useModeSwitch'
 import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import SettingsSection from './SettingsSection.vue'
@@ -197,33 +197,10 @@ function replayTour(): void {
   onboarding.startTour()
 }
 
-const gatingEnabled = computed({
-  get: () => settingsStore.get('dependencies.gatingEnabled'),
-  set: (v: boolean) => settingsStore.set('dependencies.gatingEnabled', v)
-})
-
-const reopenLastProject = computed({
-  get: () => settingsStore.get('startup.reopenLastProject'),
-  set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
-})
-
-const workspacesEnabled = computed({
-  get: () => settingsStore.get('workspaces.enabled'),
-  set: (v: boolean) => settingsStore.set('workspaces.enabled', v)
-})
-
-const minimalTopMenu = computed({
-  get: () => settingsStore.get('general.minimalTopMenu'),
-  set: (v: boolean) => settingsStore.set('general.minimalTopMenu', v)
-})
-
-const diagnosticsMode = computed({
-  get: () => settingsStore.get('diagnostics.mode'),
-  set: (v: string) => settingsStore.set('diagnostics.mode', v as SettingsSchema['diagnostics.mode'])
-})
-
-const diagnosticsConsoleTee = computed({
-  get: () => settingsStore.get('diagnostics.consoleTee'),
-  set: (v: boolean) => settingsStore.set('diagnostics.consoleTee', v)
-})
+const gatingEnabled = settingModel('dependencies.gatingEnabled')
+const reopenLastProject = settingModel('startup.reopenLastProject')
+const workspacesEnabled = settingModel('workspaces.enabled')
+const minimalTopMenu = settingModel('general.minimalTopMenu')
+const diagnosticsMode = settingModel('diagnostics.mode')
+const diagnosticsConsoleTee = settingModel('diagnostics.consoleTee')
 </script>

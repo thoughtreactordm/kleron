@@ -3,7 +3,7 @@
 // login item and its Settings read. Electron-bound; index.ts installs it once,
 // after settings load and before the window is created.
 
-import { app, dialog, ipcMain, type MenuItemConstructorOptions } from 'electron'
+import { app, dialog, type MenuItemConstructorOptions } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
 import { SQUAD_CHANGED_CHANNEL, type Familiar } from '../../shared/familiar/squad'
 import type { SquadFamiliarStatus } from '../../shared/familiar/squadThread'
@@ -23,6 +23,7 @@ import {
 import type { SquadHost } from './squad/SquadHost'
 import { getSquadHost, getSquadRoster } from './squad/squadMain'
 import { nextSchedule } from './squad/squadStatus'
+import { handleIpc } from '../ipc/typedIpc'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
@@ -241,7 +242,7 @@ export function installFamiliarUptime(): void {
     hideOnClose: familiarKeepsAppRunning,
     trayItems
   })
-  ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
+  handleIpc(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
   onBroadcast((channel) => {
     if (channel === SQUAD_CHANGED_CHANNEL) refreshTraySoon()
   })

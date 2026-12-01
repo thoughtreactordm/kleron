@@ -3,7 +3,7 @@ taskId: 01M8R2N9TFX8RHFHYTF6W47HMK
 title: >-
   Decompose stores/chat.ts behind useChatStore facade + chatPostProcess & break
   13 store cycles (appEvents)
-status: backlog
+status: in-review
 priority: high
 labels:
   - hardening
@@ -12,9 +12,9 @@ workstream: WS47
 workstreamId: WS47-6
 dependsOn:
   - 01M8R2KVQ88ZEAP40XM83WES39
-order: 70
+order: 3
 created: '2026-12-01T05:53:51.436Z'
-updated: '2026-12-01T05:53:51.436Z'
+updated: '2026-12-01T19:15:30.109Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B5, bullets 1–2 (placeholder `MOD-6`, decision D4).
 

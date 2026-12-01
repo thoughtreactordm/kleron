@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import * as WorktreeService from '../git/WorktreeService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import {
@@ -8,9 +7,10 @@ import {
 } from '../services/TaskWorktreeService'
 import { getActiveRepoPath, getCurrentProjectPath } from '../services/projectState'
 import { noteGitFailure } from '../git/repoHealth'
+import { handleIpc } from './typedIpc'
 
 export function registerWorktreeHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'worktree:create',
     async (_e, opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
       WorktreeService.createWorktree(opts)
@@ -18,7 +18,7 @@ export function registerWorktreeHandlers(): void {
 
   // `null` when git can't read the repo (reported once through repo health,
   // like the git:status poll) rather than an IPC error on every project open.
-  ipcMain.handle('worktree:list', async (_e, folderPath?: string) => {
+  handleIpc('worktree:list', async (_e, folderPath?: string) => {
     try {
       return await WorktreeService.listWorktrees(folderPath)
     } catch (err) {
@@ -29,7 +29,7 @@ export function registerWorktreeHandlers(): void {
     }
   })
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:merge',
     async (_e, { branchName, worktreePath }: { branchName: string; worktreePath?: string }) => {
       // Stop any preview session running against this worktree BEFORE the
@@ -53,7 +53,7 @@ export function registerWorktreeHandlers(): void {
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:discard',
     async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) => {
       // Stop any preview session running against this worktree BEFORE
@@ -75,7 +75,7 @@ export function registerWorktreeHandlers(): void {
     await getPreviewSessionManager().stopByProjectRoot(wt.path)
   }
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:applyToIndex',
     async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
       WorktreeService.applyWorktreeToIndex(worktreeId, {
@@ -91,7 +91,7 @@ export function registerWorktreeHandlers(): void {
       })
   )
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:discardChanges',
     async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
       WorktreeService.discardWorktreeChanges(worktreeId, {
@@ -103,19 +103,19 @@ export function registerWorktreeHandlers(): void {
       })
   )
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:changes',
     async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
       WorktreeService.getWorktreeChanges(worktreeId, folderPath)
   )
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:churn',
     async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
       WorktreeService.getWorktreeChurn(worktreeId, folderPath)
   )
 
-  ipcMain.handle(
+  handleIpc(
     'worktree:getDiff',
     async (_e, { branchName, worktreePath }: { branchName: string; worktreePath?: string }) =>
       WorktreeService.getWorktreeDiff(branchName, worktreePath)

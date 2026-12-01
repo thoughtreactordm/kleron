@@ -114,7 +114,7 @@
 import { computed } from 'vue'
 import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -171,25 +171,10 @@ const LAYOUT_MODE_ITEMS = [
   { label: 'Editor Mode', value: 'editor' }
 ]
 
-const layoutActivePreset = computed({
-  get: () => settingsStore.get('layout.activePreset') as string,
-  set: (v: string) => settingsStore.set('layout.activePreset', v)
-})
-
-const layoutAllowEditorMode = computed({
-  get: () => settingsStore.get('layout.allowEditorMode') as boolean,
-  set: (v: boolean) => settingsStore.set('layout.allowEditorMode', v)
-})
-
-const layoutEdgeAutoHide = computed({
-  get: () => settingsStore.get('layout.edgeAutoHide') as boolean,
-  set: (v: boolean) => settingsStore.set('layout.edgeAutoHide', v)
-})
-
-const hubWarmSpaces = computed({
-  get: () => settingsStore.get('hub.warmSpaces'),
-  set: (v: number) => settingsStore.set('hub.warmSpaces', v)
-})
+const layoutActivePreset = settingModel('layout.activePreset')
+const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
+const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
+const hubWarmSpaces = settingModel('hub.warmSpaces')
 
 const layoutDefaultMode = computed({
   get: () =>

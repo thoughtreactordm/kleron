@@ -515,13 +515,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, type WritableComputedRef } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
-import type { SettingsSchema } from '@shared/settings/types'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { TIER_COLOR, TIER_LABEL } from '@renderer/utils/delegateTier'
@@ -559,15 +558,8 @@ const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const toast = useToast()
 
-function setting<K extends keyof SettingsSchema>(key: K): WritableComputedRef<SettingsSchema[K]> {
-  return computed({
-    get: () => settingsStore.get(key),
-    set: (v) => void settingsStore.set(key, v)
-  })
-}
-
 const delegatorEnabled = computed(() => settingsStore.get('agents.delegator.enabled') === true)
-const routerEnabled = setting('agents.delegator.router.enabled')
+const routerEnabled = settingModel('agents.delegator.router.enabled')
 
 const TIER_HINT: Record<Tier, string> = {
   local: 'Ollama only — free, private, small tasks',

@@ -26,9 +26,7 @@ import PanelActions from './PanelActions.vue'
 import PanelTabAdd from './PanelTabAdd.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
-import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
-import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
-import GitPanel from '../panels/GitPanel.vue'
+import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import ProsePanel from '../panels/ProsePanel.vue'
@@ -48,7 +46,7 @@ export default {
     explorerPanel: FileExplorerPanel,
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
-    agentsPanel: AgentsPanelWrapper,
+    agentsPanel: AgentsPanel,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,
     prosePanel: ProsePanel,
@@ -83,20 +81,17 @@ import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
   dockviewApi,
-  isPanelDragging,
-  layoutFlipInProgress,
   isDockRebuilding,
   resolvePosition,
   cleanupEmptyEdgeGroups,
-  autoHideEdges,
   EDGE_COLLAPSED_SIZE,
   chatZoneGroup,
   chatZoneOccupant,
   pinChatZone,
   lockChatZone,
-  panelCapabilitiesFor,
-  workspaceMode
+  panelCapabilitiesFor
 } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
@@ -118,6 +113,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const { workspaceMode, layoutFlipInProgress, autoHideEdges } = storeToRefs(layout)
 
 // The layout store flips `shown`; the panels inject this for their veil and
 // to tell a teardown from a close.
@@ -210,7 +206,7 @@ function endDrag(): void {
   // Let dockview finish its own drop handling before the views come back, or
   // they repaint at the layout's pre-drop bounds.
   setTimeout(() => {
-    isPanelDragging.value = false
+    layout.setPanelDragging(false)
     layout.flushPendingModeFlip()
   }, 50)
 }
@@ -234,7 +230,7 @@ function onPointerUp(e: PointerEvent): void {
 function beginDrag(panelId: string | null): void {
   releaseDragListeners?.()
   draggedPanelId = panelId
-  isPanelDragging.value = true
+  layout.setPanelDragging(true)
 
   const onEnd = (): void => endDrag()
   document.addEventListener('pointerup', onPointerUp as EventListener)
@@ -666,7 +662,7 @@ onBeforeUnmount(() => {
   if (releaseDragListeners) {
     releaseDragListeners()
     releaseDragListeners = null
-    isPanelDragging.value = false
+    layout.setPanelDragging(false)
   }
   readyListeners?.abort()
   readyListeners = null

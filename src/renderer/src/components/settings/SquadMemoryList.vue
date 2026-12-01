@@ -145,6 +145,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { SQUAD_MEMORY_CAP, type SquadMemoryItem } from '@shared/familiar/squad'
 import { useOpenSquadFile } from '@renderer/composables/useFamiliarControls'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
@@ -195,14 +196,12 @@ function refreshSoon(): void {
   }, 150)
 }
 
-let off: (() => void) | null = null
+useIpcListener(window.api.onSquadChanged, refreshSoon)
 onMounted(() => {
   squad.ensureLoaded()
-  off = window.api.onSquadChanged(refreshSoon)
   void refresh()
 })
 onBeforeUnmount(() => {
-  off?.()
   if (timer) clearTimeout(timer)
 })
 

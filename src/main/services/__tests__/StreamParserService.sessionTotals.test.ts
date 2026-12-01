@@ -5,7 +5,7 @@ import type { AgentCostData, StreamEvent } from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 type AgentParserInstance = InstanceType<typeof AgentParser>
 
 function createParser(): {

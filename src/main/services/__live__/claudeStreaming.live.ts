@@ -2,7 +2,7 @@
 //
 // Spawns the real `claude` CLI with the exact base flags ClaudeStreamSession
 // uses (STREAM_INPUT_FLAGS), sends one no-tools turn asking for about 250 words,
-// and feeds stdout through the real AgentParser. With `--include-partial-messages`
+// and feeds stdout through the real ClaudeStreamParser. With `--include-partial-messages`
 // the first `agent:reasoning` must arrive before the whole-block `assistant` text
 // line, and the streamed text must add up to exactly that line's text. A control
 // run drops the flag to prove the probe can tell the two apart: one
@@ -20,7 +20,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
 import { STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
-import { AgentParser } from '../StreamParserService'
+import { ClaudeStreamParser as AgentParser } from '../ClaudeStreamParser'
 
 const MODEL = process.env.KLERON_PROBE_CLAUDE_MODEL ?? 'haiku'
 const PROMPT =

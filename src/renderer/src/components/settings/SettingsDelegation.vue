@@ -200,7 +200,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import type { DelegateStopPolicy, DelegatorAssertiveness } from '@shared/settings/types'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
@@ -219,10 +219,7 @@ const settingsStore = useSettingsStore()
 
 // ── Delegator ─────────────────────────────────────────────────────────────────
 
-const delegatorEnabled = computed({
-  get: () => settingsStore.get('agents.delegator.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.delegator.enabled', v)
-})
+const delegatorEnabled = settingModel('agents.delegator.enabled')
 
 // Reka UI's Select reserves the empty string for the cleared/placeholder state,
 // so the "none" choice needs a non-empty sentinel mapped to '' on the way in/out.
@@ -233,14 +230,8 @@ const delegatorDefaultDelegate = computed({
     settingsStore.set('agents.delegator.defaultDelegate', v === DELEGATE_NONE ? '' : v)
 })
 
-const delegatorAssertiveness = computed({
-  get: () => settingsStore.get('agents.delegator.assertiveness') as DelegatorAssertiveness,
-  set: (v: DelegatorAssertiveness) => settingsStore.set('agents.delegator.assertiveness', v)
-})
-const delegatorAllowBash = computed({
-  get: () => settingsStore.get('agents.delegator.allowBash') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.delegator.allowBash', v)
-})
+const delegatorAssertiveness = settingModel('agents.delegator.assertiveness')
+const delegatorAllowBash = settingModel('agents.delegator.allowBash')
 
 // The stored list is normalized on the way out (trim, dedupe, drop empties) so
 // what the tag editor shows is exactly what `commandPolicy` will match on.
@@ -297,22 +288,10 @@ const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Force — imperative + disable native subagents', value: 'force' }
 ]
 
-const delegatorOnStop = computed({
-  get: () => settingsStore.get('agents.delegator.onStop') as DelegateStopPolicy,
-  set: (v: DelegateStopPolicy) => settingsStore.set('agents.delegator.onStop', v)
-})
-const sessionBudgetUsd = computed({
-  get: () => settingsStore.get('agents.delegator.router.sessionBudgetUsd'),
-  set: (v: number) => settingsStore.set('agents.delegator.router.sessionBudgetUsd', v)
-})
-const dailyBudgetUsd = computed({
-  get: () => settingsStore.get('agents.delegator.router.dailyBudgetUsd'),
-  set: (v: number) => settingsStore.set('agents.delegator.router.dailyBudgetUsd', v)
-})
-const exposePreviewTool = computed({
-  get: () => settingsStore.get('agents.delegator.router.exposePreviewTool'),
-  set: (v: boolean) => settingsStore.set('agents.delegator.router.exposePreviewTool', v)
-})
+const delegatorOnStop = settingModel('agents.delegator.onStop')
+const sessionBudgetUsd = settingModel('agents.delegator.router.sessionBudgetUsd')
+const dailyBudgetUsd = settingModel('agents.delegator.router.dailyBudgetUsd')
+const exposePreviewTool = settingModel('agents.delegator.router.exposePreviewTool')
 
 const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
   { label: 'Cancel all — running and queued', value: 'cancel-all' },

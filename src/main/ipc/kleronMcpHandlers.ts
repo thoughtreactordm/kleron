@@ -1,9 +1,9 @@
-import { ipcMain } from 'electron'
 import { kleronMcpService, type IssueSessionOpts } from '../services/KleronMcpService'
 import {
   KleronMcpInteractionBroker,
   kleronMcpInteractionBroker
 } from '../services/KleronMcpInteractionBroker'
+import { handleIpc } from './typedIpc'
 
 export function registerKleronMcpHandlers(): void {
   /**
@@ -13,28 +13,28 @@ export function registerKleronMcpHandlers(): void {
    * approval) — after the fact is too late to choose between echoing and
    * resuming without double-posting.
    */
-  ipcMain.handle('kleronMcp:isInteractionDetached', (_event, requestId: string) => {
+  handleIpc('kleronMcp:isInteractionDetached', (_event, requestId: string) => {
     if (!requestId || !KleronMcpInteractionBroker.owns(requestId)) return false
     return kleronMcpInteractionBroker.isDetached(requestId)
   })
 
-  ipcMain.handle('kleronMcp:issueSession', (_event, opts: IssueSessionOpts) => {
+  handleIpc('kleronMcp:issueSession', (_event, opts: IssueSessionOpts) => {
     return kleronMcpService.issueSession(opts)
   })
 
-  ipcMain.handle('kleronMcp:bindTerminal', (_event, sessionToken: string, terminalId: string) => {
+  handleIpc('kleronMcp:bindTerminal', (_event, sessionToken: string, terminalId: string) => {
     kleronMcpService.bindTerminal(sessionToken, terminalId)
   })
 
-  ipcMain.handle('kleronMcp:revokeByConversation', (_event, conversationId: string) => {
+  handleIpc('kleronMcp:revokeByConversation', (_event, conversationId: string) => {
     kleronMcpService.revokeByConversation(conversationId)
   })
 
-  ipcMain.handle('kleronMcp:status', () => {
+  handleIpc('kleronMcp:status', () => {
     return kleronMcpService.status()
   })
 
-  ipcMain.handle('kleronMcp:restart', () => {
+  handleIpc('kleronMcp:restart', () => {
     return kleronMcpService.restart()
   })
 }

@@ -5,7 +5,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { SpaceId } from '@shared/spaces'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
-import { useChatStore } from './chat'
+import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -235,7 +235,12 @@ export const useWorktreesStore = defineStore('worktrees', {
     forgetConversationWorktree(convId: string, worktreeId: string): void {
       delete this.changes[worktreeId]
       this.remove(worktreeId)
-      useChatStore().unbindChatWorktree(convId)
+      // Chat sits above this store; it unbinds on the event (WS47-6).
+      emitAppEvent('worktree:conversation-unbound', { convId }).catch((err: unknown) =>
+        console.warn('[worktrees] could not unbind the chat from its removed worktree', err, {
+          convId
+        })
+      )
       void useGitStore().refresh()
     },
 

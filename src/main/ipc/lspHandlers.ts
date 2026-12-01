@@ -20,7 +20,6 @@
 import fs from 'fs'
 import path from 'path'
 import type { BrowserWindow } from 'electron'
-import { ipcMain } from 'electron'
 import type {
   LspAddServerResult,
   LspNotification,
@@ -31,7 +30,7 @@ import type {
   LspUserServerInput,
   LspUserServerScope
 } from '@shared/lsp'
-import { languageServerManager } from '../services/LanguageServerService'
+import { languageServerManager } from '../services/LanguageServerManager'
 import { settingsService } from '../services/SettingsService'
 import {
   addUserServer,
@@ -47,6 +46,7 @@ import {
 import { defaultLanguageServers } from '../services/lsp/serverRegistry'
 import { buildRegistrySnapshot } from '../services/lsp/registrySnapshot'
 import { getCurrentProjectPath } from '../services/projectState'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 // ── User lsp.json project-root reactivity ────────────────────────────────────
 // The user-server loader (`.kleron/lsp.json`) is scoped to one project root at a
@@ -163,22 +163,20 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     push('lsp:released', payload)
   })
 
-  ipcMain.handle('lsp:request', async (_event, envelope: LspRequestEnvelope) =>
+  handleIpc('lsp:request', async (_event, envelope: LspRequestEnvelope) =>
     languageServerManager.request(envelope)
   )
 
-  ipcMain.handle('lsp:status', async (): Promise<LspServerStatus[]> =>
-    languageServerManager.statuses()
-  )
+  handleIpc('lsp:status', async (): Promise<LspServerStatus[]> => languageServerManager.statuses())
 
-  ipcMain.handle('lsp:languages', async (): Promise<string[]> =>
+  handleIpc('lsp:languages', async (): Promise<string[]> =>
     languageServerManager.capableLanguageIds()
   )
 
   // The Language Servers settings table (WS15-15): every known server, whether
   // it was found, how it got here, and any `lsp.json` load errors. Your own
   // servers carry their fields as written, for the inline editor (WS45-10).
-  ipcMain.handle('lsp:registry', async (): Promise<LspRegistrySnapshot> => {
+  handleIpc('lsp:registry', async (): Promise<LspRegistrySnapshot> => {
     const projectRoot = getCurrentProjectPath()
     const snapshot = buildRegistrySnapshot({
       registry: defaultLanguageServers(),
@@ -216,7 +214,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     return result
   }
 
-  ipcMain.handle(
+  handleIpc(
     'lsp:addUserServer',
     async (
       _event,
@@ -228,7 +226,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'lsp:updateUserServer',
     async (
       _event,
@@ -241,7 +239,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'lsp:removeUserServer',
     async (_event, scope: LspUserServerScope, id: string): Promise<LspRemoveServerResult> => {
       const file = lspJsonFor(scope)
@@ -253,7 +251,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     }
   )
 
-  ipcMain.on('lsp:notify', (_event, notification: LspNotification) => {
+  onIpcMessage('lsp:notify', (_event, notification: LspNotification) => {
     languageServerManager.notify(notification)
   })
 

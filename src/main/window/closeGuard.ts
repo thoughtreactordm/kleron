@@ -20,7 +20,8 @@
 // only once it shows a prompt that waits on the user.
 // =============================================================================
 
-import { app, ipcMain, type BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
+import { onIpcMessage } from '../ipc/typedIpc'
 
 const ACK_TIMEOUT_MS = 5000
 
@@ -87,8 +88,8 @@ export function registerCloseGuard(getWindow: () => BrowserWindow | null): void 
 
   // The renderer is handling it (and may be waiting on the user): stop the
   // no-answer timeout.
-  ipcMain.on('app:close-ack', () => clearAckTimer())
-  ipcMain.on('app:close-response', (_event, proceedWithClose: boolean) => {
+  onIpcMessage('app:close-ack', () => clearAckTimer())
+  onIpcMessage('app:close-response', (_event, proceedWithClose: boolean) => {
     if (proceedWithClose) {
       proceed(getWindow())
       return
