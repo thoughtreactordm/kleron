@@ -54,6 +54,13 @@ import {
   type WikiResolveVia,
   type WikiSearchResult
 } from '../../shared/wiki'
+import {
+  addHeadingAnchor,
+  findAnchor,
+  parseSpecRef,
+  type WikiAnchorResult,
+  type WikiEnsureAnchorResult
+} from '../../shared/wikiAnchors'
 import { scoreTextMatch, searchTerms } from '../../shared/textSearch'
 
 export const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
@@ -406,6 +413,43 @@ export class WikiService {
       if (score > 0) results.push({ name: doc.name, title: doc.title, score, excerpt })
     }
     return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+  }
+
+  // ── Spec anchors (spec-spec-to-ship K40) ─────────────────────────────────────
+
+  /**
+   * Resolve a `specRef` (`doc#H21` or `doc#^id`) to its place in the doc. A
+   * missing doc, a malformed ref and a missing anchor all read as not found.
+   */
+  resolveAnchor(ref: string): WikiAnchorResult {
+    const parsed = parseSpecRef(ref)
+    const kind = parsed?.kind ?? (ref.includes('#^') ? 'block' : 'decision')
+    const doc = parsed ? this.specDoc(parsed.doc) : null
+    if (!parsed || !doc) return { found: false, line: null, kind, excerpt: '' }
+    return findAnchor(doc.body, parsed.kind, parsed.id)
+  }
+
+  /**
+   * Give the section headed `sectionHeading` in `doc` a block id so a card can
+   * cite it, writing `^<slug>` to the end of the heading line. A heading that
+   * already has an id keeps it and nothing is written. Throws when the doc or
+   * the heading does not exist.
+   */
+  ensureAnchor(docRef: string, sectionHeading: string): WikiEnsureAnchorResult {
+    const doc = this.specDoc(docRef)
+    if (!doc) throw new Error(`No wiki document named "${docRef}".`)
+    const edit = addHeadingAnchor(doc.body, sectionHeading)
+    if (!edit) throw new Error(`No heading "${sectionHeading}" in "${doc.name}".`)
+    if (edit.body !== null) this.update(doc.name, { body: edit.body })
+    return { id: edit.id, ref: `${doc.name}#^${edit.id}`, line: edit.line, created: edit.created }
+  }
+
+  /** A spec doc by exact name, else by resolving it as a wikilink target. */
+  private specDoc(docRef: string): WikiDoc | null {
+    const direct = this.read(docRef)
+    if (direct) return direct
+    const res = this.resolveLink(docRef)
+    return res.status === 'wiki' && res.target ? this.read(res.target.name) : null
   }
 
   // ── Internals: nodes ─────────────────────────────────────────────────────────

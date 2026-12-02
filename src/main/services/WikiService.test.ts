@@ -477,3 +477,99 @@ describe('WikiService link caches keyed by root (WS35-10)', () => {
     expect(names(visible)).toEqual(['in-b'])
   })
 })
+
+describe('WikiService spec anchors (K40)', () => {
+  let tmp: string
+  let svc: WikiService
+
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wiki-anchor-'))
+    svc = new WikiService(() => tmp)
+    svc.create({
+      name: 'specs/spec-x',
+      title: 'Spec X',
+      body: [
+        '| Id | Decision |',
+        '| --- | --- |',
+        '| H21 | Exports stream to disk. |',
+        '',
+        '## CSV writer',
+        '',
+        'Writes rows as they arrive.',
+        '',
+        '## Retries ^retries',
+        '',
+        'Three attempts.'
+      ].join('\n')
+    })
+  })
+
+  afterEach(() => {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  it('resolves a decision id and a block id by doc name or link target', () => {
+    expect(svc.resolveAnchor('specs/spec-x#H21')).toMatchObject({
+      found: true,
+      line: 3,
+      kind: 'decision'
+    })
+    expect(svc.resolveAnchor('spec-x#^retries')).toMatchObject({
+      found: true,
+      line: 9,
+      kind: 'block',
+      excerpt: '## Retries\n\nThree attempts.'
+    })
+  })
+
+  it('reports a missing anchor, a missing doc and a malformed ref as not found', () => {
+    expect(svc.resolveAnchor('spec-x#^gone')).toEqual({
+      found: false,
+      line: null,
+      kind: 'block',
+      excerpt: ''
+    })
+    expect(svc.resolveAnchor('no-such-doc#H21').found).toBe(false)
+    expect(svc.resolveAnchor('spec-x').found).toBe(false)
+  })
+
+  it('writes a block id to the heading through the vault and resolves it', () => {
+    const res = svc.ensureAnchor('spec-x', 'CSV writer')
+    expect(res).toEqual({
+      id: 'csv-writer',
+      ref: 'specs/spec-x#^csv-writer',
+      line: 5,
+      created: true
+    })
+    const raw = fs.readFileSync(path.join(tmp, WIKI_DIR, 'specs/spec-x.md'), 'utf8')
+    expect(raw).toContain('\n## CSV writer ^csv-writer\n')
+    expect(svc.resolveAnchor(res.ref)).toMatchObject({ found: true, line: 5 })
+  })
+
+  it('reuses an existing id without writing', () => {
+    const before = svc.read('specs/spec-x')!.updated
+    expect(svc.ensureAnchor('spec-x', 'Retries')).toMatchObject({ id: 'retries', created: false })
+    expect(svc.read('specs/spec-x')!.updated).toBe(before)
+  })
+
+  it('keeps resolving after the heading is renamed', () => {
+    const { ref } = svc.ensureAnchor('spec-x', 'CSV writer')
+    const body = svc.read('specs/spec-x')!.body.replace('## CSV writer', '## Streaming CSV writer')
+    svc.update('specs/spec-x', { body })
+    expect(svc.resolveAnchor(ref)).toMatchObject({
+      found: true,
+      line: 5,
+      excerpt: '## Streaming CSV writer\n\nWrites rows as they arrive.'
+    })
+    // The renamed heading already carries an id, so citing it again reuses it.
+    expect(svc.ensureAnchor('spec-x', 'Streaming CSV writer')).toMatchObject({
+      id: 'csv-writer',
+      created: false
+    })
+  })
+
+  it('throws for a missing doc or heading', () => {
+    expect(() => svc.ensureAnchor('nope', 'CSV writer')).toThrow(/No wiki document/)
+    expect(() => svc.ensureAnchor('spec-x', 'Nowhere')).toThrow(/No heading/)
+  })
+})

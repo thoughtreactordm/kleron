@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest'
+import { addHeadingAnchor, anchorSlug, blockIdsIn, findAnchor, parseSpecRef } from '../wikiAnchors'
+import { parseWikilinks } from '../wiki'
+
+const SPEC = [
+  '# Reports export',
+  '',
+  '| Id | Decision |',
+  '| --- | --- |',
+  '| H21 | Exports stream to disk. |',
+  '| **K5** | A workstream names one spec. |',
+  '',
+  '## CSV writer ^csv-writer',
+  '',
+  'Writes rows as they arrive.',
+  '',
+  '### Quoting',
+  '',
+  'RFC 4180.',
+  '',
+  '## Retries',
+  '',
+  'First line of a paragraph',
+  'that ends in an id. ^retry-rule',
+  '',
+  '- one',
+  '- two',
+  '',
+  '^the-list',
+  '',
+  '```md',
+  '| H99 | inside a fence |',
+  '## Fake ^fenced',
+  '```'
+].join('\n')
+
+describe('parseSpecRef', () => {
+  it('parses decision and block refs', () => {
+    expect(parseSpecRef('spec-hub#H21')).toEqual({ doc: 'spec-hub', kind: 'decision', id: 'H21' })
+    expect(parseSpecRef(' spec-x#^csv-writer ')).toEqual({
+      doc: 'spec-x',
+      kind: 'block',
+      id: 'csv-writer'
+    })
+  })
+
+  it('accepts the wikilink form with an alias', () => {
+    expect(parseSpecRef('[[spec-x#^csv-writer|CSV]]')).toEqual({
+      doc: 'spec-x',
+      kind: 'block',
+      id: 'csv-writer'
+    })
+  })
+
+  it('rejects refs without a doc or an anchor', () => {
+    expect(parseSpecRef('spec-x')).toBeNull()
+    expect(parseSpecRef('#H21')).toBeNull()
+    expect(parseSpecRef('spec-x#')).toBeNull()
+    expect(parseSpecRef('spec-x#^')).toBeNull()
+  })
+})
+
+describe('findAnchor', () => {
+  it('resolves a decision id to its table row', () => {
+    expect(findAnchor(SPEC, 'decision', 'H21')).toEqual({
+      found: true,
+      line: 5,
+      kind: 'decision',
+      excerpt: 'Exports stream to disk.'
+    })
+  })
+
+  it('matches a bolded id cell, case-insensitively', () => {
+    expect(findAnchor(SPEC, 'decision', 'k5')).toMatchObject({ found: true, line: 6 })
+  })
+
+  it('resolves a heading block id to its whole section', () => {
+    const hit = findAnchor(SPEC, 'block', 'csv-writer')
+    expect(hit).toMatchObject({ found: true, line: 8, kind: 'block' })
+    expect(hit.excerpt).toBe(
+      '## CSV writer\n\nWrites rows as they arrive.\n\n### Quoting\n\nRFC 4180.'
+    )
+  })
+
+  it('resolves an inline block id to its paragraph', () => {
+    expect(findAnchor(SPEC, 'block', 'retry-rule')).toEqual({
+      found: true,
+      line: 18,
+      kind: 'block',
+      excerpt: 'First line of a paragraph\nthat ends in an id.'
+    })
+  })
+
+  it('resolves a standalone block id to the block above it', () => {
+    expect(findAnchor(SPEC, 'block', 'the-list')).toMatchObject({
+      found: true,
+      line: 21,
+      excerpt: '- one\n- two'
+    })
+  })
+
+  it('reports a missing anchor', () => {
+    expect(findAnchor(SPEC, 'decision', 'H404')).toEqual({
+      found: false,
+      line: null,
+      kind: 'decision',
+      excerpt: ''
+    })
+    expect(findAnchor(SPEC, 'block', 'nope').found).toBe(false)
+  })
+
+  it('ignores anchors inside fenced code', () => {
+    expect(findAnchor(SPEC, 'decision', 'H99').found).toBe(false)
+    expect(findAnchor(SPEC, 'block', 'fenced').found).toBe(false)
+    expect(blockIdsIn(SPEC).has('fenced')).toBe(false)
+  })
+})
+
+describe('addHeadingAnchor', () => {
+  it('appends a slug id to the heading line', () => {
+    const edit = addHeadingAnchor(SPEC, 'Retries')
+    expect(edit).toMatchObject({ id: 'retries', line: 16, created: true })
+    expect(edit!.body!.split('\n')[15]).toBe('## Retries ^retries')
+    expect(findAnchor(edit!.body!, 'block', 'retries')).toMatchObject({ found: true, line: 16 })
+  })
+
+  it('matches the heading loosely (case, punctuation, leading #)', () => {
+    expect(addHeadingAnchor(SPEC, '## quoting!')).toMatchObject({ id: 'quoting', line: 12 })
+  })
+
+  it('never rewrites an existing id', () => {
+    expect(addHeadingAnchor(SPEC, 'CSV writer')).toEqual({
+      body: null,
+      id: 'csv-writer',
+      line: 8,
+      created: false
+    })
+  })
+
+  it('suffixes the slug on collision', () => {
+    const body = '## Retries\n\nText. ^retries\n\n## Other ^retries-2\n'
+    expect(addHeadingAnchor(body, 'Retries')).toMatchObject({ id: 'retries-3', created: true })
+  })
+
+  it('returns null for a heading that does not exist', () => {
+    expect(addHeadingAnchor(SPEC, 'Nowhere')).toBeNull()
+  })
+
+  it('keeps CRLF line endings', () => {
+    const edit = addHeadingAnchor('## A\r\nbody\r\n', 'A')
+    expect(edit!.body).toBe('## A ^a\r\nbody\r\n')
+  })
+})
+
+describe('anchorSlug', () => {
+  it('slugs headings to Obsidian-safe ids', () => {
+    expect(anchorSlug('CSV writer (v2)')).toBe('csv-writer-v2')
+    expect(anchorSlug('日本語')).toBe('section')
+  })
+})
+
+describe('Obsidian compatibility', () => {
+  it('a [[doc#^id]] wikilink round-trips into a specRef', () => {
+    const [link] = parseWikilinks('See [[spec-x#^csv-writer]].')
+    expect(parseSpecRef(`${link.target}#${link.heading}`)).toEqual({
+      doc: 'spec-x',
+      kind: 'block',
+      id: 'csv-writer'
+    })
+  })
+})
