@@ -25,6 +25,7 @@ import { ptyRegistry } from '../services/ptyRegistry'
 import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
+import { setMainWindow } from './mainWindowRef'
 import { shouldReloadAppAfterFailedLoad } from './failedLoad'
 import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
@@ -50,8 +51,6 @@ let appQuitting = false
 export interface WindowLifecycleHooks {
   /** Closing the window hides it to the tray instead. */
   hideOnClose(): boolean
-  /** Closing the window would quit the app, and the quit prompt has something to ask. */
-  askBeforeQuit(): boolean
   /** Familiar's tray items while it's on, else null. `badge` is the waiting count. */
   trayItems(badge: number): MenuItemConstructorOptions[] | null
 }
@@ -67,9 +66,7 @@ export function installWindowLifecycle(next: WindowLifecycleHooks): void {
   })
 }
 
-export function getMainWindow(): BrowserWindow | null {
-  return mainWindow
-}
+export { getMainWindow } from './mainWindowRef'
 
 /** Bring the main window up, creating it if there is none. */
 export function showMainWindow(): BrowserWindow {
@@ -164,17 +161,15 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
       ...(section.label ? [{ label: section.label, enabled: false }] : []),
       ...section.items
         .filter((item) => isSpacesMenuAction(item.action))
-        .map(
-          (item): MenuItemConstructorOptions => ({
-            label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
-            ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
-            // A chord has no native accelerator; the renderer still handles it.
-            ...(item.shortcut && !item.shortcut.includes(' ')
-              ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
-              : {}),
-            click: () => mainWindow?.webContents.send('menu:execute', item.action)
-          })
-        )
+        .map((item): MenuItemConstructorOptions => ({
+          label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
+          ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
+          // A chord has no native accelerator; the renderer still handles it.
+          ...(item.shortcut && !item.shortcut.includes(' ')
+            ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
+            : {}),
+          click: () => mainWindow?.webContents.send('menu:execute', item.action)
+        }))
     ])
   }
 }
@@ -208,18 +203,17 @@ export function setupApplicationMenu(): void {
     submenu: group.sections.flatMap((section, i, arr) => [
       ...section
         .filter((item) => !item.dynamic) // skip items that need renderer runtime state
-        .map(
-          (item): Electron.MenuItemConstructorOptions =>
-            // Edit roles keep the native accelerators and focused-field behavior;
-            // without them macOS text fields lose Cmd+C/V/Z entirely.
-            item.role
-              ? { label: item.label, role: item.role }
-              : {
-                  label: item.label,
-                  accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
-                  enabled: !item.disabled,
-                  click: () => mainWindow?.webContents.send('menu:execute', item.action)
-                }
+        .map((item): Electron.MenuItemConstructorOptions =>
+          // Edit roles keep the native accelerators and focused-field behavior;
+          // without them macOS text fields lose Cmd+C/V/Z entirely.
+          item.role
+            ? { label: item.label, role: item.role }
+            : {
+                label: item.label,
+                accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+                enabled: !item.disabled,
+                click: () => mainWindow?.webContents.send('menu:execute', item.action)
+              }
         ),
       ...(i < arr.length - 1
         ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[])
@@ -263,6 +257,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       nodeIntegration: false
     }
   })
+  setMainWindow(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     if (!isMac()) {
@@ -277,12 +272,6 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       if (hooks?.hideOnClose()) {
         event.preventDefault()
         mainWindow?.hide()
-        return
-      }
-      // Off macOS, closing the window quits; let the quit prompt ask first.
-      if (!isMac() && hooks?.askBeforeQuit()) {
-        event.preventDefault()
-        guardedQuit(mainWindow)
         return
       }
     }

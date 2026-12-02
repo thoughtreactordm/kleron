@@ -45,6 +45,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
@@ -117,7 +118,8 @@ async function loadDoc(): Promise<void> {
     const raw = await window.api.fsReadFile(path)
     docBody.value = stripFrontmatter(raw)
     frontmatter.value = parseFrontmatter(raw)
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:read] could not read the document', err)
     docBody.value = '_Could not read this document._'
     frontmatter.value = []
   }
@@ -127,7 +129,10 @@ void loadDoc()
 
 watch(currentPath, () => void loadDoc())
 
-const offWiki = window.api.onWikiChanged(onlyShown(() => void loadDoc()))
+useIpcListener(
+  window.api.onWikiChanged,
+  onlyShown(() => void loadDoc())
+)
 
 // ── Scroll position memory ──────────────────────────────────────────────────
 // The reader is remounted per doc (keyed in WikiPanel), so this instance owns a
@@ -197,7 +202,6 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  offWiki()
   if (saveTimer) clearTimeout(saveTimer)
   scrollContainer.value?.removeEventListener('scroll', onScroll)
   if (scrollRestored) persistScroll()

@@ -16,6 +16,7 @@
       <UInput
         v-if="tab === 'active'"
         v-model="query"
+        :aria-label="`Search ${pluralLower}`"
         size="sm"
         icon="i-lucide-search"
         :placeholder="`Search ${pluralLower}`"

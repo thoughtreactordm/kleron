@@ -24,6 +24,7 @@ import type {
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { usePreviewConfigStore } from './previewConfig'
 import { useSettingsStore } from './settings'
+import { notifyError } from '@renderer/utils/notifyError'
 
 export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   /** Active preview sessions, keyed by sessionId. */
@@ -297,7 +298,17 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     const ids = [...agentControllingConversationIds.value]
     // Clear locally for immediate feedback; main also broadcasts active:false.
     agentControllingConversationIds.value = new Set()
-    await Promise.all(ids.map((id) => window.api.previewRevokeAgentControl(id).catch(() => {})))
+    const results = await Promise.allSettled(
+      ids.map((id) => window.api.previewRevokeAgentControl(id))
+    )
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    if (failed) {
+      notifyError({
+        title: "Couldn't take preview control back from the agent",
+        description: 'The agent may still drive the preview. Stop its turn, or try Stop again.',
+        error: failed.reason
+      })
+    }
   }
 
   return {

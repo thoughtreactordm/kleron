@@ -15,7 +15,7 @@ import {
   type SecretSettingsStore
 } from '../../../services/SecretsService'
 import type { ConnectorWebhook } from '../../connectors/types'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import { SquadStore } from '../SquadStore'
 
 const squadSql = import.meta.glob('../sql/*.sql', {

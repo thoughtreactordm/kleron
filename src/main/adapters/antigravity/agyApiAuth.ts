@@ -48,6 +48,15 @@ export function agyApiSignIn(): AgyApiSignIn | null {
   return apiKey ? { kind: 'api-key', apiKey } : null
 }
 
+/**
+ * The sign-in Gemini delegates run on: {@link agyApiSignIn}, but only while the
+ * `antigravity.enabled` opt-in is on. Off means no Gemini through agy anywhere,
+ * so delegates are refused and drop out of the roster like chat does.
+ */
+export function agyDelegateSignIn(): AgyApiSignIn | null {
+  return readAntigravityEnabled() ? agyApiSignIn() : null
+}
+
 /** A chosen sign-in Kleron can't start `agy` with (a key sign-in with no key). */
 export class AgySignInMissingError extends Error {}
 

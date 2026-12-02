@@ -9,18 +9,12 @@ import type {
   FamiliarFurColor,
   FamiliarSpeciesId,
   FamiliarTone
-} from '@shared/familiar/types'
+} from '@shared/familiar/avatar'
 
 export type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone }
 
 export type FamiliarExpression =
-  | 'idle'
-  | 'asleep'
-  | 'working'
-  | 'needs'
-  | 'done'
-  | 'failed'
-  | 'denied'
+  'idle' | 'asleep' | 'working' | 'needs' | 'done' | 'failed' | 'denied'
 
 export type FamiliarPaletteStop = 100 | 300 | 400 | 500 | 700 | 800 | 900
 

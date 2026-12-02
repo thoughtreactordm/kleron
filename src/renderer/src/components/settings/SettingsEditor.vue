@@ -378,8 +378,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
-import type { SettingsSchema } from '@shared/settings/schema'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -472,161 +471,44 @@ const RENDER_LINE_HIGHLIGHT_ITEMS = [
   { label: 'All', value: 'all' }
 ]
 
-const fontFamily = computed({
-  get: () => settingsStore.get('editor.fontFamily'),
-  set: (v: string) => settingsStore.set('editor.fontFamily', v)
-})
-
-const fontSize = computed({
-  get: () => settingsStore.get('editor.fontSize'),
-  set: (v: number) => settingsStore.set('editor.fontSize', v)
-})
-
-const fontLigatures = computed({
-  get: () => settingsStore.get('editor.fontLigatures'),
-  set: (v: boolean) => settingsStore.set('editor.fontLigatures', v)
-})
-
-const syntaxPalette = computed({
-  get: () => settingsStore.get('editor.syntaxPalette'),
-  set: (v: string) => settingsStore.set('editor.syntaxPalette', v)
-})
+const fontFamily = settingModel('editor.fontFamily')
+const fontSize = settingModel('editor.fontSize')
+const fontLigatures = settingModel('editor.fontLigatures')
+const syntaxPalette = settingModel('editor.syntaxPalette')
 
 // Each palette explains itself — surface the selected one rather than a generic
 // blurb, so the trade-off (Signal relies least on colour vision, Kiln drops cool
 // hues entirely) is visible at the moment of choosing.
 const syntaxPaletteDescription = computed(() => getPalette(syntaxPalette.value).description)
 
-const diffLayout = computed({
-  get: () => settingsStore.get('editor.diffLayout'),
-  set: (v: string) =>
-    settingsStore.set('editor.diffLayout', v as SettingsSchema['editor.diffLayout'])
-})
-
-const reviewExternalChanges = computed({
-  get: () => settingsStore.get('editor.reviewExternalChanges'),
-  set: (v: boolean) => settingsStore.set('editor.reviewExternalChanges', v)
-})
-
-const wordWrap = computed({
-  get: () => settingsStore.get('editor.wordWrap'),
-  set: (v: string) => settingsStore.set('editor.wordWrap', v as SettingsSchema['editor.wordWrap'])
-})
-
-const lineNumbers = computed({
-  get: () => settingsStore.get('editor.lineNumbers'),
-  set: (v: string) =>
-    settingsStore.set('editor.lineNumbers', v as SettingsSchema['editor.lineNumbers'])
-})
-
-const renderWhitespace = computed({
-  get: () => settingsStore.get('editor.renderWhitespace'),
-  set: (v: string) =>
-    settingsStore.set('editor.renderWhitespace', v as SettingsSchema['editor.renderWhitespace'])
-})
-
-const cursorBlinking = computed({
-  get: () => settingsStore.get('editor.cursorBlinking'),
-  set: (v: string) =>
-    settingsStore.set('editor.cursorBlinking', v as SettingsSchema['editor.cursorBlinking'])
-})
-
-const tabSize = computed({
-  get: () => settingsStore.get('editor.tabSize'),
-  set: (v: number) => settingsStore.set('editor.tabSize', v)
-})
-
-const insertSpaces = computed({
-  get: () => settingsStore.get('editor.insertSpaces'),
-  set: (v: boolean) => settingsStore.set('editor.insertSpaces', v)
-})
-
-const guidesIndentation = computed({
-  get: () => settingsStore.get('editor.guides.indentation'),
-  set: (v: boolean) => settingsStore.set('editor.guides.indentation', v)
-})
-
-const guidesIndentationColors = computed({
-  get: () => settingsStore.get('editor.guides.indentationColors'),
-  set: (v: boolean) => settingsStore.set('editor.guides.indentationColors', v)
-})
-
-const folding = computed({
-  get: () => settingsStore.get('editor.folding'),
-  set: (v: boolean) => settingsStore.set('editor.folding', v)
-})
-
-const formatOnSave = computed({
-  get: () => settingsStore.get('editor.formatOnSave'),
-  set: (v: boolean) => settingsStore.set('editor.formatOnSave', v)
-})
-
-const formatOnPaste = computed({
-  get: () => settingsStore.get('editor.formatOnPaste'),
-  set: (v: boolean) => settingsStore.set('editor.formatOnPaste', v)
-})
+const diffLayout = settingModel('editor.diffLayout')
+const reviewExternalChanges = settingModel('editor.reviewExternalChanges')
+const wordWrap = settingModel('editor.wordWrap')
+const lineNumbers = settingModel('editor.lineNumbers')
+const renderWhitespace = settingModel('editor.renderWhitespace')
+const cursorBlinking = settingModel('editor.cursorBlinking')
+const tabSize = settingModel('editor.tabSize')
+const insertSpaces = settingModel('editor.insertSpaces')
+const guidesIndentation = settingModel('editor.guides.indentation')
+const guidesIndentationColors = settingModel('editor.guides.indentationColors')
+const folding = settingModel('editor.folding')
+const formatOnSave = settingModel('editor.formatOnSave')
+const formatOnPaste = settingModel('editor.formatOnPaste')
 
 const formatter = computed({
   get: () => settingsStore.get('editor.formatter'),
   set: (v: string) => settingsStore.set('editor.formatter', v as 'prettier' | 'biome')
 })
 
-const autoSave = computed({
-  get: () => settingsStore.get('editor.autoSave'),
-  set: (v: string) => settingsStore.set('editor.autoSave', v as SettingsSchema['editor.autoSave'])
-})
-
-const autoSaveDelay = computed({
-  get: () => settingsStore.get('editor.autoSaveDelay'),
-  set: (v: number) => settingsStore.set('editor.autoSaveDelay', v)
-})
-
-const externalCommand = computed({
-  get: () => settingsStore.get('editor.externalCommand') as string,
-  set: (v: string) => settingsStore.set('editor.externalCommand', v)
-})
-
-const externalArgs = computed({
-  get: () => settingsStore.get('editor.externalArgs') as string,
-  set: (v: string) => settingsStore.set('editor.externalArgs', v)
-})
-
-const renderLineHighlight = computed({
-  get: () => settingsStore.get('editor.renderLineHighlight'),
-  set: (v: string) =>
-    settingsStore.set(
-      'editor.renderLineHighlight',
-      v as SettingsSchema['editor.renderLineHighlight']
-    )
-})
-
-const lineHeight = computed({
-  get: () => settingsStore.get('editor.lineHeight'),
-  set: (v: number) => settingsStore.set('editor.lineHeight', v)
-})
-
-const scrollBeyondLastLine = computed({
-  get: () => settingsStore.get('editor.scrollBeyondLastLine'),
-  set: (v: boolean) => settingsStore.set('editor.scrollBeyondLastLine', v)
-})
-
-const paddingTop = computed({
-  get: () => settingsStore.get('editor.padding.top'),
-  set: (v: number) => settingsStore.set('editor.padding.top', v)
-})
-
-const paddingBottom = computed({
-  get: () => settingsStore.get('editor.padding.bottom'),
-  set: (v: number) => settingsStore.set('editor.padding.bottom', v)
-})
-
-const autoClosingPairs = computed({
-  get: () => settingsStore.get('editor.autoClosingPairs'),
-  set: (v: boolean) => settingsStore.set('editor.autoClosingPairs', v)
-})
-
-const matchBrackets = computed({
-  get: () => settingsStore.get('editor.matchBrackets'),
-  set: (v: boolean) => settingsStore.set('editor.matchBrackets', v)
-})
+const autoSave = settingModel('editor.autoSave')
+const autoSaveDelay = settingModel('editor.autoSaveDelay')
+const externalCommand = settingModel('editor.externalCommand')
+const externalArgs = settingModel('editor.externalArgs')
+const renderLineHighlight = settingModel('editor.renderLineHighlight')
+const lineHeight = settingModel('editor.lineHeight')
+const scrollBeyondLastLine = settingModel('editor.scrollBeyondLastLine')
+const paddingTop = settingModel('editor.padding.top')
+const paddingBottom = settingModel('editor.padding.bottom')
+const autoClosingPairs = settingModel('editor.autoClosingPairs')
+const matchBrackets = settingModel('editor.matchBrackets')
 </script>

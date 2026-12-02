@@ -53,7 +53,8 @@ vi.mock('electron', () => ({
   powerMonitor: { getSystemIdleState: () => h.idle }
 }))
 vi.mock('../../secretsHost', () => ({
-  getSecretsService: () => ({ get: (key: string) => h.secrets[key] ?? '' })
+  getSecretsService: () => ({ get: (key: string) => h.secrets[key] ?? '' }),
+  secretsReady: () => Promise.resolve()
 }))
 vi.mock('../ntfy', () => ({ sendPush: h.sendPush, sendTestPush: h.sendTestPush }))
 vi.mock('../../SettingsService', () => ({
@@ -275,9 +276,13 @@ describe('ntfy channel (N3)', () => {
     for (const type of NOTIFICATION_TYPES) expect(ntfyWants(type)).toBe(type !== 'wellbeing')
   })
 
-  it('pushes the request content to the saved topic', () => {
+  /** A push reads its config once secrets are ready: let that settle. */
+  const secretsRead = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+  it('pushes the request content to the saved topic', async () => {
     h.idle = 'idle'
     notify(pushReq())
+    await secretsRead()
     expect(h.sendPush).toHaveBeenCalledWith(expect.anything(), {
       topic: 'kleron-test',
       title: 'Turn finished',
@@ -287,23 +292,26 @@ describe('ntfy channel (N3)', () => {
     })
   })
 
-  it('sends nothing without push content or a topic', () => {
+  it('sends nothing without push content or a topic', async () => {
     h.idle = 'idle'
     notify(req())
     h.secrets = {}
     notify(pushReq())
+    await secretsRead()
     expect(h.sendPush).not.toHaveBeenCalled()
     h.secrets = { 'notifications.ntfy.topic': 'kleron-test' }
   })
 
-  it('pushes independently of the OS gate, and `os: false` skips only the OS', () => {
+  it('pushes independently of the OS gate, and `os: false` skips only the OS', async () => {
     h.settings['notifications.ntfy.when'] = 'always'
     h.focused = {}
     expect(notify(pushReq())).toBe(false)
+    await secretsRead()
     expect(h.sendPush).toHaveBeenCalledOnce()
     h.focused = null
     expect(notify(pushReq(), { os: false })).toBe(false)
     expect(h.FakeNotification.instances).toHaveLength(0)
+    await secretsRead()
     expect(h.sendPush).toHaveBeenCalledTimes(2)
   })
 

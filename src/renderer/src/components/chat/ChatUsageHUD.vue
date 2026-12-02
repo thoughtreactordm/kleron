@@ -5,7 +5,7 @@
        shrink, and below @md only labels and percentages remain. -->
   <div
     v-if="hasContent"
-    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted/80 font-mono"
+    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted font-mono"
   >
     <!-- Left: Session lifetime & turn count -->
     <div
@@ -14,12 +14,12 @@
     >
       <UIcon
         name="i-lucide-timer"
-        class="size-3 text-muted/60"
+        class="size-3 text-dimmed"
       />
       <span v-if="sessionLifetime">{{ sessionLifetime }}</span>
       <span
         v-if="turnCount"
-        class="hidden text-muted/60 @lg:inline"
+        class="hidden text-dimmed @lg:inline"
         >{{ turnCount }} {{ turnCount === 1 ? 'turn' : 'turns' }}</span
       >
     </div>
@@ -33,7 +33,7 @@
       <!-- Token totals -->
       <div
         v-if="tokenSummary"
-        class="hidden items-center gap-1.5 text-muted/60 @2xl:flex"
+        class="hidden items-center gap-1.5 text-dimmed @2xl:flex"
       >
         <UIcon
           name="i-lucide-coins"
@@ -45,7 +45,7 @@
       <!-- Cache token totals -->
       <div
         v-if="cacheSummary"
-        class="hidden items-center gap-1.5 text-muted/60 @4xl:flex"
+        class="hidden items-center gap-1.5 text-dimmed @4xl:flex"
       >
         <span>cache</span>
         <span>{{ cacheSummary }}</span>
@@ -54,7 +54,7 @@
       <!-- Dollar cost, when the stream reports one -->
       <div
         v-if="costSummary"
-        class="hidden items-center gap-1.5 text-muted/60 @3xl:flex"
+        class="hidden items-center gap-1.5 text-dimmed @3xl:flex"
       >
         <span>{{ costSummary }}</span>
       </div>
@@ -64,7 +64,7 @@
         v-if="creditSummary"
         :text="creditSummary.title"
       >
-        <div class="hidden items-center gap-1.5 text-muted/60 @3xl:flex">
+        <div class="hidden items-center gap-1.5 text-dimmed @3xl:flex">
           <span>{{ creditSummary.label }}</span>
         </div>
       </UTooltip>
@@ -74,7 +74,7 @@
         v-if="contextPct !== null"
         class="flex items-center gap-1.5"
       >
-        <span class="text-muted/60">Ctx.</span>
+        <span class="text-dimmed">Ctx.</span>
         <UProgress
           :model-value="contextPct"
           :color="contextBarColor"
@@ -96,10 +96,10 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted/80' }"
+            :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
           >
             <template v-if="sessionChip">
-              <span class="text-muted/60">{{ sessionChip.label }}</span>
+              <span class="text-dimmed">{{ sessionChip.label }}</span>
               <UProgress
                 :model-value="sessionChip.percentUsed"
                 :color="snapshot?.isUsingOverage ? 'error' : usageColor(sessionChip.percentUsed)"
@@ -110,7 +110,7 @@
               <span :class="sessionChip.textClass">{{ sessionChip.percentUsed }}%</span>
               <span
                 v-if="sessionChip.countdown"
-                class="hidden text-muted/60 @xl:inline"
+                class="hidden text-dimmed @xl:inline"
                 >{{ sessionChip.countdown }}</span
               >
               <UIcon
@@ -132,7 +132,7 @@
             </span>
             <span
               v-else
-              class="text-muted/60"
+              class="text-dimmed"
               >{{ usageNotice }}</span
             >
           </UButton>
@@ -178,7 +178,7 @@
       <!-- Replay cost summary (E2) -->
       <div
         v-if="replaySummary"
-        class="hidden items-center gap-1.5 text-muted/60 @5xl:flex"
+        class="hidden items-center gap-1.5 text-dimmed @5xl:flex"
       >
         <UIcon
           name="i-lucide-history"
@@ -192,14 +192,14 @@
         v-if="infoButtonClass"
         :ui="{ content: 'w-64' }"
       >
-        <UButton
+        <IconButton
+          label="Session details"
           icon="i-lucide-info"
           color="neutral"
           variant="ghost"
           size="xs"
-          aria-label="Session details"
           :class="infoButtonClass"
-          :ui="{ base: 'p-0.5 text-muted/60', leadingIcon: 'size-3.5' }"
+          :ui="{ base: 'p-0.5 text-dimmed', leadingIcon: 'size-3.5' }"
         />
 
         <template #content>
@@ -222,13 +222,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
+import { computed, ref, watch } from 'vue'
+import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGrids'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usageTextClass } from '@renderer/utils/usageText'
 import ProviderUsageDetails from './ProviderUsageDetails.vue'
 import { agentBrandLabel } from '@shared/agentBrands'
+import { swallowTransient } from '@shared/errorStrategy'
 import {
   formatCredit,
   formatResetCountdown,
@@ -257,13 +260,13 @@ const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 
 // Tick once per second so the countdown updates without waiting for new events.
+// A chat in a hidden or veiled grid stops ticking and catches up when shown;
+// outside a grid (the Hub, a popout) it always ticks.
 const now = ref(Date.now())
-let tickHandle: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  tickHandle = setInterval(() => (now.value = Date.now()), 1000)
-})
-onUnmounted(() => {
-  if (tickHandle) clearInterval(tickHandle)
+const veiled = useSpaceGrid()?.veiled ?? ref(false)
+useUnveiledInterval(veiled, () => (now.value = Date.now()), 1000)
+watch(veiled, (v) => {
+  if (!v) now.value = Date.now()
 })
 
 const conversationId = computed(() => props.conversationId ?? null)
@@ -449,7 +452,9 @@ watch(
     const p = provider.value
     if (!passed || !p || !brand.value || refreshedFor === p.updatedAt) return
     refreshedFor = p.updatedAt
-    void usageStore.refreshProvider(brand.value).catch(() => {})
+    void usageStore
+      .refreshProvider(brand.value)
+      .catch(swallowTransient(undefined, 'usage refresh after reset'))
   }
 )
 

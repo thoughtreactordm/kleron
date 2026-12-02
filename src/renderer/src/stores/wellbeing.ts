@@ -365,18 +365,25 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
           break
       }
     } else {
-      const dynamicTimers = settings.get('wellbeing.dynamicTimers')
-      const cfg = dynamicTimers[id]
-      if (!cfg) return
-
-      toast.add({
-        color: cfg.color,
-        icon: 'i-lucide-timer',
-        title: cfg.name,
-        description: cfg.message,
-        duration: 15000
-      })
+      const cfg = settings.get('wellbeing.dynamicTimers')[id]
+      if (cfg) showTimerToast(cfg)
     }
+  }
+
+  function showTimerToast(cfg: DynamicTimerConfig): void {
+    useToast().add({
+      color: cfg.color,
+      icon: 'i-lucide-timer',
+      title: cfg.name,
+      description: cfg.message,
+      duration: 15000
+    })
+  }
+
+  /** Settings' "Preview reminder": the custom timer's real toast, without counting it. */
+  function previewTimer(id: string): void {
+    const cfg = useSettingsStore().get('wellbeing.dynamicTimers')[id]
+    if (cfg) showTimerToast(cfg)
   }
 
   function acknowledgeBrutal(): void {
@@ -443,6 +450,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     startTimer,
     stopTimer,
     fireAlert,
+    previewTimer,
     acknowledgeBrutal,
     incrementHydration,
     dismissGetUp,

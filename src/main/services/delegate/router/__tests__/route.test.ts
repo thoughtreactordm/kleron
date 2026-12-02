@@ -5,6 +5,13 @@ import {
   ROUTING_POLICY,
   TASK_CLASSES,
   TIERS,
+  clampTier,
+  decideRoute,
+  routeCandidates,
+  policyTier,
+  tierDown,
+  tierIndex,
+  tierUp,
   type Complexity,
   type TaskClass,
   type Tier,
@@ -22,7 +29,6 @@ import {
   profileQuestionsFor
 } from '../profileQuestions'
 import { RouteError, qualifies, routeDelegate } from '../route'
-import { clampTier, policyTier, tierDown, tierIndex, tierUp } from '../routingPolicy'
 import type { ModelCapabilities, PreloadManifest, RouteInput } from '../types'
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -675,5 +681,44 @@ describe('validateLadder', () => {
 
   it('covers every tier', () => {
     expect(TIERS).toEqual(['local', 'cheap', 'standard', 'strong'])
+  })
+})
+
+describe('Try a route parity (RS10)', () => {
+  it('picks what routeDelegate picks for every class × complexity × confidence', async () => {
+    for (const preferLocal of [false, true]) {
+      for (const taskClass of TASK_CLASSES) {
+        for (const complexity of [1, 2, 3, 4, 5] as Complexity[]) {
+          for (const confidence of [0.9, 0.3]) {
+            const a = answers(taskClass, complexity, {
+              confidence,
+              write: taskClass === 'codegen' ? 0.9 : 0.1
+            })
+            const config = { ladder: LADDER, confidenceThreshold: 0.6, preferLocal, peerCap: false }
+            const real = await routeDelegate(
+              input({ prompt: 'x', config }),
+              deps(jev(a), { runnable: (id) => id !== 'claude:haiku' })
+            )
+            const preview = decideRoute(
+              {
+                candidates: routeCandidates(
+                  LADDER,
+                  validateLadder(LADDER),
+                  (id) => id !== 'claude:haiku',
+                  { reasons: [] }
+                ),
+                capabilities: (id) => CAPS[id],
+                confidenceThreshold: 0.6,
+                preferLocal,
+                hard: { write: false, vision: false, longCtx: false, tokenEstimate: 0 }
+              },
+              profileFromAnswers(a, {})!
+            )
+            expect(preview.model, `${taskClass} × ${complexity} @ ${confidence}`).toBe(real.model)
+            expect(preview.escalationPath).toEqual(real.escalationPath)
+          }
+        }
+      }
+    }
   })
 })

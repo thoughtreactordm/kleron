@@ -33,7 +33,7 @@
     <template #content>
       <div class="flex flex-col">
         <div class="flex items-center gap-2 border-b border-default px-3 py-2">
-          <h3 class="min-w-0 truncate text-sm font-semibold text-highlighted">
+          <h3 class="min-w-0 truncate type-panel-title text-highlighted">
             {{ descriptor.label }}
           </h3>
           <UBadge

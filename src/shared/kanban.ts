@@ -405,10 +405,10 @@ export interface WorkstreamStore {
   /** Schema version for forward migrations. */
   version: number
   /**
-   * Per-project config override. Present ONLY when a project has unlocked the
-   * override; otherwise the global settings defaults apply.
+   * Per-project partial config override. Only fields that differ from the
+   * global settings are stored; omitted when no overrides are active.
    */
-  config?: WorkstreamConfig
+  config?: Partial<WorkstreamConfig>
   workstreams: Workstream[]
 }
 
@@ -442,14 +442,16 @@ export interface WorkstreamUpdate {
 }
 
 /**
- * The effective registry: workstreams plus the *resolved* config (project
- * override when active, else global defaults). Returned to the renderer / MCP.
+ * The effective registry: workstreams plus the *resolved* config (global
+ * defaults merged with any active project overrides). Returned to the renderer / MCP.
  */
 export interface WorkstreamSnapshot {
   version: number
   config: WorkstreamConfig
+  /** Raw partial overrides stored in `.kleron/workstreams.json` (omitted when empty). */
+  projectConfig?: Partial<WorkstreamConfig>
   workstreams: Workstream[]
-  /** True when the project's `config` override is in effect. */
+  /** True when `allowProjectOverride` is on and at least one project field is set. */
   projectOverrideActive: boolean
 }
 
@@ -468,8 +470,8 @@ export const DEFAULT_WORKSTREAM_CONFIG: GlobalWorkstreamConfig = {
   allowProjectOverride: true
 }
 
-/** Current workstream store schema version. */
-export const WORKSTREAM_STORE_VERSION = 1
+/** Current workstream store schema version (v2 stores partial project config overrides). */
+export const WORKSTREAM_STORE_VERSION = 2
 
 /** Workstream registry file, relative to `KLERON_DIR`. */
 export const WORKSTREAMS_FILE = 'workstreams.json'

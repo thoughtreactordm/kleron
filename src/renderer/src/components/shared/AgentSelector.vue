@@ -52,7 +52,7 @@
       />
       <DefineFooter>
         <div
-          class="flex items-center justify-between gap-2 px-1 text-[11px] text-dimmed leading-none"
+          class="flex items-center justify-between gap-2 px-1 type-micro text-dimmed leading-none"
         >
           <span class="truncate">{{ footerHint }}</span>
           <span class="hidden sm:flex items-center gap-1 shrink-0">
@@ -99,7 +99,7 @@
               variant="pill"
               :ui="{
                 list: 'gap-0.5',
-                link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-[11px] leading-tight text-center',
+                link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-xs leading-tight text-center',
                 linkLeadingIcon: 'size-6',
                 linkLabel: 'truncate w-full'
               }"

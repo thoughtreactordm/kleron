@@ -13,36 +13,27 @@ export { EXECUTOR_IDS } from '../../../shared/executors'
 
 export { ExecutorRegistry, createExecutorRegistry } from './ExecutorRegistry'
 
-export {
-  LocalAgentExecutor,
-  createLocalAgentExecutor,
-  resolveLocalAgent
-} from './LocalAgentExecutor'
+export { CloudCliExecutor, createCloudCliRunner } from './CloudCliExecutor'
+export type { CloudCliResult, CloudCliRunner, CloudJob } from './CloudCliExecutor'
+
+export { LocalAgentExecutor, resolveLocalAgent } from './LocalAgentExecutor'
 export type {
   LocalAgentExecutorDeps,
   LocalAgentSession,
   StreamEventListener
 } from './LocalAgentExecutor'
 
-export {
-  DelegateExecutor,
-  createDelegateExecutor,
-  createDelegateModelResolver
-} from './DelegateExecutor'
+export { DelegateExecutor, createDelegateModelResolver } from './DelegateExecutor'
 export type { DelegateExecutorDeps, DelegateJobQueue } from './DelegateExecutor'
 
 export {
   ClaudeCloudExecutor,
-  createClaudeCloudExecutor,
-  createClaudeCliRunner,
   applyClaudeBackgroundSession,
   parseBackgroundSessionId,
   mapClaudeAgentStatus
 } from './ClaudeCloudExecutor'
 export type {
   ClaudeCloudExecutorDeps,
-  ClaudeCliRunner,
-  ClaudeCliResult,
   ClaudeBgApply,
   ClaudeBgApplyOpts,
   ClaudeBgApplyResult
@@ -50,8 +41,6 @@ export type {
 
 export {
   CodexCloudExecutor,
-  createCodexCloudExecutor,
-  createCodexCliRunner,
   applyCodexCloudTask,
   parseCodexCloudTaskId,
   mapCodexCloudStatus,
@@ -59,8 +48,6 @@ export {
 } from './CodexCloudExecutor'
 export type {
   CodexCloudExecutorDeps,
-  CodexCliRunner,
-  CodexCliResult,
   CodexCloudApply,
   CodexCloudApplyOpts,
   CodexCloudApplyResult

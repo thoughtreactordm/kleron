@@ -80,7 +80,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption } from '@shared/executors'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -94,15 +94,8 @@ const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
-const artifactsEnabled = computed({
-  get: () => settingsStore.get('artifacts.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('artifacts.enabled', v)
-})
-
-const artifactNetworkAllowlist = computed({
-  get: () => settingsStore.get('artifacts.networkAllowlist') as string[],
-  set: (v: string[]) => settingsStore.set('artifacts.networkAllowlist', v)
-})
+const artifactsEnabled = settingModel('artifacts.enabled')
+const artifactNetworkAllowlist = settingModel('artifacts.networkAllowlist')
 
 // The shared executor catalog — a refinement is a one-shot run on the
 // executor registry.
@@ -119,13 +112,6 @@ const artifactRefineExecutor = computed({
   set: (v: string) => settingsStore.set('artifacts.refineExecutor', v)
 })
 
-const artifactRefineAgent = computed({
-  get: () => (settingsStore.get('artifacts.refineAgent') as string) ?? '',
-  set: (v: string) => settingsStore.set('artifacts.refineAgent', v)
-})
-
-const artifactCodexCloudEnvId = computed({
-  get: () => (settingsStore.get('artifacts.codexCloudEnvId') as string) ?? '',
-  set: (v: string) => settingsStore.set('artifacts.codexCloudEnvId', v)
-})
+const artifactRefineAgent = settingModel('artifacts.refineAgent')
+const artifactCodexCloudEnvId = settingModel('artifacts.codexCloudEnvId')
 </script>

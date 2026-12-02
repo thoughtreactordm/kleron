@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
-import { EditorView } from '@codemirror/view'
-import { runEditorCommandOn } from '../codemirror/commandRegistry'
-import { normalizePath } from '../codemirror/docRegistry'
+import type { EditorView } from '@codemirror/view'
+import { normalizePath } from '@renderer/utils/samePath'
 import type { MergeHandle } from '../codemirror/merge'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
@@ -21,24 +20,26 @@ const editorRefs = new Map<string, EditorView>()
 const diffEditorRefs = new Map<string, MergeHandle>()
 
 /**
- * Resolve a 1-based line / 1-based column into a document offset, clamped to
- * the document. Reveal callers come from git blame, stack traces and the
- * preview picker, so out-of-range positions are routine rather than a bug.
+ * The CodeMirror verbs this store runs against registered views. The store
+ * loads at boot (the shortcut layer reaches it), so it must not import
+ * CodeMirror itself: `codemirror/storeVerbs` binds these when the editor bundle
+ * loads, which always happens before a view can be registered.
  */
-function offsetAt(view: EditorView, line: number, column: number): number {
-  const doc = view.state.doc
-  const target = doc.line(Math.min(Math.max(line, 1), doc.lines))
-  return Math.min(target.from + Math.max(column - 1, 0), target.to)
+export interface EditorVerbs {
+  /** Move the cursor to 1-based `line`/`column`, centre it, and focus the view. */
+  reveal(view: EditorView, line: number, column: number): void
+  /** Run a `codemirror/commandRegistry` entry against `view`. */
+  run(view: EditorView, id: string): boolean
 }
 
-/** Move the cursor to `line`/`column`, centre it, and focus the view. */
+let editorVerbs: EditorVerbs | null = null
+
+export function bindEditorVerbs(verbs: EditorVerbs): void {
+  editorVerbs = verbs
+}
+
 function revealPosition(view: EditorView, line: number, column: number): void {
-  const pos = offsetAt(view, line, column)
-  view.dispatch({
-    selection: { anchor: pos },
-    effects: EditorView.scrollIntoView(pos, { y: 'center' })
-  })
-  view.focus()
+  editorVerbs?.reveal(view, line, column)
 }
 
 // Save function registry — each CodeTab registers its save callback so the menu can trigger saves
@@ -97,6 +98,7 @@ export const useCodeStore = defineStore('code', () => {
       const parsed: unknown = raw ? JSON.parse(raw) : []
       recents.value = Array.isArray(parsed) ? parsed.filter((p) => typeof p === 'string') : []
     } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
       recents.value = []
     }
   }
@@ -878,7 +880,7 @@ export const useCodeStore = defineStore('code', () => {
     const view = getActiveEditorInstance() ?? getActiveDiffView()
     if (!view) return false
     view.focus()
-    return runEditorCommandOn(view, id)
+    return editorVerbs?.run(view, id) ?? false
   }
 
   function activeEditorHasFocus(): boolean {

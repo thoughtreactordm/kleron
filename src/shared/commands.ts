@@ -63,6 +63,11 @@ export interface Command {
   /** Callable handler. Populated by useCommandRegistry; no-op until registered. */
   action: () => void
   icon?: string
+  /**
+   * The action puts focus somewhere itself (an inline edit, a moved card), so the
+   * palette must not hand focus back to where it was opened on close.
+   */
+  handsOffFocus?: boolean
 }
 
 /** Static command shape before actions are wired in by the renderer. */
@@ -823,6 +828,41 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:move-card-up',
+    label: 'Move Selected Card Up',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-up',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-down',
+    label: 'Move Selected Card Down',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-down',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-left',
+    label: 'Move Selected Card to Previous Column',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-left',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:move-card-right',
+    label: 'Move Selected Card to Next Column',
+    category: 'Kanban',
+    icon: 'i-lucide-arrow-right',
+    handsOffFocus: true
+  },
+  {
+    id: 'kanban:rename-card',
+    label: 'Rename Selected Card',
+    category: 'Kanban',
+    icon: 'i-lucide-pencil',
+    handsOffFocus: true
+  },
+  {
     id: 'palette:kanban',
     label: 'Go to Kanban Card…',
     category: 'Kanban',
@@ -1002,7 +1042,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-runtime-adapter',
-    label: 'Settings: Open Agent Runtimes',
+    label: 'Settings: Open Providers',
     category: 'Panels',
     icon: 'i-lucide-bot'
   },
@@ -1014,9 +1054,9 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-familiar',
-    label: 'Settings: Open Familiar',
+    label: 'Settings: Open Squad',
     category: 'Panels',
-    icon: 'i-lucide-cat'
+    icon: 'i-lucide-paw-print'
   },
   {
     id: 'settings:open-project-management',
@@ -1068,7 +1108,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-provider-keys',
-    label: 'Settings: Open Providers & Keys',
+    label: 'Settings: Open Provider API Keys',
     category: 'Panels',
     icon: 'i-lucide-key-round'
   },
@@ -1104,6 +1144,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
     icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'widgets:open-folder',
+    label: 'Widgets: Open Widgets Folder',
+    category: 'General',
+    icon: 'i-lucide-folder-open'
   }
 ]
 
@@ -1138,30 +1184,24 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: 'i-lucide-sun-moon'
   },
-  ...BUILT_IN_THEMES.map(
-    (theme): CommandSeed => ({
-      id: themeCommandId(theme.id),
-      label: `Theme: ${theme.label}`,
-      category: 'General',
-      icon: 'i-lucide-palette'
-    })
-  ),
-  ...DARK_SURFACES.map(
-    (surface): CommandSeed => ({
-      id: darkSurfaceCommandId(surface),
-      label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
-      category: 'General',
-      icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
-    })
-  ),
-  ...PANEL_SPACINGS.map(
-    (spacing): CommandSeed => ({
-      id: panelSpacingCommandId(spacing.id),
-      label: `Panel Spacing: ${spacing.label}`,
-      category: 'General',
-      icon: 'i-lucide-space'
-    })
-  )
+  ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
+    id: themeCommandId(theme.id),
+    label: `Theme: ${theme.label}`,
+    category: 'General',
+    icon: 'i-lucide-palette'
+  })),
+  ...DARK_SURFACES.map((surface): CommandSeed => ({
+    id: darkSurfaceCommandId(surface),
+    label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
+    category: 'General',
+    icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
+  })),
+  ...PANEL_SPACINGS.map((spacing): CommandSeed => ({
+    id: panelSpacingCommandId(spacing.id),
+    label: `Panel Spacing: ${spacing.label}`,
+    category: 'General',
+    icon: 'i-lucide-space'
+  }))
 ]
 
 /** Palette command selecting a built-in theme. */
@@ -1208,14 +1248,12 @@ export function modeCommandId(mode: ExperienceMode): string {
 }
 
 const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
-  ...MODE_ORDER.map(
-    (mode): CommandSeed => ({
-      id: modeCommandId(mode),
-      label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
-      category: 'General',
-      icon: EXPERIENCE_MODE_COPY[mode].icon
-    })
-  ),
+  ...MODE_ORDER.map((mode): CommandSeed => ({
+    id: modeCommandId(mode),
+    label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
+    category: 'General',
+    icon: EXPERIENCE_MODE_COPY[mode].icon
+  })),
   {
     id: 'experience:show-customized',
     label: 'Show Customized Settings',
@@ -1293,11 +1331,17 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
+  'widgets:open-folder': 'widgets.openFolder',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:filter': 'kanban.filter',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
+  'kanban:move-card-up': 'kanban.moveCardUp',
+  'kanban:move-card-down': 'kanban.moveCardDown',
+  'kanban:move-card-left': 'kanban.moveCardLeft',
+  'kanban:move-card-right': 'kanban.moveCardRight',
+  'kanban:rename-card': 'kanban.renameCard',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',

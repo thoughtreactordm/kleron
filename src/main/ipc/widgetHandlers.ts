@@ -1,9 +1,10 @@
-import { ipcMain, app, shell } from 'electron'
+import { app, shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
 import { isAllowedExternalUrl, validateWidgetManifest } from '../../shared/widgetPolicy'
 import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
+import { handleIpc } from './typedIpc'
 
 /**
  * Fail-closed validation of one `~/.kleron/widgets/<folder>/` directory. Returns
@@ -56,9 +57,37 @@ function fileExists(root: string, folder: string, rel: string): boolean {
   }
 }
 
+/** `~/.kleron/widgets/`, where custom widgets are discovered. */
+function widgetsRoot(): string {
+  return path.join(app.getPath('home'), '.kleron', 'widgets')
+}
+
+/**
+ * Settings → Widgets "Open folder" (no id: opens the root, creating it first so a new
+ * user lands somewhere) and a row's "Show in folder" (reveals that widget's folder).
+ * `id` is a folder name inside the root, never a path.
+ */
+async function openWidgetsFolder(id: unknown): Promise<void> {
+  const root = widgetsRoot()
+  if (id === undefined || id === null) {
+    await fs.promises.mkdir(root, { recursive: true })
+    const failure = await shell.openPath(root)
+    if (failure) throw new Error(failure)
+    return
+  }
+  if (typeof id !== 'string' || !id || id !== path.basename(id) || id === '..') {
+    throw new Error('Not a widget folder name')
+  }
+  const dir = path.join(root, id)
+  if (!fs.existsSync(dir)) {
+    throw new Error(`~/.kleron/widgets/${id} no longer exists. Reload custom widgets.`)
+  }
+  shell.showItemInFolder(dir)
+}
+
 /** Scan the widgets root, validate each folder, and sync the main registry. */
 function scanWidgets(): WidgetDiscoveryResult[] {
-  const root = path.join(app.getPath('home'), '.kleron', 'widgets')
+  const root = widgetsRoot()
   if (!fs.existsSync(root)) {
     widgetRegistry.setManifests([])
     return []
@@ -79,17 +108,19 @@ function scanWidgets(): WidgetDiscoveryResult[] {
 }
 
 export function registerWidgetHandlers(): void {
-  ipcMain.handle('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // Re-scan without an app restart. Identical to discover (discovery is a fresh
   // filesystem read each call); a distinct channel keeps the renderer's reload
   // action explicit. No chokidar in v1.
-  ipcMain.handle('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // The Settings "Source" link. `url` comes from a third-party manifest, so it
   // gets the same http(s)-only rule as the widget capability.
-  ipcMain.handle('widgets:openExternal', async (_e, url: unknown) => {
+  handleIpc('widgets:openExternal', async (_e, url: unknown) => {
     if (!isAllowedExternalUrl(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
   })
+
+  handleIpc('widgets:openFolder', (_e, id: unknown) => openWidgetsFolder(id))
 }

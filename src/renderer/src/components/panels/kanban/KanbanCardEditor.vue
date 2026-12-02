@@ -4,6 +4,7 @@
     <div class="shrink-0 max-h-[55%] overflow-y-auto p-3 space-y-3">
       <UInput
         v-model="form.title"
+        aria-label="Card title"
         placeholder="Card title"
         size="lg"
         autofocus
@@ -24,7 +25,7 @@
           <UTooltip :text="row.value">
             <dd
               class="min-w-0 flex-1 truncate text-default"
-              :class="row.mono ? 'font-mono text-[11px]' : ''"
+              :class="row.mono ? 'font-mono type-micro' : ''"
             >
               {{ row.value }}
             </dd>

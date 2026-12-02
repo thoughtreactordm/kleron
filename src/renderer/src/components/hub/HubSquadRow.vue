@@ -28,7 +28,7 @@
             :size="20"
             :badge="false"
           />
-          <span class="text-sm font-medium text-highlighted">{{ familiar.name }}</span>
+          <span class="type-item-title text-highlighted">{{ familiar.name }}</span>
           <span class="type-supporting min-w-0 flex-1 truncate text-muted">{{ doing }}</span>
         </UButton>
       </template>

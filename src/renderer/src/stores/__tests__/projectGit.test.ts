@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useProjectGitStore } from '../projectGit'
 import { useAppStore } from '../app'
-import { ALLOWED_STORE_KEYS } from '../../../../main/store/schema'
+import { ALLOWED_STORE_KEYS } from '@shared/storeKeys'
 import type { Project } from '../../types'
 
 // WS24-12: git init offer for non-git projects under forced isolation.

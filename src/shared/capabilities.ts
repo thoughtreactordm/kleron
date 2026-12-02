@@ -11,12 +11,7 @@
  */
 
 export type CapabilityId =
-  | 'cli.claude'
-  | 'cli.cursor'
-  | 'cli.codex'
-  | 'cli.kiro'
-  | 'speech.piper'
-  | 'speech.whisper'
+  'cli.claude' | 'cli.cursor' | 'cli.codex' | 'cli.kiro' | 'speech.piper' | 'speech.whisper'
 
 export interface CapabilityResult {
   id: CapabilityId

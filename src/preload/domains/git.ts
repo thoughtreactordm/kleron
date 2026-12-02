@@ -1,0 +1,81 @@
+import { invokeIpc, onIpc } from '../ipc'
+import type { GraphScope } from '@shared/gitGraph'
+import type { TaskBindingsChangedPayload, TaskWorktreeBindInput } from '@shared/kanban'
+import type { SpaceTag } from '@shared/spaces'
+
+export const gitApi = {
+  // Git watcher (git:changed push) — payload flags what changed: `refs` (commit
+  // graph / ref pointers) and/or `status` (working tree / index). `root` is the
+  // owning workspace root the change belongs to (WS19-10 multi-root).
+  onGitChanged: (
+    callback: (
+      payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
+    ) => void
+  ): (() => void) =>
+    onIpc('git:changed', (payload) => callback(payload ?? { refs: true, status: true })),
+
+  // Git IPC (WS-3)
+  gitStatus: () => invokeIpc('git:status'),
+  gitGetFileAtRef: (ref: string, filepath: string) =>
+    invokeIpc('git:getFileAtRef', { ref, filepath }),
+  gitHeadSha: () => invokeIpc('git:headSha'),
+  gitDiffNames: (ref: string) => invokeIpc('git:diffNames', { ref }),
+  gitStage: (filepath: string) => invokeIpc('git:stage', { filepath }),
+  gitStageOwnedFile: (filepath: string) => invokeIpc('git:stageOwnedFile', { filepath }),
+  gitUnstage: (filepath: string) => invokeIpc('git:unstage', { filepath }),
+  gitCommit: (message: string) => invokeIpc('git:commit', { message }),
+  gitAmendCommit: (message?: string) => invokeIpc('git:amendCommit', { message }),
+  gitPush: () => invokeIpc('git:push'),
+  gitPull: () => invokeIpc('git:pull'),
+  gitFetch: () => invokeIpc('git:fetch'),
+  gitMerge: (branch: string) => invokeIpc('git:merge', { branch }),
+  gitRebase: (branch: string) => invokeIpc('git:rebase', { branch }),
+  gitLog: (maxCount?: number) => invokeIpc('git:log', { maxCount }),
+  gitGraphLog: (opts?: { maxCount?: number; scope?: GraphScope }) =>
+    invokeIpc('git:graphLog', opts ?? {}),
+  gitRemoteUrl: () => invokeIpc('git:remoteUrl'),
+  gitBranches: () => invokeIpc('git:branches'),
+  gitCreateBranch: (name: string, checkout?: boolean) =>
+    invokeIpc('git:createBranch', { name, checkout }),
+  gitCheckoutBranch: (name: string) => invokeIpc('git:checkoutBranch', { name }),
+  gitFileStatuses: () => invokeIpc('git:fileStatuses'),
+  gitStatusesForRoots: (roots: string[]) => invokeIpc('git:statusesForRoots', roots),
+  gitBranchesForRoots: (roots: string[]) => invokeIpc('git:branchesForRoots', roots),
+  gitPanelStatus: () => invokeIpc('git:panelStatus'),
+  gitStagedDiff: () => invokeIpc('git:stagedDiff'),
+  gitDiffPatch: (ref: string, cwd?: string, exclude?: string[]) =>
+    invokeIpc('git:diffPatch', { ref, cwd, exclude }),
+  gitStash: () => invokeIpc('git:stash'),
+  gitStashPop: () => invokeIpc('git:stashPop'),
+  gitDiscardAll: () => invokeIpc('git:discardAll'),
+  gitDiscardFile: (filepath: string) => invokeIpc('git:discardFile', { filepath }),
+
+  // Worktree IPC (Phase 2 — WS-B)
+  worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
+    invokeIpc('worktree:create', opts),
+  worktreeList: (folderPath?: string) => invokeIpc('worktree:list', folderPath),
+  worktreeMerge: (branchName: string, worktreePath?: string) =>
+    invokeIpc('worktree:merge', { branchName, worktreePath }),
+  worktreeDiscard: (wtPath: string, branchName: string) =>
+    invokeIpc('worktree:discard', { wtPath, branchName }),
+  worktreeApplyToIndex: (worktreeId: string, folderPath?: string) =>
+    invokeIpc('worktree:applyToIndex', {
+      worktreeId,
+      folderPath
+    }),
+  worktreeChanges: (worktreeId: string, folderPath?: string) =>
+    invokeIpc('worktree:changes', { worktreeId, folderPath }),
+  worktreeChurn: (worktreeId: string, folderPath?: string) =>
+    invokeIpc('worktree:churn', { worktreeId, folderPath }),
+  worktreeDiscardChanges: (worktreeId: string, folderPath?: string) =>
+    invokeIpc('worktree:discardChanges', { worktreeId, folderPath }),
+  worktreeGetDiff: (branchName: string, worktreePath?: string) =>
+    invokeIpc('worktree:getDiff', { branchName, worktreePath }),
+
+  // Task ↔ worktree bindings (0.9 — D1)
+  taskBindWorktree: (input: TaskWorktreeBindInput) => invokeIpc('task:bindWorktree', input),
+  taskUnbindWorktree: (taskId: string) => invokeIpc('task:unbindWorktree', taskId),
+  taskListBindings: () => invokeIpc('task:listBindings'),
+  onTaskBindingsChanged: (callback: (payload: TaskBindingsChangedPayload) => void): (() => void) =>
+    onIpc('task:bindings-changed', callback)
+}

@@ -22,13 +22,13 @@
           :name="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
           class="size-3.5 shrink-0 text-dimmed"
         />
-        <span class="text-xs font-semibold uppercase tracking-wide truncate">
+        <span class="type-section-label truncate">
           {{ folder.name }}
         </span>
         <!-- The branch truncates, then gives way entirely below 16rem. -->
         <span
           v-if="branch"
-          class="text-[11px] font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
+          class="type-micro font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
             name="i-lucide-git-branch"
@@ -116,6 +116,7 @@
         <template #edit>
           <UInput
             v-model="editDraft"
+            aria-label="Name"
             size="xs"
             class="w-full"
             placeholder="Name…"
@@ -138,8 +139,8 @@
     >
       <template #body>
         <p class="text-sm text-muted">
-          Are you sure you want to delete <strong>{{ deleteSubject }}</strong
-          >? You can undo it for a few seconds, then it goes to the trash.
+          Are you sure you want to delete <strong>{{ deleteSubject }}</strong>? You can undo it for
+          a few seconds, then it goes to the trash.
         </p>
         <div class="mt-4">
           <UCheckbox
@@ -170,6 +171,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, watchEffect, nextTick, onBeforeUnmount } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { WorkspaceFolder } from '../../../shared/workspace'
 import type { ContextCard } from '@shared/contextCards'
@@ -187,7 +189,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
-import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import { workspacesEnabled } from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   basenameOf,
   explorerKindOf,
@@ -398,14 +400,13 @@ watch(
 
 // Files created or removed while filtering show up without retyping.
 let filterReload: ReturnType<typeof setTimeout> | null = null
-const stopFilterWatch = window.api.onFsChanged(({ dir }) => {
-  if (!filesFor || !isUnderRoot(toPosixDir(dir), rootPath.value)) return
+useIpcListener(window.api.onFsChanged, ({ dirs }) => {
+  if (!filesFor || !dirs.some((dir) => isUnderRoot(toPosixDir(dir), rootPath.value))) return
   if (filterReload) clearTimeout(filterReload)
   const root = filesFor
   filterReload = setTimeout(() => void loadAllFiles(root), 300)
 })
 onBeforeUnmount(() => {
-  stopFilterWatch()
   if (filterReload) clearTimeout(filterReload)
 })
 

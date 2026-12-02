@@ -3,15 +3,16 @@
     <div class="flex w-full items-center justify-between">
       <span class="type-section-label text-muted">Random Pokemon</span>
       <UTooltip text="Close">
-        <button
-          class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="text-muted"
+          :ui="{ leadingIcon: 'size-3.5' }"
+          aria-label="Close"
           @click="$emit('close')"
-        >
-          <UIcon
-            name="i-lucide-x"
-            class="size-3.5"
-          />
-        </button>
+        />
       </UTooltip>
     </div>
 
@@ -29,7 +30,7 @@
       <img
         :src="pokemon.sprite"
         :alt="pokemon.name"
-        class="size-24 pixelated"
+        class="size-24"
       />
       <div class="text-center">
         <p class="type-item-title capitalize text-default">{{ pokemon.name }}</p>
@@ -54,13 +55,13 @@
       {{ error }}
     </p>
 
-    <button
-      class="mt-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-inverted transition-colors hover:bg-primary/80 cursor-pointer"
+    <UButton
+      size="xs"
+      class="mt-1"
+      :label="pokemon ? 'Another!' : 'Catch one'"
       :disabled="loading"
       @click="fetchRandom"
-    >
-      {{ pokemon ? 'Another!' : 'Catch one' }}
-    </button>
+    />
   </div>
 </template>
 
@@ -127,9 +128,3 @@ async function fetchRandom(): Promise<void> {
 
 onMounted(fetchRandom)
 </script>
-
-<style scoped>
-.pixelated {
-  image-rendering: auto;
-}
-</style>

@@ -348,7 +348,7 @@ Two layouts work. Use one of them.
 
 ```html
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <script src="/__kleron.js"></script>

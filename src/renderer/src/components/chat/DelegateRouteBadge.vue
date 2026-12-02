@@ -12,7 +12,7 @@
     >
       <UBadge
         :label="route.tier"
-        :color="TIER_COLORS[route.tier]"
+        :color="TIER_COLOR[route.tier]"
         :leading-icon="route.source === 'heuristic' ? 'i-lucide-zap-off' : undefined"
         :trailing-icon="escalated ? 'i-lucide-arrow-up' : undefined"
         size="xs"
@@ -28,7 +28,7 @@
             <p class="flex items-center gap-1.5 min-w-0">
               <UBadge
                 :label="route.tier"
-                :color="TIER_COLORS[route.tier]"
+                :color="TIER_COLOR[route.tier]"
                 size="xs"
                 variant="subtle"
               />
@@ -119,7 +119,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { DelegateRouteInfo, Tier } from '@shared/delegate/route'
+import type { DelegateRouteInfo } from '@shared/delegate/route'
+import { TIER_COLOR } from '@renderer/utils/delegateTier'
 import { useChatStore } from '@renderer/stores/chat'
 
 const props = defineProps<{ route: DelegateRouteInfo }>()
@@ -127,13 +128,6 @@ const props = defineProps<{ route: DelegateRouteInfo }>()
 const chatStore = useChatStore()
 /** A model's display name when the catalogue knows it, else the id as routed. */
 const modelName = (model: string): string => chatStore.modelLabel(model) ?? model
-
-const TIER_COLORS: Record<Tier, 'neutral' | 'success' | 'info' | 'warning'> = {
-  local: 'neutral',
-  cheap: 'success',
-  standard: 'info',
-  strong: 'warning'
-}
 
 /** A failed hop means the job reran on the escalation model. */
 const escalated = computed(() => props.route.hops.some((h) => h.error))

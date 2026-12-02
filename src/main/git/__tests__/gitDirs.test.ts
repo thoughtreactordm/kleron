@@ -18,6 +18,9 @@ describe('gitDirsOf', () => {
     tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git dirs-')))
     repo = path.join(tmp, 'repo')
     git(tmp, 'init', '-q', '-b', 'main', repo)
+    // CI runners have no global git identity, so commit needs a local one
+    git(repo, 'config', 'user.email', 'test@example.com')
+    git(repo, 'config', 'user.name', 'Test')
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
     wt = path.join(repo, '.claude', 'worktrees', 'one')
     git(repo, 'worktree', 'add', '-q', '-b', 'one', wt)

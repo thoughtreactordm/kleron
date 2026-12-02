@@ -8,20 +8,21 @@
 // intentionally bypass it (fs:readDirectory, fs:listAllFiles) still do.
 // =============================================================================
 
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { checkWithinWorkspace } from '../services/projectState'
-import type { FileWatcherService } from '../services/FileWatcherService'
 import {
   describeFsError,
   EXPLORER,
   freeSiblingName,
+  statOrNull,
   type FileOpsService
 } from '../services/fileOps'
 import type { FileTransferOptions, FsExistsResult } from '../../shared/fileOps'
+import { handleIpc } from './typedIpc'
 
 // ── Readable errors (WS26-4) ────────────────────────────────────────────────
 // Same wording as FileOpsService, so every fs:* handler reads alike in a toast.
@@ -48,9 +49,9 @@ function gate(filePath: string, verb: string): string {
 }
 
 /** Run an fs call on `abs`, rethrowing its failure as a readable sentence. */
-function readable<T>(abs: string, run: () => T): T {
+async function readable<T>(abs: string, run: () => Promise<T>): Promise<T> {
   try {
-    return run()
+    return await run()
   } catch (err) {
     throw describeFsError(err, ...where(abs))
   }
@@ -61,10 +62,13 @@ function readable<T>(abs: string, run: () => T): T {
  * report a missing file. Every other failure (a folder, no permission, outside
  * the workspace) throws a readable error.
  */
-function readOrNull<T>(filePath: string, read: (abs: string) => T): T | null {
+async function readOrNull<T>(
+  filePath: string,
+  read: (abs: string) => Promise<T>
+): Promise<T | null> {
   const resolved = gate(filePath, 'open')
   try {
-    return read(resolved)
+    return await read(resolved)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw describeFsError(err, ...where(resolved))
@@ -76,6 +80,15 @@ function readOrNull<T>(filePath: string, read: (abs: string) => T): T | null {
  * relative to it. Deliberately outside the workspace gate — the file explorer
  * and command palette both browse checkouts the app has not opened as a project.
  */
+/** Write base64 `data` to a fresh `<uuid>.<ext>` under `os.tmpdir()/<folder>`; its path. */
+async function writeTempFile(folder: string, ext: string, data: string): Promise<string> {
+  const dir = path.join(os.tmpdir(), folder)
+  await fs.promises.mkdir(dir, { recursive: true })
+  const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
+  await fs.promises.writeFile(filePath, Buffer.from(data, 'base64'))
+  return filePath
+}
+
 async function listProjectFiles(rootDir: string): Promise<string[]> {
   // Prefer git ls-files — it respects .gitignore automatically
   try {
@@ -140,12 +153,9 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
   return results
 }
 
-export function registerFilesystemHandlers(
-  fileWatcherService: FileWatcherService,
-  fileOps: FileOpsService
-): void {
-  ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
+export function registerFilesystemHandlers(fileOps: FileOpsService): void {
+  handleIpc('fs:readDirectory', async (_event, dirPath: string) => {
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
     return entries
       .map((e) => ({
         name: e.name,
@@ -160,14 +170,14 @@ export function registerFilesystemHandlers(
       })
   })
 
-  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
+  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
 
   // Recently-modified project files (WS15 — editor empty state). Same listing as
   // fs:listAllFiles, stat'd and ordered newest-first. The cap is generous
   // because the caller filters by its own notion of an openable file before it
   // slices; returning only a handful here would let a run of images or docs
   // starve the list.
-  ipcMain.handle('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
+  handleIpc('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
     const files = await listProjectFiles(rootDir)
     const stamped: { path: string; modified: number }[] = []
 
@@ -191,35 +201,29 @@ export function registerFilesystemHandlers(
   // File IPC handlers (WS-2)
   // -----------------------------------------------------------------------
 
-  ipcMain.handle('fs:readFile', (_event, filePath: string) =>
-    readOrNull(filePath, (abs) => fs.readFileSync(abs, 'utf-8'))
+  handleIpc('fs:readFile', (_event, filePath: string) =>
+    readOrNull(filePath, (abs) => fs.promises.readFile(abs, 'utf-8'))
   )
 
   // Binary read for media (images/audio/video) — returns the raw bytes as a
   // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses
   // this to build an in-memory blob URL; the utf-8 fs:readFile corrupts binary.
-  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) =>
-    readOrNull(filePath, (abs) => fs.readFileSync(abs))
+  handleIpc('fs:readFileBytes', (_event, filePath: string) =>
+    readOrNull(filePath, (abs) => fs.promises.readFile(abs))
   )
 
-  ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
+  handleIpc('fs:writeFile', async (_event, filePath: string, content: string) => {
     const resolved = gate(filePath, 'save')
-    readable(resolved, () => {
-      fs.mkdirSync(path.dirname(resolved), { recursive: true })
-      fs.writeFileSync(resolved, content, 'utf-8')
+    await readable(resolved, async () => {
+      await fs.promises.mkdir(path.dirname(resolved), { recursive: true })
+      await fs.promises.writeFile(resolved, content, 'utf-8')
     })
   })
 
-  ipcMain.handle('screenshot:saveTempFile', (_event, dataUri: string) => {
+  handleIpc('screenshot:saveTempFile', async (_event, dataUri: string) => {
     const match = dataUri.match(/^data:image\/(\w+);base64,(.+)$/)
     if (!match) throw new Error('Invalid data URI')
-    const ext = match[1]
-    const buffer = Buffer.from(match[2], 'base64')
-    const dir = path.join(os.tmpdir(), 'kleron-screenshots')
-    fs.mkdirSync(dir, { recursive: true })
-    const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
-    fs.writeFileSync(filePath, buffer)
-    return filePath
+    return writeTempFile('kleron-screenshots', match[1], match[2])
   })
 
   // Write a pasted/dragged image blob (base64 data URI) to an EPHEMERAL temp
@@ -228,56 +232,54 @@ export function registerFilesystemHandlers(
   // delivery path — the agent Reads it when the active model can't take inline
   // image blocks. tmpdir (like screenshots) avoids unbounded orphan buildup in
   // userData. Returns the absolute path.
-  ipcMain.handle('attachments:writeImage', (_event, dataUri: string) => {
+  handleIpc('attachments:writeImage', async (_event, dataUri: string) => {
     const match = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/)
     if (!match) throw new Error('Invalid image data URI')
     const ext = match[1].split('/')[1]?.split('+')[0] || 'png'
-    const buffer = Buffer.from(match[2], 'base64')
-    const dir = path.join(os.tmpdir(), 'kleron-attachments')
-    fs.mkdirSync(dir, { recursive: true })
-    const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
-    fs.writeFileSync(filePath, buffer)
-    return filePath
+    return writeTempFile('kleron-attachments', ext, match[2])
   })
 
-  ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
+  handleIpc('fs:ensureDir', async (_event, dirPath: string) => {
     const resolved = gate(dirPath, 'create')
-    readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
+    await readable(resolved, () => fs.promises.mkdir(resolved, { recursive: true }))
   })
 
   // Answers instead of throwing (WS26-4): a path outside every root is
   // `exists: false` with a reason, so the renderer can tell it from a missing file.
-  ipcMain.handle('fs:exists', (_event, filePath: string): FsExistsResult => {
+  handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) return { exists: false, reason: check.reason }
-    return { exists: fs.existsSync(check.resolved) }
+    return { exists: !!(await statOrNull(check.resolved)) }
   })
 
-  ipcMain.handle(
+  handleIpc(
     'fs:createFile',
-    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+    async (_event, { dirPath, name }: { dirPath: string; name: string }) => {
       const resolved = gate(path.join(dirPath, name), 'create')
-      readable(resolved, () => {
-        fs.mkdirSync(path.dirname(resolved), { recursive: true })
-        fs.writeFileSync(resolved, '', 'utf-8')
+      await readable(resolved, async () => {
+        await fs.promises.mkdir(path.dirname(resolved), { recursive: true })
+        await fs.promises.writeFile(resolved, '', 'utf-8')
       })
       return resolved
     }
   )
 
-  ipcMain.handle('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
-    const resolved = gate(path.join(dirPath, name), 'create')
-    readable(resolved, () => fs.mkdirSync(resolved, { recursive: true }))
-    return resolved
-  })
+  handleIpc(
+    'fs:createDir',
+    async (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+      const resolved = gate(path.join(dirPath, name), 'create')
+      await readable(resolved, () => fs.promises.mkdir(resolved, { recursive: true }))
+      return resolved
+    }
+  )
 
-  ipcMain.handle(
+  handleIpc(
     'fs:rename',
-    (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
+    async (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
       const resolvedOld = gate(oldPath, 'rename')
       const resolvedNew = gate(newPath, 'rename')
       try {
-        fs.renameSync(resolvedOld, resolvedNew)
+        await fs.promises.rename(resolvedOld, resolvedNew)
       } catch (err) {
         // A missing entry is the source; a clash or permission error is the target's.
         const named = (err as NodeJS.ErrnoException).code === 'ENOENT' ? resolvedOld : resolvedNew
@@ -287,17 +289,17 @@ export function registerFilesystemHandlers(
   )
 
   // Reveal in the OS file manager (WS29-10).
-  ipcMain.handle('fs:reveal', (_event, filepath: string) => {
+  handleIpc('fs:reveal', async (_event, filepath: string) => {
     const resolved = gate(filepath, 'reveal')
-    if (!fs.existsSync(resolved)) throw describeFsError({ code: 'ENOENT' }, ...where(resolved))
+    if (!(await statOrNull(resolved))) throw describeFsError({ code: 'ENOENT' }, ...where(resolved))
     shell.showItemInFolder(resolved)
   })
 
-  ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
+  handleIpc('fs:duplicate', async (_event, { filepath }: { filepath: string }) => {
     const resolved = gate(filepath, 'duplicate')
     const dir = path.dirname(resolved)
-    const newPath = path.join(dir, freeSiblingName(dir, path.basename(resolved)))
-    readable(resolved, () => fs.copyFileSync(resolved, newPath))
+    const newPath = path.join(dir, await freeSiblingName(dir, path.basename(resolved)))
+    await readable(resolved, () => fs.promises.copyFile(resolved, newPath))
     return newPath
   })
 
@@ -305,7 +307,7 @@ export function registerFilesystemHandlers(
   // Move, copy and staged delete (WS29-2) — confinement lives in FileOpsService
   // -----------------------------------------------------------------------
 
-  ipcMain.handle(
+  handleIpc(
     'fs:move',
     (
       _event,
@@ -317,7 +319,7 @@ export function registerFilesystemHandlers(
     ) => fileOps.move(sources, targetDir, options)
   )
 
-  ipcMain.handle(
+  handleIpc(
     'fs:copy',
     (
       _event,
@@ -329,15 +331,7 @@ export function registerFilesystemHandlers(
     ) => fileOps.copy(sources, targetDir, options)
   )
 
-  ipcMain.handle('fs:stageDelete', (_event, paths: string[]) => fileOps.stageDelete(paths))
-  ipcMain.handle('fs:restoreStaged', (_event, stageId: string) => fileOps.restoreStaged(stageId))
-  ipcMain.handle('fs:flushStaged', (_event, stageId: string) => fileOps.flushStaged(stageId))
-
-  // -----------------------------------------------------------------------
-  // File watcher IPC (fs:watch / fs:changed)
-  // -----------------------------------------------------------------------
-
-  ipcMain.handle('fs:unwatch', () => {
-    fileWatcherService.stop()
-  })
+  handleIpc('fs:stageDelete', (_event, paths: string[]) => fileOps.stageDelete(paths))
+  handleIpc('fs:restoreStaged', (_event, stageId: string) => fileOps.restoreStaged(stageId))
+  handleIpc('fs:flushStaged', (_event, stageId: string) => fileOps.flushStaged(stageId))
 }

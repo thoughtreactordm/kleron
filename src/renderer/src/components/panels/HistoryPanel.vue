@@ -63,7 +63,10 @@
         v-else
         :items="menuItems"
       >
-        <div class="flex-1 overflow-auto">
+        <div
+          ref="scrollEl"
+          class="flex-1 overflow-auto"
+        >
           <div
             class="relative min-w-max"
             :style="{ height: `${rows.length * ROW_HEIGHT}px` }"
@@ -75,15 +78,18 @@
               :lane-width="LANE_WIDTH"
               :width="graphWidth"
             />
-            <HistoryRow
-              v-for="commit in rows"
-              :key="commit.hash"
-              :commit="commit"
-              :row-height="ROW_HEIGHT"
-              :indent="graphWidth"
-              :commit-url="commitUrl(commit.hash)"
-              @contextmenu="menuCommit = commit"
-            />
+            <!-- In flow, not absolute, so the visible rows still set the scroll width. -->
+            <div :style="{ transform: `translateY(${windowStart}px)` }">
+              <HistoryRow
+                v-for="commit in visibleRows"
+                :key="commit.hash"
+                :commit="commit"
+                :row-height="ROW_HEIGHT"
+                :indent="graphWidth"
+                :commit-url="commitUrl(commit.hash)"
+                @contextmenu="menuCommit = commit"
+              />
+            </div>
           </div>
         </div>
       </UContextMenu>
@@ -92,7 +98,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { GraphScope, LaidOutCommit, RawGraphCommit } from '@shared/gitGraph'
 import { useAppStore } from '@renderer/stores/app'
@@ -101,7 +109,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useGitActions } from '@renderer/composables/useGitActions'
-import { runCheckout } from '@renderer/composables/useGitCommands'
+import { runCheckout } from '@renderer/composables/commands/useGitCommands'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { computeLanes, laneCount } from '@renderer/utils/computeLanes'
 import { laneColor } from '@renderer/utils/laneColor'
@@ -146,6 +154,28 @@ const rows = computed<LaidOutCommit[]>(() => {
   const dark = resolvedColorMode.value === 'dark'
   return computeLanes(commits.value, (refs, tip) => laneColor(refs, tip, dark))
 })
+// Only the rows near the viewport mount (WS48-6): a 2,000-commit history is
+// one SVG plus a screenful of rows, not 2,000 rows of badges.
+const scrollEl = ref<HTMLElement | null>(null)
+const rowVirtualizer = useVirtualizer(
+  computed(() => {
+    // Referenced so the virtualizer re-initialises once the scroll element mounts.
+    void scrollEl.value
+    return {
+      count: rows.value.length,
+      getScrollElement: () => scrollEl.value,
+      estimateSize: () => ROW_HEIGHT,
+      getItemKey: (index: number) => rows.value[index]?.hash ?? index,
+      overscan: 10
+    }
+  })
+)
+const virtualItems = computed(() => rowVirtualizer.value.getVirtualItems())
+const windowStart = computed(() => virtualItems.value[0]?.start ?? 0)
+const visibleRows = computed(() =>
+  virtualItems.value.map((v) => rows.value[v.index]).filter((row) => row !== undefined)
+)
+
 const graphWidth = computed(() => Math.max(laneCount(rows.value), 1) * LANE_WIDTH + GRAPH_GUTTER)
 
 const summary = computed(() => {
@@ -290,18 +320,13 @@ watch(
   }
 )
 
-let unsubGitChanged: (() => void) | null = null
+// Status-only churn (edits, staging) cannot change the graph.
+useIpcListener(window.api.onGitChanged, (payload) => {
+  if (payload.refs && isShown(payload)) void load()
+})
 
 onMounted(() => {
   void load()
   void loadGithubBase()
-  // Status-only churn (edits, staging) cannot change the graph.
-  unsubGitChanged = window.api.onGitChanged((payload) => {
-    if (payload.refs && isShown(payload)) void load()
-  })
-})
-
-onUnmounted(() => {
-  unsubGitChanged?.()
 })
 </script>

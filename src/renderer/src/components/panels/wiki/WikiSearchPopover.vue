@@ -10,6 +10,7 @@
         <UInput
           ref="inputRef"
           v-model="query"
+          aria-label="Search wiki docs and board cards"
           icon="i-lucide-search"
           placeholder="Search wiki docs and board cards…"
           size="lg"
@@ -57,7 +58,7 @@
                     :name="iconFor(result)"
                     class="size-4 shrink-0 text-dimmed"
                   />
-                  <span class="truncate text-sm font-medium text-default">{{ result.title }}</span>
+                  <span class="truncate type-item-title text-default">{{ result.title }}</span>
                   <span class="truncate type-supporting text-dimmed">{{ result.name }}</span>
                 </span>
                 <span
@@ -139,7 +140,8 @@ async function runSearch(q: string): Promise<void> {
     if (token !== queryToken) return // a newer query superseded this one
     results.value = hits
     selected.value = 0
-  } catch {
+  } catch (err) {
+    console.warn('[wiki:search] search failed', err)
     if (token === queryToken) results.value = []
   } finally {
     if (token === queryToken) searching.value = false

@@ -13,6 +13,7 @@
         <UInput
           ref="inputRef"
           v-model="spec"
+          aria-label="Go to line"
           placeholder="Line, or line:column"
           autocomplete="off"
           spellcheck="false"

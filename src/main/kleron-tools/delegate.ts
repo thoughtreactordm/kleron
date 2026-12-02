@@ -5,8 +5,6 @@ import { z } from 'zod'
 import {
   delegateJobService,
   resolveDelegateModel,
-  resolveRoutingProfile,
-  routerEnabled,
   previewDelegateRoute,
   knownDelegateIds,
   describeDelegateIds,
@@ -14,8 +12,6 @@ import {
 } from '../services/delegate'
 import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
-import { familiarToolBridge } from '../familiar/toolBridge'
-import { pinDelegateProfile, type DelegatePin } from './delegatePin'
 import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
@@ -35,17 +31,6 @@ function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: st
   const root = toolRoot(ctx)
   if (!root) return {}
   return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
-}
-
-/** The pin for this session's call (`delegatePin.ts`). */
-function pinnedProfile(
-  ctx: KleronToolContext,
-  args: { profile?: string; model?: string }
-): DelegatePin {
-  return pinDelegateProfile(familiarToolBridge()?.delegateProfile(ctx.conversationId), args, {
-    resolve: (requested) => resolveRoutingProfile(requested),
-    routerOn: () => routerEnabled()
-  })
 }
 
 export const delegate = defineTool({
@@ -125,22 +110,11 @@ export const delegate = defineTool({
   },
   gate: gateDelegator,
   async handler(args, ctx) {
-    const pin = pinnedProfile(ctx, args)
-    if ('refused' in pin) return textResult(pin.refused, true)
-    // A Familiar session that may write no files runs its delegates with no tools (§4.5).
-    const readOnly = familiarToolBridge()?.delegateReadOnly(ctx.conversationId) ?? false
-    if (readOnly && args.needs?.includes('write')) {
-      return textResult(
-        "This Familiar session can't write files, so its delegates are read-only: they read " +
-          'only what you preload. Drop needs write, and write the result yourself.',
-        true
-      )
-    }
     let resolved: DelegateResolution | null
     try {
       resolved = await resolveDelegateModel({
         explicit: args.model,
-        profile: pin.profile,
+        profile: args.profile,
         prompt: args.prompt,
         files: args.files,
         wikiDocs: args.wikiDocs,
@@ -185,8 +159,7 @@ export const delegate = defineTool({
       ...(writable && { writable: true }),
       ...(taskClass && { taskClass }),
       ...(resolved.route && { route: resolved.route }),
-      ...(resolved.escalation && { escalation: resolved.escalation }),
-      ...(readOnly && { toolless: true })
+      ...(resolved.escalation && { escalation: resolved.escalation })
     })
     return textResult(JSON.stringify({ jobId, model, status: 'started' }))
   }
@@ -330,12 +303,10 @@ export const delegateRoute = defineTool({
   },
   gate: gateRoutePreview,
   async handler(args, ctx) {
-    const pin = pinnedProfile(ctx, args)
-    if ('refused' in pin) return textResult(pin.refused, true)
     try {
       const preview = await previewDelegateRoute({
         prompt: args.prompt,
-        profile: pin.profile,
+        profile: args.profile,
         files: args.files,
         wikiDocs: args.wikiDocs,
         hints: {

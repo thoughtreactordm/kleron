@@ -8,7 +8,6 @@
 // ---------------------------------------------------------------------------
 
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
-import type { KleronToolProfile, RunBilling } from '../familiar/types'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -147,18 +146,6 @@ export interface ExecutionRequest {
    * `acceptEdits`) throws.
    */
   permissionMode?: ClaudePermissionMode
-  /**
-   * The Kleron tool set the run's session gets (a Familiar run, WS31-10).
-   * Unset → the interactive chat's set. Only `LocalAgentExecutor` honours it.
-   */
-  toolProfile?: KleronToolProfile
-  /**
-   * What a Claude run bills (a Familiar run, WS31-25). `api` spawns the session
-   * on the Anthropic API key from Settings → Providers & Keys and fails the run
-   * if the CLI's init reports any other credential. Unset → the subscription,
-   * as every chat. Only `LocalAgentExecutor` honours it.
-   */
-  billing?: RunBilling
   /**
    * Continue this CLI session instead of starting a new one (a reply on a
    * Familiar request, spec-familiar-sidekick SK4). When it can't be resumed

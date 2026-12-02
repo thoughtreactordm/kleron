@@ -1,19 +1,36 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
+import {
+  DEFAULT_PREVIEW_CONFIG_ID,
+  type PreviewBuildConfig,
+  type ProjectPreviewConfig
+} from '@shared/previewConfig'
 import { resolvePreviewRoot } from '../composables/usePreviewRoot'
 import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
 
 const DEFAULT_STATE: ProjectPreviewConfig = {
-  configs: [{ name: 'Dev Server', command: 'npm run dev' }],
-  activeConfig: 'Dev Server'
+  configs: [{ id: DEFAULT_PREVIEW_CONFIG_ID, name: 'Dev Server', command: 'npm run dev' }],
+  activeId: DEFAULT_PREVIEW_CONFIG_ID
 }
+
+/** `base`, or `base 2`, `base 3`… when a config already has that name. */
+function uniqueName(base: string, taken: string[]): string {
+  if (!taken.includes(base)) return base
+  let n = 2
+  while (taken.includes(`${base} ${n}`)) n++
+  return `${base} ${n}`
+}
+
+export type PreviewConfigPatch = Partial<Omit<PreviewBuildConfig, 'id'>>
 
 export const usePreviewConfigStore = defineStore('previewConfig', () => {
   const configs = ref<PreviewBuildConfig[]>([...DEFAULT_STATE.configs])
-  const activeConfig = ref(DEFAULT_STATE.activeConfig)
+  /** Id of the config Preview runs (WS45-5 PV3): a rename keeps it active. */
+  const activeId = ref(DEFAULT_STATE.activeId)
   const hasProject = ref(false)
+  /** A hydrate is in flight, so `hasProject` isn't known yet (Settings shows a skeleton). */
+  const loading = ref(false)
   /** The user saved a config for this folder; false while it runs on detection-seeded defaults. */
   const saved = ref(false)
   /**
@@ -24,35 +41,38 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
    */
   const targetPath = ref<string | null>(null)
 
-  const configNames = computed(() => configs.value.map((c) => c.name))
-
   const activeConfigObj = computed(
-    () => configs.value.find((c) => c.name === activeConfig.value) ?? configs.value[0] ?? null
+    () => configs.value.find((c) => c.id === activeId.value) ?? configs.value[0] ?? null
   )
+
+  function reset(): void {
+    configs.value = [...DEFAULT_STATE.configs]
+    activeId.value = DEFAULT_STATE.activeId
+    hasProject.value = false
+    saved.value = false
+  }
 
   async function hydrate(): Promise<void> {
     const path = resolvePreviewRoot()
     targetPath.value = path
     if (!path) {
-      configs.value = [...DEFAULT_STATE.configs]
-      activeConfig.value = DEFAULT_STATE.activeConfig
-      hasProject.value = false
-      saved.value = false
+      reset()
+      loading.value = false
       return
     }
+    loading.value = true
     try {
       const data = await window.api.previewConfigGet(path)
       // A folder switch mid-flight — a newer hydrate has moved on; drop this.
       if (targetPath.value !== path) return
       configs.value = data.configs
-      activeConfig.value = data.activeConfig
+      activeId.value = data.activeId
       hasProject.value = true
       saved.value = data.saved
     } catch {
-      configs.value = [...DEFAULT_STATE.configs]
-      activeConfig.value = DEFAULT_STATE.activeConfig
-      hasProject.value = false
-      saved.value = false
+      if (targetPath.value === path) reset()
+    } finally {
+      if (targetPath.value === path) loading.value = false
     }
   }
 
@@ -66,36 +86,68 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     }
   )
 
-  async function addConfig(): Promise<void> {
-    const updated = [...configs.value, { name: `Config ${configs.value.length + 1}`, command: '' }]
-    await persistConfigs(updated)
+  const names = (): string[] => configs.value.map((c) => c.name)
+
+  /** Appends a config and returns its id, so Settings can expand it (SC5). */
+  async function addConfig(): Promise<string> {
+    const config = { id: crypto.randomUUID(), name: uniqueName('New config', names()), command: '' }
+    await persistConfigs([...configs.value, config])
+    return config.id
   }
 
-  async function removeConfig(idx: number): Promise<void> {
-    const updated = configs.value.filter((_, i) => i !== idx)
-    if (updated.length === 0) return
-    await persistConfigs(updated)
-  }
-
-  async function updateConfig(
-    idx: number,
-    field: keyof PreviewBuildConfig,
-    value: string | undefined
-  ): Promise<void> {
+  /** Inserts a copy below the original and returns its id. */
+  async function duplicateConfig(id: string): Promise<string | null> {
+    const index = configs.value.findIndex((c) => c.id === id)
+    if (index < 0) return null
+    const source = configs.value[index]
+    const copy: PreviewBuildConfig = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: crypto.randomUUID(),
+      name: uniqueName(`${source.name} copy`, names())
+    }
     const updated = [...configs.value]
-    updated[idx] = { ...updated[idx], [field]: value }
+    updated.splice(index + 1, 0, copy)
     await persistConfigs(updated)
+    return copy.id
+  }
+
+  /** Removes a config (never the last one) and returns what Undo needs to restore it (SC4). */
+  async function removeConfig(
+    id: string
+  ): Promise<{ config: PreviewBuildConfig; index: number; wasActive: boolean } | null> {
+    const index = configs.value.findIndex((c) => c.id === id)
+    if (index < 0 || configs.value.length <= 1) return null
+    const config = configs.value[index]
+    const wasActive = activeId.value === id
+    await persistConfigs(configs.value.filter((c) => c.id !== id))
+    return { config, index, wasActive }
+  }
+
+  async function restoreConfig(
+    config: PreviewBuildConfig,
+    index: number,
+    wasActive: boolean
+  ): Promise<void> {
+    const updated = configs.value.filter((c) => c.id !== config.id)
+    updated.splice(Math.min(index, updated.length), 0, config)
+    await persistConfigs(updated)
+    if (wasActive) await setActive(config.id)
+  }
+
+  async function updateConfig(id: string, patch: PreviewConfigPatch): Promise<void> {
+    await persistConfigs(configs.value.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   }
 
   // The edits below come from Settings and Preview controls, so each reports
   // its own failure and never rejects: false when it wasn't saved.
 
-  async function setActive(name: string): Promise<boolean> {
-    activeConfig.value = name
+  async function setActive(id: string): Promise<boolean> {
+    activeId.value = id
     try {
-      await window.api.previewConfigSetActive(name, targetPath.value ?? undefined)
+      await window.api.previewConfigSetActive(id, targetPath.value ?? undefined)
       return true
     } catch (error) {
+      const name = configs.value.find((c) => c.id === id)?.name ?? 'that config'
       notifyError({ title: `Couldn't switch the preview config to ${name}`, error })
       return false
     }
@@ -103,12 +155,8 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
 
   async function persistConfigs(updated: PreviewBuildConfig[]): Promise<void> {
     configs.value = updated
-    if (
-      activeConfig.value &&
-      !updated.some((c) => c.name === activeConfig.value) &&
-      updated.length > 0
-    ) {
-      activeConfig.value = updated[0].name
+    if (!updated.some((c) => c.id === activeId.value) && updated.length > 0) {
+      activeId.value = updated[0].id
     }
     try {
       await window.api.previewConfigSetConfigs(
@@ -128,30 +176,30 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     // Ignore echoes for a folder we're no longer pointed at.
     if (targetPath.value && projectPath !== targetPath.value) return
     configs.value = data.configs
-    activeConfig.value = data.activeConfig
+    activeId.value = data.activeId
     // Main only broadcasts after a write, so the folder now has a saved config.
     saved.value = true
   }
 
   function clear(): void {
-    configs.value = [...DEFAULT_STATE.configs]
-    activeConfig.value = DEFAULT_STATE.activeConfig
-    hasProject.value = false
-    saved.value = false
+    reset()
+    loading.value = false
     targetPath.value = null
   }
 
   return {
     configs,
-    activeConfig,
+    activeId,
     hasProject,
+    loading,
     saved,
     targetPath,
-    configNames,
     activeConfigObj,
     hydrate,
     addConfig,
+    duplicateConfig,
     removeConfig,
+    restoreConfig,
     updateConfig,
     setActive,
     applyChanged,

@@ -7,9 +7,9 @@ import { settingsService } from '../services/SettingsService'
 import {
   assignTaskToConversation,
   releaseChatAssignment,
-  releaseChatAssignmentOnReview,
   listTaskBindings
 } from '../services/TaskWorktreeService'
+import { releaseCheckoutOnReview } from '../services/KanbanService'
 import {
   TRIAGE_STATUS,
   type KanbanCard,
@@ -28,7 +28,7 @@ import {
   workstreamsFor,
   type KleronToolContext
 } from './core'
-import { gateBoundCard, gateKanban, gateOpenCard, gateWorkstreams } from './gate'
+import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
@@ -98,17 +98,6 @@ function bindingsByTask(ctx: KleronToolContext): Map<string, TaskWorktreeBinding
     console.warn('[kanban:bindings] could not read card bindings', { projectPath }, err)
     return new Map()
   }
-}
-
-/**
- * Release a card's chat-only checkout once it has landed in In Review (WS1-15) —
- * the agent is handing it back to the user. Mirrors the IPC path so MCP-driven
- * moves release the checkout too. Best-effort.
- */
-function maybeReleaseOnReview(card: KanbanCard, ctx: KleronToolContext): void {
-  if (card.status !== 'in-review') return
-  const projectPath = toolRoot(ctx)
-  if (projectPath) releaseChatAssignmentOnReview(projectPath, card.taskId)
 }
 
 function validateTriageCardCreate(
@@ -480,7 +469,7 @@ export const kanbanUpdateCard = defineTool({
         body,
         order
       })
-      maybeReleaseOnReview(card, ctx)
+      releaseCheckoutOnReview(card, toolRoot(ctx))
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -525,7 +514,7 @@ export const kanbanMoveCard = defineTool({
       const kanban = kanbanFor(ctx)
       const previousStatus = kanban.getCard(taskId)?.status
       const card = kanban.moveCard(taskId, status, order)
-      maybeReleaseOnReview(card, ctx)
+      releaseCheckoutOnReview(card, toolRoot(ctx))
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -571,7 +560,7 @@ export const openCard = defineTool({
     taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
   },
   hubScope: 'refuse',
-  gate: gateOpenCard,
+  gate: gateKanban,
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
     try {
@@ -614,7 +603,7 @@ export const taskStatus = defineTool({
     'to a card.',
   inputSchema: {},
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler(_args, ctx) {
     const card = boundCard(ctx)
     if (!card) {
@@ -638,7 +627,7 @@ export const taskInReview = defineTool({
     'Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
@@ -653,7 +642,7 @@ export const taskInReview = defineTool({
     try {
       const card = kanbanFor(ctx).moveCard(taskId, 'in-review')
       // Handing the card back to the user — release this chat's checkout (WS1-15).
-      maybeReleaseOnReview(card, ctx)
+      releaseCheckoutOnReview(card, toolRoot(ctx))
       boundTaskIdCache.delete(ctx.conversationId)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
@@ -673,7 +662,7 @@ export const taskBlocked = defineTool({
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
   hubScope: 'refuse',
-  gate: gateBoundCard,
+  gate: gateKanban,
   async handler({ reason }, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)

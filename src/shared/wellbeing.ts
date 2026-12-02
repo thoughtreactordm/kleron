@@ -87,6 +87,9 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
 
 export const MAX_DYNAMIC_TIMERS = 5
 
+/** Bounds of a custom timer's interval, in minutes. */
+export const DYNAMIC_TIMER_INTERVAL = { min: 1, max: 480, step: 1 } as const
+
 export const ALERT_COLORS: readonly AlertColor[] = [
   'info',
   'success',

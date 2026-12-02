@@ -1,10 +1,9 @@
 // familiar/connectors/types.ts — the chat connector seam (spec-familiar-connectors
 // C3, §3.1). One `ChatConnector` per provider, behind the one `ConnectorHub`.
-// Adapters know nothing about Familiar: the hub renders notices into
-// `OutboundMessage`s and dispatches `InboundEvent`s. Nothing outside
+// Adapters know nothing about Familiar: they send `OutboundMessage`s and the
+// hub dispatches their `InboundEvent`s. Nothing outside
 // `src/main/familiar/` imports this module (C4).
 
-import type { FamiliarPushEvent } from '../../../shared/familiar/types'
 import type { SettingsSchema } from '../../../shared/settings/types'
 
 export type ConnectorProvider = SettingsSchema['familiar.connector.provider']
@@ -183,22 +182,10 @@ export interface ConnectorRef {
   createdAt: number
 }
 
-/**
- * What happened to a request in Kleron, noted in its thread (C12): you
- * answered it in the window, or it was withdrawn before it started.
- */
-export type RequestNote =
-  | { kind: 'replied'; text: string }
-  | { kind: 'withdrawn'; headline: string }
-
 /** The `familiar.connector.*` settings the hub reads, per call so an edit applies at once. */
 export interface ConnectorConfig {
   enabled: boolean
   provider: ConnectorProvider
-  detail: 'summaries' | 'counts'
-  allowApprove: boolean
-  /** Each event's own switch. */
-  events: Record<FamiliarPushEvent, boolean>
 }
 
 /** What an adapter is built with: the hub's store, read when it's needed. */
@@ -210,10 +197,7 @@ export interface ConnectorAdapterContext {
   /** Catch-up's floor: the newest message seen in a channel or thread, kept across restarts. */
   lastSeen(channelId: string): string | null
   markSeen(channelId: string, messageId: string): void
-  /**
-   * A fresh session finished catching up (§3.4): the hub re-posts approvals
-   * still pending from before it, since clicks made while away were lost (§7).
-   */
+  /** A fresh session finished catching up (§3.4): the hub refreshes the webhooks and goes live. */
   caughtUp(): void
   /** A Familiar's webhook in a channel, or null (U30). Absent where the store keeps none. */
   webhook?(channelId: string, familiar: string): ConnectorWebhook | null

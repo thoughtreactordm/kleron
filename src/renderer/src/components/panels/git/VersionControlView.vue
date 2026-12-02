@@ -24,6 +24,7 @@
     >
       <UAlert
         icon="i-lucide-git-branch"
+        role="alert"
         color="error"
         variant="subtle"
         title="Git can't read this repository"
@@ -40,8 +41,7 @@
             <pre
               v-if="gitStore.repoFailure.fixCommand"
               class="whitespace-pre-wrap break-all rounded bg-elevated p-2 font-mono"
-              >{{ gitStore.repoFailure.fixCommand }}</pre
-            >
+              >{{ gitStore.repoFailure.fixCommand }}</pre>
             <p>or take ownership of the folder from an admin terminal. Then retry.</p>
           </template>
           <p v-else>Git panel features are paused until this is fixed. Retry once it's resolved.</p>
@@ -77,19 +77,19 @@
         >
           <div
             v-if="errors[key]"
+            role="alert"
             class="flex items-start gap-1.5 text-xs text-error"
           >
             <span class="font-medium capitalize shrink-0">{{ key }}:</span>
             <span class="flex-1 break-words">{{ errors[key] }}</span>
-            <UTooltip :text="`Dismiss ${key} error`">
-              <UButton
-                icon="i-lucide-x"
-                size="2xs"
-                variant="ghost"
-                color="neutral"
-                @click="clearError(key)"
-              />
-            </UTooltip>
+            <IconButton
+              :label="`Dismiss ${key} error`"
+              icon="i-lucide-x"
+              size="2xs"
+              variant="ghost"
+              color="neutral"
+              @click="clearError(key)"
+            />
           </div>
         </div>
       </div>
@@ -145,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, onMounted, watch } from 'vue'
 import type { AlertProps } from '@nuxt/ui'
 import { useGitStore } from '@renderer/stores/git'

@@ -3,14 +3,8 @@
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
-import type {
-  FamiliarEyeColor,
-  FamiliarFurColor,
-  FamiliarSpeciesId,
-  FamiliarTone,
-  Weekday
-} from './types'
-import { describeCadence } from './wallClock'
+import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
+import { describeCadence, type Weekday } from './wallClock'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
 export type FamiliarId = string
@@ -90,8 +84,7 @@ export interface Familiar {
 
 /** A new Familiar's drafted or edited file, checked (R11): what it makes, or why it won't load. */
 export type FamiliarDraftCheck =
-  | { ok: true; file: string; familiar: Familiar }
-  | { ok: false; file: string; error: string }
+  { ok: true; file: string; familiar: Familiar } | { ok: false; file: string; error: string }
 
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */
 export interface BrokenFamiliar {
@@ -131,13 +124,7 @@ export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settin
  * worktree and branch are yours: the squad never touches them again.
  */
 export type JobState =
-  | 'queued'
-  | 'running'
-  | 'in-review'
-  | 'stuck'
-  | 'done'
-  | 'parked'
-  | 'taken-over'
+  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 
@@ -295,9 +282,7 @@ export type SquadMemoryType = (typeof SQUAD_MEMORY_TYPES)[number]
 
 /** Whose an entry is: the shared "about you", one space's, or one Familiar's own. */
 export type SquadMemoryScope =
-  | { kind: 'you' }
-  | { kind: 'space'; spaceId: string }
-  | { kind: 'familiar'; familiar: FamiliarId }
+  { kind: 'you' } | { kind: 'space'; spaceId: string } | { kind: 'familiar'; familiar: FamiliarId }
 
 /**
  * One memory entry: a markdown file at `~/.kleron/familiars/memory/<scope>/<id>.md`
@@ -410,14 +395,7 @@ export interface SquadAskRecord {
  * came back, waiting on you (U17). `cancelled`: it left the column first.
  */
 export type CardRouteState =
-  | 'waiting'
-  | 'routing'
-  | 'asked'
-  | 'unrouted'
-  | 'claimed'
-  | 'picked'
-  | 'stuck'
-  | 'cancelled'
+  'waiting' | 'routing' | 'asked' | 'unrouted' | 'claimed' | 'picked' | 'stuck' | 'cancelled'
 
 /** States that still hold the card: it isn't routed again while one is open. */
 export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [
@@ -573,3 +551,87 @@ export function parseSquadSchedule(text: string): { weekdays: Weekday[]; time: s
   }
   return { weekdays: [...days].sort((x, y) => x - y), time }
 }
+
+// ── Schedules, the login item and IPC (spec-familiar-p3 §4.3, D10) ───────────
+
+/** A schedule source's next slot. */
+export interface FamiliarNextRun {
+  at: number
+  label: string
+}
+
+/** What a schedule source is (spec-familiar-p3 §4.3). */
+export type FamiliarScheduleKind = 'brief' | 'catalog' | 'upkeep' | 'request' | 'deferred'
+
+/** Who a source belongs to: the host's own (brief, catalog), or a directive's. */
+export type FamiliarScheduleOwner =
+  | { kind: 'host' }
+  | {
+      kind: 'directive'
+      accessId: string
+      directiveId: string
+      /** The job on the directive's schedule; unset for a deferred request. */
+      jobId?: string
+      /** A deferred request's card. */
+      requestId?: string
+    }
+
+/** One row of the Schedules list (`familiar:schedules`, P5, §4.3). */
+export interface FamiliarSchedule {
+  sourceId: string
+  label: string
+  kind: FamiliarScheduleKind
+  owner: FamiliarScheduleOwner
+  /** The next slot it would fire at, paused or not; null when it has none. */
+  nextAt: number | null
+  lastFiredAt: number | null
+  /** The newest request a fire opened. */
+  lastRequestId: string | null
+  /** Paused from this list: no slot fires until Resume. */
+  paused: boolean
+  /** False while its setting, job, directive or access is off, apart from `paused`. */
+  active: boolean
+}
+
+/** Whether Kleron starts at login, as the OS has it (D10). */
+export interface FamiliarLoginItem {
+  enabled: boolean
+  /** Linux: the compositor line for sessions that ignore XDG autostart. */
+  hint: string | null
+  /** Why the last change to the login item failed. */
+  error: string | null
+}
+
+/** Which read a `changed` broadcast invalidates. */
+export type FamiliarTopic =
+  | 'status'
+  | 'accesses'
+  | 'runs'
+  | 'inbox'
+  | 'briefs'
+  | 'chains'
+  | 'cards'
+  | 'schedules'
+  /** The chat app's pairing (spec-familiar-connectors §3.5). */
+  | 'connector'
+
+/** A stale read: the renderer reads that topic again. */
+export interface FamiliarChange {
+  topic: FamiliarTopic
+}
+
+/** IPC channel names shared by main handlers, preload, and the renderer. */
+export const FAMILIAR_IPC = {
+  /** invoke() → FamiliarLoginItem. */
+  loginItem: 'familiar:loginItem',
+  /** invoke() → FamiliarConnectorStatus: the chat app's connection, bot and pairing. */
+  connectorStatus: 'familiar:connectorStatus',
+  /** invoke() → ConnectorPairCode: register `/pair` and mint a code; throws why it can't. */
+  connectorPair: 'familiar:connectorPair',
+  /** invoke() → void: clear the pairing and the registered commands. */
+  connectorUnpair: 'familiar:connectorUnpair',
+  /** invoke() → void: post a test message with no-op Approve and Deny; throws why it can't. */
+  connectorTest: 'familiar:connectorTest',
+  /** main → renderer push of one FamiliarChange. */
+  changed: 'familiar:changed'
+} as const

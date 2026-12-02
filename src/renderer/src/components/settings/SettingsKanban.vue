@@ -169,8 +169,16 @@
           />
         </UFormField>
         <SettingsWorkstreamProjectOverride
-          v-show="vis('workstreams.allowProjectOverride')"
-          :filter="filter"
+          v-if="workstreamsEnabled && workstreamsAllowProjectOverride && hasProject"
+          v-show="
+            anyVis(
+              'workstreams.allowProjectOverride',
+              'workstreams.typeName',
+              'workstreams.typeInitial',
+              'workstreams.numberingModel',
+              'workstreams.forceAssignment'
+            )
+          "
         />
       </div>
     </UCard>
@@ -179,9 +187,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban'
+import type { WorkstreamNumberingModel } from '@shared/kanban'
+import type { SettingsSchema } from '@shared/settings'
+import { useAppStore } from '@renderer/stores/app'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
@@ -197,82 +208,63 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+const kanban = useKanbanStore()
+const app = useAppStore()
+const hasProject = computed(() => !!app.currentProject)
 
-const kanbanEnabled = computed({
-  get: () => settingsStore.get('kanban.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.enabled', v)
-})
+type WorkstreamGlobalKey =
+  | 'workstreams.typeName'
+  | 'workstreams.typeInitial'
+  | 'workstreams.numberingModel'
+  | 'workstreams.forceAssignment'
+  | 'workstreams.allowProjectOverride'
 
-const kanbanAutoInitBoard = computed({
-  get: () => settingsStore.get('kanban.autoInitBoard') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.autoInitBoard', v)
-})
+function setWorkstreamGlobal<K extends WorkstreamGlobalKey>(
+  key: K,
+  value: SettingsSchema[K]
+): void {
+  void settingsStore.set(key, value).then((ok) => {
+    if (ok && app.currentProject) void kanban.loadWorkstreams()
+  })
+}
 
-const kanbanShowTriageSection = computed({
-  get: () => settingsStore.get('kanban.showTriageSection') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
-})
-
-const kanbanTriageAutoOpen = computed({
-  get: () => settingsStore.get('kanban.triageAutoOpen') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.triageAutoOpen', v)
-})
-
-const archiveKanban = computed({
-  get: () => settingsStore.get('archive.kanban') as boolean,
-  set: (v: boolean) => settingsStore.set('archive.kanban', v)
-})
-const kanbanConfirmCardDelete = computed({
-  get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)
-})
-
-const kanbanMoveToInProgressOnKickoff = computed({
-  get: () => settingsStore.get('kanban.moveToInProgressOnKickoff') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.moveToInProgressOnKickoff', v)
-})
-
-const kanbanAutoDoneOnMerge = computed({
-  get: () => settingsStore.get('kanban.autoDoneOnMerge') as boolean,
-  set: (v: boolean) => settingsStore.set('kanban.autoDoneOnMerge', v)
-})
-
-const kanbanCardDensity = computed({
-  get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
-  set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
-})
-
-const workstreamsEnabled = computed({
-  get: () => settingsStore.get('workstreams.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('workstreams.enabled', v)
-})
+const kanbanEnabled = settingModel('kanban.enabled')
+const kanbanAutoInitBoard = settingModel('kanban.autoInitBoard')
+const kanbanShowTriageSection = settingModel('kanban.showTriageSection')
+const kanbanTriageAutoOpen = settingModel('kanban.triageAutoOpen')
+const archiveKanban = settingModel('archive.kanban')
+const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
+const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
+const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
+const kanbanCardDensity = settingModel('kanban.cardDensity')
+const workstreamsEnabled = settingModel('workstreams.enabled')
 
 const workstreamsTypeName = computed({
   get: () => settingsStore.get('workstreams.typeName') as string,
-  set: (v: string) => settingsStore.set('workstreams.typeName', v)
+  set: (v: string) => setWorkstreamGlobal('workstreams.typeName', v)
 })
 
 const workstreamsTypeInitial = computed({
   get: () => settingsStore.get('workstreams.typeInitial') as string,
-  set: (v: string) => settingsStore.set('workstreams.typeInitial', v)
+  set: (v: string) => setWorkstreamGlobal('workstreams.typeInitial', v)
 })
 
 const workstreamsNumberingModel = computed({
   get: () => settingsStore.get('workstreams.numberingModel') as WorkstreamNumberingModel,
-  set: (v: WorkstreamNumberingModel) => settingsStore.set('workstreams.numberingModel', v)
+  set: (v: WorkstreamNumberingModel) => setWorkstreamGlobal('workstreams.numberingModel', v)
 })
 
 const workstreamsForceAssignment = computed({
   get: () => settingsStore.get('workstreams.forceAssignment') as boolean,
-  set: (v: boolean) => settingsStore.set('workstreams.forceAssignment', v)
+  set: (v: boolean) => setWorkstreamGlobal('workstreams.forceAssignment', v)
 })
 
 const workstreamsAllowProjectOverride = computed({
   get: () => settingsStore.get('workstreams.allowProjectOverride') as boolean,
-  set: (v: boolean) => settingsStore.set('workstreams.allowProjectOverride', v)
+  set: (v: boolean) => setWorkstreamGlobal('workstreams.allowProjectOverride', v)
 })
 
 const tagPrefix = computed(() => workstreamsTypeInitial.value.trim() || 'W')

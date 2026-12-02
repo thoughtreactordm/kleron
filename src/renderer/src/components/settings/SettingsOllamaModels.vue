@@ -1,234 +1,167 @@
 <template>
-  <div class="space-y-4">
-    <!-- Detection / install banner + base URL -->
-    <UCard v-if="status">
-      <div class="space-y-3">
-        <div class="flex flex-wrap items-start gap-3">
-          <UIcon
-            :name="bannerIcon"
-            class="mt-0.5 size-5 shrink-0"
-            :class="bannerIconClass"
-          />
-          <div class="min-w-0 flex-1">
-            <p class="type-item-title">{{ bannerTitle }}</p>
-            <p
-              v-if="bannerNote"
-              class="mt-1 text-xs text-muted"
-            >
-              {{ bannerNote }}
-            </p>
-          </div>
-          <div class="flex items-center gap-2">
-            <UButton
-              v-if="!status.installed"
-              label="Install Ollama"
-              icon="i-lucide-download"
-              size="xs"
-              color="primary"
-              :loading="installBusy"
-              @click="installOllama"
-            />
-            <UButton
-              v-if="!status.installed"
-              label="Download page"
-              icon="i-lucide-external-link"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              @click="ollama.openExternal('https://ollama.com/download')"
-            />
-            <UButton
-              label="Re-check"
-              icon="i-lucide-refresh-cw"
-              size="xs"
-              variant="soft"
-              color="neutral"
-              :loading="detecting"
-              @click="recheck"
-            />
-          </div>
-        </div>
-
-        <div v-if="status.installed">
-          <label class="block type-item-title mb-1">Ollama Base URL</label>
-          <UInput
-            :model-value="settingsStore.get('ollama.baseUrl') as string"
-            size="sm"
-            type="url"
-            placeholder="http://localhost:11434"
-            class="w-full"
-            @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
-          />
-        </div>
-      </div>
-    </UCard>
-
-    <!-- Install a model -->
-    <UCard>
-      <div class="space-y-3">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <p class="type-item-title">Install a model</p>
-            <p class="text-xs text-muted">
-              Paste a model name or tag, e.g. <span class="font-mono">llama3.2</span> or
-              <span class="font-mono">qwen2.5-coder:7b</span>.
-            </p>
-          </div>
-          <button
-            type="button"
-            class="shrink-0 text-xs text-primary hover:underline"
-            @click="ollama.openExternal('https://ollama.com/library')"
-          >
-            Browse on ollama.com ↗
-          </button>
-        </div>
-
+  <div>
+    <InventoryList
+      title="Installed models"
+      description="Star a model to make it the default."
+      :groups="groups"
+      :columns="columns"
+      :search-text="(r) => r.id"
+      refresh-label="Refresh list"
+      counted
+      :refreshing="installedLoading"
+      :loading="installedLoading && !installed.length"
+      :error="
+        installedError
+          ? {
+              title: `Couldn't list installed models`,
+              description: 'Check that Ollama is running and the server URL is right.'
+            }
+          : null
+      "
+      :empty="EMPTY"
+      @refresh="ollama.listInstalled()"
+    >
+      <template #add-row>
         <div class="flex items-center gap-2">
           <UInput
-            v-model="installInput"
-            placeholder="model[:tag]"
+            v-model="pullInput"
+            placeholder="Pull a model…"
             size="sm"
             class="flex-1 font-mono"
-            :disabled="installing"
-            @keydown.enter="installSubmit"
+            aria-label="Model to pull, e.g. qwen2.5-coder:7b"
+            @keydown.enter="pullSubmit"
           />
           <UButton
-            v-if="installing"
+            label="Pull"
+            icon="i-lucide-download"
+            size="sm"
+            :disabled="!pullInput.trim()"
+            @click="pullSubmit"
+          />
+          <UButton
+            label="Browse ↗"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            @click="ollama.openExternal(LIBRARY_URL)"
+          />
+        </div>
+      </template>
+
+      <template #icon-cell="{ row }">
+        <div class="flex size-5 items-center justify-center">
+          <StatusDot
+            v-if="row.original.pull"
+            :status="row.original.pull.status === 'error' ? 'failed' : 'busy'"
+            :label="row.original.pull.status === 'error' ? 'Pull failed' : 'Pulling'"
+          />
+          <UIcon
+            v-else
+            name="i-lucide-box"
+            class="size-5 text-muted"
+          />
+        </div>
+      </template>
+
+      <template #name-cell="{ row }">
+        <div class="min-w-0">
+          <p class="truncate font-mono text-sm">{{ row.original.id }}</p>
+          <div
+            v-if="row.original.pull?.status === 'pulling'"
+            class="mt-1 flex items-center gap-2"
+          >
+            <UProgress
+              :model-value="pullPercent(row.original.pull)"
+              size="xs"
+              class="flex-1"
+            />
+            <span class="shrink-0 text-xs text-muted tabular-nums">
+              {{ pullLabel(row.original.pull) }}
+            </span>
+          </div>
+          <p
+            v-else-if="row.original.pull"
+            class="truncate text-xs text-error"
+          >
+            {{ row.original.pull.error ?? 'The pull failed.' }}
+          </p>
+          <p
+            v-else
+            class="truncate text-xs text-muted"
+          >
+            {{ details(row.original) }}
+          </p>
+        </div>
+      </template>
+
+      <template #control-cell="{ row }">
+        <div class="flex items-center justify-end gap-1">
+          <UButton
+            v-if="row.original.pull?.status === 'pulling'"
             label="Stop"
             icon="i-lucide-square"
             size="sm"
             variant="soft"
             color="error"
-            @click="ollama.abortPull(installTarget)"
+            @click="ollama.abortPull(row.original.id)"
           />
           <UButton
-            v-else
-            label="Install"
-            icon="i-lucide-download"
+            v-else-if="row.original.pull"
+            label="Retry"
+            icon="i-lucide-rotate-cw"
             size="sm"
-            :disabled="!installInput.trim()"
-            @click="installSubmit"
+            variant="soft"
+            color="neutral"
+            @click="retry(row.original.id)"
           />
-        </div>
-
-        <p
-          v-if="installTarget && progressText(installTarget)"
-          class="text-xs"
-          :class="ollama.pulls[installTarget]?.status === 'error' ? 'text-error' : 'text-muted'"
-        >
-          {{ progressText(installTarget) }}
-        </p>
-      </div>
-    </UCard>
-
-    <!-- Installed models -->
-    <div class="flex items-center justify-between px-1 pt-1">
-      <p class="type-item-title">Installed models</p>
-      <UButton
-        icon="i-lucide-refresh-cw"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :loading="installedLoading"
-        @click="ollama.listInstalled()"
-      />
-    </div>
-
-    <div
-      v-if="installed.length === 0 && !installedLoading"
-      class="rounded-lg border border-dashed border-default p-8 text-center"
-    >
-      <UIcon
-        name="i-lucide-box"
-        class="mx-auto mb-2 size-6 text-muted"
-      />
-      <p class="type-item-title">No models installed</p>
-      <p class="mt-1 text-xs text-muted">Install one above to get started.</p>
-    </div>
-
-    <div
-      v-else
-      class="space-y-2"
-    >
-      <UCard
-        v-for="model in installed"
-        :key="model.name"
-      >
-        <div class="flex items-center gap-4">
-          <div class="min-w-0 flex-1">
-            <p class="font-mono text-sm">{{ model.name }}</p>
-            <p class="mt-1 text-xs text-muted">
-              {{ formatBytes(model.size) }} · Modified {{ formatModified(model.modified_at) }}
-            </p>
-            <p
-              v-if="progressText(model.name)"
-              class="mt-1 text-xs"
-              :class="ollama.pulls[model.name]?.status === 'error' ? 'text-error' : 'text-muted'"
-            >
-              {{ progressText(model.name) }}
-            </p>
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <UTooltip :text="model.name === defaultModel ? 'Default model' : 'Set as default'">
-              <UButton
-                icon="i-lucide-star"
-                size="xs"
-                variant="ghost"
-                :color="model.name === defaultModel ? 'warning' : 'neutral'"
-                :class="
-                  model.name === defaultModel
-                    ? '[&_svg]:fill-current'
-                    : 'text-muted hover:text-default'
-                "
-                :aria-label="model.name === defaultModel ? 'Default model' : 'Set as default'"
-                @click="setDefault(model.name)"
-              />
-            </UTooltip>
+          <UTooltip
+            v-else
+            :text="row.original.id === defaultModel ? 'Default model' : 'Make default'"
+          >
             <UButton
-              v-if="ollama.isPulling(model.name)"
-              label="Stop"
-              icon="i-lucide-square"
-              size="xs"
-              variant="soft"
-              color="error"
-              @click="ollama.abortPull(model.name)"
+              icon="i-lucide-star"
+              size="sm"
+              variant="ghost"
+              :color="row.original.id === defaultModel ? 'warning' : 'neutral'"
+              :class="
+                row.original.id === defaultModel
+                  ? '[&_svg]:fill-current'
+                  : 'text-muted hover:text-default'
+              "
+              :aria-label="
+                row.original.id === defaultModel
+                  ? `${row.original.id} is the default model`
+                  : `Make ${row.original.id} the default model`
+              "
+              @click="setDefault(row.original.id)"
             />
+          </UTooltip>
+          <UDropdownMenu
+            v-if="row.original.pull?.status !== 'pulling'"
+            :items="menuItems(row.original)"
+            :content="{ align: 'end' }"
+          >
             <UButton
-              v-else
-              label="Update"
-              icon="i-lucide-arrow-down-to-line"
-              size="xs"
-              variant="soft"
+              icon="i-lucide-ellipsis"
+              variant="ghost"
               color="neutral"
-              @click="ollama.pull(model.name)"
+              size="sm"
+              :aria-label="`${row.original.id} actions`"
             />
-            <UButton
-              icon="i-lucide-trash-2"
-              size="xs"
-              variant="soft"
-              color="error"
-              @click="askDelete(model.name)"
-            />
-          </div>
+          </UDropdownMenu>
         </div>
-      </UCard>
-    </div>
+      </template>
+    </InventoryList>
 
-    <!-- Delete confirmation -->
+    <!-- IN6: deleting can't be undone (the model has to be downloaded again), so confirm. -->
     <UModal
       v-model:open="deleteOpen"
       title="Delete model"
     >
       <template #body>
         <p class="text-sm">
-          Remove <span class="font-mono">{{ deleteTarget }}</span> from this machine? You can
-          install it again later.
-        </p>
-        <p
-          v-if="deleteError"
-          class="mt-2 text-sm text-error"
-        >
-          {{ deleteError }}
+          Remove <span class="font-mono">{{ deleteTarget }}</span> from this machine? Using it again
+          means downloading it again.
         </p>
       </template>
       <template #footer>
@@ -254,158 +187,140 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import type { InventoryEmpty, InventoryGroup } from '@renderer/composables/useInventoryList'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAppStore } from '@renderer/stores/app'
-import { useTerminalStore } from '@renderer/stores/terminal'
-import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
-import { errorMessage, swallowTransient } from '@shared/errorStrategy'
+import InventoryList from './InventoryList.vue'
+import StatusDot from './StatusDot.vue'
 
 const ollama = useOllamaModels()
 const settingsStore = useSettingsStore()
-const appStore = useAppStore()
-const terminalStore = useTerminalStore()
-const layoutStore = useLayoutStore()
+const { installed, installedLoading, installedError, pulls } = ollama
 
-const { installed, installedLoading, status } = ollama
+const LIBRARY_URL = 'https://ollama.com/library'
 
-// Install card
-const installInput = ref('')
-const installTarget = ref('')
+onMounted(() => void ollama.listInstalled())
 
-// Detection / install Ollama itself
-const detecting = ref(false)
-const installBusy = ref(false)
-const installNote = ref('')
+type PullState = (typeof pulls)[string]
 
-// Delete
-const deleteOpen = ref(false)
-const deleteTarget = ref('')
-const deleteError = ref('')
-const deleting = ref(false)
-
-const defaultModel = computed(() => settingsStore.get('ollama.model') as string)
-const installing = computed(() => !!installTarget.value && ollama.isPulling(installTarget.value))
-
-const bannerIcon = computed(() => {
-  if (!status.value) return 'i-lucide-loader'
-  if (!status.value.installed) return 'i-lucide-circle-alert'
-  if (!status.value.running) return 'i-lucide-circle-pause'
-  return 'i-lucide-circle-check'
-})
-const bannerIconClass = computed(() => {
-  if (!status.value?.installed) return 'text-error'
-  if (!status.value.running) return 'text-warning'
-  return 'text-success'
-})
-const bannerTitle = computed(() => {
-  const s = status.value
-  if (!s) return 'Checking for Ollama…'
-  if (!s.installed) return 'Ollama is not installed'
-  const ver = s.version && s.version !== 'installed' ? ` (v${s.version})` : ''
-  return s.running ? `Ollama is running${ver}` : `Ollama is installed${ver} but not running`
-})
-const bannerNote = computed(() => {
-  const s = status.value
-  if (!s) return ''
-  if (!s.installed) return installNote.value || 'Install Ollama to download and run local models.'
-  if (!s.running) return 'It will start automatically the first time you install or run a model.'
-  return ''
-})
-
-onMounted(() => {
-  void recheck()
-  void ollama.listInstalled()
-  void ollama
-    .installCommand()
-    .then((cmd) => {
-      installNote.value = cmd.note ?? ''
-    })
-    .catch(swallowTransient(undefined, 'ollama install command'))
-})
-
-async function recheck(): Promise<void> {
-  detecting.value = true
-  try {
-    await ollama.detect()
-  } catch (error) {
-    notifyError({ title: "Couldn't check for Ollama", error })
-  } finally {
-    detecting.value = false
-  }
+interface ModelRow {
+  /** The model name as Ollama lists it, or as typed for a pull that hasn't landed yet. */
+  id: string
+  size?: number
+  modifiedAt?: string
+  pull?: PullState
 }
 
-function installSubmit(): void {
-  const target = installInput.value.trim()
-  if (!target || ollama.isPulling(target)) return
-  installTarget.value = target
-  void ollama.pull(target).then(() => {
-    // Clear the input only on a clean install (no lingering error state).
-    if (!ollama.pulls[target]) installInput.value = ''
+const EMPTY: InventoryEmpty = { icon: 'i-lucide-box', title: 'No models installed' }
+
+/** Pull state for an installed model, whichever way the pull named it. */
+function pullFor(name: string): PullState | undefined {
+  return pulls[name] ?? (name.endsWith(':latest') ? pulls[name.slice(0, -7)] : undefined)
+}
+
+const groups = computed<InventoryGroup<ModelRow>[]>(() => {
+  const rows: ModelRow[] = installed.value.map((m) => ({
+    id: m.name,
+    size: m.size,
+    modifiedAt: m.modified_at,
+    pull: pullFor(m.name)
+  }))
+  // A pull shows as a row straight away; new models sit on top, under the pull input.
+  const pending = Object.keys(pulls)
+    .filter((name) => !ollama.isInstalled(name))
+    .map((name): ModelRow => ({ id: name, pull: pulls[name] }))
+  return [
+    {
+      id: 'installed',
+      items: [...pending, ...rows],
+      // Under a load error the list isn't known to be empty.
+      empty: installedError.value
+        ? undefined
+        : { ...EMPTY, description: 'Pull one above, or browse the Ollama library.' }
+    }
+  ]
+})
+
+const columns: TableColumn<ModelRow>[] = [
+  { id: 'icon', meta: { class: { td: 'w-10 pr-0' } } },
+  { id: 'name' },
+  { id: 'control', meta: { class: { td: 'text-right' } } }
+]
+
+const defaultModel = computed(() => settingsStore.get('ollama.model') as string)
+
+function setDefault(name: string): void {
+  settingsStore.set('ollama.model', name).catch((error: unknown) => {
+    notifyError({ title: `Couldn't make ${name} the default model`, error })
   })
 }
 
-function progressText(target: string): string {
-  const st = ollama.pulls[target]
-  if (!st) return ''
-  if (st.status === 'error') return st.error ?? 'Failed'
-  const p = st.progress
+function menuItems(row: ModelRow): DropdownMenuItem[] {
+  const items: DropdownMenuItem[] = []
+  if (row.pull?.status === 'error') {
+    items.push({
+      label: 'Dismiss',
+      icon: 'i-lucide-x',
+      onSelect: () => ollama.dismissPullError(row.id)
+    })
+  }
+  if (row.size !== undefined) {
+    items.push(
+      { label: 'Update', icon: 'i-lucide-arrow-down-to-line', onSelect: () => ollama.pull(row.id) },
+      {
+        label: 'Delete',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        onSelect: () => askDelete(row.id)
+      }
+    )
+  }
+  return items
+}
+
+// ── Pull ────────────────────────────────────────────────────────────────────
+
+const pullInput = ref('')
+
+function pullSubmit(): void {
+  const target = pullInput.value.trim()
+  if (!target) return
+  pullInput.value = ''
+  retry(target)
+}
+
+/** The row shows progress or the error from here on, so the promise needs no handler. */
+function retry(name: string): void {
+  void ollama.pull(name)
+}
+
+/** 0–100, or null while Ollama hasn't reported a size (indeterminate bar). */
+function pullPercent(pull: PullState): number | null {
+  const p = pull.progress
+  return p && p.fraction >= 0 ? Math.round(p.fraction * 100) : null
+}
+
+/** "4.1 / 6.7 GB · 61%", or Ollama's own step ("pulling manifest") before sizes arrive. */
+function pullLabel(pull: PullState): string {
+  const p: OllamaPullProgress | null = pull.progress
   if (!p) return 'Starting…'
-  if (p.fraction >= 0) {
-    return `${p.status || 'Downloading'}… ${mb(p.received)} / ${mb(p.total)} MB (${Math.round(
-      p.fraction * 100
-    )}%)`
-  }
-  return `${p.status || 'Downloading'}…`
+  if (p.fraction < 0 || !p.total) return p.status || 'Starting…'
+  const gb = p.total >= 1024 ** 3
+  const unit = gb ? 1024 ** 3 : 1024 ** 2
+  const n = (b: number): string => (b / unit).toFixed(gb ? 1 : 0)
+  return `${n(p.received)} / ${n(p.total)} ${gb ? 'GB' : 'MB'} · ${Math.round(p.fraction * 100)}%`
 }
 
-async function installOllama(): Promise<void> {
-  installBusy.value = true
-  try {
-    const cmd = await ollama.installCommand()
-    if (cmd.opensTerminal && cmd.command) {
-      terminalStore.openTab({ cwd: appStore.currentProject?.path ?? '', command: cmd.command })
-      layoutStore.ensurePanel('terminal')
-    } else {
-      ollama.openExternal('https://ollama.com/download')
-    }
-  } catch (error) {
-    notifyError({ title: "Couldn't start the Ollama install", error })
-  } finally {
-    installBusy.value = false
-  }
-}
+// ── Rows ────────────────────────────────────────────────────────────────────
 
-function setDefault(name: string): void {
-  void settingsStore.set('ollama.model', name)
-}
-
-function askDelete(name: string): void {
-  deleteTarget.value = name
-  deleteError.value = ''
-  deleteOpen.value = true
-}
-
-async function confirmDelete(): Promise<void> {
-  deleting.value = true
-  deleteError.value = ''
-  try {
-    const ok = await ollama.deleteModel(deleteTarget.value)
-    if (ok) {
-      deleteOpen.value = false
-    } else {
-      deleteError.value = 'Could not delete the model. Is Ollama running?'
-    }
-  } catch (error) {
-    deleteError.value = `Could not delete the model: ${errorMessage(error)}`
-  } finally {
-    deleting.value = false
-  }
-}
-
-function mb(n: number): string {
-  return (n / 1024 / 1024).toFixed(0)
+function details(row: ModelRow): string {
+  const parts: string[] = []
+  if (row.size !== undefined) parts.push(formatBytes(row.size))
+  if (row.modifiedAt) parts.push(formatModified(row.modifiedAt))
+  return parts.join(' · ')
 }
 
 function formatBytes(n: number): string {
@@ -417,5 +332,31 @@ function formatModified(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
+}
+
+// ── Delete ──────────────────────────────────────────────────────────────────
+
+const deleteOpen = ref(false)
+const deleteTarget = ref('')
+const deleting = ref(false)
+
+function askDelete(name: string): void {
+  deleteTarget.value = name
+  deleteOpen.value = true
+}
+
+async function confirmDelete(): Promise<void> {
+  deleting.value = true
+  const name = deleteTarget.value
+  try {
+    if (!(await ollama.deleteModel(name))) {
+      throw new Error('Ollama did not delete it. Check that Ollama is running, then try again.')
+    }
+    deleteOpen.value = false
+  } catch (error) {
+    notifyError({ title: `Couldn't delete ${name}`, error })
+  } finally {
+    deleting.value = false
+  }
 }
 </script>

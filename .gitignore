@@ -30,6 +30,9 @@ components.d.ts
 # repo. Only the transient atomic-write temp files are ignored.
 .kleron/board/.*.tmp
 .kleron/**/.*.tmp
+# Archived cards and artifact mocks stay local: they're history, not project state.
+.kleron/board/.arch/
+.kleron/artifacts/
 
 # Local working docs — the folders are tracked (via .gitkeep) so every clone
 # has the same layout, but their contents stay on the machine that made them.

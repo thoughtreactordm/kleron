@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR0P5NTB6RW8Y2VENQ0HAG
 title: Spec pickers in card editor + workstream form; spec-section context injection
-status: backlog
+status: todo
 priority: medium
 labels:
   - v1
@@ -11,9 +11,9 @@ workstream: WS43
 workstreamId: WS43-5
 dependsOn:
   - 01M8JR06EKS53WE9T2C6697WWR
-order: 47
+order: 25
 created: '2026-11-29T04:11:38.035Z'
-updated: '2026-11-29T04:11:38.035Z'
+updated: '2026-11-29T23:32:04.484Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 A, Editing and Agent context (K5, K34).
 

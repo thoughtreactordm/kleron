@@ -325,7 +325,6 @@ describe('legacy smart-routing keys → routing profiles', () => {
           preferLocal: true,
           peerCap: false,
           escalateOnFailure: true,
-          familiarLocal: false,
           minTier: 'local'
         }
       }

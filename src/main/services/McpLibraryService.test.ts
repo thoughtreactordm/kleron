@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { claudeProjectEntry, normalizeClaudeServers, normalizeCodexList } from './McpLibraryService'
+import {
+  claudeProjectEntry,
+  displayPath,
+  normalizeClaudeServers,
+  normalizeCodexList
+} from './McpLibraryService'
 
 describe('McpLibraryService normalization', () => {
   it('normalizes Claude project configuration without exposing environment values', () => {
@@ -12,7 +17,8 @@ describe('McpLibraryService normalization', () => {
           env: { TOKEN: 'secret', REGION: 'us-east-1' }
         }
       },
-      'project'
+      'project',
+      '.mcp.json'
     )
 
     expect(entries).toEqual([
@@ -25,24 +31,28 @@ describe('McpLibraryService normalization', () => {
         command: 'npx',
         args: ['-y', 'docs-mcp'],
         url: undefined,
-        environmentNames: ['REGION', 'TOKEN']
+        environmentNames: ['REGION', 'TOKEN'],
+        source: '.mcp.json'
       }
     ])
     expect(JSON.stringify(entries)).not.toContain('secret')
   })
 
   it('normalizes Codex JSON list output', () => {
-    const entries = normalizeCodexList([
-      {
-        name: 'remote-docs',
-        enabled: true,
-        transport: {
-          type: 'streamable_http',
-          url: 'https://example.com/mcp',
-          env: { API_TOKEN: 'secret' }
+    const entries = normalizeCodexList(
+      [
+        {
+          name: 'remote-docs',
+          enabled: true,
+          transport: {
+            type: 'streamable_http',
+            url: 'https://example.com/mcp',
+            env: { API_TOKEN: 'secret' }
+          }
         }
-      }
-    ])
+      ],
+      '~/.codex/config.toml'
+    )
 
     expect(entries[0]).toMatchObject({
       id: 'codex:user:remote-docs',
@@ -51,7 +61,8 @@ describe('McpLibraryService normalization', () => {
       transport: 'streamable_http',
       url: 'https://example.com/mcp',
       environmentNames: ['API_TOKEN'],
-      enabled: true
+      enabled: true,
+      source: '~/.codex/config.toml'
     })
     expect(JSON.stringify(entries)).not.toContain('secret')
   })
@@ -78,5 +89,13 @@ describe('claudeProjectEntry', () => {
   it('returns undefined when no key matches', () => {
     expect(claudeProjectEntry({ '/work/app': 1 }, '/work/other')).toBeUndefined()
     expect(claudeProjectEntry(undefined, '/work/app')).toBeUndefined()
+  })
+})
+
+describe('displayPath', () => {
+  it('shortens paths under home to ~ and leaves others alone', () => {
+    expect(displayPath('/home/me/.claude.json', '/home/me')).toBe('~/.claude.json')
+    expect(displayPath('/etc/codex/config.toml', '/home/me')).toBe('/etc/codex/config.toml')
+    expect(displayPath('/home/meow/x', '/home/me')).toBe('/home/meow/x')
   })
 })

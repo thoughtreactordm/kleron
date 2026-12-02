@@ -45,7 +45,7 @@
           />
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex items-center gap-2">
-              <span class="text-sm font-semibold text-highlighted">{{ preview.name }}</span>
+              <span class="type-item-title text-highlighted">{{ preview.name }}</span>
               <span class="font-mono text-xs text-dimmed">{{ preview.id }}.md</span>
               <UBadge
                 v-if="preview.code === false"

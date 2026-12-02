@@ -1,7 +1,7 @@
 ---
 taskId: 01M35K3RYDG0PJ9YESVGVMD6YW
 title: 'platform: migrate CLI and audio executable resolutions to unified resolver'
-status: in-review
+status: done
 priority: high
 labels:
   - platform
@@ -10,9 +10,9 @@ labels:
 workstream: WS22
 workstreamId: WS22-3
 effort: medium
-order: 2
+order: 5
 created: '2026-09-22T22:17:19.556Z'
-updated: '2026-11-29T19:39:00.867Z'
+updated: '2026-11-30T22:32:01.938Z'
 ---
 ## Status (2026-11-29 re-scope)
 

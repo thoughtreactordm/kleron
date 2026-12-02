@@ -16,7 +16,7 @@
 // that writes a protected path it only builds at run time gets past it.
 //
 // Reuses `policy/shell.ts` and `policy/git.ts` as parsers, and the tool tables
-// of `policy/classify.ts`. Their action classes and tiers stay out. Electron-free.
+// of `policy/toolCall.ts`. Electron-free.
 
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
@@ -40,7 +40,7 @@ import {
   programName,
   shellCommand,
   stripPrefixes
-} from '../policy/classify'
+} from '../policy/toolCall'
 import {
   expandHome,
   opaqueHandBack,

@@ -12,7 +12,7 @@
         name="i-lucide-circle-alert"
         class="size-4 text-warning"
       />
-      <h2 class="flex-1 text-sm font-semibold text-highlighted">Needs you</h2>
+      <h2 class="flex-1 type-panel-title text-highlighted">Needs you</h2>
       <span class="type-micro text-dimmed">{{ items.length }}</span>
     </div>
     <div class="flex flex-col gap-1 overflow-y-auto px-1.5 pb-1.5">
@@ -35,7 +35,7 @@
             expression="needs"
             :size="20"
           />
-          <span class="text-sm font-medium text-highlighted">{{ group.familiar.name }}</span>
+          <span class="type-item-title text-highlighted">{{ group.familiar.name }}</span>
           <span class="type-micro text-dimmed">{{ group.asks.length }}</span>
         </UButton>
         <template #content>

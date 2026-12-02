@@ -1,15 +1,13 @@
-import { ipcMain } from 'electron'
 import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
-import { getSecretsService } from '../services/secretsHost'
+import { getSecretsService, notifySecretChanged, secretsReady } from '../services/secretsHost'
 import { invalidateAllCatalogs } from '../adapters/http-agentic/providers/catalogCache'
 import { getDecisionService } from '../services/decision'
-import { familiarSecretChanged } from '../familiar/familiarHostMain'
-import { squadChatTokenChanged } from '../familiar/squad/squadMain'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { PROVIDER_SIGN_IN } from '../../shared/providerUsage'
 import type { AgentBrand } from '../../shared/adapters/types'
 import type { SecretSettingKey, SecretsStatus } from '../../shared/settings/secrets'
+import { handleIpc } from './typedIpc'
 
 function pushStatus(key: SecretSettingKey): void {
   // A new key deserves a fresh chance: don't leave its decision transport
@@ -18,8 +16,7 @@ function pushStatus(key: SecretSettingKey): void {
   const status: SecretsStatus = getSecretsService().status()
   broadcast('secrets:changed', status)
   refetchAccount(key)
-  familiarSecretChanged(key)
-  if (key === 'familiar.connector.discord.token') squadChatTokenChanged('discord')
+  notifySecretChanged(key)
 }
 
 /**
@@ -36,18 +33,24 @@ function refetchAccount(key: SecretSettingKey): void {
 }
 
 export function registerSecretsHandlers(): void {
-  ipcMain.handle('secrets:status', () => getSecretsService().status())
+  // Each waits for the boot decrypt: before it, encryption reads as unavailable.
+  handleIpc('secrets:status', async () => {
+    await secretsReady()
+    return getSecretsService().status()
+  })
 
-  ipcMain.handle('secrets:set', async (_event, key: string, plaintext: string) => {
+  handleIpc('secrets:set', async (_event, key: string, plaintext: string) => {
     if (typeof plaintext !== 'string') throw new Error('plaintext must be a string')
     const secretKey = assertSecretKey(key)
+    await secretsReady()
     await getSecretsService().set(secretKey, plaintext)
     invalidateAllCatalogs()
     pushStatus(secretKey)
   })
 
-  ipcMain.handle('secrets:clear', (_event, key: string) => {
+  handleIpc('secrets:clear', async (_event, key: string) => {
     const secretKey = assertSecretKey(key)
+    await secretsReady()
     getSecretsService().clear(secretKey)
     invalidateAllCatalogs()
     pushStatus(secretKey)

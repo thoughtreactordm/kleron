@@ -3,6 +3,7 @@
     <UInput
       ref="inputRef"
       v-model="query"
+      aria-label="Search pins"
       icon="i-lucide-search"
       placeholder="Search pins"
       size="xs"
@@ -63,7 +64,7 @@
               name="i-lucide-file-text"
               class="size-3.5 shrink-0 text-dimmed"
             />
-            <span class="truncate text-sm font-medium text-default">{{ result.title }}</span>
+            <span class="truncate type-item-title text-default">{{ result.title }}</span>
           </span>
           <span class="truncate type-supporting text-dimmed">{{ breadcrumb(result) }}</span>
           <span
@@ -112,8 +113,11 @@ function schedule(): void {
   clearTimeout(debounceTimer)
   queryToken++
   // A blank query stops main's walk now rather than when the debounce fires.
-  // Nothing waits on the answer, so a failed cancel has no one to tell.
-  if (inFlight) window.api.proseSearch('').catch(() => {})
+  if (inFlight) {
+    window.api.proseSearch('').catch(() => {
+      // Nothing waits on the answer, so a failed cancel has no one to tell.
+    })
+  }
   const q = query.value.trim()
   if (!q || proseStore.pins.length === 0) {
     results.value = []

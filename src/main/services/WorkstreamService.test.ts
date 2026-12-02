@@ -173,6 +173,148 @@ describe('WorkstreamService', () => {
       svc.setProjectConfig(null)
       expect(Object.prototype.hasOwnProperty.call(readRaw(), 'config')).toBe(false)
       expect(svc.resolveConfig().typeInitial).toBe('W')
+      expect(svc.getSnapshot().projectOverrideActive).toBe(false)
+    })
+
+    it('merges a partial project config over global defaults and follows global changes for unset fields', () => {
+      const global: GlobalWorkstreamConfig = {
+        typeName: 'Workstream',
+        typeInitial: 'W',
+        numberingModel: 'alpha',
+        forceAssignment: false,
+        allowProjectOverride: true
+      }
+      const svc = new WorkstreamService(
+        () => tmp,
+        () => ({ ...global })
+      )
+
+      svc.setProjectConfig({ typeInitial: 'WS', numberingModel: 'integer' })
+      expect(readRaw().config).toEqual({ typeInitial: 'WS', numberingModel: 'integer' })
+      expect(svc.resolveConfig()).toEqual({
+        typeName: 'Workstream',
+        typeInitial: 'WS',
+        numberingModel: 'integer',
+        forceAssignment: false
+      })
+      expect(svc.getSnapshot().projectConfig).toEqual({
+        typeInitial: 'WS',
+        numberingModel: 'integer'
+      })
+      expect(svc.getSnapshot().projectOverrideActive).toBe(true)
+      expect(svc.createWorkstream({ name: 'Auth' }).tag).toBe('WS1')
+
+      // Updating a non-overridden global field flows through immediately.
+      global.typeName = 'Epic'
+      global.forceAssignment = true
+      expect(svc.resolveConfig()).toEqual({
+        typeName: 'Epic',
+        typeInitial: 'WS',
+        numberingModel: 'integer',
+        forceAssignment: true
+      })
+    })
+
+    it('drops fields matching global and resets empty/whitespace text fields on write', () => {
+      const svc = make({
+        typeName: 'Workstream',
+        typeInitial: 'W',
+        numberingModel: 'alpha',
+        forceAssignment: false
+      })
+
+      svc.setProjectConfig({
+        typeName: 'Workstream',
+        typeInitial: '  WS  ',
+        numberingModel: 'alpha',
+        forceAssignment: false
+      })
+      expect(readRaw().config).toEqual({ typeInitial: 'WS' })
+      expect(svc.getSnapshot().projectOverrideActive).toBe(true)
+
+      // Empty/whitespace initial resets and removes config completely when nothing else is set.
+      svc.setProjectConfig({ typeInitial: '   ', typeName: '  ' })
+      expect(Object.prototype.hasOwnProperty.call(readRaw(), 'config')).toBe(false)
+      expect(svc.getSnapshot().projectOverrideActive).toBe(false)
+      expect(svc.getSnapshot().projectConfig).toBeUndefined()
+    })
+
+    it('migrates a legacy v1 full-config file by dropping fields equal to global while keeping effective values', () => {
+      fs.mkdirSync(path.dirname(storeFile()), { recursive: true })
+      fs.writeFileSync(
+        storeFile(),
+        JSON.stringify(
+          {
+            version: 1,
+            config: {
+              typeName: 'Workstream',
+              typeInitial: 'WS',
+              numberingModel: 'integer',
+              forceAssignment: false
+            },
+            workstreams: [{ tag: 'WS1', name: 'First', order: 0, cardCounter: 2 }]
+          },
+          null,
+          2
+        )
+      )
+
+      const svc = make({
+        typeName: 'Workstream',
+        typeInitial: 'W',
+        numberingModel: 'alpha',
+        forceAssignment: false
+      })
+
+      const snap = svc.getSnapshot()
+      expect(snap.version).toBe(WORKSTREAM_STORE_VERSION)
+      expect(snap.config).toEqual({
+        typeName: 'Workstream',
+        typeInitial: 'WS',
+        numberingModel: 'integer',
+        forceAssignment: false
+      })
+      expect(snap.projectConfig).toEqual({ typeInitial: 'WS', numberingModel: 'integer' })
+      expect(snap.projectOverrideActive).toBe(true)
+
+      // Migrated file on disk only keeps the fields that differed from global.
+      expect(readRaw().version).toBe(WORKSTREAM_STORE_VERSION)
+      expect(readRaw().config).toEqual({ typeInitial: 'WS', numberingModel: 'integer' })
+    })
+
+    it('migrates a legacy v1 full-config file whose fields all equal global to no override', () => {
+      fs.mkdirSync(path.dirname(storeFile()), { recursive: true })
+      fs.writeFileSync(
+        storeFile(),
+        JSON.stringify(
+          {
+            version: 1,
+            config: {
+              typeName: 'Workstream',
+              typeInitial: 'W',
+              numberingModel: 'alpha',
+              forceAssignment: false
+            },
+            workstreams: []
+          },
+          null,
+          2
+        )
+      )
+
+      const svc = make()
+      const snap = svc.getSnapshot()
+      expect(snap.version).toBe(WORKSTREAM_STORE_VERSION)
+      expect(snap.projectOverrideActive).toBe(false)
+      expect(snap.projectConfig).toBeUndefined()
+      expect(Object.prototype.hasOwnProperty.call(readRaw(), 'config')).toBe(false)
+    })
+
+    it('rejects invalid partial config fields in setProjectConfig', () => {
+      const svc = make()
+      expect(() => svc.setProjectConfig({ numberingModel: 'bogus' as 'alpha' })).toThrow(
+        /Invalid workstream config/
+      )
     })
   })
 

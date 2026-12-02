@@ -76,8 +76,7 @@
           v-else
           class="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-normal"
           :class="block.kind === 'text' && block.error ? 'text-error' : 'text-muted'"
-          >{{ block.kind === 'code' ? block.code : block.text }}</pre
-        >
+          >{{ block.kind === 'code' ? block.code : block.text }}</pre>
       </div>
     </template>
   </div>

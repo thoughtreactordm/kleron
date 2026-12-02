@@ -18,7 +18,7 @@ import type {
   MessageRef,
   OutboundMessage
 } from '../../connectors/types'
-import type { FamiliarDb } from '../../store'
+import type { FamiliarDb } from '../SquadStore'
 import type { SquadRouteOutcome } from '../../../../shared/familiar/squadThread'
 import { PROSE_LIMIT } from '../../connectors/render'
 import { SquadConnector } from '../squadConnector'
@@ -118,14 +118,12 @@ function setup(): Setup {
     }),
     toTodo: vi.fn()
   }
-  const deliver = vi.fn(
-    async (_text: string, familiar: string): Promise<SquadRouteOutcome> => ({
-      familiar,
-      by: 'name',
-      threadId: `thread-${familiar}`,
-      messageId: 'm1'
-    })
-  )
+  const deliver = vi.fn(async (_text: string, familiar: string): Promise<SquadRouteOutcome> => ({
+    familiar,
+    by: 'name',
+    threadId: `thread-${familiar}`,
+    messageId: 'm1'
+  }))
   const chat = new SquadConnector({
     hub: {
       live: () => BINDING,

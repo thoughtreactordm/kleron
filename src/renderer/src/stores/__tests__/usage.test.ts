@@ -25,8 +25,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const terminalId = streamTerminal(convId)
 
     // Mark history replay active for this conversation
-    chatStore.isReplayingHistory = true
-    chatStore.replayTerminalId = terminalId
+    chatStore.beginReplay(terminalId)
 
     // Emit an agent:usage event during history replay
     mock.emitParserEvent(
@@ -54,8 +53,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const terminalId = streamTerminal(convId)
 
     // Ensure replay is inactive
-    chatStore.isReplayingHistory = false
-    chatStore.replayTerminalId = null
+    chatStore.endReplay()
 
     // Emit live usage event
     mock.emitParserEvent(
@@ -84,8 +82,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const terminalId = streamTerminal(convId)
 
     // Phase 1: History replay pass
-    chatStore.isReplayingHistory = true
-    chatStore.replayTerminalId = terminalId
+    chatStore.beginReplay(terminalId)
 
     mock.emitParserEvent(
       streamEvent('agent:usage', terminalId, {
@@ -99,8 +96,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     expect(usageStore.getReplayCost(convId)?.turnCount).toBe(10)
 
     // Phase 2: Replay completes, user sends new message
-    chatStore.isReplayingHistory = false
-    chatStore.replayTerminalId = null
+    chatStore.endReplay()
 
     // The CLI process reports cumulative total (0.50 replay + 0.05 live) and turnCount 11
     mock.emitParserEvent(
@@ -134,8 +130,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const convId = 'conv-reset-1'
     const terminalId = streamTerminal(convId)
 
-    chatStore.isReplayingHistory = true
-    chatStore.replayTerminalId = terminalId
+    chatStore.beginReplay(terminalId)
 
     // Seed prior replay cost
     usageStore.ingestReplayCost(terminalId, 0.25, 2)

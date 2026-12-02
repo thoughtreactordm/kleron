@@ -24,8 +24,8 @@ import { CodexExecSession, codexChatSandboxArgs, codexGitWritableRoots } from '.
 
 /** The turn hooks PerTurnCliSession calls around each spawn, reached past `protected`. */
 interface TurnHooks {
-  beforeSpawn(entry: object): void
-  afterTurn(entry: object): void
+  beforeSpawn(entry: object): Promise<void>
+  afterTurn(entry: object): Promise<void>
   buildTurnArgs(entry: object): string[]
 }
 
@@ -133,15 +133,15 @@ describe('CodexExecSession git guard (S9)', () => {
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  it('undoes a planted fsmonitor and hook after a sandboxed turn, and says so', () => {
+  it('undoes a planted fsmonitor and hook after a sandboxed turn, and says so', async () => {
     const entry = entryFor(wt)
-    session.beforeSpawn(entry)
+    await session.beforeSpawn(entry)
     expect(session.buildTurnArgs(entry).join(' ')).toContain('writable_roots')
     // What a turn could do from inside the sandbox, with the git roots open.
     git(wt, 'config', 'core.fsmonitor', 'touch /tmp/pwned')
     fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nevil\n')
     git(wt, 'config', 'branch.one.remote', 'origin')
-    session.afterTurn(entry)
+    await session.afterTurn(entry)
 
     expect(() => git(repo, 'config', '--get', 'core.fsmonitor')).toThrow()
     expect(fs.existsSync(path.join(repo, '.git', 'hooks', 'pre-commit'))).toBe(false)
@@ -153,21 +153,21 @@ describe('CodexExecSession git guard (S9)', () => {
     expect(toast.description).toContain('.git/hooks/pre-commit (added, removed)')
   })
 
-  it('stays quiet when the turn changed no command key', () => {
+  it('stays quiet when the turn changed no command key', async () => {
     const entry = entryFor(wt)
-    session.beforeSpawn(entry)
+    await session.beforeSpawn(entry)
     git(wt, 'config', 'branch.one.remote', 'origin')
-    session.afterTurn(entry)
+    await session.afterTurn(entry)
     expect(h.broadcasts).toEqual([])
   })
 
-  it('leaves an unsandboxed turn alone: no roots, no guard', () => {
+  it('leaves an unsandboxed turn alone: no roots, no guard', async () => {
     h.sandbox = false
     const entry = entryFor(wt)
-    session.beforeSpawn(entry)
+    await session.beforeSpawn(entry)
     expect(session.buildTurnArgs(entry)).toContain('--dangerously-bypass-approvals-and-sandbox')
     git(wt, 'config', 'core.fsmonitor', 'mine')
-    session.afterTurn(entry)
+    await session.afterTurn(entry)
     expect(git(repo, 'config', '--get', 'core.fsmonitor')).toBe('mine')
     expect(h.broadcasts).toEqual([])
   })

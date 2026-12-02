@@ -28,7 +28,7 @@ import {
 } from '../../shared/spaces'
 import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
 import type { PermissionMode } from '../../shared/adapters/types'
-import type { ChatMessagePart, ChatMessageRole } from '../../renderer/src/types/chat'
+import type { ChatMessagePart, ChatMessageRole } from '../../shared/chat'
 import { defineTool, errMessage, textResult } from './core'
 import { gateHub, gateHubDispatch } from './gate'
 import { listSpaceEntries, resolveHubSpace, spacePmRoot, spaceStatusReport } from './spaces'

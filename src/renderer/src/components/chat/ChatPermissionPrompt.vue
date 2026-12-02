@@ -75,13 +75,24 @@
                 variant="subtle"
                 color="neutral"
               />
-              <span class="type-item-title text-default">{{ currentQuestion(req).question }}</span>
+              <span
+                :id="`question-${req.requestId}`"
+                class="type-item-title text-default"
+                >{{ currentQuestion(req).question }}</span
+              >
             </div>
-            <div class="flex flex-col gap-1">
+            <!-- Toggle buttons rather than a radio group: single- and multi-select
+                 questions share them, and aria-pressed reads correctly for both. -->
+            <div
+              role="group"
+              :aria-labelledby="`question-${req.requestId}`"
+              class="flex flex-col gap-1"
+            >
               <button
                 v-for="opt in currentQuestion(req).options"
                 :key="opt.label"
                 type="button"
+                :aria-pressed="isSelected(req.requestId, currentQuestionIndex(req), opt.label)"
                 class="flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors"
                 :class="
                   isSelected(req.requestId, currentQuestionIndex(req), opt.label)
@@ -105,11 +116,14 @@
                 >
               </button>
             </div>
-            <textarea
+            <UTextarea
               v-model="notesFor(req.requestId)[currentQuestionIndex(req)]"
-              rows="1"
+              aria-label="Note for this answer"
+              :rows="1"
+              autoresize
+              size="xs"
               placeholder="Add a note (optional)…"
-              class="mt-0.5 w-full resize-y rounded-md border border-default bg-default px-2 py-1 text-xs text-default placeholder:text-muted/60 focus:border-primary focus:outline-none"
+              class="mt-0.5 w-full"
             />
           </div>
 
@@ -160,6 +174,7 @@
       <!-- Policy-denied — Kleron already refused it; no allow control -->
       <div
         v-else-if="req.policyDenied"
+        role="alert"
         class="rounded-lg border border-error/40 bg-error/5"
       >
         <div class="flex items-center gap-2 px-3 py-2">
@@ -182,8 +197,7 @@
         </p>
         <pre
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
-          >{{ inputPreview(req) }}</pre
-        >
+          >{{ inputPreview(req) }}</pre>
         <div class="flex gap-2 border-t border-default px-3 py-2">
           <UButton
             icon="i-lucide-x"
@@ -207,8 +221,7 @@
             class="size-4 shrink-0 text-warning"
           />
           <span class="type-item-title text-highlighted"
-            >Allow <code class="font-mono">{{ req.toolName }}</code
-            >?</span
+            >Allow <code class="font-mono">{{ req.toolName }}</code>?</span
           >
         </div>
         <p
@@ -219,8 +232,7 @@
         </p>
         <pre
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
-          >{{ inputPreview(req) }}</pre
-        >
+          >{{ inputPreview(req) }}</pre>
         <div
           v-if="optionActions(req)"
           class="flex gap-2 border-t border-default px-3 py-2"

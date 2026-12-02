@@ -15,7 +15,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Callout, MathBlock, MathInline } from '@renderer/utils/proseRichBlocks'
 import { renderMermaid } from '@renderer/utils/mermaid'
 import { sanitizeArtifactSvg } from '@renderer/utils/artifactSvg'
-import { isLightColorMode } from '@renderer/codemirror/theme'
+import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 import ProseCalloutView from './ProseCalloutView.vue'
 import ProseMathView from './ProseMathView.vue'
 

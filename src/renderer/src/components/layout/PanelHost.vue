@@ -21,34 +21,38 @@
 // api.addPanel({ component: '…' }) at runtime, so the linter can't see
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
+import { defineAsyncComponent } from 'vue'
 import PanelTab from './PanelTab.vue'
 import PanelActions from './PanelActions.vue'
 import PanelTabAdd from './PanelTabAdd.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
-import TerminalPanel from '../panels/TerminalPanel.vue'
-import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
-import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
-import GitPanel from '../panels/GitPanel.vue'
-import HistoryPanel from '../panels/HistoryPanel.vue'
-import EditorPanel from '../panels/EditorPanel.vue'
-import ProsePanel from '../panels/ProsePanel.vue'
-import WikiPanel from '../panels/wiki/WikiPanel.vue'
-import PreviewPanel from '../panels/PreviewPanel.vue'
-import MediaPanel from '../panels/MediaPanel.vue'
-import ArtifactPanel from '../panels/ArtifactPanel.vue'
-import InsightsPanel from '../panels/InsightsPanel.vue'
-import WellbeingPanel from '../panels/WellbeingPanel.vue'
-import SettingsPanel from '../panels/SettingsPanel.vue'
-import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
-import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
-import WidgetPanel from '../panels/WidgetPanel.vue'
+import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
+
+// Chat and Explorer are the boot surfaces and stay eager. Every other panel
+// loads its chunk the first time Dockview mounts it, which keeps the editor
+// (@codemirror/*), terminal (@xterm/*) and katex out of the boot chunk
+// (spec-codebase-hardening D6). Agents and Git are lazy inside `panelBody`.
+const TerminalPanel = defineAsyncComponent(() => import('../panels/TerminalPanel.vue'))
+const HistoryPanel = defineAsyncComponent(() => import('../panels/HistoryPanel.vue'))
+const EditorPanel = defineAsyncComponent(() => import('../panels/EditorPanel.vue'))
+const ProsePanel = defineAsyncComponent(() => import('../panels/ProsePanel.vue'))
+const WikiPanel = defineAsyncComponent(() => import('../panels/wiki/WikiPanel.vue'))
+const PreviewPanel = defineAsyncComponent(() => import('../panels/PreviewPanel.vue'))
+const MediaPanel = defineAsyncComponent(() => import('../panels/MediaPanel.vue'))
+const ArtifactPanel = defineAsyncComponent(() => import('../panels/ArtifactPanel.vue'))
+const InsightsPanel = defineAsyncComponent(() => import('../panels/InsightsPanel.vue'))
+const WellbeingPanel = defineAsyncComponent(() => import('../panels/WellbeingPanel.vue'))
+const SettingsPanel = defineAsyncComponent(() => import('../panels/SettingsPanel.vue'))
+const DynamicTimerPanel = defineAsyncComponent(() => import('../panels/DynamicTimerPanel.vue'))
+const KanbanPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanPanel.vue'))
+const WidgetPanel = defineAsyncComponent(() => import('../panels/WidgetPanel.vue'))
 
 export default {
   components: {
     explorerPanel: FileExplorerPanel,
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
-    agentsPanel: AgentsPanelWrapper,
+    agentsPanel: AgentsPanel,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,
     prosePanel: ProsePanel,
@@ -83,20 +87,17 @@ import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
   dockviewApi,
-  isPanelDragging,
-  layoutFlipInProgress,
   isDockRebuilding,
   resolvePosition,
   cleanupEmptyEdgeGroups,
-  autoHideEdges,
   EDGE_COLLAPSED_SIZE,
   chatZoneGroup,
   chatZoneOccupant,
   pinChatZone,
   lockChatZone,
-  panelCapabilitiesFor,
-  workspaceMode
+  panelCapabilitiesFor
 } from '@renderer/stores/layout'
+import { storeToRefs } from 'pinia'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
@@ -118,6 +119,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const { workspaceMode, layoutFlipInProgress, autoHideEdges } = storeToRefs(layout)
 
 // The layout store flips `shown`; the panels inject this for their veil and
 // to tell a teardown from a close.
@@ -210,7 +212,7 @@ function endDrag(): void {
   // Let dockview finish its own drop handling before the views come back, or
   // they repaint at the layout's pre-drop bounds.
   setTimeout(() => {
-    isPanelDragging.value = false
+    layout.setPanelDragging(false)
     layout.flushPendingModeFlip()
   }, 50)
 }
@@ -234,7 +236,7 @@ function onPointerUp(e: PointerEvent): void {
 function beginDrag(panelId: string | null): void {
   releaseDragListeners?.()
   draggedPanelId = panelId
-  isPanelDragging.value = true
+  layout.setPanelDragging(true)
 
   const onEnd = (): void => endDrag()
   document.addEventListener('pointerup', onPointerUp as EventListener)
@@ -526,7 +528,20 @@ function onReady(event: DockviewReadyEvent): void {
     if (newId) terminalStore.moveTab(payload.tabId, newId, null)
   })
 
+  // Each dock group is a named region (a11y landmark), called after the panel
+  // it shows, so a screen reader can jump between groups by landmark. The
+  // layout event covers adds, removes, moves and tab switches inside a group.
+  const labelGroups = (): void => {
+    for (const group of event.api.groups) {
+      group.element.setAttribute('role', 'region')
+      group.element.setAttribute('aria-label', group.activePanel?.title ?? 'Empty panel group')
+    }
+  }
+  labelGroups()
+  event.api.onDidActivePanelChange(labelGroups)
+
   event.api.onDidLayoutChange(() => {
+    labelGroups()
     if (!isShownGrid()) return
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
@@ -666,7 +681,7 @@ onBeforeUnmount(() => {
   if (releaseDragListeners) {
     releaseDragListeners()
     releaseDragListeners = null
-    isPanelDragging.value = false
+    layout.setPanelDragging(false)
   }
   readyListeners?.abort()
   readyListeners = null
@@ -685,8 +700,20 @@ onBeforeUnmount(() => {
   background: color-mix(in oklab, var(--ui-text) 25%, transparent);
   color: var(--ui-text-highlighted);
 }
+/* Keyboard focus in every panel. text.highlighted is the one foreground the
+   colour audit holds to AA on both the window and raised surfaces in every
+   built-in theme, so the outline clears the 3:1 non-text minimum everywhere.
+   border-accented, the old value, is a border tone and barely showed. */
 .panel-host :focus-visible {
-  outline-color: var(--ui-border-accented);
+  outline-color: var(--ui-text-highlighted);
+}
+/* Nuxt UI draws a tree row's focus as a 25% primary outline on its ::before,
+   too faint to find. Draw a full outline on the row itself (FileNavTree and
+   every other UTree in a panel). */
+.panel-host [role='treeitem']:focus-visible {
+  outline: 2px solid var(--ui-text-highlighted);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
 }
 
 /* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */

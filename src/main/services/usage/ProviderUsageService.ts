@@ -11,7 +11,7 @@
 // snapshot is handed to `publish` (main pushes it on `usage:update`).
 //
 // Fetchers that run a vendor CLI on its login (`readsCliLogin`) only run while
-// `readCliLogin(brand)` says so (one switch per brand, in Settings → Accounts).
+// `readCliLogin(brand)` says so (one switch per brand, on its page in Settings → Providers).
 // Off, the service answers with a `readingOff` snapshot and never calls the
 // fetcher: no credential reads, no requests.
 //

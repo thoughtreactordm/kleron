@@ -9,7 +9,6 @@ import {
   wallDateTimeToInstant,
   type WallSlotRule
 } from '../familiar/wallClock'
-import { scheduleLoosens, type DirectiveSchedule, type ScheduledJob } from '../familiar/types'
 
 const at = (iso: string): number => Date.parse(iso)
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
@@ -229,68 +228,5 @@ describe('describeCadence and wallClockLine', () => {
     expect(wallClockLine(at('2026-10-30T12:05:00Z'), 'Europe/Berlin')).toBe(
       'Friday 2026-10-30 13:05 (Europe/Berlin)'
     )
-  })
-})
-
-describe('scheduleLoosens (P4)', () => {
-  const request = (over: Partial<ScheduledJob> = {}): ScheduledJob =>
-    ({
-      id: 'rj1',
-      kind: 'request',
-      text: 'Check open PRs.',
-      pins: [],
-      weekdays: [1, 2, 3, 4, 5],
-      times: ['08:00'],
-      enabled: true,
-      ...over
-    }) as ScheduledJob
-  const schedule = (...jobs: ScheduledJob[]): DirectiveSchedule => ({
-    timezone: 'UTC',
-    workingHours: null,
-    quietPeriods: [],
-    offerCatchUp: false,
-    jobs
-  })
-
-  it('loosens with a new job, more fires, or a job switched on', () => {
-    expect(scheduleLoosens(null, schedule(request()))).toBe(true)
-    expect(scheduleLoosens(schedule(), schedule(request()))).toBe(true)
-    expect(
-      scheduleLoosens(schedule(request()), schedule(request({ times: ['08:00', '17:00'] })))
-    ).toBe(true)
-    expect(scheduleLoosens(schedule(request()), schedule(request({ weekdays: [1, 6] })))).toBe(true)
-    expect(scheduleLoosens(schedule(request({ enabled: false })), schedule(request()))).toBe(true)
-    expect(
-      scheduleLoosens(schedule(request()), { ...schedule(request()), timezone: 'Europe/Berlin' })
-    ).toBe(true)
-  })
-
-  it('only tightens with new words, fewer fires, a job off or removed', () => {
-    expect(scheduleLoosens(schedule(request()), schedule(request({ text: 'Check PRs.' })))).toBe(
-      false
-    )
-    expect(scheduleLoosens(schedule(request()), schedule(request({ weekdays: [1] })))).toBe(false)
-    expect(scheduleLoosens(schedule(request()), schedule(request({ enabled: false })))).toBe(false)
-    expect(scheduleLoosens(schedule(request(), request({ id: 'rj2' })), schedule(request()))).toBe(
-      false
-    )
-    expect(scheduleLoosens(schedule(request()), schedule())).toBe(false)
-  })
-
-  it('loosens with any other change to an upkeep check', () => {
-    const upkeep = (over: Partial<ScheduledJob> = {}): ScheduledJob =>
-      ({
-        id: 'u1',
-        kind: 'upkeep',
-        templateId: 'doc-drift',
-        weekdays: [5],
-        times: ['16:00'],
-        enabled: true,
-        ...over
-      }) as ScheduledJob
-    expect(scheduleLoosens(schedule(upkeep()), schedule(upkeep({ options: { days: 9 } })))).toBe(
-      true
-    )
-    expect(scheduleLoosens(schedule(upkeep()), schedule(upkeep({ times: [] })))).toBe(false)
   })
 })

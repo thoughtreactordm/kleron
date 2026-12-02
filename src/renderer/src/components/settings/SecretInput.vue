@@ -4,6 +4,7 @@
       v-model="draft"
       type="password"
       :placeholder="placeholder"
+      :aria-label="ariaLabel"
       :disabled="disabled"
       autocomplete="off"
       class="min-w-0 flex-1 font-mono"
@@ -52,6 +53,8 @@ const props = defineProps<{
   disabled?: boolean
   /** Shown while nothing is saved; defaults to "Paste API key". */
   placeholder?: string
+  /** Accessible name when the input isn't inside a labelled UFormField. */
+  ariaLabel?: string
 }>()
 
 const draft = ref('')

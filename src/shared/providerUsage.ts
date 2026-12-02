@@ -70,12 +70,7 @@ export interface ProviderUsageCredits {
 
 /** Where a snapshot's numbers came from — surfaced in the popover for trust. */
 export type ProviderUsageSource =
-  | 'oauth-api'
-  | 'session-log'
-  | 'api-key'
-  | 'ide-state'
-  | 'cli-command'
-  | 'none'
+  'oauth-api' | 'session-log' | 'api-key' | 'ide-state' | 'cli-command' | 'none'
 
 /** The normalized account-level usage picture for one agent brand. */
 export interface ProviderUsageSnapshot {
@@ -471,8 +466,7 @@ export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
  * point at the key field in Settings.
  */
 export type ProviderSignIn =
-  | { kind: 'cli'; command: string }
-  | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
+  { kind: 'cli'; command: string } | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
 
 /**
  * Sign-in remedy per brand with a usage fetcher, in Accounts-list order.
@@ -499,7 +493,7 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
  * The switch for each brand whose plan usage runs its CLI on the CLI's own
  * login (`claude -p /usage`, `codex login status`) or reads
  * what that CLI wrote. Off, the brand's fetcher never runs and its
- * snapshot is `readingOff`. Shown on the brand's row in Settings → Accounts.
+ * snapshot is `readingOff`. Shown on the brand's page in Settings → Providers.
  */
 export const USAGE_LOGIN_SETTING = {
   claude: 'usage.readLogin.claude',

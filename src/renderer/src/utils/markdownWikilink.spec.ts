@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   parseWikilinkAt,
   wikilinkPlugin,
-  renderWikiMarkdown,
   WIKILINK_STATE_CLASS,
   type WikilinkResolver
 } from './markdownWikilink'
+import { renderWikiMarkdown } from './markdown'
 
 const md = new MarkdownIt().use(wikilinkPlugin)
 

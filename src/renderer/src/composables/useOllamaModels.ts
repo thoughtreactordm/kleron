@@ -15,6 +15,7 @@
 import { reactive, ref } from 'vue'
 import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
 import { notifyError } from '@renderer/utils/notifyError'
+import { createModelCatalogStore } from './createModelCatalogStore'
 
 export interface InstalledModel {
   name: string
@@ -32,7 +33,7 @@ interface PullState {
 const pulls = reactive<Record<string, PullState>>({})
 
 const installed = ref<InstalledModel[]>([])
-const installedLoading = ref(false)
+const installedLoaded = ref(false)
 const installedError = ref(false)
 const status = ref<OllamaStatus | null>(null)
 
@@ -68,21 +69,29 @@ function ensureProgressSubscription(): void {
   })
 }
 
-async function listInstalled(): Promise<void> {
-  installedLoading.value = true
-  installedError.value = false
-  try {
-    const res = await window.api.ollamaListModels()
+const installedStore = createModelCatalogStore({
+  name: 'ollama installed models',
+  fetch: () => {
+    installedError.value = false
+    return window.api.ollamaListModels()
+  },
+  apply: (res) => {
     if (res.ok) {
       installed.value = [...res.result].sort((a, b) => a.name.localeCompare(b.name))
+      installedLoaded.value = true
     } else {
       installedError.value = true
     }
-  } catch {
+  },
+  fail: () => {
     installedError.value = true
-  } finally {
-    installedLoading.value = false
   }
+})
+const installedLoading = installedStore.loading
+
+/** Re-read the daemon's installed list (after a pull or delete, or on demand). */
+function listInstalled(): Promise<void> {
+  return installedStore.load(true)
 }
 
 async function detect(): Promise<OllamaStatus> {
@@ -108,18 +117,23 @@ async function pull(model: string): Promise<void> {
   if (isPulling(model)) return
   ensureProgressSubscription()
   pulls[model] = { status: 'pulling', progress: null, error: null }
+  // Stop deletes the entry and a new pull of the same model replaces it, so a late
+  // result only touches the entry this call made.
+  const entry = pulls[model]
+  const current = (): boolean => pulls[model] === entry
 
   try {
     const res = await window.api.ollamaPull(model)
     if (res.ok) {
-      delete pulls[model]
-      if (!res.aborted) {
-        await listInstalled()
-      }
-    } else {
+      // Refresh before dropping the entry, so the pulling row turns into the installed
+      // row instead of vanishing until the list comes back.
+      if (!res.aborted) await listInstalled()
+      if (current()) delete pulls[model]
+    } else if (current()) {
       pulls[model] = { status: 'error', progress: null, error: res.error.message }
     }
   } catch (err) {
+    if (!current()) return
     pulls[model] = {
       status: 'error',
       progress: null,
@@ -158,6 +172,7 @@ function openExternal(url: string): void {
 
 export function useOllamaModels(): {
   installed: typeof installed
+  installedLoaded: typeof installedLoaded
   installedLoading: typeof installedLoading
   installedError: typeof installedError
   status: typeof status
@@ -177,6 +192,7 @@ export function useOllamaModels(): {
 } {
   return {
     installed,
+    installedLoaded,
     installedLoading,
     installedError,
     status,

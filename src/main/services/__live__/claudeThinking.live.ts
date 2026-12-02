@@ -2,7 +2,7 @@
 //
 // Spawns the real `claude` CLI with the exact base flags ClaudeStreamSession
 // uses (STREAM_INPUT_FLAGS), sends one turn that must think and then run a
-// tool, and feeds stdout through the real AgentParser. A control run drops
+// tool, and feeds stdout through the real ClaudeStreamParser. A control run drops
 // `--thinking-display` to prove the probe can tell the two apart: without it
 // the CLI omits thinking text in non-interactive mode and no `agent:thinking`
 // event is emitted. Spends real (Haiku) quota, so it only runs via
@@ -18,7 +18,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
 import { STREAM_INPUT_FLAGS } from '../claudeStreamFlags'
-import { AgentParser } from '../StreamParserService'
+import { ClaudeStreamParser as AgentParser } from '../ClaudeStreamParser'
 
 const MODEL = process.env.KLERON_PROBE_CLAUDE_MODEL ?? 'haiku'
 const PROMPT =

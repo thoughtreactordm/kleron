@@ -1,163 +1,397 @@
 <template>
-  <SettingsSection section="squad">
-    <div class="space-y-8">
-      <div
-        v-show="!filter"
-        class="flex flex-col gap-3"
-      >
-        <UAlert
-          v-if="!squadOn"
-          color="neutral"
-          variant="subtle"
-          icon="i-lucide-power"
-          title="Familiars are off"
-          description="Your picks below are kept. Activate Familiars to start the squad."
-          :actions="[
-            {
-              label: 'Activate Familiars',
-              icon: 'i-lucide-play',
-              color: 'primary',
-              variant: 'soft',
-              onClick: () => (activateOpen = true)
-            }
-          ]"
+  <!-- The Squad tab (spec-settings-squad). Each Familiar (SQ4) and the Discord chat app
+       (SQ6) is a row that drills into its own page through the shared shell. -->
+  <SettingsDrill
+    v-model="openId"
+    section="squad"
+    :item-label="itemLabel"
+    fallback-label="Familiar"
+    :filter="filter"
+  >
+    <template #list="{ glowId, open }">
+      <div class="space-y-10">
+        <!-- Familiars: the master switch. On goes through Meet your squad (U10, U12). -->
+        <section
+          v-show="vis('familiar.enabled')"
+          class="space-y-3"
+        >
+          <p class="type-section-label">Familiars</p>
+          <UFormField
+            :id="settingRowId('familiar.enabled')"
+            :label="label('familiar.enabled')"
+            :description="desc('familiar.enabled')"
+          >
+            <template #hint>
+              <SettingTierBadge setting-key="familiar.enabled" />
+            </template>
+            <USwitch v-model="squadOn" />
+          </UFormField>
+          <UAlert
+            v-if="!squadOn"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-power"
+            title="Familiars are off"
+            description="Your picks below are kept. Activate Familiars to start the squad."
+            :actions="[
+              {
+                label: 'Activate Familiars',
+                icon: 'i-lucide-play',
+                color: 'primary',
+                variant: 'soft',
+                onClick: () => (activateOpen = true)
+              }
+            ]"
+          />
+        </section>
+
+        <!-- The roster stays live while the squad is off: you pick who starts. -->
+        <SquadList
+          :filter="filter"
+          :glow="glowId"
+          @open="(id) => openAt(id, FAMILIAR_PAGE_FIELDS, open)"
         />
-        <SquadList />
-        <SquadActivateModal v-model:open="activateOpen" />
-      </div>
 
-      <div
-        v-show="anyVis(...CAP_KEYS)"
-        class="space-y-2"
-      >
-        <div class="mb-4">
-          <p class="type-section-label text-muted">Caps</p>
-          <p class="type-supporting text-muted">
-            Each is a default, not a ceiling. Raise any of them at your own risk: it's your call on
-            your attention, quota and machine.
-          </p>
-        </div>
-        <UFormField
-          v-for="key in CAP_KEYS"
-          v-show="vis(key)"
-          :key="key"
-          :label="label(key)"
-          :description="META[key].description"
+        <!-- Everything below follows the tab's one off rule (SQ2): disabled, still readable. -->
+        <fieldset
+          :disabled="!squadOn"
+          class="min-w-0 space-y-10 transition-opacity"
+          :class="!squadOn && 'opacity-50'"
         >
-          <UInputNumber
-            :model-value="settingsStore.get(key)"
-            :min="META[key].min"
-            :max="META[key].max"
-            :step="META[key].step"
-            :format-options="FORMATS[key]"
-            class="w-40"
-            @update:model-value="setNumber(key, $event)"
-          />
-        </UFormField>
-      </div>
+          <section
+            v-show="anyVis(...CAPS.map((m) => m.key))"
+            class="space-y-2"
+          >
+            <div class="mb-4">
+              <p class="type-section-label">Caps</p>
+              <p class="type-supporting text-muted">
+                Each is a default, not a ceiling. Raise any of them at your own risk: it's your call
+                on your attention, quota and machine.
+              </p>
+            </div>
+            <UFormField
+              v-for="m in CAPS"
+              v-show="vis(m.key)"
+              :id="settingRowId(m.key)"
+              :key="m.key"
+              :label="label(m.key)"
+              :description="desc(m.key)"
+            >
+              <UInputNumber
+                :model-value="settingsStore.get(m.key) as number"
+                v-bind="settingBounds(m.key)"
+                :format-options="formatOf(m.key, m.max)"
+                class="w-40"
+                @update:model-value="setNumber(m.key, $event)"
+              />
+            </UFormField>
+          </section>
 
-      <div
-        v-show="anyVis(...PING_KEYS)"
-        class="space-y-2"
-      >
-        <div class="mb-4">
-          <p class="type-section-label text-muted">Pings</p>
-          <p class="type-supporting text-muted">
-            What the squad tells you about while you're away from Kleron: on your phone through
-            Settings → Notifications → Phone, and in the chat app below. Nothing pings while you're
-            looking at Kleron.
-          </p>
-        </div>
-        <UFormField
-          v-for="key in PING_KEYS"
-          v-show="vis(key)"
-          :key="key"
-          :label="label(key)"
-          :description="descriptionOf(key)"
+          <section
+            v-show="anyVis(...PINGS.map((m) => m.key))"
+            class="space-y-2"
+          >
+            <div class="mb-4">
+              <p class="type-section-label">Pings</p>
+              <p class="type-supporting text-muted">
+                What the squad tells you about while you're away from Kleron: on your phone through
+                Settings → Notifications → Phone, and in the chat app below. Nothing pings while
+                you're looking at Kleron.
+              </p>
+            </div>
+            <UFormField
+              v-for="m in PINGS"
+              v-show="vis(m.key)"
+              :id="settingRowId(m.key)"
+              :key="m.key"
+              :label="label(m.key)"
+              :description="desc(m.key)"
+            >
+              <USwitch
+                :model-value="!!settingsStore.get(m.key)"
+                @update:model-value="setBool(m.key, $event)"
+              />
+            </UFormField>
+          </section>
+
+          <InventoryList
+            v-show="chatAppShown"
+            title="Chat app"
+            :groups="chatAppGroups"
+            :columns="chatAppColumns"
+            drill
+            :glow="glowId"
+            :filterable="false"
+            :empty="{ icon: 'i-lucide-message-circle', title: 'No chat apps' }"
+            @open="(r) => openAt(r.id, DISCORD_ENTRIES, open)"
+          >
+            <template #glyph-cell="{ row }">
+              <UIcon
+                name="simple-icons:discord"
+                class="size-5 block"
+                :class="row.original.status.dot === 'off' ? 'text-dimmed' : 'text-muted'"
+              />
+            </template>
+
+            <template #name-cell="{ row }">
+              <div class="min-w-0">
+                <p class="type-item-title truncate">{{ row.original.name }}</p>
+                <p
+                  v-if="row.original.notes.length"
+                  class="text-xs text-highlighted truncate max-w-sm"
+                >
+                  {{ row.original.notes.join(' · ') }}
+                </p>
+              </div>
+            </template>
+
+            <!-- Justify the block right, not just its text, so the detail sits under the status. -->
+            <template #status-cell="{ row }">
+              <div class="flex justify-end">
+                <div class="min-w-0 text-right">
+                  <div class="flex items-center justify-end gap-2">
+                    <StatusDot
+                      :status="row.original.status.dot"
+                      :label="row.original.status.text"
+                    />
+                    <span class="text-sm whitespace-nowrap">{{ row.original.status.text }}</span>
+                  </div>
+                  <p
+                    v-if="row.original.status.detail"
+                    class="text-xs text-muted truncate max-w-64"
+                  >
+                    {{ row.original.status.detail }}
+                  </p>
+                </div>
+              </div>
+            </template>
+          </InventoryList>
+
+          <SquadMemoryList v-show="vis('squad.memory')" />
+
+          <SquadAppSettings :filter="filter" />
+        </fieldset>
+      </div>
+      <SquadActivateModal v-model:open="activateOpen" />
+    </template>
+
+    <template #crumb="{ id }">
+      <span class="flex items-center gap-2 min-w-0">
+        <UIcon
+          v-if="id === 'discord'"
+          name="simple-icons:discord"
+          class="size-5 shrink-0 text-muted"
+        />
+        <FamiliarAvatar
+          v-else-if="openFamiliar"
+          :look="squadLook(openFamiliar)"
+          expression="idle"
+          :size="28"
+          class="shrink-0"
+        />
+        <UIcon
+          v-else
+          name="i-lucide-file-warning"
+          class="size-6 shrink-0 text-error"
+        />
+        <span
+          class="truncate"
+          :class="id !== 'discord' && !openFamiliar && 'font-mono'"
+          >{{ itemLabel }}</span
         >
-          <USwitch
-            :model-value="!!settingsStore.get(key)"
-            @update:model-value="setBool(key, $event)"
-          />
-        </UFormField>
-      </div>
+      </span>
+    </template>
 
-      <SquadMemoryList v-show="!filter" />
+    <template #actions="{ id }">
+      <SquadFamiliarMenu
+        v-if="id !== 'discord'"
+        :id="id"
+      />
+    </template>
 
-      <SquadChatApp :filter="filter" />
-    </div>
-  </SettingsSection>
+    <template #detail="{ id }">
+      <fieldset
+        v-if="id === 'discord'"
+        :disabled="!squadOn"
+        class="min-w-0 transition-opacity"
+        :class="!squadOn && 'opacity-50'"
+      >
+        <SquadChatApp :connector="connector" />
+      </fieldset>
+      <SquadFamiliarPage
+        v-else
+        :id="id"
+      />
+    </template>
+  </SettingsDrill>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { SETTINGS_METADATA } from '@shared/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { computed, ref, watch } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
+import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+import {
+  settingBounds,
+  settingNumberValue,
+  useSettingsFields
+} from '@renderer/composables/useSettingsFields'
+import { ALLOWANCE_FORMAT, ALLOWANCE_KEY } from '@renderer/composables/useSquadAllowance'
+import { itemEntries, itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
+import { searchEntry } from '@renderer/composables/useSettingsSearch'
+import {
+  connectorStatus,
+  useFamiliarConnector,
+  type ConnectorStatusView
+} from '@renderer/composables/useFamiliarConnector'
+import type { InventoryGroup } from '@renderer/composables/useInventoryList'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { FAMILIAR_PAGE_FIELDS } from '@renderer/composables/useSquadRoster'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
-import SettingsSection from './SettingsSection.vue'
+import FamiliarAvatar from '../panels/familiar/avatar/FamiliarAvatar.vue'
+import SettingsDrill from './SettingsDrill.vue'
+import InventoryList from './InventoryList.vue'
+import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
 import SquadMemoryList from './SquadMemoryList.vue'
+import SquadAppSettings from './SquadAppSettings.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
+import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
+import SquadFamiliarPage from './SquadFamiliarPage.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label } = useSettingsFields(props)
+const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
-/** Every `familiar.squad.*` setting (spec-familiar-squad §5, R7), in the order they matter. */
-const CAP_KEYS = [
-  'familiar.squad.maxDomains',
-  'familiar.squad.maxConcurrent',
-  'familiar.squad.allowanceUsdPerWeek',
-  'familiar.squad.quotaReserve',
-  'familiar.squad.maxTries',
-  'familiar.squad.routingConfidence',
-  'familiar.squad.threadTokenBudget'
-] as const
-type CapKey = (typeof CAP_KEYS)[number]
-
-const META = Object.fromEntries(
-  CAP_KEYS.map((key) => {
-    const m = SETTINGS_METADATA.find((s) => s.key === key)
-    return [key, { description: m?.description, min: m?.min, max: m?.max, step: m?.step }]
-  })
-) as Record<CapKey, { description?: string; min?: number; max?: number; step?: number }>
+// Caps and pings come straight from the metadata `squad` group (SQ7), in its order.
+const SQUAD_KEYS = SETTINGS_METADATA.filter((m) => m.group === 'squad' && !m.hidden)
+const CAPS = SQUAD_KEYS.filter((m) => m.key.startsWith('familiar.squad.'))
+const PINGS = SQUAD_KEYS.filter((m) => m.key.startsWith('familiar.notify.'))
 
 const PERCENT: Intl.NumberFormatOptions = { style: 'percent', maximumFractionDigits: 0 }
-const FORMATS: Partial<Record<CapKey, Intl.NumberFormatOptions>> = {
-  'familiar.squad.allowanceUsdPerWeek': {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2
-  },
-  'familiar.squad.quotaReserve': PERCENT,
-  'familiar.squad.routingConfidence': PERCENT
+
+/** Money is the allowance; a 0–1 fraction reads as a percentage. */
+function formatOf(key: string, max?: number): Intl.NumberFormatOptions | undefined {
+  if (key === ALLOWANCE_KEY) return ALLOWANCE_FORMAT
+  return max === 1 ? PERCENT : undefined
 }
 
-/** The squad's event set (WS37-25, spec-familiar-squad §8, U32): ntfy and the chat app. */
-const PING_KEYS = [
-  'familiar.notify.needsYou',
-  'familiar.notify.brief',
-  'familiar.notify.done',
-  'familiar.notify.stuck'
-] as const
-type PingKey = (typeof PING_KEYS)[number]
-
-const descriptionOf = (key: PingKey): string | undefined =>
-  SETTINGS_METADATA.find((s) => s.key === key)?.description
-
-async function setBool(key: PingKey, value: boolean): Promise<void> {
+async function setBool(key: keyof SettingsSchema, value: boolean): Promise<void> {
   await settingsStore.set(key, value)
 }
 
-const squadOn = computed(() => !!settingsStore.get('familiar.enabled'))
+/** A cleared input goes back to the default instead of being dropped (SQ7). */
+async function setNumber(
+  key: keyof SettingsSchema,
+  value: number | null | undefined
+): Promise<void> {
+  await settingsStore.set(key, settingNumberValue(key, value))
+}
+
+/** The master switch: on opens Meet your squad, the one activate modal on the tab (SQ1). */
 const activateOpen = ref(false)
+const squadOn = computed({
+  get: () => !!settingsStore.get('familiar.enabled'),
+  set: (on: boolean) => {
+    if (on) activateOpen.value = true
+    // The store reports a failed write itself.
+    else void settingsStore.set('familiar.enabled', false)
+  }
+})
 
-async function setNumber(key: CapKey, value: number | null | undefined): Promise<void> {
-  if (typeof value !== 'number' || Number.isNaN(value)) return
-  await settingsStore.set(key, value)
+// ── Pages: a Familiar (SQ4) or the chat app (SQ6) ───────────────────────────
+
+const squad = useSquadStatusStore()
+
+/** The page drilled into: `discord`, a Familiar's id or a broken file's stem; null shows the list. */
+const openId = ref<string | null>(null)
+const openFamiliar = computed(() => squad.list?.familiars.find((f) => f.id === openId.value))
+
+const itemLabel = computed(() => {
+  const id = openId.value
+  if (id === 'discord') return 'Discord'
+  if (openFamiliar.value) return openFamiliar.value.name
+  return id ? `${id}.md` : undefined
+})
+
+// A deep link can land before the list loads; once it has, an id it doesn't hold (or a
+// Familiar just removed from its page) goes back to the list.
+watch([openId, () => squad.list], ([id, list]) => {
+  if (id == null || id === 'discord' || !list) return
+  if (!list.familiars.some((f) => f.id === id) && !list.broken.some((b) => b.id === id)) {
+    openId.value = null
+  }
+})
+
+/** In search, a page opens at its first matched field (RS14). */
+async function openAt(
+  id: string,
+  entries: readonly string[],
+  open: (id: string) => Promise<void>
+): Promise<void> {
+  const filter = props.filter
+  const matched = filter ? entries.find((e) => filter.has(e)) : undefined
+  await open(id)
+  if (matched) {
+    document
+      .getElementById(settingRowId(matched))
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
 }
+
+// ── The chat app (SQ6, SQ9) ─────────────────────────────────────────────────
+
+const connector = useFamiliarConnector()
+
+interface ChatAppRow {
+  id: string
+  name: string
+  status: ConnectorStatusView
+  /** In search: the matched entries on this row's page (RS14's pattern). */
+  notes: string[]
+}
+
+const DISCORD_ENTRIES = itemEntries('squad', 'discord')
+
+function notesFor(entries: string[]): string[] {
+  const filter = props.filter
+  if (!filter) return []
+  const matched = entries.filter((id) => filter.has(id))
+  // A section-wide match hits every field: notes then say nothing, so leave them off.
+  if (matched.length === entries.length) return []
+  return matched.map((id) => searchEntry(id)?.label ?? id)
+}
+
+const chatAppShown = computed(
+  () => !props.filter || !!itemsMatching(props.filter, 'squad')?.has('discord')
+)
+
+const chatAppGroups = computed<InventoryGroup<ChatAppRow>[]>(() => [
+  {
+    id: 'chat-apps',
+    items: [
+      {
+        id: 'discord',
+        name: 'Discord',
+        status: connectorStatus(
+          connector.chat.value,
+          !!settingsStore.get('familiar.connector.enabled'),
+          squadOn.value
+        ),
+        notes: notesFor(DISCORD_ENTRIES)
+      }
+    ]
+  }
+])
+
+const chatAppColumns: TableColumn<ChatAppRow>[] = [
+  { id: 'glyph', meta: { class: { td: 'w-10 pr-0' } } },
+  { id: 'name' },
+  { id: 'status' }
+]
 </script>

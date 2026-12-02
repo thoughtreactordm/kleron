@@ -21,7 +21,7 @@
 import { randomBytes } from 'node:crypto'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
-import type { DelegateRunResult } from './runners'
+import type { DelegateRunResult } from './runnerCore'
 import type { DelegateEscalation } from './router/resolveDelegate'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
@@ -415,7 +415,7 @@ export class DelegateJobService {
     if (jobId) this.enqueue(conversationId, jobId)
     const queue = this.queues.get(conversationId)
     if (!queue) return
-    for (let i = 0; i < queue.length; ) {
+    for (let i = 0; i < queue.length;) {
       if (this.runningCount(conversationId) >= CONCURRENCY_PER_CONVERSATION) return
       const job = this.jobs.get(queue[i])
       const key = job && this.exclusiveKey?.(job.model)

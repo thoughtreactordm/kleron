@@ -7,7 +7,7 @@ import { buildEditSliceDiff } from '../../../shared/editSliceDiff'
 // Electron-free ([[vitest-no-electron-stub]]).
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
-const { AgentParser } = await import('../StreamParserService')
+const { CursorStreamParser: AgentParser } = await import('../CursorStreamParser')
 
 /** Drive an AgentParser with raw NDJSON frames and collect every StreamEvent. */
 function run(frames: object[]): StreamEvent[] {

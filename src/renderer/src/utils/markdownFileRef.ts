@@ -31,17 +31,15 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   // Only trigger at the start of a potential path character
   const ch = state.src.charCodeAt(state.pos)
   // Must start with alphanum, dot, slash, or backslash
-  if (
-    !(
-      (ch >= 0x61 && ch <= 0x7a) || // a-z
-      (ch >= 0x41 && ch <= 0x5a) || // A-Z
-      (ch >= 0x30 && ch <= 0x39) || // 0-9
-      ch === 0x2e || // .
-      ch === 0x2f || // /
-      ch === 0x5c || // \
-      ch === 0x5f // _
-    )
-  )
+  if (!(
+    (ch >= 0x61 && ch <= 0x7a) || // a-z
+    (ch >= 0x41 && ch <= 0x5a) || // A-Z
+    (ch >= 0x30 && ch <= 0x39) || // 0-9
+    ch === 0x2e || // .
+    ch === 0x2f || // /
+    ch === 0x5c || // \
+    ch === 0x5f // _
+  ))
     return false
 
   // Must not be preceded by '%' (e.g. %20 in URL) or '://' (e.g. file:// or https://)

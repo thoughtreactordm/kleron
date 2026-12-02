@@ -19,8 +19,8 @@ import type {
   MessageRef,
   OutboundMessage
 } from '../connectors/types'
-import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import type { ConnectorTables } from '../connectors/connectorTables'
+import { openSquadStore } from './squadDbHarness'
 
 class FakeConnector implements ChatConnector {
   readonly provider = 'discord' as const
@@ -75,7 +75,7 @@ afterEach(() => {
 
 interface Setup {
   hub: ConnectorHub
-  store: FamiliarStore
+  store: ConnectorTables
   adapter: FakeConnector
   platform: () => FakePlatform
   dropToken: () => void
@@ -84,14 +84,12 @@ interface Setup {
 }
 
 function setup(over: Partial<ConnectorConfig> = {}): Setup {
-  const { db, store } = openStore()
+  const { db, store: squad } = openSquadStore()
+  const store = squad.connector
   closers.push(() => db.close())
   const config: ConnectorConfig = {
     enabled: true,
     provider: 'discord',
-    detail: 'summaries',
-    allowApprove: true,
-    events: { approval: true, parked: true, finished: true, brief: true },
     ...over
   }
   const adapter = new FakeConnector()
@@ -110,7 +108,7 @@ function setup(over: Partial<ConnectorConfig> = {}): Setup {
   })
   return {
     hub,
-    store: store as FamiliarStore,
+    store,
     adapter,
     platform: () => platform!,
     dropToken: () => {

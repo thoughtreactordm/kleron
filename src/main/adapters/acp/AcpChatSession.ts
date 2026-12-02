@@ -47,42 +47,25 @@ import {
   PROTOCOL_VERSION,
   RequestError,
   type AnyMessage,
-  type ClientCapabilities,
   type ClientConnection,
   type ContentBlock,
-  type CreateTerminalRequest,
-  type CreateTerminalResponse,
   type InitializeResponse,
   type JsonRpcId,
-  type KillTerminalRequest,
-  type KillTerminalResponse,
   type McpServer,
   type PromptResponse,
-  type ReadTextFileRequest,
-  type ReadTextFileResponse,
-  type ReleaseTerminalRequest,
-  type ReleaseTerminalResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
   type SessionNotification,
-  type Stream,
-  type TerminalOutputRequest,
-  type TerminalOutputResponse,
-  type WaitForTerminalExitRequest,
-  type WaitForTerminalExitResponse,
-  type WriteTextFileRequest,
-  type WriteTextFileResponse
+  type Stream
 } from '@agentclientprotocol/sdk'
 import type { AgentImageBlock } from '../../../shared/agentImages'
 import {
   modeSkipsHost,
   type ClaudePermissionMode,
   type PermissionDecision,
-  type PermissionHandler,
   type ToolGate
 } from '../../../shared/permissions'
-import type { KleronToolProfile } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { initialStallState, planStallResponse, type StallState } from './stallWatchdog'
 import type { AcpExit, AcpProcess } from './acpProcess'
@@ -91,17 +74,21 @@ import {
   createAcpEventState,
   normalizeAcpUpdate,
   settleAcpTurn,
-  type AcpEvent,
   type AcpEventState
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
-import {
-  AcpPermissions,
-  acpGateAllowed,
-  acpHandlerDecide,
-  type AcpDecide,
-  type AcpPermissionDialect
-} from './permissions'
+import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
+import type {
+  AcpPermissionMode,
+  AcpConfig,
+  AcpClientSide,
+  AcpLinkContext,
+  AcpChatProfile,
+  AcpSessionDeps,
+  AcpMcpAttachment,
+  AcpStartOpts
+} from './chatProfile'
+import { AcpPermissions, acpGateAllowed, acpHandlerDecide } from './permissions'
 
 /**
  * The fs/terminal requests a profile's client side answers. Anything else but
@@ -132,216 +119,11 @@ const DEFAULT_CANCEL_GRACE_MS = 5000
 /** How long to wait for the exit status after the transport drops. */
 const EXIT_STATUS_WAIT_MS = 1000
 
-/** Kleron's composer modes, as they apply to an ACP agent. */
-export type AcpPermissionMode = 'default' | 'auto' | 'plan'
-
-/** The agent's session config options, as last reported (`select` options only). */
-export interface AcpConfig {
-  values: Map<string, string>
-  choices: Map<string, string[]>
-  /** The last non-plan `mode`, to return to when Kleron leaves Plan. */
-  baseMode: string | undefined
-  /** Standard ACP `models.availableModels` ids, when the agent lists them (agy does). */
-  models: string[] | undefined
-  /** Standard ACP `models.currentModelId`: the session's own default. */
-  currentModel: string | undefined
-}
-
-/** What Kleron asks of a session: the composer's model, effort and mode. */
-export interface AcpWanted {
-  mode: AcpPermissionMode
-  model: string | undefined
-  /** Kleron's effort level; the profile maps it onto what the model advertises. */
-  effort: string | undefined
-}
-
-/**
- * The client side of `fs/*` and `terminal/*` an agent may call (Kiro's
- * `clientTools.ts`), with the approval bookkeeping its terminals need.
- */
-export interface AcpClientSide {
-  readonly terminalCount: number
-  readTextFile(params: ReadTextFileRequest): Promise<ReadTextFileResponse>
-  writeTextFile(params: WriteTextFileRequest): Promise<WriteTextFileResponse>
-  createTerminal(
-    params: CreateTerminalRequest
-  ): CreateTerminalResponse | Promise<CreateTerminalResponse>
-  terminalOutput(
-    params: TerminalOutputRequest
-  ): TerminalOutputResponse | Promise<TerminalOutputResponse>
-  waitForExit(params: WaitForTerminalExitRequest): Promise<WaitForTerminalExitResponse>
-  killTerminal(params: KillTerminalRequest): Promise<KillTerminalResponse>
-  releaseTerminal(
-    params: ReleaseTerminalRequest
-  ): ReleaseTerminalResponse | Promise<ReleaseTerminalResponse>
-  /** Recorded before the reply goes out: a `terminal/create` may follow it. */
-  onPermissionAnswered(params: RequestPermissionRequest, response: RequestPermissionResponse): void
-  endTurn(): void
-  killAll(): Promise<unknown>
-  releaseAll(): Promise<unknown>
-  clear(): void
-}
-
-/** What the session hands a profile hook about the process being opened. */
-export interface AcpLinkContext<P extends AcpProcess> {
-  conversationId: string
-  proc: P
-  /** A permission handler or tool gate answers this session (a Familiar's run). */
-  gated: boolean
-  conn: ClientConnection
-  emit(partial: AcpEvent): void
-  log(event: string, meta?: Record<string, unknown>): void
-  /** Run a request so a dropped transport rejects only once the exit is known. */
-  request<T>(send: () => Promise<T>): Promise<T>
-}
-
-/** Everything one agent does differently. */
-export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
-  dialect: AcpPermissionDialect
-  /** `[KiroAcpSession]`: the log line prefix. */
-  logTag: string
-  /** Where the turn timeout is set, for the stall warning ("Settings → … → Turn Timeout"). */
-  turnTimeoutSetting: string
-  clientCapabilities: ClientCapabilities
-  /**
-   * After `initialize`, before any session opens: the version gate and the
-   * sign-in. Throw {@link AcpLinkError} with an actionable message to refuse.
-   */
-  afterInitialize?(ctx: AcpLinkContext<P>, init: InitializeResponse): Promise<void>
-  /** `_meta` for `session/new`: initial values the agent takes there. */
-  newSessionMeta?(wanted: AcpWanted): Record<string, unknown> | undefined
-  /** Every new/load/fork result, after the session id is known. */
-  onSessionOpened?(ctx: AcpLinkContext<P>, result: unknown): void
-  /** A `session/load` replay the agent marks as such. Unmarked replay is caught regardless. */
-  isReplay?(update: SessionNotification['update']): boolean
-  /** The config the session should run with, in the order to set it. */
-  configFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]>
-  /** The Kleron model ids this session offers, or undefined before it says. */
-  offeredModels(config: AcpConfig): string[] | undefined
-  /** An exit (or a failed spawn) as the user can act on it. */
-  describeExit(exit: AcpExit | null, stderr: string[], proc: P): string
-  /** A failed `session/new`, when the profile can say more. */
-  describeStartError?(err: unknown, proc: P): string | undefined
-  /** Agent notifications under the profile's vendor prefix (`_kiro/`). */
-  vendorPrefix?: string
-  onVendorNotification?(
-    method: string,
-    params: unknown,
-    ctx: {
-      /** The Kleron MCP server this process was given, if any. */
-      kleronServer: string | undefined
-      reportMcpStatus(status: string, error?: string): void
-    }
-  ): void
-  /** Client fs/terminal handlers. Unset: none registered (advertise them off). */
-  clientSide?(opts: {
-    roots(): readonly string[]
-    sessionId(): string | undefined
-    spawnEnv(): Record<string, string>
-    log(event: string, meta?: Record<string, unknown>): void
-  }): AcpClientSide
-  /**
-   * A reply the agent sends as text when the model call failed (agy's
-   * `⚠ agent executor error:`). Such a turn ends with this card, not the text.
-   */
-  turnFailure?: { matches(text: string): boolean; describe(text: string, proc: P): string }
-  /**
-   * The agent ends its turn, without a reply, when a permission request is
-   * rejected (agy, WS40-8). The chat then says so instead of looking stalled.
-   */
-  rejectionEndsTurn?: boolean
-}
-
-export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
-  /**
-   * Spawn the agent in `cwd` for `conversationId`. Tests hand back the fake
-   * ACP agent. May be async (agy places its chat hook first, WS40-11).
-   */
-  spawn(cwd: string, onStderrLine: (line: string) => void, conversationId: string): P | Promise<P>
-  emit(event: StreamEvent): void
-  /** Renderer broadcast for non-parser channels (`terminal:exit`). */
-  broadcast(channel: string, payload: unknown): void
-  turnTimeoutMs(): number
-  idleTimeoutMs(): number
-  resolveCwd(cwd: string | undefined): string
-  clientVersion(): string
-  /** Env for client terminals (`buildAgentSpawnEnv` in the app). */
-  spawnEnv(): Record<string, string>
-  /**
-   * Issue the Kleron MCP endpoint for one process, or null when MCP is off.
-   * Called once per spawn; the attachment is released when that process goes.
-   */
-  attachMcp?(opts: {
-    conversationId: string
-    terminalId: string
-    agentLabel: string
-    cwd: string
-    /** The PM root the session's Kleron tools are bound to; unset → the open project. */
-    projectRoot?: string
-    /** The Kleron tool set to expose (WS31-10); unset → the chat's. */
-    toolProfile?: KleronToolProfile
-  }): Promise<AcpMcpAttachment | null>
-  /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
-  modeSteer?(cwd: string, conversationId: string): string | null
-  /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
-  additionalDirectories?(conversationId: string): string[]
-  /** Every live update, after it is normalized. Replay never reaches it. */
-  onUpdate?(conversationId: string, update: SessionNotification['update']): void
-  /** Every config the agent reports (new/load/set responses, `config_option_update`): the catalog cache. */
-  onConfigOptions?(options: readonly SessionConfigOption[]): void
-  /** The agent's default model per the catalog, for a selection it no longer advertises. */
-  defaultModel?(): string | undefined
-  /**
-   * Claim the conversation's blocking-interaction slot, show the card and
-   * await the user (`requestKleronDecision` in the app). Without it every
-   * request that passes Kleron's policy is rejected once.
-   */
-  requestDecision?: AcpDecide
-  /** `chat.allowAutoPermission` (WS24-9). False turns a requested Auto into Default. */
-  allowAutoPermission?(): boolean
-  /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
-  onProcessExit?(conversationId: string): void
-  /** A conversation's session was stopped for good (WS28-8 revokes its MCP bridge). */
-  onSessionEnd?(conversationId: string): void
-  log?(event: string, conversationId: string, meta?: Record<string, unknown>): void
-  /** Test overrides. */
-  watchdogTickMs?: number
-  cancelGraceMs?: number
-}
-
-/** A live Kleron MCP endpoint, as the agent is told about it. */
-export interface AcpMcpAttachment {
-  server: McpServer
-  /** Revoke the endpoint. Idempotent. */
-  release(): void
-}
-
-export interface AcpStartOpts {
-  conversationId: string
+/** What `session/new`, `load` and `fork` share. */
+interface AcpSessionParams {
   cwd: string
-  model?: string
-  /** Kleron's effort level, applied only where the model advertises it. */
-  effort?: string
-  resumeSessionId?: string
-  /**
-   * With `resumeSessionId`: fork that session instead of continuing it. The new
-   * session gets the history under a new id; the original is left as it was
-   * (Continue in chat, spec-familiar §13 Q6). Agents that can't fork start fresh.
-   */
-  forkSession?: boolean
-  agentLabel?: string
-  /** Binds the session's Kleron tools to this PM root (WS31-5); unset → the open project. */
-  projectRoot?: string
-  /** Answers every `session/request_permission` main-side instead of the card (WS31-8). */
-  permissionHandler?: PermissionHandler
-  /**
-   * Decides every `session/request_permission` first (a Familiar run, WS31-9),
-   * ahead of the Kleron MCP auto-allow. What it allows is allowed once, with
-   * no card, unless a `permissionHandler` also has a say.
-   */
-  toolGate?: ToolGate
-  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10). */
-  toolProfile?: KleronToolProfile
+  mcpServers: McpServer[]
+  additionalDirectories?: string[]
 }
 
 /** A live process plus its ACP connection. Replaced on re-spawn. */
@@ -387,12 +169,11 @@ interface AcpTurn {
   resolveDone: () => void
 }
 
-interface AcpEntry<P extends AcpProcess> {
+interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
   conversationId: string
   terminalId: string
   cwd: string
   projectRoot: string | undefined
-  toolProfile: KleronToolProfile | undefined
   model: string | undefined
   effort: string | undefined
   agentLabel: string
@@ -432,9 +213,7 @@ interface AcpEntry<P extends AcpProcess> {
   mcpWarned: boolean
   /** The mode steer this session last saw; reset when a new session starts. */
   modeSteerSent: string | undefined
-  dead: boolean
   startedEmitted: boolean
-  idleTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
 }
 
@@ -452,7 +231,7 @@ function bump(map: Map<string, number>, key: string): void {
 const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export class AcpChatSession<P extends AcpProcess = AcpProcess> {
-  private sessions = new Map<string, AcpEntry<P>>()
+  private sessions = new SessionRegistry<AcpEntry<P>>()
   /** Background reaps still terminating a child; awaited by `whenIdle()`. */
   private reaping = new Set<Promise<unknown>>()
   private readonly log: NonNullable<AcpSessionDeps['log']>
@@ -508,7 +287,6 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       terminalId: `stream:${conversationId}`,
       cwd,
       projectRoot: opts.projectRoot,
-      toolProfile: opts.toolProfile,
       model: opts.model?.trim() || undefined,
       effort: opts.effort?.trim() || undefined,
       agentLabel: opts.agentLabel ?? this.name,
@@ -540,7 +318,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       modeSteerSent: undefined,
       dead: false,
       startedEmitted: false,
-      idleTimer: null,
+      idle: this.idleTimerFor(conversationId),
       startedAt: Date.now()
     }
     this.sessions.set(conversationId, entry)
@@ -560,7 +338,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.emit(entry, { type: 'agent:error', message })
       throw new Error(message)
     }
-    this.resetIdleTimer(entry)
+    entry.idle.reset()
     return entry.terminalId
   }
 
@@ -598,7 +376,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       resolveDone
     }
     entry.turn = turn
-    this.clearIdleTimer(entry)
+    entry.idle.clear()
     this.emit(entry, {
       type: 'turn:start',
       message: '',
@@ -653,7 +431,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.sessions.delete(conversationId)
     this.log('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.dead = true
-    this.clearIdleTimer(entry)
+    entry.idle.clear()
     const turn = entry.turn
     if (turn) this.finishTurn(entry, turn)
     entry.permissions.cancelAll('stop')
@@ -673,8 +451,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   }
 
   isAlive(conversationId: string): boolean {
-    const entry = this.sessions.get(conversationId)
-    return !!entry && !entry.dead
+    return this.sessions.isAlive(conversationId)
   }
 
   getSessionId(conversationId: string): string | undefined {
@@ -693,7 +470,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   }
 
   stopAll(): void {
-    for (const conversationId of Array.from(this.sessions.keys())) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
   }
 
   /** Resolves once every reaped child has exited. For tests and shutdown. */
@@ -711,7 +488,81 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return entry.connecting
   }
 
+  /**
+   * Spawn the agent, initialize it, and open its session: fork a Familiar run's
+   * session, else load the chat's previous one, else start a new one. Every
+   * failure closes the link and becomes an `AcpLinkError` that says why.
+   */
   private async connect(entry: AcpEntry<P>): Promise<AcpLink<P>> {
+    const { conversationId } = entry
+    const link = await this.spawnLink(entry)
+    const proc = link.proc
+    const ctx: AcpLinkContext<P> = {
+      conversationId,
+      proc,
+      gated: entry.gated,
+      conn: link.conn,
+      emit: (partial) => this.emit(entry, partial),
+      log: (event, meta) => this.log(event, conversationId, meta),
+      request: (send) => this.request(link, send)
+    }
+    const { profile } = this
+    try {
+      const init = await this.request(link, () =>
+        link.conn.agent.request('initialize', {
+          protocolVersion: PROTOCOL_VERSION,
+          clientCapabilities: profile.clientCapabilities,
+          clientInfo: { name: 'kleron', version: this.deps.clientVersion() }
+        })
+      )
+      this.log('initialized', conversationId, {
+        protocolVersion: init.protocolVersion,
+        loadSession: !!init.agentCapabilities?.loadSession
+      })
+      await profile.afterInitialize?.(ctx, init)
+
+      const sessionId = await this.openSession(entry, link, ctx, init)
+      if (entry.dead) {
+        throw new AcpLinkError(`The ${this.name} session was stopped while it was starting.`)
+      }
+      entry.sessionId = sessionId
+      entry.forkPending = false
+      entry.link = link
+      entry.spawning = null
+      // A fresh process starts from the agent's defaults. The next turn waits
+      // for this, under its stall watchdog.
+      void this.applyConfig(entry, link)
+      if (!entry.startedEmitted) {
+        entry.startedEmitted = true
+        this.emit(entry, {
+          type: 'agent:started',
+          message: `Agent started (${entry.model ?? this.name})`,
+          model: entry.model,
+          sessionId
+        })
+      }
+      return link
+    } catch (err) {
+      const transportDropped = !link.closing && (link.down || link.conn.signal.aborted)
+      if (entry.spawning === link) entry.spawning = null
+      if (!link.closing) this.closeLink(entry, link, 'connect-failed')
+      if (err instanceof AcpLinkError) throw err
+      if (transportDropped) {
+        throw new AcpLinkError(profile.describeExit(await link.downed, proc.stderrTail(), proc))
+      }
+      throw new AcpLinkError(
+        profile.describeStartError?.(err, proc) ??
+          `${this.name} couldn't start a session: ${errorMessage(err)}`
+      )
+    }
+  }
+
+  /**
+   * Spawn the agent process and connect to it, every client handler registered
+   * before `initialize` goes out. The link marks itself down when the
+   * transport aborts or the process exits.
+   */
+  private async spawnLink(entry: AcpEntry<P>): Promise<AcpLink<P>> {
     const { conversationId } = entry
     const proc = await this.deps.spawn(
       entry.cwd,
@@ -740,7 +591,6 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       mcpStatus: undefined
     }
 
-    // Every handler is registered before `initialize` goes out.
     const handle = <T>(answer: () => T | Promise<T>): Promise<T> =>
       this.trackClientRequest(link, async () => answer())
     let app = client({ name: 'kleron' })
@@ -776,145 +626,124 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       link.conn.close()
       void onDown()
     })
+    return link
+  }
 
-    const ctx: AcpLinkContext<P> = {
-      conversationId,
-      proc,
-      gated: entry.gated,
-      conn: link.conn,
-      emit: (partial) => this.emit(entry, partial),
-      log: (event, meta) => this.log(event, conversationId, meta),
-      request: (send) => this.request(link, send)
+  /**
+   * Attach Kleron's MCP server and open the agent session: a one-shot fork of
+   * the Familiar run's (never a load, which would continue it), else a load of
+   * the chat's previous one, else a new one. Returns its id.
+   */
+  private async openSession(
+    entry: AcpEntry<P>,
+    link: AcpLink<P>,
+    ctx: AcpLinkContext<P>,
+    init: InitializeResponse
+  ): Promise<string> {
+    const { conversationId } = entry
+    link.mcp = await this.attachMcp(entry)
+    // Went down while the endpoint was issued: onLinkDown/closeLink missed it.
+    if (link.closing || link.down) this.releaseMcp(link)
+    const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
+    // The roots the agent is told about are exactly the roots Kleron allows.
+    entry.roots = acpAllowedRoots(entry.cwd, extraDirs)
+    const common: AcpSessionParams = {
+      cwd: entry.cwd,
+      mcpServers: link.mcp ? [link.mcp.server] : [],
+      ...(extraDirs.length ? { additionalDirectories: extraDirs } : {})
     }
+
+    const resumeId = entry.sessionId
+    let opened: { sessionId?: string; loadedEmpty?: boolean } = {}
+    if (entry.forkPending && resumeId) {
+      if (init.agentCapabilities?.sessionCapabilities?.fork) {
+        opened = await this.forkSession(entry, link, ctx, common, resumeId)
+      }
+    } else if (resumeId && init.agentCapabilities?.loadSession) {
+      opened = await this.loadSession(entry, link, ctx, common, resumeId)
+    }
+    if (opened.sessionId) return opened.sessionId
+
     const { profile } = this
-    try {
-      const init = await this.request(link, () =>
-        link.conn.agent.request('initialize', {
-          protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: profile.clientCapabilities,
-          clientInfo: { name: 'kleron', version: this.deps.clientVersion() }
-        })
-      )
-      this.log('initialized', conversationId, {
-        protocolVersion: init.protocolVersion,
-        loadSession: !!init.agentCapabilities?.loadSession
+    const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }
+    const meta = profile.newSessionMeta?.(wanted)
+    const created = await this.request(link, () =>
+      link.conn.agent.request('session/new', { ...common, ...(meta ? { _meta: meta } : {}) })
+    )
+    // A fresh session has never seen the mode steer.
+    entry.modeSteerSent = undefined
+    this.recordConfig(entry, created.configOptions)
+    this.recordModels(entry, created)
+    profile.onSessionOpened?.(ctx, created)
+    this.log('session-new', conversationId, { resumeRequested: !!resumeId })
+    if (entry.forkPending && resumeId) {
+      this.emit(entry, {
+        type: 'agent:warning',
+        message: `${this.name} couldn't fork the Familiar run's session, so this chat starts a new ${this.name} session without that context.`
       })
-      await profile.afterInitialize?.(ctx, init)
+    } else if (resumeId && !opened.loadedEmpty) {
+      this.emit(entry, {
+        type: 'agent:warning',
+        message: `${this.name} couldn't restore this chat's previous session, so it continues in a new ${this.name} session without that context.`
+      })
+    }
+    return created.sessionId
+  }
 
-      link.mcp = await this.attachMcp(entry)
-      // Went down while the endpoint was issued: onLinkDown/closeLink missed it.
-      if (link.closing || link.down) this.releaseMcp(link)
-      const mcpServers = link.mcp ? [link.mcp.server] : []
-      const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
-      // The roots the agent is told about are exactly the roots Kleron allows.
-      entry.roots = acpAllowedRoots(entry.cwd, extraDirs)
-      const common = {
-        cwd: entry.cwd,
-        mcpServers,
-        ...(extraDirs.length ? { additionalDirectories: extraDirs } : {})
-      }
-
-      let sessionId: string | undefined
-      // Kiro answers `session/load` of an id it doesn't have with an empty session.
-      let loadedEmpty = false
-      const resumeId = entry.sessionId
-      // A one-shot fork never loads the original: that would continue it.
-      if (entry.forkPending && resumeId) {
-        if (init.agentCapabilities?.sessionCapabilities?.fork) {
-          try {
-            const forked = await this.request(link, () =>
-              link.conn.agent.request('session/fork', { ...common, sessionId: resumeId })
-            )
-            this.recordConfig(entry, forked?.configOptions)
-            this.recordModels(entry, forked)
-            sessionId = forked.sessionId
-            profile.onSessionOpened?.(ctx, forked)
-            this.log('session-fork', conversationId, {})
-          } catch (err) {
-            if (link.down) throw err
-            this.log('session-fork-failed', conversationId, { error: errorMessage(err) })
-          }
-        }
-      } else if (resumeId && init.agentCapabilities?.loadSession) {
-        link.loading = true
-        try {
-          const loaded = await this.request(link, () =>
-            link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
-          )
-          this.recordConfig(entry, loaded?.configOptions)
-          this.recordModels(entry, loaded)
-          this.log('session-load', conversationId, { replayDropped: link.replayDropped })
-          // Nothing replayed means nothing restored: open a new session, so the
-          // id changes and a caller holding fallback context (a Familiar
-          // reply) sends it. There was no history to lose, so no warning.
-          if (link.replayDropped > 0) {
-            sessionId = resumeId
-            profile.onSessionOpened?.(ctx, loaded)
-          } else loadedEmpty = true
-        } catch (err) {
-          if (link.down) throw err
-          this.log('session-load-failed', conversationId, { error: errorMessage(err) })
-        } finally {
-          link.loading = false
-        }
-      }
-      if (!sessionId) {
-        const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }
-        const meta = profile.newSessionMeta?.(wanted)
-        const created = await this.request(link, () =>
-          link.conn.agent.request('session/new', { ...common, ...(meta ? { _meta: meta } : {}) })
-        )
-        sessionId = created.sessionId
-        // A fresh session has never seen the mode steer.
-        entry.modeSteerSent = undefined
-        this.recordConfig(entry, created.configOptions)
-        this.recordModels(entry, created)
-        profile.onSessionOpened?.(ctx, created)
-        this.log('session-new', conversationId, { resumeRequested: !!resumeId })
-        if (entry.forkPending && resumeId) {
-          this.emit(entry, {
-            type: 'agent:warning',
-            message: `${this.name} couldn't fork the Familiar run's session, so this chat starts a new ${this.name} session without that context.`
-          })
-        } else if (resumeId && !loadedEmpty) {
-          this.emit(entry, {
-            type: 'agent:warning',
-            message: `${this.name} couldn't restore this chat's previous session, so it continues in a new ${this.name} session without that context.`
-          })
-        }
-      }
-      if (entry.dead) {
-        throw new AcpLinkError(`The ${this.name} session was stopped while it was starting.`)
-      }
-      entry.sessionId = sessionId
-      entry.forkPending = false
-      entry.link = link
-      entry.spawning = null
-      // A fresh process starts from the agent's defaults. The next turn waits
-      // for this, under its stall watchdog.
-      void this.applyConfig(entry, link)
-      if (!entry.startedEmitted) {
-        entry.startedEmitted = true
-        this.emit(entry, {
-          type: 'agent:started',
-          message: `Agent started (${entry.model ?? this.name})`,
-          model: entry.model,
-          sessionId
-        })
-      }
-      return link
-    } catch (err) {
-      const transportDropped = !link.closing && (link.down || link.conn.signal.aborted)
-      if (entry.spawning === link) entry.spawning = null
-      if (!link.closing) this.closeLink(entry, link, 'connect-failed')
-      if (err instanceof AcpLinkError) throw err
-      if (transportDropped) {
-        throw new AcpLinkError(profile.describeExit(await link.downed, proc.stderrTail(), proc))
-      }
-      throw new AcpLinkError(
-        profile.describeStartError?.(err, proc) ??
-          `${this.name} couldn't start a session: ${errorMessage(err)}`
+  /** `session/fork` of `resumeId`; no id when the agent refused it. */
+  private async forkSession(
+    entry: AcpEntry<P>,
+    link: AcpLink<P>,
+    ctx: AcpLinkContext<P>,
+    common: AcpSessionParams,
+    resumeId: string
+  ): Promise<{ sessionId?: string }> {
+    try {
+      const forked = await this.request(link, () =>
+        link.conn.agent.request('session/fork', { ...common, sessionId: resumeId })
       )
+      this.recordConfig(entry, forked?.configOptions)
+      this.recordModels(entry, forked)
+      this.profile.onSessionOpened?.(ctx, forked)
+      this.log('session-fork', entry.conversationId, {})
+      return { sessionId: forked.sessionId }
+    } catch (err) {
+      if (link.down) throw err
+      this.log('session-fork-failed', entry.conversationId, { error: errorMessage(err) })
+      return {}
+    }
+  }
+
+  /**
+   * `session/load` of `resumeId`. Kiro answers a load of an id it doesn't have
+   * with an empty session: nothing replayed means nothing restored, so no id
+   * comes back (a new session opens, and a caller holding fallback context, a
+   * Familiar reply, sends it) and `loadedEmpty` spares the lost-context warning.
+   */
+  private async loadSession(
+    entry: AcpEntry<P>,
+    link: AcpLink<P>,
+    ctx: AcpLinkContext<P>,
+    common: AcpSessionParams,
+    resumeId: string
+  ): Promise<{ sessionId?: string; loadedEmpty?: boolean }> {
+    link.loading = true
+    try {
+      const loaded = await this.request(link, () =>
+        link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
+      )
+      this.recordConfig(entry, loaded?.configOptions)
+      this.recordModels(entry, loaded)
+      this.log('session-load', entry.conversationId, { replayDropped: link.replayDropped })
+      if (link.replayDropped === 0) return { loadedEmpty: true }
+      this.profile.onSessionOpened?.(ctx, loaded)
+      return { sessionId: resumeId }
+    } catch (err) {
+      if (link.down) throw err
+      this.log('session-load-failed', entry.conversationId, { error: errorMessage(err) })
+      return {}
+    } finally {
+      link.loading = false
     }
   }
 
@@ -971,8 +800,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           terminalId: entry.terminalId,
           agentLabel: entry.agentLabel,
           cwd: entry.cwd,
-          projectRoot: entry.projectRoot,
-          toolProfile: entry.toolProfile
+          projectRoot: entry.projectRoot
         })) ?? null
       )
     } catch (err) {
@@ -1352,7 +1180,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     turn.cancelRequested = true
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done // runTurn checks the flag once connected
-    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+      // the agent transport may already be down; cancel is advisory
+    })
     // ACP: a cancelled turn's pending permission requests are answered `cancelled`.
     entry.permissions.cancelAll('interrupted')
     // Kiro neither kills nor releases its terminals on cancel, and leaves
@@ -1440,7 +1270,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       ignored: Object.fromEntries(entry.events.ignored)
     })
     entry.events.ignored.clear()
-    this.resetIdleTimer(entry)
+    entry.idle.reset()
   }
 
   /**
@@ -1495,27 +1325,23 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   // ── Idle reap ──────────────────────────────────────────────────────────────
 
-  private resetIdleTimer(entry: AcpEntry<P>): void {
-    this.clearIdleTimer(entry)
-    if (entry.dead) return
-    entry.idleTimer = setTimeout(() => {
-      entry.idleTimer = null
-      if (entry.dead || this.sessions.get(entry.conversationId) !== entry) return
-      if (entry.turn || (entry.link?.clientRequestsInFlight ?? 0) > 0) {
-        this.resetIdleTimer(entry)
-        return
+  /** Reaps the process (not the session) after the idle timeout; the next send respawns. */
+  private idleTimerFor(conversationId: string): IdleTimer {
+    const current = (): AcpEntry<P> | undefined => this.sessions.get(conversationId)
+    return this.sessions.idleTimer(conversationId, {
+      timeoutMs: () => this.deps.idleTimeoutMs(),
+      busy: () => {
+        const entry = current()
+        return !!entry?.turn || (entry?.link?.clientRequestsInFlight ?? 0) > 0
+      },
+      onExpire: () => {
+        const entry = current()
+        const link = entry?.link
+        if (!entry || !link) return
+        this.log('idle-reap', conversationId, { idleTimeoutMs: this.deps.idleTimeoutMs() })
+        this.closeLink(entry, link, 'idle')
       }
-      const link = entry.link
-      if (!link) return
-      this.log('idle-reap', entry.conversationId, { idleTimeoutMs: this.deps.idleTimeoutMs() })
-      this.closeLink(entry, link, 'idle')
-    }, this.deps.idleTimeoutMs())
-    entry.idleTimer.unref?.()
-  }
-
-  private clearIdleTimer(entry: AcpEntry<P>): void {
-    if (entry.idleTimer) clearTimeout(entry.idleTimer)
-    entry.idleTimer = null
+    })
   }
 
   private emit(entry: AcpEntry<P>, partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void {

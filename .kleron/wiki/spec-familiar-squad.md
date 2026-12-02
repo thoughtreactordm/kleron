@@ -124,6 +124,7 @@ Mocks are built from real Nuxt UI and the app theme (`.claude/mocks/squad`), in 
 | U37 | (P2 interview, 2026-11-22) P2 cards branch off and merge locally into a new `ws37/p2-integration` branch. It is cut from `0-28-0/integration`, because `ws37/integration` (P1) is already merged there. |
 | U38 | (P2 interview, 2026-11-22) The Jev routing confidence threshold is **0.67**: the `familiar.squad.routingConfidence` default moves from 0.7. |
 | U39 | (P2 interview, 2026-11-22) P2 skips design mocks. Its UI is small (the Squad-tab Memory list and the brief pin), so cards are cut straight from the spec. |
+| U40 | (2026-11-30, amends U34) A Hub job's chat still only reads, but it isn't a dead end. Once the brief's own turn has ended, so that the owner is the one talking in the chat, the Familiar can start a job in a named space with `kleron_squad_start_job`, as a thread does (R25). While the brief runs, the call is refused, so an unattended run never starts work by itself. A Hub job's space note names its space with `space` on `kleron_squad_remember`, as a thread's does (U28). Plain Hub chats keep H32: code changes are dispatched. |
 
 ## 1. Concepts
 

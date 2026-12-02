@@ -20,7 +20,7 @@ import type {
   DelegateJobService,
   DelegateJobSnapshot
 } from '../delegate/DelegateJobService'
-import type { DelegateRunResult } from '../delegate/runners'
+import type { DelegateRunResult } from '../delegate/runnerCore'
 import type { DelegateEscalation } from '../delegate/router/resolveDelegate'
 import type { RouteDecision } from '../../../shared/delegate/route'
 
@@ -60,9 +60,7 @@ export interface DelegateModelRequest {
 
 /** A bare id, or a router pick carrying its route (see `resolveDelegateModel`). */
 export type DelegateModelResolution =
-  | string
-  | null
-  | { id: string; route?: RouteDecision; escalation?: DelegateEscalation }
+  string | null | { id: string; route?: RouteDecision; escalation?: DelegateEscalation }
 
 export type DelegateModelResolver = (
   explicit: string | undefined,
@@ -353,9 +351,4 @@ export class DelegateExecutor implements Executor {
       state.status.error = state.status.error ?? 'Cancelled'
     }
   }
-}
-
-/** Factory with production defaults (shared delegateJobService + delegate router). */
-export function createDelegateExecutor(deps: DelegateExecutorDeps = {}): DelegateExecutor {
-  return new DelegateExecutor(deps)
 }

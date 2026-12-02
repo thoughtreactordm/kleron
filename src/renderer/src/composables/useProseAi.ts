@@ -199,7 +199,9 @@ async function execute(tabId: string, run: number): Promise<void> {
     const live = current()
     if (!live) {
       // Cancelled while the job was starting.
-      void window.api.proseAiCancel(started.jobId)
+      void window.api.proseAiCancel(started.jobId).catch(() => {
+        // Nothing reads this job's result any more, so a failed cancel only wastes a run.
+      })
       return
     }
     live.jobId = started.jobId
@@ -266,7 +268,9 @@ export function retryProseAi(tabId: string): void {
     return
   }
   if (previous.status === 'running' && previous.jobId) {
-    void window.api.proseAiCancel(previous.jobId).catch(() => {})
+    void window.api.proseAiCancel(previous.jobId).catch(() => {
+      // The retry replaces this job's suggestion, so a failed cancel only wastes a run.
+    })
   }
   // Continue keeps the context it was given; a replacement re-reads its range.
   const target =

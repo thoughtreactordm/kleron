@@ -11,20 +11,16 @@
 // Codex flags only — do NOT copy Claude `--bg` / `agents` / `stop` verbs here.
 // =============================================================================
 
-import { execFile } from 'child_process'
-import { promisify } from 'util'
-import { ulid } from 'ulid'
-import type {
-  ExecHandle,
-  ExecStatus,
-  ExecStatusKind,
-  Executor,
-  ExecutionRequest
-} from '../../../shared/executors'
+import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
-import { resolveLoginShellPATH } from '../../platform'
-
-const execFileAsync = promisify(execFile)
+import {
+  CloudCliExecutor,
+  createCloudCliRunner,
+  firstLine,
+  type CloudCliExecutorDeps,
+  type CloudCliRunner,
+  type CloudJob
+} from './CloudCliExecutor'
 
 const CODEX_CLOUD = remoteExecContract('codex', 'codex-cloud')!
 
@@ -47,17 +43,6 @@ const QUOTA_RE =
 const ENV_MISSING_RE =
   /no cloud environments|environment .+ not found|requires? --env|missing.*env/i
 
-export interface CodexCliResult {
-  stdout: string
-  stderr: string
-  exitCode: number
-}
-
-/** Injectable Codex CLI surface (production = spawn `codex`). */
-export interface CodexCliRunner {
-  run(args: string[], opts?: { cwd?: string; timeoutMs?: number }): Promise<CodexCliResult>
-}
-
 export interface CodexCloudApplyOpts {
   cwd: string
   remoteId: string
@@ -73,13 +58,10 @@ export interface CodexCloudApplyResult {
 
 export type CodexCloudApply = (opts: CodexCloudApplyOpts) => Promise<CodexCloudApplyResult>
 
-export interface CodexCloudExecutorDeps {
-  cli?: CodexCliRunner
+export interface CodexCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
   apply?: CodexCloudApply
-  resolveCwd?: () => string
   /** Default Codex Cloud environment id (`--env`). */
   resolveEnvId?: () => string | null
-  mintId?: () => string
 }
 
 interface CloudTaskRow {
@@ -95,12 +77,8 @@ interface CloudTaskRow {
   is_review?: boolean
 }
 
-interface JobState {
-  handle: ExecHandle
-  cwd: string
+interface JobState extends CloudJob {
   envId: string
-  status: ExecStatus
-  applied: boolean
   attempt?: number
 }
 
@@ -237,14 +215,6 @@ function parseStatusCommand(stdout: string, remoteId: string): CloudTaskRow | nu
   return null
 }
 
-function defaultResolveCwd(): string {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getCurrentProjectPath } = require('../projectState') as {
-    getCurrentProjectPath: () => string | null
-  }
-  return getCurrentProjectPath() ?? process.cwd()
-}
-
 function defaultResolveEnvId(): string | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -256,53 +226,6 @@ function defaultResolveEnvId(): string | null {
   } catch {
     // settings service unavailable (e.g. in tests): no env id configured
     return null
-  }
-}
-
-function buildCliEnv(): NodeJS.ProcessEnv {
-  const loginPath = resolveLoginShellPATH()
-  return {
-    ...process.env,
-    ...(loginPath ? { PATH: loginPath } : {})
-  }
-}
-
-/** Production Codex CLI runner (`codex` on PATH, login-shell PATH aware). */
-export function createCodexCliRunner(
-  command = 'codex',
-  resolveEnv: () => NodeJS.ProcessEnv = buildCliEnv
-): CodexCliRunner {
-  return {
-    async run(args, opts = {}) {
-      try {
-        const { stdout, stderr } = await execFileAsync(command, args, {
-          cwd: opts.cwd,
-          env: resolveEnv(),
-          timeout: opts.timeoutMs ?? 60_000,
-          windowsHide: true,
-          maxBuffer: 8 * 1024 * 1024,
-          encoding: 'utf8'
-        })
-        return {
-          stdout: typeof stdout === 'string' ? stdout : String(stdout),
-          stderr: typeof stderr === 'string' ? stderr : String(stderr),
-          exitCode: 0
-        }
-      } catch (err) {
-        // surfaced: becomes the CLI result's exitCode/stderr, which callers report
-        const e = err as NodeJS.ErrnoException & {
-          stdout?: string | Buffer
-          stderr?: string | Buffer
-          code?: string | number
-        }
-        const exitCode = typeof e.code === 'number' ? e.code : e.code === 'ENOENT' ? 127 : 1
-        return {
-          stdout: e.stdout ? String(e.stdout) : '',
-          stderr: e.stderr ? String(e.stderr) : e.message || String(err),
-          exitCode
-        }
-      }
-    }
   }
 }
 
@@ -328,7 +251,7 @@ function parseApplyFilesChanged(output: string): string[] {
  */
 export async function applyCodexCloudTask(
   opts: CodexCloudApplyOpts,
-  cli: CodexCliRunner = createCodexCliRunner()
+  cli: CloudCliRunner = createCloudCliRunner('codex')
 ): Promise<CodexCloudApplyResult> {
   const args = ['cloud', 'apply', opts.remoteId]
   if (opts.attempt && opts.attempt > 0) {
@@ -364,65 +287,40 @@ export async function applyCodexCloudTask(
   }
 }
 
-export class CodexCloudExecutor implements Executor {
+export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
   readonly id = EXECUTOR_IDS.CODEX_CLOUD
+  protected readonly runNoun = 'Codex Cloud task'
 
-  private readonly cli: CodexCliRunner
   private readonly applyFn: CodexCloudApply
-  private readonly resolveCwd: () => string
   private readonly resolveEnvId: () => string | null
-  private readonly mintId: () => string
-  private readonly jobs = new Map<string, JobState>()
 
   constructor(deps: CodexCloudExecutorDeps = {}) {
-    this.cli = deps.cli ?? createCodexCliRunner()
+    super({ ...deps, cli: deps.cli ?? createCloudCliRunner('codex') })
     this.applyFn = deps.apply ?? ((opts) => applyCodexCloudTask(opts, this.cli))
-    this.resolveCwd = deps.resolveCwd ?? defaultResolveCwd
     this.resolveEnvId = deps.resolveEnvId ?? defaultResolveEnvId
-    this.mintId = deps.mintId ?? (() => ulid())
   }
 
-  async dispatch(execution: ExecutionRequest): Promise<ExecHandle> {
-    const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
-    const handle: ExecHandle = { id: handleId, executorId: this.id }
-
-    const cwd =
-      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
-      this.resolveCwd()
-
+  protected createJob(base: CloudJob, execution: ExecutionRequest): JobState {
     const envId =
       contextString(execution.context, 'envId', 'codexEnvId', 'environmentId', 'codexCloudEnvId') ||
       this.resolveEnvId() ||
       ''
+    return { ...base, envId, attempt: contextNumber(execution.context, 'attempt', 'attempts') }
+  }
 
-    const status: ExecStatus = { handleId, status: 'pending' }
-    const job: JobState = {
-      handle,
-      cwd,
-      envId,
-      status,
-      applied: false,
-      attempt: contextNumber(execution.context, 'attempt', 'attempts')
-    }
-    this.jobs.set(handleId, job)
-
-    if (execution.signal?.aborted) {
-      this.finish(job, 'cancelled', 'Cancelled before dispatch')
-      return handle
-    }
-
-    if (!envId) {
+  protected async submit(job: JobState, execution: ExecutionRequest): Promise<string | null> {
+    if (!job.envId) {
       this.finish(
         job,
         'failed',
         'Codex Cloud requires --env <ENV_ID>. Set the Codex Cloud environment id in Settings.'
       )
-      return handle
+      return null
     }
 
-    const args = this.buildDispatchArgs(envId, execution.prompt, execution)
+    const args = this.buildDispatchArgs(job.envId, execution.prompt, execution)
 
-    const result = await this.cli.run(args, { cwd, timeoutMs: 60_000 })
+    const result = await this.cli.run(args, { cwd: job.cwd, timeoutMs: 60_000 })
     const combined = `${result.stdout}\n${result.stderr}`
 
     if (isCodexQuotaExhaustion(combined)) {
@@ -430,26 +328,14 @@ export class CodexCloudExecutor implements Executor {
       this.finish(
         job,
         'failed',
-        `Codex Cloud quota exhausted (notify): ${
-          combined
-            .trim()
-            .split(/\r?\n/)
-            .find((l) => l.trim()) || 'usage limit reached'
-        }`
+        `Codex Cloud quota exhausted (notify): ${firstLine(combined, 'usage limit reached')}`
       )
-      return handle
+      return null
     }
 
     if (ENV_MISSING_RE.test(combined) || /Submit failed|submit failed/i.test(combined)) {
-      this.finish(
-        job,
-        'failed',
-        combined
-          .trim()
-          .split(/\r?\n/)
-          .find((l) => l.trim()) || 'Codex Cloud submit failed'
-      )
-      return handle
+      this.finish(job, 'failed', firstLine(combined, 'Codex Cloud submit failed'))
+      return null
     }
 
     const remoteId = parseCodexCloudTaskId(combined)
@@ -459,49 +345,18 @@ export class CodexCloudExecutor implements Executor {
           ? result.stderr.trim() || result.stdout.trim() || `exit ${result.exitCode}`
           : 'Could not parse Codex Cloud task id from codex cloud exec output'
       this.finish(job, 'failed', detail)
-      return handle
+      return null
     }
-
-    handle.remoteId = remoteId
-    job.handle = handle
-    job.status = {
-      handleId,
-      status: 'pending',
-      summary: `Codex Cloud task ${remoteId}`
-    }
-
-    const onAbort = (): void => {
-      void this.cancel(handle)
-    }
-    execution.signal?.addEventListener('abort', onAbort, { once: true })
-
-    return handle
+    return remoteId
   }
 
-  async poll(handle: ExecHandle): Promise<ExecStatus> {
-    const job = this.jobs.get(handle.id)
-    if (!job) {
-      return { handleId: handle.id, status: 'failed', error: `Unknown handle: ${handle.id}` }
-    }
-    if (
-      job.status.status === 'done' ||
-      job.status.status === 'failed' ||
-      job.status.status === 'cancelled'
-    ) {
-      return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
-    }
-
-    const remoteId = job.handle.remoteId ?? handle.remoteId
-    if (!remoteId) {
-      this.finish(job, 'failed', 'Missing remoteId for Codex Cloud task')
-      return { ...job.status }
-    }
-
+  protected async pollRemote(job: JobState, remoteId: string): Promise<ExecStatus> {
+    const handleId = job.handle.id
     const row = await this.fetchTaskRow(job, remoteId)
     if (!row) {
       // Transient list/status miss — stay pending so the runtime keeps polling.
       job.status = {
-        handleId: handle.id,
+        handleId,
         status: 'pending',
         summary: job.status.summary || `Codex Cloud task ${remoteId}`
       }
@@ -512,7 +367,7 @@ export class CodexCloudExecutor implements Executor {
 
     if (kind === 'pending' || kind === 'running') {
       job.status = {
-        handleId: handle.id,
+        handleId,
         status: kind === 'pending' ? 'pending' : 'running',
         summary: row.title || job.status.summary || `Codex Cloud task ${remoteId}`
       }
@@ -561,22 +416,12 @@ export class CodexCloudExecutor implements Executor {
           exitCode: hardFail && !softEmpty ? 1 : 0
         }
       )
-      return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
     }
 
-    return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
+    return this.snapshot(job)
   }
 
-  async cancel(handle: ExecHandle): Promise<void> {
-    const job = this.jobs.get(handle.id)
-    if (!job) return
-    if (
-      job.status.status === 'done' ||
-      job.status.status === 'failed' ||
-      job.status.status === 'cancelled'
-    ) {
-      return
-    }
+  protected async stopRemote(job: JobState): Promise<void> {
     // No Codex Cloud cancel verb in LM-16 — stop polling locally; leave remote task.
     this.finish(job, 'cancelled', 'Cancelled locally (Codex Cloud has no cancel verb)')
   }
@@ -631,25 +476,4 @@ export class CodexCloudExecutor implements Executor {
     args.push(prompt)
     return args
   }
-
-  private finish(
-    job: JobState,
-    kind: ExecStatusKind,
-    error?: string,
-    patch?: Partial<ExecStatus>
-  ): void {
-    job.status = {
-      ...job.status,
-      ...patch,
-      handleId: job.handle.id,
-      status: kind
-    }
-    if (error !== undefined) job.status.error = error
-    else if (kind === 'done' || kind === 'cancelled') delete job.status.error
-  }
-}
-
-/** Factory with production defaults (real `codex` CLI + cloud apply). */
-export function createCodexCloudExecutor(deps: CodexCloudExecutorDeps = {}): CodexCloudExecutor {
-  return new CodexCloudExecutor(deps)
 }

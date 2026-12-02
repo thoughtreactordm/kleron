@@ -8,8 +8,7 @@
     <template #body>
       <p class="text-sm text-default">
         This will permanently delete all unmerged agent work in
-        <span class="font-mono font-semibold">{{ branchName }}</span
-        >. This cannot be undone.
+        <span class="font-mono font-semibold">{{ branchName }}</span>. This cannot be undone.
       </p>
     </template>
     <template #footer>

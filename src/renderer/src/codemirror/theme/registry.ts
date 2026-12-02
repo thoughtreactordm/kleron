@@ -17,6 +17,7 @@ import { DEFAULT_THEME_ID, selectTheme } from '@shared/theme'
 import { buildChromeTheme } from './chrome'
 import { buildHighlightExtension } from './highlight'
 import { DEFAULT_PALETTE_ID } from './roles'
+import { bindEditorThemeSink, selectedEditorTheme, type EditorThemeOptions } from './selection'
 
 interface RegisteredView {
   view: EditorView
@@ -27,17 +28,28 @@ const views = new Set<RegisteredView>()
 
 let current: Extension | null = null
 
+/** Chrome + syntax for one appearance state. */
+export function buildEditorTheme(options: EditorThemeOptions): Extension {
+  return [
+    buildChromeTheme({ tokens: options.tokens, variant: options.variant }),
+    buildHighlightExtension(options.paletteId, options.variant)
+  ]
+}
+
 /**
- * The theme every new view starts with, until `useThemeSync` sets the real one.
- * Computed lazily so importing the registry resolves no theme.
+ * The theme every new view starts with: the one `useThemeSync` recorded
+ * (usually before CodeMirror loaded), else the default dark theme. Computed
+ * lazily so importing the registry resolves no theme.
  */
 export function currentEditorTheme(): Extension {
   if (!current) {
-    const { tokens } = selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark' }).resolved
-    current = [
-      buildChromeTheme({ tokens, variant: 'dark' }),
-      buildHighlightExtension(DEFAULT_PALETTE_ID, 'dark')
-    ]
+    current = buildEditorTheme(
+      selectedEditorTheme() ?? {
+        paletteId: DEFAULT_PALETTE_ID,
+        variant: 'dark',
+        tokens: selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark' }).resolved.tokens
+      }
+    )
   }
   return current
 }
@@ -67,3 +79,6 @@ export function setEditorTheme(extension: Extension): void {
 export function registeredViewCount(): number {
   return views.size
 }
+
+// Later theme changes arrive from `useThemeSync` through the selection seam.
+bindEditorThemeSink((options) => setEditorTheme(buildEditorTheme(options)))

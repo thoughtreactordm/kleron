@@ -1,113 +1,163 @@
 <template>
-  <!-- A flat list inside the Chat history row: no box of its own, just dividers. -->
-  <div class="divide-y divide-default pl-8">
-    <UCollapsible
-      v-for="chat in chats"
-      :key="chat.hash"
-      :open="openHashes.has(chat.hash)"
-      @update:open="(value: boolean) => setOpen(chat, value)"
-    >
-      <div class="flex min-w-0 cursor-pointer items-start gap-1 py-1.5">
-        <UButton
-          icon="i-lucide-chevron-right"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          square
-          :aria-label="`Show what ${chat.name}'s history holds`"
-          :ui="{
-            leadingIcon: ['transition-transform', openHashes.has(chat.hash) ? 'rotate-90' : '']
-          }"
+  <!-- The chat dbs inside the Chat history row: a nested InventoryList in the same row
+       style. Rows don't expand; "What's inside" opens the part breakdown in a popover. -->
+  <InventoryList
+    :groups="[{ id: 'chats', items: chats }]"
+    :columns="columns"
+    :search-text="(c) => c.name"
+    :empty="{ icon: 'i-lucide-message-square', title: 'No chat history' }"
+  >
+    <template #name-cell="{ row }">
+      <div class="flex min-w-0 items-center gap-2">
+        <span
+          class="truncate"
+          :class="row.original.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
+          >{{ row.original.name }}</span
+        >
+        <UBadge
+          v-if="row.original.owner === 'orphan'"
+          label="Orphaned"
+          size="sm"
+          color="warning"
+          variant="subtle"
         />
-        <div class="min-w-0 flex-1">
-          <p
-            class="break-all"
-            :class="chat.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
-          >
-            {{ chat.name }}
-          </p>
-          <p class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-muted">
-            {{ formatDiskSize(chat.bytes) }}
-            <UBadge
-              v-if="chat.owner === 'orphan'"
-              label="Orphaned"
-              size="sm"
-              color="warning"
-              variant="subtle"
-            />
-            <UBadge
-              v-else-if="chat.live"
-              label="Open"
-              size="sm"
-              color="success"
-              variant="subtle"
-            />
-            <UButton
-              label="Compact"
-              size="xs"
-              color="neutral"
-              variant="link"
-              class="p-0"
-              :loading="busy.has(`compact:${chat.hash}`)"
-              @click.stop="requestCompact(chat)"
-            />
-          </p>
-        </div>
+        <UBadge
+          v-else-if="row.original.live"
+          label="Open"
+          size="sm"
+          color="success"
+          variant="subtle"
+        />
       </div>
+    </template>
 
-      <template #content>
-        <div class="pb-2 pl-7 text-sm">
-          <p
-            v-if="details.get(chat.hash) === 'loading'"
-            class="text-xs text-muted"
-          >
-            Reading…
-          </p>
-          <template v-else-if="detailOf(chat.hash)">
-            <p class="text-xs text-muted mb-1">
-              {{
-                detailOf(chat.hash)!.reclaimableBytes > 0
-                  ? `Compact gives back about ${formatDiskSize(detailOf(chat.hash)!.reclaimableBytes)}.`
-                  : 'Already compact.'
-              }}
-            </p>
-            <div
-              v-for="part in detailOf(chat.hash)!.parts"
-              :key="part.type"
-              class="flex items-center gap-2 py-0.5"
+    <template #size-cell="{ row }">
+      <div class="text-right">
+        <p class="text-sm tabular-nums">{{ formatDiskSize(row.original.bytes) }}</p>
+        <p
+          v-if="toFree(row.original)"
+          class="text-xs text-muted tabular-nums"
+        >
+          {{ formatDiskSize(toFree(row.original)) }} to free
+        </p>
+      </div>
+    </template>
+
+    <template #control-cell="{ row }">
+      <UPopover
+        :open="insideHash === row.original.hash"
+        :content="{ align: 'end' }"
+        @update:open="(open: boolean) => !open && (insideHash = null)"
+      >
+        <template #anchor>
+          <span class="inline-flex">
+            <UDropdownMenu
+              :items="menuItems(row.original)"
+              :content="{ align: 'end', onCloseAutoFocus: keepPopoverOpen }"
             >
-              <span class="min-w-0 flex-1 truncate text-muted">{{ partLabel(part.type) }}</span>
-              <span class="text-xs text-dimmed tabular-nums">{{ part.count }} parts</span>
-              <span class="text-right tabular-nums text-muted">
-                {{ formatDiskSize(part.bytes) }}
-              </span>
-            </div>
-          </template>
-        </div>
-      </template>
-    </UCollapsible>
-  </div>
+              <UButton
+                icon="i-lucide-ellipsis"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                :loading="busy.has(`compact:${row.original.hash}`)"
+                :aria-label="`Actions for ${row.original.name}`"
+              />
+            </UDropdownMenu>
+          </span>
+        </template>
+
+        <template #content>
+          <div class="w-72 p-3 text-sm">
+            <p class="type-item-title mb-1">What's inside</p>
+            <p
+              v-if="details.get(row.original.hash) === 'loading'"
+              class="text-xs text-muted"
+            >
+              Reading…
+            </p>
+            <template v-else-if="detailOf(row.original.hash)">
+              <p class="text-xs text-muted mb-2">
+                {{
+                  detailOf(row.original.hash)!.reclaimableBytes > 0
+                    ? `Compact gives back about ${formatDiskSize(detailOf(row.original.hash)!.reclaimableBytes)}.`
+                    : 'Already compact.'
+                }}
+              </p>
+              <div
+                v-for="part in detailOf(row.original.hash)!.parts"
+                :key="part.type"
+                class="flex items-center gap-2 py-0.5"
+              >
+                <span class="min-w-0 flex-1 truncate text-muted">{{ partLabel(part.type) }}</span>
+                <span class="text-xs text-dimmed tabular-nums">{{ part.count }} parts</span>
+                <span class="text-right tabular-nums text-muted">
+                  {{ formatDiskSize(part.bytes) }}
+                </span>
+              </div>
+            </template>
+          </div>
+        </template>
+      </UPopover>
+    </template>
+  </InventoryList>
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { computed, ref } from 'vue'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type { ChatDbDetail, ChatDbUsage } from '@shared/storage'
 import { formatDiskSize } from '@shared/storage'
 import { useStorage } from '@renderer/composables/useStorage'
+import InventoryList from './InventoryList.vue'
 
-defineProps<{ chats: ChatDbUsage[] }>()
+/** InventoryList rows key on `id`; a chat db's is its folder hash. */
+type ChatRow = ChatDbUsage & { id: string }
+
+const props = defineProps<{ chats: ChatDbUsage[] }>()
+
+const chats = computed<ChatRow[]>(() => props.chats.map((c) => ({ ...c, id: c.hash })))
 
 const { busy, details, loadDetail, requestCompact } = useStorage()
 
-/** Hashes of the dbs whose breakdown is open. */
-const openHashes = reactive(new Set<string>())
+const columns: TableColumn<ChatRow>[] = [
+  { id: 'name' },
+  { id: 'size', meta: { class: { td: 'w-28' } } },
+  { id: 'control', meta: { class: { td: 'w-12 text-right' } } }
+]
 
-/** Part sizes are read only when a db opens: it scans the whole table. */
-function setOpen(chat: ChatDbUsage, value: boolean): void {
-  if (value) {
-    openHashes.add(chat.hash)
-    void loadDetail(chat.hash)
-  } else openHashes.delete(chat.hash)
+/** The chat whose "What's inside" popover is open. */
+const insideHash = ref<string | null>(null)
+
+/**
+ * What this db gives back: all of it for an orphan (Delete orphaned), otherwise what
+ * Compact frees once its breakdown has been read (that read scans the whole table).
+ */
+function toFree(chat: ChatRow): number {
+  if (chat.owner === 'orphan') return chat.bytes
+  return detailOf(chat.hash)?.reclaimableBytes ?? 0
+}
+
+function menuItems(chat: ChatRow): DropdownMenuItem[][] {
+  return [
+    [{ label: 'Compact…', icon: 'i-lucide-shrink', onSelect: () => requestCompact(chat) }],
+    [
+      {
+        label: "What's inside",
+        icon: 'i-lucide-list-tree',
+        onSelect: () => {
+          insideHash.value = chat.hash
+          void loadDetail(chat.hash)
+        }
+      }
+    ]
+  ]
+}
+
+// The menu hands focus back to ⋯ as it closes, which the popover reads as a focus
+// outside and shuts on. Keep focus where it is while the popover is opening.
+function keepPopoverOpen(e: Event): void {
+  if (insideHash.value) e.preventDefault()
 }
 
 function detailOf(hash: string): ChatDbDetail | null {

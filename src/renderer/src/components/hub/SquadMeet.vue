@@ -35,7 +35,7 @@
             :badge="false"
           />
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-highlighted">{{ f.name }}</div>
+            <div class="type-item-title text-highlighted">{{ f.name }}</div>
             <div class="type-supporting text-muted">
               {{ draft.isOn(f.id) ? 'Starts on' : 'Stays off' }}
             </div>
@@ -119,15 +119,14 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-3">
-      <span class="text-sm text-default">Weekly allowance</span>
+      <span class="text-sm text-default">{{ allowanceEditor.label }}</span>
       <UInputNumber
         :model-value="draft.allowance.value"
-        :min="0"
-        :step="1"
-        :format-options="{ style: 'currency', currency: 'USD', maximumFractionDigits: 0 }"
+        v-bind="allowanceEditor.bounds"
+        :format-options="allowanceEditor.format"
         size="sm"
         class="w-32"
-        aria-label="Weekly allowance in US dollars"
+        :aria-label="allowanceEditor.label"
         @update:model-value="setAllowance"
       />
       <span class="type-supporting min-w-0 flex-1 text-muted">
@@ -158,6 +157,7 @@ import {
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { SquadDraft } from '@renderer/composables/useSquadDraft'
 import { squadLook } from '@renderer/composables/useSquadCard'
+import { allowanceValue, useSquadAllowance } from '@renderer/composables/useSquadAllowance'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -173,8 +173,10 @@ onMounted(() => {
 
 const props = defineProps<{ draft: SquadDraft }>()
 
+const allowanceEditor = useSquadAllowance()
+
 function setAllowance(usd: number | null | undefined): void {
-  if (typeof usd === 'number' && !Number.isNaN(usd)) props.draft.setAllowance(usd)
+  props.draft.setAllowance(allowanceValue(usd))
 }
 
 const restoring = ref(false)

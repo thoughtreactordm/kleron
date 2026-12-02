@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
+import { dialog, shell, BrowserWindow } from 'electron'
 import { writeFile, copyFile } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 import {
@@ -11,6 +11,7 @@ import {
 import { artifactRefineService } from '../services/artifacts/artifactRefineHost'
 import { artifactStoreService } from '../services/artifacts/ArtifactStoreService'
 import { artifactViewService } from '../services/artifacts/ArtifactViewService'
+import { handleIpc } from './typedIpc'
 
 /**
  * Register the renderer-facing artifact channels. Store *writes* stay in main —
@@ -19,11 +20,11 @@ import { artifactViewService } from '../services/artifacts/ArtifactViewService'
  * export actions, both of which need main-process privileges.
  */
 export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | null): void {
-  ipcMain.handle('artifacts:list', () => artifactStoreService.list())
+  handleIpc('artifacts:list', () => artifactStoreService.list())
 
-  ipcMain.handle('artifacts:get', (_event, id: string) => artifactStoreService.get(id))
+  handleIpc('artifacts:get', (_event, id: string) => artifactStoreService.get(id))
 
-  ipcMain.handle('artifacts:readVersion', (_event, id: string, version?: ArtifactVersionRef) =>
+  handleIpc('artifacts:readVersion', (_event, id: string, version?: ArtifactVersionRef) =>
     artifactStoreService.readVersion(id, version ?? 'latest')
   )
 
@@ -31,7 +32,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
   // path — but the renderer must not assemble that path itself, since the store
   // is the only thing that confines an id / `meta.json` filename to its own
   // directory (WS14-8).
-  ipcMain.handle(
+  handleIpc(
     'artifacts:versionPath',
     (_event, id: string, version?: ArtifactVersionRef): string | null => {
       const source = resolveVersionFile(id, version)
@@ -41,32 +42,32 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
 
   // ── View lifecycle (html only) ────────────────────────────────────────────
 
-  ipcMain.handle('artifacts:openView', (_event, id: string, version?: ArtifactVersionRef) =>
+  handleIpc('artifacts:openView', (_event, id: string, version?: ArtifactVersionRef) =>
     artifactViewService.open(id, version ?? 'latest')
   )
 
-  ipcMain.handle('artifacts:closeView', (_event, id: string) => artifactViewService.close(id))
+  handleIpc('artifacts:closeView', (_event, id: string) => artifactViewService.close(id))
 
   // ── Refine with… (WS14-11) ────────────────────────────────────────────────
   // The one renderer-initiated write path: the run itself is dispatched and
   // ingested in main, so the renderer only ever asks for one and watches the
   // `artifacts:refine-state` broadcasts that follow.
 
-  ipcMain.handle('artifacts:refine', (_event, request: ArtifactRefineRequest) =>
+  handleIpc('artifacts:refine', (_event, request: ArtifactRefineRequest) =>
     artifactRefineService.start(request)
   )
 
-  ipcMain.handle('artifacts:refineCancel', (_event, runId: string) =>
+  handleIpc('artifacts:refineCancel', (_event, runId: string) =>
     artifactRefineService.cancel(runId)
   )
 
-  ipcMain.handle('artifacts:refineActive', (_event, artifactId: string) =>
+  handleIpc('artifacts:refineActive', (_event, artifactId: string) =>
     artifactRefineService.activeRun(artifactId)
   )
 
   // ── Toolbar actions ───────────────────────────────────────────────────────
 
-  ipcMain.handle(
+  handleIpc(
     'artifacts:openExternal',
     async (_event, id: string, version?: ArtifactVersionRef): Promise<ArtifactExportResult> => {
       const source = resolveVersionFile(id, version)
@@ -79,7 +80,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'artifacts:saveAs',
     async (_event, id: string, version?: ArtifactVersionRef): Promise<ArtifactExportResult> => {
       const source = resolveVersionFile(id, version)
@@ -101,7 +102,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
     }
   )
 
-  ipcMain.handle(
+  handleIpc(
     'artifacts:saveScreenshot',
     async (_event, id: string, dataUri: string): Promise<ArtifactExportResult> => {
       const meta = artifactStoreService.get(id)

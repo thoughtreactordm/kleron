@@ -4,7 +4,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn() }))
 
 import { STREAM_INPUT_FLAGS, resumeFlags } from '../claudeStreamFlags'
-import { AgentParser } from '../StreamParserService'
+import { ClaudeStreamParser as AgentParser } from '../ClaudeStreamParser'
 
 function parse(lines: object[]): StreamEvent[] {
   const events: StreamEvent[] = []

@@ -1010,22 +1010,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'usage.readLogin.claude',
-    label: 'Check Claude Plan Usage',
+    label: 'Check Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
       'Let Kleron run `claude auth status` and `claude -p /usage` to show your Claude plan limits.',
-    group: 'accounts',
+    group: 'providers',
+    item: 'claude',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
     key: 'usage.readLogin.codex',
-    label: 'Check Codex Plan Usage',
+    label: 'Check Plan Usage',
     valueType: 'boolean',
     default: true,
     description:
       "Let Kleron run `codex login status` and read Codex's session logs to show your plan limits.",
-    group: 'accounts',
+    group: 'providers',
+    item: 'openai',
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
@@ -1066,7 +1068,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Send prompts to Claude Code over one persistent session instead of one run per message.',
-    group: 'agents'
+    group: 'providers',
+    item: 'claude'
   },
   {
     key: 'chat.claudeStreamReplies',
@@ -1075,16 +1078,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Show Claude's reply as it is written instead of block by block. Needs Persistent Claude Session.",
-    group: 'agents',
+    group: 'providers',
+    item: 'claude',
     tier: 'ungated' // sub-setting of chat.claudeStreamInput
   },
   {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
-    label: 'Session Idle Timeout (minutes)',
+    label: 'Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     description: 'Minutes of inactivity before an idle chat session is ended.',
-    group: 'agents',
+    group: 'providers',
+    item: 'claude',
     min: 1,
     max: 480
   },
@@ -1399,7 +1404,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Load only Kleron's MCP server in Claude sessions, ignoring your user and project MCP configs.",
-    group: 'agents'
+    group: 'providers',
+    item: 'claude'
   },
   {
     key: 'agents.planFlow.enabled',
@@ -1408,7 +1414,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Plan mode for Codex and similar agents: read-only planning, then a plan-approval card.',
-    group: 'agents',
+    group: 'providers',
     tier: { min: 'lite' }
   },
   {
@@ -1418,7 +1424,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Show an agent's in-flight background tasks and sub-agents on its Agents panel run card.",
-    group: 'agents'
+    group: 'providers'
   },
   {
     key: 'agents.tableColumns',
@@ -1427,20 +1433,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description:
       'Which values get their own column in the Agents table. Set from its Columns menu.',
-    group: 'agents',
+    group: 'providers',
     hidden: true
   },
   {
     key: 'agents.httpAgentic.temperature',
-    label: 'Local Agent Temperature',
+    label: 'Temperature',
     valueType: 'number',
     default: 0.3,
     min: 0,
     max: 2,
     step: 0.1,
     description:
-      'Sampling temperature for the local chat agent (Ollama, OpenRouter, Vercel AI Gateway).',
-    group: 'agents'
+      'Sampling temperature for the local agent loop (Ollama, OpenRouter, Vercel AI Gateway).',
+    group: 'ollama'
   },
   {
     key: 'agents.delegator.enabled',
@@ -1567,7 +1573,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.5,
     description:
       'Past this delegate spend (USD) in one chat, routing picks only local or cheap models. 0 = no limit.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.router.dailyBudgetUsd',
@@ -1578,7 +1584,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.5,
     description:
       'Past this delegate spend (USD) today, routing picks only local or cheap models. 0 = no limit.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.router.exposePreviewTool',
@@ -1587,7 +1593,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Give agents kleron_delegate_route, which shows the model routing would pick without running it.',
-    group: 'routing'
+    group: 'delegation'
   },
   {
     key: 'agents.preview.control',
@@ -1632,7 +1638,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Keep context between messages for Codex and Cursor by resuming the session. Off runs each message fresh.',
-    group: 'agents'
+    group: 'providers',
+    item: 'openai'
   },
   {
     key: 'chat.codexSandbox',
@@ -1641,7 +1648,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands. Git commits still work.',
-    group: 'agents',
+    group: 'providers',
+    item: 'openai',
     tier: 'ungated' // safety control: every mode must be able to turn it on
   },
   {
@@ -1651,7 +1659,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Not supported yet: Cursor needs --force for Kleron's tools, and --force turns its sandbox off.",
-    group: 'agents',
+    group: 'providers',
+    item: 'cursor',
     tier: 'ungated', // safety control: every mode must be able to turn it on
     // Retired from the UI and the spawn (WS11-10): kept so stored values still load.
     hidden: true
@@ -2012,10 +2021,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
-    label: 'Ollama Base URL',
+    label: 'Server URL',
     valueType: 'string',
     default: 'http://localhost:11434',
-    description: 'Base URL for the Ollama API.',
+    description: 'Where Kleron reaches the Ollama API.',
     group: 'ollama'
   },
   {
@@ -2028,15 +2037,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ollama.models',
-    label: 'Per-Feature Model Overrides',
+    label: 'Model per feature',
     valueType: 'record',
     default: {},
-    description: 'Per-feature Ollama model overrides (tabNaming, commitDraft, chatTitle).',
+    description:
+      'The Ollama model each background feature runs on. A feature without one uses the starred default.',
     group: 'ollama'
   },
   {
     key: 'ollama.numCtx',
-    label: 'Ollama Context Window (num_ctx)',
+    label: 'Context Window',
     valueType: 'number',
     default: 16384,
     min: 2048,
@@ -2044,16 +2054,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1024,
     description:
       "Context window (num_ctx) for the local agent loop. Ollama's 4096 default forgets earlier turns.",
-    group: 'agents'
+    group: 'ollama'
   },
   {
     key: 'ollama.keepAlive',
-    label: 'Ollama Keep Alive (keep_alive)',
+    label: 'Keep Alive',
     valueType: 'string',
     default: 'default',
     description:
-      'How long Ollama keeps a model loaded after a request. Blank leaves it to Ollama (5 minutes).',
-    group: 'agents'
+      'How long Ollama keeps a model loaded after a request (keep_alive). Default leaves it to Ollama (5 minutes).',
+    group: 'ollama'
   },
   {
     key: 'openrouter.apiKey',
@@ -2063,6 +2073,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'OpenRouter API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
     group: 'providers',
+    item: 'openrouter',
     secret: true
   },
   {
@@ -2073,15 +2084,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Claude Console API key, used only by Familiar runs billed on API credits. Kept in the OS keyring.',
     group: 'providers',
+    item: 'claude',
     secret: true
   },
   {
     key: 'openrouter.baseUrl',
-    label: 'OpenRouter Base URL',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://openrouter.ai/api/v1',
     description: 'OpenRouter API base URL.',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'openrouter.referer',
@@ -2090,7 +2103,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app).',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'openrouter.title',
@@ -2098,7 +2112,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'Kleron',
     description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution.',
-    group: 'providers'
+    group: 'providers',
+    item: 'openrouter'
   },
   {
     key: 'vercelGateway.apiKey',
@@ -2108,15 +2123,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Vercel AI Gateway API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
     group: 'providers',
+    item: 'vercel-gateway',
     secret: true
   },
   {
     key: 'vercelGateway.baseUrl',
-    label: 'Vercel AI Gateway Base URL',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://ai-gateway.vercel.sh/v1',
     description: 'Vercel AI Gateway API base URL.',
-    group: 'providers'
+    group: 'providers',
+    item: 'vercel-gateway'
   },
   {
     key: 'typesafe.apiKey',
@@ -2124,7 +2141,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: 'TypeSafe API key for the decision model. Kept in the OS keyring.',
-    group: 'providers',
+    group: 'routing',
     secret: true
   },
   {
@@ -2134,7 +2151,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: ['vercel-gateway', 'typesafe', 'openrouter'],
     description:
       'Order in which decision transports are tried. Those without an API key are skipped.',
-    group: 'delegation'
+    group: 'routing'
   },
   {
     key: 'decision.model',
@@ -2142,7 +2159,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'jev-latest',
     description: "Decision model id, mapped to each transport's own id for Jev.",
-    group: 'delegation'
+    group: 'routing'
   },
   {
     key: 'decision.timeoutMs',
@@ -2152,38 +2169,42 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 250,
     max: 60_000,
     step: 250,
-    description: 'Timeout for one decision transport attempt before the next is tried.',
-    group: 'delegation'
+    description:
+      'How long one transport gets to answer before the next is tried. A late decision is worth less than a fallback.',
+    group: 'routing'
   },
   {
     key: 'antigravity.enabled',
-    label: 'Use Antigravity (Google)',
+    label: 'Use Antigravity',
     valueType: 'boolean',
     default: false,
     description:
       "Run Gemini chats through Google's agy CLI, which owns your sign-in. Off never starts agy.",
-    group: 'agents',
+    group: 'providers',
+    item: 'antigravity',
     tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
   },
   {
     key: 'antigravity.turnTimeoutMs',
-    label: 'Antigravity Turn Timeout (ms)',
+    label: 'Turn Timeout (seconds)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
     max: 600_000,
     step: 10_000,
     description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
-    group: 'agents'
+    group: 'providers',
+    item: 'antigravity'
   },
   {
     key: 'antigravity.apiAuth',
-    label: 'Antigravity Sign-in',
+    label: 'Sign In With',
     valueType: 'string',
     default: 'google',
     description:
-      'How agy signs in: Google (chat only), a Gemini API key, or Vertex. Keys also run delegates.',
-    group: 'agents',
+      'How agy signs in: a Google account (chat only), or a Gemini API key or Vertex, which also run Familiars and delegates.',
+    group: 'providers',
+    item: 'antigravity',
     enum: ['google', 'api-key', 'vertex'],
     tier: 'ungated' // sub-setting of antigravity.enabled
   },
@@ -2194,13 +2215,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       'Gemini API key from AI Studio, passed to agy as GEMINI_API_KEY. Kept in the OS keyring.',
-    group: 'agents',
+    group: 'providers',
+    item: 'antigravity',
     secret: true,
     tier: 'ungated' // sub-setting of antigravity.apiAuth
   },
   {
     key: 'kiro.turnTimeoutMs',
-    label: 'Kiro Turn Timeout (ms)',
+    label: 'Turn Timeout (seconds)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
@@ -2208,18 +2230,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 10_000,
     description:
       'How long a Kiro prompt may stall with its process alive before Kleron cancels it.',
-    group: 'agents'
+    group: 'providers',
+    item: 'kiro'
   },
   {
     key: 'kiro.idleTimeoutMinutes',
-    label: 'Kiro Idle Timeout (minutes)',
+    label: 'Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     min: 1,
     max: 480,
     description:
       'Minutes an idle Kiro process may sit before Kleron stops it. The next message resumes the session.',
-    group: 'agents'
+    group: 'providers',
+    item: 'kiro'
   },
   {
     key: 'secrets.allowPlaintextFallback',
@@ -2248,6 +2272,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Enable hydration reminders.',
     group: 'wellbeing',
+    item: 'hydration',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2257,8 +2282,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     description: 'Hydration reminder interval in minutes.',
     group: 'wellbeing',
+    item: 'hydration',
     min: 10,
-    max: 90
+    max: 90,
+    step: 5
   },
   {
     key: 'wellbeing.hydration.brutalMode',
@@ -2266,7 +2293,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when hydration reminder fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'hydration'
   },
   {
     key: 'wellbeing.posture.enabled',
@@ -2275,6 +2303,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Enable posture check reminders.',
     group: 'wellbeing',
+    item: 'posture',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2284,8 +2313,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     description: 'Posture check interval in minutes.',
     group: 'wellbeing',
+    item: 'posture',
     min: 5,
-    max: 120
+    max: 120,
+    step: 5
   },
   {
     key: 'wellbeing.posture.brutalMode',
@@ -2293,7 +2324,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when posture check fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'posture'
   },
   {
     key: 'wellbeing.getUp.enabled',
@@ -2302,6 +2334,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Remind you to get up and move. The reminder stays until you dismiss it.',
     group: 'wellbeing',
+    item: 'getUp',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2311,8 +2344,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 60,
     description: 'Get-up reminder interval in minutes.',
     group: 'wellbeing',
+    item: 'getUp',
     min: 15,
-    max: 240
+    max: 240,
+    step: 15
   },
   {
     key: 'wellbeing.getUp.brutalMode',
@@ -2320,7 +2355,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when get-up reminder fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'getUp'
   },
   {
     key: 'wellbeing.extremeUsage.enabled',
@@ -2329,6 +2365,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: "Alert once a day after you've been active in Kleron for the hours set below.",
     group: 'wellbeing',
+    item: 'extremeUsage',
     tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
@@ -2338,8 +2375,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 8,
     description: 'Hours of cumulative daily usage before alert fires.',
     group: 'wellbeing',
+    item: 'extremeUsage',
     min: 2,
-    max: 16
+    max: 16,
+    step: 1
   },
   {
     key: 'wellbeing.extremeUsage.brutalMode',
@@ -2347,7 +2386,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when extreme usage alert fires.',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    item: 'extremeUsage'
   },
   {
     key: 'wellbeing.dynamicTimers',
@@ -2566,7 +2606,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Run the squad: Familiars that each own a domain and work its cards in their own worktrees.',
-    group: 'familiar',
+    group: 'squad',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
   },
   // Squad caps (WS37, spec-familiar-squad §5): defaults with no ceilings (R7).
@@ -2698,7 +2738,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Closing the window hides it to the tray so the squad keeps working. Quit from the tray menu.',
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2707,7 +2747,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Start Kleron hidden when you log in, so the squad runs without you opening it.',
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2719,7 +2759,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Keep the machine from idle sleep while plugged in, or while a run is active or a schedule is due.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2731,7 +2771,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Each Monday, re-read the model catalogs and note retired models or big price moves in the brief.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2742,7 +2782,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Fetch the title and thumbnail of links on Familiar cards, once per link.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2757,7 +2797,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Requests one event source may open per project per day. The rest fold into one "N more" request.',
     // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
     hidden: true,
-    group: 'familiar',
+    group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
   {
@@ -2766,8 +2806,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "Post the squad's asks to a private Discord channel, each Familiar under its own name and avatar, and answer them there.",
+      "Each Familiar posts to a private Discord channel as itself, asks with buttons. Bot chats aren't end-to-end encrypted.",
     group: 'squad',
+    item: 'discord',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
@@ -2784,34 +2825,37 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.connector.answerAsks',
-    label: 'Chat App: Answer Asks',
+    label: 'Answer Asks',
     valueType: 'boolean',
     default: true,
     description:
       "Let the chat app's buttons answer squad asks, posts and deletes included, with no second confirm.",
     group: 'squad',
+    item: 'discord',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
     key: 'familiar.connector.discord.token',
-    label: 'Discord Bot Token',
+    label: 'Bot Token',
     valueType: 'string',
     default: '',
-    description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
+    description:
+      'Developer Portal → your app → Bot → Reset Token, with the Message Content intent on. A new token unpairs.',
     group: 'squad',
+    item: 'discord',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
-    key: 'familiar.connector.telegram.token',
-    label: 'Telegram Bot Token',
-    valueType: 'string',
-    default: '',
-    description: "The Telegram bot's token. Stored encrypted via the OS keyring when available.",
-    // Surfaced with the Telegram adapter (WS32-9).
-    hidden: true,
-    group: 'familiar',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
+    key: 'storage.historyRetentionDays',
+    label: 'Keep History For',
+    valueType: 'number',
+    default: 90,
+    min: 7,
+    max: 3650,
+    step: 1,
+    description:
+      'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
+    group: 'storage'
   }
 ] as const

@@ -7,8 +7,8 @@
 
 import { randomInt } from 'crypto'
 import { errorMessage } from '../../../shared/errorStrategy'
-import type { ConnectorPairCode } from '../../../shared/familiar/types'
-import type { FamiliarStore } from '../store'
+import type { ConnectorPairCode } from '../../../shared/familiar/connectors'
+import type { ConnectorTables } from './connectorTables'
 import { DISCORD_COMMANDS } from './discord'
 import { DiscordRest, isHttpError } from './discord/rest'
 import type { ConnectorProvider, InboundEvent, OutboundMessage } from './types'
@@ -137,7 +137,7 @@ export function testAnswer(name: string, actionId: string): OutboundMessage {
 
 export interface PairingDeps {
   store: Pick<
-    FamiliarStore,
+    ConnectorTables,
     | 'getConnectorBinding'
     | 'saveConnectorBinding'
     | 'deleteConnectorBinding'

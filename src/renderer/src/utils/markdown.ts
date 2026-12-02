@@ -2,9 +2,9 @@ import MarkdownIt from 'markdown-it'
 import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
-import { wikilinkPlugin } from './markdownWikilink'
+import { wikilinkPlugin, type WikilinkEnv, type WikilinkResolver } from './markdownWikilink'
 import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
-import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
+import { getHighlighter, currentTheme, grammarEpoch, highlightLanguageNow } from './shiki'
 
 function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): MarkdownIt {
   return new MarkdownIt({
@@ -49,17 +49,41 @@ const mdFamiliar: MarkdownIt = createRenderer(true, {
   .use(wikilinkPlugin)
   .use(objectRefPlugin)
 
-const renderers = [md, mdDocs, mdFamiliar]
+/**
+ * The wiki's renderer (MarkdownViewer): wikilinks and callouts, without the
+ * chat file-ref chips, so neither syntax bleeds into the other surface.
+ */
+const wikiMd = new MarkdownIt({
+  html: false,
+  linkify: true,
+  typographer: false,
+  breaks: false
+})
+  .use(taskLists, { enabled: false, label: false })
+  .use(wikilinkPlugin)
+
+/** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
+const renderers = [md, mdDocs, mdFamiliar, wikiMd]
 
 function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
   for (const renderer of renderers) {
-    renderer.use(
-      fromHighlighter(highlighter, {
-        theme: currentTheme.value,
-        ...MARKDOWN_HIGHLIGHT_OPTIONS
-      })
-    )
+    renderer.use(fromHighlighter(highlighter, { theme: currentTheme.value }))
+    // Grammars load on demand (utils/shiki.ts): a fence whose grammar is not
+    // loaded yet renders plain and starts the load; `trackGrammars` re-renders
+    // it once the grammar lands. Unknown languages stay plain, never throwing
+    // mid-render (which would dump the whole document as plaintext).
+    const highlight = renderer.options.highlight!
+    renderer.options.highlight = (code, lang, attrs) =>
+      highlight(code, highlightLanguageNow(lang), attrs)
   }
+}
+
+/**
+ * Read inside every render entry point: a computed that renders markdown then
+ * re-runs when a grammar finishes loading, turning plain fences highlighted.
+ */
+function trackGrammars(): void {
+  void grammarEpoch.value
 }
 
 export async function initMarkdown(): Promise<void> {
@@ -77,7 +101,7 @@ function unwrapWholeFence(text: string): string {
 }
 
 const CODE_COPY_BTN =
-  `<button class="code-copy-btn" tabindex="-1" aria-label="Copy code">` +
+  `<button class="code-copy-btn" aria-label="Copy code">` +
   `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-copy"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>` +
   `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg>` +
   `</button>`
@@ -97,6 +121,7 @@ function injectCodeCopyButtons(html: string): string {
  * message bubble, so anywhere else they render as chrome that does nothing.
  */
 export function renderMarkdownPlain(text: string): string {
+  trackGrammars()
   try {
     return mdDocs.render(unwrapWholeFence(text))
   } catch (err) {
@@ -111,6 +136,7 @@ export function renderMarkdownPlain(text: string): string {
  * the text belongs to; FamiliarMarkdown.vue handles the chips' clicks.
  */
 export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): string {
+  trackGrammars()
   try {
     // A fresh env per render: the link renderers keep depth counters on it.
     return mdFamiliar.render(unwrapWholeFence(text), { ...env })
@@ -123,9 +149,15 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
   }
 }
 
-export function renderMarkdown(text: string): string {
+/**
+ * `opts.chunk` renders one piece of a longer message as-is: a piece that is a
+ * single fenced block must stay a code block, not be unwrapped as the whole
+ * message's markdown.
+ */
+export function renderMarkdown(text: string, opts?: { chunk?: boolean }): string {
+  trackGrammars()
   try {
-    return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))
+    return injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text)))
   } catch (err) {
     // A markdown-it parse failure must never blank the message bubble. Vue
     // aborts a component's render if its render function throws, so an
@@ -133,6 +165,56 @@ export function renderMarkdown(text: string): string {
     // though all the content is present. Fall back to escaped plaintext.
     console.error('[renderMarkdown] markdown render failed, falling back to plaintext:', err)
     const escaped = md.utils.escapeHtml(text)
+    return `<p style="white-space: pre-wrap">${escaped}</p>`
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Obsidian callouts: `> [!note] Title` blockquotes → styled callout blocks.
+// ---------------------------------------------------------------------------
+// markdown-it-container isn't a dependency, and callouts ride on blockquote
+// syntax anyway, so we post-process the rendered HTML: a leading
+// `[!type] optional title` inside a <blockquote> becomes a <div class="wiki-callout">.
+// The `[!type] title` marker opens the first <p>; markdown-it joins the title
+// line and any following body lines into that one paragraph (soft `\n` breaks).
+// We capture the whole paragraph, peel the marker + title off the first line,
+// and keep the remaining body text inside the callout.
+const CALLOUT_RE = /<blockquote>\s*<p>\[!([a-zA-Z-]+)\]([+-]?)[ \t]*([\s\S]*?)<\/p>/
+
+function transformCallouts(html: string): string {
+  let out = html
+  let guard = 0
+  while (CALLOUT_RE.test(out) && guard++ < 200) {
+    out = out.replace(CALLOUT_RE, (_full, rawType: string, _fold: string, body: string) => {
+      const type = rawType.toLowerCase()
+      const nl = body.indexOf('\n')
+      const title = (nl === -1 ? body : body.slice(0, nl)).trim()
+      const rest = nl === -1 ? '' : body.slice(nl + 1).trim()
+      const heading = title ? `<p class="wiki-callout__title">${title}</p>` : ''
+      const lead = rest ? `<p>${rest}</p>` : ''
+      // Re-open the blockquote as a div; the matching </blockquote> is swapped
+      // by the close pass below. We tag the open div so the close pass can find it.
+      return `<div class="wiki-callout wiki-callout--${type}" data-callout="${type}">${heading}<div class="wiki-callout__body">${lead}`
+    })
+    // Close the nearest blockquote that followed an opened callout div. Because
+    // callouts don't nest in practice, a single forward replacement is enough.
+    out = out.replace('</blockquote>', '</div></div>')
+  }
+  return out
+}
+
+/**
+ * Render wiki markdown to HTML with the supplied synchronous styling resolver.
+ * Falls back to escaped plaintext on parse failure (never blanks the view).
+ */
+export function renderWikiMarkdown(text: string, resolve?: WikilinkResolver): string {
+  trackGrammars()
+  try {
+    const env: WikilinkEnv = { wikiResolve: resolve }
+    return transformCallouts(wikiMd.render(text, env))
+  } catch (err) {
+    console.error('[renderWikiMarkdown] render failed, falling back to plaintext:', err)
+    const escaped = wikiMd.utils.escapeHtml(text)
     return `<p style="white-space: pre-wrap">${escaped}</p>`
   }
 }

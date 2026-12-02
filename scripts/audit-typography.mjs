@@ -33,6 +33,21 @@ async function scan(directory) {
         findings.push(`${relative(root, path)}:${line} ${label}: ${match[0]}`)
       }
     }
+
+    // Raw font sizes under 12px in a component's <style> block bypass the
+    // type scale; `type-micro` is the one sanctioned size below `text-xs`.
+    // rem resolves against a 16px root; em and var() are relative and pass.
+    if (extname(entry.name) === '.vue') {
+      for (const block of source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+        const offset = block.index + block[0].indexOf('>') + 1
+        for (const match of block[1].matchAll(/font-size:\s*([\d.]+)(px|rem)\b/g)) {
+          const px = Number(match[1]) * (match[2] === 'rem' ? 16 : 1)
+          if (px >= 12) continue
+          const line = source.slice(0, offset + match.index).split('\n').length
+          findings.push(`${relative(root, path)}:${line} raw font size under 12px: ${match[0]}`)
+        }
+      }
+    }
   }
 }
 

@@ -9,7 +9,8 @@ import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { applyMigrations } from '../migrations/MigrationRunner'
-import { ROUTE_LOG_RETENTION_MS, RouteLogStore } from './routeLog'
+import { RouteLogStore } from './routeLog'
+import { historyCutoff } from '../historyRetention'
 
 const nodeRequire = createRequire(__filename)
 
@@ -38,7 +39,7 @@ export function routeLogStore(): RouteLogStore {
 /** Drop rows past the retention window (call on startup). Best-effort. */
 export function pruneRouteLog(now = Date.now()): void {
   try {
-    const removed = routeLogStore().prune(now - ROUTE_LOG_RETENTION_MS)
+    const removed = routeLogStore().prune(historyCutoff(now))
     if (removed) console.log(`[delegate] pruned ${removed} route log row(s)`)
   } catch (err) {
     console.warn('[delegate] route log prune failed:', err)

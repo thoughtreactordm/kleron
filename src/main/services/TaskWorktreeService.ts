@@ -22,7 +22,7 @@ import { settingsService } from './SettingsService'
 import { listWorktrees } from '../git/WorktreeService'
 import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
-import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/types'
+import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/helpers'
 import {
   SqliteBindingStore,
   bindWorktree,

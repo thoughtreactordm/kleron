@@ -3,102 +3,66 @@
     <!-- Search -->
     <UInput
       v-model="search"
+      aria-label="Search shortcuts"
       placeholder="Search by action or binding..."
       icon="i-lucide-search"
       class="w-full"
     />
 
-    <!-- Table -->
-    <div class="border border-default rounded-lg overflow-hidden text-sm">
-      <table class="w-full">
-        <thead>
-          <tr class="border-b border-default bg-elevated">
-            <th
-              class="text-left px-4 py-2.5 type-section-label text-muted"
-              style="width: 40%"
-            >
-              Action
-            </th>
-            <th
-              class="text-left px-4 py-2.5 type-section-label text-muted"
-              style="width: 28%"
-            >
-              Binding
-            </th>
-            <th
-              class="text-left px-4 py-2.5 type-section-label text-muted"
-              style="width: 28%"
-            >
-              Default
-            </th>
-            <th
-              class="px-4 py-2.5"
-              style="width: 40px"
-            ></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in filteredRows"
-            :key="row.action"
-            class="border-b border-default last:border-0"
-          >
-            <td class="px-4 py-2.5 text-default">{{ row.label }}</td>
+    <UTable
+      :data="filteredRows"
+      :columns="columns"
+      :get-row-id="(row: ShortcutRow) => row.action"
+      :ui="TABLE_UI"
+    >
+      <template #empty>
+        <p class="py-4 text-center text-sm text-muted">No shortcuts match "{{ search }}"</p>
+      </template>
 
-            <!-- Binding cell -->
-            <td class="px-4 py-2.5">
-              <span
-                v-if="recording === row.action"
-                class="font-mono text-xs px-2 py-1 rounded border border-primary bg-primary/10 text-primary inline-block"
-              >
-                {{ chordFirstKey ? formatBinding(chordFirstKey) + ' …' : 'Press key combination…' }}
-              </span>
-              <button
-                v-else
-                class="font-mono text-xs px-2 py-1 rounded border border-default bg-elevated hover:bg-muted/30 transition-colors text-default text-left"
-                :class="{ 'opacity-40 italic': !row.current }"
-                @click="startRecording(row.action)"
-              >
-                {{ row.current ? formatBinding(row.current) : 'unbound' }}
-              </button>
-            </td>
+      <template #current-cell="{ row }">
+        <span
+          v-if="recording === row.original.action"
+          class="font-mono text-xs px-2 py-1 rounded border border-primary bg-primary/10 text-primary inline-block"
+        >
+          {{ chordFirstKey ? formatBinding(chordFirstKey) + ' …' : 'Press key combination…' }}
+        </span>
+        <UButton
+          v-else
+          size="xs"
+          color="neutral"
+          variant="outline"
+          class="font-mono"
+          :class="{ 'opacity-40 italic': !row.original.current }"
+          :label="row.original.current ? formatBinding(row.original.current) : 'unbound'"
+          @click="startRecording(row.original.action)"
+        />
+      </template>
 
-            <!-- Default cell -->
-            <td class="px-4 py-2.5">
-              <span
-                class="font-mono text-xs text-muted"
-                :class="{ 'line-through opacity-40': row.isOverridden }"
-              >
-                {{ formatBinding(row.default) }}
-              </span>
-            </td>
+      <template #default-cell="{ row }">
+        <span
+          class="font-mono text-xs text-muted"
+          :class="{ 'line-through opacity-40': row.original.isOverridden }"
+        >
+          {{ formatBinding(row.original.default) }}
+        </span>
+      </template>
 
-            <!-- Reset cell -->
-            <td class="px-4 py-2.5">
-              <UTooltip text="Reset to default">
-                <UButton
-                  v-if="row.isOverridden"
-                  icon="i-lucide-rotate-ccw"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click="resetShortcut(row.action)"
-                />
-              </UTooltip>
-            </td>
-          </tr>
-
-          <tr v-if="filteredRows.length === 0">
-            <td
-              colspan="4"
-              class="px-4 py-8 text-center text-muted"
-            >
-              No shortcuts match "{{ search }}"
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+      <template #reset-cell="{ row }">
+        <UTooltip
+          v-if="row.original.isOverridden"
+          text="Reset to default"
+        >
+          <UButton
+            icon="i-lucide-rotate-ccw"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Reset to default"
+            @click="resetShortcut(row.original.action)"
+          />
+        </UTooltip>
+      </template>
+    </UTable>
 
     <!-- Editor keybindings — fixed, generated from the CodeMirror registry -->
     <div
@@ -113,33 +77,18 @@
         </p>
       </div>
 
-      <div class="border border-default rounded-lg overflow-hidden text-sm">
-        <table class="w-full">
-          <tbody>
-            <tr
-              v-for="row in filteredEditorRows"
-              :key="row.id"
-              class="border-b border-default last:border-b-0"
-            >
-              <td
-                class="px-4 py-2.5"
-                style="width: 40%"
-              >
-                {{ row.label }}
-              </td>
-              <td
-                class="px-4 py-2.5 text-muted"
-                style="width: 28%"
-              >
-                {{ row.category }}
-              </td>
-              <td class="px-4 py-2.5">
-                <span class="font-mono text-xs text-muted">{{ formatBinding(row.binding) }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <UTable
+        :data="filteredEditorRows"
+        :columns="editorColumns"
+        :get-row-id="(row: EditorRow) => row.id"
+        :ui="{ ...TABLE_UI, thead: 'hidden' }"
+      >
+        <template #binding-cell="{ row }">
+          <span class="font-mono text-xs text-muted">{{
+            formatBinding(row.original.binding)
+          }}</span>
+        </template>
+      </UTable>
     </div>
 
     <!-- Conflict confirmation modal -->
@@ -162,15 +111,17 @@
                 >{{ formatBinding(pendingBinding?.binding ?? '') }}</span
               >
               is already assigned to
-              <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
-              >.
+              <strong>{{
+                pendingBinding ? actionLabel(pendingBinding.conflictAction) : ''
+              }}</strong>.
             </p>
             <p class="text-muted">
               Assign it to
               <strong>{{ pendingBinding ? actionLabel(pendingBinding.action) : '' }}</strong> and
               unbind
-              <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
-              >?
+              <strong>{{
+                pendingBinding ? actionLabel(pendingBinding.conflictAction) : ''
+              }}</strong>?
             </p>
           </div>
         </div>
@@ -197,6 +148,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
@@ -250,6 +202,32 @@ const rows = computed(() => {
     }
   })
 })
+
+type ShortcutRow = (typeof rows.value)[number]
+type EditorRow = (typeof editorRows.value)[number]
+
+const TABLE_UI = {
+  root: 'rounded-lg ring ring-default text-sm',
+  th: 'px-4 py-2.5 type-section-label text-muted bg-elevated',
+  td: 'px-4 py-2.5 text-sm text-default whitespace-normal'
+}
+
+const columns: TableColumn<ShortcutRow>[] = [
+  { accessorKey: 'label', header: 'Action', meta: { class: { th: 'w-[40%]' } } },
+  { id: 'current', header: 'Binding', meta: { class: { th: 'w-[28%]' } } },
+  { id: 'default', header: 'Default', meta: { class: { th: 'w-[28%]' } } },
+  { id: 'reset', header: '', meta: { class: { th: 'w-10' } } }
+]
+
+const editorColumns: TableColumn<EditorRow>[] = [
+  { accessorKey: 'label', header: 'Command', meta: { class: { td: 'w-[40%]' } } },
+  {
+    accessorKey: 'category',
+    header: 'Category',
+    meta: { class: { td: 'w-[28%] text-muted' } }
+  },
+  { id: 'binding', header: 'Binding' }
+]
 
 // ── Search ─────────────────────────────────────────────────────────────────
 

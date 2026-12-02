@@ -59,6 +59,67 @@ window.__kleronDiag.health()             // run the dock probe now
 | `dock:health` | renderer | DOM probe \~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
 | `chat-zone` | renderer | Chat Mode chat-zone role (the chat with the history sidebar). `sync:*` entries fire only when the role moves; the rest record the actions that can move it: `openConversationPanel`, `replaceChatZoneConversation`, `safety-net:re-add`, `group:add` / `group:remove`, `deleteConversation`, `sidebar:*`, `history:gained` / `history:lost`. Every entry carries Dockview's group order in `msg` and `data.groups`. See below. |
 
+## Logging conventions (for contributors)
+
+The rules for adding log lines, structured records and tags. AGENTS.md points here; read this before adding any logging or a new tag, and add new tags to the namespace list below in the same PR.
+
+`diagnostics.jsonl` is what testers send back. A signal that doesn't reach it might as well not exist, and a flood of lines buries the one that matters.
+
+**Levels.** The main-process console tee (`src/main/diagnostics/mainDiagnostics.ts`) writes `log`/`info`/`warn`/`error` to the file and drops `debug`. So pick the level by whether the line must reach a tester:
+
+| Level | Meaning | Example |
+| --- | --- | --- |
+| `debug` | Expected noise only, never a failure. Never reaches the file. | Language-server chatter (`LanguageServerSession.ts`, `lsp/transport.ts`) |
+| `info` | A state change a tester would want to line up against | `space:open`/`show`/`hide`/`suspend`/`close`, window reload, process spawns |
+| `warn` | Degraded but recoverable, or data at risk | A `space:restore` failure, a refused `space:open` |
+| `error` | A user action failed | A save, send or checkout the user asked for fails; uncaught exceptions |
+
+Decision (WS26-7): `console.debug` in `src/main` means "fine to lose". Anything that signals a failure or data at risk is `warn` or higher, even when it is noisy. Fix the noise with a budget (below), not by lowering the level.
+
+**Structured record or console line.** Use a structured record when the event needs a tag someone can filter on, or carries data (IDs, counts, reasons):
+
+- main: `getDiagnosticsLog().record({ src: 'main', level, tag, msg, data })` (see `src/main/git/repoHealth.ts`, `recordSpace` in `src/main/ipc/projectHandlers.ts`)
+- renderer: `diagEvent(tag, msg, data?, level = 'info')` from `src/renderer/src/diagnostics/install.ts`, which reports over IPC through `src/main/ipc/diagnosticsHandlers.ts` and does nothing when diagnostics is off (see `git:checkout-confirm` in `RepoSwitcher.vue`)
+
+A prefixed `console.*` line is enough for local context that only matters next to other lines, such as `[terminal:spawn]` in `src/main/terminal/TerminalManager.ts`. The tee records it under the `console` tag. Never use a bare unprefixed `console.*`.
+
+**Tag namespace.** Tags are `area:event`, lowercase and hyphenated. Reuse an existing area before adding one, and add new tags to this list in the same PR.
+
+- window: `window:created`, `window:navigation`, `window:did-finish-load`, `window:did-fail-load`, `window:render-process-gone`, `window:unresponsive`, `window:responsive`, `window:preload-error`
+- process: `main:stall`, `process:uncaughtException`, `process:unhandledRejection`, `startup`, `console`
+- spaces: `space:open`, `space:show`, `space:hide`, `space:suspend`, `space:close`, `space:restore`
+- git and permissions: `git:repo-unreadable`, `git:repo-recovered`, `git:checkout-confirm`, `permission:denied`
+- ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
+- renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`
+- renderer layout and perf: `dock:health`, `chat-zone`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
+- dev only: `hmr:update`, `hmr:full-reload`, `hmr:invalidate`, `hmr:ws`, `vite:error`
+
+**Repeats.** Write one line per distinct cause, with a count, not one per call. B0 QA logged 311 error lines in about a second from one cause (dubious ownership).
+
+- State-shaped failures: log once when the failure starts and once when it clears. `src/main/git/repoHealth.ts` is the model (`git:repo-unreadable`, then `git:repo-recovered`), classified by `src/shared/gitHealth.ts`.
+- Bursts: rate-limit with `createReportBudget(limit, windowMs)` from `src/shared/diagnostics.ts`, as the perf observers in `install.ts` do.
+- Repeats of one cause: fold them with `createRepeatCollapser(windowMs)` from `src/shared/diagnostics.ts`, which reports the first and then a `repeats` count (see the IPC failure recorder in `mainDiagnostics.ts`).
+- Classify per `src/shared/errorStrategy.ts`: transient polls use `swallowTransient`, persistent failures use `reportCritical`.
+
+**Swallowed errors.** A `catch {}` or `.catch(() => {})` needs a comment saying why the failure is expected. Without one, it logs.
+
+```ts
+// Good: the reason is stated
+await fs.unlink(tmp).catch(() => {
+  // already gone: a previous run cleaned it up
+})
+// Good: unexpected, so it is logged with its context
+try {
+  restore(saved)
+} catch (err) {
+  console.warn('[space:restore] could not restore live spaces', err)
+}
+```
+
+Decision (WS26-7): no new lint rule. `no-empty` (with `allowEmptyCatch: false`) already rejects an uncommented `catch {}`. `.catch(() => {})` passes lint because `@typescript-eslint/no-empty-function` allows arrow functions across the repo, and turning that off would also flag every intentional no-op callback. The WS26-8 and WS26-9 audits check these by hand.
+
+**Context.** Failure lines carry the IDs needed to follow them: conversation ID, space id and root, IPC channel, tab ID. Put them in `data`, not interpolated into `msg`, so they stay filterable. The renderer adds window and document context itself.
+
 ## Reading a grey-screen incident
 
 Filter to the window's `wc` and the last `epoch`, then read in order:

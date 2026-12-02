@@ -1,16 +1,21 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
-import { KanbanService } from './KanbanService'
+import {
+  KanbanService,
+  registerReviewCheckoutRelease,
+  releaseCheckoutOnReview
+} from './KanbanService'
 import { WorkstreamService } from './WorkstreamService'
 import {
   KANBAN_BOARD_VERSION,
   KLERON_DIR,
   KANBAN_CARDS_DIR,
   KANBAN_BOARD_FILE,
-  TRIAGE_STATUS
+  TRIAGE_STATUS,
+  type KanbanCard
 } from '../../shared/kanban'
 
 describe('KanbanService', () => {
@@ -580,5 +585,22 @@ describe('KanbanService', () => {
       expect(cleared.workstream).toBeUndefined()
       expect(cleared.workstreamId).toBeUndefined()
     })
+  })
+})
+
+describe('releaseCheckoutOnReview', () => {
+  const card = (status: string): KanbanCard => ({ taskId: 'T1', status }) as KanbanCard
+
+  it('releases the checkout only for an in-review card with a project', () => {
+    const release = vi.fn()
+    registerReviewCheckoutRelease(release)
+
+    const moved = card('in-review')
+    expect(releaseCheckoutOnReview(moved, '/repo')).toBe(moved)
+    releaseCheckoutOnReview(card('in-progress'), '/repo')
+    releaseCheckoutOnReview(card('in-review'), null)
+
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledWith('/repo', 'T1')
   })
 })

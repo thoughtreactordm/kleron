@@ -64,8 +64,8 @@ export interface KleronToolContext {
   /**
    * A Hub-scope chat (spec-hub H30), which has no space of its own. Its
    * space-scoped tools take a `space` argument, resolved into `spaceRoot` for
-   * the call, and nothing falls back to the visible space. Never set for a run
-   * or a Familiar session. Set it with `chatToolScope`.
+   * the call, and nothing falls back to the visible space. Never set for a
+   * bound run. Set it with `chatToolScope`.
    */
   hub?: boolean
   /** The session's working directory (its worktree when bound). */
@@ -87,23 +87,21 @@ export interface KleronToolContext {
   }): Promise<PermissionDecision>
 }
 
-// ── Project binding (WS31-5, spec-familiar §14.4) ────────────────────────────
+// ── Project binding (WS31-5) ─────────────────────────────────────────────────
 
 type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot' | 'hub'>
 
 /**
  * How a chat session's tools are scoped, decided when it starts: a run's
  * `projectRoot` binds it outright; otherwise a space chat pins its own space
- * (WS35-9) and a Hub chat gets `hub` (H30). A Familiar session is never Hub
- * scope (H31).
+ * (WS35-9) and a Hub chat gets `hub` (H30).
  */
-export function chatToolScope(opts: {
-  conversationId: string
-  projectRoot?: string
-  familiar?: boolean
-}): { spaceRoot?: string; hub: boolean } {
+export function chatToolScope(opts: { conversationId: string; projectRoot?: string }): {
+  spaceRoot?: string
+  hub: boolean
+} {
   if (opts.projectRoot) return { hub: false }
-  const hub = !opts.familiar && chatDbRouter.isHubChat(opts.conversationId)
+  const hub = chatDbRouter.isHubChat(opts.conversationId)
   return hub ? { hub } : { spaceRoot: chatDbRouter.spaceRootOf(opts.conversationId), hub }
 }
 

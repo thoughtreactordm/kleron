@@ -5,7 +5,7 @@
  * makes them the hard boundary for reads, writes and shell (spec
  * `kiro-cli-acp-integration`, "Probe findings" § 2).
  *
- * Every operation goes through {@link evaluateKiroExecution} first. Terminals
+ * Every operation goes through `evaluateAcpExecution` first. Terminals
  * live in a registry owned by one session entry: another session's terminal
  * ids are unknown here, retained output is capped, and the session reaps every
  * child on cancel, turn end, stop and crash. Kiro itself sends no
@@ -23,10 +23,13 @@ import {
   RequestError,
   type CreateTerminalRequest,
   type CreateTerminalResponse,
+  type EnvVariable,
   type KillTerminalRequest,
   type ReadTextFileRequest,
   type ReadTextFileResponse,
   type ReleaseTerminalRequest,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
   type TerminalExitStatus,
   type TerminalOutputRequest,
   type TerminalOutputResponse,
@@ -34,13 +37,9 @@ import {
   type WaitForTerminalExitResponse,
   type WriteTextFileRequest
 } from '@agentclientprotocol/sdk'
-import {
-  evaluateKiroExecution,
-  kiroTerminalEnv,
-  unapprovedCommandReason,
-  type KiroApprovals
-} from './executionPolicy'
-import { redactKiroStderr } from './kiroProcess'
+import { redactAcpStderr } from '../acp/acpProcess'
+import { evaluateAcpExecution } from '../acp/executionPolicy'
+import { kiroMeta, type KiroPermissionMeta } from './types'
 
 /** Output a terminal keeps, unless Kiro asks for less. Older output is dropped. */
 export const MAX_TERMINAL_OUTPUT_BYTES = 1024 * 1024
@@ -52,6 +51,84 @@ const KILL_GRACE_MS = 2000
 /** After `exit`, how long to wait for the pipes to drain before reporting it. */
 const CLOSE_AFTER_EXIT_MS = 100
 const LOGGED_COMMAND_CHARS = 200
+
+/**
+ * Env Kiro may set on a client terminal. Probed: only `KIRO_SESSION_ID` and
+ * `AWS_SDK_UA_APP_ID`. Anything else is dropped, because the user approves a
+ * command string, not an env map, and a variable like `BASH_ENV` or
+ * `LD_PRELOAD` would run code the user never saw.
+ */
+export function kiroTerminalEnv(env: readonly EnvVariable[] | null | undefined): {
+  env: Record<string, string>
+  dropped: string[]
+} {
+  const out: Record<string, string> = {}
+  const dropped: string[] = []
+  for (const { name, value } of env ?? []) {
+    if (/^KIRO_[A-Z0-9_]+$/.test(name) || name === 'AWS_SDK_UA_APP_ID') out[name] = value
+    else dropped.push(name)
+  }
+  return { env: out, dropped }
+}
+
+/**
+ * Shell commands the user approved in this session. Kiro asks permission
+ * before every shell call and then sends `terminal/create` with the same
+ * string, so approval is bound to that exact string:
+ *
+ * - `allow_once` approves one run, and only until the turn ends.
+ * - `allow_always` approves that exact string for the rest of the session.
+ *   Kiro's own saved rule may be a pattern, but Kleron doesn't widen it: a
+ *   different command Kiro runs without asking is refused.
+ *
+ * Approving `ls` therefore never approves `ls && rm -rf x`.
+ */
+export class KiroApprovals {
+  private once = new Map<string, number>()
+  private always = new Set<string>()
+
+  /** Note what the user chose on a permission request. Non-shell requests are ignored. */
+  record(request: RequestPermissionRequest, response: RequestPermissionResponse): void {
+    if (response.outcome.outcome !== 'selected') return
+    const meta = kiroMeta<KiroPermissionMeta>(request)
+    const command = meta?.command
+    if (typeof command !== 'string' || !command) return
+    if (meta?.consent?.capability !== undefined && meta.consent.capability !== 'shell') return
+    const { optionId } = response.outcome
+    const kind = request.options.find((o) => o.optionId === optionId)?.kind
+    if (kind === 'allow_once') this.once.set(command, (this.once.get(command) ?? 0) + 1)
+    else if (kind === 'allow_always') this.always.add(command)
+  }
+
+  /** Use up one approval for `command`. False when the user never approved it. */
+  consume(command: string): boolean {
+    if (this.always.has(command)) return true
+    const left = this.once.get(command) ?? 0
+    if (!left) return false
+    if (left === 1) this.once.delete(command)
+    else this.once.set(command, left - 1)
+    return true
+  }
+
+  /** A turn ended: unused one-time approvals don't carry into the next. */
+  endTurn(): void {
+    this.once.clear()
+  }
+
+  clear(): void {
+    this.once.clear()
+    this.always.clear()
+  }
+}
+
+/** The refusal for a shell command nobody approved. */
+export function unapprovedCommandReason(command: string): string {
+  return (
+    `Refused: Kleron runs only shell commands the user approved in this chat, and ${JSON.stringify(command)} ` +
+    "wasn't approved. A saved Kiro permission rule doesn't count. Tell the user the command was " +
+    'refused so they can run it themselves.'
+  )
+}
 
 /** The shell Kleron tells Kiro about (`_meta.kiro.shellType`) and runs commands in. */
 export function kiroShell(): { type: string; executable: string } {
@@ -81,7 +158,7 @@ const spawnShell: KiroShellSpawn = (command, cwd, env) =>
   })
 
 export interface KiroClientToolsOptions {
-  /** The allowed roots for this session, as `kiroAllowedRoots` builds them. */
+  /** The allowed roots for this session, as `acpAllowedRoots` builds them. */
   roots(): readonly string[]
   /** The live Kiro session id; requests naming another session are refused. */
   sessionId(): string | undefined
@@ -117,7 +194,7 @@ function asRequestError(err: unknown): RequestError {
 
 /** A command fit for a log line: secrets redacted, length bounded. */
 function loggable(command: string): string {
-  const redacted = redactKiroStderr(command)
+  const redacted = redactAcpStderr(command)
   return redacted.length > LOGGED_COMMAND_CHARS
     ? `${redacted.slice(0, LOGGED_COMMAND_CHARS)}…`
     : redacted
@@ -216,7 +293,7 @@ export class KiroClientTools {
       // The reason quotes the command, so it is redacted for the log too.
       this.opts.log('terminal-refused', {
         command: loggable(command),
-        reason: redactKiroStderr(reason)
+        reason: redactAcpStderr(reason)
       })
       throw refuse(reason)
     }
@@ -227,9 +304,10 @@ export class KiroClientTools {
         'Refused: Kleron runs a terminal command as one shell string; `args` is not supported.'
       )
     }
-    const decision = evaluateKiroExecution(
+    const decision = evaluateAcpExecution(
       { kind: 'shell', command, cwd: params.cwd },
-      this.opts.roots()
+      this.opts.roots(),
+      'Kiro'
     )
     if (!decision.allow) return fail(decision.reason)
     if (!this.opts.approvals.consume(command)) return fail(unapprovedCommandReason(command))
@@ -316,7 +394,7 @@ export class KiroClientTools {
   }
 
   private confine(kind: 'read' | 'write', raw: string): string {
-    const decision = evaluateKiroExecution({ kind, path: raw }, this.opts.roots())
+    const decision = evaluateAcpExecution({ kind, path: raw }, this.opts.roots(), 'Kiro')
     if (decision.allow) return decision.path
     this.opts.log('client-fs', { op: kind, refused: true, reason: decision.reason })
     throw refuse(decision.reason)

@@ -27,14 +27,7 @@ import { FILE_REF_RE, type FileRefChip } from './markdownFileRef'
 import { labelFor, type ParsedWikilink } from './markdownWikilink'
 
 export type ObjectRefKind =
-  | 'file'
-  | 'doc'
-  | 'card'
-  | 'artifact'
-  | 'delegate'
-  | 'run'
-  | 'request'
-  | 'tool'
+  'file' | 'doc' | 'card' | 'artifact' | 'delegate' | 'run' | 'request' | 'tool'
 
 /** One icon per kind; the attachment chips use the same ones. */
 export const OBJECT_REF_ICONS: Readonly<Record<ObjectRefKind, string>> = {

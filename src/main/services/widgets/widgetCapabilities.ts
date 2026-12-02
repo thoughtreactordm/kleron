@@ -15,7 +15,7 @@
 // addPanel, terminal/pty.
 // =============================================================================
 
-import { ipcMain, shell } from 'electron'
+import { shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import {
@@ -28,6 +28,7 @@ import type { SettingsSchema } from '../../../shared/settings/schema'
 import { settingsService } from '../SettingsService'
 import { widgetRegistry } from './WidgetRegistryService'
 import { isValidWidgetId, resolveWidgetDataPath, widgetDataDir } from './widgetPaths'
+import { handleIpc } from '../../ipc/typedIpc'
 
 const deny: WidgetCallResult = { ok: false, error: 'denied' }
 
@@ -119,7 +120,7 @@ function openExternal(url: unknown): WidgetCallResult {
 
 /** Register the `widgets:call` IPC dispatcher. */
 export function registerWidgetCapabilityHandlers(): void {
-  ipcMain.handle('widgets:call', (_e, req: WidgetCallRequest): WidgetCallResult => {
+  handleIpc('widgets:call', (_e, req: WidgetCallRequest): WidgetCallResult => {
     try {
       return handleWidgetCall(req)
     } catch (err) {

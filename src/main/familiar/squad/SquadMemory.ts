@@ -1,11 +1,11 @@
 // familiar/squad/SquadMemory.ts — the squad's memory store (spec-familiar-squad
 // §9, U23–U25): one markdown file per entry under `~/.kleron/familiars/memory/`,
 // read fresh on each call (a Familiar keeps at most 50). Main enforces the cap.
-// Reads are synchronous underneath, so a thread's session steer can list them.
+// Reads are async, except `listSync` for a thread's session steer, which can't wait.
 // A file you broke by hand is skipped with a warning and never fails a job.
 
 import fs from 'fs/promises'
-import { readFileSync, readdirSync, statSync } from 'fs'
+import { readFileSync, readdirSync, statSync, type Dirent } from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
 import {
@@ -88,27 +88,19 @@ export class SquadMemory {
   }
 
   /** Every entry on disk. Bad files are skipped with a warning. */
-  list(): Promise<SquadMemoryEntry[]> {
-    return Promise.resolve(this.listSync())
-  }
-
-  /** {@link list}, for a caller that can't wait: a session's steer. */
-  listSync(): SquadMemoryEntry[] {
+  async list(): Promise<SquadMemoryEntry[]> {
     let scopes: string[]
     try {
-      scopes = readdirSync(this.dir, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-        .map((d) => d.name)
+      scopes = scopeDirs(await fs.readdir(this.dir, { withFileTypes: true }))
     } catch (err) {
-      if (!isMissing(err)) console.warn(`[squad] couldn't list ${this.dir}:`, err)
-      return []
+      return this.unlisted(err)
     }
     const entries: SquadMemoryEntry[] = []
     for (const scopeDir of scopes) {
       const folder = path.join(this.dir, scopeDir)
       let names: string[]
       try {
-        names = readdirSync(folder).filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+        names = memoryFiles(await fs.readdir(folder))
       } catch (err) {
         console.warn(`[squad] couldn't list ${folder}:`, err)
         continue
@@ -116,16 +108,57 @@ export class SquadMemory {
       for (const name of names) {
         const file = path.join(folder, name)
         try {
-          const raw = readFileSync(file, 'utf8')
-          const result = parseMemoryFile(scopeDir, name.slice(0, -3), raw, statSync(file).mtimeMs)
-          if (result.ok) entries.push(result.entry)
-          else console.warn(`[squad] skipping memory ${file}: ${result.error}`)
+          const [raw, stat] = await Promise.all([fs.readFile(file, 'utf8'), fs.stat(file)])
+          pushParsed(entries, file, scopeDir, name, raw, stat.mtimeMs)
         } catch (err) {
           console.warn(`[squad] couldn't read memory ${file}:`, err)
         }
       }
     }
     return entries
+  }
+
+  /** {@link list}, for a caller that can't wait: a thread's session steer. */
+  listSync(): SquadMemoryEntry[] {
+    let scopes: string[]
+    try {
+      scopes = scopeDirs(readdirSync(this.dir, { withFileTypes: true }))
+    } catch (err) {
+      return this.unlisted(err)
+    }
+    const entries: SquadMemoryEntry[] = []
+    for (const scopeDir of scopes) {
+      const folder = path.join(this.dir, scopeDir)
+      let names: string[]
+      try {
+        names = memoryFiles(readdirSync(folder))
+      } catch (err) {
+        console.warn(`[squad] couldn't list ${folder}:`, err)
+        continue
+      }
+      for (const name of names) {
+        const file = path.join(folder, name)
+        try {
+          pushParsed(
+            entries,
+            file,
+            scopeDir,
+            name,
+            readFileSync(file, 'utf8'),
+            statSync(file).mtimeMs
+          )
+        } catch (err) {
+          console.warn(`[squad] couldn't read memory ${file}:`, err)
+        }
+      }
+    }
+    return entries
+  }
+
+  /** No entries: the folder is missing (nothing written yet) or unreadable (warned). */
+  private unlisted(err: unknown): SquadMemoryEntry[] {
+    if (!isMissing(err)) console.warn(`[squad] couldn't list ${this.dir}:`, err)
+    return []
   }
 
   /** The entries a job sees, ordered for its brief (U25). */
@@ -296,6 +329,30 @@ export class SquadMemory {
     this.queue = next.catch(() => undefined) // the caller gets the error; the queue just moves on
     return next
   }
+}
+
+/** The scope folders in the memory dir's listing. */
+function scopeDirs(dirents: Dirent[]): string[] {
+  return dirents.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name)
+}
+
+/** The entry files in a scope folder's listing. */
+function memoryFiles(names: string[]): string[] {
+  return names.filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+}
+
+/** Parse one entry file into `entries`, or warn and skip a broken one. */
+function pushParsed(
+  entries: SquadMemoryEntry[],
+  file: string,
+  scopeDir: string,
+  name: string,
+  raw: string,
+  mtimeMs: number
+): void {
+  const result = parseMemoryFile(scopeDir, name.slice(0, -3), raw, mtimeMs)
+  if (result.ok) entries.push(result.entry)
+  else console.warn(`[squad] skipping memory ${file}: ${result.error}`)
 }
 
 function keysOf(keys: readonly string[] | undefined): { keys?: string[] } {

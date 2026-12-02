@@ -102,6 +102,11 @@ function placeIframe(widgetId: string): void {
   const host = (_claims.get(widgetId) ?? []).filter((el) => el.isConnected).at(-1)
   const parent = host ?? document.body
   iframe.style.cssText = host ? SHOWN_STYLE : HIDDEN_STYLE
+  // Parked offscreen, the iframe is invisible: keep it out of the tab order and
+  // the accessibility tree until a panel claims it.
+  if (host) iframe.removeAttribute('aria-hidden')
+  else iframe.setAttribute('aria-hidden', 'true')
+  iframe.tabIndex = host ? 0 : -1
   if (iframe.parentElement !== parent) moveInto(parent, iframe)
 }
 
@@ -322,6 +327,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
     iframe.src = `${origin}/`
+    iframe.title = `${manifest.name} widget`
 
     w.status = 'loading'
     w.error = undefined
@@ -340,7 +346,7 @@ export const useWidgetStore = defineStore('widgets', () => {
           {
             label: 'Open Settings',
             icon: 'i-lucide-settings',
-            onClick: () => openSettingsAt({ section: 'widgets' })
+            onClick: () => openSettingsAt({ section: 'widgets', item: id })
           }
         ]
       })
@@ -488,6 +494,18 @@ export const useWidgetStore = defineStore('widgets', () => {
     applyDiscovery(results)
   }
 
+  /** Open `~/.kleron/widgets/`, or reveal one widget's folder. Reports its own failure. */
+  async function openWidgetsFolder(id?: string): Promise<void> {
+    try {
+      await window.api.widgetsOpenFolder(id)
+    } catch (error) {
+      notifyError({
+        title: id ? 'Could not show the widget folder' : 'Could not open the widgets folder',
+        error
+      })
+    }
+  }
+
   function unregister(widgetId: string): void {
     stop(widgetId)
     _builtinSetups.delete(widgetId)
@@ -517,6 +535,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   return {
     widgets,
     skipped,
+    openWidgetsFolder,
     allWidgets,
     activeWidgets,
     register,

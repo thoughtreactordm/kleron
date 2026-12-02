@@ -3,7 +3,7 @@
 // `~/.kleron/familiars/` (R21), and the SquadHost on `userData/familiar/squad.db`.
 // Turning Familiar on for the first time is when the built-ins appear.
 
-import { app, ipcMain, powerMonitor } from 'electron'
+import { app, powerMonitor } from 'electron'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import fs from 'fs'
@@ -27,7 +27,7 @@ import {
   type SquadMemoryItem,
   type SquadMemoryScope
 } from '../../../shared/familiar/squad'
-import { FAMILIAR_IPC } from '../../../shared/familiar/types'
+import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
 import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
 import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
@@ -59,12 +59,11 @@ import { runGh } from '../github'
 import { DiscordConnector } from '../connectors/discord'
 import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
 import { discordPairing } from '../connectors/pairing'
-import type { ConnectorConfig, ConnectorProvider, SpeakerAvatar } from '../connectors/types'
-import { getSecretsService } from '../../services/secretsHost'
+import type { ConnectorConfig, SpeakerAvatar } from '../connectors/types'
+import { getSecretsService, onSecretChanged, secretsReady } from '../../services/secretsHost'
 import { SquadConnector } from './squadConnector'
 import { SquadPings } from './squadPings'
 import { appUnfocused, notify } from '../../services/notifications'
-import type { FamiliarDb } from '../store'
 import { postCommand } from './squadAsks'
 import {
   SQUAD_PUMP_MS,
@@ -83,13 +82,15 @@ import { SquadMemory } from './SquadMemory'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting, type RoutingCard } from './SquadRouting'
 import { SquadSchedules } from './squadSchedules'
-import { SquadStore } from './SquadStore'
+import { SquadStore, type FamiliarDb } from './SquadStore'
+import { historyCutoff } from '../../services/historyRetention'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { landOnBase } from './landJob'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
+import { handleIpc } from '../../ipc/typedIpc'
 
 const nodeRequire = createRequire(__filename)
 
@@ -126,28 +127,15 @@ function squadEvents(): SquadEventSwitches {
 
 /** The chat app's settings, read per call so an edit applies at once. */
 function chatAppConfig(): ConnectorConfig {
-  const events = squadEvents()
   return {
     enabled: settingsService.get('familiar.connector.enabled'),
-    provider: settingsService.get('familiar.connector.provider'),
-    detail: 'summaries',
-    allowApprove: settingsService.get('familiar.connector.answerAsks'),
-    events: {
-      approval: events['needs-you'],
-      parked: events.stuck,
-      finished: events.done,
-      brief: events.brief
-    }
+    provider: settingsService.get('familiar.connector.provider')
   }
 }
 
 const discordToken = (): string => getSecretsService().get('familiar.connector.discord.token')
 
-/**
- * squad.db's chat app rows, as the hub reads them. The old engine's notices
- * and approvals never reach it from the squad, so their reads are empty; P3
- * deletes them from the hub with the old engine.
- */
+/** squad.db's chat app rows, as the hub reads them. */
 function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
   let toldRefused = false
   return {
@@ -169,19 +157,15 @@ function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
         })
       }
       return false
-    },
-    listApprovals: () => [],
-    countRuns: () => 0,
-    addDelivery: () => {},
-    getApproval: () => null,
-    getRun: () => null,
-    getCard: () => null,
-    getBrief: () => null
+    }
   }
 }
 
 let running: Running | null = null
 let unsubscribe: (() => void) | null = null
+let installed = false
+/** Quit came first: the squad must not start after {@link disposeSquad}. */
+let disposed = false
 /** The weekly allowance as last seen, to spot a raise. */
 let allowance: number | null = null
 
@@ -473,6 +457,13 @@ function startSquad(): Running {
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb, getSecretsService())
+  // Finished history past `storage.historyRetentionDays` goes, as the route log's does (WS48-5).
+  try {
+    const removed = store.prune(historyCutoff())
+    if (removed) console.log('[squad] pruned old history', { removed })
+  } catch (err) {
+    console.warn('[squad] history prune failed:', err)
+  }
 
   // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -836,8 +827,8 @@ async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
 
 /** The squad list (U7, U9) and the first-run card (U10): they work whether or not the squad is on. */
 function installListIpc(): void {
-  ipcMain.handle('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
-  ipcMain.handle('squad:set-on', (_e, input: { familiar: FamiliarId; on: boolean }) =>
+  handleIpc('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
+  handleIpc('squad:set-on', (_e, input: { familiar: FamiliarId; on: boolean }) =>
     listWrite(async (roster) => {
       if (input.on && roomUnderCap(roster, input.familiar) <= 0) {
         const cap = settingsService.get('familiar.squad.maxDomains')
@@ -846,13 +837,13 @@ function installListIpc(): void {
       await roster.setOn(input.familiar, input.on)
     })
   )
-  ipcMain.handle('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
+  handleIpc('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
     listWrite((roster) => roster.setAvatar(input.familiar, input.avatar))
   )
-  ipcMain.handle('squad:reset-built-in', (_e, input: { familiar: FamiliarId }) =>
+  handleIpc('squad:reset-built-in', (_e, input: { familiar: FamiliarId }) =>
     listWrite((roster) => roster.resetBuiltIn(input.familiar))
   )
-  ipcMain.handle('squad:remove', (_e, input: { familiar: FamiliarId }) =>
+  handleIpc('squad:remove', (_e, input: { familiar: FamiliarId }) =>
     listWrite(async (roster) => {
       const open = running?.host
         .jobsOf(input.familiar)
@@ -862,7 +853,7 @@ function installListIpc(): void {
     })
   )
   // Each comes back on as shipped while there's room under the cap, else off.
-  ipcMain.handle('squad:restore-built-ins', () =>
+  handleIpc('squad:restore-built-ins', () =>
     listWrite(async (roster) => {
       for (const id of roster.squad.removedBuiltIns) {
         await roster.restoreBuiltIn(id, roomUnderCap(roster) > 0)
@@ -870,14 +861,12 @@ function installListIpc(): void {
     })
   )
   // New Familiar from a sentence (R11, U19): draft, check your edits, add.
-  ipcMain.handle('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
-  ipcMain.handle(
-    'squad:check-familiar',
-    async (_e, file: string): Promise<FamiliarDraftCheck> =>
-      checkDraft(file, draftContext(await listRoster()))
+  handleIpc('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
+  handleIpc('squad:check-familiar', async (_e, file: string): Promise<FamiliarDraftCheck> =>
+    checkDraft(file, draftContext(await listRoster()))
   )
   // On while there's room under the cap (R7), else off.
-  ipcMain.handle('squad:add-familiar', (_e, file: string) =>
+  handleIpc('squad:add-familiar', (_e, file: string) =>
     listWrite(async (roster) => {
       const check = checkDraft(file, draftContext(roster))
       if (!check.ok) throw new Error(`It won't load: ${check.error}.`)
@@ -886,16 +875,15 @@ function installListIpc(): void {
     })
   )
   // Outside every repo (R21): the editor opens it through the app root installSquad allows.
-  ipcMain.handle(
-    'squad:domain-file',
-    async (_e, familiar: FamiliarId): Promise<string> => (await listRoster()).fileFor(familiar)
+  handleIpc('squad:domain-file', async (_e, familiar: FamiliarId): Promise<string> =>
+    (await listRoster()).fileFor(familiar)
   )
   // Settings → Squad's Memory section (U27): every entry with its file, and your delete.
-  ipcMain.handle('squad:memory', async (): Promise<SquadMemoryItem[]> => {
+  handleIpc('squad:memory', async (): Promise<SquadMemoryItem[]> => {
     const memory = squadMemory()
     return (await memory.list()).map((e) => ({ ...e, file: memory.fileFor(e) }))
   })
-  ipcMain.handle(
+  handleIpc(
     'squad:forget-memory',
     (_e, input: { id: string; scope: SquadMemoryScope }): Promise<void> =>
       squadMemory().forget(input)
@@ -922,15 +910,25 @@ async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Pro
 }
 
 export function installSquad(): void {
-  if (unsubscribe) return
+  if (installed) return
+  installed = true
   // The domain files live outside every repo (R21), and Kleron's editor opens them.
   allowAppRoot(familiarsDir())
-  unsubscribe = settingsService.onChange(apply)
-  apply()
-  if (!running) void carryBriefSchedule(listRoster())
+  // The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect.
+  onSecretChanged((key) => {
+    if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
+  })
+  // The squad starts once secrets are decrypted (the chat app reads its token at
+  // start); boot doesn't wait for that (WS48-2). The IPC below answers "off" until then.
+  void secretsReady().then(() => {
+    if (disposed) return
+    unsubscribe = settingsService.onChange(apply)
+    apply()
+    if (!running) void carryBriefSchedule(listRoster())
+  })
   // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
-  ipcMain.handle('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
-  ipcMain.handle(
+  handleIpc('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
+  handleIpc(
     'squad:assign',
     (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
       const routing = running?.routing
@@ -938,53 +936,51 @@ export function installSquad(): void {
       routing.assign(input.spaceId, input.cardIds, input.familiar)
     }
   )
-  ipcMain.handle('squad:answer-route', (_e, input: { askId: string; familiar: FamiliarId }) => {
+  handleIpc('squad:answer-route', (_e, input: { askId: string; familiar: FamiliarId }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.answer(input.askId, input.familiar)
   })
   // Needs you's answers (R23, U2): Send, Delete, Allow once, Keep, Dismiss; and a stuck
   // job's ways out (U17): Give a hint and retry, Move to To Do.
-  ipcMain.handle(
-    'squad:act-ask',
-    (_e, input: { id: string; action: AskAction; draft?: string }) => {
-      const host = running?.host
-      if (!host) throw new Error('The squad is off: turn on Familiar first.')
-      return host.actOnAsk(input.id, input.action, input.draft)
-    }
-  )
-  ipcMain.handle('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
+  handleIpc('squad:act-ask', (_e, input: { id: string; action: AskAction; draft?: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.actOnAsk(input.id, input.action, input.draft)
+  })
+  handleIpc('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     host.retryJob(input.jobId, input.hint)
   })
-  ipcMain.handle('squad:stuck-to-todo', (_e, input: { jobId: string }) => {
+  handleIpc('squad:stuck-to-todo', (_e, input: { jobId: string }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     routing.moveStuckToTodo(input.jobId)
   })
   // The job chat (WS37-13): its header reads the job, and Stop and Take over (U14) end it.
-  ipcMain.handle('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
-  ipcMain.handle('squad:stop-job', (_e, input: { jobId: string }) => {
+  handleIpc('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
+  handleIpc('squad:stop-job', (_e, input: { jobId: string }) => {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.stopJob(input.jobId)
   })
-  ipcMain.handle('squad:take-over', (_e, input: { jobId: string }) => {
+  handleIpc('squad:take-over', (_e, input: { jobId: string }) => {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.takeOver(input.jobId)
   })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
-  ipcMain.handle('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>
+  handleIpc('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>
     setAvatarRenders(Array.isArray(renders) ? renders : [])
   )
   installListIpc()
+  installChatAppIpc()
   // A test seam for starting a job by hand, as a harness needs (a long job on cue).
   // The app's own starts are cards, thread messages and schedules (WS37-18).
   if (!app.isPackaged) {
-    ipcMain.handle(
+    handleIpc(
       'squad:dev-start-job',
       (_e, input: { familiar: string; space: string; cardId?: string; message?: string }) => {
         const host = running?.host
@@ -1012,14 +1008,21 @@ export function getSquadHost(): SquadHost | null {
   return running?.host ?? null
 }
 
-/** The chat app's hub, or null while Familiar is off: Settings → Squad → Chat app drives it. */
-export function getSquadChatHub(): ConnectorHub | null {
-  return running?.chatHub ?? null
-}
-
-/** The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect. */
-export function squadChatTokenChanged(provider: ConnectorProvider): void {
-  void running?.chatHub.tokenChanged(provider)
+/** Settings → Squad → Chat app (spec-familiar-squad §8): it drives the running squad's hub. */
+function installChatAppIpc(): void {
+  const chatHub = (): ConnectorHub => {
+    const hub = running?.chatHub
+    if (!hub) {
+      throw new Error(
+        'Familiars are off. Activate Familiars in Settings → Squad to use the chat app.'
+      )
+    }
+    return hub
+  }
+  handleIpc(FAMILIAR_IPC.connectorStatus, () => chatHub().overview())
+  handleIpc(FAMILIAR_IPC.connectorPair, () => chatHub().pair())
+  handleIpc(FAMILIAR_IPC.connectorUnpair, () => chatHub().unpair())
+  handleIpc(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
 }
 
 /**
@@ -1040,6 +1043,7 @@ function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): voi
 
 /** Park running jobs and stop (call on app quit). They resume on the next launch. */
 export function disposeSquad(): void {
+  disposed = true
   unsubscribe?.()
   unsubscribe = null
   stopSquad('quit')

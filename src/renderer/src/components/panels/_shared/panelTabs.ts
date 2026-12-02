@@ -13,8 +13,11 @@
  * indicator element absent; `indicator: 'hidden'` keeps it in the DOM, so the
  * pseudo-elements are free.
  *
- * The close button is rendered per-panel in the `#trailing` slot and is always
+ * The close control is a `TabCloseGlyph` in the `#trailing` slot, always
  * visible by design (fixes the Wiki strip's old hide-on-unfocused behaviour).
+ * A tab's trigger is itself a button, so nothing focusable may sit inside it,
+ * and a tablist may own only tabs: put other controls beside the UTabs, not in
+ * its `#list-*` slots (axe nested-interactive / aria-required-children).
  */
 // `border-default` only colours the bottom border the link variant already
 // draws. `mb-0` drops the variant's `-mb-px`, which pulls that line under the
@@ -61,3 +64,28 @@ export const PANEL_TABS_UI = {
  * whose whole section carries it). A second, translucent layer would darken it.
  */
 export const PANEL_TABS_UI_UNSHADED = { ...PANEL_TABS_UI, list: LIST }
+
+/**
+ * For a strip whose wrapper paints the bottom line, so controls beside the
+ * tablist sit on the same line: the list draws none (the active tab still
+ * covers the wrapper's line through its 1px shadow). Wrap the UTabs in
+ * `flex items-stretch border-b border-default`.
+ */
+export const PANEL_TABS_UI_IN_STRIP = {
+  ...PANEL_TABS_UI_UNSHADED,
+  list: `${LIST} border-b-0`
+}
+
+/**
+ * The tab id a key event came from, when it landed on a tab trigger (Reka ids
+ * each trigger `…-trigger-<value>`); null for keys from anywhere else, such as
+ * an editor inside the tab content.
+ */
+export function tabIdFromTrigger(
+  target: EventTarget | null,
+  ids: readonly string[]
+): string | null {
+  const el = target as HTMLElement | null
+  if (el?.getAttribute('role') !== 'tab') return null
+  return ids.find((id) => el.id.endsWith(`-trigger-${id}`)) ?? null
+}

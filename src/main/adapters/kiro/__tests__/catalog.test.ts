@@ -9,7 +9,7 @@ import {
   type KiroCatalogResult
 } from '../../../../shared/kiroCatalog'
 import { createKiroCatalogStore, discoverKiroCatalog, kiroCatalogFrom } from '../catalog'
-import type { KiroExit, KiroProcess } from '../kiroProcess'
+import type { AcpExit as KiroExit, AcpProcess as KiroProcess } from '../../acp/acpProcess'
 import { createFakeAcpAgent, type FakeAcpAgent } from './fakeAcpAgent'
 import { loadFixture, wireMessages, type FixtureEntry, type WireMessage } from './fixtures'
 

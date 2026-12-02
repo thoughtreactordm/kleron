@@ -702,30 +702,26 @@ const sortLabel = computed(() => SORT_OPTIONS.find((o) => o.id === sort.value.id
 const sortMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     { label: 'Sort by', type: 'label' },
-    ...SORT_OPTIONS.map(
-      (o): DropdownMenuItem => ({
-        label: o.label,
-        type: 'checkbox',
-        checked: sort.value.id === o.id,
-        onSelect: (e: Event) => {
-          e.preventDefault()
-          sort.value = { ...sort.value, id: o.id }
-        }
-      })
-    )
-  ],
-  [true, false].map(
-    (desc): DropdownMenuItem => ({
-      label: desc ? 'Descending' : 'Ascending',
-      icon: desc ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide',
+    ...SORT_OPTIONS.map((o): DropdownMenuItem => ({
+      label: o.label,
       type: 'checkbox',
-      checked: sort.value.desc === desc,
+      checked: sort.value.id === o.id,
       onSelect: (e: Event) => {
         e.preventDefault()
-        sort.value = { ...sort.value, desc }
+        sort.value = { ...sort.value, id: o.id }
       }
-    })
-  )
+    }))
+  ],
+  [true, false].map((desc): DropdownMenuItem => ({
+    label: desc ? 'Descending' : 'Ascending',
+    icon: desc ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide',
+    type: 'checkbox',
+    checked: sort.value.desc === desc,
+    onSelect: (e: Event) => {
+      e.preventDefault()
+      sort.value = { ...sort.value, desc }
+    }
+  }))
 ])
 
 // ── Columns ─────────────────────────────────────────────────────────────────
@@ -749,17 +745,15 @@ const columnVisibility = computed(() =>
 // Mirrors the Streams view's Columns menu; kept open on toggle.
 const columnMenuItems = computed<DropdownMenuItem[]>(() => [
   { label: 'Own column when wide', type: 'label' },
-  ...FACETS.map(
-    (f): DropdownMenuItem => ({
-      label: f.label,
-      type: 'checkbox',
-      checked: columnChoice.value[f.id] === true,
-      disabled: f.id === 'subagents' && !showBackgroundTasks.value,
-      onUpdateChecked: (checked: boolean) =>
-        settingsStore.set('agents.tableColumns', { ...columnChoice.value, [f.id]: checked }),
-      onSelect: (e: Event) => e.preventDefault()
-    })
-  )
+  ...FACETS.map((f): DropdownMenuItem => ({
+    label: f.label,
+    type: 'checkbox',
+    checked: columnChoice.value[f.id] === true,
+    disabled: f.id === 'subagents' && !showBackgroundTasks.value,
+    onUpdateChecked: (checked: boolean) =>
+      settingsStore.set('agents.tableColumns', { ...columnChoice.value, [f.id]: checked }),
+    onSelect: (e: Event) => e.preventDefault()
+  }))
 ])
 
 const RIGHT = 'text-right whitespace-nowrap min-w-24'
@@ -768,21 +762,17 @@ const RIGHT_NARROW = `text-right whitespace-nowrap min-w-16 ${PROMOTED_CELL}`
 const columns: TableColumn<ConversationRunGroup>[] = [
   // Takes all the slack, and never the table's width: long titles truncate.
   { id: 'conversation', header: 'Conversation', meta: { class: { td: 'w-full max-w-0' } } },
-  ...LABEL_FACETS.map(
-    (f): TableColumn<ConversationRunGroup> => ({
-      id: f.id,
-      header: f.label,
-      meta: { class: { th: PROMOTED_CELL, td: PROMOTED_CELL } }
-    })
-  ),
+  ...LABEL_FACETS.map((f): TableColumn<ConversationRunGroup> => ({
+    id: f.id,
+    header: f.label,
+    meta: { class: { th: PROMOTED_CELL, td: PROMOTED_CELL } }
+  })),
   { id: 'activity', header: 'Activity', meta: { class: { th: RIGHT, td: RIGHT } } },
-  ...METRIC_FACETS.map(
-    (f): TableColumn<ConversationRunGroup> => ({
-      id: f.id,
-      header: f.label,
-      meta: { class: { th: RIGHT_NARROW, td: RIGHT_NARROW } }
-    })
-  ),
+  ...METRIC_FACETS.map((f): TableColumn<ConversationRunGroup> => ({
+    id: f.id,
+    header: f.label,
+    meta: { class: { th: RIGHT_NARROW, td: RIGHT_NARROW } }
+  })),
   { id: 'tokens', header: 'Tokens', meta: { class: { th: RIGHT, td: RIGHT } } },
   { id: 'cost', header: 'Cost', meta: { class: { th: RIGHT, td: RIGHT } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-12', td: 'w-12 align-middle' } } }

@@ -9,15 +9,34 @@
     @pointerenter="refreshSoon"
   >
     <div>
-      <p class="type-section-label text-muted">Memory</p>
+      <p class="type-section-label">Memory</p>
       <p class="type-supporting text-muted">
         What the squad remembers between jobs. Click an entry to edit its file. Each Familiar keeps
         up to {{ SQUAD_MEMORY_CAP }} of its own.
       </p>
     </div>
 
+    <!-- A failed read shows here, in place of the lists (SQ5), and keeps any it had. -->
+    <UAlert
+      v-if="loadError"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      title="Couldn't read the squad's memory"
+      :description="loadError"
+      :actions="[
+        {
+          label: 'Retry',
+          color: 'neutral',
+          variant: 'outline',
+          loading: retrying,
+          onClick: retry
+        }
+      ]"
+    />
+
     <div
-      v-if="!items"
+      v-if="!items && !loadError"
       class="flex flex-col gap-2"
     >
       <USkeleton
@@ -28,8 +47,7 @@
     </div>
 
     <UCard
-      v-for="group in groups"
-      v-else
+      v-for="group in items ? groups : []"
       :key="group.key"
       variant="outline"
       :ui="{ header: 'px-4 py-2.5 sm:px-4', body: 'p-0 sm:p-0' }"
@@ -127,10 +145,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { SQUAD_MEMORY_CAP, type SquadMemoryItem } from '@shared/familiar/squad'
 import { useOpenSquadFile } from '@renderer/composables/useFamiliarControls'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { errorMessage } from '@shared/errorStrategy'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
 
@@ -140,17 +160,29 @@ const openSquadFile = useOpenSquadFile()
 
 /** Every entry on disk; null until the first read. */
 const items = ref<SquadMemoryItem[] | null>(null)
+/** Why the last read failed, shown in place of the lists; null once a read works. */
+const loadError = ref<string | null>(null)
+const retrying = ref(false)
 
 let seq = 0
 async function refresh(): Promise<void> {
   const n = ++seq
   try {
     const next = await window.api.squadMemory()
-    if (n === seq) items.value = next
-  } catch (error) {
     if (n !== seq) return
-    items.value ??= []
-    notifyError({ title: "Couldn't read the squad's memory", error })
+    items.value = next
+    loadError.value = null
+  } catch (error) {
+    if (n === seq) loadError.value = errorMessage(error)
+  }
+}
+
+async function retry(): Promise<void> {
+  retrying.value = true
+  try {
+    await refresh()
+  } finally {
+    retrying.value = false
   }
 }
 
@@ -164,14 +196,12 @@ function refreshSoon(): void {
   }, 150)
 }
 
-let off: (() => void) | null = null
+useIpcListener(window.api.onSquadChanged, refreshSoon)
 onMounted(() => {
   squad.ensureLoaded()
-  off = window.api.onSquadChanged(refreshSoon)
   void refresh()
 })
 onBeforeUnmount(() => {
-  off?.()
   if (timer) clearTimeout(timer)
 })
 

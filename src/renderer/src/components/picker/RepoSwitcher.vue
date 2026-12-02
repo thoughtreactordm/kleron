@@ -79,7 +79,7 @@
       </template>
 
       <template #footer>
-        <div class="flex items-center gap-3 px-1 text-[11px] text-dimmed leading-none">
+        <div class="flex items-center gap-3 px-1 type-micro text-dimmed leading-none">
           <template v-if="prompt">
             <span class="flex items-center gap-1">
               <UKbd value="enter" />
@@ -109,7 +109,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -117,7 +118,10 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
-import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  openWorkspaceAt,
+  workspacesEnabled
+} from '@renderer/composables/commands/useWorkspaceCommands'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'
@@ -588,8 +592,9 @@ async function refreshBindings(): Promise<void> {
     const result = await window.api.taskListBindings()
     if (seq !== bindingsSeq) return
     bindings.value = result
-  } catch {
+  } catch (err) {
     if (seq !== bindingsSeq) return
+    console.warn('[task-bindings] could not list task worktree bindings', err)
     bindings.value = []
   }
 }
@@ -794,15 +799,10 @@ const groups = computed<CommandPaletteGroup[]>(() => {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-let unsubBindings: (() => void) | null = null
+useIpcListener(window.api.onTaskBindingsChanged, () => void refreshBindings())
 
 onMounted(() => {
   if (props.workspace) void refreshFolderGit()
   void refreshBindings()
-  unsubBindings = window.api.onTaskBindingsChanged(() => void refreshBindings())
-})
-
-onUnmounted(() => {
-  unsubBindings?.()
 })
 </script>

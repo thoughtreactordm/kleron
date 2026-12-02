@@ -733,12 +733,7 @@ export interface SettingsSchema {
   // Notifications (WS34) — toast placement and the app-wide OS channel
   /** Screen position for every in-app toast */
   'notifications.toastPosition':
-    | 'top-left'
-    | 'top-center'
-    | 'top-right'
-    | 'bottom-left'
-    | 'bottom-center'
-    | 'bottom-right'
+    'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
   /** Raise OS notifications for background events */
   'notifications.os.enabled': boolean
   /** Only while no Kleron window is focused, or always */
@@ -822,8 +817,8 @@ export interface SettingsSchema {
   'familiar.connector.answerAsks': boolean
   /** The Discord bot's token (secret) */
   'familiar.connector.discord.token': string
-  /** The Telegram bot's token (secret) */
-  'familiar.connector.telegram.token': string
+  /** Days finished history (delegate route log, squad jobs and asks) is kept before it is pruned */
+  'storage.historyRetentionDays': number
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────
@@ -864,4 +859,10 @@ export interface SettingMetadata {
    * see the governance test in `__tests__/modes.test.ts`.
    */
   tier?: SettingTier
+  /**
+   * The collection row this key is edited in, when its section shows it inside an
+   * `InventoryList` row (e.g. `'posture'` for `wellbeing.posture.intervalMinutes`). Search
+   * lists that row and deep links open it, since a closed row's fields aren't rendered.
+   */
+  item?: string
 }

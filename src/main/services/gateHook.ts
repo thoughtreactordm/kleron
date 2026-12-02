@@ -18,7 +18,7 @@ import { placeWorkspaceFiles } from '../util/workspaceFiles'
 import { ulid } from 'ulid'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, GateHookScope, GateHookWire } from '../../shared/adapters/types'
-import { kleronMcpService } from './KleronMcpService'
+import type { GateHandler } from './KleronMcpService'
 import {
   SHELL_GATE_URL_ENV,
   TOOL_HOOK_CODECS,
@@ -26,7 +26,7 @@ import {
   shellHookRefusal,
   shellHookScriptSource
 } from './delegate/shellGate'
-import type { ShellHookSpawn } from './delegate/runners'
+import type { ShellHookSpawn } from './delegate/cliRunner'
 
 /** A gate hook attached for one spawn (or one session's spawns). */
 export interface OpenGateHook extends ShellHookSpawn {
@@ -98,6 +98,20 @@ function preflightGateHook(
   })
 }
 
+/** Opens a gate route on Kleron's MCP bridge (`KleronMcpService.openGate`). */
+export type GateRouteOpener = (handler: GateHandler) => Promise<{ url: string; close(): void }>
+
+let openGateRoute: GateRouteOpener | null = null
+
+/**
+ * Registered at wiring time in `src/main/index.ts`. Injected rather than
+ * imported: KleronMcpService's tool graph (kleron-tools → delegate) imports
+ * this module, so a direct import would close a runtime cycle (WS47-2).
+ */
+export function registerGateRouteOpener(fn: GateRouteOpener): void {
+  openGateRoute = fn
+}
+
 /** File name of the per-run hook script. */
 const GATE_SCRIPT_NAME = 'shell-gate.cjs'
 
@@ -114,7 +128,8 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
   if (primary === 'in-process') return null
 
   // One route serves every hook of the spawn; the script names its wire.
-  const gate = await kleronMcpService.openGate((payload, wire) =>
+  if (!openGateRoute) throw new Error('gate hook: no gate route opener registered')
+  const gate = await openGateRoute((payload, wire) =>
     opts.answer(isGateHookWire(wire) ? wire : primary, payload)
   )
   const hookDir = join(

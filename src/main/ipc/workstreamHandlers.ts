@@ -1,6 +1,6 @@
-import { ipcMain } from 'electron'
 import { workstreamService } from '../services/WorkstreamService'
 import type { WorkstreamConfig, WorkstreamCreate, WorkstreamUpdate } from '../../shared/kanban'
+import { handleIpc } from './typedIpc'
 
 /**
  * Workstream IPC — thin pass-through to WorkstreamService (main owns the
@@ -10,27 +10,25 @@ import type { WorkstreamConfig, WorkstreamCreate, WorkstreamUpdate } from '../..
  * settings UI and MCP service (W2/W3).
  */
 export function registerWorkstreamHandlers(): void {
-  ipcMain.handle('workstream:getSnapshot', () => workstreamService.getSnapshot())
+  handleIpc('workstream:getSnapshot', () => workstreamService.getSnapshot())
 
-  ipcMain.handle('workstream:list', () => workstreamService.listWorkstreams())
+  handleIpc('workstream:list', () => workstreamService.listWorkstreams())
 
-  ipcMain.handle('workstream:get', (_event, tag: string) => workstreamService.getWorkstream(tag))
+  handleIpc('workstream:get', (_event, tag: string) => workstreamService.getWorkstream(tag))
 
-  ipcMain.handle('workstream:resolveConfig', () => workstreamService.resolveConfig())
+  handleIpc('workstream:resolveConfig', () => workstreamService.resolveConfig())
 
-  ipcMain.handle('workstream:create', (_event, input: WorkstreamCreate) =>
+  handleIpc('workstream:create', (_event, input: WorkstreamCreate) =>
     workstreamService.createWorkstream(input)
   )
 
-  ipcMain.handle('workstream:update', (_event, tag: string, patch: WorkstreamUpdate) =>
+  handleIpc('workstream:update', (_event, tag: string, patch: WorkstreamUpdate) =>
     workstreamService.updateWorkstream(tag, patch)
   )
 
-  ipcMain.handle('workstream:delete', (_event, tag: string) =>
-    workstreamService.deleteWorkstream(tag)
-  )
+  handleIpc('workstream:delete', (_event, tag: string) => workstreamService.deleteWorkstream(tag))
 
-  ipcMain.handle('workstream:setProjectConfig', (_event, config: WorkstreamConfig | null) =>
+  handleIpc('workstream:setProjectConfig', (_event, config: Partial<WorkstreamConfig> | null) =>
     workstreamService.setProjectConfig(config)
   )
 }

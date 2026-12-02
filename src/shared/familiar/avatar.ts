@@ -1,13 +1,51 @@
 // shared/familiar/avatar.ts — the look Familiar wears (spec-familiar-avatar
 // §9): the default, and reading a stored or sent look back safely.
 
-import {
-  FAMILIAR_EYE_COLORS,
-  FAMILIAR_FUR_COLORS,
-  FAMILIAR_SPECIES_IDS,
-  FAMILIAR_TONES,
-  type FamiliarAvatar
-} from './types'
+export const FAMILIAR_SPECIES_IDS = ['cat', 'fox', 'rabbit', 'bear', 'owl', 'frog'] as const
+export type FamiliarSpeciesId = (typeof FAMILIAR_SPECIES_IDS)[number]
+
+export const FAMILIAR_FUR_COLORS = [
+  'midnight',
+  'amber',
+  'orange',
+  'rose',
+  'pink',
+  'violet',
+  'indigo',
+  'sky',
+  'teal',
+  'emerald',
+  'lime',
+  'stone',
+  'slate'
+] as const
+export type FamiliarFurColor = (typeof FAMILIAR_FUR_COLORS)[number]
+
+export const FAMILIAR_EYE_COLORS = [
+  'ink',
+  'amber',
+  'lime',
+  'emerald',
+  'sky',
+  'violet',
+  'rose'
+] as const
+export type FamiliarEyeColor = (typeof FAMILIAR_EYE_COLORS)[number]
+
+export const FAMILIAR_TONES = ['pastel', 'soft', 'rich'] as const
+export type FamiliarTone = (typeof FAMILIAR_TONES)[number]
+
+/** What Familiar looks like: an animal, its fur, how rich the fur is, and its accent. */
+export interface FamiliarAvatar {
+  species: FamiliarSpeciesId
+  color: FamiliarFurColor
+  /**
+   * The accent colour. Named `eye` because it began as eye colour and stored
+   * looks keep the key; each animal paints it on its own part (kit.ts `accent`).
+   */
+  eye: FamiliarEyeColor
+  tone: FamiliarTone
+}
 
 /** The look until you pick one: a midnight cat with amber eyes. */
 export const DEFAULT_FAMILIAR_AVATAR: FamiliarAvatar = {

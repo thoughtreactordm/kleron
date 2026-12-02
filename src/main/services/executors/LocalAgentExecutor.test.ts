@@ -2,10 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { PermissionDecision, PermissionHandler, ToolGate } from '../../../shared/permissions'
 import { createToolGate } from '../toolGate'
-import { EXECUTOR_IDS, type ExecStatus } from '../../../shared/executors'
+import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
-  createLocalAgentExecutor,
   resolveLocalAgent,
   type LocalAgentSession,
   type StreamEventListener
@@ -22,8 +21,6 @@ interface FakeStartOpts {
   permissionHandler?: PermissionHandler
   toolGate?: ToolGate
   projectRoot?: string
-  toolProfile?: string
-  billing?: string
 }
 
 function makeSession(opts?: {
@@ -165,7 +162,7 @@ describe('LocalAgentExecutor', () => {
       }
     })
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project',
@@ -261,7 +258,7 @@ describe('LocalAgentExecutor', () => {
       log.push('interrupt')
       interrupt(conversationId)
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -304,7 +301,7 @@ describe('LocalAgentExecutor', () => {
       await started
       return start(opts)
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -332,7 +329,7 @@ describe('LocalAgentExecutor', () => {
       inTurn.push(text)
       return true
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -352,7 +349,7 @@ describe('LocalAgentExecutor', () => {
   it("won't steer a brand whose session can't take a live instruction", async () => {
     const bus = streamBus()
     const session = makeSession()
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp/project'
@@ -376,7 +373,7 @@ describe('LocalAgentExecutor', () => {
     const session = makeSession()
     const controller = new AbortController()
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -417,7 +414,7 @@ describe('LocalAgentExecutor', () => {
       }
     })
 
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -438,7 +435,7 @@ describe('LocalAgentExecutor', () => {
   it('fails cleanly when sendUser is rejected', async () => {
     const bus = streamBus()
     const session = makeSession({ sendResult: false })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -463,7 +460,7 @@ describe('LocalAgentExecutor', () => {
         queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       }
     })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -514,7 +511,7 @@ describe('LocalAgentExecutor', () => {
         ? { requestId: request.requestId, behavior: 'deny', message: 'push needs approval' }
         : { requestId: request.requestId, behavior: 'allow' }
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp',
@@ -540,7 +537,7 @@ describe('LocalAgentExecutor', () => {
 
   it('throws instead of raising a gated run to a mode that skips the handler', async () => {
     const session = makeSession()
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: streamBus().onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -584,7 +581,7 @@ describe('LocalAgentExecutor', () => {
             bus.emit([ev('turn:end', agentId)])
           })
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -610,7 +607,7 @@ describe('LocalAgentExecutor', () => {
         onSend: (conversationId) =>
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -630,7 +627,7 @@ describe('LocalAgentExecutor', () => {
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
         }
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -645,13 +642,13 @@ describe('LocalAgentExecutor', () => {
       expect(sent[0].endsWith('\n\ndo it')).toBe(true)
     })
 
-    it("hands a Familiar run's project root and tool profile to the session (WS31-10)", async () => {
+    it("hands a gated run's project root to the session (WS31-10)", async () => {
       const bus = streamBus()
       const session = makeSession({
         onSend: (conversationId) =>
           queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
       })
-      const executor = createLocalAgentExecutor({
+      const executor = new LocalAgentExecutor({
         sessions: session,
         onStreamEvents: bus.onStreamEvents,
         resolveCwd: () => '/tmp'
@@ -661,87 +658,12 @@ describe('LocalAgentExecutor', () => {
         prompt: 'do it',
         projectRoot: '/projA',
         context: { cwd: '/projA/.claude/worktrees/familiar' },
-        toolGate: allowAll(),
-        toolProfile: 'familiar'
+        toolGate: allowAll()
       })
       expect(session.starts[0]).toMatchObject({
         cwd: '/projA/.claude/worktrees/familiar',
-        projectRoot: '/projA',
-        toolProfile: 'familiar'
+        projectRoot: '/projA'
       })
-    })
-  })
-
-  describe('billing (WS31-25)', () => {
-    /** A turn whose init reports `apiKeySource` (or none) on `agent:started` and `turn:start`. */
-    function run(
-      apiKeySource: string | undefined,
-      billing?: 'api' | 'subscription'
-    ): { session: ReturnType<typeof makeSession>; done: Promise<ExecStatus> } {
-      const bus = streamBus()
-      const session = makeSession({
-        onSend: (conversationId) =>
-          queueMicrotask(() => {
-            const agentId = `stream:${conversationId}`
-            const init = apiKeySource === undefined ? {} : { apiKeySource }
-            bus.emit([
-              ev('agent:started', agentId, init),
-              ev('turn:start', agentId, init),
-              ev('agent:usage', agentId, { turnCostUsd: 0.04 }),
-              ev('turn:end', agentId, { message: 'done' })
-            ])
-          })
-      })
-      const executor = createLocalAgentExecutor({
-        sessions: session,
-        onStreamEvents: bus.onStreamEvents,
-        resolveCwd: () => '/tmp'
-      })
-      const done = executor
-        .dispatch({ runId: 'b', prompt: 'hi', agentId: 'claude', ...(billing && { billing }) })
-        .then((handle) => executor.poll(handle))
-      return { session, done }
-    }
-
-    it('runs an API-billed turn whose init shows the env key', async () => {
-      const { session, done } = run('ANTHROPIC_API_KEY', 'api')
-      const status = await done
-      expect(status).toMatchObject({ status: 'done', costUsd: 0.04 })
-      expect(session.starts[0].billing).toBe('api')
-    })
-
-    it('kills an API-billed turn whose init shows the subscription login', async () => {
-      const { session, done } = run('none', 'api')
-      const status = await done
-      expect(status.status).toBe('failed')
-      expect(status.error).toMatch(/API credits.*subscription login/)
-      expect(session.stopped.length).toBeGreaterThanOrEqual(2) // the kill, then cleanup
-    })
-
-    it('fails an API-billed turn whose init never says where its credentials came from', async () => {
-      const { done } = run(undefined, 'api')
-      const status = await done
-      expect(status.status).toBe('failed')
-      expect(status.error).toMatch(/never reported/)
-    })
-
-    it('leaves a chat-style turn on the subscription, with no billing for the session', async () => {
-      const { session, done } = run('none')
-      expect((await done).status).toBe('done')
-      expect(session.starts[0]).not.toHaveProperty('billing')
-    })
-
-    it('refuses API billing on a brand other than Claude', async () => {
-      const session = makeSession()
-      const executor = createLocalAgentExecutor({
-        sessions: session,
-        onStreamEvents: streamBus().onStreamEvents,
-        resolveCwd: () => '/tmp'
-      })
-      await expect(
-        executor.dispatch({ runId: 'x', prompt: 'hi', agentId: 'openai', billing: 'api' })
-      ).rejects.toThrow(/only Claude runs can/)
-      expect(session.starts).toEqual([])
     })
   })
 })
@@ -786,7 +708,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
 
   it('sends the reply into the resumed session', async () => {
     const session = resumable(true)
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -799,7 +721,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
 
   it('starts fresh with the fallback prompt when the session does not come back', async () => {
     const session = resumable(false)
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -819,7 +741,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
       session.bus.emit([ev('agent:started', id, { sessionId: 'sess_new' })])
       return id
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -841,7 +763,7 @@ describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
       session.bus.emit([ev('agent:started', id, { sessionId: 'cli-1' })])
       return id
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: session.bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -867,7 +789,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
       // `--resume` of a chat Cursor no longer has would open an empty one.
       lostResume: () => true
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -887,7 +809,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
     const bus = streamBus()
     let agentId = ''
     const session = makeSession({ onSend: (id) => (agentId = `stream:${id}`) })
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -913,7 +835,7 @@ describe('LocalAgentExecutor — Cursor (WS31-82)', () => {
     // Codex reports the session's running total: the last one is the run's.
     let codexId = ''
     const codex = makeSession({ onSend: (id) => (codexId = `stream:${id}`) })
-    const codexExecutor = createLocalAgentExecutor({
+    const codexExecutor = new LocalAgentExecutor({
       sessions: codex,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'
@@ -945,7 +867,7 @@ describe('LocalAgentExecutor — Kiro credits (WS31-81)', () => {
       interrupt: () => undefined,
       stop: () => undefined
     }
-    const executor = createLocalAgentExecutor({
+    const executor = new LocalAgentExecutor({
       sessions: session,
       onStreamEvents: bus.onStreamEvents,
       resolveCwd: () => '/tmp'

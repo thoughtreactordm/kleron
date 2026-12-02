@@ -56,38 +56,7 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_delegate',
   'kleron_delegate_await',
   'kleron_delegate_status',
-  'kleron_delegate_cancel',
-  // Familiar runs only (gated by the familiar tool profile): an HTTP-brand run
-  // has no other way to ask for an outward action.
-  'kleron_familiar_request',
-  'kleron_familiar_remember',
-  'kleron_familiar_findings',
-  'kleron_familiar_report',
-  // Every Familiar session but a coordinator's.
-  'kleron_familiar_brief',
-  // Chats only, while Familiar is on: hand work to Familiar and read it back.
-  'kleron_familiar_handoff',
-  'kleron_familiar_result',
-  // Supervisor turns only (gated by the supervisor tool profile).
-  'kleron_familiar_runs',
-  'kleron_familiar_steer',
-  'kleron_familiar_start',
-  'kleron_familiar_file',
-  'kleron_familiar_run_control',
-  'kleron_familiar_run_budget',
-  'kleron_familiar_override',
-  'kleron_familiar_propose',
-  'kleron_familiar_schedule',
-  'kleron_familiar_chain_control',
-  'kleron_familiar_chain_skip_card',
-  'kleron_familiar_chain_reprioritize',
-  'kleron_familiar_chain_note',
-  // Chain coordinator turns only (gated by the coordinator tool profile).
-  'kleron_familiar_chain_retry',
-  'kleron_familiar_chain_skip',
-  'kleron_familiar_chain_rescope',
-  'kleron_familiar_chain_resolve',
-  'kleron_familiar_chain_park'
+  'kleron_delegate_cancel'
 ])
 
 /**

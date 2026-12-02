@@ -14,15 +14,14 @@ import { KanbanService } from '../services/KanbanService'
 import { EXPERIENCE_MODE_COPY, MODE_ORDER, type SettingsSchema } from '../../shared/settings'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from '../../shared/theme'
 import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateWindow, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
+import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
 // ── General tools: open / create project, change settings ───────────────────
-// Exposed to every chat (gateWindow) — not behind a domain feature toggle — so an
+// Exposed to every chat (gateAlways) — not behind a domain feature toggle — so an
 // agent can help a user open or scaffold a project and tweak safe preferences
-// from chat, which is especially useful in the welcome / onboarding flow. The
-// familiar profile drops them: a background run never re-points the window. Before a
+// from chat, which is especially useful in the welcome / onboarding flow. Before a
 // mode is picked only change_settings (mode only) and workspace_info are
 // exposed; open/create project still refuse in case a stale catalog reaches them.
 
@@ -84,7 +83,7 @@ export const openProject = defineTool({
   inputSchema: {
     projectPath: z.string().describe('Absolute path to the project folder to open')
   },
-  gate: gateWindow,
+  gate: gateAlways,
   async handler({ projectPath }, ctx) {
     if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     let resolved: string
@@ -134,7 +133,7 @@ export const createProject = defineTool({
       .optional()
       .describe('Absolute parent directory to create the project in (defaults to the home folder)')
   },
-  gate: gateWindow,
+  gate: gateAlways,
   async handler({ name, path: parentPath }, ctx) {
     if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     const folder = name.trim()
@@ -184,7 +183,7 @@ export const changeSettings = defineTool({
     'you want to change. Before an experience mode is picked, experience.mode is the only key ' +
     `accepted. Requires user approval. Returns { applied }. Safe keys: ${SAFE_SETTINGS_KEYS.join(', ')}.`,
   inputSchema: safeSettingsShape,
-  gate: gateWindow,
+  gate: gateAlways,
   async handler(args, ctx) {
     const changes = Object.entries(args).filter(([, v]) => v !== undefined) as [
       keyof SettingsSchema,
@@ -268,7 +267,7 @@ export const workspaceInfo = defineTool({
     'any agent worktrees under it. Call this to resolve the absolute path of a folder before ' +
     'reading or editing files that may live outside the active repo.',
   inputSchema: {},
-  gate: gateWindow,
+  gate: gateAlways,
   async handler() {
     const workspace = getWorkspace()
     if (!workspace) return textResult('No workspace is open in Kleron.', true)

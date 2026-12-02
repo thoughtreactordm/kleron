@@ -133,19 +133,19 @@
     </div>
 
     <div
-      v-show="vis('mcp.library')"
+      v-show="vis('mcp.library') || mcpServerMatched"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">External MCP Servers</p>
-      <SettingsMcpLibrary />
+      <SettingsMcpLibrary :filter="filter" />
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
+import { itemsMatching } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
@@ -155,41 +155,14 @@ const props = defineProps<{
 }>()
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
+// A search hit on one server's name shows the list with just that server.
+const mcpServerMatched = computed(() => !!itemsMatching(props.filter, 'bridge')?.size)
 
-const settingsStore = useSettingsStore()
-
-const agentsMcpEnabled = computed({
-  get: () => settingsStore.get('agents.mcp.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.mcp.enabled', v)
-})
-
-const agentsMcpInteractionTimeoutMinutes = computed({
-  get: () => settingsStore.get('agents.mcp.interactionTimeoutMinutes') as number,
-  set: (v: number) => settingsStore.set('agents.mcp.interactionTimeoutMinutes', v)
-})
-
-const agentsMcpInteractionAckSeconds = computed({
-  get: () => settingsStore.get('agents.mcp.interactionAckSeconds') as number,
-  set: (v: number) => settingsStore.set('agents.mcp.interactionAckSeconds', v)
-})
-
-const alwaysAllow = computed({
-  get: () => (settingsStore.get('agents.mcp.alwaysAllow') as string[]) ?? [],
-  set: (v: string[]) => settingsStore.set('agents.mcp.alwaysAllow', v)
-})
-
-const agentsPreviewControl = computed({
-  get: () => settingsStore.get('agents.preview.control') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.preview.control', v)
-})
-
-const agentsPreviewAllowEvaluate = computed({
-  get: () => settingsStore.get('agents.preview.allowEvaluate') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.preview.allowEvaluate', v)
-})
-
-const agentsPreviewAllowInput = computed({
-  get: () => settingsStore.get('agents.preview.allowInput') as boolean,
-  set: (v: boolean) => settingsStore.set('agents.preview.allowInput', v)
-})
+const agentsMcpEnabled = settingModel('agents.mcp.enabled')
+const agentsMcpInteractionTimeoutMinutes = settingModel('agents.mcp.interactionTimeoutMinutes')
+const agentsMcpInteractionAckSeconds = settingModel('agents.mcp.interactionAckSeconds')
+const alwaysAllow = settingModel('agents.mcp.alwaysAllow')
+const agentsPreviewControl = settingModel('agents.preview.control')
+const agentsPreviewAllowEvaluate = settingModel('agents.preview.allowEvaluate')
+const agentsPreviewAllowInput = settingModel('agents.preview.allowInput')
 </script>

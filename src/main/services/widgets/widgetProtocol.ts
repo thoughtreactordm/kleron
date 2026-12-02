@@ -126,7 +126,7 @@ function serveEntryDocument(id: string, csp: string): Response {
 
   const entry = widgetRegistry.get(id)?.entry || 'index.js'
   const html = [
-    '<!DOCTYPE html><html><head><meta charset="utf-8">',
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
     '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}' +
       'body{font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--text-sm,14px);color:var(--ui-text)}</style>',
     '<script src="/__kleron.js"></script>',

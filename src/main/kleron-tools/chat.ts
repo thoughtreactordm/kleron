@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { searchMessages } from '../services/ChatDatabase'
 import { INTERACTION_DETACHED_MESSAGE } from '../../shared/streamEvents'
 import { textResult, errMessage, isDetached, defineTool, toolRoot } from './core'
-import { gateAlways, gateAskUser, gateTaskTools, gateProposePlan, gateProject } from './gate'
+import { gateAlways, gateAskUser, gateTaskTools, gateProposePlan } from './gate'
 import { nextTaskId } from './conversation'
 
 // ── Parity verbs: propose_plan / ask_user / task_* / report_progress ─────────
@@ -212,7 +212,7 @@ export const chatSearch = defineTool({
           'messages are long, so narrow the search first and re-run with this on.'
       )
   },
-  gate: gateProject,
+  gate: gateAlways,
   async handler({ query, conversationId, role, limit, includeContent }, ctx) {
     const projectPath = toolRoot(ctx)
     if (!projectPath)

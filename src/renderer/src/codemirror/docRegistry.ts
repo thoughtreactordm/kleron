@@ -32,6 +32,7 @@
  */
 
 import { Text } from '@codemirror/state'
+import { normalizePath } from '@renderer/utils/samePath'
 import { languageIdFromPath, type LanguageId } from './languages'
 
 export interface DocEntry {
@@ -52,17 +53,6 @@ const entries = new Map<string, DocEntry>()
  * keystroke) are collectable the moment the view drops them.
  */
 const docPaths = new WeakMap<Text, string>()
-
-/**
- * Canonical key for a path — mirrors what the previous engine's file URIs did
- * for us:
- * back-slashes become forward slashes and a Windows drive letter is
- * lower-cased, so `C:\src\a.ts` and `c:/src/a.ts` are one document.
- */
-export function normalizePath(filepath: string): string {
-  const slashed = filepath.replace(/\\/g, '/')
-  return /^[A-Za-z]:/.test(slashed) ? slashed[0].toLowerCase() + slashed.slice(1) : slashed
-}
 
 /**
  * Acquire the document for `filepath`, creating it on first use.

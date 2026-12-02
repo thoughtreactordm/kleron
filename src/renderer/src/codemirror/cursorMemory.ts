@@ -20,7 +20,7 @@
  * CodeMirror and the DOM and unit-tests in plain node.
  */
 
-import { normalizePath } from './docRegistry'
+import { normalizePath } from '@renderer/utils/samePath'
 
 export interface CursorPosition {
   /** Selection anchor as a document offset. */

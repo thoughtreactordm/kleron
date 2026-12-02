@@ -50,28 +50,24 @@
             />
           </UTooltip>
         </template>
-        <UTooltip
+        <IconButton
           v-if="workspacesEnabled()"
-          text="Add folder to workspace"
-        >
-          <UButton
-            icon="i-lucide-folder-plus"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="addFolderToWorkspace"
-          />
-        </UTooltip>
+          label="Add folder to workspace"
+          icon="i-lucide-folder-plus"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          @click="addFolderToWorkspace"
+        />
 
-        <UTooltip :text="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'">
-          <UButton
-            :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-            size="xs"
-            variant="ghost"
-            :color="hideIgnoredFiles ? 'primary' : 'neutral'"
-            @click="hideIgnoredFiles = !hideIgnoredFiles"
-          />
-        </UTooltip>
+        <IconButton
+          :label="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'"
+          :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+          size="xs"
+          variant="ghost"
+          :color="hideIgnoredFiles ? 'primary' : 'neutral'"
+          @click="hideIgnoredFiles = !hideIgnoredFiles"
+        />
       </div>
     </div>
 
@@ -86,6 +82,7 @@
       >
         <UInput
           v-model="explorerFilter"
+          aria-label="Filter files"
           size="xs"
           icon="i-lucide-list-filter"
           :placeholder="`Filter ${workspaceName || 'files'}…`"
@@ -131,6 +128,7 @@
 </template>
 
 <script setup lang="ts">
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, onMounted, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { storeToRefs } from 'pinia'
@@ -139,7 +137,10 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCodeStore } from '@renderer/stores/code'
 import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  addFolderToWorkspace,
+  workspacesEnabled
+} from '@renderer/composables/commands/useWorkspaceCommands'
 import { toPosixDir } from '@renderer/composables/useDirListings'
 import {
   explorerFilter,

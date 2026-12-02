@@ -70,9 +70,8 @@ function fetcherWith(
   fetcher: ReturnType<typeof createClaudeUsageFetcher>
   runCommand: ReturnType<typeof vi.fn<(argv: readonly string[]) => Promise<CliCommandOutcome>>>
 } {
-  const runCommand = vi.fn(
-    async (argv: readonly string[]): Promise<CliCommandOutcome> =>
-      argv[0] === 'auth' ? status : (usage ?? { ok: false, exitCode: 1, stdout: '', stderr: '' })
+  const runCommand = vi.fn(async (argv: readonly string[]): Promise<CliCommandOutcome> =>
+    argv[0] === 'auth' ? status : (usage ?? { ok: false, exitCode: 1, stdout: '', stderr: '' })
   )
   return { fetcher: createClaudeUsageFetcher({ runCommand }), runCommand }
 }

@@ -13,8 +13,7 @@ export const SECRET_SETTING_KEYS = [
   'notifications.ntfy.server',
   'notifications.ntfy.topic',
   'notifications.ntfy.token',
-  'familiar.connector.discord.token',
-  'familiar.connector.telegram.token'
+  'familiar.connector.discord.token'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]
