@@ -1,0 +1,218 @@
+// =============================================================================
+// Spec anchors (spec-spec-to-ship K40): pure parsing shared by WikiService
+// (resolution, the block-id writer) and the renderer (chips, pickers).
+// =============================================================================
+// A card's `specRef` cites a place in a spec doc in one of two forms:
+//   spec-hub#H21              a decision id: the table row whose first cell is H21
+//   spec-x#^csv-writer        an Obsidian block id: the block carrying `^csv-writer`
+// Kleron writes block ids the Obsidian way (`## Heading ^id`), so
+// `[[spec-x#^csv-writer]]` opens the same place in Obsidian.
+//
+// Lines are 1-based and relative to the doc body (frontmatter excluded), the
+// text the Wiki panel renders. Lines inside fenced code never count.
+// =============================================================================
+
+import { normalizeWikiKey } from './wiki'
+
+export type WikiAnchorKind = 'decision' | 'block'
+
+/** A parsed `specRef`: `doc#H21` or `doc#^id`. */
+export interface WikiAnchorRef {
+  /** Wiki doc link target (a doc name or anything `[[...]]` resolves). */
+  doc: string
+  kind: WikiAnchorKind
+  /** The decision id, or the block id without its `^`. */
+  id: string
+}
+
+/** Where an anchor sits in its doc. */
+export interface WikiAnchorResult {
+  found: boolean
+  /** 1-based body line of the row, heading or block start; null when not found. */
+  line: number | null
+  kind: WikiAnchorKind
+  /**
+   * The cited text, with block-id markers stripped: a decision row's cells
+   * after the id, a heading's whole section, or a paragraph/list block.
+   */
+  excerpt: string
+}
+
+/** The outcome of `ensureAnchor`: the block id now on that heading. */
+export interface WikiEnsureAnchorResult {
+  /** The block id, without its `^`. */
+  id: string
+  /** The `specRef` to store on the card: `<doc>#^<id>`. */
+  ref: string
+  /** 1-based body line of the heading. */
+  line: number
+  /** False when the heading already carried an id (nothing was written). */
+  created: boolean
+}
+
+const BLOCK_ID = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/
+const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*$/
+const FENCE = /^ {0,3}(```|~~~)/
+const MAX_SLUG = 60
+
+/**
+ * Parse a `specRef` (`doc#H21`, `doc#^id`, or the same wrapped as a wikilink
+ * with an optional alias). Null when the doc or the anchor is missing.
+ */
+export function parseSpecRef(ref: string): WikiAnchorRef | null {
+  const inner = ref.trim().replace(/^\[\[/, '').replace(/\]\]$/, '').split('|')[0]
+  const hash = inner.indexOf('#')
+  if (hash < 0) return null
+  const doc = inner.slice(0, hash).trim()
+  const anchor = inner.slice(hash + 1).trim()
+  if (!doc || !anchor) return null
+  if (anchor.startsWith('^')) {
+    const id = anchor.slice(1).trim()
+    return id ? { doc, kind: 'block', id } : null
+  }
+  return { doc, kind: 'decision', id: anchor }
+}
+
+/** Find an anchor in a doc body. */
+export function findAnchor(body: string, kind: WikiAnchorKind, id: string): WikiAnchorResult {
+  const lines = scanLines(body)
+  const hit = kind === 'decision' ? findDecision(lines, id) : findBlock(lines, id)
+  return hit ? { found: true, kind, ...hit } : { found: false, line: null, kind, excerpt: '' }
+}
+
+/** Every block id in a body, lowercased (for collision checks). */
+export function blockIdsIn(body: string): Set<string> {
+  const ids = new Set<string>()
+  for (const l of scanLines(body)) {
+    const id = l.fenced ? null : blockIdOf(l.text)
+    if (id) ids.add(id.toLowerCase())
+  }
+  return ids
+}
+
+/** A block id slug for a heading: lowercase, dashed, ASCII only. */
+export function anchorSlug(heading: string): string {
+  const slug = normalizeWikiKey(heading).slice(0, MAX_SLUG).replace(/-+$/, '')
+  return slug || 'section'
+}
+
+/**
+ * Give the heading matching `sectionHeading` a block id. A heading that
+ * already has one keeps it (ids are never rewritten); otherwise `^<slug>` is
+ * appended, with `-2`, `-3`… on collision. `body` is null when nothing
+ * changed; the result is null when no heading matches.
+ */
+export function addHeadingAnchor(
+  body: string,
+  sectionHeading: string
+): { body: string | null; id: string; line: number; created: boolean } | null {
+  const wanted = normalizeWikiKey(stripBlockId(sectionHeading.trim().replace(/^#+\s*/, '')))
+  if (!wanted) return null
+  const lines = scanLines(body)
+  const index = lines.findIndex(
+    (l) => l.heading && normalizeWikiKey(stripBlockId(l.heading.text)) === wanted
+  )
+  if (index < 0) return null
+
+  const line = lines[index]
+  const existing = blockIdOf(line.text)
+  if (existing) return { body: null, id: existing, line: index + 1, created: false }
+
+  const taken = blockIdsIn(body)
+  const slug = anchorSlug(stripBlockId(line.heading!.text))
+  let id = slug
+  for (let n = 2; taken.has(id); n++) id = `${slug}-${n}`
+
+  const raw = body.split('\n')
+  const cr = raw[index].endsWith('\r') ? '\r' : ''
+  raw[index] = `${raw[index].trimEnd()} ^${id}${cr}`
+  return { body: raw.join('\n'), id, line: index + 1, created: true }
+}
+
+// ── Internals ────────────────────────────────────────────────────────────────
+
+interface ScannedLine {
+  text: string
+  /** Inside (or opening/closing) a fenced code block. */
+  fenced: boolean
+  heading: { level: number; text: string } | null
+}
+
+function scanLines(body: string): ScannedLine[] {
+  let inFence = false
+  return body.split('\n').map((raw) => {
+    const text = raw.replace(/\r$/, '')
+    if (FENCE.test(text)) {
+      inFence = !inFence
+      return { text, fenced: true, heading: null }
+    }
+    if (inFence) return { text, fenced: true, heading: null }
+    const h = HEADING.exec(text)
+    return { text, fenced: false, heading: h ? { level: h[1].length, text: h[2] } : null }
+  })
+}
+
+function blockIdOf(text: string): string | null {
+  return BLOCK_ID.exec(text)?.[1] ?? null
+}
+
+function stripBlockId(text: string): string {
+  return text.replace(BLOCK_ID, '').trimEnd()
+}
+
+const isBlank = (l: ScannedLine): boolean => !l.text.trim()
+
+/** The table row whose first cell (emphasis and code ticks aside) is `id`. */
+function findDecision(lines: ScannedLine[], id: string): { line: number; excerpt: string } | null {
+  const wanted = id.trim().toLowerCase()
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.fenced || !l.text.trim().startsWith('|')) continue
+    const cells = l.text.trim().replace(/^\|/, '').replace(/\|$/, '').split('|')
+    const first = cells[0].replace(/[*`]/g, '').trim().toLowerCase()
+    if (first !== wanted) continue
+    const excerpt = cells
+      .slice(1)
+      .map((c) => c.trim())
+      .filter(Boolean)
+      .join(' | ')
+    return { line: i + 1, excerpt: stripBlockId(excerpt) }
+  }
+  return null
+}
+
+/**
+ * The block carrying `^id`: a heading (its whole section), the paragraph or
+ * list it ends, or, for an id on its own line, the block just above it.
+ */
+function findBlock(lines: ScannedLine[], id: string): { line: number; excerpt: string } | null {
+  const at = lines.findIndex((l) => !l.fenced && blockIdOf(l.text) === id)
+  if (at < 0) return null
+
+  let start = at
+  let end = at
+  if (lines[at].heading) {
+    const level = lines[at].heading!.level
+    while (end + 1 < lines.length) {
+      const next = lines[end + 1].heading
+      if (next && next.level <= level) break
+      end++
+    }
+  } else {
+    if (lines[at].text.trim() === `^${id}`) {
+      // Standalone id (tables, lists, quotes): it marks the block above.
+      end = at - 1
+      while (end >= 0 && isBlank(lines[end])) end--
+      if (end < 0) return { line: at + 1, excerpt: '' }
+      start = end
+    }
+    while (start > 0 && !isBlank(lines[start - 1]) && !lines[start - 1].heading) start--
+  }
+
+  const excerpt = lines
+    .slice(start, end + 1)
+    .map((l) => stripBlockId(l.text))
+    .join('\n')
+    .trim()
+  return { line: start + 1, excerpt }
+}
