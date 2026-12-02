@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "workstreams": [
     {
       "tag": "WS1",
@@ -408,7 +408,6 @@
     }
   ],
   "config": {
-    "typeName": "Workstream",
     "typeInitial": "WS",
     "numberingModel": "decimal",
     "forceAssignment": true
