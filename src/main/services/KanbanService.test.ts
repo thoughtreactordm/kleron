@@ -17,6 +17,7 @@ import {
   TRIAGE_STATUS,
   type KanbanCard
 } from '../../shared/kanban'
+import { CHECKS_FILE, VERIFY_STATUS } from '../../shared/checks'
 
 describe('KanbanService', () => {
   let tmp: string
@@ -137,6 +138,58 @@ describe('KanbanService', () => {
       svc.createCard({ title: 'A', status: 'todo' })
       svc.createCard({ title: 'B', status: 'done' })
       expect(svc.listCards({ status: 'todo' })).toHaveLength(1)
+    })
+  })
+
+  describe('checks.json and the Verify column (WS43-3)', () => {
+    const checksJson = (): string => path.join(tmp, KLERON_DIR, CHECKS_FILE)
+    const writeChecks = (text: string): void => {
+      fs.mkdirSync(path.dirname(checksJson()), { recursive: true })
+      fs.writeFileSync(checksJson(), text)
+    }
+    const columnIds = (): string[] => svc.readBoard().columns.map((c) => c.id)
+
+    it('never adds Verify to a board without checks', () => {
+      svc.init()
+      expect(columnIds()).not.toContain(VERIFY_STATUS)
+      expect(svc.getBoard()!.checks).toEqual({ status: 'missing' })
+    })
+
+    it('adds Verify between In Progress and In Review when checks.json appears', () => {
+      svc.init()
+      writeChecks('{"version":1,"checks":[{"name":"lint","command":"npm run lint"}]}')
+      const ids = columnIds()
+      expect(ids.indexOf(VERIFY_STATUS)).toBe(ids.indexOf('in-progress') + 1)
+      expect(ids.indexOf('in-review')).toBe(ids.indexOf(VERIFY_STATUS) + 1)
+      const onDisk = JSON.parse(fs.readFileSync(boardJson(), 'utf8'))
+      expect(onDisk.columns.map((c: { id: string }) => c.id)).toEqual(ids)
+      expect(onDisk.columns.map((c: { order: number }) => c.order)).toEqual(ids.map((_, i) => i))
+      expect(svc.getBoard()!.checks).toMatchObject({ status: 'ok', checks: [{ name: 'lint' }] })
+    })
+
+    it('creates a board with Verify when checks.json already exists', () => {
+      writeChecks('{"version":1,"checks":[]}')
+      expect(svc.init().columns.map((c) => c.id)).toContain(VERIFY_STATUS)
+    })
+
+    it('adds Verify for a malformed file and reports the error in the snapshot', () => {
+      svc.init()
+      writeChecks('{ nope')
+      expect(columnIds()).toContain(VERIFY_STATUS)
+      expect(svc.getBoard()!.checks).toMatchObject({ status: 'invalid' })
+    })
+
+    it('keeps Verify after checks.json is deleted', () => {
+      svc.init()
+      writeChecks('{"version":1,"checks":[]}')
+      svc.readBoard()
+      fs.rmSync(checksJson())
+      expect(columnIds()).toContain(VERIFY_STATUS)
+    })
+
+    it('accepts cards in Verify', () => {
+      writeChecks('{"version":1,"checks":[]}')
+      expect(svc.createCard({ title: 'V', status: VERIFY_STATUS }).status).toBe(VERIFY_STATUS)
     })
   })
 

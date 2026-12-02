@@ -26,6 +26,8 @@ import { ulid } from 'ulid'
 import { getPmRoot } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import { archiveFile } from './archiveFile'
+import { hasChecksFile, readChecks } from './checks/checksFile'
+import { VERIFY_COLUMN_TITLE, VERIFY_STATUS } from '../../shared/checks'
 import {
   AGENT_TODO_STATUS,
   DEFAULT_KANBAN_COLUMNS,
@@ -145,10 +147,10 @@ export class KanbanService {
   init(): KanbanBoard {
     if (this.isInitialized()) return this.readBoard()
     fs.mkdirSync(this.cardsDir(), { recursive: true })
-    const board: KanbanBoard = {
+    const board = this.withVerifyColumn({
       version: KANBAN_BOARD_VERSION,
       columns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
-    }
+    })
     this.writeBoard(board)
     return board
   }
@@ -184,12 +186,29 @@ export class KanbanService {
       version: typeof obj.version === 'number' ? obj.version : KANBAN_BOARD_VERSION,
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
-    if (board.version < KANBAN_BOARD_VERSION) {
-      const migrated = this.migrateBoard(board)
-      this.writeBoard(migrated)
-      return migrated
+    const current = board.version < KANBAN_BOARD_VERSION ? this.migrateBoard(board) : board
+    const next = this.withVerifyColumn(current)
+    if (next !== board) this.writeBoard(next)
+    return next
+  }
+
+  /**
+   * The board with a Verify column between In Progress and In Review when the
+   * project has a `checks.json` (K45). Added when the file appears, never to a
+   * board without one; deleting the file leaves the column (cards may be in it).
+   * Returns `board` itself when nothing changes.
+   */
+  private withVerifyColumn(board: KanbanBoard): KanbanBoard {
+    if (board.columns.some((c) => c.id === VERIFY_STATUS) || !hasChecksFile(this.root())) {
+      return board
     }
-    return board
+    const columns = board.columns.map((column) => ({ ...column }))
+    insertColumnIfMissing(
+      columns,
+      { id: VERIFY_STATUS, title: VERIFY_COLUMN_TITLE, order: 0 },
+      'in-review'
+    )
+    return { ...board, columns: columns.map((column, index) => ({ ...column, order: index })) }
   }
 
   private writeBoard(board: KanbanBoard): void {
@@ -202,7 +221,11 @@ export class KanbanService {
   /** Board + all cards, or null when the board has not been initialized. */
   getBoard(): KanbanBoardSnapshot | null {
     if (!this.isInitialized()) return null
-    return { board: this.readBoard(), cards: this.listCards() }
+    return {
+      board: this.readBoard(),
+      cards: this.listCards(),
+      checks: readChecks(this.root())
+    }
   }
 
   /**

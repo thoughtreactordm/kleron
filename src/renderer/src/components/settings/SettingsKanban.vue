@@ -84,6 +84,16 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.suggestChecks')"
+          :label="label('kanban.suggestChecks')"
+          :description="desc('kanban.suggestChecks')"
+        >
+          <USwitch
+            v-model="kanbanSuggestChecks"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.cardDensity')"
           :label="label('kanban.cardDensity')"
           :description="desc('kanban.cardDensity')"
@@ -240,6 +250,7 @@ const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
 const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
 const kanbanCardDensity = settingModel('kanban.cardDensity')
+const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
 const workstreamsEnabled = settingModel('workstreams.enabled')
 
 const workstreamsTypeName = computed({

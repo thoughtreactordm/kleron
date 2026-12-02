@@ -1769,6 +1769,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 360,
     max: 1200
   },
+  {
+    key: 'kanban.suggestChecks',
+    label: 'Suggest Checks',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer to set up .kleron/checks.json on the board when package.json has lint, typecheck or test scripts.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of kanban.enabled; checks stay opt-in through the banner (K31)
+  },
+  {
+    key: 'kanban.checksSuggestionDismissed',
+    label: 'Dismissed Checks Suggestions',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Projects whose "Set up checks" banner was dismissed. Set from the board banner, not edited here.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.suggestChecks
+  },
 
   // ── Prose panel ───────────────────────────────────────────────────────────
   {

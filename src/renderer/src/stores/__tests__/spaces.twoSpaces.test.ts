@@ -572,7 +572,12 @@ describe('two live spaces side by side', () => {
       let changed: (tag?: { spaceIds: string[] }) => void = () => {}
       Object.assign(h.api, {
         kanbanGetBoard: vi.fn(
-          async () => ({ board: { version: 1, columns: [] }, cards }) as KanbanBoardSnapshot
+          async () =>
+            ({
+              board: { version: 1, columns: [] },
+              cards,
+              checks: { status: 'missing' }
+            }) as KanbanBoardSnapshot
         ),
         onKanbanChanged: vi.fn((cb: typeof changed) => {
           changed = cb

@@ -1,0 +1,201 @@
+// =============================================================================
+// Project checks — `.kleron/checks.json` (WS43-3, spec-spec-to-ship §v1 F)
+// =============================================================================
+// The tracked file that declares a project's checks (typecheck, lint, test…).
+// Pure: parsing, validation, defaults and the package.json suggestion live
+// here so main (loader, future runner) and tests share one definition. The
+// file's presence is also what puts the Verify column on the board (K45).
+// =============================================================================
+
+/** File name under `.kleron/`. */
+export const CHECKS_FILE = 'checks.json'
+/** Current `checks.json` schema version. */
+export const CHECKS_FILE_VERSION = 1
+/** The board column cards pass through while their checks run (K45). */
+export const VERIFY_STATUS = 'verify'
+export const VERIFY_COLUMN_TITLE = 'Verify'
+
+export const CHECK_PARSERS = ['exit', 'tsc', 'eslint', 'vitest', 'jest'] as const
+export type CheckParser = (typeof CHECK_PARSERS)[number]
+
+/** When a check runs. v1 honours `verify` only; the rest light up in G (K62). */
+export const CHECK_STAGES = ['verify', 'gate', 'watch', 'push'] as const
+export type CheckStage = (typeof CHECK_STAGES)[number]
+
+/** `override` offers "Land anyway" on failure; `hard` does not (K65). */
+export const CHECK_BLOCKING = ['override', 'hard'] as const
+export type CheckBlocking = (typeof CHECK_BLOCKING)[number]
+
+/** One check as written in the file: everything but `name` and `command` is optional. */
+export interface CheckEntry {
+  name: string
+  command: string
+  cwd?: string
+  timeoutSec?: number
+  parser?: CheckParser
+  on?: CheckStage[]
+  blocking?: CheckBlocking
+}
+
+/** The file as written. */
+export interface ChecksFile {
+  version: number
+  checks: CheckEntry[]
+}
+
+/** A check with its defaults filled in — what the runner consumes. */
+export interface CheckDefinition {
+  name: string
+  command: string
+  cwd: string
+  timeoutSec: number
+  parser: CheckParser
+  on: CheckStage[]
+  blocking: CheckBlocking
+}
+
+export const CHECK_DEFAULTS: Omit<CheckDefinition, 'name' | 'command'> = {
+  cwd: '.',
+  timeoutSec: 600,
+  parser: 'exit',
+  on: ['verify', 'gate'],
+  blocking: 'override'
+}
+
+/**
+ * The project's checks as main sees them. `missing` = no file; `invalid`
+ * carries the validation error the renderer reports once.
+ */
+export type ChecksState =
+  | { status: 'missing' }
+  | { status: 'ok'; checks: CheckDefinition[] }
+  | { status: 'invalid'; error: string }
+
+/** A proposed `checks.json` built from package.json scripts. */
+export interface ChecksSuggestion {
+  file: ChecksFile
+  /** The exact text that "Set up checks" writes. */
+  text: string
+}
+
+export type ChecksParseResult =
+  { ok: true; checks: CheckDefinition[] } | { ok: false; error: string }
+
+function isStringArrayOf<T extends string>(value: unknown, allowed: readonly T[]): value is T[] {
+  return Array.isArray(value) && value.every((v) => allowed.includes(v as T))
+}
+
+/** Validate one entry; returns the resolved check or an error naming it. */
+function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
+  const where = `checks[${index}]`
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `${where} is not an object`
+  const e = raw as Record<string, unknown>
+  if (typeof e.name !== 'string' || !e.name.trim()) return `${where} needs a "name"`
+  const label = `check "${e.name}"`
+  if (typeof e.command !== 'string' || !e.command.trim()) return `${label} needs a "command"`
+  if (e.cwd !== undefined && (typeof e.cwd !== 'string' || !e.cwd.trim())) {
+    return `${label}: "cwd" must be a non-empty path`
+  }
+  if (
+    e.timeoutSec !== undefined &&
+    (typeof e.timeoutSec !== 'number' || !Number.isFinite(e.timeoutSec) || e.timeoutSec <= 0)
+  ) {
+    return `${label}: "timeoutSec" must be a positive number`
+  }
+  if (e.parser !== undefined && !CHECK_PARSERS.includes(e.parser as CheckParser)) {
+    return `${label}: "parser" must be one of ${CHECK_PARSERS.join(', ')}`
+  }
+  if (e.on !== undefined && !isStringArrayOf(e.on, CHECK_STAGES)) {
+    return `${label}: "on" must list stages from ${CHECK_STAGES.join(', ')}`
+  }
+  if (e.blocking !== undefined && !CHECK_BLOCKING.includes(e.blocking as CheckBlocking)) {
+    return `${label}: "blocking" must be "override" or "hard"`
+  }
+  return {
+    name: e.name.trim(),
+    command: e.command.trim(),
+    cwd: (e.cwd as string | undefined)?.trim() ?? CHECK_DEFAULTS.cwd,
+    timeoutSec: (e.timeoutSec as number | undefined) ?? CHECK_DEFAULTS.timeoutSec,
+    parser: (e.parser as CheckParser | undefined) ?? CHECK_DEFAULTS.parser,
+    on: e.on ? [...new Set(e.on as CheckStage[])] : [...CHECK_DEFAULTS.on],
+    blocking: (e.blocking as CheckBlocking | undefined) ?? CHECK_DEFAULTS.blocking
+  }
+}
+
+/** Parse and validate `checks.json` text, filling defaults. */
+export function parseChecksFile(text: string): ChecksParseResult {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (err) {
+    return { ok: false, error: `not valid JSON (${err instanceof Error ? err.message : err})` }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'the top level must be an object' }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (obj.version !== CHECKS_FILE_VERSION) {
+    return { ok: false, error: `"version" must be ${CHECKS_FILE_VERSION}` }
+  }
+  if (!Array.isArray(obj.checks)) return { ok: false, error: '"checks" must be an array' }
+  const checks: CheckDefinition[] = []
+  const names = new Set<string>()
+  for (const [index, entry] of obj.checks.entries()) {
+    const resolved = resolveEntry(entry, index)
+    if (typeof resolved === 'string') return { ok: false, error: resolved }
+    if (names.has(resolved.name)) {
+      return { ok: false, error: `two checks are named "${resolved.name}"` }
+    }
+    names.add(resolved.name)
+    checks.push(resolved)
+  }
+  return { ok: true, checks }
+}
+
+export function serializeChecksFile(file: ChecksFile): string {
+  return JSON.stringify(file, null, 2) + '\n'
+}
+
+/**
+ * Build a `checks.json` from package.json scripts (K24, K62): `typecheck`
+ * (or `tsc`), `lint` and `test`. Typecheck and lint are fast, so they also
+ * get `watch`. Parsers follow the tool the script calls; anything else falls
+ * back to `exit`. Null when none of the scripts exist.
+ */
+export function suggestChecksFile(scripts: Record<string, string> | undefined): ChecksFile | null {
+  if (!scripts) return null
+  const checks: CheckEntry[] = []
+  const fastStages: CheckStage[] = ['verify', 'gate', 'watch']
+
+  const typecheckScript = scripts.typecheck ? 'typecheck' : scripts.tsc ? 'tsc' : null
+  if (typecheckScript) {
+    checks.push({
+      name: 'typecheck',
+      command: `npm run ${typecheckScript}`,
+      parser: /\btsc\b/.test(scripts[typecheckScript]) ? 'tsc' : 'exit',
+      on: fastStages
+    })
+  }
+  if (scripts.lint) {
+    checks.push({
+      name: 'lint',
+      command: 'npm run lint',
+      parser: /\beslint\b/.test(scripts.lint) ? 'eslint' : 'exit',
+      on: fastStages
+    })
+  }
+  // `npm init`'s placeholder test script always fails; it isn't a check.
+  if (scripts.test && !/no test specified/.test(scripts.test)) {
+    // The JSON reporters are what the vitest/jest parsers read (spec §F Parsers).
+    const test = scripts.test
+    const vitest = /\bvitest\b/.test(test)
+    const jest = !vitest && /\bjest\b/.test(test)
+    checks.push({
+      name: 'test',
+      command: vitest ? 'npm test -- --reporter=json' : jest ? 'npm test -- --json' : 'npm test',
+      parser: vitest ? 'vitest' : jest ? 'jest' : 'exit',
+      on: [...CHECK_DEFAULTS.on]
+    })
+  }
+  return checks.length > 0 ? { version: CHECKS_FILE_VERSION, checks } : null
+}

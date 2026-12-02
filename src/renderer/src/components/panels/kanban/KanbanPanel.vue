@@ -85,6 +85,7 @@
           @refresh="refresh"
           @delete-selected="requestDeleteSelected"
         />
+        <KanbanChecksBanner />
         <KanbanTriageSection
           v-if="settingsStore.get('kanban.showTriageSection') && triageCards.length > 0"
           :cards="triageCards"
@@ -273,6 +274,7 @@ import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
+import KanbanChecksBanner from './KanbanChecksBanner.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'

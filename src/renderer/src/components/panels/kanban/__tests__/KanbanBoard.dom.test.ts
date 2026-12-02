@@ -51,7 +51,11 @@ describe('KanbanBoard', () => {
     })
     wrapper = mounted.wrapper
     const kanban = useKanbanStore()
-    kanban.snapshot = { board: { version: 1, columns: COLUMNS }, cards }
+    kanban.snapshot = {
+      board: { version: 1, columns: COLUMNS },
+      cards,
+      checks: { status: 'missing' }
+    }
     await settle()
     return kanban
   }

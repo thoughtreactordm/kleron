@@ -265,6 +265,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.hiddenColumns': [],
   'kanban.viewMode': 'board',
   'kanban.sidePanelWidth': 380,
+  'kanban.suggestChecks': true,
+  'kanban.checksSuggestionDismissed': [],
 
   // Prose panel
   'prose.rails.navigator': true,

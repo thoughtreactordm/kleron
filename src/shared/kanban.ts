@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ReasoningEffort } from './modelCapabilities'
+import type { ChecksState } from './checks'
 
 /** Reasoning-effort tokens accepted on a card's `effort` field (validation set). */
 export const KANBAN_AGENT_EFFORTS: ReasoningEffort[] = [
@@ -244,6 +245,8 @@ export interface KanbanCard {
 export interface KanbanBoardSnapshot {
   board: KanbanBoard
   cards: KanbanCard[]
+  /** The project's `.kleron/checks.json` (WS43-3); a change to it refreshes the snapshot. */
+  checks: ChecksState
 }
 
 /** Fields accepted when creating a card. Only `title` is required. */

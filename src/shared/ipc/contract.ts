@@ -91,6 +91,7 @@ import type {
 import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
+import type { ChecksSuggestion } from '../checks'
 import type {
   KanbanBoard,
   KanbanBoardSnapshot,
@@ -632,6 +633,12 @@ export interface IpcInvokeMap {
 
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
+  /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
+  'kanban:getChecksSuggestion': () => ChecksSuggestion | null
+  /** Write the suggested `checks.json` and add the Verify column. */
+  'kanban:setUpChecks': () => KanbanBoardSnapshot | null
+  /** Stop offering checks for the visible project. */
+  'kanban:dismissChecksSuggestion': () => void
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
