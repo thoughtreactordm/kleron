@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   addHeadingAnchor,
   anchorSlug,
+  anchorTitle,
+  listSpecAnchors,
   blockIdsIn,
   findAnchor,
   groupSpecRefs,
@@ -212,5 +214,67 @@ describe('groupSpecRefs', () => {
     const { found, missing } = groupSpecRefs([card('a', 'spec-x#^fenced')], isDoc, SPEC)
     expect(found).toEqual([])
     expect(missing[0].label).toBe('^fenced')
+  })
+})
+
+describe('listSpecAnchors', () => {
+  const body = [
+    '# Spec',
+    '',
+    '| Id | Decision |',
+    '| --- | --- |',
+    '| **K5** | A workstream has a `spec` field. |',
+    '| note | not an id |',
+    '',
+    '## Editing ^editing',
+    '',
+    'A paragraph with an id. ^para-id',
+    '',
+    '```',
+    '## Not a heading',
+    '```',
+    '### Agent *context*'
+  ].join('\n')
+
+  it('lists decisions, headings with and without ids, and id-carrying blocks in body order', () => {
+    expect(listSpecAnchors(body)).toEqual([
+      { kind: 'heading', anchor: null, label: 'Spec', level: 1, heading: 'Spec', line: 1 },
+      { kind: 'decision', anchor: 'K5', label: 'K5 · A workstream has a spec field.', line: 5 },
+      {
+        kind: 'block',
+        anchor: '^editing',
+        label: 'Editing',
+        level: 2,
+        heading: 'Editing',
+        line: 8
+      },
+      { kind: 'block', anchor: '^para-id', label: 'A paragraph with an id.', line: 10 },
+      {
+        kind: 'heading',
+        anchor: null,
+        label: 'Agent context',
+        level: 3,
+        heading: 'Agent *context*',
+        line: 15
+      }
+    ])
+  })
+})
+
+describe('anchorTitle', () => {
+  it('titles a decision by its id and first cell', () => {
+    expect(anchorTitle('decision', 'K5', '**Specs** show chips | extra')).toBe(
+      'K5 · Specs show chips'
+    )
+  })
+
+  it('titles a heading block by its heading text', () => {
+    expect(anchorTitle('block', 'editing', '## Editing\n\nBody text')).toBe('Editing')
+  })
+
+  it('cuts long text to one short line', () => {
+    const title = anchorTitle('block', 'x', 'word '.repeat(40))
+    expect(title.length).toBeLessThanOrEqual(80)
+    expect(title.endsWith('…')).toBe(true)
   })
 })

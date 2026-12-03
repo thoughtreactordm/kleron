@@ -92,6 +92,8 @@ import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
 import type { ChecksSuggestion } from '../checks'
+import type { CardSpecContext } from '../specContext'
+import type { WikiAnchorResult, WikiEnsureAnchorResult } from '../wikiAnchors'
 import type {
   KanbanBoard,
   KanbanBoardSnapshot,
@@ -639,6 +641,8 @@ export interface IpcInvokeMap {
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
   'kanban:dismissChecksSuggestion': () => void
+  /** The card's cited spec section and plan section for its agent (K34); null when it has none. */
+  'kanban:specContext': (taskId: string) => CardSpecContext | null
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -845,6 +849,10 @@ export interface IpcInvokeMap {
   'wiki:getBacklinks': (target: string) => WikiBacklink[]
 
   'wiki:getIndex': () => WikiIndexEntry[]
+  /** Resolve a card `specRef` (`doc#H21`, `doc#^id`) to its place and excerpt (K40). */
+  'wiki:resolveAnchor': (ref: string) => WikiAnchorResult
+  /** Give a heading a block id so a card can cite it; returns the `specRef` to store. */
+  'wiki:ensureAnchor': (doc: string, heading: string) => WikiEnsureAnchorResult
   'prose:get-config': () => ProseState
   'prose:pin': (ref: ProseRef, label?: string) => ProseState
   'prose:unpin': (pinId: string) => ProseState

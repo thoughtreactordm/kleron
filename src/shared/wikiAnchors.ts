@@ -129,6 +129,101 @@ export function addHeadingAnchor(
   return { body: raw.join('\n'), id, line: index + 1, created: true }
 }
 
+// ── Picker options and titles (K5) ───────────────────────────────────────────
+
+/** One place a card can cite, as the specRef picker lists it. */
+export interface SpecAnchorOption {
+  /**
+   * `decision`: a decision row. `block`: a heading or block that already has
+   * a block id. `heading`: a heading with no id yet; citing it runs `ensureAnchor`.
+   */
+  kind: 'decision' | 'block' | 'heading'
+  /** The anchor as written after `#` (`H21`, `^csv-writer`); null for a bare heading. */
+  anchor: string | null
+  /** Human label: the heading text, or the decision id and its summary. */
+  label: string
+  /** Heading level (1–6), for headings only. */
+  level?: number
+  /** The heading's text as written (block id stripped), what `ensureAnchor` matches. */
+  heading?: string
+  /** 1-based body line. */
+  line: number
+}
+
+/** A decision id: a short letter prefix and a number (H21, K5, WS3, S10b). */
+const DECISION_ID = /^[A-Z][A-Za-z]{0,3}\d+[a-z]?$/
+const TITLE_MAX = 80
+
+/**
+ * Everything in a spec body a card can cite, in body order: decision rows,
+ * headings (with or without a block id) and other blocks with a block id.
+ */
+export function listSpecAnchors(body: string): SpecAnchorOption[] {
+  const out: SpecAnchorOption[] = []
+  scanLines(body).forEach((l, i) => {
+    if (l.fenced) return
+    const line = i + 1
+    const blockId = blockIdOf(l.text)
+    if (l.heading) {
+      out.push({
+        kind: blockId ? 'block' : 'heading',
+        anchor: blockId ? `^${blockId}` : null,
+        label: plainSnippet(stripBlockId(l.heading.text)),
+        level: l.heading.level,
+        heading: stripBlockId(l.heading.text),
+        line
+      })
+      return
+    }
+    const trimmed = l.text.trim()
+    if (trimmed.startsWith('|')) {
+      const cells = trimmed.replace(/^\|/, '').replace(/\|$/, '').split('|')
+      const id = cells[0].replace(/[*`]/g, '').trim()
+      if (DECISION_ID.test(id)) {
+        const summary = cells
+          .slice(1)
+          .map((c) => c.trim())
+          .find(Boolean)
+        out.push({ kind: 'decision', anchor: id, label: decisionLabel(id, summary ?? ''), line })
+        return
+      }
+    }
+    if (blockId) {
+      const text = trimmed === `^${blockId}` ? `^${blockId}` : stripBlockId(trimmed)
+      out.push({ kind: 'block', anchor: `^${blockId}`, label: plainSnippet(text), line })
+    }
+  })
+  return out
+}
+
+/**
+ * A short title for a resolved anchor, from `findAnchor`'s excerpt: a
+ * decision's id and the start of its text, else the block's first line.
+ */
+export function anchorTitle(kind: WikiAnchorKind, id: string, excerpt: string): string {
+  if (kind === 'decision') return decisionLabel(id, excerpt.split(' | ')[0] ?? '')
+  const first = excerpt.split('\n').find((l) => l.trim()) ?? ''
+  return plainSnippet(first.replace(/^\s*#{1,6}\s+/, '')) || `^${id}`
+}
+
+function decisionLabel(id: string, summary: string): string {
+  const text = plainSnippet(summary)
+  return text ? `${id} · ${text}` : id
+}
+
+/** Markdown emphasis, code ticks and link syntax dropped, cut to one short line. */
+function plainSnippet(text: string, max = TITLE_MAX): string {
+  const plain = text
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*`]/g, '')
+    .replace(/^\s*(?:[-+*]|\d+[.)])\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain
+}
+
 // ── Internals ────────────────────────────────────────────────────────────────
 
 interface ScannedLine {

@@ -65,6 +65,27 @@ describe('assembleCardPayload', () => {
     expect(payload).not.toContain('referenced-doc')
   })
 
+  it('puts the spec context between the preamble and the task details', async () => {
+    const card = makeCard({ body: 'Steps.' })
+
+    const payload = await assembleCardPayload(card, undefined, {
+      spec: {
+        ref: 'spec-x#K5',
+        doc: 'spec-x',
+        found: true,
+        title: 'K5 · Cite sections',
+        excerpt: 'Cards cite sections.',
+        truncated: false
+      }
+    })
+
+    const spec = payload.indexOf('## Spec section')
+    expect(spec).toBeGreaterThan(payload.indexOf('Done is gated'))
+    expect(spec).toBeLessThan(payload.indexOf('## Task details'))
+    expect(payload).toContain('Cards cite sections.')
+    expect(payload.indexOf('## Task details')).toBeLessThan(payload.indexOf('Steps.'))
+  })
+
   it('expands wikilinks through an injected resolver (the A3 seam)', async () => {
     const card = makeCard({ body: 'Background: [[design-doc]].' })
     const resolver: WikilinkResolver = (target) =>

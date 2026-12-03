@@ -146,6 +146,18 @@
       </template>
 
       <UFormField
+        label="Spec section"
+        :description="
+          form.specRef ? undefined : 'The spec section or decision this card implements'
+        "
+      >
+        <SpecRefPicker
+          v-model="form.specRef"
+          :default-doc="workstreamSpec"
+        />
+      </UFormField>
+
+      <UFormField
         label="Depends on cards"
         :description="form.dependsOn.length ? undefined : 'Cards that must land first'"
       >
@@ -284,6 +296,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
+import SpecRefPicker from './SpecRefPicker.vue'
 import {
   NO_AGENT,
   NO_EFFORT,
@@ -323,6 +336,7 @@ const form = reactive({
   dependsOn: [] as string[],
   agent: '',
   effort: '' as '' | ReasoningEffort,
+  specRef: '',
   body: ''
 })
 const baselineKey = ref('')
@@ -338,6 +352,7 @@ function formKey(): string {
     form.dependsOn,
     form.agent,
     form.effort,
+    form.specRef,
     form.body
   ])
 }
@@ -359,6 +374,7 @@ function initForm(card: KanbanCard | null): void {
   )
   form.agent = card?.agent ?? ''
   form.effort = card?.effort ?? ''
+  form.specRef = card?.specRef ?? ''
   form.body = card?.body ?? ''
   baselineKey.value = formKey()
 }
@@ -446,6 +462,11 @@ const readonlyProps = computed<{ label: string; value: string; mono?: boolean }[
   return rows
 })
 
+/** The spec of the card's workstream: where the spec picker starts (K5). */
+const workstreamSpec = computed(
+  () => kanban.workstreams.find((ws) => ws.tag === form.workstream)?.spec ?? ''
+)
+
 // ── Save ────────────────────────────────────────────────────────────────────
 function save(): void {
   if (!canSave.value) return
@@ -458,6 +479,7 @@ function save(): void {
     dependsOn: [...form.dependsOn],
     agent: form.agent || undefined,
     effort: form.effort || undefined,
+    specRef: form.specRef,
     body: form.body
   }
   if (workstreamsEnabled.value) {

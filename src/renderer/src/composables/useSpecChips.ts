@@ -48,12 +48,15 @@ export function useSpecChips(docPath: () => string, body: () => string): Compute
  * row's first cell, or the heading, paragraph, list item or cell whose text
  * ends in `^id`. Null when the renderer gave it no element of its own.
  */
-export function findAnchorElement(root: HTMLElement, group: SpecChipGroup): HTMLElement | null {
+export function findAnchorElement(
+  root: HTMLElement,
+  group: Pick<SpecChipGroup, 'kind' | 'id'>
+): HTMLElement | null {
   if (group.kind === 'decision') {
     const wanted = group.id.trim().toLowerCase()
     for (const row of root.querySelectorAll('tr')) {
       const cell = row.querySelector<HTMLElement>('th, td')
-      const text = cell?.textContent?.replace(/[*`]/g, '').trim().toLowerCase()
+      const text = cell ? ownText(cell).replace(/[*`]/g, '').trim().toLowerCase() : ''
       if (cell && text === wanted) return cell
     }
     return null
@@ -63,7 +66,19 @@ export function findAnchorElement(root: HTMLElement, group: SpecChipGroup): HTML
   const marker = new RegExp(`(?:^|\\s)\\^${group.id}$`)
   let hit: HTMLElement | null = null
   for (const el of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6, p, li, td, th')) {
-    if (marker.test(el.textContent?.trim() ?? '')) hit = el
+    if (marker.test(ownText(el).trim())) hit = el
   }
   return hit
+}
+
+/**
+ * An element's text without the section chips mounted into it, which follow
+ * the anchor and would hide its trailing `^id` (or a decision cell's id).
+ */
+function ownText(el: HTMLElement): string {
+  let text = el.textContent ?? ''
+  for (const chip of el.querySelectorAll('[data-spec-chip]')) {
+    text = text.replace(chip.textContent ?? '', '')
+  }
+  return text
 }
