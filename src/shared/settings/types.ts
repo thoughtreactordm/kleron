@@ -565,6 +565,8 @@ export interface SettingsSchema {
   'kanban.viewMode': 'board' | 'streams'
   /** Persisted pixel width of the right-docked card detail side panel */
   'kanban.sidePanelWidth': number
+  'kanban.suggestChecks': boolean
+  'kanban.checksSuggestionDismissed': string[]
 
   // Prose panel (WS27)
   /** Show the Prose navigator rail (left column) */

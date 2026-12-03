@@ -41,6 +41,10 @@ import {
   openDependencies
 } from '@shared/kanban'
 import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
+import { notifyError } from '../utils/notifyError'
+
+/** `checks.json` errors already reported, so each shows once (see reportChecksState). */
+const reportedChecksErrors = new Set<string>()
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
@@ -305,7 +309,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     if (at === -1) return
     const cards = [...cur.cards]
     cards[at] = next
-    snapshot.value = { board: cur.board, cards }
+    snapshot.value = { ...cur, cards }
   }
 
   /**
@@ -335,7 +339,7 @@ export const useKanbanStore = defineStore('kanban', () => {
         merged.push(localById.get(taskId) as KanbanCard)
       }
     }
-    snapshot.value = { board: next.board, cards: merged }
+    snapshot.value = { ...next, cards: merged }
   }
 
   function setExitIntent(taskId: string, kind: KanbanCardExitIntent): void {
@@ -395,6 +399,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     error.value = null
     try {
       snapshot.value = await window.api.kanbanGetBoard()
+      reportChecksState()
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
@@ -408,12 +413,36 @@ export const useKanbanStore = defineStore('kanban', () => {
     refreshing.value = true
     try {
       reconcile(await window.api.kanbanGetBoard())
+      reportChecksState()
     } catch {
       // Silent — keep the current snapshot; the next watcher event will retry.
     } finally {
       refreshing.value = false
       pruneExitIntents()
     }
+  }
+
+  /**
+   * Report a malformed `checks.json` once per distinct error (WS43-3). A fixed
+   * file clears the record, so breaking it again reports again.
+   */
+  function reportChecksState(): void {
+    const checks = snapshot.value?.checks
+    if (checks?.status !== 'invalid') {
+      if (checks) reportedChecksErrors.clear()
+      return
+    }
+    if (reportedChecksErrors.has(checks.error)) return
+    reportedChecksErrors.add(checks.error)
+    notifyError({
+      title: '.kleron/checks.json is not valid',
+      description: `${checks.error}. Checks won't run until the file is fixed.`
+    })
+  }
+
+  /** Write the suggested `checks.json` (the board banner's accept), then show the new board. */
+  async function setUpChecks(): Promise<void> {
+    reconcile(await window.api.kanbanSetUpChecks())
   }
 
   /** Create the board on disk, then load it. */
@@ -899,6 +928,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     load,
     refresh,
     initBoard,
+    setUpChecks,
     moveCard,
     moveCards,
     createCard,

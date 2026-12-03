@@ -88,7 +88,7 @@ function capabilitiesFor(mode: ProjectMode): ProjectCapabilities {
   }
 }
 
-function readPackageJson(projectRoot: string): PackageJsonShape | null {
+export function readPackageJson(projectRoot: string): PackageJsonShape | null {
   const pkgPath = path.join(projectRoot, 'package.json')
   try {
     if (!fs.existsSync(pkgPath)) return null

@@ -1,6 +1,7 @@
 import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
-import { getCurrentProjectPath } from '../services/projectState'
+import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
+import { suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
 import { handleIpc } from './typedIpc'
 
@@ -59,4 +60,29 @@ export function registerKanbanHandlers(): void {
 
   // Return the absolute path to a card file so the renderer can open it externally.
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
+
+  // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
+  handleIpc('kanban:getChecksSuggestion', () => {
+    const root = getPmRoot()
+    if (!root || !settingsService.get('kanban.suggestChecks')) return null
+    if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    return suggestChecks(root)
+  })
+
+  handleIpc('kanban:setUpChecks', () => {
+    const root = getPmRoot()
+    if (!root) throw new Error('No project is open in Kleron.')
+    writeSuggestedChecks(root)
+    // The next read adds the Verify column (KanbanService.withVerifyColumn).
+    return kanbanService.getBoard()
+  })
+
+  handleIpc('kanban:dismissChecksSuggestion', () => {
+    const root = getPmRoot()
+    if (!root) return
+    const dismissed = settingsService.get('kanban.checksSuggestionDismissed')
+    if (!dismissed.includes(root)) {
+      settingsService.set('kanban.checksSuggestionDismissed', [...dismissed, root])
+    }
+  })
 }
