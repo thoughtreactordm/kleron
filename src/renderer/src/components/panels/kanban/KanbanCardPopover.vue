@@ -195,40 +195,38 @@
             />
           </UDropdownMenu>
 
-          <UDropdownMenu
-            :items="setAgentMenuItems"
-            :modal="false"
-            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
-          >
-            <UButton
-              block
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-bot"
-              label="Set agent"
-              trailing-icon="i-lucide-chevron-right"
-              class="justify-start"
-            />
-          </UDropdownMenu>
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-bot"
+            label="Set agent…"
+            class="justify-start"
+            @click="
+              () => {
+                closePopover()
+                actions.openCardPicker('agent', card)
+              }
+            "
+          />
 
-          <UDropdownMenu
+          <UButton
             v-if="workstreamsEnabled"
-            :items="setWorkstreamMenuItems"
-            :modal="false"
-            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
-          >
-            <UButton
-              block
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-layers"
-              label="Set workstream"
-              trailing-icon="i-lucide-chevron-right"
-              class="justify-start"
-            />
-          </UDropdownMenu>
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-layers"
+            label="Set workstream…"
+            class="justify-start"
+            @click="
+              () => {
+                closePopover()
+                actions.openCardPicker('workstream', card)
+              }
+            "
+          />
 
           <UButton
             block
@@ -249,21 +247,13 @@
             <div class="flex items-center justify-between gap-1">
               <p class="type-section-label text-muted">Kick off</p>
               <div class="flex items-center gap-0.5 flex-wrap justify-end">
-                <UDropdownMenu
-                  :items="agentMenuItems"
-                  :modal="false"
-                  :content="{ align: 'end' }"
-                  :ui="{ content: 'min-w-44' }"
-                >
-                  <UButton
-                    :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
-                    :label="selectedAgent?.label ?? 'Agent'"
-                    trailing-icon="i-lucide-chevron-down"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                  />
-                </UDropdownMenu>
+                <AgentSelector
+                  :selected-id="selectedAgentId"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  @select="selectedAgentId = $event"
+                />
                 <UDropdownMenu
                   v-if="selectedAgent?.supportsEffort"
                   :items="effortMenuItems"
@@ -307,6 +297,7 @@ import { ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -360,19 +351,6 @@ const setStatusMenuItems = computed(() =>
 )
 const setPriorityMenuItems = computed(() =>
   asDropdown(props.actions.priorityMenuItems(props.card, closePopover))
-)
-const setAgentMenuItems = computed(() =>
-  asDropdown(props.actions.agentMenuItems(props.card, closePopover))
-)
-const setWorkstreamMenuItems = computed(() =>
-  asDropdown(props.actions.workstreamMenuItems(props.card, closePopover))
-)
-const agentMenuItems = computed(() =>
-  asDropdown(
-    props.actions.agentPickerItems((agent) => {
-      selectedAgentId.value = agent.id
-    }, selectedAgentId.value)
-  )
 )
 const effortMenuItems = computed(() =>
   asDropdown(

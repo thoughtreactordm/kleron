@@ -43,10 +43,13 @@
           label="Model"
           :hint="agentHint"
         >
-          <USelect
+          <USelectMenu
             v-model="delegateId"
             :items="delegateItems"
             value-key="value"
+            :filter-fields="['label', 'description', 'value']"
+            :search-input="{ placeholder: 'Search delegate models…' }"
+            :ui="{ viewport: 'max-h-60' }"
             class="w-full"
           />
         </UFormField>
@@ -175,14 +178,21 @@ const agentHint = computed(() => selectedExecutor.value?.agentIdHint ?? 'optiona
 
 /** Delegate ids are `<brand>:<model>` — the shape resolveDelegateModel expects. */
 const delegateItems = computed(() => [
-  { label: '— Delegator default —', value: NONE },
+  {
+    label: 'Delegator default',
+    description: 'Use the default delegate from Settings → Delegation',
+    icon: 'i-lucide-sparkles',
+    value: NONE
+  },
   ...agents.value
     .filter((a) => a.brand === 'ollama' || a.brand === 'claude')
     .map((a) => {
       const available = isAgentAvailable(a)
       const brand = a.brand === 'ollama' ? 'Ollama' : 'Claude'
       return {
-        label: `${brand} · ${a.label}${available ? '' : ' · not installed'}`,
+        label: a.label,
+        description: `${brand} · ${a.model}${available ? '' : ' · not installed'}`,
+        icon: a.icon,
         value: `${a.brand}:${a.model}`,
         disabled: !available
       }

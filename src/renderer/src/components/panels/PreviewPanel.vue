@@ -50,14 +50,18 @@
           />
 
           <!-- Build config dropdown -->
-          <USelect
+          <USelectMenu
             v-model="selectedConfigId"
             aria-label="Run configuration"
             :items="configItems"
             value-key="value"
+            :filter-fields="['label', 'description']"
+            :search-input="{ placeholder: 'Search run configs…' }"
             size="sm"
             variant="outline"
             color="neutral"
+            :content="{ align: 'end' }"
+            :ui="{ content: 'min-w-72', viewport: 'max-h-60' }"
             class="w-40 shrink-0"
           />
 
@@ -389,7 +393,18 @@ const hasActiveSession = computed(
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
 const configItems = computed(() =>
-  previewConfigStore.configs.map((c) => ({ label: c.name, value: c.id }))
+  previewConfigStore.configs.map((c) => {
+    const meta: string[] = []
+    if (c.command) meta.push(c.command)
+    if (c.cwd) meta.push(`cwd: ${c.cwd}`)
+    const envCount = c.env ? Object.keys(c.env).length : 0
+    if (envCount > 0) meta.push(`${envCount} env`)
+    return {
+      label: c.name,
+      description: meta.join(' · ') || undefined,
+      value: c.id
+    }
+  })
 )
 
 const projectSupport = computed(() => previewSessionsStore.currentProjectSupport)

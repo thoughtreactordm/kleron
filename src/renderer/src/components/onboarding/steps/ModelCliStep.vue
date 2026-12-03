@@ -97,6 +97,10 @@
         :model-value="selectedId"
         :items="modelItems"
         value-key="value"
+        :filter-fields="['label', 'description', 'value']"
+        :search-input="{ placeholder: 'Search models or providers…' }"
+        virtualize
+        :ui="{ viewport: 'max-h-60' }"
         :disabled="!hasAgents"
         :placeholder="hasAgents ? 'Select a default model' : 'No agents available'"
         icon="i-lucide-bot"
@@ -296,11 +300,18 @@ function openKeysPage(url: string): void {
 
 // ── Default model picker ─────────────────────────────────────────────────
 const modelItems = computed(() =>
-  availableAgents.value.map((a) => ({
-    label: a.brand ? `${a.label} · ${brandLabel(a.brand)}` : a.label,
-    value: a.id,
-    icon: a.icon
-  }))
+  availableAgents.value.map((a) => {
+    const meta: string[] = []
+    if (a.brand) meta.push(brandLabel(a.brand))
+    if (a.model && a.model !== a.label) meta.push(a.model)
+    if (a.supportsVision) meta.push('vision')
+    return {
+      label: a.label,
+      description: meta.join(' · ') || undefined,
+      value: a.id,
+      icon: a.icon
+    }
+  })
 )
 
 function brandLabel(brand: string): string {

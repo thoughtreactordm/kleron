@@ -691,11 +691,17 @@ function limitRecent<T>(list: T[]): T[] {
   return searching.value ? list : list.slice(0, RECENT_LIMIT)
 }
 
+function shortenPath(p: string): string {
+  const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/)
+  return parts.length <= 3 ? p : `…/${parts.slice(-3).join('/')}`
+}
+
 const recentWorkspaceItems = computed<SwitcherItem[]>(() =>
   props.workspace
     ? limitRecent(recentWorkspaces.value).map((w) => ({
         id: `recent-workspace:${w.path}`,
         label: w.name,
+        description: shortenPath(w.path),
         icon: 'i-lucide-columns-2',
         ui: PRIMARY_ICON,
         onSelect: () => void openRecentWorkspace(w)
@@ -708,6 +714,7 @@ const recentProjectItems = computed<SwitcherItem[]>(() =>
     ? limitRecent(recentProjects.value).map((r) => ({
         id: `recent:${r.path}`,
         label: r.name,
+        description: shortenPath(r.path),
         icon: 'i-lucide-history',
         onSelect: () => void openRecentProject(r)
       }))

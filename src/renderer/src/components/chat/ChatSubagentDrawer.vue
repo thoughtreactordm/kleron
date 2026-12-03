@@ -34,19 +34,52 @@
         </template>
 
         <template
-          v-if="historyItems[0].length > 0"
+          v-if="tabSplit.history.length > 0"
           #list-trailing
         >
-          <UDropdownMenu :items="historyItems">
+          <UPopover
+            v-model:open="historyOpen"
+            :modal="false"
+            :content="{ align: 'end', sideOffset: 4 }"
+            :ui="{ content: 'w-80 p-0 overflow-hidden' }"
+          >
             <UButton
-              :label="`History (${historyItems[0].length})`"
+              :label="`History (${tabSplit.history.length})`"
               icon="i-lucide-history"
               size="xs"
               color="neutral"
               variant="ghost"
               class="shrink-0"
             />
-          </UDropdownMenu>
+            <template #content>
+              <UCommandPalette
+                v-model:search-term="historySearch"
+                :groups="historyGroups"
+                placeholder="Search subagent history…"
+                preserve-group-order
+                :fuse="{
+                  fuseOptions: {
+                    ignoreLocation: true,
+                    threshold: 0.25,
+                    keys: ['label', 'description']
+                  },
+                  resultLimit: 80,
+                  matchAllWhenSearchEmpty: true
+                }"
+                :ui="{
+                  root: 'max-h-72',
+                  input: '[&>input]:text-xs',
+                  viewport: 'max-h-56',
+                  item: 'py-1.5'
+                }"
+                @update:model-value="onHistorySelect"
+              >
+                <template #empty>
+                  <div class="py-5 text-center text-xs text-muted">No matching subagents</div>
+                </template>
+              </UCommandPalette>
+            </template>
+          </UPopover>
         </template>
       </UTabs>
 
@@ -107,7 +140,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import {
@@ -166,14 +200,50 @@ const tabItems = computed(() =>
     icon: SUBAGENT_STATUS_ICONS[t.status]
   }))
 )
-const historyItems = computed(() => [
-  tabSplit.value.history.map((t) => ({
-    label: subagentTitle(t),
-    description: subagentTabDetail(t, chatStore.modelLabel),
-    icon: SUBAGENT_STATUS_ICONS[t.status],
-    onSelect: () => emitSelect(t.id)
-  }))
+const historyOpen = ref(false)
+const historySearch = ref('')
+watch(historyOpen, (isOpen) => {
+  if (!isOpen) historySearch.value = ''
+})
+
+function formatDuration(startedAt?: number, finishedAt?: number): string | undefined {
+  if (!startedAt || !finishedAt || finishedAt < startedAt) return undefined
+  const s = Math.round((finishedAt - startedAt) / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return rem ? `${m}m ${rem}s` : `${m}m`
+}
+
+interface SubagentHistoryItem extends CommandPaletteItem {
+  taskId: string
+}
+
+const historyGroups = computed<CommandPaletteGroup[]>(() => [
+  {
+    id: 'history',
+    label: `Earlier runs (${tabSplit.value.history.length})`,
+    items: tabSplit.value.history.map((t) => {
+      const parts = [subagentTabDetail(t, chatStore.modelLabel)]
+      const dur = formatDuration(t.startedAt, t.finishedAt)
+      if (dur) parts.push(dur)
+      if (t.route?.tier) parts.push(`${t.route.tier} tier`)
+      return {
+        label: subagentTitle(t),
+        description: parts.filter(Boolean).join(' · '),
+        icon: SUBAGENT_STATUS_ICONS[t.status],
+        taskId: t.id
+      }
+    })
+  }
 ])
+
+function onHistorySelect(item: unknown): void {
+  const picked = item as SubagentHistoryItem | undefined
+  if (!picked?.taskId) return
+  emitSelect(picked.taskId)
+  historyOpen.value = false
+}
 
 const { title, role, model, statusLabel, statusColor, isRunning, durationLabel } =
   useSubagentStatus(

@@ -106,7 +106,9 @@
               v-model="workstreamModel"
               :items="workstreamItems"
               value-key="value"
-              :search-input="workstreamItems.length > 6 ? { placeholder: 'Search…' } : false"
+              :filter-fields="['label', 'description', 'value']"
+              :search-input="{ placeholder: 'Search…' }"
+              :ui="{ viewport: 'max-h-60' }"
               :placeholder="`Assign a ${workstreamConfig.typeName.toLowerCase()}`"
               class="w-full"
             >
@@ -129,8 +131,10 @@
               v-model="form.workstreamDependsOn"
               :items="dependsOnItems"
               value-key="value"
+              :filter-fields="['label', 'description', 'value']"
               multiple
-              :search-input="dependsOnItems.length > 6 ? { placeholder: 'Search…' } : false"
+              :search-input="{ placeholder: 'Search…' }"
+              :ui="{ viewport: 'max-h-60' }"
               placeholder="None"
               class="w-full"
             >
@@ -165,9 +169,11 @@
           v-model="form.dependsOn"
           :items="cardDependsOnItems"
           value-key="value"
+          :filter-fields="['label', 'wsId', 'description', 'value']"
           multiple
           icon="i-lucide-link"
-          :search-input="{ placeholder: 'Search cards…' }"
+          :search-input="{ placeholder: 'Search cards by title or ID…' }"
+          :ui="{ viewport: 'max-h-60' }"
           placeholder="No card dependencies"
           class="w-full"
         >
