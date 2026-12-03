@@ -73,6 +73,12 @@
       </div>
     </UFormField>
     <UFormField
+      label="Spec"
+      description="The wiki doc this work implements. Its cards cite sections of it."
+    >
+      <SpecDocInput v-model="form.spec" />
+    </UFormField>
+    <UFormField
       label="Depends on"
       :description="dependsOnHint"
     >
@@ -135,6 +141,7 @@ import {
   reportWorkstreamError,
   workstreamColorName
 } from '@renderer/utils/workstreamLabel'
+import SpecDocInput from './SpecDocInput.vue'
 
 const props = defineProps<{
   mode: 'create' | 'edit'
@@ -156,7 +163,16 @@ const form = reactive<{
   color: string
   dependsOn: string[]
   integrationBranch: string
-}>({ name: '', tag: '', description: '', color: '', dependsOn: [], integrationBranch: '' })
+  spec: string
+}>({
+  name: '',
+  tag: '',
+  description: '',
+  color: '',
+  dependsOn: [],
+  integrationBranch: '',
+  spec: ''
+})
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const pluralLower = computed(() => pluralizeTypeName(typeName.value).toLowerCase())
@@ -189,6 +205,7 @@ function fill(ws: Workstream | null): void {
     form.color = ws.color ?? ''
     form.dependsOn = [...(ws.dependsOn ?? [])]
     form.integrationBranch = ws.integrationBranch ?? ''
+    form.spec = ws.spec ?? ''
     return
   }
   form.name = ''
@@ -197,6 +214,7 @@ function fill(ws: Workstream | null): void {
   form.color = ''
   form.dependsOn = []
   form.integrationBranch = ''
+  form.spec = ''
 }
 
 watch(
@@ -219,7 +237,8 @@ async function submitForm(): Promise<void> {
             description: form.description.trim() || undefined,
             color: form.color || undefined,
             dependsOn,
-            integrationBranch: form.integrationBranch.trim() || undefined
+            integrationBranch: form.integrationBranch.trim() || undefined,
+            spec: form.spec.trim() || undefined
           })
         : props.workstream
           ? await window.api.workstreamUpdate(props.workstream.tag, {
@@ -227,7 +246,8 @@ async function submitForm(): Promise<void> {
               description: form.description.trim(),
               color: form.color,
               dependsOn,
-              integrationBranch: form.integrationBranch.trim()
+              integrationBranch: form.integrationBranch.trim(),
+              spec: form.spec.trim()
             })
           : null
     if (!saved) return

@@ -24,7 +24,8 @@
  *   - workstream WS1 bound to that spec, and cards in every column whose
  *     specRefs cover each case: several cards on one decision, a case variant,
  *     a heading block, a paragraph block, an anchor written by ensureAnchor,
- *     a stale anchor (Missing anchors footer), a planning card and its plan
+ *     a stale anchor (Missing anchors footer), a planning card citing its plan
+ *     section (the plan excerpt in a planned card's agent context, WS43-5)
  *   - `notes`: a second doc linking into the spec (backlinks)
  */
 
@@ -189,6 +190,11 @@ A retry waits a fixed delay. Backoff is out of scope for v1. ^retry-rule
 
 The export reports progress as rows written, not as a percentage.
 
+## Plan ^plan
+
+Cut into cards: stream rows (D1), a full disk (D1), quoting, retries (D2), the
+fixed retry delay and progress reporting.
+
 ## Out of scope
 
 Excel output, compression.
@@ -221,6 +227,8 @@ const plan = card({
   title: 'Plan the CSV export',
   status: 'done',
   labels: ['planning'],
+  // The plan section its cards get as agent context (K34).
+  specRef: 'spec-demo#^plan',
   body: 'Break [[spec-demo]] into cards.'
 })
 const stream = card({

@@ -2,6 +2,8 @@ import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../ser
 import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
 import { suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
+import { cardSpecContext } from '../services/specContext'
+import { wikiService } from '../services/WikiService'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
 import { handleIpc } from './typedIpc'
 
@@ -75,6 +77,16 @@ export function registerKanbanHandlers(): void {
     writeSuggestedChecks(root)
     // The next read adds the Verify column (KanbanService.withVerifyColumn).
     return kanbanService.getBoard()
+  })
+
+  // The kickoff payload's spec and plan sections (K34), resolved on the visible project.
+  handleIpc('kanban:specContext', (_event, taskId: string) => {
+    const card = kanbanService.getCard(taskId)
+    if (!card) return null
+    return cardSpecContext(card, {
+      wiki: wikiService,
+      getCard: (id) => kanbanService.getCard(id)
+    })
   })
 
   handleIpc('kanban:dismissChecksSuggestion', () => {

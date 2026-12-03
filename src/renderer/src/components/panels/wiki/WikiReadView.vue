@@ -67,6 +67,7 @@ import WikiSectionChip from './WikiSectionChip.vue'
 import { findAnchorElement, useSpecChips } from '@renderer/composables/useSpecChips'
 import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
 import { onlyShown } from '@renderer/composables/spaceScope'
+import { pendingWikiAnchor } from '@renderer/composables/useWikiPanel'
 
 const props = withDefaults(
   defineProps<{
@@ -216,9 +217,64 @@ function onScroll(): void {
   }, 150)
 }
 
+/**
+ * Scroll to the anchor a card's spec link asked for (useWikiPanel.openSpecRef),
+ * once this doc has rendered. Wins over the remembered offset. Returns whether
+ * it scrolled.
+ */
+function revealPendingAnchor(): boolean {
+  const pending = pendingWikiAnchor.value
+  const root = viewerContentEl.value
+  if (!pending || pending.path !== currentPath.value || !root || !docBody.value) return false
+  pendingWikiAnchor.value = null
+  const el = findAnchorElement(root, pending.anchor)
+  if (!el) return false
+  scrollToAnchor(el)
+  return true
+}
+
+/** How long a revealed anchor is held in place while the reader settles. */
+const ANCHOR_SETTLE_MS = 1500
+let anchorObserver: ResizeObserver | null = null
+
+/**
+ * Scroll `el` to the top, and hold it there while the reader settles: the
+ * footers (missing anchors, backlinks) render after the body and shrink the
+ * scroller, which would leave an anchor near the end short of its spot. A
+ * scroll by the user ends the hold.
+ */
+function scrollToAnchor(el: HTMLElement): void {
+  anchorObserver?.disconnect()
+  el.scrollIntoView({ block: 'start' })
+  scrollRestored = true
+  persistScroll()
+  const scroller = scrollContainer.value
+  if (!scroller) return
+  let placed = scroller.scrollTop
+  const observer = new ResizeObserver(() => {
+    if (scroller.scrollTop !== placed) {
+      observer.disconnect()
+      return
+    }
+    el.scrollIntoView({ block: 'start' })
+    placed = scroller.scrollTop
+    persistScroll()
+  })
+  observer.observe(scroller)
+  anchorObserver = observer
+  setTimeout(() => observer.disconnect(), ANCHOR_SETTLE_MS)
+}
+
 // Restore once the real document body renders (the viewer bumps rebuildKey from
 // 0 → 1 when content first appears, and again on any later reload).
-watch(viewerRebuildKey, () => void nextTick(restoreScroll))
+watch(viewerRebuildKey, () =>
+  nextTick(() => {
+    if (!revealPendingAnchor()) restoreScroll()
+  })
+)
+
+// The doc may already be open and rendered when a spec link targets it.
+watch(pendingWikiAnchor, () => void nextTick(revealPendingAnchor))
 
 watch(scrollContainer, (el, prev) => {
   prev?.removeEventListener('scroll', onScroll)
@@ -240,6 +296,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  anchorObserver?.disconnect()
   if (saveTimer) clearTimeout(saveTimer)
   scrollContainer.value?.removeEventListener('scroll', onScroll)
   if (scrollRestored) persistScroll()

@@ -28,6 +28,7 @@ export const kanbanApi = {
   kanbanGetCardPath: (taskId: string) => invokeIpc('kanban:getCardPath', taskId),
   kanbanGetChecksSuggestion: () => invokeIpc('kanban:getChecksSuggestion'),
   kanbanSetUpChecks: () => invokeIpc('kanban:setUpChecks'),
+  kanbanSpecContext: (taskId: string) => invokeIpc('kanban:specContext', taskId),
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
   onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('kanban:changed', callback),

@@ -18,6 +18,7 @@ import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
 import { hasNoCliTransport } from '@shared/adapters'
+import { formatSpecContext, type CardSpecContext } from '@shared/specContext'
 
 // ───────────────────────────────────────────────────────────────────────────
 // Card kickoff payload assembly (D3)
@@ -104,9 +105,7 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
     '- If you get stuck or hit a blocker you cannot resolve, call `kleron_task_blocked` with a short reason.',
     '- **Done is gated**: only a human sign-off or a verified merge moves a card to Done. Never set a card to Done directly.',
     '- Surface follow-up work as triage cards (kind: `bug`, `suggestion`, or `human-verify`) rather than expanding this task’s scope.',
-    '- `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked` act on THIS card — no taskId needed.',
-    '',
-    '## Task details'
+    '- `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked` act on THIS card — no taskId needed.'
   ].join('\n')
 }
 
@@ -117,10 +116,30 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
  */
 export async function assembleCardPayload(
   card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
-  resolve: WikilinkResolver = wikilinkResolver
+  resolve: WikilinkResolver = wikilinkResolver,
+  specContext: CardSpecContext | null = null
 ): Promise<string> {
   const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
-  return `${buildKickoffPreamble(card)}\n${body}`.trimEnd()
+  const spec = formatSpecContext(specContext)
+  return [buildKickoffPreamble(card), ...(spec ? [spec] : []), `## Task details\n${body}`]
+    .join('\n\n')
+    .trimEnd()
+}
+
+/**
+ * The card's spec and plan sections for the payload (K34). A failed lookup
+ * kicks off without them: the agent can still read the spec itself.
+ */
+async function loadSpecContext(
+  card: Pick<KanbanCard, 'taskId' | 'specRef' | 'plannedFrom'>
+): Promise<CardSpecContext | null> {
+  if (!card.specRef && !card.plannedFrom) return null
+  try {
+    return await window.api.kanbanSpecContext(card.taskId)
+  } catch (error) {
+    console.warn('[kickoff] spec context lookup failed', { taskId: card.taskId, error })
+    return null
+  }
 }
 
 /**
@@ -778,7 +797,7 @@ export function useKickoff() {
       return { status: 'orphan-confirm-needed', existing }
     }
 
-    const payload = await assembleCardPayload(card)
+    const payload = await assembleCardPayload(card, undefined, await loadSpecContext(card))
 
     // A card kickoff always starts a brand-new conversation (never reuses the
     // focused one) so its thread, worktree, and binding stay one-to-one.

@@ -25,9 +25,11 @@ import {
   defineTool,
   toolRoot,
   kanbanFor,
+  wikiFor,
   workstreamsFor,
   type KleronToolContext
 } from './core'
+import { cardSpecContext } from '../services/specContext'
 import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
@@ -599,8 +601,9 @@ export const taskStatus = defineTool({
   name: 'kleron_task_status',
   description:
     'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
-    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
-    'to a card.',
+    'binding, so no taskId is needed. Includes `specContext` (the cited spec section and, ' +
+    'for a planned card, the plan section, both excerpted) when the card has one. Returns ' +
+    '{ bound: false } when this chat is not linked to a card.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
@@ -615,7 +618,19 @@ export const taskStatus = defineTool({
         })
       )
     }
-    return textResult(JSON.stringify({ bound: true, ...kanbanCardSummary(card) }))
+    // K34: the cited spec section and the plan section, bounded; the full doc is a wiki read away.
+    const kanban = kanbanFor(ctx)
+    const specContext = cardSpecContext(card, {
+      wiki: wikiFor(ctx),
+      getCard: (id) => kanban.getCard(id)
+    })
+    return textResult(
+      JSON.stringify({
+        bound: true,
+        ...kanbanCardSummary(card),
+        ...(specContext ? { specContext } : {})
+      })
+    )
   }
 })
 
