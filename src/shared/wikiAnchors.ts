@@ -216,3 +216,55 @@ function findBlock(lines: ScannedLine[], id: string): { line: number; excerpt: s
     .trim()
   return { line: start + 1, excerpt }
 }
+
+// ── Section chips (K32) ──────────────────────────────────────────────────────
+
+/** The cards citing one anchor of a doc, and where that anchor sits. */
+export interface SpecAnchorGroup<C> {
+  kind: WikiAnchorKind
+  /** The decision id, or the block id without its `^`, as first cited. */
+  id: string
+  /** The anchor as written after `#`: `H21` or `^csv-writer`. */
+  label: string
+  /** 1-based body line; null when the anchor no longer resolves. */
+  line: number | null
+  cards: C[]
+}
+
+/**
+ * Group the cards whose `specRef` points into one doc by anchor, and resolve
+ * each anchor against the doc body. `isDoc` says whether a ref's doc target is
+ * this doc. Decision ids group case-insensitively (as `findAnchor` matches
+ * them); block ids are exact. Resolved groups come back in body order, the
+ * rest (stale anchors) in `missing`, sorted by label.
+ */
+export function groupSpecRefs<C extends { specRef?: string }>(
+  cards: readonly C[],
+  isDoc: (doc: string) => boolean,
+  body: string
+): { found: SpecAnchorGroup<C>[]; missing: SpecAnchorGroup<C>[] } {
+  const groups = new Map<string, SpecAnchorGroup<C>>()
+  for (const card of cards) {
+    const ref = card.specRef ? parseSpecRef(card.specRef) : null
+    if (!ref || !isDoc(ref.doc)) continue
+    const key = ref.kind === 'block' ? `^${ref.id}` : ref.id.toLowerCase()
+    let group = groups.get(key)
+    if (!group) {
+      const label = ref.kind === 'block' ? `^${ref.id}` : ref.id
+      group = { kind: ref.kind, id: ref.id, label, line: null, cards: [] }
+      groups.set(key, group)
+    }
+    group.cards.push(card)
+  }
+
+  const found: SpecAnchorGroup<C>[] = []
+  const missing: SpecAnchorGroup<C>[] = []
+  for (const group of groups.values()) {
+    const hit = findAnchor(body, group.kind, group.id)
+    if (hit.found) found.push({ ...group, line: hit.line })
+    else missing.push(group)
+  }
+  found.sort((a, b) => a.line! - b.line!)
+  missing.sort((a, b) => a.label.localeCompare(b.label))
+  return { found, missing }
+}

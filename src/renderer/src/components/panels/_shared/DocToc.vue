@@ -114,7 +114,7 @@ function rebuild(): void {
   const selector = props.levels.map((l) => `h${l}`).join(', ')
   elements = Array.from(root.querySelectorAll<HTMLElement>(selector))
   scanned.value = elements.map((el, i) => {
-    const text = el.textContent?.trim() ?? ''
+    const text = headingText(el)
     return { id: `${i}:${text}`, text, depth: Number(el.tagName.slice(1)) - top }
   })
 
@@ -173,6 +173,17 @@ function scrollTo(index: number): void {
   if (!el?.isConnected) return
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   activeIndex.value = index
+}
+
+/**
+ * A heading's label, without anything a host mounted into it and marked
+ * `data-toc-skip` (the Wiki's spec chips).
+ */
+function headingText(el: HTMLElement): string {
+  if (!el.querySelector('[data-toc-skip]')) return el.textContent?.trim() ?? ''
+  const copy = el.cloneNode(true) as HTMLElement
+  for (const skip of copy.querySelectorAll('[data-toc-skip]')) skip.remove()
+  return copy.textContent?.trim() ?? ''
 }
 
 watch(

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addHeadingAnchor, anchorSlug, blockIdsIn, findAnchor, parseSpecRef } from '../wikiAnchors'
+import {
+  addHeadingAnchor,
+  anchorSlug,
+  blockIdsIn,
+  findAnchor,
+  groupSpecRefs,
+  parseSpecRef
+} from '../wikiAnchors'
 import { parseWikilinks } from '../wiki'
 
 const SPEC = [
@@ -167,5 +174,43 @@ describe('Obsidian compatibility', () => {
       kind: 'block',
       id: 'csv-writer'
     })
+  })
+})
+
+describe('groupSpecRefs', () => {
+  const isDoc = (doc: string): boolean => doc === 'spec-x'
+  const card = (taskId: string, specRef?: string): { taskId: string; specRef?: string } => ({
+    taskId,
+    specRef
+  })
+
+  it('groups cards by anchor in body order and keeps stale anchors', () => {
+    const { found, missing } = groupSpecRefs(
+      [
+        card('a', 'spec-x#^retry-rule'),
+        card('b', 'spec-x#H21'),
+        card('c', 'spec-x#h21'),
+        card('d', 'spec-x#^gone'),
+        card('e', 'spec-other#H21'),
+        card('f'),
+        card('g', '[[spec-x#^csv-writer|CSV]]')
+      ],
+      isDoc,
+      SPEC
+    )
+    expect(found.map((g) => [g.label, g.line, g.cards.map((c) => c.taskId)])).toEqual([
+      ['H21', 5, ['b', 'c']],
+      ['^csv-writer', 8, ['g']],
+      ['^retry-rule', 18, ['a']]
+    ])
+    expect(missing.map((g) => [g.label, g.line, g.cards.map((c) => c.taskId)])).toEqual([
+      ['^gone', null, ['d']]
+    ])
+  })
+
+  it('does not resolve anchors inside fenced code', () => {
+    const { found, missing } = groupSpecRefs([card('a', 'spec-x#^fenced')], isDoc, SPEC)
+    expect(found).toEqual([])
+    expect(missing[0].label).toBe('^fenced')
   })
 })

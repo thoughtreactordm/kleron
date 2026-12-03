@@ -107,17 +107,7 @@
 
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
-import {
-  computed,
-  getCurrentInstance,
-  h,
-  onMounted,
-  onUnmounted,
-  ref,
-  render,
-  shallowRef,
-  watch
-} from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 // Explicit, unlike everywhere else in the app: Nuxt UI components arrive by
 // compile-time auto-import, which only rewrites identifiers a *template* uses.
@@ -130,6 +120,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useGitStore } from '@renderer/stores/git'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
 import {
   createMergeEditor,
   diffActions,
@@ -158,17 +149,11 @@ const handle = shallowRef<MergeHandle | null>(null)
 // ── Per-chunk controls ──────────────────────────────────────────────────────
 
 /**
- * The app context the imperatively-rendered chunk buttons run in.
- *
- * A vnode rendered outside a component tree has no access to provides, the
- * Nuxt UI app config or the icon collections, and a `UButton` without them
- * renders unstyled. Grabbing the context here and stamping it on each vnode is
- * what makes them ordinary app buttons rather than orphans.
+ * The imperatively-rendered chunk buttons. Their hosts belong to CodeMirror
+ * widgets, which are thrown away wholesale on destroy, so each layout rebuild
+ * unmounts them all.
  */
-const appContext = getCurrentInstance()?.appContext ?? null
-
-/** Hosts with a live Vue subtree, so they can be unmounted rather than dropped. */
-const mountedControls = new Set<HTMLElement>()
+const mergeControls = useDetachedMounts()
 
 /**
  * Render one of the merge view's per-chunk controls.
@@ -211,23 +196,10 @@ function renderMergeControl(
     variant: 'subtle',
     color: accept ? 'success' : 'error'
   })
-  if (appContext) vnode.appContext = appContext
-
   // Synchronous, so the widget's DOM is complete before CodeMirror inserts it —
   // a later mutation inside a widget is not something the view expects.
-  render(vnode, host)
-  mountedControls.add(host)
+  mergeControls.mount(host, vnode)
   return host
-}
-
-/**
- * Unmount every chunk button. Their hosts belong to CodeMirror widgets, which
- * are thrown away wholesale on destroy, so without this the component instances
- * inside them are never torn down.
- */
-function unmountMergeControls(): void {
-  for (const host of mountedControls) render(null, host)
-  mountedControls.clear()
 }
 
 /**
@@ -432,7 +404,7 @@ function mountMergeEditor(): void {
   const original = previous?.getOriginal() ?? props.tab.original
   const modified = previous?.getModified() ?? props.tab.modified
   previous?.destroy()
-  unmountMergeControls()
+  mergeControls.unmountAll()
   container.replaceChildren()
 
   const current = createMergeEditor({
@@ -515,6 +487,6 @@ onUnmounted(() => {
   codeStore.unregisterDiffEditor(props.tab.id)
   handle.value?.destroy()
   handle.value = null
-  unmountMergeControls()
+  mergeControls.unmountAll()
 })
 </script>
