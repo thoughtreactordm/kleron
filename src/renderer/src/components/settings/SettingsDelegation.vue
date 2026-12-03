@@ -34,10 +34,13 @@
         :label="label('agents.delegator.defaultDelegate')"
         :description="desc('agents.delegator.defaultDelegate')"
       >
-        <USelect
+        <USelectMenu
           v-model="delegatorDefaultDelegate"
           :items="delegateModelItems"
           value-key="value"
+          :filter-fields="['label', 'description', 'value']"
+          :search-input="{ placeholder: 'Search delegate models…' }"
+          :ui="{ content: 'min-w-80', viewport: 'max-h-60' }"
           :disabled="!delegatorEnabled"
           class="w-64"
         />
@@ -305,17 +308,44 @@ const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
 const { agents, isAgentAvailable } = useAgentConfig()
 const DELEGATE_BRAND_LABELS: Record<string, string> = { ollama: 'Ollama', claude: 'Claude' }
 const delegateModelItems = computed(() => {
-  const options = agents.value
-    .filter((a) => a.brand === 'ollama' || a.brand === 'claude')
-    .map((a) => {
+  const byBrand = new Map<string, typeof agents.value>()
+  for (const a of agents.value) {
+    if (a.brand !== 'ollama' && a.brand !== 'claude') continue
+    const list = byBrand.get(a.brand) ?? []
+    list.push(a)
+    byBrand.set(a.brand, list)
+  }
+  const items: Array<{
+    type?: 'label'
+    label: string
+    description?: string
+    icon?: string
+    value?: string
+    disabled?: boolean
+  }> = [
+    {
+      label: 'None',
+      description: 'Require a per-call model or smart routing',
+      icon: 'i-lucide-circle-off',
+      value: DELEGATE_NONE
+    }
+  ]
+  for (const [brand, list] of byBrand) {
+    items.push({ type: 'label', label: DELEGATE_BRAND_LABELS[brand] ?? brand })
+    for (const a of list) {
       const available = isAgentAvailable(a)
-      const brandLabel = DELEGATE_BRAND_LABELS[a.brand as string] ?? a.brand
-      return {
-        label: `${brandLabel} · ${a.label}${available ? '' : ' · not installed'}`,
+      const meta: string[] = a.model ? [a.model] : []
+      if (a.supportsVision) meta.push('vision')
+      if (!available) meta.push('not installed')
+      items.push({
+        label: a.label,
+        description: meta.join(' · '),
+        icon: a.icon,
         value: `${a.brand}:${a.model}`,
         disabled: !available
-      }
-    })
-  return [{ label: 'None (require a per-call model)', value: DELEGATE_NONE }, ...options]
+      })
+    }
+  }
+  return items
 })
 </script>

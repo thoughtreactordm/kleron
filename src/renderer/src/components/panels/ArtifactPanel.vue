@@ -38,10 +38,12 @@
             />
 
             <!-- "v3 of 3" — a plain chip while there is nothing to switch to. -->
-            <UDropdownMenu
+            <UPopover
               v-if="versions.length > 1"
-              :items="versionItems"
-              :content="{ align: 'start' }"
+              v-model:open="versionPopoverOpen"
+              :modal="false"
+              :content="{ align: 'start', sideOffset: 4 }"
+              :ui="{ content: 'w-72 p-0 overflow-hidden' }"
             >
               <UTooltip text="Switch version">
                 <UButton
@@ -53,7 +55,52 @@
                   class="shrink-0 font-mono"
                 />
               </UTooltip>
-            </UDropdownMenu>
+
+              <template #content>
+                <UCommandPalette
+                  v-model:search-term="versionSearch"
+                  :groups="versionPaletteGroups"
+                  placeholder="Search versions…"
+                  preserve-group-order
+                  :fuse="{
+                    fuseOptions: {
+                      ignoreLocation: true,
+                      threshold: 0.25,
+                      keys: ['label', 'description']
+                    },
+                    resultLimit: 80,
+                    matchAllWhenSearchEmpty: true
+                  }"
+                  :ui="{
+                    root: 'max-h-72',
+                    input: '[&>input]:text-xs',
+                    viewport: 'max-h-56',
+                    item: 'py-1.5'
+                  }"
+                  @update:model-value="onVersionPaletteSelect"
+                >
+                  <template #item-trailing="{ item }">
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <UBadge
+                        v-if="item.isLatest"
+                        label="latest"
+                        color="primary"
+                        variant="subtle"
+                        size="xs"
+                      />
+                      <UIcon
+                        v-if="item.active"
+                        name="i-lucide-check"
+                        class="size-3.5 text-primary shrink-0"
+                      />
+                    </div>
+                  </template>
+                  <template #empty>
+                    <div class="py-5 text-center text-xs text-muted">No matching versions</div>
+                  </template>
+                </UCommandPalette>
+              </template>
+            </UPopover>
             <span
               v-else
               class="shrink-0 font-mono text-xs text-dimmed"
@@ -283,6 +330,17 @@
         :submitting="starting"
         @submit="startRefine"
       />
+
+      <CommandPickerModal
+        v-if="entry"
+        v-model:open="comparePickerOpen"
+        :title="`Compare v${entry.version} with…`"
+        description="Select a revision to diff against the current version"
+        placeholder="Search versions to compare…"
+        :groups="compareGroups"
+        empty-text="No other versions"
+        @select="onComparePicked"
+      />
     </div>
   </DockviewProviders>
 </template>
@@ -291,7 +349,13 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
-import type { AlertProps, DropdownMenuItem } from '@nuxt/ui'
+import type {
+  AlertProps,
+  CommandPaletteGroup,
+  CommandPaletteItem,
+  DropdownMenuItem
+} from '@nuxt/ui'
+import CommandPickerModal from '../shared/CommandPickerModal.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
@@ -402,22 +466,96 @@ function selectVersion(version: number): void {
 }
 
 /** A bare list of version numbers says nothing about which one you want. */
-function versionSubtitle(created: string): string | undefined {
-  const date = new Date(created)
-  return Number.isNaN(date.getTime()) ? undefined : date.toLocaleString()
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-const versionItems = computed<DropdownMenuItem[][]>(() => [
-  versions.value.map((v) => ({
-    label: `v${v.version}${v.version === latestVersion.value ? ' · latest' : ''}`,
-    description: versionSubtitle(v.created),
-    type: 'checkbox' as const,
-    checked: v.version === entry.value?.version,
-    // Unchecking the active version is a no-op rather than a state with no
-    // artifact showing — `setArtifactVersion` ignores a same-version call.
-    onUpdateChecked: () => selectVersion(v.version)
-  }))
+function versionSubtitle(created: string, bytes?: number, deltaBytes?: number): string | undefined {
+  const parts: string[] = []
+  const date = new Date(created)
+  if (!Number.isNaN(date.getTime())) parts.push(date.toLocaleString())
+  if (typeof bytes === 'number' && bytes >= 0) {
+    const size = formatBytes(bytes)
+    if (typeof deltaBytes === 'number' && deltaBytes !== 0) {
+      const sign = deltaBytes > 0 ? '+' : '−'
+      parts.push(`${size} (${sign}${formatBytes(Math.abs(deltaBytes))})`)
+    } else {
+      parts.push(size)
+    }
+  }
+  return parts.join(' · ') || undefined
+}
+
+const versionPopoverOpen = ref(false)
+const versionSearch = ref('')
+watch(versionPopoverOpen, (isOpen) => {
+  if (!isOpen) versionSearch.value = ''
+})
+
+interface ArtifactVersionItem extends CommandPaletteItem {
+  version: number
+  isLatest: boolean
+  active: boolean
+}
+
+const versionPaletteGroups = computed<CommandPaletteGroup[]>(() => [
+  {
+    id: 'versions',
+    label: `Versions (${versions.value.length})`,
+    items: versions.value.map((v) => ({
+      label: `v${v.version}`,
+      description: versionSubtitle(v.created, v.bytes),
+      icon: 'i-lucide-history',
+      version: v.version,
+      isLatest: v.version === latestVersion.value,
+      active: v.version === entry.value?.version
+    }))
+  }
 ])
+
+function onVersionPaletteSelect(item: unknown): void {
+  const picked = item as ArtifactVersionItem | undefined
+  if (!picked?.version) return
+  selectVersion(picked.version)
+  versionPopoverOpen.value = false
+}
+
+const comparePickerOpen = ref(false)
+
+const compareGroups = computed<CommandPaletteGroup<ArtifactVersionItem>[]>(() => {
+  const current = entry.value
+  if (!current) return []
+  const currentBytes = versions.value.find((v) => v.version === current.version)?.bytes
+  const others = versions.value.filter((v) => v.version !== current.version)
+  return [
+    {
+      id: 'compare',
+      label: `Compare v${current.version} with`,
+      items: others.map((v) => ({
+        label: `v${v.version}${v.version === latestVersion.value ? ' · latest' : ''}`,
+        description: versionSubtitle(
+          v.created,
+          v.bytes,
+          typeof currentBytes === 'number' ? v.bytes - currentBytes : undefined
+        ),
+        icon: 'i-lucide-git-compare',
+        version: v.version,
+        isLatest: v.version === latestVersion.value,
+        active: false
+      }))
+    }
+  ]
+})
+
+function onComparePicked(item: CommandPaletteItem): void {
+  const current = entry.value
+  const target = (item as ArtifactVersionItem).version
+  if (!current || !target) return
+  void runVersionAction(compareVersions(current.artifactId, current.version, target))
+}
 
 const { compareVersions, openVersionSource } = useArtifactVersionActions()
 
@@ -432,7 +570,7 @@ async function runVersionAction(action: Promise<string | null>): Promise<void> {
 
 /**
  * "Compare with" pins one side to whatever the switcher is showing, so any two
- * revisions are reachable in two clicks without a modal of its own.
+ * revisions are reachable without an overflowing submenu.
  */
 const actionItems = computed<DropdownMenuItem[][]>(() => {
   const current = entry.value
@@ -453,13 +591,11 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
   if (others.length > 0) {
     groups.push([
       {
-        label: `Compare v${current.version} with`,
+        label: `Compare v${current.version} with…`,
         icon: 'i-lucide-git-compare',
-        children: others.map((v) => ({
-          label: `v${v.version}${v.version === latestVersion.value ? ' · latest' : ''}`,
-          onSelect: () =>
-            void runVersionAction(compareVersions(current.artifactId, current.version, v.version))
-        }))
+        onSelect: () => {
+          comparePickerOpen.value = true
+        }
       }
     ])
   }

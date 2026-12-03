@@ -77,7 +77,8 @@
           :model-value="workstreamModel"
           :items="workstreamItems"
           value-key="value"
-          :search-input="workstreamItems.length > 6 ? { placeholder: 'Search…' } : false"
+          :filter-fields="['label', 'description', 'value']"
+          :search-input="{ placeholder: 'Search…' }"
           @update:model-value="onWorkstream"
         >
           <UBadge
@@ -135,6 +136,7 @@
           :model-value="agentModel"
           :items="agentItems"
           value-key="value"
+          :filter-fields="['label', 'description', 'value']"
           :search-input="{ placeholder: 'Search agents…' }"
           @update:model-value="onAgent"
         >

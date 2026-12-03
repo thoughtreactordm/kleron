@@ -80,9 +80,11 @@
         v-model="form.dependsOn"
         :items="dependsOnItems"
         value-key="value"
+        :filter-fields="['label', 'description', 'value']"
         multiple
         :disabled="dependsOnItems.length === 0"
-        :search-input="dependsOnItems.length > 6 ? { placeholder: 'Search…' } : false"
+        :search-input="{ placeholder: 'Search…' }"
+        :ui="{ viewport: 'max-h-60' }"
         placeholder="None"
         class="w-full"
       >
@@ -172,7 +174,17 @@ const nextTagPreview = computed(() =>
 const dependsOnItems = computed(() =>
   kanban.workstreams
     .filter((ws) => ws.tag !== props.workstream?.tag)
-    .map((ws) => ({ label: `${ws.tag} · ${ws.name}`, value: ws.tag, color: ws.color }))
+    .map((ws) => {
+      const meta: string[] = []
+      if (ws.integrationBranch) meta.push(ws.integrationBranch)
+      if (ws.description) meta.push(ws.description)
+      return {
+        label: `${ws.tag} · ${ws.name}`,
+        description: meta.join(' · ') || undefined,
+        value: ws.tag,
+        color: ws.color
+      }
+    })
 )
 
 const dependsOnHint = computed(() =>

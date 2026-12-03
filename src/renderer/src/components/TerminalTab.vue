@@ -33,22 +33,15 @@
           @click.stop
         >
           <span class="text-xs text-muted">Opens in</span>
-          <UDropdownMenu
-            :items="pendingCwdMenu"
-            :modal="false"
-            :content="{ align: 'center' }"
-          >
-            <UTooltip :text="pendingCwd || 'home directory'">
-              <UButton
-                icon="i-lucide-folder-git-2"
-                :label="pendingCwdLabel"
-                trailing-icon="i-lucide-chevron-down"
-                variant="soft"
-                color="neutral"
-                size="xs"
-              />
-            </UTooltip>
-          </UDropdownMenu>
+          <WorkspaceRootPicker
+            :roots="pendingRoots"
+            :selected-path="pendingCwd"
+            :label="pendingCwdLabel"
+            :tooltip="pendingCwd || 'home directory'"
+            variant="soft"
+            content-align="center"
+            @select="terminalStore.setTabCwd(props.tabId, $event)"
+          />
         </div>
         <UButton
           label="Start terminal"
@@ -103,7 +96,8 @@ import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { copyToClipboard, readFromClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import WorkspaceRootPicker from './shared/WorkspaceRootPicker.vue'
+import type { ContextMenuItem } from '@nuxt/ui'
 
 import '@xterm/xterm/css/xterm.css'
 
@@ -133,13 +127,6 @@ const pendingCwdLabel = computed(() => {
     : 'home'
 })
 const pendingRoots = computed(() => workspaceStore.displayRoots)
-const pendingCwdMenu = computed<DropdownMenuItem[][]>(() => [
-  pendingRoots.value.map((r) => ({
-    label: r.name,
-    icon: pendingCwd.value === r.path ? 'i-lucide-check' : 'i-lucide-folder',
-    onSelect: () => terminalStore.setTabCwd(props.tabId, r.path)
-  }))
-])
 function startTerminal(): void {
   terminalStore.startTab(props.tabId)
 }

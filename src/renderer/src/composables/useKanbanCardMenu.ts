@@ -60,8 +60,16 @@ export interface KanbanCardMenu {
     selected: EffortLevel | null,
     onSelect: (value: EffortLevel | null) => void
   ) => ContextMenuItem[][]
+  effortOptionsFor: (
+    agent: AgentConfig | undefined
+  ) => { value: EffortLevel | null; label: string }[]
   effortLabelFor: (value: EffortLevel | null) => string
   workstreamMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
+  pickerState: Ref<{ mode: 'workstream' | 'agent' | 'kickoff'; card: KanbanCard } | null>
+  openCardPicker: (mode: 'workstream' | 'agent' | 'kickoff', card: KanbanCard) => void
+  closeCardPicker: () => void
+  setCardAgent: (card: KanbanCard, agentId: string) => void
+  setCardWorkstream: (card: KanbanCard, tag: string) => void
   resolveKickoffAgent: (preferredId: string | null) => AgentConfig | undefined
   workstreamsEnabled: ComputedRef<boolean>
   edit: (card: KanbanCard) => void
@@ -467,27 +475,6 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     })
   }
 
-  function kickoffLeaf(card: KanbanCard, agent: AgentConfig): ContextMenuItem {
-    if (!agent.supportsEffort) {
-      return {
-        label: agent.label,
-        onSelect: () => {
-          void kickoff(card, { agent, effort: null, force: false })
-        }
-      }
-    }
-    return {
-      label: agent.label,
-      children: effortOptionsFor(agent).map((option) => ({
-        label: option.label,
-        icon: 'i-lucide-brain',
-        onSelect: () => {
-          void kickoff(card, { agent, effort: option.value, force: false })
-        }
-      }))
-    }
-  }
-
   function bindingItems(card: KanbanCard): ContextMenuItem[] {
     const work = cardWorktreeSnapshot(card.taskId)
     if (!work.badge) return []
@@ -556,6 +543,33 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return items
   }
 
+  const pickerState = ref<{ mode: 'workstream' | 'agent' | 'kickoff'; card: KanbanCard } | null>(
+    null
+  )
+
+  function openCardPicker(mode: 'workstream' | 'agent' | 'kickoff', card: KanbanCard): void {
+    preloadAgents()
+    pickerState.value = { mode, card }
+  }
+
+  function closeCardPicker(): void {
+    pickerState.value = null
+  }
+
+  function setCardAgent(card: KanbanCard, agentId: string): void {
+    reportCardEdit(
+      kanban.updateCard(card.taskId, { agent: agentId }),
+      agentId ? `set the agent of ${card.title}` : `clear the agent of ${card.title}`
+    )
+  }
+
+  function setCardWorkstream(card: KanbanCard, tag: string): void {
+    reportCardEdit(
+      kanban.updateCard(card.taskId, { workstream: tag }),
+      tag ? `set the workstream of ${card.title}` : `clear the workstream of ${card.title}`
+    )
+  }
+
   function standardActions(card: KanbanCard): ContextMenuItem[] {
     const items: ContextMenuItem[] = [
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(card) },
@@ -600,16 +614,16 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         children: priorityMenuItems(card)
       },
       {
-        label: 'Set agent',
+        label: 'Set agent…',
         icon: 'i-lucide-bot',
-        children: agentMenuItems(card)
+        onSelect: () => openCardPicker('agent', card)
       }
     )
     if (workstreamsEnabled.value) {
       items.push({
-        label: 'Set workstream',
+        label: 'Set workstream…',
         icon: 'i-lucide-layers',
-        children: workstreamMenuItems(card)
+        onSelect: () => openCardPicker('workstream', card)
       })
     }
     items.push({
@@ -643,7 +657,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       {
         label: 'Kick off with…',
         icon: 'i-lucide-bot',
-        children: groupedAgents((leaf) => kickoffLeaf(card, leaf))
+        onSelect: () => openCardPicker('kickoff', card)
       }
     ]
   }
@@ -670,8 +684,14 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     agentMenuItems,
     agentPickerItems,
     effortPickerItems,
+    effortOptionsFor,
     effortLabelFor,
     workstreamMenuItems,
+    pickerState,
+    openCardPicker,
+    closeCardPicker,
+    setCardAgent,
+    setCardWorkstream,
     resolveKickoffAgent,
     workstreamsEnabled,
     edit,

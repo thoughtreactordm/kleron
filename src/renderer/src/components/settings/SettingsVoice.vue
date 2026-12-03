@@ -51,10 +51,13 @@
           :label="label('chat.speech.tts.voice')"
           :description="desc('chat.speech.tts.voice')"
         >
-          <USelect
+          <USelectMenu
             v-model="chatSpeechTtsVoice"
             :items="voiceItems"
             value-key="value"
+            :filter-fields="['label', 'description']"
+            :search-input="{ placeholder: 'Search voices or language…' }"
+            :ui="{ content: 'min-w-72', viewport: 'max-h-60' }"
             class="w-64"
           />
         </UFormField>
@@ -250,19 +253,31 @@ watch(
 )
 
 const { listVoices } = useSpeech()
-const voiceItems = ref<Array<{ label: string; value: string }>>([
-  { label: 'Default', value: DEFAULT_VOICE }
+const voiceItems = ref<Array<{ label: string; description?: string; value: string }>>([
+  { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE }
 ])
 
 async function refreshVoices(): Promise<void> {
   try {
     const voices = await listVoices()
     voiceItems.value = [
-      { label: 'Default', value: DEFAULT_VOICE },
-      ...voices.map((v) => ({ label: v.lang ? `${v.label} (${v.lang})` : v.label, value: v.id }))
+      { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE },
+      ...voices.map((v) => {
+        const meta: string[] = []
+        if (v.lang) meta.push(v.lang)
+        if (v.localService === true) meta.push('offline')
+        else if (v.localService === false) meta.push('cloud')
+        return {
+          label: v.label,
+          description: meta.join(' · ') || undefined,
+          value: v.id
+        }
+      })
     ]
   } catch {
-    voiceItems.value = [{ label: 'Default', value: DEFAULT_VOICE }]
+    voiceItems.value = [
+      { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE }
+    ]
   }
 }
 

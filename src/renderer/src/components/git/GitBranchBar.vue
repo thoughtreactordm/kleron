@@ -91,16 +91,39 @@
         />
       </UDropdownMenu>
     </div>
+
+    <CommandPickerModal
+      v-model:open="branchPickerOpen"
+      :title="branchPickerMode === 'merge' ? 'Merge branch' : 'Rebase onto branch'"
+      :description="
+        branchPickerMode === 'merge'
+          ? `Select a branch to merge into ${gitStore.branch ?? 'HEAD'}`
+          : `Select a branch to rebase ${gitStore.branch ?? 'HEAD'} onto`
+      "
+      :placeholder="
+        branchPickerMode === 'merge'
+          ? 'Search branches to merge…'
+          : 'Search branches to rebase onto…'
+      "
+      :groups="branchPickerGroups"
+      empty-text="No matching branches"
+      @select="onBranchPicked"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
-import { computed } from 'vue'
+import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
+import { computed, ref } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
 import GitBranchMiniPicker from './GitBranchMiniPicker.vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
+
+interface BranchPickerItem extends CommandPaletteItem {
+  branch: string
+}
 
 const props = defineProps<{
   refreshing: boolean
@@ -128,6 +151,63 @@ const repoName = computed(() => appStore.currentProject?.name ?? '')
 
 const noBranches = computed(() => props.mergeBranches.length === 0)
 
+const branchPickerOpen = ref(false)
+const branchPickerMode = ref<'merge' | 'rebase'>('merge')
+
+function openBranchPicker(mode: 'merge' | 'rebase'): void {
+  branchPickerMode.value = mode
+  branchPickerOpen.value = true
+}
+
+function shortenWorktreePath(p: string): string {
+  const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/)
+  return parts.length <= 2 ? p : `…/${parts.slice(-2).join('/')}`
+}
+
+const branchPickerGroups = computed<CommandPaletteGroup<BranchPickerItem>[]>(() => {
+  const allowed = new Set(props.mergeBranches)
+  const held = gitStore.branches.heldByWorktree ?? {}
+  const local = gitStore.branches.local.filter((b) => allowed.has(b))
+  const remote = gitStore.branches.remote.filter((b) => allowed.has(b))
+  const seen = new Set([...local, ...remote])
+  const extra = props.mergeBranches.filter((b) => !seen.has(b))
+
+  const toItem = (b: string, isRemote: boolean): BranchPickerItem => {
+    const wt = held[b]
+    const descParts: string[] = [isRemote ? 'Remote branch' : 'Local branch']
+    if (wt) descParts.push(`worktree: ${shortenWorktreePath(wt)}`)
+    return {
+      label: b,
+      description: descParts.join(' · '),
+      icon: isRemote ? 'i-lucide-cloud' : 'i-lucide-git-branch',
+      branch: b
+    }
+  }
+
+  const groups: CommandPaletteGroup<BranchPickerItem>[] = []
+  if (local.length > 0) {
+    groups.push({ id: 'local', label: 'Local branches', items: local.map((b) => toItem(b, false)) })
+  }
+  if (remote.length > 0) {
+    groups.push({
+      id: 'remote',
+      label: 'Remote branches',
+      items: remote.map((b) => toItem(b, true))
+    })
+  }
+  if (extra.length > 0) {
+    groups.push({ id: 'other', label: 'Branches', items: extra.map((b) => toItem(b, false)) })
+  }
+  return groups
+})
+
+function onBranchPicked(item: CommandPaletteItem): void {
+  const branch = (item as BranchPickerItem).branch
+  if (!branch) return
+  if (branchPickerMode.value === 'merge') emit('merge', branch)
+  else emit('rebase', branch)
+}
+
 const overflowItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
@@ -146,23 +226,13 @@ const overflowItems = computed<DropdownMenuItem[][]>(() => [
       label: 'Merge…',
       icon: 'i-lucide-git-merge',
       disabled: noBranches.value,
-      children: [
-        props.mergeBranches.map((b) => ({
-          label: b,
-          onSelect: () => emit('merge', b)
-        }))
-      ]
+      onSelect: () => openBranchPicker('merge')
     },
     {
       label: 'Rebase…',
       icon: 'i-lucide-git-pull-request-arrow',
       disabled: noBranches.value,
-      children: [
-        props.mergeBranches.map((b) => ({
-          label: b,
-          onSelect: () => emit('rebase', b)
-        }))
-      ]
+      onSelect: () => openBranchPicker('rebase')
     }
   ],
   [

@@ -44,21 +44,70 @@
           />
         </UTooltip>
       </UDropdownMenu>
-      <!-- Labels are an open-ended list, so they get a typeahead like the card
-         editor's label picker rather than a submenu. -->
+      <!-- Open-ended lists get searchable USelectMenu pills instead of overflowing submenus. -->
       <!-- The name starts with the visible text (WCAG 2.5.3 label in name). -->
+      <USelectMenu
+        v-if="workstreamsEnabled && workstreamFilterOptions.length"
+        :aria-label="`${workstreamsText} — filter by workstream`"
+        :model-value="kanban.boardFilter.workstreams"
+        :items="workstreamFilterOptions"
+        value-key="value"
+        :filter-fields="['label', 'description', 'value']"
+        multiple
+        size="xs"
+        :variant="selectedWorkstreams.length ? 'soft' : 'ghost'"
+        :color="selectedWorkstreams.length ? 'primary' : 'neutral'"
+        icon="i-lucide-layers"
+        :search-input="{ placeholder: 'Filter workstreams…' }"
+        :ui="{ base: 'w-auto', content: 'min-w-64', viewport: 'max-h-60' }"
+        @update:model-value="(workstreams: string[]) => kanban.setBoardFilter({ workstreams })"
+      >
+        <template #item-leading="{ item }">
+          <span
+            v-if="item.wsColor"
+            class="size-2.5 shrink-0 rounded-full ring-1 ring-inset ring-default"
+            :style="workstreamDotStyle(item.wsColor)"
+          />
+          <UIcon
+            v-else-if="item.icon"
+            :name="item.icon"
+            class="size-3.5 shrink-0 text-dimmed"
+          />
+        </template>
+        {{ workstreamsText }}
+      </USelectMenu>
+      <USelectMenu
+        v-if="agentFilterOptions.length"
+        :aria-label="`${agentsText} — filter by agent`"
+        :model-value="kanban.boardFilter.agents"
+        :items="agentFilterOptions"
+        value-key="value"
+        :filter-fields="['label', 'description', 'value']"
+        multiple
+        size="xs"
+        :variant="selectedAgents.length ? 'soft' : 'ghost'"
+        :color="selectedAgents.length ? 'primary' : 'neutral'"
+        icon="i-lucide-bot"
+        :search-input="{ placeholder: 'Filter agents…' }"
+        :ui="{ base: 'w-auto', content: 'min-w-64', viewport: 'max-h-60' }"
+        @update:model-value="(agents: string[]) => kanban.setBoardFilter({ agents })"
+      >
+        {{ agentsText }}
+      </USelectMenu>
       <USelectMenu
         v-if="labelOptions.length"
         :aria-label="`${labelsText} — filter by label`"
         :model-value="kanban.boardFilter.labels"
         :items="labelOptions"
+        value-key="value"
+        :filter-fields="['label', 'description']"
         multiple
         size="xs"
         :variant="selectedLabels.length ? 'soft' : 'ghost'"
         :color="selectedLabels.length ? 'primary' : 'neutral'"
         icon="i-lucide-tag"
         :search-input="{ placeholder: 'Filter labels…' }"
-        :ui="{ base: 'w-auto', content: 'min-w-52' }"
+        :ui="{ base: 'w-auto', content: 'min-w-52', viewport: 'max-h-60' }"
         @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
       >
         {{ labelsText }}
@@ -173,10 +222,11 @@ import type {
 } from '@shared/kanban'
 import { KANBAN_CARD_DENSITIES, KANBAN_FILTER_UNSET } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { effortOptionLabel, priorityMeta } from '@renderer/composables/useKanbanCardFields'
 import { CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
+import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
+import { agentBrandLabel } from '@shared/agentBrands'
 
 const props = withDefaults(
   defineProps<{
@@ -208,7 +258,6 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
-const settingsStore = useSettingsStore()
 const { getAgentById } = useAgentConfig()
 
 // ── Board filter ──────────────────────────────────────────────────────────
@@ -297,14 +346,119 @@ const selectedLabels = computed(() => kanban.boardFilter.labels)
 const labelsText = computed(() =>
   selectedLabels.value.length ? `Labels · ${selectedLabels.value.length}` : 'Labels'
 )
-/** Facets picked in the Filter menu; labels count on their own control. */
-const menuFacetCount = computed(() => kanban.boardFacetCount - selectedLabels.value.length)
+const selectedWorkstreams = computed(() => kanban.boardFilter.workstreams)
+const workstreamsText = computed(() =>
+  selectedWorkstreams.value.length
+    ? `Workstream · ${selectedWorkstreams.value.length}`
+    : 'Workstream'
+)
+const selectedAgents = computed(() => kanban.boardFilter.agents)
+const agentsText = computed(() =>
+  selectedAgents.value.length ? `Agent · ${selectedAgents.value.length}` : 'Agent'
+)
+/** Facets picked in the Filter menu; pill pickers count on their own controls. */
+const menuFacetCount = computed(
+  () =>
+    kanban.boardFacetCount -
+    selectedLabels.value.length -
+    selectedWorkstreams.value.length -
+    selectedAgents.value.length
+)
+
+function countLabel(n: number): string {
+  return `${n} ${n === 1 ? 'card' : 'cards'}`
+}
 
 /** Every label on the unfiltered board, plus any still selected after its last card lost it. */
 const labelOptions = computed(() => {
-  const labels = new Set<string>(selectedLabels.value)
-  for (const c of props.cards) for (const l of c.labels) labels.add(l)
-  return [...labels].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  const counts = new Map<string, number>()
+  for (const l of selectedLabels.value) counts.set(l, 0)
+  for (const c of props.cards) {
+    for (const l of c.labels) counts.set(l, (counts.get(l) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+    .map(([label, count]) => ({
+      label,
+      description: countLabel(count),
+      value: label
+    }))
+})
+
+const workstreamFilterOptions = computed(() => {
+  const counts = new Map<string, number>()
+  let unsetCount = 0
+  for (const tag of selectedWorkstreams.value) {
+    if (tag !== KANBAN_FILTER_UNSET) counts.set(tag, 0)
+  }
+  for (const c of props.cards) {
+    if (c.workstream) counts.set(c.workstream, (counts.get(c.workstream) ?? 0) + 1)
+    else unsetCount++
+  }
+  const items: Array<{
+    label: string
+    description?: string
+    value: string
+    wsColor?: string
+    icon?: string
+  }> = [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+    .map(([tag, count]) => {
+      const ws = kanban.workstreamByTag(tag)
+      const meta = [countLabel(count)]
+      if (ws?.description) meta.push(ws.description)
+      return {
+        label: ws ? `${ws.tag} · ${ws.name}` : tag,
+        description: meta.join(' · '),
+        value: tag,
+        wsColor: ws?.color
+      }
+    })
+  if (
+    items.length > 0 &&
+    (unsetCount > 0 || selectedWorkstreams.value.includes(KANBAN_FILTER_UNSET))
+  ) {
+    items.push({
+      label: 'None',
+      description: countLabel(unsetCount),
+      value: KANBAN_FILTER_UNSET,
+      icon: 'i-lucide-circle-dashed'
+    })
+  }
+  return items
+})
+
+const agentFilterOptions = computed(() => {
+  const counts = new Map<string, number>()
+  let unsetCount = 0
+  for (const id of selectedAgents.value) {
+    if (id !== KANBAN_FILTER_UNSET) counts.set(id, 0)
+  }
+  for (const c of props.cards) {
+    if (c.agent) counts.set(c.agent, (counts.get(c.agent) ?? 0) + 1)
+    else unsetCount++
+  }
+  const items = [...counts.entries()].map(([id, count]) => {
+    const agent = getAgentById(id)
+    const meta: string[] = []
+    if (agent?.brand) meta.push(agentBrandLabel(agent.brand))
+    meta.push(countLabel(count))
+    return {
+      label: agent?.label ?? id,
+      description: meta.join(' · '),
+      icon: agent?.icon ?? 'i-lucide-bot',
+      value: id
+    }
+  })
+  if (items.length > 0 && (unsetCount > 0 || selectedAgents.value.includes(KANBAN_FILTER_UNSET))) {
+    items.push({
+      label: 'None',
+      description: countLabel(unsetCount),
+      icon: 'i-lucide-circle-dashed',
+      value: KANBAN_FILTER_UNSET
+    })
+  }
+  return items
 })
 
 /** The "no value" choice, offered only when some card leaves the field unset. */
@@ -333,18 +487,12 @@ const UPDATED_OPTIONS: { value: KanbanCardRecency; label: string; icon: string }
 // empties the choices offered for another.
 const facetItems = computed<DropdownMenuItem[][]>(() => {
   const priorities = new Set<KanbanPriority>()
-  const agents = new Set<string>()
   const efforts = new Set<string>()
-  const workstreams = new Set<string>()
-  const unset = { agent: false, effort: false, workstream: false }
+  const unset = { effort: false }
   for (const c of props.cards) {
     priorities.add(c.priority)
-    if (c.agent) agents.add(c.agent)
-    else unset.agent = true
     if (c.effort) efforts.add(c.effort)
     else unset.effort = true
-    if (c.workstream) workstreams.add(c.workstream)
-    else unset.workstream = true
   }
   // A field facet shows once any card sets it, with "None" when some don't.
   const withUnset = <T,>(options: T[], hasUnset: boolean): (T | typeof UNSET_OPTION)[] =>
@@ -369,18 +517,6 @@ const facetItems = computed<DropdownMenuItem[][]>(() => {
       }))
     ),
     facetMenu(
-      'agents',
-      'Agent',
-      'i-lucide-bot',
-      withUnset(
-        [...agents].map((id) => {
-          const agent = getAgentById(id)
-          return { value: id, label: agent?.label ?? id, icon: agent?.icon ?? 'i-lucide-bot' }
-        }),
-        unset.agent
-      )
-    ),
-    facetMenu(
       'efforts',
       'Effort',
       'i-lucide-gauge',
@@ -388,21 +524,7 @@ const facetItems = computed<DropdownMenuItem[][]>(() => {
         [...efforts].map((e) => ({ value: e, label: effortOptionLabel(e) })),
         unset.effort
       )
-    ),
-    settingsStore.get('workstreams.enabled')
-      ? facetMenu(
-          'workstreams',
-          'Workstream',
-          'i-lucide-layers',
-          withUnset(
-            [...workstreams].sort().map((tag) => ({
-              value: tag,
-              label: kanban.workstreamByTag(tag)?.name ?? tag
-            })),
-            unset.workstream
-          )
-        )
-      : null
+    )
   ]
   const menus = [stateMenus, fieldMenus]
     .map((group) => group.filter((m): m is DropdownMenuItem => m !== null))

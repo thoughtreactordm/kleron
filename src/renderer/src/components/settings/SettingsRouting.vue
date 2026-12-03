@@ -281,7 +281,7 @@
                   :model-value="undefined"
                   :items="pickerItems(tier)"
                   value-key="value"
-                  :filter-fields="['label', 'value']"
+                  :filter-fields="['label', 'description', 'value']"
                   placeholder="Add"
                   icon="i-lucide-plus"
                   variant="ghost"
@@ -291,7 +291,7 @@
                       tier === 'local' ? 'Search installed Ollama models…' : 'Search models…'
                   }"
                   :content="{ align: 'end' }"
-                  :ui="{ content: 'min-w-80', base: 'w-auto' }"
+                  :ui="{ content: 'min-w-80', viewport: 'max-h-60', base: 'w-auto' }"
                   :trailing="false"
                   :aria-label="`Add a model to the ${TIER_LABEL[tier]} tier`"
                   @update:model-value="(v) => v && add(tier, String(v))"

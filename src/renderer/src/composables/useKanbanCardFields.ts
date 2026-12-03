@@ -33,12 +33,14 @@ export interface PriorityFieldItem {
 
 export interface WorkstreamFieldItem {
   label: string
+  description?: string
   value: string
   color?: string
 }
 
 export interface CardDepFieldItem {
   label: string
+  description?: string
   value: string
   wsId?: string
   wsColor?: string
@@ -46,6 +48,7 @@ export interface CardDepFieldItem {
 
 export interface AgentFieldItem {
   label: string
+  description?: string
   value?: string
   icon?: string
   disabled?: boolean
@@ -149,9 +152,30 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     columns.value.map((column) => ({ label: column.title, value: column.id }))
   )
 
+  const cardCountsByWs = computed(() => {
+    const counts = new Map<string, number>()
+    for (const c of kanban.allCards) {
+      if (c.workstream) counts.set(c.workstream, (counts.get(c.workstream) ?? 0) + 1)
+    }
+    return counts
+  })
+
+  function workstreamDesc(entry: {
+    tag: string
+    description?: string
+    integrationBranch?: string
+  }): string | undefined {
+    const count = cardCountsByWs.value.get(entry.tag) ?? 0
+    const parts: string[] = [`${count} ${count === 1 ? 'card' : 'cards'}`]
+    if (entry.integrationBranch) parts.push(entry.integrationBranch)
+    if (entry.description) parts.push(entry.description)
+    return parts.join(' · ')
+  }
+
   const workstreamItems = computed<WorkstreamFieldItem[]>(() => {
     const streams = kanban.workstreams.map((entry) => ({
       label: `${entry.tag} · ${entry.name}`,
+      description: workstreamDesc(entry),
       value: entry.tag,
       color: entry.color
     }))
@@ -165,20 +189,34 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
       .filter((entry) => entry.tag !== workstream.value)
       .map((entry) => ({
         label: `${entry.tag} · ${entry.name}`,
+        description: workstreamDesc(entry),
         value: entry.tag,
         color: entry.color
       }))
   )
 
+  const columnTitleById = computed(() => {
+    const map = new Map<string, string>()
+    for (const col of columns.value) map.set(col.id, col.title)
+    return map
+  })
+
   const cardDependsOnItems = computed<CardDepFieldItem[]>(() =>
     kanban.allCards
       .filter((card) => card.taskId !== taskId.value)
-      .map((card) => ({
-        label: card.title,
-        value: card.taskId,
-        wsId: card.workstreamId,
-        wsColor: kanban.workstreamByTag(card.workstream)?.color
-      }))
+      .map((card) => {
+        const meta: string[] = []
+        const colTitle = columnTitleById.value.get(card.status)
+        if (colTitle) meta.push(colTitle)
+        if (card.priority && card.priority !== 'none') meta.push(priorityMeta(card.priority).label)
+        return {
+          label: card.title,
+          description: meta.join(' · ') || undefined,
+          value: card.taskId,
+          wsId: card.workstreamId,
+          wsColor: kanban.workstreamByTag(card.workstream)?.color
+        }
+      })
   )
 
   const selectedAgent = computed<AgentConfig | undefined>(() =>
@@ -199,11 +237,13 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     for (const [brand, list] of groups) {
       items.push({ type: 'label', label: agentBrandLabel(brand) })
       for (const agent of list) {
+        const available = isAgentAvailable(agent)
         items.push({
           label: agent.label,
+          description: available ? agent.model : `${agent.model} · not installed`,
           value: agent.id,
           icon: agent.icon,
-          disabled: !isAgentAvailable(agent)
+          disabled: !available
         })
       }
     }

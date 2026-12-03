@@ -3,27 +3,17 @@
     class="flex gap-1"
     :class="stacked ? 'flex-col items-stretch' : 'items-center flex-wrap'"
   >
-    <UDropdownMenu
+    <WorkspaceRootPicker
       v-if="!embedded && showCwdPicker"
-      :items="cwdMenuItems"
-      :modal="false"
-      :content="{ align: 'start' }"
-    >
-      <UTooltip :text="cwdTooltip">
-        <UButton
-          icon="i-lucide-folder-git-2"
-          :label="iconOnly ? undefined : cwdLabel"
-          :aria-label="iconOnly ? 'Working directory' : undefined"
-          :trailing-icon="iconOnly ? undefined : 'i-lucide-chevron-down'"
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          :block="stacked"
-          :ui="stacked ? { base: 'justify-start' } : undefined"
-          :disabled="props.streaming"
-        />
-      </UTooltip>
-    </UDropdownMenu>
+      :roots="cwdRoots"
+      :selected-path="convCwd"
+      :label="cwdLabel"
+      :tooltip="cwdTooltip"
+      :icon-only="iconOnly"
+      :block="stacked"
+      :disabled="props.streaming"
+      @select="chatStore.setConversationCwd(convId, $event)"
+    />
     <UTooltip
       v-if="!embedded && chatStore.fafoAllowed"
       :text="fafoTooltip"
@@ -96,7 +86,7 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import WorkspaceRootPicker from '../shared/WorkspaceRootPicker.vue'
 
 const props = defineProps<{
   /** The conversation this cluster drives — scopes every selection to its thread. */
@@ -155,15 +145,6 @@ const cwdTooltip = computed(
   () =>
     `Working directory — the agent runs here. Pinned at creation; a Picker switch won't move it.\n${convCwd.value ?? 'unset'}`
 )
-const cwdMenuItems = computed<DropdownMenuItem[][]>(() => [
-  cwdRoots.value.map((r) => ({
-    label: r.name,
-    icon: convCwd.value === r.path ? 'i-lucide-check' : 'i-lucide-folder',
-    onSelect: () => {
-      chatStore.setConversationCwd(convId.value, r.path)
-    }
-  }))
-])
 
 /** Whether any secondary control is visible — lets the bar hide an empty popover. */
 const hasControls = computed(() => showCwdPicker.value || !props.embedded)

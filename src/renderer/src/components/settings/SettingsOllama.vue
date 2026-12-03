@@ -91,10 +91,17 @@
           <USelectMenu
             :model-value="modelOverrides[feature.id] ?? starredModel"
             :items="modelItems"
+            value-key="value"
+            :filter-fields="['label', 'description']"
+            :search-input="{ placeholder: 'Search Ollama models…' }"
             size="sm"
             :loading="installedLoading"
             create-item
-            :ui="{ value: inherited ? 'text-muted' : undefined }"
+            :ui="{
+              value: inherited ? 'text-muted' : undefined,
+              content: 'min-w-72',
+              viewport: 'max-h-60'
+            }"
             class="w-64"
             @update:model-value="setModelOverride(feature.id, $event)"
             @create="setModelOverride(feature.id, $event)"
@@ -287,14 +294,35 @@ const modelOverrides = computed(
   () => (settingsStore.get('ollama.models') as Record<string, string>) ?? {}
 )
 
+function formatModelSize(bytes?: number): string | undefined {
+  if (!bytes || bytes <= 0) return undefined
+  const gb = bytes / (1024 * 1024 * 1024)
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / (1024 * 1024))} MB`
+}
+
 // Installed models, plus the starred and any stored override that aren't
 // installed (yet), so the select can always show its current value.
 const modelItems = computed(() => {
-  const names = new Set(installed.value.map((m) => m.name))
+  const byName = new Map(installed.value.map((m) => [m.name, m]))
+  const names = new Set(byName.keys())
   for (const extra of [starredModel.value, ...Object.values(modelOverrides.value)]) {
     if (extra) names.add(extra)
   }
-  return [...names].sort((a, b) => a.localeCompare(b))
+  return [...names]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const info = byName.get(name)
+      const meta: string[] = []
+      if (name === starredModel.value) meta.push('default')
+      const size = formatModelSize(info?.size)
+      if (size) meta.push(size)
+      else if (!info) meta.push('not pulled')
+      return {
+        label: name,
+        description: meta.join(' · ') || undefined,
+        value: name
+      }
+    })
 })
 
 /** OV2: picking the starred model drops the override; `undefined` reverts. */

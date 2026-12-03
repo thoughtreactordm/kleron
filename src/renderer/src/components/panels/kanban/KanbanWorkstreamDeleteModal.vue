@@ -21,7 +21,9 @@
               v-model="reassignTo"
               :items="reassignItems"
               value-key="value"
-              :search-input="reassignItems.length > 6 ? { placeholder: 'Search…' } : false"
+              :filter-fields="['label', 'description', 'value']"
+              :search-input="{ placeholder: 'Search workstreams…' }"
+              :ui="{ viewport: 'max-h-60' }"
               class="w-full"
             >
               <template #leading>
@@ -104,10 +106,25 @@ const affected = computed(() => {
 })
 
 const reassignItems = computed(() => [
-  { label: 'Clear assignment', value: '', color: '' },
+  {
+    label: 'Clear assignment',
+    description: 'Leave affected cards unassigned',
+    value: '',
+    color: ''
+  },
   ...kanban.workstreams
     .filter((ws) => ws.tag !== props.workstream?.tag)
-    .map((ws) => ({ label: `${ws.tag} · ${ws.name}`, value: ws.tag, color: ws.color ?? '' }))
+    .map((ws) => {
+      const count = kanban.allCards.filter((c) => c.workstream === ws.tag).length
+      const meta = [`${count} ${count === 1 ? 'card' : 'cards'}`]
+      if (ws.description) meta.push(ws.description)
+      return {
+        label: `${ws.tag} · ${ws.name}`,
+        description: meta.join(' · '),
+        value: ws.tag,
+        color: ws.color ?? ''
+      }
+    })
 ])
 
 const reassignColor = computed(
