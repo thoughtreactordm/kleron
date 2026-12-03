@@ -1,0 +1,55 @@
+npm notice run Kleron@0.28.4 lint
+npm notice run eslint --cache . && npm run audit:colours && npm run audit:typography && npm run audit:cycles
+
+/work/kleron/src/main/services/checks/scratch.ts
+  2:7  error  'unused' is never reassigned. Use 'const' instead  prefer-const
+  2:7  error  'unused' is assigned a value but never used        @typescript-eslint/no-unused-vars
+
+/work/kleron/src/renderer/src/components/chat/AgentMessage.vue
+  58:15  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/ChatPlanCard.vue
+  43:9  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/ChatSubagentCard.vue
+  102:9  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/MessageParts.vue
+  13:7  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/SubagentDetail.vue
+   68:11  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+  102:11  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/UserMessage.vue
+  111:9  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/kleron/KleronDocWidget.vue
+  45:7  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/chat/squad/SquadJobBrief.vue
+  22:11  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/panels/artifacts/ArtifactSvgView.vue
+  47:11  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/panels/familiar/avatar/FamiliarAvatar.vue
+  5:5  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/panels/prose/ProseMathView.vue
+  30:11  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/shared/CodePreview.vue
+  16:7  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/components/shared/markdown/MarkdownViewer.vue
+  12:7  warning  'v-html' directive can lead to XSS attack  vue/no-v-html
+
+/work/kleron/src/renderer/src/utils/__tests__/freezeVueRoots.test.ts
+   70:34  warning  There is more than one component in this file  vue/one-component-per-file
+   80:35  warning  There is more than one component in this file  vue/one-component-per-file
+  105:35  warning  There is more than one component in this file  vue/one-component-per-file
+
+✖ 19 problems (2 errors, 17 warnings)
+  1 error and 0 warnings potentially fixable with the `--fix` option.
+

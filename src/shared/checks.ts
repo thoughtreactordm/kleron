@@ -78,6 +78,81 @@ export interface ChecksSuggestion {
   text: string
 }
 
+// --- Runs (WS43-7, spec §v1 F Runner, K25, K27, K46) -------------------------
+
+/** The label a run on the shared main checkout carries (K46). */
+export const SHARED_CHECKOUT_LABEL = 'includes uncommitted changes outside this card'
+
+/**
+ * One check's outcome. `skipped` = an earlier `hard` failure stopped the run;
+ * `error` = the command could not start (not on PATH, bad cwd).
+ */
+export type CheckResultStatus =
+  'pending' | 'running' | 'passed' | 'failed' | 'timed-out' | 'cancelled' | 'skipped' | 'error'
+
+export type CheckRunStatus = 'running' | 'passed' | 'failed' | 'cancelled'
+
+/** One parsed failure: a compiler error, lint error or failed test. */
+export interface CheckFailure {
+  message: string
+  /** Path as the tool printed it, made relative to the run directory when absolute. */
+  file?: string
+  line?: number
+  column?: number
+  /** `TS2322`, an eslint rule id. */
+  code?: string
+  /** A failed test's full name. */
+  test?: string
+}
+
+/** Where a failed check's digest lines came from (K25). */
+export type CheckDigestSource = 'parsed' | 'delegate' | 'tail'
+
+export interface CheckResult {
+  name: string
+  command: string
+  parser: CheckParser
+  blocking: CheckBlocking
+  status: CheckResultStatus
+  exitCode: number | null
+  startedAt?: number
+  finishedAt?: number
+  durationMs?: number
+  /** Parsed failures, capped; `failureCount` is the full count. */
+  failures: CheckFailure[]
+  failureCount: number
+  /** Delegate summary or tail lines when parsing found nothing (failed checks only). */
+  summary?: string[]
+  digestSource?: CheckDigestSource
+  /** Why the check could not start or was skipped. */
+  note?: string
+}
+
+/** A check that counts against the run: it failed, timed out, or could not start. */
+export function isFailedResult(r: Pick<CheckResult, 'status'>): boolean {
+  return r.status === 'failed' || r.status === 'timed-out' || r.status === 'error'
+}
+
+/** A run record: what the chip, the Verify flow and `kleron_run_checks` read. */
+export interface CheckRun {
+  id: string
+  /** The directory the checks ran in: a card worktree or the checkout. */
+  dir: string
+  /** The PM root whose `checks.json` and database the run belongs to. */
+  pmRoot: string
+  cardId: string | null
+  stage: CheckStage
+  status: CheckRunStatus
+  /** True on the shared main checkout: the run carries `SHARED_CHECKOUT_LABEL` (K46). */
+  sharedCheckout: boolean
+  startedAt: number
+  finishedAt?: number
+  durationMs?: number
+  results: CheckResult[]
+  /** The ~40-line digest the model sees (K25); set when the run settles. */
+  digest?: string
+}
+
 export type ChecksParseResult =
   { ok: true; checks: CheckDefinition[] } | { ok: false; error: string }
 
