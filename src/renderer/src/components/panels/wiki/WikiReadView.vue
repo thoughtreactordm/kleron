@@ -35,6 +35,11 @@
       </Transition>
     </div>
 
+    <WikiMissingAnchors
+      v-if="specChips.missing.length > 0"
+      :groups="specChips.missing"
+    />
+
     <WikiBacklinks
       v-if="showBacklinks && currentPath"
       :target="backlinkTarget"
@@ -44,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
@@ -57,6 +62,10 @@ import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.
 import DocToc from '../_shared/DocToc.vue'
 import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
+import WikiMissingAnchors from './WikiMissingAnchors.vue'
+import WikiSectionChip from './WikiSectionChip.vue'
+import { findAnchorElement, useSpecChips } from '@renderer/composables/useSpecChips'
+import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
 import { onlyShown } from '@renderer/composables/spaceScope'
 
 const props = withDefaults(
@@ -133,6 +142,35 @@ useIpcListener(
   window.api.onWikiChanged,
   onlyShown(() => void loadDoc())
 )
+
+// ── Section chips (K32) ─────────────────────────────────────────────────────
+// The body is v-html, so each chip is mounted into a host span appended to its
+// anchor's element. A re-render wipes the hosts with the HTML; a board change
+// keeps the HTML, so stale hosts are removed before placing again.
+const specChips = useSpecChips(
+  () => currentPath.value,
+  () => docBody.value
+)
+const chipMounts = useDetachedMounts()
+
+function placeChips(): void {
+  chipMounts.unmountAll()
+  const root = viewerContentEl.value
+  if (!root) return
+  for (const stale of root.querySelectorAll('[data-spec-chip]')) stale.remove()
+  for (const group of specChips.value.found) {
+    const el = findAnchorElement(root, group)
+    if (!el) continue
+    const host = document.createElement('span')
+    host.dataset.specChip = ''
+    host.dataset.tocSkip = ''
+    host.className = 'ms-2 inline-flex align-middle'
+    el.append(host)
+    chipMounts.mount(host, h(WikiSectionChip, { group }))
+  }
+}
+
+watch([viewerRebuildKey, () => specChips.value.found], () => void nextTick(placeChips))
 
 // ── Scroll position memory ──────────────────────────────────────────────────
 // The reader is remounted per doc (keyed in WikiPanel), so this instance owns a

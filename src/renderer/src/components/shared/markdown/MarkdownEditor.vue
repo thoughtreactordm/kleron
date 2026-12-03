@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-import { Prec } from '@codemirror/state'
+import { Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { createEditor, wikiCompletion, type EditorHandle } from '@renderer/codemirror'
@@ -16,8 +16,10 @@ const props = withDefaults(
     modelValue: string
     filePath?: string
     enableWikiCompletion?: boolean
+    /** Extra extensions from the host surface, read once at mount. */
+    extensions?: Extension
   }>(),
-  { filePath: '', enableWikiCompletion: false }
+  { filePath: '', enableWikiCompletion: false, extensions: () => [] }
 )
 
 const emit = defineEmits<{
@@ -75,6 +77,7 @@ onMounted(() => {
       // both feed the same facet.
       EditorView.lineWrapping,
       props.enableWikiCompletion ? wikiCompletion(() => props.filePath) : [],
+      props.extensions,
       // Above the default keymap so the host's save always wins.
       Prec.high(
         keymap.of([

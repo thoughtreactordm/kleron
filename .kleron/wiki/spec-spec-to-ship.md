@@ -344,4 +344,5 @@ Kanban asks from every live space in Needs you (K17): `plan`, `stuck` and blocke
 1. ~~Workstream and release~~: settled 2026-11-28 as a new workstream, WS43, targeting 0.29.0.
 2. Should the Verify run record keep a short history per card (the last N runs), or only the latest?
 3. Wiki chips in the TipTap editor (WS36 P2): do they render in WYSIWYG mode, or only in the reading view?
+   - Partly answered by WS43-4 (2026-12-03): the Wiki's edit mode is still the CodeMirror source editor, not TipTap. Chips render there as widgets at the end of each anchored line and follow edits live. The Missing anchors footer shows in both views. TipTap is used only in the Prose panel, which shows no chips. The WYSIWYG question stays open until WS36 P2 puts TipTap in the Wiki. The chip is a standalone component (`WikiSectionChip`), so a TipTap node view can mount it.
 4. Does `kleron_plan_propose` need a size guard in v1 (for example, refuse more than about 12 cards) until K11's escalation exists?

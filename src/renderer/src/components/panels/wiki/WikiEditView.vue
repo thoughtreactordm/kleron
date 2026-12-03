@@ -1,28 +1,41 @@
 <template>
-  <div class="wiki-edit-view h-full overflow-hidden relative">
-    <div
-      v-if="loadError"
-      class="absolute inset-0 flex items-center justify-center p-6"
-    >
-      <p class="type-supporting text-error">{{ loadError }}</p>
+  <div class="wiki-edit-view flex h-full flex-col overflow-hidden">
+    <div class="relative min-h-0 flex-1 overflow-hidden">
+      <div
+        v-if="loadError"
+        class="absolute inset-0 flex items-center justify-center p-6"
+      >
+        <p class="type-supporting text-error">{{ loadError }}</p>
+      </div>
+      <MarkdownEditor
+        v-show="!loadError"
+        ref="editorRef"
+        v-model="content"
+        :file-path="currentPath"
+        :enable-wiki-completion="true"
+        :extensions="chipExtension"
+        @save="wikiStore.runSave(tab.id)"
+        @update:dirty="onDirtyChange"
+      />
     </div>
-    <MarkdownEditor
-      v-show="!loadError"
-      ref="editorRef"
-      v-model="content"
-      :file-path="currentPath"
-      :enable-wiki-completion="true"
-      @save="wikiStore.runSave(tab.id)"
-      @update:dirty="onDirtyChange"
+    <WikiMissingAnchors
+      v-if="!loadError && specChipGroups.missing.length > 0"
+      :groups="specChipGroups.missing"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiStore } from '@renderer/stores/wiki'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
+import { setSpecChips, specChips, type SpecChipSpot } from '@renderer/codemirror/specChips'
+import { useSpecChips } from '@renderer/composables/useSpecChips'
+import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
+import { splitFrontmatter } from '@renderer/utils/frontmatter'
+import WikiSectionChip from './WikiSectionChip.vue'
+import WikiMissingAnchors from './WikiMissingAnchors.vue'
 
 const props = defineProps<{ tab: WikiTab }>()
 
@@ -134,4 +147,40 @@ watch(content, (value) => {
 onUnmounted(() => {
   wikiStore.clearSaveHandler(props.tab.id)
 })
+
+// ── Section chips (K32) ─────────────────────────────────────────────────────
+// Anchors resolve against the live text (so a chip follows its heading as the
+// doc is edited); body lines are offset by the frontmatter the editor shows.
+const split = computed(() => splitFrontmatter(content.value))
+const specChipGroups = useSpecChips(
+  () => currentPath.value,
+  () => split.value.body
+)
+const chipMounts = useDetachedMounts()
+
+const chipExtension = specChips({
+  mount(host, key) {
+    const group = specChipGroups.value.found.find((g) => g.label === key)
+    if (group) chipMounts.mount(host, h(WikiSectionChip, { group }))
+  },
+  unmount: (host) => chipMounts.unmount(host)
+})
+
+// Post-flush: the editor takes `content` in its own prop watcher, so on a
+// fresh load it only holds the text these lines index once this render is done.
+watch(
+  specChipGroups,
+  (groups) => {
+    const view = editorRef.value?.getEditor()
+    if (!view) return
+    const offset = split.value.frontmatter.split('\n').length - 1
+    const spots: SpecChipSpot[] = groups.found.map((g) => ({
+      line: g.line! + offset,
+      key: g.label,
+      sig: g.cards.map((c) => `${c.taskId}:${c.status}:${c.title}`).join('|')
+    }))
+    view.dispatch({ effects: setSpecChips.of(spots) })
+  },
+  { flush: 'post' }
+)
 </script>
