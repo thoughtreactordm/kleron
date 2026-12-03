@@ -30,6 +30,7 @@ import {
   type SquadAskRecord,
   type SquadAskState,
   type SquadBrief,
+  type SquadColumnTrigger,
   type SquadMemoryEntry,
   type SquadScheduleTrigger,
   type SquadSnapshot
@@ -40,6 +41,7 @@ import type {
   SquadSummary
 } from '../../../shared/familiar/squadThread'
 import { localDay, systemTimeZone } from '../../../shared/familiar/wallClock'
+import { AGENT_PLANNING_STATUS, AGENT_TODO_STATUS } from '../../../shared/kanban'
 import type { FamiliarsSkip, SpaceEntry } from '../../../shared/spaces'
 import type {
   DispatchReport,
@@ -205,6 +207,8 @@ export interface StartJobInput {
   spaceId: string
   /** A card job. Without it, `message` is the job, or else `schedule`. */
   cardId?: string
+  /** The trigger column a card job was routed from (K18): Agent Planning plans it. Default Agent To Do. */
+  column?: SquadColumnTrigger
   message?: string
   /** A schedule slot (WS37-18): the trigger that fired, and the slot it fired for. */
   schedule?: { trigger: SquadScheduleTrigger; slot: number }
@@ -483,18 +487,20 @@ export class SquadHost {
       const card = this.deps.card(input.spaceId, input.cardId)
       if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
       const origin = this.originOf(input.spaceId, input.cardId)
+      const column = input.column ?? AGENT_TODO_STATUS
       subject = {
         kind: 'card',
         ref: card.ref,
         title: card.title,
         body: card.body,
+        ...(column === AGENT_PLANNING_STATUS ? { planning: true } : {}),
         ...(origin ? { origin } : {}),
         ...(card.integrationBranch ? { base: card.integrationBranch } : {})
       }
       title = card.title
       ref = card.ref
       base = card.integrationBranch
-      trigger = 'agent-todo'
+      trigger = column
     } else if (input.message?.trim()) {
       const text = input.message.trim()
       subject = { kind: 'message', text }

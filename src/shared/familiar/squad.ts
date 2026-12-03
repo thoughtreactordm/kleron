@@ -20,9 +20,14 @@ export interface SquadAvatar {
   tone?: FamiliarTone
 }
 
-/** The event triggers (§2). P1 runs only `agent-todo` and `schedule`; the rest wait for P3. */
+/**
+ * The event triggers (§2). A column trigger is named after its column's id
+ * (spec-spec-to-ship K18): `agent-todo`, `agent-planning`. Only those and
+ * `schedule` run; the rest wait for P3.
+ */
 export const SQUAD_EVENT_TRIGGERS = [
   'agent-todo',
+  'agent-planning',
   'ci-failed',
   'pr-activity',
   'issue-opened',
@@ -30,6 +35,21 @@ export const SQUAD_EVENT_TRIGGERS = [
   'board-change'
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
+
+/**
+ * The board columns the squad routes from (spec-spec-to-ship K18): a card in
+ * one goes to a Familiar holding the trigger of the same name.
+ */
+export const SQUAD_COLUMN_TRIGGERS = [
+  'agent-todo',
+  'agent-planning'
+] as const satisfies readonly SquadEventTrigger[]
+export type SquadColumnTrigger = (typeof SQUAD_COLUMN_TRIGGERS)[number]
+
+/** Whether a card in column `status` is routed to the squad. */
+export function isSquadColumn(status: unknown): status is SquadColumnTrigger {
+  return typeof status === 'string' && (SQUAD_COLUMN_TRIGGERS as readonly string[]).includes(status)
+}
 
 /**
  * What the squad tells you about off-desk (spec-familiar-squad §8, §10.1): one
@@ -424,6 +444,8 @@ export interface CardRoute {
   labels?: string[]
   /** The card's workstream id or tag when it was routed (routing memory, U29). */
   workstream?: string
+  /** The column it was routed from (K18). Absent means Agent To Do. */
+  column?: SquadColumnTrigger
   state: CardRouteState
   familiar?: FamiliarId
   by?: CardRouteBy
@@ -506,6 +528,7 @@ const dayIndex = (name: string): Weekday | null => {
 
 const EVENT_TRIGGER_WORDS: Record<SquadEventTrigger, string> = {
   'agent-todo': 'Agent To Do cards',
+  'agent-planning': 'Agent Planning cards',
   'ci-failed': 'CI failures',
   'pr-activity': 'PR activity',
   'issue-opened': 'New issues',

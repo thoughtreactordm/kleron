@@ -1,6 +1,11 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
-import type { FamiliarChange, SquadAvatar, SquadMemoryScope } from '@shared/familiar/squad'
+import type {
+  FamiliarChange,
+  SquadAvatar,
+  SquadEventTrigger,
+  SquadMemoryScope
+} from '@shared/familiar/squad'
 import type {
   SquadDeliverReply,
   SquadDeliverRequest,
@@ -44,6 +49,8 @@ export const squadApi = {
   squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
     invokeIpc('squad:avatar-renders', renders),
   squadSetOn: (input: { familiar: string; on: boolean }) => invokeIpc('squad:set-on', input),
+  squadSetTrigger: (input: { familiar: string; trigger: SquadEventTrigger; held: boolean }) =>
+    invokeIpc('squad:set-trigger', input),
   squadSetLook: (input: { familiar: string; avatar: SquadAvatar }) =>
     invokeIpc('squad:set-look', input),
   squadResetBuiltIn: (input: { familiar: string }) => invokeIpc('squad:reset-built-in', input),

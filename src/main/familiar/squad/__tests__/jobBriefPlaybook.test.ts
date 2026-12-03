@@ -37,6 +37,17 @@ describe('playbookFor', () => {
     expect(p).not.toContain('Monday hygiene')
   })
 
+  it('a planning job works the planning section, and a card job leaves it out', () => {
+    const plan = playbookFor(cid, { ...card, planning: true })
+    expect(plan).toContain('### Agent Planning cards')
+    expect(plan).not.toContain('### Agent To Do cards')
+    expect(plan).toContain('### Hand back when')
+
+    const work = playbookFor(cid, card)
+    expect(work).toContain('### Agent To Do cards')
+    expect(work).not.toContain('### Agent Planning cards')
+  })
+
   it("keeps a card job's other unscheduled sections", () => {
     const p = playbookFor(cid, card)
     expect(p).toContain('### Specs into cards')

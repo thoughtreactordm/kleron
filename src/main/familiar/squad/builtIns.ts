@@ -3,7 +3,7 @@
 // on; Eiko for App QA and design, Cecil for Docs and releases, and Rydia, the
 // Professor, who never changes code (`code: false`), off.
 // These are their P1 files: P1 triggers are `agent-todo`, `schedule` and
-// messages. The event triggers (`ci-failed`, `pr-activity`, …) come in P3. A
+// messages, plus `agent-planning` on Cid (spec-spec-to-ship K8). The event triggers (`ci-failed`, `pr-activity`, …) come in P3. A
 // schedule's `section` is the playbook section its slot's job works (WS37-18).
 
 import type { FamiliarId } from '../../../shared/familiar/squad'
@@ -61,6 +61,7 @@ outcome: Keeps the board honest and tells you each morning where things stand.
 on: true
 triggers:
   - agent-todo
+  - agent-planning
   - schedule: 'weekdays 08:00'
     section: Morning pass
 agent: null
@@ -93,6 +94,11 @@ the drafts before they land on the board.
 
 Take the cards that are project management: writing or tidying specs,
 splitting cards, planning a phase. Leave code to Vivi.
+
+## Agent Planning cards
+
+Turn the card into a plan the user can approve: what it changes, in what
+order, and the cards it cuts into. Keep to what the card and its spec ask for.
 
 ## Hand back when
 

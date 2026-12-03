@@ -26,6 +26,8 @@ export type JobSubject =
       ref?: string
       title: string
       body: string
+      /** Routed from Agent Planning (K18): the job plans the card rather than works it. */
+      planning?: boolean
       origin?: JobOrigin
       /** The workstream's integration branch: the job is cut from it and lands on it. */
       base?: string
@@ -37,6 +39,21 @@ export type JobSubject =
 
 /** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
 export const CARD_SECTION = 'Agent To Do cards'
+/** The playbook section planning jobs work (spec-spec-to-ship K8, K13). */
+export const PLANNING_SECTION = 'Agent Planning cards'
+
+/**
+ * What a planning job does (spec-spec-to-ship B-lite). Placeholder until
+ * WS43-12, which owns this text, lands `kleron_plan_propose` and approval.
+ */
+export const PLANNING_PROMPT = [
+  'Plan this card. Do not work it.',
+  '',
+  "- Read the card, the spec section it points at (or its workstream's spec), and the related cards on the board.",
+  "- Write the plan as one section in the wiki: under the section the card cites, else in its workstream's spec.",
+  '- List the cards the plan cuts into in your last message, each with the spec anchor it comes from and what "done" means.',
+  "- Don't create, move or edit cards: the user approves the plan before any card is cut."
+]
 /** The playbook section every job keeps: when to stop and hand back. */
 export const HAND_BACK_SECTION = 'Hand back when'
 
@@ -77,13 +94,19 @@ export function playbookFor(familiar: Familiar, subject: JobSubject): string {
     const scheduled = familiar.triggers.flatMap((t) =>
       typeof t === 'object' && t.section ? [t.section] : []
     )
-    keep = sections.filter((s) => !scheduled.some((name) => sameName(name, s.name)))
+    // A planning job doesn't work cards, and a card job doesn't plan them.
+    const other = subject.planning ? CARD_SECTION : PLANNING_SECTION
+    keep = sections.filter(
+      (s) => !sameName(s.name, other) && !scheduled.some((name) => sameName(name, s.name))
+    )
   } else if (subject.kind === 'schedule' || subject.kind === 'brief') {
     const own = subject.section
     if (own && sections.some((s) => sameName(s.name, own))) {
       keep = sections.filter((s) => sameName(s.name, own) || sameName(s.name, HAND_BACK_SECTION))
     } else if (!own) {
-      keep = sections.filter((s) => !sameName(s.name, CARD_SECTION))
+      keep = sections.filter(
+        (s) => !sameName(s.name, CARD_SECTION) && !sameName(s.name, PLANNING_SECTION)
+      )
     }
   }
   return [intro, ...keep.map((s) => s.text.replace(/^## /gm, '### '))].filter(Boolean).join('\n\n')
@@ -186,9 +209,10 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const task =
     subject.kind === 'card'
       ? [
-          `## The card${subject.ref ? ` ${subject.ref}` : ''}: ${subject.title}`,
+          `## The card${subject.planning ? ' to plan' : ''}${subject.ref ? ` ${subject.ref}` : ''}: ${subject.title}`,
           '',
           subject.body.trim() || '(The card has no description.)',
+          ...(subject.planning ? ['', '## Planning', '', ...PLANNING_PROMPT] : []),
           ...(subject.origin ? ['', ...originSection(subject.origin)] : [])
         ]
       : subject.kind === 'schedule'

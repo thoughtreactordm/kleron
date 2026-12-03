@@ -8,7 +8,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import type { FamiliarId, SquadAvatar, SquadList } from '@shared/familiar/squad'
+import type { FamiliarId, SquadAvatar, SquadEventTrigger, SquadList } from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import { rasterizeAvatar } from '@renderer/components/panels/familiar/avatar/rasterizeAvatar'
@@ -148,6 +148,15 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return afterListWrite(window.api.squadSetLook({ familiar, avatar }))
   }
 
+  /** Hold an event trigger in a Familiar's domain file, or drop it. Throws with why. */
+  function setTrigger(
+    familiar: FamiliarId,
+    trigger: SquadEventTrigger,
+    held: boolean
+  ): Promise<void> {
+    return afterListWrite(window.api.squadSetTrigger({ familiar, trigger, held }))
+  }
+
   /** Put a built-in's shipped file back (U9). Throws with why. */
   function resetBuiltIn(familiar: FamiliarId): Promise<void> {
     return afterListWrite(window.api.squadResetBuiltIn({ familiar }))
@@ -234,6 +243,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     setSquadPaused,
     setOn,
     setLook,
+    setTrigger,
     resetBuiltIn,
     remove,
     addFamiliar,

@@ -16,11 +16,18 @@ import type {
   Familiar,
   FamiliarId,
   SquadAvatar,
+  SquadEventTrigger,
   SquadList,
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
-import { parseFamiliarFile, withAvatar, withOn, withSectionSchedule } from './familiarFile'
+import {
+  parseFamiliarFile,
+  withAvatar,
+  withEventTrigger,
+  withOn,
+  withSectionSchedule
+} from './familiarFile'
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
@@ -169,6 +176,15 @@ export class SquadRoster {
   /** Switch a domain on or off (R11) by rewriting its frontmatter's `on:`. */
   setOn(id: FamiliarId, on: boolean): Promise<SquadSnapshot> {
     return this.rewrite(id, (raw) => withOn(raw, on))
+  }
+
+  /** Hold an event trigger or drop it (Squad tab: "Takes planning cards"). */
+  setEventTrigger(
+    id: FamiliarId,
+    trigger: SquadEventTrigger,
+    held: boolean
+  ): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withEventTrigger(raw, trigger, held))
   }
 
   /** Set when the schedule trigger that works playbook `section` fires. */

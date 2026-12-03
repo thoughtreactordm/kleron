@@ -1001,3 +1001,108 @@ describe('dependency order (WS37-28)', () => {
     expect(h.asked).toHaveLength(0)
   })
 })
+
+describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () => {
+  /** Cid and Eiko plan; Vivi only takes Agent To Do. */
+  function planners(...ids: string[]): void {
+    h.squad = {
+      ...h.squad,
+      familiars: [
+        familiar('vivi', 'Keeps main green and your open PRs moving.'),
+        ...ids.map((id) =>
+          familiar(id, `${id} plans.`, { triggers: ['agent-todo', 'agent-planning'] })
+        )
+      ]
+    }
+  }
+
+  it('a lone holder of the trigger claims it, with a planning job, and nobody asks Jev', async () => {
+    planners('cid')
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+
+    const route = routeOf('p1')!
+    expect(route).toMatchObject({
+      state: 'claimed',
+      familiar: 'cid',
+      by: 'sole',
+      column: 'agent-planning'
+    })
+    expect(h.asked).toHaveLength(0)
+    const job = h.store.getJob(route.jobId!)!
+    expect(job.trigger).toBe('agent-planning')
+    expect(job.brief).toContain('## The card to plan')
+    expect(job.brief).toContain('Plan this card. Do not work it.')
+  })
+
+  it('Jev picks among several holders, and only among them', async () => {
+    planners('cid', 'eiko')
+    h.jev = async () => jevSays({ Eiko: 0.8, Cid: 0.2 })
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+
+    const q = h.asked[0].questions.familiar
+    expect(q.type === 'choice' && Object.keys(q.criteria)).toEqual(['Cid', 'Eiko'])
+    expect(routeOf('p1')).toMatchObject({ state: 'claimed', familiar: 'eiko', by: 'jev' })
+  })
+
+  it('waits unrouted while nobody takes planning cards, naming the column', async () => {
+    planners()
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('p1')).toMatchObject({
+      state: 'unrouted',
+      reason: 'No switched-on Familiar takes Agent Planning cards'
+    })
+  })
+
+  it('a card moved from Agent Planning to Agent To Do is routed again, among that column', async () => {
+    planners('cid')
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const first = routeOf('p1')!
+
+    h.cards[0].status = 'agent-todo'
+    h.routing.sweep([SPACE])
+    await settle()
+    expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
+    expect(h.store.getJob(first.jobId!)).toBeNull()
+    expect(routeOf('p1')).toMatchObject({ column: 'agent-todo', state: 'claimed' })
+  })
+
+  it('a drag onto a holder overrides; one that does not plan is refused', async () => {
+    planners('cid', 'eiko')
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+
+    expect(() => h.routing.assign(SPACE, ['p1'], 'vivi')).toThrow(
+      "Vivi doesn't take Agent Planning cards."
+    )
+    const [route] = h.routing.assign(SPACE, ['p1'], 'eiko')
+    expect(route).toMatchObject({ state: 'claimed', familiar: 'eiko', by: 'you' })
+    // It stays in its column.
+    expect(h.moves).toEqual([])
+  })
+
+  it('a stuck planning job brings its card back to Agent Planning', async () => {
+    planners('cid')
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const id = routeOf('p1')!.jobId!
+    h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
+    h.routing.sweep([SPACE])
+    expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-progress' }])
+
+    const job = h.store.getJob(id)!
+    const next = h.store.updateJob(id, { state: 'stuck', tries: 3 })!
+    h.routing.jobChanged(next, job.state)
+    expect(h.moves.at(-1)).toEqual({ cardId: 'p1', status: 'agent-planning' })
+    expect(routeOf('p1')?.state).toBe('stuck')
+  })
+})

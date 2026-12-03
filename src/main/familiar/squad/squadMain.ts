@@ -23,6 +23,7 @@ import {
   type JobPrState,
   type SquadAvatar,
   type SquadEventSwitches,
+  type SquadEventTrigger,
   type SquadList,
   type SquadMemoryItem,
   type SquadMemoryScope
@@ -836,6 +837,11 @@ function installListIpc(): void {
       }
       await roster.setOn(input.familiar, input.on)
     })
+  )
+  handleIpc(
+    'squad:set-trigger',
+    (_e, input: { familiar: FamiliarId; trigger: SquadEventTrigger; held: boolean }) =>
+      listWrite((roster) => roster.setEventTrigger(input.familiar, input.trigger, input.held))
   )
   handleIpc('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
     listWrite((roster) => roster.setAvatar(input.familiar, input.avatar))

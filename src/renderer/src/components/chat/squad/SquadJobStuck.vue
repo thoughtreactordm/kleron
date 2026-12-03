@@ -44,7 +44,8 @@ const look = computed(() => (props.familiar ? squadLook(props.familiar) : null))
 const explanation = computed(() => {
   const ask = squad.asks.find((a) => a.ask.kind === 'stuck' && a.ask.jobId === props.job.id)
   const note = ask?.ask.kind === 'stuck' ? ask.ask.note : (props.job.waitReason ?? 'It stopped.')
-  const card = props.job.cardId ? ' The card is back in Agent To Do.' : ''
+  const column = props.job.trigger === 'agent-planning' ? 'Agent Planning' : 'Agent To Do'
+  const card = props.job.cardId ? ` The card is back in ${column}.` : ''
   return `${note.replace(/\.?$/, '.')}${card} The branch ${props.job.branch} has the work so far.`
 })
 </script>

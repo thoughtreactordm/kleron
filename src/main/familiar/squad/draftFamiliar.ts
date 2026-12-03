@@ -62,7 +62,7 @@ export function draftPrompt(sentence: string, ctx: DraftContext): string {
     'Rules:',
     `- id must not be any of: ${taken.join(', ')}.`,
     `- species is one of: ${FAMILIAR_SPECIES_IDS.join(', ')}. color is one of: ${FAMILIAR_FUR_COLORS.join(', ')}. You may add \`accent: <${FAMILIAR_EYE_COLORS.join(' | ')}>\` inside the avatar braces.`,
-    "- triggers: `agent-todo` when the domain takes cards from the board's Agent To Do column, with a `## Agent To Do cards` section saying which cards it takes. Add at most two schedules, only for recurring work the domain needs. Days are `daily`, `weekdays`, or a comma list such as `mon` or `mon,thu`. Every schedule's `section` must name a `##` section of the playbook exactly.",
+    "- triggers: `agent-todo` when the domain takes cards from the board's Agent To Do column, with a `## Agent To Do cards` section saying which cards it takes; `agent-planning` only when the domain plans work (specs, projects), with a `## Agent Planning cards` section. Add at most two schedules, only for recurring work the domain needs. Days are `daily`, `weekdays`, or a comma list such as `mon` or `mon,thu`. Every schedule's `section` must name a `##` section of the playbook exactly.",
     '- Add the line `code: false` after `on: false` only when the domain never changes code or files: it only reads, reports and writes wiki docs.',
     "- The playbook is how the Familiar works its domain: what to do first, what good looks like, what to leave to the other Familiars. Write to the Familiar as 'you'. Keep it under 300 words.",
     '- No job titles, org charts or hierarchy: a Familiar owns an outcome, not a role.'

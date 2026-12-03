@@ -84,6 +84,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       "A Familiar's animal, fur and accent: how it shows on the Hub, in its thread and as its chat app avatar."
   },
   {
+    id: 'squad.familiar.planning',
+    section: 'squad',
+    label: 'Takes planning cards',
+    description:
+      'Cards moved into Agent Planning go to a Familiar that takes them, to be planned in the wiki and cut into cards.'
+  },
+  {
     id: 'squad.familiar.domain',
     section: 'squad',
     label: 'Domain file',
