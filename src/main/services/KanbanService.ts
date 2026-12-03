@@ -29,6 +29,7 @@ import { archiveFile } from './archiveFile'
 import { hasChecksFile, readChecks } from './checks/checksFile'
 import { VERIFY_COLUMN_TITLE, VERIFY_STATUS } from '../../shared/checks'
 import {
+  AGENT_PLANNING_STATUS,
   AGENT_TODO_STATUS,
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
@@ -532,14 +533,23 @@ export class KanbanService {
   /** Bring an older board up to date. Each insert is a no-op when the column is there. */
   private migrateBoard(board: KanbanBoard): KanbanBoard {
     const columns = board.columns.map((column) => ({ ...column }))
-    // v2
-    insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
-    insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
-    // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
+    // Each step runs once, from the version before it: a column you removed since stays gone.
+    if (board.version < 3) {
+      // v2
+      insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
+      insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
+      // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
+      insertColumnIfMissing(
+        columns,
+        { id: AGENT_TODO_STATUS, title: 'Agent To Do', order: 0 },
+        'in-progress'
+      )
+    }
+    // v4: the planning column, ahead of To Do (spec-spec-to-ship K50).
     insertColumnIfMissing(
       columns,
-      { id: AGENT_TODO_STATUS, title: 'Agent To Do', order: 0 },
-      'in-progress'
+      { id: AGENT_PLANNING_STATUS, title: 'Agent Planning', order: 0 },
+      'todo'
     )
 
     return {

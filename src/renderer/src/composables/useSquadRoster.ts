@@ -10,7 +10,11 @@ import { notifyError } from '@renderer/utils/notifyError'
 import type { StatusDotState } from './statusDot'
 
 /** The search entries on every Familiar's page (SQ9); a match notes each roster row. */
-export const FAMILIAR_PAGE_FIELDS = ['squad.familiar.look', 'squad.familiar.domain'] as const
+export const FAMILIAR_PAGE_FIELDS = [
+  'squad.familiar.look',
+  'squad.familiar.planning',
+  'squad.familiar.domain'
+] as const
 
 export interface SquadRunStatus {
   dot: StatusDotState

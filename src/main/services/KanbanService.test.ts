@@ -51,6 +51,7 @@ describe('KanbanService', () => {
       expect(board.columns.map((c) => c.id)).toEqual([
         'backlog',
         'blocked',
+        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -60,7 +61,7 @@ describe('KanbanService', () => {
 
       // Idempotent: a second init does not throw or change the columns.
       const again = svc.init()
-      expect(again.columns).toHaveLength(7)
+      expect(again.columns).toHaveLength(8)
     })
 
     it('throws when no project is open', () => {
@@ -211,6 +212,7 @@ describe('KanbanService', () => {
       expect(board.columns.map((column) => column.id)).toEqual([
         'backlog',
         'blocked',
+        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -238,6 +240,7 @@ describe('KanbanService', () => {
         'backlog',
         'icebox',
         'blocked',
+        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -245,7 +248,7 @@ describe('KanbanService', () => {
         'done'
       ])
       expect(board.columns.find((column) => column.id === 'todo')?.title).toBe('Ready')
-      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
     })
 
     it('adds Agent To Do to a v2 board once, ahead of In Progress', () => {
@@ -262,10 +265,11 @@ describe('KanbanService', () => {
       })
 
       const board = svc.readBoard()
-      expect(board.version).toBe(3)
+      expect(board.version).toBe(KANBAN_BOARD_VERSION)
       expect(board.columns.map((column) => column.id)).toEqual([
         'backlog',
         'blocked',
+        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -280,9 +284,36 @@ describe('KanbanService', () => {
       expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
     })
 
-    it('leaves a v3 board without Agent To Do alone (you removed it)', () => {
+    it('adds Agent Planning to a v3 board once, ahead of To Do, and nothing else', () => {
       writeBoard({
         version: 3,
+        columns: [
+          { id: 'todo', title: 'To Do', order: 0 },
+          { id: 'in-progress', title: 'In Progress', order: 1 },
+          { id: 'done', title: 'Done', order: 2 }
+        ]
+      })
+
+      const board = svc.readBoard()
+
+      expect(board.version).toBe(4)
+      // Agent To Do, Blocked and In Review were removed on the v3 board: they stay gone.
+      expect(board.columns.map((column) => column.id)).toEqual([
+        'agent-planning',
+        'todo',
+        'in-progress',
+        'done'
+      ])
+      expect(board.columns.find((c) => c.id === 'agent-planning')?.title).toBe('Agent Planning')
+
+      const before = fs.readFileSync(boardJson(), 'utf8')
+      svc.readBoard()
+      expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
+    })
+
+    it('leaves a v4 board without Agent Planning alone', () => {
+      writeBoard({
+        version: 4,
         columns: [
           { id: 'todo', title: 'To Do', order: 0 },
           { id: 'in-progress', title: 'In Progress', order: 1 },

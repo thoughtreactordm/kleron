@@ -1,10 +1,11 @@
-// familiar/squad/SquadRouting.ts — Agent To Do routing (spec-familiar-squad §3,
-// R5, R6, R9, R10, U4). A card entering the column gets a route: Jev's typed
-// choice over each switched-on Familiar's outcome line claims it, or one route
-// ask offers you the top two. A claimed card is a queued job: when the host
+// familiar/squad/SquadRouting.ts — trigger-column routing (spec-familiar-squad §3,
+// R5, R6, R9, R10, U4; spec-spec-to-ship K14, K18). A card entering Agent To Do
+// or Agent Planning gets a route among the switched-on Familiars holding that
+// column's trigger: a lone holder claims it, else Jev's typed choice over their
+// outcome lines does, or one route ask offers you the top two. A claimed card is a queued job: when the host
 // starts it, the card moves to In Progress. No rules or match config (R6).
 // After that the card follows its job (R27, U17): `jobChanged` moves it to In
-// Review, Done, or back to Agent To Do when the job is stuck.
+// Review, Done, or back to its column when the job is stuck.
 //
 // Level-triggered: `sweep` compares a space's board with its open routes, so a
 // quit mid-route, a card dragged out, or a board edit from git all settle the
@@ -24,6 +25,8 @@ import type {
 import { DECISION_MAX_CHOICE_OPTIONS } from '../../../shared/decision/types'
 import {
   OPEN_ROUTE_STATES,
+  describeSquadTrigger,
+  isSquadColumn,
   type CardRoute,
   type CardRouteBy,
   type Familiar,
@@ -32,6 +35,7 @@ import {
   type JobState,
   type SquadAskRecord,
   type SquadCardView,
+  type SquadColumnTrigger,
   type SquadFamiliarRef,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
@@ -235,6 +239,10 @@ export async function routeByJev(
 
 const percent = (p: number): string => `${Math.round(p * 100)}%`
 
+/** The column a route holds its card in. Routes from before trigger columns are Agent To Do's. */
+const columnOf = (route: Pick<CardRoute, 'column'>): SquadColumnTrigger =>
+  route.column ?? AGENT_TODO_STATUS
+
 // ── Dependency order (WS37-28) ───────────────────────────────────────────────
 
 /** A card as a reason names it: its workstream id, else its title. */
@@ -288,10 +296,10 @@ export class SquadRouting {
     return this.deps.store.updateRoute(id, { ...patch, updatedAt: this.now() })
   }
 
-  /** Switched-on Familiars that take Agent To Do cards, within the domain cap. */
-  candidates(): Familiar[] {
+  /** Switched-on Familiars that take `column`'s cards (its trigger), within the domain cap. */
+  candidates(column: SquadColumnTrigger = AGENT_TODO_STATUS): Familiar[] {
     const on = this.deps.squad().familiars.filter((f) => f.on)
-    return on.slice(0, this.deps.caps().maxDomains).filter((f) => f.triggers.includes('agent-todo'))
+    return on.slice(0, this.deps.caps().maxDomains).filter((f) => f.triggers.includes(column))
   }
 
   /**
@@ -325,8 +333,8 @@ export class SquadRouting {
   }
 
   /**
-   * Settle each space's open routes against its board, then route the Agent To
-   * Do cards that have none. Jev runs in the background; this returns first.
+   * Settle each space's open routes against its board, then route the cards in
+   * a trigger column that have none. Jev runs in the background; this returns first.
    */
   sweep(spaceIds: Iterable<string>): void {
     if (this.disposed) return
@@ -357,15 +365,15 @@ export class SquadRouting {
       // Pickup: its job started, so the card moves on with the avatar (§3). A
       // hinted retry has started before: it waits until it runs again.
       if (route.state === 'claimed' && job?.startedAt !== undefined && job.state !== 'queued') {
-        if (card?.status === AGENT_TODO_STATUS) this.pickUp(spaceId, card.id)
+        if (card?.status === columnOf(route)) this.pickUp(spaceId, card.id)
         // `cards` was read before the move: don't route it again below.
         held.add(route.cardId)
         this.update(route.id, { state: 'picked' })
         touched = true
         continue
       }
-      // The card left the column, or its queued job went away: let it go.
-      if (card?.status !== AGENT_TODO_STATUS || (route.state === 'claimed' && !job)) {
+      // The card left its column, or its queued job went away: let it go.
+      if (card?.status !== columnOf(route) || (route.state === 'claimed' && !job)) {
         this.cancel(route, job)
         touched = true
         continue
@@ -422,7 +430,7 @@ export class SquadRouting {
         route.state === 'unrouted' &&
         !route.askId &&
         takesCards &&
-        this.candidates().length > 0
+        this.candidates(columnOf(route)).length > 0
       ) {
         // Nobody could take it; now somebody can.
         this.update(route.id, { state: 'routing', reason: null })
@@ -433,9 +441,9 @@ export class SquadRouting {
 
     for (const card of cards) {
       if (!takesCards) break
-      if (card.status !== AGENT_TODO_STATUS || held.has(card.id)) continue
+      if (!isSquadColumn(card.status) || held.has(card.id)) continue
       const wait = dependencyWait(card, byId)
-      const route = this.insertRoute(spaceId, card, wait)
+      const route = this.insertRoute(spaceId, card, card.status, wait)
       touched = true
       if (!wait) toDecide.push({ routeId: route.id, card })
     }
@@ -475,8 +483,13 @@ export class SquadRouting {
     return name ? `${wait} Then it goes to ${name}, as you asked.` : wait
   }
 
-  /** A new route: `routing`, or `waiting` with `wait` as its reason. */
-  private insertRoute(spaceId: string, card: RoutingCard, wait?: string | null): CardRoute {
+  /** A new route from `column`: `routing`, or `waiting` with `wait` as its reason. */
+  private insertRoute(
+    spaceId: string,
+    card: RoutingCard,
+    column: SquadColumnTrigger,
+    wait?: string | null
+  ): CardRoute {
     const at = this.now()
     const route: CardRoute = {
       id: ulid(),
@@ -485,6 +498,7 @@ export class SquadRouting {
       title: card.title,
       ...(card.labels.length ? { labels: card.labels } : {}),
       ...(card.ref || card.workstream ? { workstream: card.ref ?? card.workstream } : {}),
+      column,
       state: wait ? 'waiting' : 'routing',
       ...(wait ? { reason: wait } : {}),
       createdAt: at,
@@ -526,7 +540,7 @@ export class SquadRouting {
 
   /**
    * A job moved to another state. The PR opens: its card goes to In Review.
-   * Your merge: Done. Stuck: back to Agent To Do, held there with a note while
+   * Your merge: Done. Stuck: back to its column, held there with a note while
    * the stuck ask waits in Needs you. A hinted retry claims it again. Jobs
    * without a card never touch the board (R30).
    */
@@ -569,7 +583,7 @@ export class SquadRouting {
     }
   }
 
-  /** Hold a stuck job's card in Agent To Do, so it isn't routed again, then move it there. */
+  /** Hold a stuck job's card in its column, so it isn't routed again, then move it there. */
   private holdStuck(job: Job): void {
     const name = this.familiar(job.familiar)?.name ?? job.familiar
     const ask = this.deps.store.openAsksFor(job.id, 'stuck').pop()
@@ -600,7 +614,10 @@ export class SquadRouting {
       })
     }
     this.changed()
-    this.follow(job, AGENT_TODO_STATUS)
+    this.follow(
+      job,
+      route ? columnOf(route) : isSquadColumn(job.trigger) ? job.trigger : AGENT_TODO_STATUS
+    )
   }
 
   /**
@@ -667,19 +684,20 @@ export class SquadRouting {
       const queued = this.deps.store.getRoute(routeId)
       if (this.disposed || queued?.state !== 'routing') return
       // A card you handed to a Familiar while it waited on its dependencies goes to them.
+      const column = columnOf(queued)
       const pinned = queued.by === 'you' && queued.familiar ? this.familiar(queued.familiar) : null
       if (pinned) {
-        if (pinned.on && this.candidates().includes(pinned)) {
+        if (pinned.on && this.candidates(column).includes(pinned)) {
           this.claim(routeId, pinned.id, 'you', `You handed it to ${pinned.name}`)
           return
         }
         this.update(routeId, { familiar: null, by: null })
       }
-      const candidates = this.candidates()
+      const candidates = this.candidates(column)
       if (candidates.length === 0) {
         this.update(routeId, {
           state: 'unrouted',
-          reason: 'No switched-on Familiar takes Agent To Do cards'
+          reason: `No switched-on Familiar takes ${describeSquadTrigger(column)}`
         })
         return
       }
@@ -754,7 +772,8 @@ export class SquadRouting {
       job = this.deps.host.startJob({
         familiar,
         spaceId: route.spaceId,
-        cardId: route.cardId
+        cardId: route.cardId,
+        column: columnOf(route)
       })
     } catch (err) {
       // surfaced: the route goes back to unrouted with this as its reason
@@ -818,7 +837,7 @@ export class SquadRouting {
       .listRoutes(['asked'], rec.ask.spaceId)
       .find((r) => r.askId === askId)
     if (!route) throw new Error('That card is no longer waiting on you.')
-    const f = this.requireCandidate(familiar)
+    const f = this.requireCandidate(familiar, columnOf(route))
     this.claim(route.id, f.id, 'you', `You picked ${f.name}`)
     const out = this.deps.store.getRoute(route.id)!
     if (out.state === 'claimed') this.deps.store.setAskState(askId, 'done', this.now())
@@ -828,12 +847,12 @@ export class SquadRouting {
   }
 
   /**
-   * Hand cards straight to a Familiar: a drop on its avatar (R9). A card
+   * Hand cards straight to a Familiar: a drop on its avatar (R9, K14). A card
+   * in a trigger column stays there and the Familiar must hold its trigger; one
    * elsewhere on the board moves into Agent To Do first. A card whose job has
    * started stays with that job.
    */
   assign(spaceId: string, cardIds: string[], familiar: FamiliarId): CardRoute[] {
-    const f = this.requireCandidate(familiar)
     const cards = this.deps.board(spaceId)
     if (!cards) throw new Error("That space's board can't be read.")
     const byId = new Map(cards.map((c) => [c.id, c]))
@@ -842,6 +861,8 @@ export class SquadRouting {
       for (const cardId of cardIds) {
         const card = cards.find((c) => c.id === cardId)
         if (!card) throw new Error(`No card ${cardId} on the board.`)
+        const column = isSquadColumn(card.status) ? card.status : AGENT_TODO_STATUS
+        const f = this.requireCandidate(familiar, column)
         const started = this.deps.store
           .listJobs(['running', 'parked'])
           .find((j) => j.spaceId === spaceId && j.cardId === cardId)
@@ -856,7 +877,7 @@ export class SquadRouting {
         }
         // Route first, then move: the sweep the move sets off finds it held.
         const wait = dependencyWait(card, byId)
-        const route = this.insertRoute(spaceId, card, wait)
+        const route = this.insertRoute(spaceId, card, column, wait)
         if (wait) {
           // Not ready: it waits on its dependencies, then goes to `f`.
           out.push(
@@ -866,18 +887,14 @@ export class SquadRouting {
               reason: this.waitingReason({ ...route, familiar: f.id, by: 'you' }, wait)
             })!
           )
-          if (card.status !== AGENT_TODO_STATUS) {
-            this.deps.moveCard(spaceId, cardId, AGENT_TODO_STATUS)
-          }
+          if (card.status !== column) this.deps.moveCard(spaceId, cardId, column)
           continue
         }
         this.claim(route.id, f.id, 'you', `You handed it to ${f.name}`)
         const claimed = this.deps.store.getRoute(route.id)!
         if (claimed.state !== 'claimed')
           throw new Error(claimed.reason ?? 'It could not be handed over.')
-        if (card.status !== AGENT_TODO_STATUS) {
-          this.deps.moveCard(spaceId, cardId, AGENT_TODO_STATUS)
-        }
+        if (card.status !== column) this.deps.moveCard(spaceId, cardId, column)
         out.push(claimed)
       }
     } finally {
@@ -886,12 +903,12 @@ export class SquadRouting {
     return out
   }
 
-  private requireCandidate(id: FamiliarId): Familiar {
+  private requireCandidate(id: FamiliarId, column: SquadColumnTrigger): Familiar {
     const f = this.familiar(id)
     if (!f) throw new Error(`No Familiar "${id}" in the squad.`)
     if (!f.on) throw new Error(`${f.name} is switched off.`)
-    if (!this.candidates().includes(f)) {
-      throw new Error(`${f.name} doesn't take Agent To Do cards.`)
+    if (!this.candidates(column).includes(f)) {
+      throw new Error(`${f.name} doesn't take ${describeSquadTrigger(column)}.`)
     }
     return f
   }

@@ -67,6 +67,7 @@ import type {
   Job,
   SquadAvatar,
   SquadCardView,
+  SquadEventTrigger,
   SquadList,
   SquadMemoryItem,
   SquadMemoryScope
@@ -490,6 +491,12 @@ export interface IpcInvokeMap {
   'squad:list': () => SquadList
   'squad:avatar-renders': (renders: { familiar: string; png: string }[]) => void
   'squad:set-on': (input: { familiar: string; on: boolean }) => SquadList
+
+  'squad:set-trigger': (input: {
+    familiar: string
+    trigger: SquadEventTrigger
+    held: boolean
+  }) => SquadList
 
   'squad:set-look': (input: { familiar: string; avatar: SquadAvatar }) => SquadList
 

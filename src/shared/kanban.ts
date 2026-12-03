@@ -310,18 +310,25 @@ export interface KanbanCardUpdate {
 export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
   { id: 'blocked', title: 'Blocked', order: 1 },
-  { id: 'todo', title: 'To Do', order: 2 },
-  { id: 'agent-todo', title: 'Agent To Do', order: 3 },
-  { id: 'in-progress', title: 'In Progress', order: 4 },
-  { id: 'in-review', title: 'In Review', order: 5 },
-  { id: 'done', title: 'Done', order: 6 }
+  { id: 'agent-planning', title: 'Agent Planning', order: 2 },
+  { id: 'todo', title: 'To Do', order: 3 },
+  { id: 'agent-todo', title: 'Agent To Do', order: 4 },
+  { id: 'in-progress', title: 'In Progress', order: 5 },
+  { id: 'in-review', title: 'In Review', order: 6 },
+  { id: 'done', title: 'Done', order: 7 }
 ]
+
+/**
+ * The planning column (spec-spec-to-ship K50): cards here are planned by a
+ * Familiar holding the `agent-planning` trigger. Always present, ahead of To Do.
+ */
+export const AGENT_PLANNING_STATUS = 'agent-planning'
 
 /** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
 export const AGENT_TODO_STATUS = 'agent-todo'
 
-/** Current board schema version. v3 added Agent To Do. */
-export const KANBAN_BOARD_VERSION = 3
+/** Current board schema version. v3 added Agent To Do, v4 Agent Planning. */
+export const KANBAN_BOARD_VERSION = 4
 
 /** Special card status used for off-board triage items. */
 export const TRIAGE_STATUS = 'triage'

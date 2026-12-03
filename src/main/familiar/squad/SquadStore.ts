@@ -20,6 +20,7 @@ import type {
   SquadBrief,
   SquadTrigger
 } from '../../../shared/familiar/squad'
+import { isSquadColumn } from '../../../shared/familiar/squad'
 import {
   connectorTables,
   connectorWebhookTable,
@@ -216,6 +217,7 @@ interface RouteRow {
   title: string
   labels: string | null
   workstream: string | null
+  column_id: string | null
   state: string
   familiar: string | null
   by: string | null
@@ -236,6 +238,7 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
   title: 'title',
   labels: 'labels',
   workstream: 'workstream',
+  column: 'column_id',
   state: 'state',
   familiar: 'familiar',
   by: 'by',
@@ -266,6 +269,8 @@ function rowToRoute(row: RouteRow): CardRoute {
   const labels = parseJson<string[]>(row.labels)
   if (labels?.length) route.labels = labels
   if (row.workstream) route.workstream = row.workstream
+  const column = row.column_id ?? undefined
+  if (isSquadColumn(column)) route.column = column
   if (row.familiar) route.familiar = row.familiar
   if (row.by) route.by = row.by as CardRouteBy
   if (row.confidence !== null) route.confidence = row.confidence

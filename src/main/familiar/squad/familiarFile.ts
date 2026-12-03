@@ -14,6 +14,7 @@ import {
   parseSquadSchedule,
   type Familiar,
   type SquadAvatar,
+  type SquadEventTrigger,
   type SquadTrigger
 } from '../../../shared/familiar/squad'
 import { parse as parseFrontmatter } from '../../util/frontmatter'
@@ -84,17 +85,69 @@ function triggers(v: unknown): SquadTrigger[] {
  * has no frontmatter.
  */
 function withKey(raw: string, key: string, value: string): string {
-  const open = raw.match(/^---\r?\n/)
-  const close = open && /\r?\n---(\r?\n|$)/.exec(raw.slice(open[0].length - 1))
-  if (!open || !close) throw new Error('the file has no frontmatter')
-  const end = open[0].length - 1 + close.index
-  const body = raw.slice(open[0].length, Math.max(open[0].length, end))
+  const { start, end } = frontmatterSpan(raw)
+  const body = raw.slice(start, Math.max(start, end))
   const line = `${key}: ${value}`
   const existing = new RegExp(`^${key}:.*(?:\\r?\\n[ \\t]+.*)*$`, 'm')
   const head = existing.test(body)
-    ? open[0] + body.replace(existing, line)
+    ? raw.slice(0, start) + body.replace(existing, line)
     : `${raw.slice(0, end)}\n${line}`
   return head + raw.slice(end)
+}
+
+/** Where the frontmatter's lines start and end in `raw`. Throws when the file has none. */
+function frontmatterSpan(raw: string): { start: number; end: number } {
+  const open = raw.match(/^---\r?\n/)
+  const close = open && /\r?\n---(\r?\n|$)/.exec(raw.slice(open[0].length - 1))
+  if (!open || !close) throw new Error('the file has no frontmatter')
+  return { start: open[0].length, end: open[0].length - 1 + close.index }
+}
+
+/** `raw`'s frontmatter lines passed through `edit`, the rest as written. */
+function editFrontmatter(raw: string, edit: (lines: string) => string): string {
+  const { start, end } = frontmatterSpan(raw)
+  return raw.slice(0, start) + edit(raw.slice(start, Math.max(start, end))) + raw.slice(end)
+}
+
+/**
+ * `raw` holding event trigger `trigger` or not (the Squad tab's "Takes planning
+ * cards"). A block list gains or loses one `- <trigger>` line, so the rest stays
+ * as you wrote it; any other spelling of `triggers:` is written back as one flow
+ * list. Unchanged when the file already says so. Throws when the file has no
+ * frontmatter or its triggers don't parse.
+ */
+export function withEventTrigger(raw: string, trigger: SquadEventTrigger, held: boolean): string {
+  const current = triggers(parseFrontmatter(raw).data.triggers)
+  if (current.includes(trigger) === held) return raw
+  const want = held ? [...current, trigger] : current.filter((t) => t !== trigger)
+  const name = trigger.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const edited = editFrontmatter(raw, (lines) =>
+    held
+      ? lines.replace(
+          /^(triggers:[ \t]*(?:#.*)?\r?\n)([ \t]*)-(?=[ \t])/m,
+          (_m, head: string, indent: string) => `${head}${indent}- ${trigger}\n${indent}-`
+        )
+      : lines.replace(
+          new RegExp(`^[ \\t]*-[ \\t]*(['"]?)${name}\\1[ \\t]*(?:#.*)?(?:\\r?\\n|$)`, 'm'),
+          ''
+        )
+  )
+  if (sameTriggers(triggersOf(edited), want)) return edited
+  return withKey(raw, 'triggers', `[${want.map((t) => JSON.stringify(t)).join(', ')}]`)
+}
+
+const triggersOf = (raw: string): SquadTrigger[] | null => {
+  try {
+    return triggers(parseFrontmatter(raw).data.triggers)
+  } catch {
+    // the surgical edit broke the list: the caller writes it back whole
+    return null
+  }
+}
+
+const sameTriggers = (a: SquadTrigger[] | null, b: SquadTrigger[]): boolean => {
+  const key = (t: SquadTrigger): string => JSON.stringify(t)
+  return !!a && a.length === b.length && b.every((t) => a.some((x) => key(x) === key(t)))
 }
 
 /** `raw` with its frontmatter's `on:` set. Throws when the file has no frontmatter. */

@@ -15,6 +15,7 @@ export interface KanbanStatusMeta {
 const STATUS_META: Record<string, KanbanStatusMeta> = {
   backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
   blocked: { icon: 'i-lucide-octagon-alert', color: 'text-error' },
+  'agent-planning': { icon: 'i-lucide-map', color: 'text-primary' },
   todo: { icon: 'i-lucide-circle', color: 'text-muted' },
   'agent-todo': { icon: 'i-lucide-paw-print', color: 'text-primary' },
   'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-info' },
