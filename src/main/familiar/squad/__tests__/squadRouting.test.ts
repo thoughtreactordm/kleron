@@ -1146,4 +1146,33 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
     expect(h.moves.at(-1)).toEqual({ cardId: 'p1', status: 'agent-planning' })
     expect(routeOf('p1')?.state).toBe('stuck')
   })
+
+  /** A planning job for p1, started: its card is In Progress. */
+  async function planning(): Promise<Job> {
+    planners('cid')
+    h.cards.push(card('p1', 'agent-planning'))
+    h.routing.sweep([SPACE])
+    await settle()
+    const id = routeOf('p1')!.jobId!
+    h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
+    h.routing.sweep([SPACE])
+    h.moves.length = 0
+    return h.store.getJob(id)!
+  }
+
+  it('a finished planning job waits on its plan in In Review, never Verify (WS43-10)', async () => {
+    h.verifies = true
+    const job = await planning()
+    const next = h.store.updateJob(job.id, { state: 'done', endedAt: Date.now() })!
+    h.routing.jobChanged(next, job.state)
+    expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-review' }])
+  })
+
+  it('a plan answered before its job ends keeps the card where the answer put it', async () => {
+    const job = await planning()
+    h.cards[0].status = 'done'
+    const next = h.store.updateJob(job.id, { state: 'done', endedAt: Date.now() })!
+    h.routing.jobChanged(next, job.state)
+    expect(h.moves).toEqual([])
+  })
 })
