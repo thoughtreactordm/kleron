@@ -36,7 +36,7 @@
         :min="16"
         :step="256"
         :placeholder="inheritLabel"
-        class="w-40"
+        class="w-52"
       />
     </UFormField>
 
