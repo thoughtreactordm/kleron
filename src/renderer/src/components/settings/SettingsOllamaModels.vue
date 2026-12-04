@@ -89,7 +89,7 @@
             v-else
             class="truncate text-xs text-muted"
           >
-            {{ details(row.original) }}
+            {{ rowDetails(row.original) }}
           </p>
         </div>
       </template>
@@ -182,6 +182,12 @@
         </div>
       </template>
     </UModal>
+
+    <OllamaModelRuntimeModal
+      v-if="runtimeTarget"
+      v-model:open="runtimeOpen"
+      :model="runtimeTarget"
+    />
   </div>
 </template>
 
@@ -195,6 +201,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
+import OllamaModelRuntimeModal from './OllamaModelRuntimeModal.vue'
+import {
+  describeOllamaModelProfile,
+  normalizeOllamaModelProfiles,
+  ollamaModelKey
+} from '@shared/ollamaRuntime'
 
 const ollama = useOllamaModels()
 const settingsStore = useSettingsStore()
@@ -269,6 +281,11 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
   }
   if (row.size !== undefined) {
     items.push(
+      {
+        label: 'Runtime…',
+        icon: 'i-lucide-sliders-horizontal',
+        onSelect: () => openRuntime(row.id)
+      },
       { label: 'Update', icon: 'i-lucide-arrow-down-to-line', onSelect: () => ollama.pull(row.id) },
       {
         label: 'Delete',
@@ -315,6 +332,28 @@ function pullLabel(pull: PullState): string {
 }
 
 // ── Rows ────────────────────────────────────────────────────────────────────
+
+// ── Runtime profiles (`ollama.modelProfiles`) ───────────────────────────────
+
+const runtimeOpen = ref(false)
+const runtimeTarget = ref('')
+
+function openRuntime(model: string): void {
+  runtimeTarget.value = model
+  runtimeOpen.value = true
+}
+
+const profiles = computed(() =>
+  normalizeOllamaModelProfiles(settingsStore.get('ollama.modelProfiles'))
+)
+
+/** The size and date line, plus what the model's runtime profile changes. */
+function rowDetails(row: ModelRow): string {
+  const runtime = describeOllamaModelProfile(profiles.value[ollamaModelKey(row.id)])
+  const base = details(row)
+  if (runtime.length === 0) return base
+  return [base, `runtime: ${runtime.join(', ')}`].filter(Boolean).join(' · ')
+}
 
 function details(row: ModelRow): string {
   const parts: string[] = []
