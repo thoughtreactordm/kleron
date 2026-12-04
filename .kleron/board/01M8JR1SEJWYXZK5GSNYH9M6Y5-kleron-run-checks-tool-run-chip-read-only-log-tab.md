@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR1SEJWYXZK5GSNYH9M6Y5
 title: '`kleron_run_checks` tool + run chip + read-only log tab + palette command'
-status: todo
+status: in-review
 priority: medium
 labels:
   - v1
@@ -11,9 +11,9 @@ workstream: WS43
 workstreamId: WS43-11
 dependsOn:
   - 01M8JR1E19VWMN1AK594Z8WB6F
-order: 31
+order: 2
 created: '2026-11-29T04:12:14.160Z'
-updated: '2026-11-29T23:32:04.823Z'
+updated: '2026-12-04T20:12:29.800Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 F, `kleron_run_checks` and UI (K26, K27).
 
