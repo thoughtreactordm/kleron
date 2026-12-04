@@ -40,6 +40,8 @@ export interface SquadAsksBackend {
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
   /** Dismiss an open ask; throws when it is gone or no longer open. */
   actOnAsk(id: string, action: 'dismiss'): Promise<SquadAskRecord>
+  /** Close an ask answered elsewhere; a no-op when it is gone or closed. */
+  closeAsk(id: string, state: 'done' | 'dismissed'): void
   fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
   /** `spaceId` is where a Hub job's space note goes; other jobs write to their own space. */
   remember(
@@ -85,6 +87,11 @@ export function fileSquadAsk(jobId: string, input: JobAskInput): SquadAskRecord 
 export async function withdrawSquadAsk(id: string): Promise<void> {
   if (!backend) throw new Error('The squad is off.')
   await backend.actOnAsk(id, 'dismiss')
+}
+
+/** Close a plan ask its approval card answered (WS43-10). A no-op with the squad off. */
+export function closeSquadAsk(id: string, state: 'done' | 'dismissed'): void {
+  backend?.closeAsk(id, state)
 }
 
 export const squadAsk = defineTool({

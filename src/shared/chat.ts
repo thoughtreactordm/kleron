@@ -3,6 +3,7 @@ import type { ArtifactType } from './artifacts'
 import type { ContextCardType } from './contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
 import type { DiffCardFile, DiffOmitted } from './diffCard'
+import type { AgentPlanPayload } from './plans'
 
 // Chat message shapes that cross the process boundary: the main process
 // persists and reads them (ChatDatabase, Hub tools), the renderer renders them.
@@ -130,6 +131,11 @@ export type ChatMessagePart =
       title: string
       version: number
     }
+  /**
+   * A plan `kleron_plan_propose` raised in this chat (spec-spec-to-ship K44):
+   * the approval card, which reads the rest of the plan from its pending row.
+   */
+  | { type: 'plan-approval'; plan: AgentPlanPayload }
   | { type: 'error'; text: string }
   /** A job line in a Familiar's thread (spec-familiar-squad R25): a system row linking the job chat. */
   | { type: 'squad-job-line'; line: SquadJobLine }

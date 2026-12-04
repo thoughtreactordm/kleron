@@ -4,9 +4,20 @@ import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
 import { suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
 import { cardSpecContext } from '../services/specContext'
-import { wikiService } from '../services/WikiService'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
 import type { VerifyStuckInput } from '../../shared/checks'
+import type { PlanTarget } from '../../shared/plans'
+import {
+  approvePlan,
+  planApprovalView,
+  rejectPlan,
+  type PlanDecisionDeps
+} from '../services/plans/decidePlan'
+import { pendingPlansFor } from '../services/plans/planStore'
+import { WikiService, wikiService } from '../services/WikiService'
+import { getSpaceEntry } from './spaceHandlers'
+import { spacePmRoot } from '../kleron-tools/spaces'
+import { closeSquadAsk } from '../kleron-tools/squad'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -22,6 +33,18 @@ export function maybeAutoInitKanban(root: string): void {
     }
   } catch {
     // No project open, unreadable settings, or a write failure — ignore.
+  }
+}
+
+/** The services a plan answer acts on: a Hub ask's space, else the visible one. */
+function planDeps(target: PlanTarget): PlanDecisionDeps {
+  const entry = target.spaceId ? getSpaceEntry(target.spaceId) : null
+  const root = target.spaceId ? (entry ? spacePmRoot(entry) : null) : getPmRoot()
+  if (!root) throw new Error("That plan's space can't be read. Open the space and try again.")
+  return {
+    kanban: kanbanServiceFor(root),
+    wiki: root === getPmRoot() ? wikiService : new WikiService(() => root),
+    store: pendingPlansFor(root)
   }
 }
 
@@ -69,6 +92,22 @@ export function registerKanbanHandlers(): void {
   handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
     verifyFlow.resolveStuck(input)
   )
+
+  // Plan approval (WS43-10, K41, K47): one answer for the chat card and the Needs-you ask.
+  handleIpc('plans:view', (_event, target: PlanTarget) =>
+    planApprovalView(planDeps(target), target.taskId, target.planId)
+  )
+
+  handleIpc('plans:approve', (_event, input) => {
+    const { plan, created } = approvePlan(planDeps(input), input)
+    if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'done')
+    return created.map((c) => c.taskId)
+  })
+
+  handleIpc('plans:reject', (_event, input) => {
+    const { plan } = rejectPlan(planDeps(input), input)
+    if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'dismissed')
+  })
 
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })

@@ -10,6 +10,7 @@ import {
   groupSpecRefs,
   insertSection,
   locateAnchor,
+  markSectionRejected,
   parseSpecRef,
   removeSection
 } from '../wikiAnchors'
@@ -380,5 +381,35 @@ describe('section writes (K10)', () => {
       'csv-writer-3'
     )
     expect(freeBlockId('CSV writer', [undefined])).toBe('csv-writer')
+  })
+})
+
+describe('markSectionRejected', () => {
+  const body = ['# S', '', '## Plan ^p1', '', 'Body.', '', '## Next', '', 'More.'].join('\n')
+
+  it('marks the heading and quotes the note under it, keeping the section', () => {
+    const out = markSectionRejected(body, 'p1', 'No.')!
+    expect(out).toBe(
+      [
+        '# S',
+        '',
+        '## Plan (rejected) ^p1',
+        '',
+        '> **Rejected.** No.',
+        '',
+        'Body.',
+        '',
+        '## Next',
+        '',
+        'More.'
+      ].join('\n')
+    )
+    expect(findAnchor(out, 'block', 'p1').found).toBe(true)
+  })
+
+  it('is idempotent, and null for a missing id', () => {
+    const once = markSectionRejected(body, 'p1', 'No.')!
+    expect(markSectionRejected(once, 'p1', 'Again.')).toBe(once)
+    expect(markSectionRejected(body, 'nope', 'x')).toBeNull()
   })
 })

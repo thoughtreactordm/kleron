@@ -231,6 +231,16 @@
           />
         </template>
 
+        <!-- A plan: picked and answered on its own card, which closes the ask (WS43-10). -->
+        <PlanApproval
+          v-else-if="ask.ask.kind === 'plan'"
+          :task-id="ask.ask.taskId"
+          :plan-id="ask.ask.planId"
+          :space-id="ask.spaceId ?? undefined"
+          class="me-1.5 basis-full"
+          @answered="squad.refresh()"
+        />
+
         <template v-else-if="ask.ask.kind === 'handoff'">
           <UButton
             icon="i-lucide-file-plus"
@@ -276,6 +286,7 @@ import type { SquadAskView } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
 import SquadStuckActions from '@renderer/components/chat/squad/SquadStuckActions.vue'
+import PlanApproval from '@renderer/components/kanban/PlanApproval.vue'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useBusyAction } from '@renderer/composables/useBusyAction'
