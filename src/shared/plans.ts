@@ -101,3 +101,47 @@ export type PlanApprovalView =
   | { state: 'replaced' }
   /** Rejected, or its card is gone. */
   | { state: 'closed' }
+
+/** What the planning prompt is told about the card it plans. */
+export interface PlanningSubject {
+  taskId: string
+  /** The card's `specRef` (`doc#anchor`), when it points at a spec section or phase. */
+  specRef?: string
+  /** The card's workstream tag, whose spec (if any) is where a new plan section goes. */
+  workstream?: string
+  /** The workstream's spec doc, when the caller already knows it. */
+  workstreamSpec?: string
+}
+
+/**
+ * The planning prompt (spec-spec-to-ship §v1 B-lite, K6, K10), shared by a
+ * squad planning job's brief and the squad-off planning chat (K9), so both
+ * plan the same way. Markdown lines, without a heading.
+ */
+export function planningPrompt(s: PlanningSubject): string[] {
+  const spec = s.specRef?.trim()
+  const wsSpec = s.workstreamSpec?.trim()
+  const ws = s.workstream?.trim()
+  const where = spec
+    ? `It points at \`${spec}\`: cut that section (or phase) into cards. Read the section and what it depends on, plan under it (\`anchor\`), and keep to its scope.`
+    : 'It points at no spec section: expand the idea. Work out what it means in this codebase, then plan it.'
+  const docHint = spec
+    ? `\`spec\` is \`${spec.split('#')[0]}\` and \`anchor\` the section it cites.`
+    : wsSpec
+      ? `\`spec\` is \`${wsSpec}\`, the workstream's spec; leave \`anchor\` out to add a new section.`
+      : ws
+        ? `\`spec\` is workstream ${ws}'s spec (\`kleron_workstream_list\` names it). With none, name a new doc and Kleron creates \`plan-<slug>\` for it.`
+        : 'With no spec to plan in, name a new doc and Kleron creates `plan-<slug>` for it.'
+  return [
+    `Plan card \`${s.taskId}\`. Don't work it: no code, no commits, no file edits.`,
+    '',
+    where,
+    '',
+    '1. Read the card (`kleron_kanban_get_card`), its spec section or the workstream spec (`kleron_wiki_read`), and the related cards in the workstream (`kleron_kanban_list_cards`). Read the code the plan touches.',
+    '2. Write one plan section: small and concrete. Say what changes, in what order, and cite the files by workspace-relative path. No restating the spec.',
+    `3. Propose the cards: each one a reviewable unit with what "done" means, an \`anchor\` (a heading of your plan, or the spec heading, \`^block-id\` or decision id it implements), a \`lane\` (\`agent-todo\` for work an agent can take alone, \`todo\` for the owner's) and \`dependsOn\` for the cards it waits on. At most ${PLAN_CARDS_MAX}: a bigger plan proposes its first phase plus a card to plan the rest.`,
+    `4. Call \`kleron_plan_propose\` exactly once, with \`taskId\` \`${s.taskId}\`. ${docHint}`,
+    '',
+    'Never create, move or edit cards yourself: the owner approves the plan, and approval cuts the cards and closes this one. After `kleron_plan_propose` returns, stop, with one line saying the plan is waiting for approval.'
+  ]
+}

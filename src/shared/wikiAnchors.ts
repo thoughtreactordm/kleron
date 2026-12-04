@@ -405,11 +405,13 @@ function scanLines(body: string): ScannedLine[] {
   })
 }
 
-function blockIdOf(text: string): string | null {
+/** The Obsidian block id a line ends in (`… ^id`), without the caret. */
+export function blockIdOf(text: string): string | null {
   return BLOCK_ID.exec(text)?.[1] ?? null
 }
 
-function stripBlockId(text: string): string {
+/** The line without its trailing block id. */
+export function stripBlockId(text: string): string {
   return text.replace(BLOCK_ID, '').trimEnd()
 }
 

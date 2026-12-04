@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR18RJGMW815AA7GR7DS7D
 title: '`kleron_plan_propose` tool + pending-plan store + `plan` ask kind'
-status: todo
+status: in-review
 priority: high
 labels:
   - v1
@@ -11,9 +11,9 @@ workstreamId: WS43-8
 dependsOn:
   - 01M8JR0V6PHV6F751NPCSYF47A
   - 01M8JR06EKS53WE9T2C6697WWR
-order: 28
+order: 5
 created: '2026-11-29T04:11:57.072Z'
-updated: '2026-11-29T23:32:04.646Z'
+updated: '2026-12-04T14:48:20.735Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 B-lite, `kleron_plan_propose` (K10, K43).
 

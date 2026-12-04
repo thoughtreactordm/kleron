@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR0BXHFEX45998Z0K82P5A
 title: '`.kleron/checks.json`: schema, loader, suggestion banner, Verify column'
-status: todo
+status: in-review
 priority: high
 labels:
   - v1
@@ -10,9 +10,9 @@ workstream: WS43
 workstreamId: WS43-3
 dependsOn:
   - 01M8JR00RE2FBN81G9YSCPY8AH
-order: 23
+order: 1
 created: '2026-11-29T04:11:27.535Z'
-updated: '2026-11-29T23:32:04.370Z'
+updated: '2026-12-03T21:19:10.867Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 F (K24, K45, K62, K65).
 

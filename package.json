@@ -28,7 +28,7 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "mock": "node scripts/mocks/build.mjs",
-    "test-project": "vite-node scripts/test-project.mjs --",
+    "test-project": "vite-node --config vitest.config.ts scripts/test-project.mjs --",
     "dev:inspect": "electron-vite dev --inspect",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",

@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR204ZB9RT4KX2M1CVXG0M
 title: Planning prompt + squad-off planning kickoff (watched chat)
-status: todo
+status: in-review
 priority: medium
 labels:
   - v1
@@ -10,9 +10,9 @@ workstream: WS43
 workstreamId: WS43-12
 dependsOn:
   - 01M8JR1MY69P5Q8MYAZPGX1GKQ
-order: 32
+order: 6
 created: '2026-11-29T04:12:21.021Z'
-updated: '2026-11-29T23:32:04.873Z'
+updated: '2026-12-04T20:41:46.447Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 B-lite, Squad off and Planning prompt (K6, K9, K10).
 

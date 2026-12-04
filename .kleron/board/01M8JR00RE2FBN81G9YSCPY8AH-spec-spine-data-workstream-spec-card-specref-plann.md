@@ -3,7 +3,7 @@ taskId: 01M8JR00RE2FBN81G9YSCPY8AH
 title: >-
   Spec spine data: workstream `spec`, card `specRef`/`plannedFrom`/`planned`,
   MCP fields
-status: in-progress
+status: done
 priority: high
 labels:
   - v1
@@ -12,7 +12,7 @@ workstream: WS43
 workstreamId: WS43-1
 order: 0
 created: '2026-11-29T04:11:16.108Z'
-updated: '2026-11-29T23:32:24.659Z'
+updated: '2026-12-02T21:04:55.561Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 A (K5, K34, K40, K47).
 

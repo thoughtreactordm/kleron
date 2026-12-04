@@ -38,7 +38,7 @@ describe('playbookFor', () => {
   })
 
   it('a planning job works the planning section, and a card job leaves it out', () => {
-    const plan = playbookFor(cid, { ...card, planning: true })
+    const plan = playbookFor(cid, { ...card, planning: { taskId: '01TEST' } })
     expect(plan).toContain('### Agent Planning cards')
     expect(plan).not.toContain('### Agent To Do cards')
     expect(plan).toContain('### Hand back when')
@@ -110,5 +110,19 @@ describe('playbookFor', () => {
 
   it('still says when there is no playbook', () => {
     expect(jobBrief({ ...vivi, playbook: '' }, card)).toContain('(No playbook yet.)')
+  })
+})
+
+describe('jobBrief planning (WS43-12)', () => {
+  it("gives a planning job the shared planning prompt with the card's id and spec", () => {
+    const brief = jobBrief(cid, {
+      ...card,
+      planning: { taskId: '01PLAN', specRef: 'spec-x#K6' }
+    })
+    expect(brief).toContain('## The card to plan: Fix the thing')
+    expect(brief).toContain('## Planning')
+    expect(brief).toContain('Plan card `01PLAN`')
+    expect(brief).toContain('`kleron_plan_propose` exactly once')
+    expect(brief).toContain('`spec-x#K6`')
   })
 })

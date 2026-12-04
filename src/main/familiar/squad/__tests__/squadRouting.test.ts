@@ -1074,7 +1074,8 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
     const job = h.store.getJob(route.jobId!)!
     expect(job.trigger).toBe('agent-planning')
     expect(job.brief).toContain('## The card to plan')
-    expect(job.brief).toContain('Plan this card. Do not work it.')
+    expect(job.brief).toContain('Plan card `p1`')
+    expect(job.brief).toContain('`kleron_plan_propose` exactly once')
   })
 
   it('Jev picks among several holders, and only among them', async () => {
