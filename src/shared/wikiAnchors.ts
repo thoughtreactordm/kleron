@@ -100,11 +100,13 @@ export function anchorSlug(heading: string): string {
  * Give the heading matching `sectionHeading` a block id. A heading that
  * already has one keeps it (ids are never rewritten); otherwise `^<slug>` is
  * appended, with `-2`, `-3`… on collision. `body` is null when nothing
- * changed; the result is null when no heading matches.
+ * changed; the result is null when no heading matches. `taken` adds ids from
+ * outside `body` (the rest of a doc it will be spliced into) to the collision check.
  */
 export function addHeadingAnchor(
   body: string,
-  sectionHeading: string
+  sectionHeading: string,
+  taken?: ReadonlySet<string>
 ): { body: string | null; id: string; line: number; created: boolean } | null {
   const wanted = normalizeWikiKey(stripBlockId(sectionHeading.trim().replace(/^#+\s*/, '')))
   if (!wanted) return null
@@ -118,15 +120,148 @@ export function addHeadingAnchor(
   const existing = blockIdOf(line.text)
   if (existing) return { body: null, id: existing, line: index + 1, created: false }
 
-  const taken = blockIdsIn(body)
-  const slug = anchorSlug(stripBlockId(line.heading!.text))
-  let id = slug
-  for (let n = 2; taken.has(id); n++) id = `${slug}-${n}`
+  const id = freeBlockId(stripBlockId(line.heading!.text), [blockIdsIn(body), taken])
 
   const raw = body.split('\n')
   const cr = raw[index].endsWith('\r') ? '\r' : ''
   raw[index] = `${raw[index].trimEnd()} ^${id}${cr}`
   return { body: raw.join('\n'), id, line: index + 1, created: true }
+}
+
+/** A block id for `heading` that none of `taken` (lowercased ids) holds: its slug, else `-2`, `-3`… */
+export function freeBlockId(
+  heading: string,
+  taken: ReadonlyArray<ReadonlySet<string> | undefined>
+): string {
+  const slug = anchorSlug(heading)
+  const has = (id: string): boolean => taken.some((set) => set?.has(id.toLowerCase()))
+  let id = slug
+  for (let n = 2; has(id); n++) id = `${slug}-${n}`
+  return id
+}
+
+// ── Section writes (K10) ─────────────────────────────────────────────────────
+
+/**
+ * Find what `anchor` (the part of a specRef after `#`, or a heading's text)
+ * names in `body`: `^id` a block, a decision id its row, anything else a
+ * heading, which gets a block id when it has none (`body` comes back with it
+ * written; `taken` as for {@link addHeadingAnchor}). Null when nothing matches.
+ */
+export function locateAnchor(
+  body: string,
+  anchor: string,
+  taken?: ReadonlySet<string>
+): { body: string; kind: WikiAnchorKind; id: string } | null {
+  const a = anchor.trim()
+  if (!a) return null
+  if (a.startsWith('^')) {
+    const id = a.slice(1).trim()
+    return id && findAnchor(body, 'block', id).found ? { body, kind: 'block', id } : null
+  }
+  if (DECISION_ID.test(a) && findAnchor(body, 'decision', a).found) {
+    return { body, kind: 'decision', id: a }
+  }
+  const edit = addHeadingAnchor(body, a, taken)
+  return edit ? { body: edit.body ?? body, kind: 'block', id: edit.id } : null
+}
+
+/** The specRef for an anchor in `doc`: `doc#H21` or `doc#^id`. */
+export function specRefOf(doc: string, kind: WikiAnchorKind, id: string): string {
+  return `${doc}#${kind === 'block' ? '^' : ''}${id}`
+}
+
+/**
+ * Splice a new section into `body`: `title` as a heading carrying block id
+ * `id`, then `markdown` with its headings shifted below that heading so the
+ * section stays one piece. Under `under` (a decision row, or a block or
+ * heading with an id) it goes at the end of the section holding that anchor,
+ * one level deeper; with no `under`, at the end of the doc as a level-2
+ * heading. Null when `under` isn't in the body.
+ */
+export function insertSection(
+  body: string,
+  input: {
+    under?: { kind: WikiAnchorKind; id: string }
+    title: string
+    id: string
+    markdown: string
+  }
+): { body: string; line: number } | null {
+  const lines = scanLines(body)
+  let at = lines.length
+  let level = 2
+  if (input.under) {
+    const hit = findAnchor(body, input.under.kind, input.under.id)
+    if (!hit.found || hit.line === null) return null
+    // The heading of the section holding the anchor: the anchor's own line
+    // when it is a heading, else the nearest one above it.
+    let head = hit.line - 1
+    if (input.under.kind === 'block') {
+      // findBlock reports where a paragraph starts; the id sits at its end.
+      head = lines.findIndex((l) => !l.fenced && blockIdOf(l.text) === input.under!.id)
+    }
+    while (head >= 0 && !lines[head].heading) head--
+    if (head >= 0) {
+      const headLevel = lines[head].heading!.level
+      level = Math.min(headLevel + 1, 6)
+      at = head + 1
+      while (at < lines.length && !(lines[at].heading && lines[at].heading!.level <= headLevel)) {
+        at++
+      }
+    }
+  }
+  // Drop the blank lines the section ended on; the new one brings its own.
+  let end = at
+  while (end > 0 && isBlank(lines[end - 1])) end--
+
+  const raw = body.split('\n')
+  const before = raw.slice(0, end)
+  const after = raw.slice(at)
+  const title = stripBlockId(input.title.trim().replace(/^#+\s*/, ''))
+  const section = [
+    `${'#'.repeat(level)} ${title} ^${input.id}`,
+    '',
+    ...shiftHeadings(input.markdown.trim(), level).split('\n')
+  ]
+  const out = [...before, ...(before.length ? [''] : []), ...section, ...(after.length ? [''] : [])]
+  return { body: [...out, ...after].join('\n'), line: before.length + (before.length ? 2 : 1) }
+}
+
+/**
+ * Remove the section headed by the heading carrying block id `id` (up to the
+ * next heading at its level or above), with the blank line before it. Null
+ * when no heading carries that id.
+ */
+export function removeSection(body: string, id: string): string | null {
+  const lines = scanLines(body)
+  const head = lines.findIndex((l) => !l.fenced && l.heading && blockIdOf(l.text) === id)
+  if (head < 0) return null
+  const level = lines[head].heading!.level
+  let end = head + 1
+  while (end < lines.length && !(lines[end].heading && lines[end].heading!.level <= level)) end++
+  let start = head
+  while (start > 0 && isBlank(lines[start - 1])) start--
+  // Keep one blank line between what was before and what follows.
+  const raw = body.split('\n')
+  const keep = start > 0 && end < raw.length ? [''] : []
+  return [...raw.slice(0, start), ...keep, ...raw.slice(end)].join('\n')
+}
+
+/** Shift markdown headings so the shallowest sits one level below `parent` (capped at 6). */
+function shiftHeadings(markdown: string, parent: number): string {
+  const lines = scanLines(markdown)
+  const levels = lines.flatMap((l) => (l.heading ? [l.heading.level] : []))
+  if (!levels.length) return markdown
+  const delta = parent + 1 - Math.min(...levels)
+  if (delta === 0) return markdown
+  const raw = markdown.split('\n')
+  lines.forEach((l, i) => {
+    if (!l.heading) return
+    const next = Math.max(1, Math.min(6, l.heading.level + delta))
+    raw[i] = raw[i].replace(/^( {0,3})#{1,6}/, `$1${'#'.repeat(next)}`)
+  })
+  return raw.join('\n')
 }
 
 // ── Picker options and titles (K5) ───────────────────────────────────────────

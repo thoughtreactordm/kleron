@@ -6,8 +6,12 @@ import {
   listSpecAnchors,
   blockIdsIn,
   findAnchor,
+  freeBlockId,
   groupSpecRefs,
-  parseSpecRef
+  insertSection,
+  locateAnchor,
+  parseSpecRef,
+  removeSection
 } from '../wikiAnchors'
 import { parseWikilinks } from '../wiki'
 
@@ -276,5 +280,105 @@ describe('anchorTitle', () => {
     const title = anchorTitle('block', 'x', 'word '.repeat(40))
     expect(title.length).toBeLessThanOrEqual(80)
     expect(title.endsWith('…')).toBe(true)
+  })
+})
+
+describe('section writes (K10)', () => {
+  const DOC = [
+    '# Spec',
+    '',
+    '## Decisions',
+    '',
+    '| Id | Decision |',
+    '| --- | --- |',
+    '| K10 | The plan lives in the wiki. |',
+    '',
+    '## Export ^export',
+    '',
+    'Streams to disk.',
+    '',
+    '### Detail',
+    '',
+    'More.',
+    '',
+    '## Later',
+    '',
+    'Tail.'
+  ].join('\n')
+
+  it('appends a level-2 section with its id at the end of the doc', () => {
+    const out = insertSection(DOC, { title: 'Plan', id: 'plan', markdown: 'Do it.' })!
+    expect(out.body.endsWith('Tail.\n\n## Plan ^plan\n\nDo it.')).toBe(true)
+    expect(out.body.split('\n')[out.line - 1]).toBe('## Plan ^plan')
+    expect(findAnchor(out.body, 'block', 'plan').excerpt).toContain('Do it.')
+  })
+
+  it('goes at the end of the anchored section, one level deeper, with its headings shifted', () => {
+    const out = insertSection(DOC, {
+      under: { kind: 'block', id: 'export' },
+      title: 'Plan',
+      id: 'plan',
+      markdown: '# Steps\n\nOne.\n\n## Sub\n\nTwo.'
+    })!
+    const lines = out.body.split('\n')
+    const at = lines.indexOf('### Plan ^plan')
+    expect(at).toBeGreaterThan(lines.indexOf('More.'))
+    expect(at).toBeLessThan(lines.indexOf('## Later'))
+    expect(lines).toContain('#### Steps')
+    expect(lines).toContain('##### Sub')
+    expect(lines[lines.indexOf('## Later') - 1]).toBe('')
+    // The section reads as one piece and stops before Later.
+    const excerpt = findAnchor(out.body, 'block', 'plan').excerpt
+    expect(excerpt).toContain('Two.')
+    expect(excerpt).not.toContain('Tail.')
+  })
+
+  it('plans under a decision row in the section holding it', () => {
+    const out = insertSection(DOC, {
+      under: { kind: 'decision', id: 'K10' },
+      title: 'Plan',
+      id: 'plan',
+      markdown: 'x'
+    })!
+    const lines = out.body.split('\n')
+    expect(lines.indexOf('### Plan ^plan')).toBeLessThan(lines.indexOf('## Export ^export'))
+    expect(
+      insertSection(DOC, {
+        under: { kind: 'decision', id: 'Z9' },
+        title: 'P',
+        id: 'p',
+        markdown: 'x'
+      })
+    ).toBeNull()
+  })
+
+  it('removes a section by its heading id, and leaves the rest whole', () => {
+    const added = insertSection(DOC, {
+      under: { kind: 'block', id: 'export' },
+      title: 'Plan',
+      id: 'plan',
+      markdown: 'Body.'
+    })!.body
+    expect(removeSection(added, 'plan')).toBe(DOC)
+    expect(removeSection(DOC, 'nope')).toBeNull()
+    const tail = insertSection(DOC, { title: 'Plan', id: 'plan', markdown: 'x' })!.body
+    expect(removeSection(tail, 'plan')).toBe(DOC)
+  })
+
+  it('locates blocks, decisions and headings, giving a heading an id', () => {
+    expect(locateAnchor(DOC, '^export')).toMatchObject({ kind: 'block', id: 'export', body: DOC })
+    expect(locateAnchor(DOC, 'K10')).toMatchObject({ kind: 'decision', id: 'K10' })
+    const hit = locateAnchor(DOC, 'Detail', new Set(['detail']))!
+    expect(hit).toMatchObject({ kind: 'block', id: 'detail-2' })
+    expect(hit.body).toContain('### Detail ^detail-2')
+    expect(locateAnchor(DOC, '^missing')).toBeNull()
+    expect(locateAnchor(DOC, 'Nowhere')).toBeNull()
+  })
+
+  it('picks a block id none of the sets hold', () => {
+    expect(freeBlockId('CSV writer', [new Set(['csv-writer']), new Set(['csv-writer-2'])])).toBe(
+      'csv-writer-3'
+    )
+    expect(freeBlockId('CSV writer', [undefined])).toBe('csv-writer')
   })
 })
