@@ -1,7 +1,7 @@
 ---
 taskId: 01M8R2N1H71N2P8R2742ADBTYY
 title: 'Decompose SquadHost.ts + squadMain.ts (scheduling, asks, polling, allowance)'
-status: blocked
+status: in-progress
 priority: low
 labels:
   - hardening
@@ -13,9 +13,9 @@ workstreamDependsOn:
   - WS43
 dependsOn:
   - 01M8R2MBPKMXVTQ5T5TAYKJN9P
-order: 2
+order: 1
 created: '2026-12-01T05:53:42.949Z'
-updated: '2026-12-01T18:28:28.749Z'
+updated: '2026-12-04T21:13:21.335Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream B → B4, last bullet (placeholder `MOD-5`).
 

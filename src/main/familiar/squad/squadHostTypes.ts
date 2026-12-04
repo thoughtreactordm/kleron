@@ -1,0 +1,233 @@
+// familiar/squad/squadHostTypes.ts — the SquadHost's shapes, and the small core
+// its parts share (`HostCore`). The host is split along four seams: pumping
+// (`squadPump.ts`), asks and hand-offs (`squadHostAsks.ts`), PR polling
+// (`squadReviews.ts`) and the allowance (`squadAllowance.ts`). `SquadHost.ts`
+// composes them and re-exports everything here. Electron-free.
+
+import { monotonicFactory } from 'ulid'
+import type { AgentBrand } from '../../../shared/adapters/types'
+import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
+import type {
+  CardHandoff,
+  FamiliarId,
+  Job,
+  JobPrState,
+  JobState,
+  SquadAsk,
+  SquadAskRecord,
+  SquadColumnTrigger,
+  SquadScheduleTrigger,
+  SquadSnapshot
+} from '../../../shared/familiar/squad'
+import type { FamiliarsSkip, SpaceEntry } from '../../../shared/spaces'
+import type {
+  DispatchReport,
+  HubDispatchInput,
+  HubDispatchOutcome,
+  HubJobDispatchInput
+} from '../../kleron-tools/hub'
+import type { BriefAttention } from './crossSpaceBrief'
+import type { LandResult } from './landJob'
+import type { SquadMemory } from './SquadMemory'
+import type { DeleteTarget, PostTarget } from './squadAsks'
+import type { JobPatch, SquadStore } from './SquadStore'
+
+// Monotonic: jobs claimed in the same millisecond keep their order (`ORDER BY created_at, id`).
+export const ulid = monotonicFactory()
+
+/** The caps a start checks (§5). Defaults with no ceilings (R7). */
+export interface SquadCaps {
+  maxDomains: number
+  maxConcurrent: number
+  allowanceUsdPerWeek: number
+  /** 0–1: no new job starts once a subscription window is this full. */
+  quotaReserve: number
+  maxTries: number
+}
+
+/** A board card as a job reads it. */
+export interface SquadCard {
+  id: string
+  /** The workstream id, e.g. `WS9-4`: it names the branch (R17). */
+  ref?: string
+  /** The workstream tag, e.g. `WS9`: a card the job files joins it by default. */
+  workstream?: string
+  /** The workstream's integration branch: the job is cut from it and lands on it. */
+  integrationBranch?: string
+  /** The workstream's spec doc: where a planning job's plan goes. */
+  workstreamSpec?: string
+  /** The card's `specRef`: the spec section a planning job cuts into cards. */
+  specRef?: string
+  /** The card's labels: memory keys match them (U25). */
+  labels?: string[]
+  title: string
+  body: string
+}
+
+/** A card a job files into Agent To Do for another domain (R32). No recipient: routing picks. */
+export interface HandoffInput {
+  title: string
+  /** The context the receiving job needs. */
+  body: string
+  /** Defaults to the workstream of the card the job works. */
+  workstream?: string
+  labels?: string[]
+}
+
+/** A filed hand-off, or the ask it became past the depth (R33). */
+export type HandoffOutcome = { filed: CardHandoff; card: SquadCard } | { asked: SquadAskRecord }
+
+/** A job chat's state, read from its space's chat db and the window's status report. */
+export interface JobChatState {
+  report: DispatchReport
+  /** What the chat has cost so far. */
+  costUsd: number
+  /** The latest agent message, for the checkpoint. */
+  lastReply: string | null
+}
+
+export interface SquadHostDeps {
+  store: SquadStore
+  squad(): SquadSnapshot
+  caps(): SquadCaps
+  space(spaceId: string): SpaceEntry | null
+  /**
+   * Why Familiars' automatic runs skip the space (switched off, no git), or
+   * null. A schedule slot's job that never ran is dropped there, not stuck.
+   */
+  familiarsSkip?(spaceId: string): Promise<FamiliarsSkip | null>
+  card(spaceId: string, cardId: string): SquadCard | null
+  /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
+  fileCard?(spaceId: string, input: HandoffInput): SquadCard
+  /** Hub dispatch (`HubChatsBackend.dispatch`). */
+  dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
+  /**
+   * Start a Hub job's chat in the Hub (`HubChatsBackend.dispatchHub`). Without
+   * it, a Hub job can't start.
+   */
+  dispatchHub?(input: HubJobDispatchInput): Promise<HubDispatchOutcome>
+  /** The live spaces' chats waiting on a prompt: the brief's Needs you lists them. */
+  attention?(): BriefAttention[]
+  /** Null when no live space holds the chat. */
+  readChat(chatId: string): JobChatState | null
+  /** Stop the chat's running turn. */
+  stopChat(chatId: string): void
+  /**
+   * End the chat's agent session, so its next message starts one fresh: out of
+   * the unattended mode and the squad's gate (Take over, U14).
+   */
+  endChat?(chatId: string): void
+  /** Hand a job's worktree to you: its squad hooks come out (Take over, U14). */
+  releaseWorktree?(worktree: string): Promise<void>
+  /**
+   * Fast-forward a finished job's base to its branch (`landJob.ts`). Without
+   * it, a job with a base ends in review for you to merge.
+   */
+  land?(job: Job & { base: string; worktree: string }): Promise<LandResult>
+  /** Subscription meters (`providerUsage`) for the quota reserve. */
+  usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
+  act?: SquadAskActions
+  /** The squad's memory (§9). Without it, remember and recall say memory is off. */
+  memory?: SquadMemory
+  /**
+   * Where an in-review job's PR stands on GitHub (R27); null when GitHub can't
+   * say. Without it, a PR stays in review until you end the job yourself.
+   */
+  prState?(job: Job): Promise<JobPrState | null>
+  now?: () => number
+  /** Called after any job or pause changes. */
+  onChange?: () => void
+  /**
+   * Called when a job moves to another state, with the one it left and the job
+   * as it was: card jobs move their card (R27), and the thread gets a line.
+   */
+  onJobState?: (job: Job, from: JobState, before: Job) => void
+  /** Called when a job's ask lands in Needs you: the Familiar's thread gets a line (R25). */
+  onAsk?: (rec: SquadAskRecord, job: Job) => void
+}
+
+/** The host actions behind an ask's buttons, run in the job's space. */
+export interface SquadAskActions {
+  /** Send: post `draft` to `target` as you. */
+  post(job: Job, target: PostTarget, draft: string): Promise<void>
+  /** Delete: remove what the ask names. */
+  remove(job: Job, target: DeleteTarget): Promise<void>
+}
+
+/** A job's hand-back, as `kleron_squad_ask` takes it (§6.2). */
+export type JobAskInput =
+  | { kind: 'post'; target: string; draft: string }
+  | { kind: 'delete'; what: string; target: string }
+  | { kind: 'spend'; why: string; usd?: number }
+  | { kind: 'stuck'; note: string }
+  /** A plan to approve, filed by `kleron_plan_propose` (K43), never by `kleron_squad_ask`. */
+  | Omit<Extract<SquadAsk, { kind: 'plan' }>, 'jobId'>
+
+/** A click on an ask: its action (Send, Delete, Allow once, or OK for a stuck note), or Dismiss. */
+export type AskAction = 'do' | 'dismiss'
+
+export interface StartJobInput {
+  familiar: FamiliarId
+  /** {@link HUB_JOB_SPACE} for a Hub job: only the brief's schedule slot runs there (U34). */
+  spaceId: string
+  /** A card job. Without it, `message` is the job, or else `schedule`. */
+  cardId?: string
+  /** The trigger column a card job was routed from (K18): Agent Planning plans it. Default Agent To Do. */
+  column?: SquadColumnTrigger
+  message?: string
+  /** A schedule slot (WS37-18): the trigger that fired, and the slot it fired for. */
+  schedule?: { trigger: SquadScheduleTrigger; slot: number }
+}
+
+/**
+ * What the host's parts share: its deps, its clock, and the job writes every
+ * part makes. `SquadHost` builds it; the parts never import the host itself.
+ */
+export interface HostCore {
+  readonly deps: SquadHostDeps
+  now(): number
+  /** Write a job, then tell `onChange`, and `onJobState` when its state moved. */
+  update(id: string, patch: JobPatch): Job | null
+  /** End a job as stuck, its stuck ask in Needs you first (U17). */
+  stick(job: Job, waitReason: string, note: string, patch?: JobPatch): void
+  /** Read running jobs, then start what the caps allow. */
+  pump(): Promise<void>
+  /** A Familiar's display name, or its id. */
+  nameOf(id: FamiliarId): string
+  /** The job by id, or a throw that names it. */
+  jobOf(id: string): Job
+}
+
+/** How often running jobs are read and waiting ones retried. */
+export const SQUAD_PUMP_MS = 15_000
+
+/** How long a running job's chat may stay unreadable before the job parks as lost. */
+export const LOST_AFTER_MS = 2 * 60_000
+
+/** The checkpoint keeps this much of the latest reply. */
+export const CHECKPOINT_MAX = 2_000
+
+export const truncate = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text
+
+/** Cost and checkpoint from the chat's latest state. */
+export function jobProgress(job: Job, chat: JobChatState, now: number): JobPatch {
+  const patch: JobPatch = {}
+  const cost = job.costBaseUsd + chat.costUsd
+  if (cost !== job.costUsd) patch.costUsd = cost
+  const summary = chat.lastReply ? truncate(chat.lastReply.trim(), CHECKPOINT_MAX) : null
+  if (summary && summary !== job.checkpoint?.summary) {
+    patch.checkpoint = { summary, at: now }
+  }
+  return patch
+}
+
+/** A Familiar's `agent` as a brand and model: `claude:sonnet`, or just `claude`. */
+export function parseFamiliarAgent(agent: string | null): { brand?: string; model?: string } {
+  const text = agent?.trim()
+  if (!text) return {}
+  const at = text.indexOf(':')
+  if (at === -1) return { brand: text }
+  return { brand: text.slice(0, at), model: text.slice(at + 1) || undefined }
+}

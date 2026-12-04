@@ -32,14 +32,19 @@
       "order": 5
     },
     {
+      "id": "verify",
+      "title": "Verify",
+      "order": 6
+    },
+    {
       "id": "in-review",
       "title": "In Review",
-      "order": 6
+      "order": 7
     },
     {
       "id": "done",
       "title": "Done",
-      "order": 7
+      "order": 8
     }
   ]
 }

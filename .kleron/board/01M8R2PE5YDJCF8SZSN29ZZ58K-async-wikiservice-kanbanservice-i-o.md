@@ -1,7 +1,7 @@
 ---
 taskId: 01M8R2PE5YDJCF8SZSN29ZZ58K
 title: Async WikiService & KanbanService I/O
-status: todo
+status: in-progress
 priority: low
 labels:
   - hardening
@@ -13,11 +13,10 @@ workstreamDependsOn:
   - WS43
 dependsOn:
   - 01M8R2P9FVSVEEWN31A72WGMYS
-order: 129
+order: 2
 created: '2026-12-01T05:54:28.668Z'
-updated: '2026-12-01T21:09:43.776Z'
+updated: '2026-12-04T21:13:42.496Z'
 ---
-
 Spec: [[spec-codebase-hardening]] §4 Stream C → C2, first bullet, last sentence (placeholder `PRF-4`, D7).
 
 **Gated on WS43 v1 merging.** WS43 edits both `WikiService.ts` and `KanbanService.ts`. Wait for v1, or rebase cleanly on `ws43/integration`.
