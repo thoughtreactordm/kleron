@@ -98,6 +98,7 @@ export type ShortcutAction =
   | 'kanban.moveCardLeft'
   | 'kanban.moveCardRight'
   | 'kanban.renameCard'
+  | 'checks.run'
   | 'wiki.back'
   | 'wiki.forward'
   | 'artifacts.openLatest'
@@ -234,6 +235,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'kanban.moveCardLeft': 'alt_arrowleft',
   'kanban.moveCardRight': 'alt_arrowright',
   'kanban.renameCard': 'f2',
+  // Run checks (WS43-11): R for run, in the Ctrl+K chord family; nothing else binds it.
+  'checks.run': 'ctrl_k ctrl_r',
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
   'wiki.forward': 'alt_arrowright',

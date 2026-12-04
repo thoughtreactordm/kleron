@@ -47,6 +47,7 @@ import {
   workstreamUpdate
 } from './kanban'
 import { planPropose } from './plan'
+import { runChecks } from './checks'
 import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from './wiki'
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
@@ -62,7 +63,13 @@ import {
 } from './squad'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 
-export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
+export {
+  chatToolScope,
+  toolDescription,
+  toolRoot,
+  type KleronTool,
+  type KleronToolContext
+} from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 
@@ -115,6 +122,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   taskStatus,
   taskInReview,
   taskBlocked,
+  runChecks,
   workstreamList,
   workstreamCreate,
   workstreamUpdate,

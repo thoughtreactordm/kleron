@@ -10,6 +10,7 @@ import type { AdapterCapabilities } from '../../shared/adapters/types'
 import type { KleronTool } from './core'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { squadHubJobOf, squadThreadOf } from '../familiar/squad/squadThreads'
+import { hasChecksFile } from '../services/checks/checksFile'
 
 // ── Gating ───────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,8 @@ export interface KleronToolGateInput {
    * like a thread, it can start a job in a space once the owner replies.
    */
   squadHubJob?: boolean
+  /** The session's project has a `.kleron/checks.json` (WS43-11): it gets `kleron_run_checks`. */
+  checksFile?: boolean
 }
 
 export function safeBool(
@@ -99,14 +102,17 @@ export function kleronToolGateInput(opts: {
   cwd?: string
   /** The session's chat: a Familiar's thread makes it a squad thread. */
   conversationId?: string
+  /** The PM root the session's tools act on (`toolRoot`): its checks.json gates kleron_run_checks. */
+  root?: string | null
 }): KleronToolGateInput {
-  const { cwd, conversationId, ...rest } = opts
+  const { cwd, conversationId, root, ...rest } = opts
   const squadHubJob = !!squadHubJobOf(conversationId)
   return {
     ...rest,
     squadJob: !!squadWorktreeOf(cwd) || squadHubJob,
     squadThread: !!squadThreadOf(conversationId),
     squadHubJob,
+    checksFile: !!root && hasChecksFile(root),
     modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
     kanbanEnabled: safeBool('kanban.enabled', true),
@@ -214,4 +220,5 @@ export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowEvaluate
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
+export const gateChecks = (g: KleronToolGateInput): boolean => !!g.checksFile && !g.hub
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled

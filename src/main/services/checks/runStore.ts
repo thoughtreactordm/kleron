@@ -21,6 +21,8 @@ export interface CheckRunStore {
   /** Newest first. */
   latestForCard(cardId: string, limit?: number): CheckRun[]
   latestForDir(dir: string, limit?: number): CheckRun[]
+  /** The newest runs in the project, newest first. */
+  recent(limit: number): CheckRun[]
 }
 
 interface CheckRunRow {
@@ -93,6 +95,13 @@ export class SqliteCheckRunStore implements CheckRunStore {
 
   latestForDir(dir: string, limit = 1): CheckRun[] {
     return this.latest('dir', dir, limit)
+  }
+
+  recent(limit: number): CheckRun[] {
+    const rows = this.db
+      .prepare('SELECT data FROM check_runs ORDER BY started_at DESC LIMIT ?')
+      .all(limit) as CheckRunRow[]
+    return rows.map(rowToRun).filter((r): r is CheckRun => r !== null)
   }
 
   private latest(column: 'card_id' | 'dir', value: string, limit: number): CheckRun[] {

@@ -1,11 +1,18 @@
 import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
-import { suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
+import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { checkRunner, checkoutDirOf } from '../services/checks'
+import { broadcast } from '../services/windowBroadcast'
 import { cardSpecContext } from '../services/specContext'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
-import type { VerifyStuckInput } from '../../shared/checks'
+import {
+  summarizeRun,
+  type CheckRunStart,
+  type CheckRunsSnapshot,
+  type VerifyStuckInput
+} from '../../shared/checks'
 import type { PlanTarget } from '../../shared/plans'
 import {
   approvePlan,
@@ -92,6 +99,32 @@ export function registerKanbanHandlers(): void {
   handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
     verifyFlow.resolveStuck(input)
   )
+
+  // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
+  checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
+
+  handleIpc('checks:run', async (_event, start: CheckRunStart) => {
+    const pmRoot = start.pmRoot ?? getPmRoot()
+    if (!pmRoot) throw new Error('Open a project first.')
+    const run = await checkRunner.run({
+      pmRoot,
+      dir: start.dir ?? checkoutDirOf(pmRoot),
+      only: start.checks
+    })
+    return summarizeRun(run)
+  })
+
+  handleIpc('checks:latest', (_event, pmRoot: string, dir: string | null): CheckRunsSnapshot => {
+    const latest = checkRunner.latest(pmRoot, dir)
+    return {
+      pmRoot,
+      hasChecks: hasChecksFile(pmRoot),
+      cards: latest.cards.map(summarizeRun),
+      dir: latest.dir ? summarizeRun(latest.dir) : null
+    }
+  })
+
+  handleIpc('checks:log', (_event, pmRoot: string, runId: string) => checkRunner.log(pmRoot, runId))
 
   // Plan approval (WS43-10, K41, K47): one answer for the chat card and the Needs-you ask.
   handleIpc('plans:view', (_event, target: PlanTarget) =>

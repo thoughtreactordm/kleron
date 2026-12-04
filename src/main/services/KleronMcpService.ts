@@ -40,6 +40,7 @@ import {
   exposesKleronTool,
   nudgeBlocks,
   toolDescription,
+  toolRoot,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
@@ -585,7 +586,8 @@ export class KleronMcpService {
       taskSource: adapter.capabilities.taskSource,
       hub: binding.hub,
       cwd: binding.cwd,
-      conversationId: binding.conversationId
+      conversationId: binding.conversationId,
+      root: toolRoot(binding)
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {

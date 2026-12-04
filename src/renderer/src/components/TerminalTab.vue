@@ -83,6 +83,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useChecksStore } from '@renderer/stores/checks'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -282,7 +283,8 @@ function fit(): void {
   if (cols === lastSentCols && rows === lastSentRows) return
   lastSentCols = cols
   lastSentRows = rows
-  window.api.terminalResize({ id: props.tabId, cols, rows })
+  // A log tab has no PTY to tell (K27).
+  if (!currentTab.value?.log) window.api.terminalResize({ id: props.tabId, cols, rows })
 }
 
 function throttledFit(): void {
@@ -327,6 +329,8 @@ function initXterm(): void {
     fontFamily: settingsStore.get('terminal.fontFamily'),
     scrollback: settingsStore.get('terminal.scrollback'),
     allowProposedApi: true,
+    // A check run's log (K27): read-only, and its text has bare \n line ends.
+    ...(tab.log && { disableStdin: true, convertEol: true, cursorInactiveStyle: 'none' as const }),
     ...(isWindows() && {
       windowsPty: {
         backend: 'conpty' as const,
@@ -417,18 +421,30 @@ function initXterm(): void {
     }
   )
 
-  term.onData((data) => {
-    window.api.terminalInput({ id: props.tabId, data })
-  })
+  if (tab.log) {
+    // No PTY: the check run's log, appended as it grows. No cursor to show.
+    term.write('\x1b[?25l')
+    dataUnsub = useChecksStore().followLog(tab.log.pmRoot, tab.log.runId, {
+      write: (text) => localTerm.write(text),
+      reset: () => {
+        localTerm.reset()
+        localTerm.write('\x1b[?25l')
+      }
+    })
+  } else {
+    term.onData((data) => {
+      window.api.terminalInput({ id: props.tabId, data })
+    })
 
-  if (tab.outputBuffer) {
-    term.write(tab.outputBuffer)
+    if (tab.outputBuffer) {
+      term.write(tab.outputBuffer)
+    }
+
+    dataUnsub = window.api.onTerminalData((payload) => {
+      if (payload.id !== props.tabId || !term) return
+      term.write(payload.data)
+    })
   }
-
-  dataUnsub = window.api.onTerminalData((payload) => {
-    if (payload.id !== props.tabId || !term) return
-    term.write(payload.data)
-  })
 
   resizeObserver = new ResizeObserver(() => throttledFit())
   resizeObserver.observe(containerRef.value)
@@ -535,6 +551,7 @@ function pinSelectionToChat(): void {
 // the menu. Stopping the event here keeps it from reaching the UContextMenu
 // trigger; Shift+right-click still opens the menu.
 function onTerminalContextMenu(event: MouseEvent): void {
+  if (currentTab.value?.log) return
   if (!settingsStore.get('terminal.rightClickPaste') || event.shiftKey) return
   event.preventDefault()
   event.stopPropagation()
@@ -565,6 +582,8 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
       }
     ])
   }
+  // A log tab is read-only (K27): nothing to paste into.
+  if (currentTab.value?.log) return items
   items.push([
     {
       label: 'Paste',

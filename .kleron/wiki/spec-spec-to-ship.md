@@ -266,6 +266,7 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 
 **`kleron_run_checks`**
 - `{ checks?: string[], stage?: 'verify' }` runs in the caller's worktree and returns the digest only.
+- Agent CLIs drop a tool call after about 60s, so a run still going after 45s returns its `runId` with status `running`. The agent calls again with `{ runId }` to keep waiting.
 
 **UI**
 - A run chip (`UBadge`, with running, pass and fail states) on the card and in the bottom bar.

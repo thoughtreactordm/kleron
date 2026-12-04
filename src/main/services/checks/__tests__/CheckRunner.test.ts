@@ -54,7 +54,12 @@ function memoryStore(): CheckRunStore & {
       [...saved.values()]
         .map((s) => s.run)
         .filter((r) => r.dir === dir)
+        .reverse(),
+    recent: (limit) =>
+      [...saved.values()]
+        .map((s) => s.run)
         .reverse()
+        .slice(0, limit)
   }
 }
 
@@ -256,6 +261,57 @@ describePosix('CheckRunner', () => {
       loadChecks: () => ({ status: 'missing' })
     })
     await expect(missing.run({ dir, pmRoot: dir })).rejects.toThrow('no .kleron/checks.json')
+  })
+
+  // WS43-11: the log tab, kleron_run_checks' wait and the chips' start state.
+  it('streams a log that only grows, through a slow failure summary', async () => {
+    const dir = workdir()
+    const slow = node(
+      'process.stdout.write("first "); setTimeout(() => console.log("second"), 400)'
+    )
+    // The summary runs after the check's status settles and before its duration is stamped.
+    const summarize = (): Promise<null> => new Promise((r) => setTimeout(() => r(null), 300))
+    const { runner } = makeRunner(
+      [
+        check({ name: 'slow', command: slow }),
+        check({ name: 'after', command: 'echo boom; exit 3' })
+      ],
+      { summarize }
+    )
+    const reads: string[] = []
+    let settled = false
+    const pending = runner.run({ dir, pmRoot: dir }).finally(() => (settled = true))
+    while (!settled) {
+      const id = runner.current(dir)?.id
+      const log = id ? runner.log(dir, id) : null
+      if (log) reads.push(log)
+      await new Promise((r) => setTimeout(r, 15))
+    }
+    const run = await pending
+    const final = runner.log(dir, run.id) ?? ''
+    expect(reads.some((r) => r.endsWith('first '))).toBe(true)
+    // Append-only: every read while it ran is a prefix of the final log.
+    for (const read of reads) expect(final.startsWith(read)).toBe(true)
+    expect(final).toContain('first second')
+    expect(final).toContain('✓ slow passed')
+    expect(final).toMatch(/✗ after failed, exit 3 in \d+\.\ds/)
+  })
+
+  it('waits on a run by id, returning it still running when the wait runs out', async () => {
+    const dir = workdir()
+    const { runner } = makeRunner([
+      check({ name: 'sleep', command: node('setTimeout(() => {}, 800)') })
+    ])
+    const pending = runner.run({ dir, pmRoot: dir, cardId: 'card-9' })
+    await vi.waitFor(() => expect(runner.current(dir)).not.toBeNull())
+    const id = runner.current(dir)!.id
+    expect((await runner.wait(dir, id, 50))?.status).toBe('running')
+    expect(runner.latest(dir, dir).cards.map((r) => r.id)).toEqual([id])
+    expect((await runner.wait(dir, id, 5000))?.status).toBe('passed')
+    await pending
+    // Settled runs come back from the store.
+    expect(runner.latest(dir, dir).dir?.id).toBe(id)
+    expect(await runner.wait(dir, 'nope', 10)).toBeNull()
   })
 })
 

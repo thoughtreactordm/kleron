@@ -3,6 +3,7 @@ import { useCommandRegistry } from '../useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useChecksStore } from '@renderer/stores/checks'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -43,6 +44,9 @@ export function useKanbanCommands(): void {
       api.getPanel('kanban')?.focus()
     }
   })
+
+  // WS43-11: runAndReport reports its own failures.
+  registerAction('checks:run', () => void useChecksStore().runAndReport())
 
   registerAction('palette:kanban', () => {
     palette.open('kanban')

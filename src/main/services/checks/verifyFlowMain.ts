@@ -13,11 +13,10 @@ import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { getMainWindow } from '../../window/mainWindowRef'
 import { getConversation } from '../ChatDatabase'
 import { kanbanServiceFor, releaseCheckoutOnReview } from '../KanbanService'
-import { getActiveRepoPath, getPmRoot } from '../projectState'
 import { listTaskBindings, releaseChatAssignment } from '../TaskWorktreeService'
 import { broadcast } from '../windowBroadcast'
 import { readChecks } from './checksFile'
-import { checkRunner } from './index'
+import { checkoutDirOf, checkRunner } from './index'
 import { VerifyFlow } from './verifyFlow'
 
 /** IpcEventMap 'checks:verify-chat'. */
@@ -40,8 +39,7 @@ export const verifyFlow = new VerifyFlow({
     // The chat's own folder: its worktree, or the checkout it was started in (WS19-14).
     return { conversationId, dir: getConversation(pmRoot, conversationId)?.cwd ?? null }
   },
-  // The visible space's active repo; another space verifies in its PM root (K46).
-  defaultDir: (pmRoot) => (pmRoot === getPmRoot() ? getActiveRepoPath() : null) ?? pmRoot,
+  defaultDir: checkoutDirOf,
   reachedReview: (card, pmRoot) => {
     const conversationId = chatOf(pmRoot, card.taskId)
     releaseCheckoutOnReview(card, pmRoot)

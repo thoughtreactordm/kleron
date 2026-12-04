@@ -54,6 +54,7 @@ import {
   getKleronTool,
   isKleronTool,
   kleronToolGateInput,
+  toolRoot,
   type KleronToolContext,
   type KleronToolGateInput
 } from '../../kleron-tools'
@@ -192,7 +193,13 @@ export class HttpAgenticSession {
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
     const scope = chatToolScope({ conversationId, projectRoot: opts.projectRoot })
-    const kleronGate = this.kleronGateFor(capabilities, scope.hub, cwd, conversationId)
+    const kleronGate = this.kleronGateFor(
+      capabilities,
+      scope.hub,
+      cwd,
+      conversationId,
+      toolRoot({ projectRoot: opts.projectRoot, ...scope })
+    )
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -277,7 +284,8 @@ export class HttpAgenticSession {
     capabilities: AdapterCapabilities,
     hub: boolean,
     cwd: string,
-    conversationId: string
+    conversationId: string,
+    root: string | null
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -287,7 +295,8 @@ export class HttpAgenticSession {
           taskSource: capabilities.taskSource,
           hub,
           cwd,
-          conversationId
+          conversationId,
+          root
         })
       : null
   }
@@ -614,7 +623,8 @@ export class HttpAgenticSession {
       entry.capabilities,
       entry.hub,
       entry.cwd,
-      entry.conversationId
+      entry.conversationId,
+      toolRoot(entry)
     )
     const prompt = this.buildSystemPrompt(
       entry.kleronGate,

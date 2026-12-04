@@ -28,7 +28,7 @@ import type {
   CheckStage,
   ChecksState
 } from '../../../shared/checks'
-import { isFailedResult, REPORT_DIR_TOKEN } from '../../../shared/checks'
+import { isFailedResult, REPORT_DIR_TOKEN, SHARED_CHECKOUT_LABEL } from '../../../shared/checks'
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
@@ -48,6 +48,60 @@ export const PERSISTED_TAIL_CHARS = 16 * 1024
 /** Runs whose full output stays in memory. */
 const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
+/** Stored runs scanned for each card's newest (the store keeps 200 per project). */
+const CARD_RUNS_SCANNED = 200
+
+const ANSI_BOLD = '\x1b[1m'
+const ANSI_DIM = '\x1b[2m'
+const ANSI_GREEN = '\x1b[32m'
+const ANSI_RED = '\x1b[31m'
+const ANSI_YELLOW = '\x1b[33m'
+const ANSI_RESET = '\x1b[0m'
+
+function seconds(ms: number | undefined): string {
+  return ms === undefined ? '' : ` in ${(ms / 1000).toFixed(1)}s`
+}
+
+/** One finished check's closing line in the log. */
+function outcomeLine(r: CheckResult): string {
+  const note = r.note ? ` (${r.note})` : ''
+  switch (r.status) {
+    case 'passed':
+      return `${ANSI_GREEN}✓ ${r.name} passed${seconds(r.durationMs)}${ANSI_RESET}`
+    case 'failed':
+      return `${ANSI_RED}✗ ${r.name} failed, exit ${r.exitCode ?? 'none'}${seconds(r.durationMs)}${ANSI_RESET}`
+    case 'timed-out':
+      return `${ANSI_RED}✗ ${r.name} timed out${seconds(r.durationMs)}${ANSI_RESET}`
+    case 'error':
+      return `${ANSI_RED}✗ ${r.name} could not run${note}${ANSI_RESET}`
+    case 'cancelled':
+      return `${ANSI_YELLOW}■ ${r.name} cancelled${ANSI_RESET}`
+    default:
+      return `${ANSI_DIM}– ${r.name} skipped${note}${ANSI_RESET}`
+  }
+}
+
+/**
+ * A run's log text (K27). Pending checks are left out and a check's closing
+ * line only follows its output once it finished, so the text only grows.
+ */
+export function composeRunLog(run: CheckRun, output: (name: string) => string | null): string {
+  let text = `${ANSI_DIM}${run.dir}${ANSI_RESET}\n`
+  if (run.sharedCheckout) text += `${ANSI_YELLOW}${SHARED_CHECKOUT_LABEL}${ANSI_RESET}\n`
+  for (const r of run.results) {
+    if (r.status === 'pending') continue
+    const ran = r.startedAt !== undefined && r.status !== 'skipped'
+    text += ran ? `\n${ANSI_BOLD}$ ${r.command}${ANSI_RESET}\n` : '\n'
+    // Output goes in as it is, so a line still being written only grows.
+    if (ran) text += output(r.name) ?? ''
+    // A check's status settles before its duration is stamped (a failure is
+    // summarised in between): its closing line waits for both.
+    if (ran && r.finishedAt === undefined) continue
+    if (!text.endsWith('\n')) text += '\n'
+    text += `${outcomeLine(r)}\n`
+  }
+  return text
+}
 
 /**
  * Ask a cheap model to summarise a failed check from its output's error
@@ -103,6 +157,8 @@ interface ActiveRun {
   /** Kills the check in flight, if any. */
   stop: (() => void) | null
   summaryAbort: AbortController
+  /** The check in flight's output so far, for the live log tab (K27). */
+  liveLog: { name: string; log: TailBuffer } | null
 }
 
 /** Keeps the last `cap` characters of what is appended. */
@@ -218,9 +274,51 @@ export class CheckRunner {
    * memory, else the persisted tail.
    */
   output(pmRoot: string, runId: string, checkName: string): string | null {
+    const inFlight = this.activeById(runId)?.liveLog
+    if (inFlight?.name === checkName) return inFlight.log.toString()
     const live = this.outputs.get(runId)?.get(checkName)
     if (live !== undefined) return live
     return this.deps.store?.(pmRoot)?.tail(runId, checkName) ?? null
+  }
+
+  /**
+   * A run's whole log for the read-only log tab (K27): each started check's
+   * command, output and outcome, in order. It only grows while the run goes
+   * (a check's lines are final once the next starts), so the tab appends.
+   */
+  log(pmRoot: string, runId: string): string | null {
+    const run = this.getRun(pmRoot, runId)
+    return run ? composeRunLog(run, (name) => this.output(pmRoot, runId, name)) : null
+  }
+
+  /**
+   * Wait up to `ms` for a run to settle. Returns its record — still `running`
+   * when the wait ran out — or null for an unknown run.
+   */
+  async wait(pmRoot: string, runId: string, ms: number): Promise<CheckRun | null> {
+    const active = this.activeById(runId)
+    if (!active) return this.getRun(pmRoot, runId)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
+    const settled = await Promise.race([active.done, timedOut])
+    clearTimeout(timer)
+    return settled ?? structuredClone(active.run)
+  }
+
+  /** The newest run per card and in `dir` (the chip's start state): in flight, else stored. */
+  latest(pmRoot: string, dir?: string | null): { cards: CheckRun[]; dir: CheckRun | null } {
+    const byCard = new Map<string, CheckRun>()
+    const inFlight = [...this.active.values()].map((a) => a.run).filter((r) => r.pmRoot === pmRoot)
+    const stored = this.deps.store?.(pmRoot)?.recent(CARD_RUNS_SCANNED) ?? []
+    // In flight first, then newest first: the first run seen per card wins.
+    for (const run of [...inFlight, ...stored]) {
+      if (run.cardId && !byCard.has(run.cardId)) byCard.set(run.cardId, structuredClone(run))
+    }
+    const resolved = dir ? path.resolve(dir) : null
+    const inDir = resolved
+      ? (this.current(resolved) ?? this.deps.store?.(pmRoot)?.latestForDir(resolved, 1)[0] ?? null)
+      : null
+    return { cards: [...byCard.values()], dir: inDir }
   }
 
   /**
@@ -270,7 +368,8 @@ export class CheckRunner {
       done: Promise.resolve(run),
       cancelled: false,
       stop: null,
-      summaryAbort: new AbortController()
+      summaryAbort: new AbortController(),
+      liveLog: null
     }
     this.active.set(dir, active)
     active.done = this.execute(active, checks).finally(() => {
@@ -291,6 +390,11 @@ export class CheckRunner {
   shutdown(): void {
     this.shutDown = true
     for (const active of this.active.values()) this.cancelActive(active)
+  }
+
+  private activeById(runId: string): ActiveRun | undefined {
+    for (const a of this.active.values()) if (a.run.id === runId) return a
+    return undefined
   }
 
   private cancelActive(active: ActiveRun): void {
@@ -469,7 +573,9 @@ export class CheckRunner {
     const log = new TailBuffer(LOG_CAP)
     const flushLog = (): void => {
       logs.set(check.name, log.toString())
+      active.liveLog = null
     }
+    active.liveLog = { name: check.name, log }
 
     const spawnedAt = Date.now()
     let child: ChildProcess
