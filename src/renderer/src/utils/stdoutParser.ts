@@ -26,6 +26,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:handoff',
   'agent:artifact',
   'agent:screenshot',
+  'agent:plan',
   'turn:start',
   'turn:end',
   'turn:waiting'

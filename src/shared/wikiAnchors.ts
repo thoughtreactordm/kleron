@@ -248,6 +248,29 @@ export function removeSection(body: string, id: string): string | null {
   return [...raw.slice(0, start), ...keep, ...raw.slice(end)].join('\n')
 }
 
+/** The suffix a rejected plan section's heading carries (K41). */
+export const REJECTED_MARK = '(rejected)'
+
+/**
+ * Mark the section headed by block id `id` rejected, keeping it (K41): its
+ * heading gains `(rejected)` and a quote with `note` goes under it. Null when
+ * no heading carries the id; `body` unchanged when it is already marked.
+ */
+export function markSectionRejected(body: string, id: string, note: string): string | null {
+  const lines = scanLines(body)
+  const head = lines.findIndex((l) => !l.fenced && l.heading && blockIdOf(l.text) === id)
+  if (head < 0) return null
+  const raw = body.split('\n')
+  const text = stripBlockId(raw[head])
+  if (text.endsWith(REJECTED_MARK)) return body
+  raw[head] = `${text} ${REJECTED_MARK} ^${id}`
+  const quote = note
+    .trim()
+    .split('\n')
+    .map((l, i) => `> ${i === 0 ? '**Rejected.** ' : ''}${l}`.trimEnd())
+  return [...raw.slice(0, head + 1), '', ...quote, ...raw.slice(head + 1)].join('\n')
+}
+
 /** Shift markdown headings so the shallowest sits one level below `parent` (capped at 6). */
 function shiftHeadings(markdown: string, parent: number): string {
   const lines = scanLines(markdown)

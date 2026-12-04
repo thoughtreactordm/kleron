@@ -28,6 +28,8 @@ export function buildFlatContent(parts: ChatMessagePart[]): string {
         }
         case 'artifact':
           return `[Artifact: ${p.title} (${p.artifactType}, v${p.version})]`
+        case 'plan-approval':
+          return `[Plan for your OK: ${p.plan.title}]`
         case 'error':
           return p.text
         case 'image':

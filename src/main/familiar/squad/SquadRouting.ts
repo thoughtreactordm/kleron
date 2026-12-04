@@ -42,6 +42,7 @@ import {
 } from '../../../shared/familiar/squad'
 import type { SquadMessageRoute } from '../../../shared/familiar/squadThread'
 import {
+  AGENT_PLANNING_STATUS,
   AGENT_TODO_STATUS,
   DONE_STATUS,
   findDependencyCycle,
@@ -553,13 +554,11 @@ export class SquadRouting {
    */
   jobChanged(job: Job, from: JobState): void {
     if (this.disposed || !job.cardId) return
-    if (job.state === 'in-review') this.follow(job, this.reviewColumn(job))
+    if (job.state === 'in-review') this.toReview(job)
     // Landed on its workstream's integration branch: that merge is the card's.
     else if (job.state === 'done' && job.landedOn) this.follow(job, DONE_STATUS)
     // Finished with no PR (a board job, or a push that failed): the work waits on your check.
-    else if (job.state === 'done' && from === 'running' && !job.prUrl) {
-      this.follow(job, this.reviewColumn(job))
-    }
+    else if (job.state === 'done' && from === 'running' && !job.prUrl) this.toReview(job)
     // Verify sent it back with the digest (K48): it is being worked again.
     else if (job.state === 'queued' && (from === 'in-review' || from === 'done')) {
       this.follow(job, PICKED_UP_STATUS)
@@ -587,6 +586,18 @@ export class SquadRouting {
 
   private reviewColumn(job: Job): string {
     return this.deps.verifies?.(job.spaceId) ? VERIFY_STATUS : IN_REVIEW_STATUS
+  }
+
+  /**
+   * A finished job's card goes for your review, through Verify when the space
+   * has checks (K42). A planning job's card changed no code: it waits on its
+   * plan in In Review, never Verify, and only while still In Progress, since
+   * a plan answered before the job ended has already moved it (WS43-10).
+   */
+  private toReview(job: Job): void {
+    if (job.trigger !== AGENT_PLANNING_STATUS) return this.follow(job, this.reviewColumn(job))
+    const card = this.deps.board(job.spaceId)?.find((c) => c.id === job.cardId)
+    if (card?.status === PICKED_UP_STATUS) this.follow(job, IN_REVIEW_STATUS)
   }
 
   private follow(job: Job, status: string): void {

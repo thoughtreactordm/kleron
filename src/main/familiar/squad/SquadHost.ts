@@ -1114,6 +1114,16 @@ export class SquadHost {
     return close('done')
   }
 
+  /**
+   * Close an ask answered somewhere else: a plan approved or rejected on its
+   * card (WS43-10). A no-op when it is gone or already closed.
+   */
+  closeAsk(id: string, state: 'done' | 'dismissed'): void {
+    if (this.deps.store.getAsk(id)?.state !== 'open') return
+    this.deps.store.setAskState(id, state, this.now())
+    this.deps.onChange?.()
+  }
+
   private async runAsk(ask: SquadAsk): Promise<void> {
     const job = 'jobId' in ask ? this.deps.store.getJob(ask.jobId) : null
     if ('jobId' in ask && !job) throw new Error('The job that asked is gone.')
@@ -1159,6 +1169,9 @@ export class SquadHost {
         if (!this.deps.memory) throw new Error("Kleron's squad memory isn't open.")
         await this.deps.memory.apply({ op: ask.op, entry: ask.entry })
         return
+      case 'plan':
+        // Answered on its approval card, which picks the cards and lanes (WS43-10).
+        throw new Error('Approve or reject the plan on its card in Needs you.')
       case 'route':
         // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.
         throw new Error('Pick the Familiar that should take it.')

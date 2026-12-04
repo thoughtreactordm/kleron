@@ -146,6 +146,24 @@
       :version="seg.part.version"
     />
 
+    <!-- A plan for the owner's OK (WS43-10, K44) -->
+    <div
+      v-else-if="seg.kind === 'plan-approval'"
+      class="chat-entrance flex flex-col gap-2 rounded-lg border border-default bg-elevated/40 px-3 py-2.5"
+    >
+      <span class="flex items-center gap-2 text-xs text-muted">
+        <UIcon
+          name="i-lucide-list-checks"
+          class="size-3.5 text-primary"
+        />
+        Plan for your OK
+      </span>
+      <PlanApproval
+        :task-id="seg.part.plan.taskId"
+        :plan-id="seg.part.plan.planId"
+      />
+    </div>
+
     <!-- Inline preview screenshot (WS18-3) — visible proof of the agent's capture -->
     <figure
       v-else-if="seg.kind === 'image'"
@@ -243,6 +261,7 @@ import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
 import ChatArtifactCard from './ChatArtifactCard.vue'
+import PlanApproval from '../kanban/PlanApproval.vue'
 import type {
   Segment,
   TextPart,

@@ -93,6 +93,7 @@ import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
 import type { ChecksSuggestion, VerifyChatEvent, VerifyStuckInput } from '../checks'
+import type { PlanApprovalView, PlanApproveRequest, PlanRejectRequest, PlanTarget } from '../plans'
 import type { CardSpecContext } from '../specContext'
 import type { WikiAnchorResult, WikiEnsureAnchorResult } from '../wikiAnchors'
 import type {
@@ -652,6 +653,12 @@ export interface IpcInvokeMap {
   'kanban:specContext': (taskId: string) => CardSpecContext | null
   /** A stuck Verify chat card's way out (WS43-9, K49). */
   'checks:verify-stuck': (input: VerifyStuckInput) => void
+  /** How a planning card's proposal stands, for its approval card (WS43-10). */
+  'plans:view': (target: PlanTarget) => PlanApprovalView
+  /** Cut the ticked cards and close the planning card (K41, K47); the new taskIds. */
+  'plans:approve': (input: PlanApproveRequest) => string[]
+  /** Mark the plan rejected and send its card back to Backlog with the note (K41). */
+  'plans:reject': (input: PlanRejectRequest) => void
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]

@@ -68,3 +68,36 @@ export interface AgentPlanPayload {
   title: string
   cardCount: number
 }
+
+// ── Approval (WS43-10, K41, K44, K47) ────────────────────────────────────────
+
+/** A card ticked at approval: its index in the plan's `cards`, and the lane the owner left it in. */
+export interface PlanPick {
+  index: number
+  lane: PlanLane
+}
+
+/** The pending plan an answer acts on. `spaceId` names a Hub ask's space; omitted, the visible space. */
+export interface PlanTarget {
+  taskId: string
+  planId: string
+  spaceId?: string
+}
+
+export interface PlanApproveRequest extends PlanTarget {
+  picks: PlanPick[]
+}
+
+export interface PlanRejectRequest extends PlanTarget {
+  note: string
+}
+
+/** What the approval component shows for a plan: still open, or how it ended. */
+export type PlanApprovalView =
+  | { state: 'pending'; plan: PendingPlan }
+  /** The planning card is Done with the cards this plan cut (K47). */
+  | { state: 'approved'; planned: string[] }
+  /** A newer proposal for the card took its place. */
+  | { state: 'replaced' }
+  /** Rejected, or its card is gone. */
+  | { state: 'closed' }

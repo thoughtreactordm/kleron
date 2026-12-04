@@ -9,6 +9,7 @@ import type {
 } from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
 import type { VerifyChatEvent, VerifyStuckInput } from '@shared/checks'
+import type { PlanApproveRequest, PlanRejectRequest, PlanTarget } from '@shared/plans'
 
 export const kanbanApi = {
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
@@ -38,6 +39,11 @@ export const kanbanApi = {
   onVerifyChat: (callback: (event: VerifyChatEvent) => void): (() => void) =>
     onIpc('checks:verify-chat', callback),
   verifyStuckAction: (input: VerifyStuckInput) => invokeIpc('checks:verify-stuck', input),
+
+  // Plan approval (WS43-10): the Needs-you ask and the inline chat card.
+  planView: (target: PlanTarget) => invokeIpc('plans:view', target),
+  planApprove: (input: PlanApproveRequest) => invokeIpc('plans:approve', input),
+  planReject: (input: PlanRejectRequest) => invokeIpc('plans:reject', input),
 
   // Workstreams (Phase W — .kleron/workstreams.json registry)
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),
