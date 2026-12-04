@@ -10,6 +10,7 @@
 
 import { getActivePinia, type Pinia } from 'pinia'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
+import type { KanbanCard } from '@shared/kanban'
 
 export interface AppEventMap {
   /** A worktree bound to a chat was removed: unbind it from the conversation. */
@@ -27,6 +28,8 @@ export interface AppEventMap {
     task: BackgroundTask
     steps: SubagentStep[]
   }
+  /** The user moved a card into another column (a drag, the menu, the editor). */
+  'kanban:card-moved': { card: KanbanCard; from: string }
 }
 
 export type AppEventType = keyof AppEventMap

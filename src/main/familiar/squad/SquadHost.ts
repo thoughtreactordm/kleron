@@ -94,6 +94,10 @@ export interface SquadCard {
   workstream?: string
   /** The workstream's integration branch: the job is cut from it and lands on it. */
   integrationBranch?: string
+  /** The workstream's spec doc: where a planning job's plan goes. */
+  workstreamSpec?: string
+  /** The card's `specRef`: the spec section a planning job cuts into cards. */
+  specRef?: string
   /** The card's labels: memory keys match them (U25). */
   labels?: string[]
   title: string
@@ -533,7 +537,16 @@ export class SquadHost {
         ref: card.ref,
         title: card.title,
         body: card.body,
-        ...(column === AGENT_PLANNING_STATUS ? { planning: true } : {}),
+        ...(column === AGENT_PLANNING_STATUS
+          ? {
+              planning: {
+                taskId: card.id,
+                ...(card.specRef ? { specRef: card.specRef } : {}),
+                ...(card.workstream ? { workstream: card.workstream } : {}),
+                ...(card.workstreamSpec ? { workstreamSpec: card.workstreamSpec } : {})
+              }
+            }
+          : {}),
         ...(origin ? { origin } : {}),
         ...(card.integrationBranch ? { base: card.integrationBranch } : {})
       }
