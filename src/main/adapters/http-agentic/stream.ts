@@ -13,12 +13,24 @@
 
 import type { ToolCall } from './request'
 
+/** Per-call timing from Ollama's terminal chunk, in milliseconds. */
+export interface TurnTiming {
+  loadMs?: number
+  promptEvalMs?: number
+  evalMs?: number
+  totalMs?: number
+}
+
 /** One provider call's usage. `costUsd` only when the provider reports a real charge. */
 export interface TurnUsage {
   inputTokens?: number
   outputTokens?: number
   cachedInputTokens?: number
   costUsd?: number
+  /** Ollama only: how long the model took to load, read the prompt and generate. */
+  timing?: TurnTiming
+  /** Ollama `done_reason`: `stop`, `length` (hit the output cap or the context window), `load`. */
+  doneReason?: string
 }
 
 export interface NormalizedDelta {
@@ -120,7 +132,16 @@ interface OllamaNdjsonChunk {
   prompt_eval_count?: number
   eval_count?: number
   prompt_eval_cached_count?: number
+  done_reason?: string
+  // nanoseconds
+  total_duration?: number
+  load_duration?: number
+  prompt_eval_duration?: number
+  eval_duration?: number
 }
+
+const nsToMs = (ns: unknown): number | undefined =>
+  typeof ns === 'number' && Number.isFinite(ns) ? ns / 1e6 : undefined
 
 function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   if (part.textDelta) merged.textDelta = (merged.textDelta ?? '') + part.textDelta
@@ -263,6 +284,12 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
       })
     }
     if (obj.done) {
+      const timing = {
+        loadMs: nsToMs(obj.load_duration),
+        promptEvalMs: nsToMs(obj.prompt_eval_duration),
+        evalMs: nsToMs(obj.eval_duration),
+        totalMs: nsToMs(obj.total_duration)
+      }
       append(merged, {
         done: true,
         usage: {
@@ -270,7 +297,9 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
           outputTokens: obj.eval_count,
           ...(typeof obj.prompt_eval_cached_count === 'number' && {
             cachedInputTokens: obj.prompt_eval_cached_count
-          })
+          }),
+          ...(typeof obj.done_reason === 'string' && { doneReason: obj.done_reason }),
+          ...(Object.values(timing).some((v) => v !== undefined) && { timing })
         }
       })
     }

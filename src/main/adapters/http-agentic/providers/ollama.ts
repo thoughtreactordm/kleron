@@ -18,6 +18,7 @@ import { parseOllamaNdjsonChunk, type NormalizedDelta, type StreamState } from '
 import type { HttpProvider, ModelInfo } from './types'
 import type { ChatMessage, NormalizedRequest } from '../request'
 import type { ModelCapabilities } from '../capabilities'
+import { toOllamaWire } from '../../../../shared/ollamaRuntime'
 
 export class OllamaProvider implements HttpProvider {
   readonly id = 'ollama' as const
@@ -37,15 +38,6 @@ export class OllamaProvider implements HttpProvider {
   }
 
   buildBody(req: NormalizedRequest): unknown {
-    // Native generation knobs ride inside `options` (not top-level).
-    const options: Record<string, unknown> = {}
-    if (typeof req.temperature === 'number' && Number.isFinite(req.temperature)) {
-      options.temperature = req.temperature
-    }
-    if (typeof req.numCtx === 'number' && req.numCtx > 0) {
-      options.num_ctx = req.numCtx
-    }
-
     const lastUserIdx = req.messages.findLastIndex((m) => m.role === 'user')
 
     const body: Record<string, unknown> = {
@@ -54,6 +46,24 @@ export class OllamaProvider implements HttpProvider {
       stream: true
     }
     if (req.tools && req.tools.length > 0) body.tools = req.tools
+
+    if (req.ollamaRuntime) {
+      // A resolved runtime already folded the loose fields in as fallbacks, so it replaces them.
+      const wire = toOllamaWire(req.ollamaRuntime)
+      if (wire.think !== undefined) body.think = wire.think
+      if (wire.keep_alive !== undefined) body.keep_alive = wire.keep_alive
+      if (Object.keys(wire.options).length > 0) body.options = wire.options
+      return body
+    }
+
+    // Native generation knobs ride inside `options` (not top-level).
+    const options: Record<string, unknown> = {}
+    if (typeof req.temperature === 'number' && Number.isFinite(req.temperature)) {
+      options.temperature = req.temperature
+    }
+    if (typeof req.numCtx === 'number' && req.numCtx > 0) {
+      options.num_ctx = req.numCtx
+    }
     if (req.think !== undefined) body.think = req.think
     if (req.keepAlive !== undefined && req.keepAlive !== '') body.keep_alive = req.keepAlive
     if (Object.keys(options).length > 0) body.options = options

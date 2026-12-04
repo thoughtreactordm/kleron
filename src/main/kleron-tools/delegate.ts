@@ -12,6 +12,10 @@ import {
 } from '../services/delegate'
 import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
+import {
+  normalizeOllamaRuntimeOptions,
+  type OllamaRuntimeOverride
+} from '../../shared/ollamaRuntime'
 import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
@@ -54,7 +58,11 @@ export const delegate = defineTool({
     'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
     'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
     'if it fails); steer it with taskClass, minTier/maxTier and needs instead, and pass ' +
-    '`profile` to route through a routing profile other than the default.',
+    '`profile` to route through a routing profile other than the default. For an Ollama model, ' +
+    "pass runtime to tune this one job over the model's saved profile: think ('off' | 'on' | " +
+    "'low' | 'medium' | 'high'), numPredict (output cap in tokens, reasoning included) and " +
+    'numCtx (context window). The values applied come back as runtime on the result; passing ' +
+    'runtime for any other brand fails the call.',
   inputSchema: {
     prompt: z
       .string()
@@ -106,6 +114,16 @@ export const delegate = defineTool({
       .optional()
       .describe(
         "Job wall-clock limit. Omit it: by default a job runs up to the user's time limit (30 min unless changed) and stops early only after 5 min with no activity. Pass a value only to cut a job shorter."
+      ),
+    runtime: z
+      .object({
+        think: z.enum(['off', 'on', 'low', 'medium', 'high']).optional(),
+        numPredict: z.number().int().positive().optional(),
+        numCtx: z.number().int().positive().optional()
+      })
+      .optional()
+      .describe(
+        'Ollama only: per-job reasoning (think), output cap (numPredict) and context window (numCtx), applied over the model profile. Any other brand fails the call'
       )
   },
   gate: gateDelegator,
@@ -140,6 +158,18 @@ export const delegate = defineTool({
       )
     }
     const model = resolved.id
+    // `runtime` tunes one Ollama request; any other brand would silently ignore it.
+    if (args.runtime && !model.startsWith('ollama:')) {
+      return textResult(
+        `runtime applies to Ollama models only, and this job resolved to ${model}. ` +
+          'Drop runtime, or pass an ollama: model.',
+        true
+      )
+    }
+    // Same validation as a stored profile: out-of-range numbers are clamped.
+    const runtime: OllamaRuntimeOverride | undefined = args.runtime
+      ? normalizeOllamaRuntimeOptions(args.runtime)
+      : undefined
     const writable = args.needs?.includes('write') === true
     // The caller's class wins. A write job with none takes the class the router
     // gave it, so its think level follows the task. A read-only job keeps the
@@ -158,6 +188,7 @@ export const delegate = defineTool({
       ...delegateRoots(ctx),
       ...(writable && { writable: true }),
       ...(taskClass && { taskClass }),
+      ...(runtime && Object.keys(runtime).length > 0 && { runtime }),
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation })
     })
@@ -169,8 +200,12 @@ export const delegateAwait = defineTool({
   name: 'kleron_delegate_await',
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
-    'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
+    'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs, perf?, ' +
+    'runtime? } or ' +
     '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. ' +
+    'Local models add perf: { genTps, promptTps, loadMs, calls, doneReason }; a doneReason of ' +
+    '"length" means the output cap or context limit ended the reply. runtime echoes the ' +
+    "job's runtime override when it applied. " +
     "If the wait ends before the job does, the reply is { jobId, status: 'running' | 'queued', " +
     'elapsedMs, note } with no `success` field, and the caller should await the same jobId again. ' +
     'Call once per jobId after starting the job(s), then fold the ' +

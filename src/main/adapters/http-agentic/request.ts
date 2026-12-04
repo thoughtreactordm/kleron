@@ -5,6 +5,7 @@
 
 import type { ToolResultImage } from '../../kleron-tools/toolResult'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
+import type { OllamaThinkSetting, ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 
@@ -44,7 +45,7 @@ export interface ToolDefinition {
   function: { name: string; description?: string; parameters?: Record<string, unknown> }
 }
 
-export type OllamaThinkSetting = boolean | 'low' | 'medium' | 'high'
+export type { OllamaThinkSetting }
 
 /** Provider-agnostic chat request the core assembles each turn. */
 export interface NormalizedRequest {
@@ -67,6 +68,12 @@ export interface NormalizedRequest {
    * Set only for a level the model's catalog lists; omitted leaves the model default.
    */
   reasoningEffort?: ReasoningEffort
+  /**
+   * Resolved per-model Ollama runtime. When present the Ollama provider takes `temperature`,
+   * `numCtx`, `think` and `keepAlive` from it instead of the loose fields above; other
+   * providers ignore it.
+   */
+  ollamaRuntime?: ResolvedOllamaRuntime
 }
 
 /**

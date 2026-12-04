@@ -22,6 +22,7 @@ import { randomBytes } from 'node:crypto'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runnerCore'
+import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
 import type { DelegateEscalation } from './router/resolveDelegate'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
@@ -48,6 +49,8 @@ export type DelegateRunner = (opts: {
   writable?: boolean
   /** Task class hint, used to pick the delegate's reasoning effort. */
   taskClass?: string
+  /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
+  runtime?: OllamaRuntimeOverride
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -77,6 +80,8 @@ export interface DelegateJobParams {
   writable?: boolean
   /** Task class hint for reasoning effort selection. */
   taskClass?: string
+  /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
+  runtime?: OllamaRuntimeOverride
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -484,7 +489,7 @@ export class DelegateJobService {
   private async callRunner(job: DelegateJob): Promise<DelegateRunResult> {
     const startedAt = Date.now()
     try {
-      return await this.runner({
+      const result = await this.runner({
         id: job.model,
         jobId: job.jobId,
         prompt: job.params.prompt,
@@ -496,6 +501,7 @@ export class DelegateJobService {
         ...(job.params.toolless && { toolless: true }),
         ...(job.params.writable && { writable: true }),
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
+        ...(job.params.runtime && { runtime: job.params.runtime }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,
@@ -511,6 +517,10 @@ export class DelegateJobService {
             subagentStep: step
           })
       })
+      // Echo the override only on the hop it applied to: an escalation off Ollama drops it.
+      return job.params.runtime && job.model.startsWith('ollama:')
+        ? { ...result, runtime: job.params.runtime }
+        : result
     } catch (err) {
       // surfaced: becomes the failed run result's error
       return {

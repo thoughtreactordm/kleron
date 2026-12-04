@@ -309,6 +309,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.models': {},
   'ollama.numCtx': 16384,
   'ollama.keepAlive': 'default',
+  'ollama.modelProfiles': {},
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',

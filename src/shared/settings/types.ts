@@ -11,6 +11,7 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
+import type { OllamaModelProfiles } from '../ollamaRuntime'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -645,6 +646,8 @@ export interface SettingsSchema {
   'ollama.numCtx': number
   /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
   'ollama.keepAlive': string
+  /** Per-model runtime profiles (context, GPU layers, reasoning, sampling), keyed by model name */
+  'ollama.modelProfiles': OllamaModelProfiles
 
   // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
   // via SecretsService — the renderer only ever sees a redacted empty string.
