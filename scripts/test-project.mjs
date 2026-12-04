@@ -156,7 +156,10 @@ const wiki = new WikiService(root)
 kanban.init()
 
 // What the setup banner would suggest for these scripts (WS43-3).
-write(`.kleron/${CHECKS_FILE}`, serializeChecksFile(suggestChecksFile(scripts)))
+write(
+  `.kleron/${CHECKS_FILE}`,
+  serializeChecksFile(suggestChecksFile({ scripts, files: ['package.json'] }))
+)
 
 wiki.create({
   name: 'spec-demo',
