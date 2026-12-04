@@ -4,6 +4,7 @@ import { normalizeWikiKey } from '@shared/wiki'
 import { groupSpecRefs, type SpecAnchorGroup } from '@shared/wikiAnchors'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
+import { BLOCK_ID_ATTR } from '@renderer/utils/markdownBlockId'
 
 export type SpecChipGroup = SpecAnchorGroup<KanbanCard>
 
@@ -45,8 +46,8 @@ export function useSpecChips(docPath: () => string, body: () => string): Compute
 
 /**
  * The rendered element an anchor sits on in `v-html` wiki markdown: a decision
- * row's first cell, or the heading, paragraph, list item or cell whose text
- * ends in `^id`. Null when the renderer gave it no element of its own.
+ * row's first cell, or the block the renderer stamped with the `^id`
+ * (markdownBlockId.ts). Null when the renderer gave it no element of its own.
  */
 export function findAnchorElement(
   root: HTMLElement,
@@ -61,19 +62,12 @@ export function findAnchorElement(
     }
     return null
   }
-  // The last match is the innermost one: a list item's text includes its
-  // nested items', and descendants follow their ancestors in document order.
-  const marker = new RegExp(`(?:^|\\s)\\^${group.id}$`)
-  let hit: HTMLElement | null = null
-  for (const el of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6, p, li, td, th')) {
-    if (marker.test(ownText(el).trim())) hit = el
-  }
-  return hit
+  return root.querySelector<HTMLElement>(`[${BLOCK_ID_ATTR}="${CSS.escape(group.id)}"]`)
 }
 
 /**
- * An element's text without the section chips mounted into it, which follow
- * the anchor and would hide its trailing `^id` (or a decision cell's id).
+ * A decision cell's text without the section chip mounted into it, which
+ * follows the id and would hide it.
  */
 function ownText(el: HTMLElement): string {
   let text = el.textContent ?? ''
