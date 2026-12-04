@@ -91,8 +91,8 @@ beforeEach(() => {
       maxTries: 3
     }),
     space: (id) => (id === SPACE.id ? SPACE : null),
-    card: () => null,
-    fileCard: (_space, input) => {
+    card: async () => null,
+    fileCard: async (_space, input) => {
       filedCards.push(input)
       return { id: `card-${filedCards.length}`, title: input.title, body: input.body }
     },
@@ -130,7 +130,7 @@ const ctx = (conversationId: string): KleronToolContext => ({
 })
 
 describe('kleron_squad_ask', () => {
-  it('is exposed to squad jobs only', () => {
+  it('is exposed to squad jobs only', async () => {
     const input = kleronToolGateInput({
       nativeInteractionTools: true,
       transport: 'stream-session',
@@ -143,7 +143,7 @@ describe('kleron_squad_ask', () => {
   })
 
   it('hands back gh pr comment, files the draft, keeps the job running, and Send posts it', async () => {
-    const queued = host.startJob({
+    const queued = await host.startJob({
       familiar: 'vivi',
       spaceId: SPACE.id,
       message: 'Fix the flaky test'
@@ -194,7 +194,7 @@ describe('kleron_squad_ask', () => {
       content: expect.stringMatching(/not a squad job/)
     })
 
-    host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Tidy' })
+    await host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Tidy' })
     await host.pump()
     const bad = await squadAsk.handler(
       { kind: 'delete', what: 'Old files', target: 'build' },
@@ -205,7 +205,7 @@ describe('kleron_squad_ask', () => {
 })
 
 describe('kleron_squad_file_card', () => {
-  it('is exposed to squad jobs only', () => {
+  it('is exposed to squad jobs only', async () => {
     const input = kleronToolGateInput({
       nativeInteractionTools: true,
       transport: 'stream-session',
@@ -238,7 +238,7 @@ describe('kleron_squad_file_card', () => {
       ).allow
     ).toBe(true)
 
-    host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Fix the flaky test' })
+    await host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Fix the flaky test' })
     await host.pump()
     const res = await squadFileCard.handler(
       { title: 'Criteria for the flake', body: 'What counts as fixed.' },

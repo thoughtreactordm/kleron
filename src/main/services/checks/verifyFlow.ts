@@ -37,8 +37,8 @@ export interface VerifySquadHook {
 export interface VerifyFlowDeps {
   run(req: CheckRunRequest): Promise<CheckRun>
   board(pmRoot: string): {
-    getCard(id: string): KanbanCard | null
-    moveCard(id: string, status: string): KanbanCard
+    getCard(id: string): Promise<KanbanCard | null>
+    moveCard(id: string, status: string): Promise<KanbanCard>
   }
   /** True when `pmRoot` has a valid `checks.json` with a verify-stage check. */
   verifies(pmRoot: string): boolean
@@ -123,17 +123,17 @@ export class VerifyFlow {
       .finally(() => this.running.delete(key))
   }
 
-  private settle(pmRoot: string, cardId: string, owner: Owner, run: CheckRun): void {
+  private async settle(pmRoot: string, cardId: string, owner: Owner, run: CheckRun): Promise<void> {
     if (run.status === 'cancelled') return
     const board = this.deps.board(pmRoot)
-    const card = board.getCard(cardId)
+    const card = await board.getCard(cardId)
     // Moved out while the checks ran (dragged back, deleted): the result is stale.
     if (!card || card.status !== VERIFY_STATUS) return
     const key = keyOf(pmRoot, cardId)
     if (run.status === 'passed') {
       this.streaks.delete(key)
       this.stuck.delete(key)
-      this.deps.reachedReview(board.moveCard(cardId, IN_REVIEW_STATUS), pmRoot)
+      this.deps.reachedReview(await board.moveCard(cardId, IN_REVIEW_STATUS), pmRoot)
       return
     }
     const digest = run.digest ?? 'Checks failed.'
@@ -144,7 +144,7 @@ export class VerifyFlow {
     }
     const failures = (this.streaks.get(key) ?? 0) + 1
     this.streaks.set(key, failures)
-    board.moveCard(cardId, IN_PROGRESS_STATUS)
+    await board.moveCard(cardId, IN_PROGRESS_STATUS)
     if (owner.kind !== 'chat') return
     const stuck = failures >= VERIFY_MAX_FAILURES
     if (stuck) this.stuck.set(key, { title: card.title, digest, failures })
@@ -165,7 +165,7 @@ export class VerifyFlow {
    * card to you in In Progress; To Do moves it there. Both of those release the
    * chat, so later runs don't bounce into it.
    */
-  resolveStuck(input: VerifyStuckInput): void {
+  async resolveStuck(input: VerifyStuckInput): Promise<void> {
     const key = keyOf(input.pmRoot, input.cardId)
     const stuck = this.stuck.get(key)
     if (!stuck) throw new Error("That card isn't stuck in Verify any more.")
@@ -186,7 +186,9 @@ export class VerifyFlow {
       })
       return
     }
-    if (input.action === 'todo') this.deps.board(input.pmRoot).moveCard(input.cardId, TODO_STATUS)
+    if (input.action === 'todo') {
+      await this.deps.board(input.pmRoot).moveCard(input.cardId, TODO_STATUS)
+    }
     this.stuck.delete(key)
     this.streaks.delete(key)
     this.deps.releaseChat(input.pmRoot, input.cardId, input.conversationId)

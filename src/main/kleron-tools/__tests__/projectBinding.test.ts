@@ -102,13 +102,13 @@ let A: string
 let B: string
 let seq = 0
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-binding-'))
   A = join(root, 'project-a')
   B = join(root, 'project-b')
   for (const p of [A, B]) {
-    new KanbanService(() => p).init()
-    new WikiService(() => p).init()
+    await new KanbanService(() => p).init()
+    await new WikiService(() => p).init()
   }
 })
 
@@ -144,12 +144,13 @@ async function call(
   return JSON.parse(result.content)
 }
 
-const titles = (service: KanbanService): string[] => service.listCards().map((c) => c.title)
+const titles = async (service: KanbanService): Promise<string[]> =>
+  (await service.listCards()).map((c) => c.title)
 const boardB = (): KanbanService => new KanbanService(() => B)
 
 describe('bound board writes', () => {
   it('creates, moves and hands a card to review in B, leaving A untouched', async () => {
-    const before = titles(kanbanService)
+    const before = await titles(kanbanService)
     const c = ctx({ projectRoot: B })
 
     const card = await call(kanbanCreateCard, { title: 'Bound card', status: 'todo' }, c)
@@ -157,9 +158,9 @@ describe('bound board writes', () => {
     await call(kanbanAssignToMe, { taskId: card.taskId }, c)
     await call(taskInReview, {}, c)
 
-    expect(boardB().getCard(card.taskId)?.status).toBe('in-review')
-    expect(kanbanService.getCard(card.taskId)).toBeNull()
-    expect(titles(kanbanService)).toEqual(before)
+    expect((await boardB().getCard(card.taskId))?.status).toBe('in-review')
+    expect(await kanbanService.getCard(card.taskId)).toBeNull()
+    expect(await titles(kanbanService)).toEqual(before)
   })
 })
 
@@ -168,17 +169,17 @@ describe('a chat pinned to its space (WS35-9)', () => {
     const c = ctx({ spaceRoot: A })
     expect(boundRoot(c)).toBeUndefined()
     const card = await call(kanbanCreateCard, { title: 'Visible chat card', status: 'todo' }, c)
-    expect(kanbanService.getCard(card.taskId)).not.toBeNull()
+    expect(await kanbanService.getCard(card.taskId)).not.toBeNull()
   })
 
   it('writes its own board while another space is visible', async () => {
     const c = ctx({ spaceRoot: B }) // B's chat; A is the visible space
     expect(boundRoot(c)).toBe(B)
     expect(toolRoot(c)).toBe(B)
-    const before = titles(kanbanService)
+    const before = await titles(kanbanService)
     const card = await call(kanbanCreateCard, { title: 'Hidden chat card', status: 'todo' }, c)
-    expect(boardB().getCard(card.taskId)?.title).toBe('Hidden chat card')
-    expect(titles(kanbanService)).toEqual(before)
+    expect((await boardB().getCard(card.taskId))?.title).toBe('Hidden chat card')
+    expect(await titles(kanbanService)).toEqual(before)
   })
 
   it("a run's projectRoot still wins over a space pin", () => {
@@ -190,16 +191,16 @@ describe('bound wiki', () => {
   it('writes and searches B while the window singleton still resolves A only', async () => {
     // Warm the singleton's link-index cache on A first: a re-pointed singleton
     // would serve B's docs from it (the cache trap).
-    wikiService.search('anything')
+    await wikiService.search('anything')
     const c = ctx({ projectRoot: B })
 
     await call(wikiCreate, { title: 'Bound Doc Zebra', body: 'zebra notes' }, c)
     const hits = await call(wikiSearch, { query: 'zebra' }, c)
 
     expect(hits.map((h: { title: string }) => h.title)).toContain('Bound Doc Zebra')
-    expect(new WikiService(() => B).read('bound-doc-zebra')).not.toBeNull()
-    expect(wikiService.read('bound-doc-zebra')).toBeNull()
-    expect(wikiService.search('zebra')).toEqual([])
+    expect(await new WikiService(() => B).read('bound-doc-zebra')).not.toBeNull()
+    expect(await wikiService.read('bound-doc-zebra')).toBeNull()
+    expect(await wikiService.search('zebra')).toEqual([])
   })
 })
 
@@ -239,7 +240,7 @@ describe('bound nudge', () => {
     const card = await call(kanbanCreateCard, { title: 'Nudge source' }, c)
     await call(kanbanAssignToMe, { taskId: card.taskId }, c)
 
-    const blocks = nudgeBlocks(kanbanGetCard, c)
+    const blocks = await nudgeBlocks(kanbanGetCard, c)
 
     expect(blocks).toHaveLength(1)
     expect(blocks[0]).toContain('Nudge source')
@@ -331,15 +332,15 @@ describe('unbound regression', () => {
     const c = ctx()
     const card = await call(kanbanCreateCard, { title: 'Unbound card' }, c)
     await call(kanbanAssignToMe, { taskId: card.taskId }, c)
-    expect(nudgeBlocks(kanbanGetCard, c)).toEqual([expect.stringContaining('Unbound card')])
+    expect(await nudgeBlocks(kanbanGetCard, c)).toEqual([expect.stringContaining('Unbound card')])
     await call(taskInReview, {}, c)
     await call(wikiCreate, { title: 'Unbound Doc Quokka' }, c)
     await chatSearch.handler({ query: 'anything' }, c)
 
-    expect(kanbanService.getCard(card.taskId)?.status).toBe('in-review')
-    expect(boardB().getCard(card.taskId)).toBeNull()
-    expect(new WikiService(() => A).read('unbound-doc-quokka')).not.toBeNull()
-    expect(new WikiService(() => B).read('unbound-doc-quokka')).toBeNull()
+    expect((await kanbanService.getCard(card.taskId))?.status).toBe('in-review')
+    expect(await boardB().getCard(card.taskId)).toBeNull()
+    expect(await new WikiService(() => A).read('unbound-doc-quokka')).not.toBeNull()
+    expect(await new WikiService(() => B).read('unbound-doc-quokka')).toBeNull()
     expect(chat.searchedPaths).toEqual([A])
   })
 })

@@ -393,7 +393,7 @@ export class ProseConfigService {
    * `assets/` folder beside the wiki doc: moved, or copied when a sibling doc
    * links them too. The doc leaves `prose.json` and Recent.
    */
-  promote(ref: ProseRef, name: string): ProsePromoteResult {
+  async promote(ref: ProseRef, name: string): Promise<ProsePromoteResult> {
     this.assertConfigWritable()
     const doc = this.promoteSource(ref)
     const wikiName = validateProseWikiName(name)
@@ -439,7 +439,8 @@ export class ProseConfigService {
         fs.copyFileSync(asset.from, asset.to, fs.constants.COPYFILE_EXCL)
         copied.push(asset.to)
       }
-      wikiService.create({
+      // Awaited: the source is removed below only once the wiki doc is written.
+      await wikiService.create({
         title: doc.title,
         name: wikiName,
         body: rewriteProseLinks(doc.body, toPosix(doc.abs), toPosix(dest), {

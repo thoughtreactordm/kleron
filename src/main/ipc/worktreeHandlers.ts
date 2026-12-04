@@ -41,13 +41,13 @@ export function registerWorktreeHandlers(): void {
       const result = await WorktreeService.mergeWorktree(
         branchName,
         worktreePath,
-        mergeCommitMessageFor(getCurrentProjectPath(), branchName)
+        await mergeCommitMessageFor(getCurrentProjectPath(), branchName)
       )
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        handleWorktreeMerged(getCurrentProjectPath(), branchName)
+        await handleWorktreeMerged(getCurrentProjectPath(), branchName)
       }
       return result
     }

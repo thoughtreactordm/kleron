@@ -141,7 +141,7 @@ beforeEach(() => {
     squad: () => self.squad,
     caps: () => self.caps,
     space: (id) => (id === SPACE ? ENTRY : null),
-    card: (_s, id) => {
+    card: async (_s, id) => {
       const c = self.cards.find((x) => x.id === id)
       if (!c) return null
       return {
@@ -153,7 +153,7 @@ beforeEach(() => {
       }
     },
     // A hand-off lands in Agent To Do; a workstream gives it the next id, from 8.
-    fileCard: (_s, input) => {
+    fileCard: async (_s, input) => {
       const n = ++filedN
       const ref = input.workstream ? `${input.workstream}-${7 + n}` : undefined
       const filed: RoutingCard = {
@@ -198,8 +198,8 @@ beforeEach(() => {
     squad: () => self.squad,
     caps: () => self.caps,
     // A snapshot, like the real board: a move during a sweep does not change what it read.
-    board: (id) => (id === SPACE ? self.cards.map((c) => ({ ...c })) : null),
-    moveCard: (_s, cardId, status) => {
+    board: async (id) => (id === SPACE ? self.cards.map((c) => ({ ...c })) : null),
+    moveCard: async (_s, cardId, status) => {
       self.moves.push({ cardId, status })
       const c = self.cards.find((x) => x.id === cardId)
       if (c) c.status = status
@@ -224,7 +224,7 @@ const viewOf = (cardId: string): SquadCardView | undefined =>
   h.routing.views(SPACE).find((v) => v.cardId === cardId)
 
 describe('Jev question', () => {
-  it('asks one choice over the outcome lines and ranks by probability', () => {
+  it('asks one choice over the outcome lines and ranks by probability', async () => {
     const { questions, keys } = routeQuestion(h.squad.familiars)
     const q = questions.familiar
     expect(q.type).toBe('choice')
@@ -238,7 +238,7 @@ describe('Jev question', () => {
 })
 
 describe('routing memory (U29)', () => {
-  it('puts your past answers in the prompt as examples, mapped to the option you picked', () => {
+  it('puts your past answers in the prompt as examples, mapped to the option you picked', async () => {
     const state = routeState(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }), [
       { title: 'Bump electron', workstream: 'WS9', labels: ['deps', 'build'], pick: 'Vivi' },
       { title: 'Tidy the board', pick: 'Cid' }
@@ -258,15 +258,15 @@ describe('routing memory (U29)', () => {
         ? jevSays({ Vivi: 0.9, Cid: 0.1 })
         : jevSays({ Cid: 0.55, Vivi: 0.45 })
     h.cards.push(card('c1', 'agent-todo', { title: 'Bump electron', labels: ['deps'] }))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const ask = h.store.listAsks(['open'])[0]
     expect(String(h.asked[0].state)).not.toContain('routed themselves')
-    h.routing.answer(ask.id, 'vivi')
+    await h.routing.answer(ask.id, 'vivi')
     expect(routeOf('c1')).toMatchObject({ labels: ['deps'], by: 'you', familiar: 'vivi' })
 
     h.cards.push(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(String(h.asked[1].state)).toContain('- Title: Bump electron | Labels: deps -> Vivi')
     expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'jev' })
@@ -293,7 +293,7 @@ describe('routing memory (U29)', () => {
     expect(answered[0].title).toBe('Old 12')
 
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const state = String(h.asked[0].state)
     expect(state).not.toContain('Old 12')
@@ -304,7 +304,7 @@ describe('routing memory (U29)', () => {
 describe('routing a card into Agent To Do', () => {
   it('claims it when Jev is sure, queues the job, and shows the reason', async () => {
     h.cards.push(card('c1', 'agent-todo', { labels: ['ui'], ref: 'WS9-4' }))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(routeOf('c1')?.state).toBe('routing')
     expect(viewOf('c1')?.route?.state).toBe('routing')
     await settle()
@@ -326,10 +326,10 @@ describe('routing a card into Agent To Do', () => {
 
   it('routes each card once', async () => {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.asked).toHaveLength(1)
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
   })
@@ -337,20 +337,20 @@ describe('routing a card into Agent To Do', () => {
   it('leaves the cards of a space Familiars are switched off in, until it is back on', async () => {
     h.takesCards = false
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listRoutes()).toEqual([])
     expect(h.moves).toEqual([])
 
     h.takesCards = true
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
   })
 
   it('leaves cards in other columns alone', async () => {
     h.cards.push(card('c1', 'todo'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listRoutes()).toEqual([])
   })
@@ -358,7 +358,7 @@ describe('routing a card into Agent To Do', () => {
   it('claims straight away when only one Familiar takes cards', async () => {
     h.squad.familiars[1] = { ...h.squad.familiars[1], triggers: [{ schedule: 'mon 09:00' }] }
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.asked).toHaveLength(0)
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'sole' })
@@ -367,12 +367,12 @@ describe('routing a card into Agent To Do', () => {
   it('waits unrouted while nobody takes cards, then routes when a Familiar switches on', async () => {
     h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: false }))
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'unrouted' })
 
     h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: true }))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
   })
@@ -382,9 +382,9 @@ describe('the ask-once fallback (R10)', () => {
   it('raises one route ask with the top two when Jev is unsure, and waits', async () => {
     h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
 
     const asks = h.store.listAsks(['open'])
@@ -408,11 +408,11 @@ describe('the ask-once fallback (R10)', () => {
   it('claims with your answer and keeps it for routing memory', async () => {
     h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const ask = h.store.listAsks(['open'])[0]
 
-    h.routing.answer(ask.id, 'vivi')
+    await h.routing.answer(ask.id, 'vivi')
 
     expect(h.store.getAsk(ask.id)?.state).toBe('done')
     expect(routeOf('c1')).toMatchObject({
@@ -422,7 +422,7 @@ describe('the ask-once fallback (R10)', () => {
       options: ['cid', 'vivi']
     })
     expect(h.store.listJobs()[0]).toMatchObject({ familiar: 'vivi', cardId: 'c1' })
-    expect(() => h.routing.answer(ask.id, 'cid')).toThrow(/already done/)
+    await expect(h.routing.answer(ask.id, 'cid')).rejects.toThrow(/already done/)
   })
 
   it('asks when Jev is unavailable', async () => {
@@ -430,7 +430,7 @@ describe('the ask-once fallback (R10)', () => {
       throw new DecisionUnavailableError([])
     }
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'asked' })
     expect(routeOf('c1')?.reason).toContain('Jev is unavailable')
@@ -439,15 +439,15 @@ describe('the ask-once fallback (R10)', () => {
   it('leaves a card you dismissed the ask for unrouted, without asking again', async () => {
     h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const ask = h.store.listAsks(['open'])[0]
     await expect(h.host.actOnAsk(ask.id, 'do')).rejects.toThrow(/Pick the Familiar/)
     await h.host.actOnAsk(ask.id, 'dismiss')
 
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(routeOf('c1')).toMatchObject({ state: 'unrouted' })
     expect(h.store.listAsks()).toHaveLength(1)
   })
@@ -456,14 +456,14 @@ describe('the ask-once fallback (R10)', () => {
 describe('pickup and leaving the column', () => {
   it('moves a claimed card to In Progress once its job starts', async () => {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const route = routeOf('c1')!
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toEqual([])
 
     h.store.updateJob(route.jobId!, { state: 'running', startedAt: Date.now() })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
 
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
     expect(routeOf('c1')?.state).toBe('picked')
@@ -480,13 +480,13 @@ describe('pickup and leaving the column', () => {
       String(req.state).includes('Card c2')
         ? jevSays({ Cid: 0.5, Vivi: 0.5 })
         : jevSays({ Vivi: 0.9, Cid: 0.1 })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listJobs()).toHaveLength(1)
     expect(h.store.listAsks(['open'])).toHaveLength(1)
 
     h.cards.forEach((c) => (c.status = 'todo'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
 
     expect(h.store.listJobs()).toEqual([])
     expect(h.store.listAsks(['open'])).toEqual([])
@@ -499,9 +499,9 @@ describe('pickup and leaving the column', () => {
     let answer!: (r: DecisionResult) => void
     h.jev = () => new Promise((r) => (answer = r))
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     h.cards[0].status = 'todo'
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     answer(jevSays({ Vivi: 0.9, Cid: 0.1 }))
     await settle()
     expect(routeOf('c1')?.state).toBe('cancelled')
@@ -512,8 +512,8 @@ describe('pickup and leaving the column', () => {
 describe('handing a card over by drag (R9)', () => {
   it('moves a card into Agent To Do and claims it for the Familiar you dropped it on', async () => {
     h.cards.push(card('c1', 'todo'))
-    h.routing.assign(SPACE, ['c1'], 'cid')
-    h.routing.sweep([SPACE])
+    await h.routing.assign(SPACE, ['c1'], 'cid')
+    await h.routing.sweep([SPACE])
     await settle()
 
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
@@ -524,11 +524,11 @@ describe('handing a card over by drag (R9)', () => {
 
   it("overrides Jev's pick on a card already routed", async () => {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const first = routeOf('c1')!
 
-    h.routing.assign(SPACE, ['c1'], 'cid')
+    await h.routing.assign(SPACE, ['c1'], 'cid')
 
     expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
     expect(h.store.getJob(first.jobId!)).toBeNull()
@@ -538,13 +538,13 @@ describe('handing a card over by drag (R9)', () => {
 
   it('refuses a card whose job is under way, and a switched-off Familiar', async () => {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     h.store.updateJob(routeOf('c1')!.jobId!, { state: 'running', startedAt: Date.now() })
-    expect(() => h.routing.assign(SPACE, ['c1'], 'cid')).toThrow(/Vivi is already working/)
+    await expect(h.routing.assign(SPACE, ['c1'], 'cid')).rejects.toThrow(/Vivi is already working/)
 
     h.squad.familiars[1] = { ...h.squad.familiars[1], on: false }
-    expect(() => h.routing.assign(SPACE, ['c1'], 'cid')).toThrow(/switched off/)
+    await expect(h.routing.assign(SPACE, ['c1'], 'cid')).rejects.toThrow(/switched off/)
   })
 })
 
@@ -552,11 +552,11 @@ describe('the card follows its job (R27, U17)', () => {
   /** Route c1 to Vivi, then start its job by hand. */
   async function pickedUp(): Promise<Job> {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const id = routeOf('c1')!.jobId!
     h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     h.moves.length = 0
     return h.store.getJob(id)!
   }
@@ -646,7 +646,7 @@ describe('the card follows its job (R27, U17)', () => {
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
     expect(routeOf('c1')).toMatchObject({ state: 'stuck', askId: ask.id, familiar: 'vivi' })
     // Held: not routed again.
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
     expect(h.asked).toHaveLength(1)
@@ -661,11 +661,11 @@ describe('the card follows its job (R27, U17)', () => {
     h.moves.length = 0
     const queued = become(stuck, { state: 'queued', tries: 0, hint: 'Try the other config' })
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', reason: 'Retrying with your hint' })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toEqual([])
 
     become(queued, { state: 'running' })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
     expect(routeOf('c1')?.state).toBe('picked')
   })
@@ -674,7 +674,7 @@ describe('the card follows its job (R27, U17)', () => {
     const job = await pickedUp()
     const ask = h.host.fileAsk(job.id, { kind: 'stuck', note: 'Stuck' }, 'host')
     become(job, { state: 'stuck' })
-    h.routing.moveStuckToTodo(job.id)
+    await h.routing.moveStuckToTodo(job.id)
 
     expect(h.moves.at(-1)).toEqual({ cardId: 'c1', status: 'todo' })
     expect(h.store.getAsk(ask.id)?.state).toBe('done')
@@ -694,7 +694,7 @@ describe('the card follows its job (R27, U17)', () => {
     expect(h.claims).toEqual([{ cardId: 'c1', chatId: 'chat-9' }])
     expect(routeOf('c1')?.state).toBe('cancelled')
     // It isn't routed again, and the board shows no squad chip's route on it.
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toHaveLength(1)
   })
 
@@ -703,13 +703,13 @@ describe('the card follows its job (R27, U17)', () => {
     const ask = h.host.fileAsk(job.id, { kind: 'stuck', note: 'Stuck' }, 'host')
     become(job, { state: 'stuck' })
     h.cards[0].status = 'todo'
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.store.getAsk(ask.id)?.state).toBe('done')
     expect(routeOf('c1')?.state).toBe('cancelled')
   })
 
-  it('jobs without a card never touch the board (R30)', () => {
-    const job = h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Fix CI' })
+  it('jobs without a card never touch the board (R30)', async () => {
+    const job = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Fix CI' })
     h.store.updateJob(job.id, { state: 'running', startedAt: Date.now() })
     become({ ...job, state: 'running' }, { state: 'in-review', prUrl: 'https://x/pull/2' })
     become({ ...job, state: 'running' }, { state: 'stuck' })
@@ -721,10 +721,10 @@ describe('the card follows its job (R27, U17)', () => {
     h.caps.maxConcurrent = 1
     h.dispatchOk = true
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     await h.host.pump()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
 
     h.chats.set('chat-1', {
@@ -748,10 +748,10 @@ describe('the card follows its job (R27, U17)', () => {
     h.caps.maxConcurrent = 1
     h.dispatchOk = true
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     await h.host.pump()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     for (let n = 1; n <= 3; n++) {
       h.chats.set(`chat-${n}`, {
         report: { status: 'failed', error: `Tests failed (${n})` },
@@ -767,7 +767,7 @@ describe('the card follows its job (R27, U17)', () => {
     expect(asks.map((a) => a.ask.kind)).toEqual(['stuck'])
     expect(routeOf('c1')).toMatchObject({ state: 'stuck', askId: asks[0].id })
 
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listJobs()).toHaveLength(1)
   })
@@ -777,11 +777,11 @@ describe('hand-offs between Familiars (R32–R34)', () => {
   /** Route `id` with Jev's `pick`, then run its job in `chat`. */
   async function working(id: string, pick: Record<string, number>, chat: string): Promise<Job> {
     h.jev = async () => jevSays(pick)
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const jobId = routeOf(id)!.jobId!
     h.store.updateJob(jobId, { state: 'running', startedAt: h.clock, chatId: chat })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     return h.store.getJob(jobId)!
   }
 
@@ -796,7 +796,7 @@ describe('hand-offs between Familiars (R32–R34)', () => {
       lastReply: 'Overflow scrolls now. The acceptance criteria never said what wraps.'
     })
 
-    const out = h.host.fileHandoff(vivi.id, {
+    const out = await h.host.fileHandoff(vivi.id, {
       title: 'Acceptance criteria for dock tab overflow',
       body: 'Say what wraps and what scrolls.'
     })
@@ -825,10 +825,10 @@ describe('hand-offs between Familiars (R32–R34)', () => {
   it('a second-level hand-off becomes an ask, and files on your OK', async () => {
     h.cards.push(card('c1', 'agent-todo', { ref: 'WS9-4', workstream: 'WS9' }))
     const vivi = await working('c1', { Vivi: 0.9, Cid: 0.1 }, 'chat-1')
-    h.host.fileHandoff(vivi.id, { title: 'Criteria', body: 'Write them.' })
+    await h.host.fileHandoff(vivi.id, { title: 'Criteria', body: 'Write them.' })
     const cid = await working('filed-1', { Cid: 0.9, Vivi: 0.1 }, 'chat-2')
 
-    const out = h.host.fileHandoff(cid.id, { title: 'Back to code', body: 'One more fix.' })
+    const out = await h.host.fileHandoff(cid.id, { title: 'Back to code', body: 'One more fix.' })
     expect('asked' in out && out.asked).toMatchObject({
       familiar: 'cid',
       state: 'open',
@@ -856,21 +856,23 @@ describe('hand-offs between Familiars (R32–R34)', () => {
 
   it("a message job's hand-off names the job, and an untouched card shows no provenance", async () => {
     h.cards.push(card('c1'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(viewOf('c1')?.filedBy).toBeUndefined()
 
-    const job = h.host.startJob({
+    const job = await h.host.startJob({
       familiar: 'vivi',
       spaceId: SPACE,
       message: 'Look at the flaky test'
     })
-    const out = h.host.fileHandoff(job.id, { title: 'Triage the flake', body: '' })
+    const out = await h.host.fileHandoff(job.id, { title: 'Triage the flake', body: '' })
     expect('filed' in out && out.filed).toMatchObject({
       from: '"Look at the flaky test"',
       depth: 1
     })
-    expect(() => h.host.fileHandoff(job.id, { title: '  ', body: 'x' })).toThrow(/needs a title/)
+    await expect(h.host.fileHandoff(job.id, { title: '  ', body: 'x' })).rejects.toThrow(
+      /needs a title/
+    )
   })
 })
 
@@ -903,13 +905,13 @@ describe('routing a message from the Hub chat (R12)', () => {
 })
 
 describe("a Familiar's jobs and asks, for its thread (R23, R25)", () => {
-  it('lists a Familiar’s jobs newest first', () => {
+  it('lists a Familiar’s jobs newest first', async () => {
     h.clock += 1
-    h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'First' })
+    await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'First' })
     h.clock += 1
-    h.host.startJob({ familiar: 'cid', spaceId: SPACE, message: 'Other' })
+    await h.host.startJob({ familiar: 'cid', spaceId: SPACE, message: 'Other' })
     h.clock += 1
-    h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Second' })
+    await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Second' })
     expect(h.host.jobsOf('vivi').map((j) => j.title)).toEqual(['Second', 'First'])
   })
 })
@@ -931,7 +933,7 @@ describe('dependency order (WS37-28)', () => {
 
   it('routes a chain one card at a time, each once the card before it is Done', async () => {
     chain()
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
     expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
@@ -943,13 +945,13 @@ describe('dependency order (WS37-28)', () => {
     expect(queuedCards()).toEqual(['c1'])
 
     done('c1')
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c2')).toMatchObject({ state: 'claimed' })
     expect(routeOf('c3')).toMatchObject({ state: 'waiting' })
 
     done('c2')
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c3')).toMatchObject({ state: 'claimed' })
     expect(h.asked).toHaveLength(3)
@@ -957,7 +959,7 @@ describe('dependency order (WS37-28)', () => {
 
   it('counts a dependency that is gone from the board as Done', async () => {
     h.cards.push(card('c1', 'agent-todo', { dependsOn: ['deleted'] }))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c1')).toMatchObject({ state: 'claimed' })
   })
@@ -970,7 +972,7 @@ describe('dependency order (WS37-28)', () => {
       return new Promise((r) => setTimeout(() => r(jevSays({ Vivi: 0.9, Cid: 0.1 })), delay[title]))
     }
     h.cards.push(card('r1'), card('r2'), card('r3'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await new Promise((r) => setTimeout(r, 40))
     expect(queuedCards()).toEqual(['r1', 'r2', 'r3'])
   })
@@ -980,7 +982,7 @@ describe('dependency order (WS37-28)', () => {
       card('a', 'agent-todo', { ref: 'WS9-1', dependsOn: ['b'] }),
       card('b', 'agent-todo', { ref: 'WS9-2', dependsOn: ['a'] })
     )
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('a')).toMatchObject({ state: 'waiting' })
     expect(routeOf('a')!.reason).toBe(
@@ -990,7 +992,7 @@ describe('dependency order (WS37-28)', () => {
 
     // You remove one dependency: the loop is broken and the free card routes.
     h.cards.find((c) => c.id === 'a')!.dependsOn = []
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('a')).toMatchObject({ state: 'claimed' })
     expect(routeOf('b')!.reason).toContain('Waiting on WS9-1')
@@ -998,13 +1000,13 @@ describe('dependency order (WS37-28)', () => {
 
   it('sends a claimed card back to waiting when a dependency is added before its job starts', async () => {
     h.cards.push(card('c1', 'todo', { ref: 'WS9-1' }), card('c2'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const jobId = routeOf('c2')!.jobId!
     expect(h.store.getJob(jobId)).toMatchObject({ state: 'queued' })
 
     h.cards.find((c) => c.id === 'c2')!.dependsOn = ['c1']
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
     expect(routeOf('c2')!.jobId).toBeUndefined()
     expect(h.store.getJob(jobId)).toBeNull()
@@ -1013,20 +1015,20 @@ describe('dependency order (WS37-28)', () => {
   it('closes the route ask when a dependency is added while it waits on you', async () => {
     h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
     h.cards.push(card('c1', 'todo'), card('c2'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const askId = routeOf('c2')!.askId!
     expect(h.store.getAsk(askId)?.state).toBe('open')
 
     h.cards.find((c) => c.id === 'c2')!.dependsOn = ['c1']
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
     expect(h.store.getAsk(askId)?.state).toBe('dismissed')
   })
 
   it('a dropped card waits on its dependencies, then goes to the Familiar you dropped it on', async () => {
     h.cards.push(card('c1', 'todo', { ref: 'WS9-1' }), card('c2', 'todo', { dependsOn: ['c1'] }))
-    h.routing.assign(SPACE, ['c1', 'c2'], 'cid')
+    await h.routing.assign(SPACE, ['c1', 'c2'], 'cid')
     expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid' })
     expect(routeOf('c2')).toMatchObject({ state: 'waiting', familiar: 'cid', by: 'you' })
     expect(routeOf('c2')!.reason).toBe(
@@ -1034,9 +1036,9 @@ describe('dependency order (WS37-28)', () => {
     )
     expect(h.cards.map((c) => c.status)).toEqual(['agent-todo', 'agent-todo'])
 
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     done('c1')
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
     expect(h.asked).toHaveLength(0)
@@ -1060,7 +1062,7 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   it('a lone holder of the trigger claims it, with a planning job, and nobody asks Jev', async () => {
     planners('cid')
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
 
     const route = routeOf('p1')!
@@ -1082,7 +1084,7 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
     planners('cid', 'eiko')
     h.jev = async () => jevSays({ Eiko: 0.8, Cid: 0.2 })
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
 
     const q = h.asked[0].questions.familiar
@@ -1093,7 +1095,7 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   it('waits unrouted while nobody takes planning cards, naming the column', async () => {
     planners()
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(routeOf('p1')).toMatchObject({
       state: 'unrouted',
@@ -1104,12 +1106,12 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   it('a card moved from Agent Planning to Agent To Do is routed again, among that column', async () => {
     planners('cid')
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const first = routeOf('p1')!
 
     h.cards[0].status = 'agent-todo'
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
     expect(h.store.getJob(first.jobId!)).toBeNull()
@@ -1119,13 +1121,13 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   it('a drag onto a holder overrides; one that does not plan is refused', async () => {
     planners('cid', 'eiko')
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
 
-    expect(() => h.routing.assign(SPACE, ['p1'], 'vivi')).toThrow(
+    await expect(h.routing.assign(SPACE, ['p1'], 'vivi')).rejects.toThrow(
       "Vivi doesn't take Agent Planning cards."
     )
-    const [route] = h.routing.assign(SPACE, ['p1'], 'eiko')
+    const [route] = await h.routing.assign(SPACE, ['p1'], 'eiko')
     expect(route).toMatchObject({ state: 'claimed', familiar: 'eiko', by: 'you' })
     // It stays in its column.
     expect(h.moves).toEqual([])
@@ -1134,11 +1136,11 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   it('a stuck planning job brings its card back to Agent Planning', async () => {
     planners('cid')
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const id = routeOf('p1')!.jobId!
     h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-progress' }])
 
     const job = h.store.getJob(id)!
@@ -1152,11 +1154,11 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
   async function planning(): Promise<Job> {
     planners('cid')
     h.cards.push(card('p1', 'agent-planning'))
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     await settle()
     const id = routeOf('p1')!.jobId!
     h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
-    h.routing.sweep([SPACE])
+    await h.routing.sweep([SPACE])
     h.moves.length = 0
     return h.store.getJob(id)!
   }
@@ -1166,6 +1168,8 @@ describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () =
     const job = await planning()
     const next = h.store.updateJob(job.id, { state: 'done', endedAt: Date.now() })!
     h.routing.jobChanged(next, job.state)
+    // A planning card's board is read before it moves.
+    await settle()
     expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-review' }])
   })
 

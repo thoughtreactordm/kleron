@@ -142,11 +142,11 @@ async function result(chatId: string): Promise<Record<string, unknown>> {
   return JSON.parse(out.content) as Record<string, unknown>
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-space-dispatch-'))
   A = join(root, 'alpha')
   C = join(root, 'gamma')
-  for (const p of [A, C]) new KanbanService(() => p).init()
+  for (const p of [A, C]) await new KanbanService(() => p).init()
 })
 
 afterAll(() => rmSync(root, { recursive: true, force: true }))

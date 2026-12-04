@@ -18,7 +18,7 @@ const DOCS: Record<string, string> = {
 }
 
 const wiki = {
-  resolveAnchor(ref: string) {
+  async resolveAnchor(ref: string) {
     const parsed = parseSpecRef(ref)!
     const body = DOCS[parsed.doc]
     return body
@@ -44,15 +44,15 @@ function card(overrides: Partial<KanbanCard>): KanbanCard {
 }
 
 describe('cardSpecContext', () => {
-  it('is null for a card with no spec link', () => {
-    expect(cardSpecContext(card({}), { wiki, getCard: () => null })).toBeNull()
+  it('is null for a card with no spec link', async () => {
+    expect(await cardSpecContext(card({}), { wiki, getCard: async () => null })).toBeNull()
   })
 
-  it('resolves the cited section and the planning card plan section', () => {
+  it('resolves the cited section and the planning card plan section', async () => {
     const planner = card({ taskId: 'WS1-1', specRef: 'spec-x#^plan-a' })
-    const ctx = cardSpecContext(card({ specRef: 'spec-x#K5', plannedFrom: 'WS1-1' }), {
+    const ctx = await cardSpecContext(card({ specRef: 'spec-x#K5', plannedFrom: 'WS1-1' }), {
       wiki,
-      getCard: (id) => (id === 'WS1-1' ? planner : null)
+      getCard: async (id) => (id === 'WS1-1' ? planner : null)
     })
     expect(ctx?.spec).toMatchObject({
       ref: 'spec-x#K5',
@@ -66,12 +66,15 @@ describe('cardSpecContext', () => {
     expect(ctx?.plan?.excerpt).toContain('Cut three cards.')
   })
 
-  it('marks a stale anchor and caps a long excerpt', () => {
-    const stale = cardSpecContext(card({ specRef: 'spec-x#K99' }), { wiki, getCard: () => null })
-    expect(stale?.spec).toMatchObject({ found: false, excerpt: '' })
-    const long = cardSpecContext(card({ specRef: 'spec-long#^long' }), {
+  it('marks a stale anchor and caps a long excerpt', async () => {
+    const stale = await cardSpecContext(card({ specRef: 'spec-x#K99' }), {
       wiki,
-      getCard: () => null
+      getCard: async () => null
+    })
+    expect(stale?.spec).toMatchObject({ found: false, excerpt: '' })
+    const long = await cardSpecContext(card({ specRef: 'spec-long#^long' }), {
+      wiki,
+      getCard: async () => null
     })
     expect(long?.spec?.truncated).toBe(true)
     expect(long?.spec?.excerpt.length).toBeLessThanOrEqual(SPEC_EXCERPT_LIMIT)

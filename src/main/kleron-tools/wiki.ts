@@ -18,7 +18,7 @@ export const wikiList = defineTool({
   gate: gateWiki,
   async handler(_args, ctx) {
     try {
-      return textResult(JSON.stringify(wikiFor(ctx).list()))
+      return textResult(JSON.stringify(await wikiFor(ctx).list()))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -37,7 +37,7 @@ export const wikiRead = defineTool({
   gate: gateWiki,
   async handler({ name }, ctx) {
     try {
-      return textResult(JSON.stringify(wikiFor(ctx).read(name)))
+      return textResult(JSON.stringify(await wikiFor(ctx).read(name)))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -56,7 +56,7 @@ export const wikiSearch = defineTool({
   gate: gateWiki,
   async handler({ query }, ctx) {
     try {
-      return textResult(JSON.stringify(wikiFor(ctx).search(query)))
+      return textResult(JSON.stringify(await wikiFor(ctx).search(query)))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -88,7 +88,7 @@ export const wikiCreate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the wiki doc', gate.message)
     try {
-      const doc = wikiFor(ctx).create({ title, name, body })
+      const doc = await wikiFor(ctx).create({ title, name, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -118,7 +118,7 @@ export const wikiUpdate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the wiki doc', gate.message)
     try {
-      const doc = wikiFor(ctx).update(name, { title, body })
+      const doc = await wikiFor(ctx).update(name, { title, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
       // surfaced: becomes the tool's error result

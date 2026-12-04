@@ -36,10 +36,15 @@ import { handleIpc } from './typedIpc'
 export function maybeAutoInitKanban(root: string): void {
   try {
     if (settingsService.get('kanban.enabled') && settingsService.get('kanban.autoInitBoard')) {
-      kanbanServiceFor(root).init()
+      kanbanServiceFor(root)
+        .init()
+        .catch((err: unknown) => {
+          // Opening the space goes on; the board is made on its first write instead.
+          console.warn('[kanban:auto-init] could not create the board', { root }, err)
+        })
     }
   } catch {
-    // No project open, unreadable settings, or a write failure — ignore.
+    // Unreadable settings — ignore.
   }
 }
 
@@ -81,17 +86,17 @@ export function registerKanbanHandlers(): void {
   )
 
   // A card dragged into Verify runs its checks (K42); one reaching In Review releases its chat.
-  handleIpc('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) => {
+  handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
     const root = getCurrentProjectPath()
-    const previousStatus = kanbanService.getCard(taskId)?.status
-    const card = releaseCheckoutOnReview(kanbanService.updateCard(taskId, patch), root)
+    const previousStatus = (await kanbanService.getCard(taskId))?.status
+    const card = releaseCheckoutOnReview(await kanbanService.updateCard(taskId, patch), root)
     return startVerifyOnEntry(card, previousStatus, root)
   })
 
-  handleIpc('kanban:moveCard', (_event, taskId: string, status: string, order?: number) => {
+  handleIpc('kanban:moveCard', async (_event, taskId: string, status: string, order?: number) => {
     const root = getCurrentProjectPath()
-    const previousStatus = kanbanService.getCard(taskId)?.status
-    const card = releaseCheckoutOnReview(kanbanService.moveCard(taskId, status, order), root)
+    const previousStatus = (await kanbanService.getCard(taskId))?.status
+    const card = releaseCheckoutOnReview(await kanbanService.moveCard(taskId, status, order), root)
     return startVerifyOnEntry(card, previousStatus, root)
   })
 
@@ -131,14 +136,14 @@ export function registerKanbanHandlers(): void {
     planApprovalView(planDeps(target), target.taskId, target.planId)
   )
 
-  handleIpc('plans:approve', (_event, input) => {
-    const { plan, created } = approvePlan(planDeps(input), input)
+  handleIpc('plans:approve', async (_event, input) => {
+    const { plan, created } = await approvePlan(planDeps(input), input)
     if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'done')
     return created.map((c) => c.taskId)
   })
 
-  handleIpc('plans:reject', (_event, input) => {
-    const { plan } = rejectPlan(planDeps(input), input)
+  handleIpc('plans:reject', async (_event, input) => {
+    const { plan } = await rejectPlan(planDeps(input), input)
     if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'dismissed')
   })
 
@@ -166,8 +171,8 @@ export function registerKanbanHandlers(): void {
   })
 
   // The kickoff payload's spec and plan sections (K34), resolved on the visible project.
-  handleIpc('kanban:specContext', (_event, taskId: string) => {
-    const card = kanbanService.getCard(taskId)
+  handleIpc('kanban:specContext', async (_event, taskId: string) => {
+    const card = await kanbanService.getCard(taskId)
     if (!card) return null
     return cardSpecContext(card, {
       wiki: wikiService,

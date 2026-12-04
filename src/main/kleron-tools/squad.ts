@@ -42,7 +42,7 @@ export interface SquadAsksBackend {
   actOnAsk(id: string, action: 'dismiss'): Promise<SquadAskRecord>
   /** Close an ask answered elsewhere; a no-op when it is gone or closed. */
   closeAsk(id: string, state: 'done' | 'dismissed'): void
-  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
+  fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome>
   /** `spaceId` is where a Hub job's space note goes; other jobs write to their own space. */
   remember(
     jobId: string,
@@ -182,7 +182,7 @@ export const squadFileCard = defineTool({
     })
     if ('error' in job) return textResult(job.error, true)
     try {
-      const out = backend!.fileHandoff(job.id, {
+      const out = await backend!.fileHandoff(job.id, {
         title: args.title,
         body: args.body,
         ...(args.workstream ? { workstream: args.workstream } : {}),
@@ -410,7 +410,7 @@ export interface SquadThreadToolsBackend {
     space: string
     message: string
     cardId?: string
-  }): Job
+  }): Promise<Job>
   /** Deliver a message to the squad through the window; resolves with where it went. */
   deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
   /**
@@ -460,7 +460,7 @@ export const squadStartJob = defineTool({
       return textResult('Say what the job should do in "message", or pass a "cardId".', true)
     }
     try {
-      const job = threads.startThreadJob({
+      const job = await threads.startThreadJob({
         conversationId: ctx.conversationId,
         space: args.space,
         message: args.message,

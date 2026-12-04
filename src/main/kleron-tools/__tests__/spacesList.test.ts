@@ -106,18 +106,18 @@ async function list(): Promise<Listed[]> {
 }
 const byName = (spaces: Listed[], name: string): Listed => spaces.find((s) => s.name === name)!
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-spaces-list-'))
   A = join(root, 'alpha')
   B = join(root, 'beta')
   C = join(root, 'gamma')
   S = join(root, 'sigma')
-  for (const p of [A, B, C, S]) new KanbanService(() => p).init()
+  for (const p of [A, B, C, S]) await new KanbanService(() => p).init()
   const a = new KanbanService(() => A)
-  a.createCard({ title: 'One', status: 'todo' })
-  a.createCard({ title: 'Two', status: 'todo' })
-  a.createCard({ title: 'Three', status: 'in-review' })
-  new KanbanService(() => C).createCard({ title: 'Gamma', status: 'in-progress' })
+  await a.createCard({ title: 'One', status: 'todo' })
+  await a.createCard({ title: 'Two', status: 'todo' })
+  await a.createCard({ title: 'Three', status: 'in-review' })
+  await new KanbanService(() => C).createCard({ title: 'Gamma', status: 'in-progress' })
   branches.set(A, 'ws35/spaces-list')
   branches.set(C, 'main')
 })

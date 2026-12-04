@@ -65,7 +65,7 @@ function make(): SquadSchedules {
     squad: () => squad,
     spaces: () => liveSpaces,
     canRunJobs: async (id) => gitSpaces === null || gitSpaces.has(id),
-    startJob: (input) => {
+    startJob: async (input) => {
       started.push(input)
       return { id: `job-${started.length}` } as Job
     },

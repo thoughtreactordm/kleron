@@ -33,7 +33,7 @@ export interface SquadSchedulesDeps {
    * off there, and not without a git repo, since every job cuts a worktree.
    */
   canRunJobs?(spaceId: string): Promise<boolean>
-  startJob(input: StartJobInput): Job
+  startJob(input: StartJobInput): Promise<Job>
   /** The zone slots are read in: the system's, as the Squad box's "Next" reads them. */
   timezone?: () => string
   now?: () => number
@@ -137,7 +137,7 @@ export class SquadSchedules {
         if (!trigger) return
         // The brief covers every space from the Hub, cold ones too, so it needs none open.
         if (isBriefSlot(familiarId, trigger)) {
-          this.deps.startJob({
+          await this.deps.startJob({
             familiar: familiarId,
             spaceId: HUB_JOB_SPACE,
             schedule: { trigger, slot: slot.getTime() }
@@ -160,7 +160,7 @@ export class SquadSchedules {
         const failed: string[] = []
         for (const spaceId of spaces) {
           try {
-            this.deps.startJob({
+            await this.deps.startJob({
               familiar: familiarId,
               spaceId,
               schedule: { trigger, slot: slot.getTime() }

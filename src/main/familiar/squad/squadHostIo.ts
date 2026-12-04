@@ -35,11 +35,11 @@ import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { startVerifyOnEntry } from '../../services/checks/verifyFlowMain'
 
-export function readCard(spaceId: string, cardId: string): SquadCard | null {
+export async function readCard(spaceId: string, cardId: string): Promise<SquadCard | null> {
   const entry = getSpaceEntry(spaceId)
   const pmRoot = entry ? spacePmRoot(entry) : null
   if (!pmRoot) return null
-  const card = kanbanServiceFor(pmRoot).getCard(cardId)
+  const card = await kanbanServiceFor(pmRoot).getCard(cardId)
   if (!card) return null
   return { ...toSquadCard(card), ...workstreamOf(pmRoot, card.workstream) }
 }
@@ -78,12 +78,12 @@ function toSquadCard(card: KanbanCard): SquadCard {
 }
 
 /** A hand-off card into the space's Agent To Do (R32). */
-export function fileBoardCard(spaceId: string, input: HandoffInput): SquadCard {
+export async function fileBoardCard(spaceId: string, input: HandoffInput): Promise<SquadCard> {
   const entry = getSpaceEntry(spaceId)
   const pmRoot = entry ? spacePmRoot(entry) : null
   if (!pmRoot) throw new Error("The job's space can't be found, so there is no board to file on.")
   // Creating the card sets the board up when it has none yet.
-  const card = kanbanServiceFor(pmRoot).createCard({
+  const card = await kanbanServiceFor(pmRoot).createCard({
     title: input.title,
     body: input.body,
     status: AGENT_TODO_STATUS,
@@ -93,18 +93,18 @@ export function fileBoardCard(spaceId: string, input: HandoffInput): SquadCard {
   return toSquadCard(card)
 }
 
-function spaceBoard(spaceId: string): ReturnType<typeof kanbanServiceFor> | null {
+async function spaceBoard(spaceId: string): Promise<ReturnType<typeof kanbanServiceFor> | null> {
   const entry = getSpaceEntry(spaceId)
   const pmRoot = entry ? spacePmRoot(entry) : null
   if (!pmRoot) return null
   const svc = kanbanServiceFor(pmRoot)
-  return svc.isInitialized() ? svc : null
+  return (await svc.isInitialized()) ? svc : null
 }
 
-export function readBoard(spaceId: string): RoutingCard[] | null {
-  const svc = spaceBoard(spaceId)
+export async function readBoard(spaceId: string): Promise<RoutingCard[] | null> {
+  const svc = await spaceBoard(spaceId)
   if (!svc) return null
-  return svc.listCards().map((c) => ({
+  return (await svc.listCards()).map((c) => ({
     id: c.taskId,
     status: c.status,
     title: c.title,
@@ -122,11 +122,15 @@ export function spaceRootOf(spaceId: string): string | null {
 }
 
 /** A finished job's card moved into Verify runs its checks (K42). */
-export function moveBoardCard(spaceId: string, cardId: string, status: string): void {
-  const svc = spaceBoard(spaceId)
+export async function moveBoardCard(
+  spaceId: string,
+  cardId: string,
+  status: string
+): Promise<void> {
+  const svc = await spaceBoard(spaceId)
   if (!svc) throw new Error("That space's board can't be read.")
-  const previousStatus = svc.getCard(cardId)?.status
-  startVerifyOnEntry(svc.moveCard(cardId, status), previousStatus, spaceRootOf(spaceId))
+  const previousStatus = (await svc.getCard(cardId))?.status
+  startVerifyOnEntry(await svc.moveCard(cardId, status), previousStatus, spaceRootOf(spaceId))
 }
 
 /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
@@ -259,7 +263,7 @@ export const askActions: SquadAskActions = {
         return
       case 'card': {
         const archive = settingsService.get('archive.kanban')
-        if (!kanbanServiceFor(jobPmRoot(job)).deleteCard(target.id, { archive })) {
+        if (!(await kanbanServiceFor(jobPmRoot(job)).deleteCard(target.id, { archive }))) {
           throw new Error(`No card ${target.id} on the board.`)
         }
         return
@@ -267,7 +271,7 @@ export const askActions: SquadAskActions = {
       case 'doc': {
         const root = jobPmRoot(job)
         const archive = settingsService.get('archive.wiki')
-        if (!new WikiService(() => root).delete(target.name, { archive })) {
+        if (!(await new WikiService(() => root).delete(target.name, { archive }))) {
           throw new Error(`No wiki doc named ${target.name}.`)
         }
         return

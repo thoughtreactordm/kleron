@@ -5,7 +5,9 @@
 // Done with `planned` filled in. Reject keeps the plan section, marked
 // rejected, and sends the planning card back to Backlog with the note. Both
 // take the plan out of the pending store first and put it back on a failure,
-// so a retry starts from where the owner left it and never cuts twice.
+// so a retry starts from where the owner left it and never cuts twice. The
+// plan leaves the store before the first await, so a second answer to the same
+// plan, sent while the first is still writing, is refused.
 // =============================================================================
 
 import { DONE_STATUS, type KanbanCard } from '../../../shared/kanban'
@@ -30,15 +32,15 @@ export interface PlanDecisionDeps {
 }
 
 /** How the plan `planId` for card `taskId` stands, for the approval component. */
-export function planApprovalView(
+export async function planApprovalView(
   deps: PlanDecisionDeps,
   taskId: string,
   planId: string
-): PlanApprovalView {
+): Promise<PlanApprovalView> {
   const pending = deps.store.get(taskId)
   if (pending?.id === planId) return { state: 'pending', plan: pending }
   if (pending) return { state: 'replaced' }
-  const card = deps.kanban.getCard(taskId)
+  const card = await deps.kanban.getCard(taskId)
   if (card?.status === DONE_STATUS && card.planned?.length) {
     return { state: 'approved', planned: card.planned }
   }
@@ -54,10 +56,14 @@ function pendingPlan(store: PendingPlanStore, taskId: string, planId: string): P
 }
 
 /** Run `fn` with the plan out of the store; a failure puts it back, so the plan can be answered again. */
-function withPlanTaken<T>(store: PendingPlanStore, plan: PendingPlan, fn: () => T): T {
+async function withPlanTaken<T>(
+  store: PendingPlanStore,
+  plan: PendingPlan,
+  fn: () => Promise<T>
+): Promise<T> {
   store.remove(plan.taskId)
   try {
-    return fn()
+    return await fn()
   } catch (err) {
     store.put(plan)
     throw err
@@ -70,13 +76,11 @@ function withPlanTaken<T>(store: PendingPlanStore, plan: PendingPlan, fn: () => 
  * and `dependsOn` mapped to the new taskIds (a wait on an unticked card is
  * dropped). The batch is all or nothing: a failure deletes what it made.
  */
-export function approvePlan(
+export async function approvePlan(
   deps: PlanDecisionDeps,
   input: { taskId: string; planId: string; picks: PlanPick[] }
-): { plan: PendingPlan; created: KanbanCard[] } {
+): Promise<{ plan: PendingPlan; created: KanbanCard[] }> {
   const plan = pendingPlan(deps.store, input.taskId, input.planId)
-  const planning = deps.kanban.getCard(plan.taskId)
-  if (!planning) throw new Error('The planning card is gone from the board.')
 
   const lanes = new Map<number, PlanPick['lane']>()
   for (const pick of input.picks) {
@@ -89,15 +93,17 @@ export function approvePlan(
   }
   if (!lanes.size) throw new Error('Tick at least one card, or reject the plan.')
 
-  return withPlanTaken(deps.store, plan, () => {
+  return withPlanTaken(deps.store, plan, async () => {
+    const planning = await deps.kanban.getCard(plan.taskId)
+    if (!planning) throw new Error('The planning card is gone from the board.')
     const created: KanbanCard[] = []
     const idOf = new Map<number, string>()
     try {
-      plan.cards.forEach((card, index) => {
+      for (const [index, card] of plan.cards.entries()) {
         const lane = lanes.get(index)
-        if (!lane) return
+        if (!lane) continue
         const dependsOn = card.dependsOn.flatMap((i) => idOf.get(i) ?? [])
-        const made = deps.kanban.createCard({
+        const made = await deps.kanban.createCard({
           title: card.title,
           body: card.body,
           status: lane,
@@ -108,12 +114,12 @@ export function approvePlan(
         })
         created.push(made)
         idOf.set(index, made.taskId)
-      })
-      deps.kanban.moveCard(plan.taskId, DONE_STATUS)
-      deps.kanban.updateCard(plan.taskId, { planned: created.map((c) => c.taskId) })
+      }
+      await deps.kanban.moveCard(plan.taskId, DONE_STATUS)
+      await deps.kanban.updateCard(plan.taskId, { planned: created.map((c) => c.taskId) })
     } catch (err) {
-      restoreStatus(deps.kanban, planning)
-      const orphans = rollBack(deps.kanban, created)
+      await restoreStatus(deps.kanban, planning)
+      const orphans = await rollBack(deps.kanban, created)
       if (orphans.length) {
         throw new Error(
           `${errText(err)} Kleron couldn't take back ${orphans.length} of the cards it made ` +
@@ -127,12 +133,12 @@ export function approvePlan(
 }
 
 /** Delete the cards a failed batch made; the taskIds it couldn't delete. */
-function rollBack(kanban: KanbanService, created: KanbanCard[]): string[] {
+async function rollBack(kanban: KanbanService, created: KanbanCard[]): Promise<string[]> {
   const left: string[] = []
   for (const card of created) {
     let gone = false
     try {
-      gone = kanban.deleteCard(card.taskId) || !kanban.getCard(card.taskId)
+      gone = (await kanban.deleteCard(card.taskId)) || !(await kanban.getCard(card.taskId))
     } catch (err) {
       console.warn('[plans] could not roll back a planned card', { taskId: card.taskId, err })
     }
@@ -142,10 +148,10 @@ function rollBack(kanban: KanbanService, created: KanbanCard[]): string[] {
 }
 
 /** Put a planning card a failed approval moved back where it was. */
-function restoreStatus(kanban: KanbanService, planning: KanbanCard): void {
+async function restoreStatus(kanban: KanbanService, planning: KanbanCard): Promise<void> {
   try {
-    if (kanban.getCard(planning.taskId)?.status !== planning.status) {
-      kanban.moveCard(planning.taskId, planning.status, planning.order)
+    if ((await kanban.getCard(planning.taskId))?.status !== planning.status) {
+      await kanban.moveCard(planning.taskId, planning.status, planning.order)
     }
   } catch (err) {
     console.warn('[plans] could not move the planning card back', { taskId: planning.taskId, err })
@@ -156,20 +162,20 @@ function restoreStatus(kanban: KanbanService, planning: KanbanCard): void {
  * Turn the plan down (K41): the section stays in the spec marked rejected,
  * with `note`; the planning card goes back to Backlog with the note appended.
  */
-export function rejectPlan(
+export async function rejectPlan(
   deps: PlanDecisionDeps,
   input: { taskId: string; planId: string; note: string }
-): { plan: PendingPlan } {
+): Promise<{ plan: PendingPlan }> {
   const note = input.note.trim()
   if (!note) throw new Error('Say why, so the next plan can do better.')
   const plan = pendingPlan(deps.store, input.taskId, input.planId)
-  const planning = deps.kanban.getCard(plan.taskId)
-  if (!planning) throw new Error('The planning card is gone from the board.')
 
-  return withPlanTaken(deps.store, plan, () => {
+  return withPlanTaken(deps.store, plan, async () => {
+    const planning = await deps.kanban.getCard(plan.taskId)
+    if (!planning) throw new Error('The planning card is gone from the board.')
     // The spec first: marking is idempotent, so a retry after a card failure is safe.
     const id = parseSpecRef(plan.anchor)?.id
-    const doc = deps.wiki.read(plan.spec)
+    const doc = await deps.wiki.read(plan.spec)
     const marked = doc && id ? markSectionRejected(doc.body, id, note) : null
     if (marked === null) {
       // Edited out by hand: nothing left to mark.
@@ -178,7 +184,7 @@ export function rejectPlan(
         anchor: plan.anchor
       })
     } else if (marked !== doc!.body) {
-      deps.wiki.update(plan.spec, { body: marked })
+      await deps.wiki.update(plan.spec, { body: marked })
     }
     const body = [
       planning.body.trimEnd(),
@@ -186,7 +192,7 @@ export function rejectPlan(
     ]
       .filter(Boolean)
       .join('\n\n')
-    deps.kanban.updateCard(plan.taskId, { status: REJECTED_PLAN_STATUS, body })
+    await deps.kanban.updateCard(plan.taskId, { status: REJECTED_PLAN_STATUS, body })
     return { plan }
   })
 }

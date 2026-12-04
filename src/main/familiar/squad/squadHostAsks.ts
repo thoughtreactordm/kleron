@@ -222,7 +222,7 @@ export class SquadAskFlow {
         return
       case 'handoff':
         // Your OK files it past the depth (R33).
-        this.file(
+        await this.file(
           job!,
           {
             title: ask.title,
@@ -267,8 +267,8 @@ export class SquadAskFlow {
   }
 
   /** How "Filed by Vivi · from …" names a job: its card's workstream id, else its title. */
-  private fromLabel(job: Job): string {
-    const ref = job.cardId ? this.deps.card(job.spaceId, job.cardId)?.ref : undefined
+  private async fromLabel(job: Job): Promise<string> {
+    const ref = job.cardId ? (await this.deps.card(job.spaceId, job.cardId))?.ref : undefined
     return ref ?? `"${job.title}"`
   }
 
@@ -277,7 +277,7 @@ export class SquadAskFlow {
    * it on like any card. A job that itself came from a hand-off can't hand off
    * again: the card waits in Needs you for your OK instead (R33).
    */
-  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome {
+  async fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome> {
     const job = this.core.jobOf(jobId)
     const title = input.title.trim()
     if (!title) throw new Error('A card needs a title.')
@@ -288,7 +288,7 @@ export class SquadAskFlow {
     }
     const workstream =
       input.workstream?.trim() ||
-      (job.cardId ? this.deps.card(job.spaceId, job.cardId)?.workstream : undefined)
+      (job.cardId ? (await this.deps.card(job.spaceId, job.cardId))?.workstream : undefined)
     if (workstream) card.workstream = workstream
 
     const depth = this.depthFrom(job)
@@ -299,7 +299,7 @@ export class SquadAskFlow {
         title,
         body: card.body,
         ...(workstream ? { workstream } : {}),
-        from: this.fromLabel(job)
+        from: await this.fromLabel(job)
       }
       const rec = this.open(ask, job, 'host')
       this.record(rec, job)
@@ -314,13 +314,13 @@ export class SquadAskFlow {
     return (origin?.depth ?? 0) + 1
   }
 
-  private file(job: Job, input: HandoffInput, depth: number): HandoffOutcome {
+  private async file(job: Job, input: HandoffInput, depth: number): Promise<HandoffOutcome> {
     if (!this.deps.fileCard) throw new Error("Kleron can't file cards from here.")
     // Where the job has got to, fresh: the receiving brief carries it (R34).
     const chat = job.chatId ? this.deps.readChat(job.chatId) : null
     const progress = chat ? jobProgress(job, chat, this.core.now()) : {}
     const current = Object.keys(progress).length ? (this.core.update(job.id, progress) ?? job) : job
-    const card = this.deps.fileCard(job.spaceId, input)
+    const card = await this.deps.fileCard(job.spaceId, input)
     const summary = current.checkpoint?.summary
     const filed: CardHandoff = {
       id: ulid(),
@@ -329,7 +329,7 @@ export class SquadAskFlow {
       familiar: job.familiar,
       fromJobId: job.id,
       ...(job.cardId ? { fromCardId: job.cardId } : {}),
-      from: this.fromLabel(job),
+      from: await this.fromLabel(job),
       ...(job.chatId ? { chatId: job.chatId } : {}),
       ...(summary ? { summary } : {}),
       depth,

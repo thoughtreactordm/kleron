@@ -46,8 +46,8 @@ describe('VerifyFlow', () => {
         return next
       },
       board: () => ({
-        getCard: (id) => cards.get(id) ?? null,
-        moveCard: (id, status) => {
+        getCard: async (id) => cards.get(id) ?? null,
+        moveCard: async (id, status) => {
           const moved = { ...cards.get(id)!, status }
           cards.set(id, moved)
           return moved
@@ -112,7 +112,7 @@ describe('VerifyFlow', () => {
 
   it('a hint and retry sends the digest again with the hint and a fresh run of tries', async () => {
     for (let i = 0; i < VERIFY_MAX_FAILURES; i++) await fail()
-    flow.resolveStuck({
+    await flow.resolveStuck({
       pmRoot: ROOT,
       cardId: 'c1',
       conversationId: 'conv-1',
@@ -122,14 +122,19 @@ describe('VerifyFlow', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'bounce', hint: 'run the formatter' })
     await fail()
     expect(events.at(-1)).toMatchObject({ kind: 'bounce', failures: 1 })
-    expect(() =>
+    await expect(
       flow.resolveStuck({ pmRoot: ROOT, cardId: 'c1', conversationId: 'conv-1', action: 'todo' })
-    ).toThrow(/isn't stuck/)
+    ).rejects.toThrow(/isn't stuck/)
   })
 
   it('To Do moves the card there and releases the chat', async () => {
     for (let i = 0; i < VERIFY_MAX_FAILURES; i++) await fail()
-    flow.resolveStuck({ pmRoot: ROOT, cardId: 'c1', conversationId: 'conv-1', action: 'todo' })
+    await flow.resolveStuck({
+      pmRoot: ROOT,
+      cardId: 'c1',
+      conversationId: 'conv-1',
+      action: 'todo'
+    })
     expect(cards.get('c1')!.status).toBe('todo')
     expect(deps.releaseChat).toHaveBeenCalledWith(ROOT, 'c1', 'conv-1')
   })

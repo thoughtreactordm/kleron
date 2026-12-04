@@ -66,10 +66,10 @@ async function branchOf(dir: string | null): Promise<string | null> {
   }
 }
 
-function boardOf(pmRoot: string | null): BoardCounts | null {
+async function boardOf(pmRoot: string | null): Promise<BoardCounts | null> {
   if (!pmRoot || !fs.existsSync(pmRoot)) return null
   try {
-    return countBoard(kanbanServiceFor(pmRoot).getBoard())
+    return countBoard(await kanbanServiceFor(pmRoot).getBoard())
   } catch {
     // the space has no readable board (none created yet, or unreadable): omit the counts
     return null
@@ -81,7 +81,7 @@ async function describeSpace(entry: SpaceEntry, now: number): Promise<Record<str
   const live = isSpaceLive(entry.id)
   const pmRoot = spacePmRoot(entry)
   const branch = await branchOf(gitFolder(entry, pmRoot))
-  const board = boardOf(pmRoot)
+  const board = await boardOf(pmRoot)
   const out: Record<string, unknown> = {
     id: entry.id,
     name: entry.name,

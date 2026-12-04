@@ -175,7 +175,7 @@ function harness(db = openDb()): Harness {
         caps: () => self.caps,
         space: (id) => (id === SPACE.id ? SPACE : null),
         familiarsSkip: async () => self.skip ?? null,
-        card: (_space, cardId) =>
+        card: async (_space, cardId) =>
           cardId === 'card-1'
             ? {
                 id: 'card-1',
@@ -247,7 +247,7 @@ const job = (id: string): Job => h.store.getJob(id)!
 
 /** Queue a message job and let the pump settle. */
 async function queue(familiarId = 'vivi', message = 'Fix the flaky test'): Promise<Job> {
-  const j = h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
+  const j = await h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
   await h.host.pump()
   return job(j.id)
 }
@@ -280,7 +280,7 @@ describe('starting a job', () => {
   })
 
   it('puts the playbook, then the card, in the job brief', async () => {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.branch).toBe('vivi/ws9-4-dock-tabs')
     expect(j.trigger).toBe('agent-todo')
     await h.host.pump()
@@ -307,19 +307,19 @@ describe('starting a job', () => {
     expect(h.dispatched[0]).toMatchObject({ agent: 'openai', model: 'gpt-5.3-codex' })
   })
 
-  it('refuses an unknown Familiar, space or card, and an empty message', () => {
-    expect(() => h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })).toThrow(
-      /No Familiar/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: 'gone', message: 'x' })).toThrow(
-      /No space/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'x' })).toThrow(
-      /No card/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: ' ' })).toThrow(
-      /card or a message/
-    )
+  it('refuses an unknown Familiar, space or card, and an empty message', async () => {
+    await expect(
+      h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })
+    ).rejects.toThrow(/No Familiar/)
+    await expect(
+      h.host.startJob({ familiar: 'vivi', spaceId: 'gone', message: 'x' })
+    ).rejects.toThrow(/No space/)
+    await expect(
+      h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'x' })
+    ).rejects.toThrow(/No card/)
+    await expect(
+      h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: ' ' })
+    ).rejects.toThrow(/card or a message/)
   })
 
   it('sticks a job whose space another instance holds, instead of retrying it', async () => {
@@ -853,14 +853,14 @@ describe('card lifecycle (WS37-6)', () => {
 })
 
 describe('helpers', () => {
-  it('finds the last PR link', () => {
+  it('finds the last PR link', async () => {
     expect(
       findPrUrl('see https://github.com/a/b/pull/1 then https://github.com/a/b/pull/22.')
     ).toBe('https://github.com/a/b/pull/22')
     expect(findPrUrl('no link')).toBeNull()
   })
 
-  it('starts the allowance week on Monday at midnight', () => {
+  it('starts the allowance week on Monday at midnight', async () => {
     const start = new Date(weekStart(Date.parse('2026-11-21T10:00:00')))
     expect(start.getDay()).toBe(1)
     expect([start.getHours(), start.getMinutes()]).toEqual([0, 0])
@@ -872,11 +872,11 @@ describe('schedule slots (WS37-18)', () => {
   const MONDAY = { schedule: 'mon 09:00', section: 'Monday hygiene' }
   const SLOT = Date.parse('2026-11-23T09:00:00')
 
-  const slot = (trigger: { schedule: string; section?: string } = MONDAY): Job =>
+  const slot = async (trigger: { schedule: string; section?: string } = MONDAY): Promise<Job> =>
     h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
 
   it('works the named playbook section in the space, on a dated branch', async () => {
-    const j = slot()
+    const j = await slot()
     expect(j.trigger).toEqual(MONDAY)
     expect(j.title).toBe('Monday hygiene')
     expect(j.branch).toBe('vivi/monday-hygiene-2026-11-23')
@@ -887,17 +887,17 @@ describe('schedule slots (WS37-18)', () => {
     expect(prompt).toContain('covers the space Kleron only')
   })
 
-  it('without a section, asks for the scheduled work its playbook describes', () => {
-    const j = slot({ schedule: 'mon 09:00' })
+  it('without a section, asks for the scheduled work its playbook describes', async () => {
+    const j = await slot({ schedule: 'mon 09:00' })
     expect(j.title).toBe('Scheduled pass (mon 09:00)')
     expect(j.brief).toContain('Do what your playbook says for this schedule.')
   })
 
   it("folds a slot into the schedule's job in the space that hasn't ended", async () => {
-    const first = slot()
-    expect(slot({ schedule: 'Mon  09:00', section: 'Monday hygiene' }).id).toBe(first.id)
+    const first = await slot()
+    expect((await slot({ schedule: 'Mon  09:00', section: 'Monday hygiene' })).id).toBe(first.id)
     await h.host.pump()
-    expect(slot().id).toBe(first.id)
+    expect((await slot()).id).toBe(first.id)
     h.chats.set(job(first.id).chatId!, {
       report: { status: 'done', reply: 'All green.' },
       costUsd: 0,
@@ -905,12 +905,12 @@ describe('schedule slots (WS37-18)', () => {
     })
     await h.host.pump()
     expect(job(first.id).state).toBe('done')
-    expect(slot().id).not.toBe(first.id)
+    expect((await slot()).id).not.toBe(first.id)
   })
 
   it('drops a slot job in a space automatic runs skip, without asking you', async () => {
     h.skip = 'no-git'
-    const j = slot()
+    const j = await slot()
     await h.host.pump()
     expect(h.dispatched).toHaveLength(0)
     expect(h.store.getJob(j.id)).toBeNull()
@@ -922,7 +922,7 @@ describe('schedule slots (WS37-18)', () => {
 
   it('drops a slot job that stuck in a skipped space before skipping existed', async () => {
     h.dispatchResult = () => ({ ok: false, lasting: true, error: "hypr isn't a git repo" })
-    const j = slot()
+    const j = await slot()
     await h.host.pump()
     expect(job(j.id).state).toBe('stuck')
     const [ask] = h.store.listAsks(['open'])
@@ -939,11 +939,11 @@ describe('schedule slots (WS37-18)', () => {
 
   it('parks while the squad is paused and runs once on resume', async () => {
     h.host.pause()
-    const a = slot()
+    const a = await slot()
     await h.host.pump()
     expect(job(a.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
     // A later slot during the same pause is the same job.
-    expect(slot().id).toBe(a.id)
+    expect((await slot()).id).toBe(a.id)
     h.host.resume()
     await h.host.pump()
     expect(job(a.id).state).toBe('running')
@@ -1005,7 +1005,7 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
 
 describe('landing on the workstream integration branch', () => {
   async function finishCardJob(): Promise<Job> {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
     h.chats.set('chat-1', {
       report: { status: 'done', reply: 'Docked the tabs.' },
@@ -1020,7 +1020,7 @@ describe('landing on the workstream integration branch', () => {
 
   it('cuts the worktree from the base and tells the job not to open a PR', async () => {
     h.cardBase = 'ws9/integration'
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBe('ws9/integration')
     expect(j.brief).toMatch(/cut from `ws9\/integration`/)
     expect(j.brief).toMatch(/don't open a pull request/)
@@ -1030,7 +1030,7 @@ describe('landing on the workstream integration branch', () => {
   })
 
   it('without a base, a card job keeps the PR flow', async () => {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBeUndefined()
     expect(j.brief).toMatch(/open a pull request and put its link/)
     await h.host.pump()
@@ -1130,7 +1130,7 @@ describe('memory (WS37-19)', () => {
   })
 
   it('a Hub job names the space its space note is about, as a thread does (U34)', async () => {
-    const j = h.host.startJob({
+    const j = await h.host.startJob({
       familiar: 'cid',
       spaceId: HUB_JOB_SPACE,
       schedule: {
@@ -1262,7 +1262,7 @@ describe('memory (WS37-19)', () => {
 describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
   const BRIEF = { schedule: 'weekdays 08:00', section: 'Morning pass' }
   const SLOT = Date.parse('2026-11-23T08:00:00Z')
-  const brief = (): Job =>
+  const brief = async (): Promise<Job> =>
     h.host.startJob({
       familiar: 'cid',
       spaceId: HUB_JOB_SPACE,
@@ -1270,7 +1270,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     })
 
   it('starts in a Hub chat: no space, no worktree, no branch, unattended', async () => {
-    const j = brief()
+    const j = await brief()
     expect(j).toMatchObject({
       spaceId: HUB_JOB_SPACE,
       branch: '',
@@ -1303,7 +1303,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
       { spaceId: SPACE.id, label: 'Allow Bash?', context: 'Fix login', createdAt: NOW - 60_000 }
     ]
     clock = NOW + 60_000
-    const j = brief()
+    const j = await brief()
     await h.host.pump()
     const prompt = h.hubDispatched[0].prompt
     expect(prompt).toContain('covers every space at once')
@@ -1320,7 +1320,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
   })
 
   it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {
-    const j = brief()
+    const j = await brief()
     await h.host.pump()
     const body = `## Needs you\n\n- Nothing.\n\n## Overnight\n\n- PR opened: https://github.com/o/r/pull/9\n${'x'.repeat(3000)}`
     h.chats.set('hub-chat-1', running({ report: { status: 'done', reply: body }, lastReply: body }))
@@ -1335,25 +1335,25 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     expect((await h.host.summary(h.squad.familiars)).brief).toBeNull()
   })
 
-  it("folds a slot into the brief job that hasn't ended", () => {
+  it("folds a slot into the brief job that hasn't ended", async () => {
     h.squad = {
       ...h.squad,
       familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'cid' }))
     }
-    const first = brief()
-    expect(brief().id).toBe(first.id)
+    const first = await brief()
+    expect((await brief()).id).toBe(first.id)
   })
 
-  it('runs only the brief in the Hub', () => {
-    expect(() =>
+  it('runs only the brief in the Hub', async () => {
+    await expect(
       h.host.startJob({ familiar: 'vivi', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
-    ).toThrow(/Only the morning brief runs in the Hub/)
-    expect(() =>
+    ).rejects.toThrow(/Only the morning brief runs in the Hub/)
+    await expect(
       h.host.startJob({
         familiar: 'vivi',
         spaceId: HUB_JOB_SPACE,
         schedule: { trigger: BRIEF, slot: SLOT }
       })
-    ).toThrow(/Only the morning brief/)
+    ).rejects.toThrow(/Only the morning brief/)
   })
 })
