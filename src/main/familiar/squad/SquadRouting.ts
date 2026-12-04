@@ -23,6 +23,7 @@ import type {
   DecisionResult
 } from '../../../shared/decision/types'
 import { DECISION_MAX_CHOICE_OPTIONS } from '../../../shared/decision/types'
+import { VERIFY_STATUS } from '../../../shared/checks'
 import {
   OPEN_ROUTE_STATES,
   describeSquadTrigger,
@@ -91,6 +92,11 @@ export interface SquadRoutingDeps {
   board(spaceId: string): RoutingCard[] | null
   /** Move a card to a column on the space's board. */
   moveCard(spaceId: string, cardId: string, status: string): void
+  /**
+   * Whether the space's finished cards go through Verify (a `checks.json`,
+   * K42). Moving a card there runs its checks; absent means straight to review.
+   */
+  verifies?(spaceId: string): boolean
   /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does: a taken-over job's card is yours (U14). */
   claimCard?(spaceId: string, cardId: string, chatId: string): void
   /**
@@ -539,19 +545,24 @@ export class SquadRouting {
   // ── The card follows its job (R27, U17) ───────────────────────────────────
 
   /**
-   * A job moved to another state. The PR opens: its card goes to In Review.
-   * Your merge: Done. Stuck: back to its column, held there with a note while
-   * the stuck ask waits in Needs you. A hinted retry claims it again. Jobs
-   * without a card never touch the board (R30).
+   * A job moved to another state. The PR opens: its card goes to In Review,
+   * through Verify when the space has checks (K42). Your merge: Done. Stuck:
+   * back to its column, held there with a note while the stuck ask waits in
+   * Needs you. A hinted retry claims it again; one sent back by Verify goes
+   * back to In Progress. Jobs without a card never touch the board (R30).
    */
   jobChanged(job: Job, from: JobState): void {
     if (this.disposed || !job.cardId) return
-    if (job.state === 'in-review') this.follow(job, IN_REVIEW_STATUS)
+    if (job.state === 'in-review') this.follow(job, this.reviewColumn(job))
     // Landed on its workstream's integration branch: that merge is the card's.
     else if (job.state === 'done' && job.landedOn) this.follow(job, DONE_STATUS)
     // Finished with no PR (a board job, or a push that failed): the work waits on your check.
     else if (job.state === 'done' && from === 'running' && !job.prUrl) {
-      this.follow(job, IN_REVIEW_STATUS)
+      this.follow(job, this.reviewColumn(job))
+    }
+    // Verify sent it back with the digest (K48): it is being worked again.
+    else if (job.state === 'queued' && (from === 'in-review' || from === 'done')) {
+      this.follow(job, PICKED_UP_STATUS)
     } else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
     else if (job.state === 'stuck') this.holdStuck(job)
     else if (job.state === 'taken-over') this.handOver(job)
@@ -572,6 +583,10 @@ export class SquadRouting {
         .filter((r) => r.jobId === job.id)
         .pop() ?? null
     )
+  }
+
+  private reviewColumn(job: Job): string {
+    return this.deps.verifies?.(job.spaceId) ? VERIFY_STATUS : IN_REVIEW_STATUS
   }
 
   private follow(job: Job, status: string): void {

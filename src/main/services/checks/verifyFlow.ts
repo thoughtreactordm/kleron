@@ -1,0 +1,194 @@
+// =============================================================================
+// Verify flow (WS43-9, spec-spec-to-ship §v1 F: K42, K46, K48, K49)
+// =============================================================================
+// A card that enters Verify runs its project's checks. Pass: In Review (and
+// the chat checkout is released then, not on entering Verify). Fail: back to
+// the author with the digest — a squad job gets it as its next brief, a chat
+// as a follow-up turn — and the card returns to In Progress. After
+// VERIFY_MAX_FAILURES in a row the digest stops going back: a squad job is
+// stuck (its tries run out), and a chat gets the same three ways out.
+//
+// Every way in — `kleron_task_in_review`, a drag into Verify, a squad job's
+// finish — is a move into the column, so `start` is the one entry point.
+// Electron-free: main wires the deps in `./index.ts`.
+// =============================================================================
+import {
+  VERIFY_MAX_FAILURES,
+  VERIFY_STATUS,
+  type CheckRun,
+  type VerifyChatEvent,
+  type VerifyStuckInput
+} from '../../../shared/checks'
+import type { KanbanCard } from '../../../shared/kanban'
+import type { CheckRunRequest } from './CheckRunner'
+
+export const IN_REVIEW_STATUS = 'in-review'
+export const IN_PROGRESS_STATUS = 'in-progress'
+export const TODO_STATUS = 'todo'
+
+/** The squad's side of a card it is working (registered while the squad runs). */
+export interface VerifySquadHook {
+  /** The finished job behind `cardId`, and its worktree, or null when no squad job owns it. */
+  jobFor(pmRoot: string, cardId: string): { jobId: string; dir: string | null } | null
+  /** Checks failed: the job takes the digest as its next brief, or is stuck when its tries run out. */
+  failed(jobId: string, digest: string): void
+}
+
+export interface VerifyFlowDeps {
+  run(req: CheckRunRequest): Promise<CheckRun>
+  board(pmRoot: string): {
+    getCard(id: string): KanbanCard | null
+    moveCard(id: string, status: string): KanbanCard
+  }
+  /** True when `pmRoot` has a valid `checks.json` with a verify-stage check. */
+  verifies(pmRoot: string): boolean
+  /** The chat working `cardId` and the folder it works in, or null. */
+  chatFor(pmRoot: string, cardId: string): { conversationId: string; dir: string | null } | null
+  /** Where a card with no worktree or chat folder verifies (K46). */
+  defaultDir(pmRoot: string): string
+  /** The card reached In Review: release its chat checkout. */
+  reachedReview(card: KanbanCard, pmRoot: string): void
+  /** Hand a chat's card back to the user: no more bounces into that chat. */
+  releaseChat(pmRoot: string, cardId: string, conversationId: string): void
+  toChat(event: VerifyChatEvent): void
+  /** A run that could not start: say why (the card stays in Verify). */
+  notify(title: string, description: string): void
+}
+
+type Owner =
+  { kind: 'squad'; jobId: string } | { kind: 'chat'; conversationId: string } | { kind: 'none' }
+
+interface Stuck {
+  title: string
+  digest: string
+  failures: number
+}
+
+const keyOf = (pmRoot: string, cardId: string): string => `${pmRoot}\0${cardId}`
+
+export class VerifyFlow {
+  private squad: VerifySquadHook | null = null
+  /** Cards whose run is in flight: a second move in doesn't start another. */
+  private readonly running = new Set<string>()
+  /** Chat cards' failures in a row (squad jobs count theirs as tries). */
+  private readonly streaks = new Map<string, number>()
+  /** Chat cards past VERIFY_MAX_FAILURES, waiting on one of the three ways out. */
+  private readonly stuck = new Map<string, Stuck>()
+
+  constructor(private readonly deps: VerifyFlowDeps) {}
+
+  setSquad(hook: VerifySquadHook | null): void {
+    this.squad = hook
+  }
+
+  /** Whether finishing a card in `pmRoot` goes through Verify (K42: only with checks.json). */
+  verifies(pmRoot: string | null | undefined): boolean {
+    if (!pmRoot) return false
+    try {
+      return this.deps.verifies(pmRoot)
+    } catch (err) {
+      console.warn('[verify] could not read checks.json:', err)
+      return false
+    }
+  }
+
+  /**
+   * A card moved into Verify: run its checks in its owner's folder — the
+   * squad job's worktree, else its chat's folder, else the checkout (K46).
+   * Returns the settled run's promise, or null when one is already running.
+   */
+  start(pmRoot: string, cardId: string): Promise<void> | null {
+    const key = keyOf(pmRoot, cardId)
+    if (this.running.has(key)) return null
+    const squadJob = this.squad?.jobFor(pmRoot, cardId) ?? null
+    const chat = squadJob ? null : this.deps.chatFor(pmRoot, cardId)
+    const owner: Owner = squadJob
+      ? { kind: 'squad', jobId: squadJob.jobId }
+      : chat
+        ? { kind: 'chat', conversationId: chat.conversationId }
+        : { kind: 'none' }
+    const dir = squadJob?.dir ?? chat?.dir ?? this.deps.defaultDir(pmRoot)
+    this.running.add(key)
+    return this.deps
+      .run({ dir, pmRoot, cardId, stage: 'verify' })
+      .then((run) => this.settle(pmRoot, cardId, owner, run))
+      .catch((err: unknown) => {
+        const reason = err instanceof Error ? err.message : String(err)
+        console.warn('[verify] checks did not run', { pmRoot, cardId, reason })
+        this.deps.notify(
+          "Couldn't run the checks",
+          `${reason} The card stays in Verify: fix checks.json, then move it in again.`
+        )
+      })
+      .finally(() => this.running.delete(key))
+  }
+
+  private settle(pmRoot: string, cardId: string, owner: Owner, run: CheckRun): void {
+    if (run.status === 'cancelled') return
+    const board = this.deps.board(pmRoot)
+    const card = board.getCard(cardId)
+    // Moved out while the checks ran (dragged back, deleted): the result is stale.
+    if (!card || card.status !== VERIFY_STATUS) return
+    const key = keyOf(pmRoot, cardId)
+    if (run.status === 'passed') {
+      this.streaks.delete(key)
+      this.stuck.delete(key)
+      this.deps.reachedReview(board.moveCard(cardId, IN_REVIEW_STATUS), pmRoot)
+      return
+    }
+    const digest = run.digest ?? 'Checks failed.'
+    if (owner.kind === 'squad') {
+      // The squad counts these as tries: requeued with the digest, or stuck (its routing moves the card).
+      this.squad?.failed(owner.jobId, digest)
+      return
+    }
+    const failures = (this.streaks.get(key) ?? 0) + 1
+    this.streaks.set(key, failures)
+    board.moveCard(cardId, IN_PROGRESS_STATUS)
+    if (owner.kind !== 'chat') return
+    const stuck = failures >= VERIFY_MAX_FAILURES
+    if (stuck) this.stuck.set(key, { title: card.title, digest, failures })
+    this.deps.toChat({
+      kind: stuck ? 'stuck' : 'bounce',
+      pmRoot,
+      cardId,
+      cardTitle: card.title,
+      conversationId: owner.conversationId,
+      digest,
+      failures
+    })
+  }
+
+  /**
+   * One of a stuck chat card's ways out (K49, U17): a hint and retry sends the
+   * digest again with your hint and a fresh run of tries; Take over hands the
+   * card to you in In Progress; To Do moves it there. Both of those release the
+   * chat, so later runs don't bounce into it.
+   */
+  resolveStuck(input: VerifyStuckInput): void {
+    const key = keyOf(input.pmRoot, input.cardId)
+    const stuck = this.stuck.get(key)
+    if (!stuck) throw new Error("That card isn't stuck in Verify any more.")
+    if (input.action === 'retry') {
+      const hint = input.hint?.trim()
+      if (!hint) throw new Error('Write the hint the agent should get.')
+      this.stuck.delete(key)
+      this.streaks.delete(key)
+      this.deps.toChat({
+        kind: 'bounce',
+        pmRoot: input.pmRoot,
+        cardId: input.cardId,
+        cardTitle: stuck.title,
+        conversationId: input.conversationId,
+        digest: stuck.digest,
+        failures: stuck.failures,
+        hint
+      })
+      return
+    }
+    if (input.action === 'todo') this.deps.board(input.pmRoot).moveCard(input.cardId, TODO_STATUS)
+    this.stuck.delete(key)
+    this.streaks.delete(key)
+    this.deps.releaseChat(input.pmRoot, input.cardId, input.conversationId)
+  }
+}

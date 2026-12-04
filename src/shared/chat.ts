@@ -1,3 +1,4 @@
+import type { VerifyChatEvent } from './checks'
 import type { ArtifactType } from './artifacts'
 import type { ContextCardType } from './contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
@@ -137,3 +138,5 @@ export type ChatMessagePart =
    * the reply. `text` is the message, kept so a pick between two can send it.
    */
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
+  /** A chat-run card stuck in Verify (WS43-9, K49): the digest and the three ways out. */
+  | { type: 'verify-stuck'; event: VerifyChatEvent }

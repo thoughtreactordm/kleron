@@ -452,3 +452,55 @@ export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
   ]
   return checks.length > 0 ? { version: CHECKS_FILE_VERSION, checks } : null
 }
+
+// ── Verify flow (WS43-9, K42, K48, K49) ──────────────────────────────────────
+
+/** Failures in a row before Verify stops sending the digest back and the card is stuck (K49). */
+export const VERIFY_MAX_FAILURES = 3
+
+/**
+ * Main → window: a chat-run card's Verify failed (K48). `bounce` sends the
+ * digest into the chat as a follow-up turn; `stuck` (the K49th failure in a
+ * row, or later) posts the three ways out instead and sends nothing.
+ */
+export interface VerifyChatEvent {
+  kind: 'bounce' | 'stuck'
+  pmRoot: string
+  cardId: string
+  cardTitle: string
+  conversationId: string
+  digest: string
+  /** Failures in a row, this one included. */
+  failures: number
+  /** The user's hint, on a retry from the stuck choices. */
+  hint?: string
+}
+
+/** A stuck chat card's ways out, mirroring a stuck squad job's (U17). */
+export type VerifyStuckAction = 'retry' | 'take-over' | 'todo'
+
+export interface VerifyStuckInput {
+  pmRoot: string
+  cardId: string
+  conversationId: string
+  action: VerifyStuckAction
+  /** Required for `retry`. */
+  hint?: string
+}
+
+/** The follow-up turn a bounced chat gets: the digest, and what to do next. */
+export function verifyFollowUp(
+  event: Pick<VerifyChatEvent, 'cardTitle' | 'digest' | 'failures' | 'hint'>
+): string {
+  const hint = event.hint?.trim()
+  // A hinted retry starts a fresh run of tries; a bounce says how many are left.
+  const count = hint ? '' : ` (failure ${event.failures} of ${VERIFY_MAX_FAILURES} in a row)`
+  const lines = [
+    `Checks failed on "${event.cardTitle}"${count}. ` +
+      'Fix these, then call kleron_task_in_review again to rerun them.',
+    '',
+    event.digest.trim()
+  ]
+  if (hint) lines.push('', "The user's hint for this attempt:", '', hint)
+  return lines.join('\n')
+}

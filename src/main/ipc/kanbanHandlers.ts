@@ -2,9 +2,11 @@ import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../ser
 import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
 import { suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
+import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
 import { cardSpecContext } from '../services/specContext'
 import { wikiService } from '../services/WikiService'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+import type { VerifyStuckInput } from '../../shared/checks'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -48,12 +50,24 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  handleIpc('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) =>
-    releaseCheckoutOnReview(kanbanService.updateCard(taskId, patch), getCurrentProjectPath())
-  )
+  // A card dragged into Verify runs its checks (K42); one reaching In Review releases its chat.
+  handleIpc('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) => {
+    const root = getCurrentProjectPath()
+    const previousStatus = kanbanService.getCard(taskId)?.status
+    const card = releaseCheckoutOnReview(kanbanService.updateCard(taskId, patch), root)
+    return startVerifyOnEntry(card, previousStatus, root)
+  })
 
-  handleIpc('kanban:moveCard', (_event, taskId: string, status: string, order?: number) =>
-    releaseCheckoutOnReview(kanbanService.moveCard(taskId, status, order), getCurrentProjectPath())
+  handleIpc('kanban:moveCard', (_event, taskId: string, status: string, order?: number) => {
+    const root = getCurrentProjectPath()
+    const previousStatus = kanbanService.getCard(taskId)?.status
+    const card = releaseCheckoutOnReview(kanbanService.moveCard(taskId, status, order), root)
+    return startVerifyOnEntry(card, previousStatus, root)
+  })
+
+  // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
+  handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
+    verifyFlow.resolveStuck(input)
   )
 
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>

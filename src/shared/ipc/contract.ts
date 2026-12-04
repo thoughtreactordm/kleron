@@ -92,7 +92,7 @@ import type {
 import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
-import type { ChecksSuggestion } from '../checks'
+import type { ChecksSuggestion, VerifyChatEvent, VerifyStuckInput } from '../checks'
 import type { CardSpecContext } from '../specContext'
 import type { WikiAnchorResult, WikiEnsureAnchorResult } from '../wikiAnchors'
 import type {
@@ -650,6 +650,8 @@ export interface IpcInvokeMap {
   'kanban:dismissChecksSuggestion': () => void
   /** The card's cited spec section and plan section for its agent (K34); null when it has none. */
   'kanban:specContext': (taskId: string) => CardSpecContext | null
+  /** A stuck Verify chat card's way out (WS43-9, K49). */
+  'checks:verify-stuck': (input: VerifyStuckInput) => void
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -1004,6 +1006,9 @@ export interface IpcEventMap {
   // squad
   'squad:changed': () => void
   'squad:thread-line': (line: SquadJobLine) => void
+  // checks
+  /** A chat-run card failed Verify: send the digest, or post the stuck choices (K48, K49). */
+  'checks:verify-chat': (event: VerifyChatEvent) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
   // settings
