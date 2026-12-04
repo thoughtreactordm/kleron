@@ -28,16 +28,17 @@ import type {
   ChecksState
 } from '../../../shared/checks'
 import { isFailedResult } from '../../../shared/checks'
-import { stripAnsi } from '../../../shared/stripAnsi'
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
-import { parseCheckOutput } from './parsers'
+import { errorExcerpt, parseCheckOutput } from './parsers'
 import type { CheckRunStore } from './runStore'
 
-/** Lines of output the delegate summarises (spec §F Parsers: `exit` → the last 20). */
-export const SUMMARY_TAIL_LINES = 20
 /** Lines kept as the digest detail when no delegate can summarise. */
-const RAW_TAIL_LINES = 10
+const RAW_LINES = 10
+/** Report files a `report` directory may hold. */
+const REPORT_FILE = /\.(xml|sarif|json)$/i
+/** Filesystem mtime slack: a report written as the check started still counts. */
+const REPORT_MTIME_SLACK_MS = 2000
 /** Output kept in memory per check: stdout whole for the JSON reporters, the log as a tail. */
 const STDOUT_CAP = 32 * 1024 * 1024
 const LOG_CAP = 2 * 1024 * 1024
@@ -47,11 +48,14 @@ export const PERSISTED_TAIL_CHARS = 16 * 1024
 const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
 
-/** Ask a cheap model to summarise a failed check's output tail. Null → no delegate. */
-export type SummarizeTail = (input: {
+/**
+ * Ask a cheap model to summarise a failed check from its output's error
+ * lines (`errorExcerpt`). Null → no delegate.
+ */
+export type SummarizeFailure = (input: {
   check: CheckDefinition
   exitCode: number | null
-  tail: string
+  excerpt: string
   dir: string
   pmRoot: string
   signal: AbortSignal
@@ -68,7 +72,7 @@ export interface CheckRunnerDeps {
   loadChecks: (pmRoot: string) => ChecksState
   /** The project's run store; null keeps runs in memory only. */
   store?: (pmRoot: string) => CheckRunStore | null
-  summarize?: SummarizeTail
+  summarize?: SummarizeFailure
   /** True when `dir` is the shared main checkout (K46). Defaults to `.git` being a directory. */
   isSharedCheckout?: (dir: string) => boolean
   killGraceMs?: number
@@ -127,12 +131,40 @@ class TailBuffer {
   }
 }
 
-function lastLines(text: string, n: number): string[] {
-  const lines = stripAnsi(text)
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-  while (lines.length && !lines[lines.length - 1]) lines.pop()
-  return lines.slice(-n)
+/**
+ * The text of a check's `report`: the file, or the report files in the
+ * directory, written since the check started. Stale reports from an earlier
+ * run (Gradle and Maven leave them behind) don't count.
+ */
+function readReports(target: string, since: number): string[] {
+  const fresh = (file: string): boolean => {
+    try {
+      return fs.statSync(file).mtimeMs >= since - REPORT_MTIME_SLACK_MS
+    } catch {
+      // missing: the tool wrote nothing there
+      return false
+    }
+  }
+  let files: string[]
+  try {
+    files = fs.statSync(target).isDirectory()
+      ? fs
+          .readdirSync(target)
+          .filter((f) => REPORT_FILE.test(f))
+          .map((f) => path.join(target, f))
+      : [target]
+  } catch {
+    // no report at all: the caller falls back to a summary
+    return []
+  }
+  return files.filter(fresh).flatMap((file) => {
+    try {
+      return [fs.readFileSync(file, 'utf8')]
+    } catch (err) {
+      console.warn('[checks] could not read a check report', { file }, err)
+      return []
+    }
+  })
 }
 
 /** A worktree's `.git` is a file; the main checkout's is a directory. */
@@ -393,6 +425,7 @@ export class CheckRunner {
       logs.set(check.name, log.toString())
     }
 
+    const spawnedAt = Date.now()
     let child: ChildProcess
     try {
       child = this.deps.spawn(check.command, cwd)
@@ -462,13 +495,19 @@ export class CheckRunner {
       result.status = 'failed'
     }
 
+    const reports = check.report
+      ? readReports(path.resolve(cwd, check.report), spawnedAt)
+      : undefined
+    if (reports?.length === 0) result.note = `no new report at "${check.report}"`
     const parsed = timedOut
       ? null
       : parseCheckOutput(check.parser, {
           stdout: stdout.truncated ? '' : stdout.toString(),
           stderr: stderr.toString(),
           exitCode,
-          dir: run.dir
+          dir: run.dir,
+          ...(reports && { reports }),
+          ...(check.match && { match: check.match })
         })
     if (parsed && parsed.total > 0) {
       result.failures = parsed.failures
@@ -476,18 +515,21 @@ export class CheckRunner {
       result.digestSource = 'parsed'
       return
     }
-    await this.summarizeTail(active, check, result, log.toString())
+    await this.summarizeFailure(active, check, result, log.toString())
   }
 
-  /** K25 fallback: a cheap delegate reads the tail; without one, keep a few raw lines. */
-  private async summarizeTail(
+  /**
+   * K25 fallback: a cheap delegate reads the output's error lines; without
+   * one, the digest keeps a few of them.
+   */
+  private async summarizeFailure(
     active: ActiveRun,
     check: CheckDefinition,
     result: CheckResult,
     log: string
   ): Promise<void> {
-    const tail = lastLines(log, SUMMARY_TAIL_LINES)
-    if (tail.length === 0) {
+    const excerpt = errorExcerpt(log)
+    if (excerpt.length === 0) {
       result.summary = ['(no output)']
       result.digestSource = 'tail'
       return
@@ -497,7 +539,7 @@ export class CheckRunner {
         const summary = await this.deps.summarize({
           check,
           exitCode: result.exitCode,
-          tail: tail.join('\n'),
+          excerpt: excerpt.join('\n'),
           dir: active.run.dir,
           pmRoot: active.run.pmRoot,
           signal: active.summaryAbort.signal
@@ -513,7 +555,7 @@ export class CheckRunner {
         }
       } catch (err) {
         console.warn(
-          '[checks] delegate summary failed; keeping the raw tail',
+          '[checks] delegate summary failed; keeping the raw error lines',
           {
             runId: active.run.id,
             check: check.name
@@ -522,7 +564,10 @@ export class CheckRunner {
         )
       }
     }
-    result.summary = tail.slice(-RAW_TAIL_LINES)
+    result.summary =
+      excerpt.length <= RAW_LINES
+        ? excerpt
+        : [...excerpt.slice(0, RAW_LINES - 3), '…', ...excerpt.slice(-2)]
     result.digestSource = 'tail'
   }
 }

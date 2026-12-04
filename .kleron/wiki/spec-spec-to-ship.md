@@ -89,7 +89,7 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 | --- | --- |
 | K21, K23 | **Agent Verify runs checks first, with an agent only on demand.** Kleron runs the declared checks itself. A pass goes to In Review, a fail goes back to the author with a digest. An agentic QA pass (driving Preview against acceptance notes) runs only for cards with acceptance notes or a UI label *(post-v1, with E2)*. |
 | K24 | Checks live in a tracked `.kleron/checks.json`, suggested from package.json scripts and reusing Preview's script detection. |
-| K25 | **A failure digest is parsed, with a delegate fallback.** Known reporters are parsed into failing names, the first error, and file:line. Unknown output gets a cheap-delegate summary. The model never sees raw output. |
+| K25 | **A failure digest is parsed, with a delegate fallback.** Parsers follow output formats, not tools (`file:line` diagnostics, JUnit XML, SARIF, the vitest/jest JSON reporters), so one parser covers many ecosystems. They give failing names, the first error, and file:line. Output no parser reads gets a cheap-delegate summary of its error-looking lines. The model never sees raw output. |
 | K27 | Runs are headless child processes (no pty). A chip on the card and in the bottom bar shows the state. Clicking it opens the run's log in a read-only Terminal tab. |
 | K42 | **Verify runs automatically before review.** With a `checks.json`, finishing a card (`task_in_review`, or a squad PR) routes it through Verify. Dragging a card in also runs it. Without the file, nothing changes. |
 | K45 | The Verify column appears when `checks.json` exists, between In Progress and In Review. |
@@ -219,18 +219,23 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 {
   "version": 1,
   "checks": [
-    { "name": "typecheck", "command": "npm run typecheck", "cwd": ".", "timeoutSec": 300, "parser": "tsc", "on": ["verify", "gate", "watch"], "blocking": "hard" },
-    { "name": "lint", "command": "npm run lint", "parser": "eslint", "on": ["verify", "gate", "watch"] },
-    { "name": "test", "command": "npm test -- --reporter=json", "parser": "vitest", "on": ["verify", "gate"] }
+    { "name": "typecheck", "command": "npm run typecheck", "cwd": ".", "timeoutSec": 300, "parser": "lines", "on": ["verify", "gate", "watch"], "blocking": "hard" },
+    { "name": "lint", "command": "npm run lint", "parser": "lines", "on": ["verify", "gate", "watch"] },
+    { "name": "test", "command": "npm test -- --reporter=json", "parser": "vitest", "on": ["verify", "gate"] },
+    { "name": "pytest", "command": "pytest --junitxml=.reports/pytest.xml", "parser": "junit", "report": ".reports/pytest.xml" }
   ]
 }
 ```
 
 - Defaults: `cwd` "." (the worktree root), `timeoutSec` 600, `parser` "exit", `on` `["verify", "gate"]`, `blocking` "override".
+- `report` (for `junit`, `sarif`, `vitest`, `jest`): a file or a directory of report files the tool writes, relative to `cwd`. Only files written during the run count, so Gradle's and Maven's leftovers from an earlier run are ignored. Without it, the report is read from stdout, then stderr.
+- `match` (for `lines`): the check's own regex, with named groups `message` (required) and `file`, `line`, `column`, `code`, `severity`. It replaces the built-in line formats.
+- The parser names `tsc` and `eslint` from earlier builds are read as `lines`.
 - In v1 only `verify` and the explicit runs (`kleron_run_checks`, the palette) are honoured. `gate`, `watch` and `push` light up in G.
 
 **Suggestion**
 - When `checks.json` is absent and package.json has `lint`, `typecheck`/`tsc` or `test` scripts, a one-time banner on the board offers "Set up checks". It shows a preview of the file, and on accept writes it and adds the Verify column (K45).
+- Typecheck and lint get `lines`; vitest and jest get their JSON reporters. Other ecosystems (pyproject, Cargo.toml, go.mod) are not suggested yet: their checks are written by hand.
 
 **Runner** (main, `src/main/services/checks/`)
 - Plain `child_process` spawns through the shared platform layer (WS22's `resolveExecutable` and login-shell PATH).
@@ -238,12 +243,13 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 - Checks in a run go in file order and stop at the first `hard` failure.
 - Output is kept per run in memory, with a capped tail persisted beside the run record in per-project SQLite.
 
-**Parsers** (K25)
-- `exit`: exit code only, plus the last 20 lines for the delegate.
-- `tsc`: the `file(line,col): error TS…` lines.
-- `eslint`: the stylish or JSON formatter.
-- `vitest` / `jest`: JSON reporter, giving failed test names and the first assertion message.
-- Unknown or failed parsing falls back to a cheap delegate summary of the tail (`kleron_delegate`, `taskClass: read-digest`).
+**Parsers** (K25). They follow formats, not tools, and keep errors only (warnings and notes don't fail a check).
+- `lines`: `file:line[:col]` diagnostics. Built in: tsc (plain and `--pretty`), eslint/stylelint stylish, gcc/clang, rustc/cargo (`error[E…]` with its `-->` line), go, mypy, ruff/flake8, and pytest's location lines. Or the check's `match` regex.
+- `junit`: JUnit XML, giving failed test names, file:line and the first assertion message (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
+- `sarif`: SARIF results at level `error` (gcc, ruff, semgrep, CodeQL, clippy-sarif).
+- `vitest` / `jest`: their JSON reporters (jest emits JUnit only through an extra package).
+- `exit`: nothing to parse.
+- When a failed check has no parser or parsing finds no errors, a cheap delegate summarises an excerpt (`taskClass: read-digest`, tool-less): the lines that look like errors from anywhere in the output, with a little context, plus the last lines. If nothing looks like an error, the excerpt is the last 20 lines. With no delegate set up, the digest keeps a few of those lines.
 - The digest is capped at about 40 lines.
 
 **Verify flow** (K42, K45–K49)

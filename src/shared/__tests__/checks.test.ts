@@ -22,7 +22,8 @@ describe('parseChecksFile', () => {
             command: 'npm run typecheck',
             cwd: 'packages/app',
             timeoutSec: 300,
-            parser: 'tsc',
+            parser: 'lines',
+            match: '^(?<file>\\S+) line (?<line>\\d+): (?<message>.*)$',
             on: ['verify', 'gate', 'watch'],
             blocking: 'hard'
           }
@@ -34,10 +35,36 @@ describe('parseChecksFile', () => {
       command: 'npm run typecheck',
       cwd: 'packages/app',
       timeoutSec: 300,
-      parser: 'tsc',
+      parser: 'lines',
+      match: '^(?<file>\\S+) line (?<line>\\d+): (?<message>.*)$',
       on: ['verify', 'gate', 'watch'],
       blocking: 'hard'
     })
+  })
+
+  it('reads the parser names earlier builds wrote as `lines`', () => {
+    const result = parseChecksFile(
+      JSON.stringify({
+        version: 1,
+        checks: [
+          { name: 'a', command: 'x', parser: 'tsc' },
+          { name: 'b', command: 'y', parser: 'eslint' }
+        ]
+      })
+    )
+    expect(result.ok && result.checks.map((c) => c.parser)).toEqual(['lines', 'lines'])
+  })
+
+  it('keeps a report path for report parsers', () => {
+    const result = parseChecksFile(
+      JSON.stringify({
+        version: 1,
+        checks: [
+          { name: 'test', command: 'pytest --junitxml=r.xml', parser: 'junit', report: 'r.xml' }
+        ]
+      })
+    )
+    expect(result.ok && result.checks[0]).toMatchObject({ parser: 'junit', report: 'r.xml' })
   })
 
   it.each([
@@ -51,6 +78,19 @@ describe('parseChecksFile', () => {
     ['{"version":1,"checks":[{"name":"a","command":"x","on":["nightly"]}]}', /"on"/],
     ['{"version":1,"checks":[{"name":"a","command":"x","blocking":"soft"}]}', /"blocking"/],
     ['{"version":1,"checks":[{"name":"a","command":"x","timeoutSec":0}]}', /"timeoutSec"/],
+    ['{"version":1,"checks":[{"name":"a","command":"x","report":"r.xml"}]}', /"report" needs/],
+    [
+      '{"version":1,"checks":[{"name":"a","command":"x","match":"(?<message>.*)"}]}',
+      /needs parser "lines"/
+    ],
+    [
+      '{"version":1,"checks":[{"name":"a","command":"x","parser":"lines","match":"("}]}',
+      /not a valid regex/
+    ],
+    [
+      '{"version":1,"checks":[{"name":"a","command":"x","parser":"lines","match":"(.*)"}]}',
+      /message/
+    ],
     [
       '{"version":1,"checks":[{"name":"a","command":"x"},{"name":"a","command":"y"}]}',
       /two checks are named "a"/
@@ -81,13 +121,13 @@ describe('suggestChecksFile', () => {
         {
           name: 'typecheck',
           command: 'npm run typecheck',
-          parser: 'tsc',
+          parser: 'lines',
           on: ['verify', 'gate', 'watch']
         },
         {
           name: 'lint',
           command: 'npm run lint',
-          parser: 'eslint',
+          parser: 'lines',
           on: ['verify', 'gate', 'watch']
         },
         {
@@ -100,11 +140,11 @@ describe('suggestChecksFile', () => {
     })
   })
 
-  it('falls back to the tsc script and the exit parser', () => {
+  it('falls back to the tsc script, and reads any linter as lines', () => {
     const file = suggestChecksFile({ tsc: 'tsc -p .', lint: 'biome check', test: 'jest' })
     expect(file?.checks.map((c) => [c.name, c.command, c.parser])).toEqual([
-      ['typecheck', 'npm run tsc', 'tsc'],
-      ['lint', 'npm run lint', 'exit'],
+      ['typecheck', 'npm run tsc', 'lines'],
+      ['lint', 'npm run lint', 'lines'],
       ['test', 'npm test -- --json', 'jest']
     ])
   })

@@ -18,7 +18,7 @@ import { resolveExecutable } from '../../platform/executable'
 import { getChatDatabase } from '../ChatDatabase'
 import { hostCompletion } from '../delegate'
 import { readChecks } from './checksFile'
-import { CheckRunner, type SummarizeTail } from './CheckRunner'
+import { CheckRunner, type SummarizeFailure } from './CheckRunner'
 import { SqliteCheckRunStore } from './runStore'
 
 /** The detached owner the summary jobs run under: no chat owns them. */
@@ -62,19 +62,20 @@ function resolveProgram(command: string): string | null | undefined {
   return resolveExecutable(first, { pathEnv: checkEnv().PATH })
 }
 
-function summaryPrompt(input: Parameters<SummarizeTail>[0]): string {
+function summaryPrompt(input: Parameters<SummarizeFailure>[0]): string {
   return [
     `The check "${input.check.name}" (\`${input.check.command}\`) failed with exit code ${input.exitCode ?? 'none'}.`,
-    'Below is the end of its output. Summarise why it failed in at most 8 short lines:',
+    'Below are the lines of its output that look like errors (… marks lines left out), and its last lines.',
+    'Summarise why it failed in at most 8 short lines:',
     'each failing item with its file:line when the output gives one, and the first error message.',
     'No preamble, no advice, no code fences.',
     '',
-    '--- output tail ---',
-    input.tail
+    '--- output excerpt ---',
+    input.excerpt
   ].join('\n')
 }
 
-const summarize: SummarizeTail = async (input) => {
+const summarize: SummarizeFailure = async (input) => {
   if (input.signal.aborted) return null
   const scratch = path.join(app.getPath('userData'), 'checks-scratch')
   fs.mkdirSync(scratch, { recursive: true })

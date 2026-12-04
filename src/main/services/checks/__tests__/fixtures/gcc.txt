@@ -1,0 +1,11 @@
+main.c: In function ‘main’:
+main.c:3:13: error: initialization of ‘int’ from ‘char *’ makes integer from pointer without a cast [-Wint-conversion]
+    3 |     int x = "text";
+      |             ^~~~~~
+main.c:4:5: error: implicit declaration of function ‘undefined_call’ [-Wimplicit-function-declaration]
+    4 |     undefined_call(x);
+      |     ^~~~~~~~~~~~~~
+main.c:5:12: error: ‘y’ undeclared (first use in this function)
+    5 |     return y;
+      |            ^
+main.c:5:12: note: each undeclared identifier is reported only once for each function it appears in

@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: /work/app
+plugins: platformdirs-4.14.9
+collected 3 items
+
+test_calc.py FF.                                                         [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_add ___________________________________
+
+    def test_add():
+>       assert add(1, 1) == 3
+E       assert 2 == 3
+E        +  where 2 = add(1, 1)
+
+test_calc.py:5: AssertionError
+___________________________________ test_div ___________________________________
+
+    def test_div():
+        numbers = {"a": 1}
+>       assert numbers["b"] == 1
+               ^^^^^^^^^^^^
+E       KeyError: 'b'
+
+test_calc.py:9: KeyError
+--------------- generated xml file: /work/app/junit.xml ---------------
+=========================== short test summary info ============================
+FAILED test_calc.py::test_add - assert 2 == 3
+FAILED test_calc.py::test_div - KeyError: 'b'
+========================= 2 failed, 1 passed in 0.01s ==========================

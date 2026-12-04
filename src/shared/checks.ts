@@ -15,8 +15,24 @@ export const CHECKS_FILE_VERSION = 1
 export const VERIFY_STATUS = 'verify'
 export const VERIFY_COLUMN_TITLE = 'Verify'
 
-export const CHECK_PARSERS = ['exit', 'tsc', 'eslint', 'vitest', 'jest'] as const
+/**
+ * How a failed check's output is read (spec §F Parsers, K25). Parsers follow
+ * output formats, not tools, so one covers many:
+ * - `lines`: `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc, go,
+ *   mypy, ruff, pytest's summary lines), or the check's own `match` regex.
+ * - `junit`: JUnit XML (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
+ * - `sarif`: SARIF (gcc, ruff, semgrep, CodeQL, clippy-sarif).
+ * - `vitest` / `jest`: their JSON reporters.
+ * - `exit`: nothing to read; the digest is a summary of the output's error lines.
+ */
+export const CHECK_PARSERS = ['exit', 'lines', 'junit', 'sarif', 'vitest', 'jest'] as const
 export type CheckParser = (typeof CHECK_PARSERS)[number]
+
+/** Parsers that read a report (`report`, else stdout/stderr) rather than log lines. */
+export const REPORT_PARSERS: readonly CheckParser[] = ['junit', 'sarif', 'vitest', 'jest']
+
+/** Names earlier builds wrote, read as their format parser. */
+const LEGACY_PARSERS: Record<string, CheckParser> = { tsc: 'lines', eslint: 'lines' }
 
 /** When a check runs. v1 honours `verify` only; the rest light up in G (K62). */
 export const CHECK_STAGES = ['verify', 'gate', 'watch', 'push'] as const
@@ -33,6 +49,10 @@ export interface CheckEntry {
   cwd?: string
   timeoutSec?: number
   parser?: CheckParser
+  /** Report file or directory the tool writes (`report` parsers), relative to `cwd`. */
+  report?: string
+  /** `lines` only: a regex with named groups (`message`, and `file`, `line`, `column`, `code`, `severity`). */
+  match?: string
   on?: CheckStage[]
   blocking?: CheckBlocking
 }
@@ -50,11 +70,13 @@ export interface CheckDefinition {
   cwd: string
   timeoutSec: number
   parser: CheckParser
+  report?: string
+  match?: string
   on: CheckStage[]
   blocking: CheckBlocking
 }
 
-export const CHECK_DEFAULTS: Omit<CheckDefinition, 'name' | 'command'> = {
+export const CHECK_DEFAULTS: Omit<CheckDefinition, 'name' | 'command' | 'report' | 'match'> = {
   cwd: '.',
   timeoutSec: 600,
   parser: 'exit',
@@ -160,6 +182,18 @@ function isStringArrayOf<T extends string>(value: unknown, allowed: readonly T[]
   return Array.isArray(value) && value.every((v) => allowed.includes(v as T))
 }
 
+/** Why a `match` pattern is unusable, or null. */
+function matchError(match: unknown): string | null {
+  if (typeof match !== 'string' || !match) return 'must be a regex string'
+  let re: RegExp
+  try {
+    re = new RegExp(match)
+  } catch (err) {
+    return `is not a valid regex (${err instanceof Error ? err.message : err})`
+  }
+  return re.source.includes('(?<message>') ? null : 'needs a (?<message>…) group'
+}
+
 /** Validate one entry; returns the resolved check or an error naming it. */
 function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
   const where = `checks[${index}]`
@@ -177,8 +211,25 @@ function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
   ) {
     return `${label}: "timeoutSec" must be a positive number`
   }
-  if (e.parser !== undefined && !CHECK_PARSERS.includes(e.parser as CheckParser)) {
+  const parser =
+    e.parser === undefined
+      ? CHECK_DEFAULTS.parser
+      : (LEGACY_PARSERS[e.parser as string] ?? (e.parser as CheckParser))
+  if (!CHECK_PARSERS.includes(parser)) {
     return `${label}: "parser" must be one of ${CHECK_PARSERS.join(', ')}`
+  }
+  if (e.report !== undefined) {
+    if (typeof e.report !== 'string' || !e.report.trim()) {
+      return `${label}: "report" must be a non-empty path`
+    }
+    if (!REPORT_PARSERS.includes(parser)) {
+      return `${label}: "report" needs parser ${REPORT_PARSERS.join(', ')}`
+    }
+  }
+  if (e.match !== undefined) {
+    if (parser !== 'lines') return `${label}: "match" needs parser "lines"`
+    const error = matchError(e.match)
+    if (error) return `${label}: "match" ${error}`
   }
   if (e.on !== undefined && !isStringArrayOf(e.on, CHECK_STAGES)) {
     return `${label}: "on" must list stages from ${CHECK_STAGES.join(', ')}`
@@ -191,7 +242,9 @@ function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
     command: e.command.trim(),
     cwd: (e.cwd as string | undefined)?.trim() ?? CHECK_DEFAULTS.cwd,
     timeoutSec: (e.timeoutSec as number | undefined) ?? CHECK_DEFAULTS.timeoutSec,
-    parser: (e.parser as CheckParser | undefined) ?? CHECK_DEFAULTS.parser,
+    parser,
+    ...(typeof e.report === 'string' && { report: e.report.trim() }),
+    ...(typeof e.match === 'string' && { match: e.match }),
     on: e.on ? [...new Set(e.on as CheckStage[])] : [...CHECK_DEFAULTS.on],
     blocking: (e.blocking as CheckBlocking | undefined) ?? CHECK_DEFAULTS.blocking
   }
@@ -234,8 +287,9 @@ export function serializeChecksFile(file: ChecksFile): string {
 /**
  * Build a `checks.json` from package.json scripts (K24, K62): `typecheck`
  * (or `tsc`), `lint` and `test`. Typecheck and lint are fast, so they also
- * get `watch`. Parsers follow the tool the script calls; anything else falls
- * back to `exit`. Null when none of the scripts exist.
+ * get `watch`. Type checkers and linters print `file:line` diagnostics, so
+ * they get `lines` (which falls back to a summary when nothing matches);
+ * vitest and jest get their JSON reporters. Null when none of the scripts exist.
  */
 export function suggestChecksFile(scripts: Record<string, string> | undefined): ChecksFile | null {
   if (!scripts) return null
@@ -247,7 +301,7 @@ export function suggestChecksFile(scripts: Record<string, string> | undefined): 
     checks.push({
       name: 'typecheck',
       command: `npm run ${typecheckScript}`,
-      parser: /\btsc\b/.test(scripts[typecheckScript]) ? 'tsc' : 'exit',
+      parser: 'lines',
       on: fastStages
     })
   }
@@ -255,7 +309,7 @@ export function suggestChecksFile(scripts: Record<string, string> | undefined): 
     checks.push({
       name: 'lint',
       command: 'npm run lint',
-      parser: /\beslint\b/.test(scripts.lint) ? 'eslint' : 'exit',
+      parser: 'lines',
       on: fastStages
     })
   }

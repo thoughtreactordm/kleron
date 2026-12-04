@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawn } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -89,7 +89,7 @@ describePosix('CheckRunner', () => {
       check({
         name: 'typecheck',
         command: `cat '${fixture('typecheck.txt')}'; exit 2`,
-        parser: 'tsc'
+        parser: 'lines'
       }),
       check({ name: 'lint', command: node('console.log("clean")') }),
       check({ name: 'test', command: `cat '${fixture('vitest.json')}'; exit 1`, parser: 'vitest' })
@@ -116,6 +116,25 @@ describePosix('CheckRunner', () => {
     expect(runner.output(dir, run.id, 'typecheck')).toContain('error TS2322')
   })
 
+  it('reads a report file the check writes, and ignores a stale one', async () => {
+    const dir = workdir()
+    mkdirSync(join(dir, 'reports'))
+    const stale = join(dir, 'reports', 'old.xml')
+    writeFileSync(stale, readFileSync(fixture('pytest-junit.xml')))
+    utimesSync(stale, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+    const write = `cp '${fixture('vitest-junit.xml')}' reports/TEST-new.xml; exit 1`
+    const { runner } = makeRunner([
+      check({ name: 'test', command: write, parser: 'junit', report: 'reports' }),
+      check({ name: 'gone', command: 'exit 1', parser: 'junit', report: 'reports/none.xml' })
+    ])
+    const run = await runner.run({ dir, pmRoot: dir })
+    expect(run.results[0].failures.map((f) => f.test)).toEqual(['scratch digest > adds numbers'])
+    expect(run.results[1]).toMatchObject({
+      digestSource: 'tail',
+      note: 'no new report at "reports/none.xml"'
+    })
+  })
+
   it('stops at the first hard failure', async () => {
     const dir = workdir()
     const { runner } = makeRunner([
@@ -137,7 +156,9 @@ describePosix('CheckRunner', () => {
       digestSource: 'delegate',
       summary: ['build failed: missing module ./x']
     })
-    const sent = (summarize.mock.calls[0] as unknown as [{ tail: string }])[0].tail.split('\n')
+    const sent = (summarize.mock.calls[0] as unknown as [{ excerpt: string }])[0].excerpt.split(
+      '\n'
+    )
     expect(sent).toHaveLength(20)
     expect(sent[19]).toBe('line 30')
 
