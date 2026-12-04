@@ -2,6 +2,22 @@
 // defaults, the run budget (`startDeadline`), failure results, the diagnostics
 // logger, and the non-answer rules. Electron-free (see `runners.ts`).
 
+import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
+
+/** Local-model throughput for a run, from Ollama's own timing. */
+export interface DelegatePerf {
+  /** Generated tokens per second, over the calls that reported timing. */
+  genTps?: number
+  /** Prompt tokens per second, over the calls that reported timing. */
+  promptTps?: number
+  /** Milliseconds spent loading the model, summed over the run's calls. */
+  loadMs?: number
+  /** Provider calls the run made. */
+  calls: number
+  /** The last call's stop reason: `stop`, or `length` at the output cap or context limit. */
+  doneReason?: string
+}
+
 /** The single structured result every runner returns to the caller. */
 export interface DelegateRunResult {
   success: boolean
@@ -31,6 +47,10 @@ export interface DelegateRunResult {
   writtenFiles?: string[]
   /** Present when docs were preloaded: what fitted and what did not. */
   preload?: PreloadReport
+  /** Present when the provider reports timing or a stop reason (Ollama). */
+  perf?: DelegatePerf
+  /** The per-job Ollama override the run applied (`kleron_delegate`'s `runtime`). */
+  runtime?: OllamaRuntimeOverride
 }
 
 /** A named blob preloaded into the delegate's context before the prompt. */

@@ -143,6 +143,27 @@ describe('parseOllamaNdjsonChunk (native fallback)', () => {
     )
     expect(delta.usage).toEqual({ inputTokens: 860, outputTokens: 38, cachedInputTokens: 843 })
   })
+
+  it('reads timing and done_reason from the terminal Ollama chunk', () => {
+    const delta = parseOllamaNdjsonChunk(
+      '{"message":{"content":""},"done":true,"done_reason":"length","prompt_eval_count":236,' +
+        '"eval_count":6000,"eval_duration":121600000000,"prompt_eval_duration":96882000,' +
+        '"load_duration":5996700,"total_duration":121800000000}\n',
+      createStreamState()
+    )
+    expect(delta.usage?.doneReason).toBe('length')
+    expect(delta.usage?.timing?.evalMs).toBeCloseTo(121600)
+    expect(delta.usage?.outputTokens).toBe(6000)
+  })
+
+  it('leaves timing off when the terminal chunk reports none', () => {
+    const delta = parseOllamaNdjsonChunk(
+      '{"message":{"content":"ok"},"done":true}\n',
+      createStreamState()
+    )
+    expect(delta.usage?.timing).toBeUndefined()
+    expect(delta.usage?.doneReason).toBeUndefined()
+  })
 })
 
 describe('buildChatBody', () => {

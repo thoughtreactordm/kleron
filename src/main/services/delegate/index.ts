@@ -19,6 +19,8 @@ import { secretsReady } from '../secretsHost'
 import { getCurrentProjectPath } from '../projectState'
 import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
+import { ollamaRuntimeFor } from '../ollamaRuntime'
+import type { OllamaRuntimeOverride } from '@shared/ollamaRuntime'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { resolveModelCapabilities } from '../../adapters/http-agentic/capabilities'
@@ -122,6 +124,11 @@ export interface RunDelegateOptions {
   writable?: boolean
   /** Optional task class hint (e.g. 'search', 'read-digest', 'codegen', 'review', 'reasoning'). */
   taskClass?: string
+  /**
+   * Per-job Ollama runtime from `kleron_delegate`'s `runtime`, already normalized. Applied above
+   * the model's profile; ignored on other brands.
+   */
+  runtime?: OllamaRuntimeOverride
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -498,6 +505,24 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     target.brand,
     target.model
   )
+  // Ollama only: the model's stored profile over the global settings. With no profile entry the
+  // task class still decides reasoning, as before.
+  const ollamaRuntime =
+    target.brand === 'ollama'
+      ? await ollamaRuntimeFor(
+          target.model,
+          'delegate',
+          {
+            numCtx: delegateNumCtx(),
+            keepAlive: delegateKeepAlive(),
+            think: resolveOllamaDelegateThink(
+              { thinking, thinkLevels },
+              opts.taskClass ?? (writable ? 'codegen' : 'read-digest')
+            )
+          },
+          opts.runtime
+        )
+      : undefined
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
   opts.signal?.addEventListener('abort', onAbort, { once: true })
@@ -529,15 +554,9 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       allowBash,
       writable,
       commandAllowlist,
-      numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
-      keepAlive: target.brand === 'ollama' ? delegateKeepAlive() : undefined,
-      think:
-        target.brand === 'ollama'
-          ? resolveOllamaDelegateThink(
-              { thinking, thinkLevels },
-              opts.taskClass ?? (writable ? 'codegen' : 'read-digest')
-            )
-          : undefined,
+      // The resolved window also sizes the preload, so the budget and the request agree.
+      numCtx: ollamaRuntime?.numCtx,
+      ollamaRuntime,
       timeoutMs,
       idleTimeoutMs,
       signal: opts.signal,

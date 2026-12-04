@@ -15,6 +15,8 @@ export interface OllamaModelProbe {
   thinkLevels?: boolean
   /** Native context window (`model_info.*.context_length`); undefined = unknown. */
   contextLength?: number
+  /** Layers Ollama can place on the GPU: `<arch>.block_count` plus the output layer. */
+  layerCount?: number
 }
 
 export class OllamaService {
@@ -228,12 +230,16 @@ export class OllamaService {
         (Array.isArray(details?.families) && details.families.includes('gpt-oss')) ||
         /^gpt-oss/i.test(model)
       const thinking = caps.includes('thinking')
+      // Architecture-qualified on purpose: a vision tower has its own `*.vision.block_count`.
+      const arch = info.model_info?.['general.architecture']
+      const blocks = typeof arch === 'string' ? info.model_info?.[`${arch}.block_count`] : undefined
       const probe: OllamaModelProbe = {
         tools: caps.includes('tools'),
         vision: caps.includes('vision'),
         thinking,
         ...(thinking && isGptOss && { thinkLevels: true }),
-        contextLength: parseOllamaContextLength(info)
+        contextLength: parseOllamaContextLength(info),
+        ...(typeof blocks === 'number' && { layerCount: blocks + 1 })
       }
       this.probeCache.set(model, probe)
       return probe

@@ -41,6 +41,8 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
+import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
+import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
 import { runLoop, type TurnEmitter } from './loop'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
@@ -103,6 +105,8 @@ interface HttpSessionEntry extends SessionEntryBase {
   lostResume: boolean
   /** Ollama `num_ctx` for this session; unset → the `ollama.numCtx` setting. */
   numCtx?: number
+  /** The runtime the current turn's requests go out with (Ollama); the HUD reads its window. */
+  ollamaRuntime?: ResolvedOllamaRuntime
   /** Monotonic counter for synthesizing marker-directive callIds. */
   markerCallSeq: number
   /** Active permission mode — 'plan' injects read-only discipline into the system prompt. */
@@ -338,6 +342,21 @@ export class HttpAgenticSession {
   }
 
   /**
+   * The model's runtime profile for this turn (Ollama only), over the global settings. Read
+   * every turn, so a profile edit applies to the next message without restarting the session.
+   */
+  private async turnRuntime(entry: HttpSessionEntry): Promise<ResolvedOllamaRuntime | undefined> {
+    if (entry.brand !== 'ollama') return undefined
+    entry.ollamaRuntime = await ollamaRuntimeFor(entry.model, 'chat', {
+      numCtx: this.contextWindow(),
+      minNumCtx: entry.numCtx,
+      temperature: this.samplingTemperature(),
+      keepAlive: this.keepAlive()
+    })
+    return entry.ollamaRuntime
+  }
+
+  /**
    * The session's system prompt. Unlike the CLI brands (whose harness owns this),
    * the http loop sends none by default. The guardrails here matter most for the
    * smaller local models this loop targets: handed a large tool menu, they tend to
@@ -497,7 +516,9 @@ export class HttpAgenticSession {
         // their probed context window (Kimi has no catalog list, so undefined).
         const contextUsedTokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
         const contextLimit =
-          entry.brand === 'ollama' ? (entry.numCtx ?? this.contextWindow()) : entry.contextLength
+          entry.brand === 'ollama'
+            ? (entry.ollamaRuntime?.numCtx ?? entry.numCtx ?? this.contextWindow())
+            : entry.contextLength
         this.emit(entry, {
           type: 'agent:usage',
           message: '',
@@ -535,27 +556,33 @@ export class HttpAgenticSession {
     const useMarkers = entry.capabilities.usesMarkerFallback
     let continued = false
 
-    runLoop({
-      provider: entry.provider,
-      model: entry.model,
-      messages: entry.history, // mutated in place across iterations (prompt-replay)
-      tools: useMarkers ? [] : buildToolCatalog(entry.kleronGate, entry.capabilities.visionInput),
-      visionInput: entry.capabilities.visionInput,
-      temperature: this.samplingTemperature(),
-      numCtx: entry.numCtx ?? this.contextWindow(),
-      keepAlive: entry.brand === 'ollama' ? this.keepAlive() : undefined,
-      reasoningEffort: entry.reasoningEffort,
-      signal: controller.signal,
-      emit: emitter,
-      runTool: (call) => this.runTool(entry, call, controller.signal),
-      takeSteer: () => entry.steers.splice(0).join('\n\n') || undefined,
-      ...(useMarkers
-        ? {
-            runMarkerDirective: (directive) =>
-              this.runMarkerDirective(entry, directive, controller.signal)
-          }
-        : {})
-    })
+    this.turnRuntime(entry)
+      .then((ollamaRuntime) =>
+        runLoop({
+          provider: entry.provider,
+          model: entry.model,
+          messages: entry.history, // mutated in place across iterations (prompt-replay)
+          tools: useMarkers
+            ? []
+            : buildToolCatalog(entry.kleronGate, entry.capabilities.visionInput),
+          visionInput: entry.capabilities.visionInput,
+          temperature: this.samplingTemperature(),
+          numCtx: entry.numCtx ?? this.contextWindow(),
+          keepAlive: entry.brand === 'ollama' ? this.keepAlive() : undefined,
+          reasoningEffort: entry.reasoningEffort,
+          ollamaRuntime,
+          signal: controller.signal,
+          emit: emitter,
+          runTool: (call) => this.runTool(entry, call, controller.signal),
+          takeSteer: () => entry.steers.splice(0).join('\n\n') || undefined,
+          ...(useMarkers
+            ? {
+                runMarkerDirective: (directive) =>
+                  this.runMarkerDirective(entry, directive, controller.signal)
+              }
+            : {})
+        })
+      )
       .then(() => {
         if (entry.steers.length && !entry.dead) {
           // A steer landed after the loop's last look: it is this turn's, not the next.

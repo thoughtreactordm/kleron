@@ -29,6 +29,7 @@ import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition, OllamaThinkSetting } from './request'
 import type { ToolResult, ToolResultImage } from './tools/coreTools'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
+import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 
 /** Callbacks the session passes in to receive turn output as it streams. */
 export interface TurnEmitter {
@@ -95,6 +96,8 @@ export interface RunLoopArgs {
   keepAlive?: string | number
   /** Gateway reasoning effort; forwarded to the provider (see `NormalizedRequest`). */
   reasoningEffort?: ReasoningEffort
+  /** Resolved per-model Ollama runtime; forwarded to the provider (see `NormalizedRequest`). */
+  ollamaRuntime?: ResolvedOllamaRuntime
 }
 
 const DEFAULT_MAX_ITERATIONS = 25
@@ -351,7 +354,8 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
       numCtx,
       think: args.think,
       keepAlive: args.keepAlive,
-      reasoningEffort: args.reasoningEffort
+      reasoningEffort: args.reasoningEffort,
+      ollamaRuntime: args.ollamaRuntime
     })
     try {
       return await streamOnce(provider, body, signal, emit)
@@ -418,7 +422,8 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       numCtx,
       think: args.think,
       keepAlive: args.keepAlive,
-      reasoningEffort: args.reasoningEffort
+      reasoningEffort: args.reasoningEffort,
+      ollamaRuntime: args.ollamaRuntime
     })
     const directives: MarkerDirective[] = []
     const { text, thinkingChars, usage } = await streamOnce(
@@ -481,7 +486,8 @@ async function finishAtLimit(args: RunLoopArgs, maxIterations: number): Promise<
     numCtx,
     think: args.think,
     keepAlive: args.keepAlive,
-    reasoningEffort: args.reasoningEffort
+    reasoningEffort: args.reasoningEffort,
+    ollamaRuntime: args.ollamaRuntime
   })
   let text: string
   try {

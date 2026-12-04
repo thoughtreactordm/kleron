@@ -102,9 +102,11 @@ export function registerOllamaHandlers(): void {
   })
 
   // Whether a model supports native tool-calling — gates the agentic Plan mode +
-  // selector in the renderer. Failures resolve to false (treat as tool-less).
+  // selector in the renderer — plus the facts the runtime-profile editor bounds its
+  // fields by. Failures resolve to tool-less with no facts.
   handleIpc('ollama:modelCapabilities', async (_e, { model }: { model: string }) => {
-    return { tools: await ollamaService.supportsTools(model) }
+    const { tools, thinking, contextLength, layerCount } = await ollamaService.probeModel(model)
+    return { tools, thinking, contextLength, layerCount }
   })
 
   handleIpc('ollama:pull', async (event, { model }: { model: string }) => {

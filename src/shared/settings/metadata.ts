@@ -2066,6 +2066,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ollama'
   },
   {
+    key: 'ollama.modelProfiles',
+    label: 'Model Runtime Profiles',
+    valueType: 'record',
+    default: {},
+    description:
+      'Per-model Ollama runtime settings, keyed by model name. Edit them from Runtime… on each installed model.',
+    group: 'ollama',
+    hidden: true
+  },
+  {
     key: 'openrouter.apiKey',
     label: 'OpenRouter API Key',
     valueType: 'string',
